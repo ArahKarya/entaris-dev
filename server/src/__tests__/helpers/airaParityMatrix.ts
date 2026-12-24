@@ -4,6 +4,7 @@
  * may be added for new tools; changing or removing one needs an owner decision.
  */
 import type { AiraTier } from '../../mcp/constants';
+import { queueApproval } from '../../services/approvalGate';
 import type { McpToken, Person } from './mcpHarness';
 import type { Tx } from './routeHarness';
 
@@ -81,16 +82,28 @@ export function decisionBefore(kind: ParityKind, level: AiraTier, group: boolean
   return kind === 'writeDraft' ? 'execute' : 'queue';
 }
 
+/**
+ * The one difference P1 allows (row 8 of the plan's §2.2 table, open question #9): light steps that ran
+ * at once on level Langsung only and now do on level Standar too, outside a group chat and unless the
+ * Admin set the tool to must_approve.
+ */
+export const NOW_DIRECT_ON_STANDARD: ReadonlySet<string> = new Set(names(`
+  inv_item_create notif_read notif_read_all party_create proforma_send quot_accept quot_reject quot_send so_submit
+`));
+
 export interface GuardWorld { tx: Tx; admin: Person; token: McpToken; journal: () => Record<string, unknown> }
 
+interface GuardCall { tool: string; args: Record<string, unknown>; /** Sent from a group chat, where level Langsung counts as Standar. */ group?: boolean }
+
 /**
- * One row per guard option (P12): a call of an Admin on level Langsung that runs (201) while the option
- * is off, before and after, and what its answer says while it is on. A new option needs a row
- * (airaSwitches.test.ts compares the keys).
+ * One row per guard option (P12): a call of an Admin on level Langsung that runs (`status`, 201 unless
+ * given) while the option is off, before and after, and what its answer says while it is on. A new
+ * option needs a row (airaSwitches.test.ts compares the keys).
  */
 export const GUARD_PROBES: Readonly<Record<string, {
   arrange?: (w: GuardWorld) => Promise<unknown>;
-  call: (w: GuardWorld) => { tool: string; args: Record<string, unknown> };
+  call: (w: GuardWorld) => GuardCall | Promise<GuardCall>;
+  status?: number;
   on: Record<string, unknown>;
 }>> = {
   wajib_kunci: {
@@ -103,5 +116,23 @@ export const GUARD_PROBES: Readonly<Record<string, {
     }),
     call: (w) => ({ tool: 'je_create', args: w.journal() }),
     on: { ok: true, status: 'pending_approval', ditahan_oleh: 'tahan_sesudah_tak_pasti' },
+  },
+  putusan_oleh_orang: {
+    call: async ({ tx, admin }) => {
+      const { id } = await queueApproval(tx, { documentType: 'PurchaseInvoice', payload: {}, amount: 1, requestedBy: admin.userId });
+      return { tool: 'appr_reject', args: { id, notes: 'IT-13C1a uji kesetaraan' } };
+    },
+    status: 200,
+    on: { ok: false, code: 'HUMAN_ONLY' },
+  },
+  kendali_oleh_orang: {
+    call: ({ admin }) => ({ tool: 'appr_rule_create', args: { documentType: 'PurchaseOrder', minAmount: 5, requiredRole: admin.role } }),
+    on: { ok: false, code: 'HUMAN_ONLY' },
+  },
+  // Never holds level Langsung itself; in a group chat it counts as Standar, where the setting matters.
+  kunci_auto: {
+    arrange: ({ tx }) => tx.aiToolConfig.create({ data: { toolName: 'je_create', tier: 'auto' } }),
+    call: (w) => ({ tool: 'je_create', args: w.journal(), group: true }),
+    on: { ok: true, status: 'pending_approval' },
   },
 };

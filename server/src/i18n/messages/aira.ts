@@ -24,6 +24,14 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Pengajuan ini hanya bisa diputus orang di Entaris, bukan lewat AIRA.": "Only a person can decide this request, in Entaris and not through AIRA.",
   "Gagal mengambil pilihan pengaman AIRA.": "Failed to load the AIRA guard options.",
   "Gagal mengubah pilihan AIRA. Muat ulang untuk melihat keadaannya, lalu coba lagi.": "Failed to change the AIRA option. Reload to see its state, then try again.",
+  // tool classes and locks (13.C1a)
+  "Admin menyalakan pengaman \"{0}\": ini hanya dilakukan orang di layar Entaris, bukan lewat AIRA.": "An Admin turned on the guard \"{0}\": only a person does this, on the Entaris screen and not through AIRA.",
+  "Tidak dijalankan: pilihan pengaman AIRA sedang tidak terbaca. Coba lagi sebentar.": "Not executed: the AIRA guard options cannot be read right now. Try again shortly.",
+  "Pilihan pengaman AIRA sedang tidak terbaca. Coba lagi sebentar.": "The AIRA guard options cannot be read right now. Try again shortly.",
+  "Tool '{0}' mengubah atau mengendalikan pembukuan dan tidak bisa disetel otomatis selama pengaman \"{1}\" menyala.": "Tool '{0}' changes or controls the books and cannot be set to automatic while the guard \"{1}\" is on.",
+  "Persetujuan hanya diputus orang di Entaris": "Only people decide approvals, in Entaris",
+  "Tutup buku, kunci periode, dan kendali pembukuan hanya di layar": "Closing, period lock and controls of the books only on the screen",
+  "Tool pembukuan tidak bisa disetel otomatis": "Accounting tools cannot be set to automatic",
   // risky features (13.W0)
   "Fitur \"{0}\" sedang mati. Super-admin menyalakannya di Pengaturan > AIRA (MCP).": "The feature \"{0}\" is off. A super-admin turns it on in Settings > AIRA (MCP).",
   "Fitur ini belum bisa dinyalakan. Yang kurang: {0}.": "This feature cannot be turned on yet. Missing: {0}.",

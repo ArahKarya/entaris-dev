@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { requireCap, AuthRequest } from '../middleware/auth';
+import { humanOnlyWhen } from '../middleware/humanOnly';
 import { hasCap } from '../services/permissionService';
 import { logger } from '../lib/logger';
 import { decideApproval } from '../services/approvalDecision';
@@ -49,7 +50,7 @@ router.get('/rules', requireCap('approval.manage_rules'), async (_req, res) => {
 });
 
 // POST /rules — create approval rule
-router.post('/rules', requireCap('approval.manage_rules'), async (req, res) => {
+router.post('/rules', humanOnlyWhen('kendali_oleh_orang'), requireCap('approval.manage_rules'), async (req, res) => {
   try {
     const parsed = CreateApprovalRuleSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
@@ -64,7 +65,7 @@ router.post('/rules', requireCap('approval.manage_rules'), async (req, res) => {
 });
 
 // PUT /rules/:id — update rule (only the fields sent)
-router.put('/rules/:id', requireCap('approval.manage_rules'), async (req, res) => {
+router.put('/rules/:id', humanOnlyWhen('kendali_oleh_orang'), requireCap('approval.manage_rules'), async (req, res) => {
   try {
     const parsed = UpdateApprovalRuleSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
@@ -81,7 +82,7 @@ router.put('/rules/:id', requireCap('approval.manage_rules'), async (req, res) =
 });
 
 // DELETE /rules/:id
-router.delete('/rules/:id', requireCap('approval.manage_rules'), async (req, res) => {
+router.delete('/rules/:id', humanOnlyWhen('kendali_oleh_orang'), requireCap('approval.manage_rules'), async (req, res) => {
   try {
     await prisma.approvalRule.delete({ where: { id: req.params.id as string } });
     res.json({ success: true });
@@ -346,7 +347,7 @@ function decisionStatus(code: string | undefined): 400 | 403 | 409 | 503 {
 // POST /requests/:id/approve — eksekusi dokumen dari payload, lalu tandai Approved.
 // Dokumen baru DIBUAT di sini (gate "approve-before-effect"). Submit asli
 // dijalankan dgn requester sbg pembuat dokumen (audit menunjuk si penginput).
-router.post('/requests/:id/approve', requireCap('approval.decide'), async (req: AuthRequest, res) => {
+router.post('/requests/:id/approve', humanOnlyWhen('putusan_oleh_orang'), requireCap('approval.decide'), async (req: AuthRequest, res) => {
   const result = await decideApproval({
     requestId: req.params.id as string,
     action: 'approve',
@@ -359,7 +360,7 @@ router.post('/requests/:id/approve', requireCap('approval.decide'), async (req: 
 });
 
 // POST /requests/:id/reject
-router.post('/requests/:id/reject', requireCap('approval.decide'), async (req: AuthRequest, res) => {
+router.post('/requests/:id/reject', humanOnlyWhen('putusan_oleh_orang'), requireCap('approval.decide'), async (req: AuthRequest, res) => {
   const result = await decideApproval({
     requestId: req.params.id as string,
     action: 'reject',
@@ -373,7 +374,7 @@ router.post('/requests/:id/reject', requireCap('approval.decide'), async (req: A
 
 // POST /requests/:id/request-revision: approver asks the requester to fix the request.
 // Status → NeedsRevision (reversible), wajib alasan. Dokumen TIDAK dibuat.
-router.post('/requests/:id/request-revision', requireCap('approval.decide'), async (req: AuthRequest, res) => {
+router.post('/requests/:id/request-revision', humanOnlyWhen('putusan_oleh_orang'), requireCap('approval.decide'), async (req: AuthRequest, res) => {
   const result = await decideApproval({
     requestId: req.params.id as string,
     action: 'revise',

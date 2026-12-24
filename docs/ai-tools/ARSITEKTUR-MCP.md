@@ -47,10 +47,12 @@ Kode galat (HTTP + JSON-RPC `error.data.code`): `token_missing|token_invalid|tok
 | Level | Perilaku |
 |---|---|
 | `read` (Baca saja) | hanya tool `risk=read`; tool tulis tidak tampil di `tools/list` dan ditolak bila dipanggil |
-| `standard` (Standar) | read langsung; write langsung **hanya bila `draftCapable`**; write non-draft dan **semua critical** masuk antrian persetujuan |
+| `standard` (Standar) | read dan kelas `bebas` langsung (draf, pengajuan, dan langkah ringan seperti `so_submit`, `quot_send`, `party_create`); write lain dan **semua critical** masuk antrian persetujuan |
 | `direct` (Langsung) | write/critical dijalankan langsung sebagai aktor (tetap RBAC + gate normal handler; UI memberi peringatan) |
 
-Override per tool (`AiToolConfig`): `enabled=false` menyembunyikan tool; tier `must_approve` memaksa antrian untuk semua level; tier `auto` membuat tool langsung dijalankan (kecuali level `read`).
+**Kelas tool** (`server/src/mcp/toolPolicy.ts`, satu-satunya tempat keputusan per panggilan): `kendali` (24 tool yang memutus persetujuan atau mengendalikan pembukuan), `bebas` (langsung di level Standar), `biasa` (write lain tanpa pengaruh ke angka), `uang` (critical lain dan write yang mengubah posting berikutnya). Tool yang tidak terdaftar = `uang`. Kelas ditulis sebagai daftar nama, tidak pernah diturunkan dari teks dokumentasi, dan tidak mengubah apa pun untuk level Langsung selama pilihan pengaman mati. Di chat grup, sembilan langkah ringan (`so_submit`, `quot_send`, `quot_accept`, `quot_reject`, `proforma_send`, `notif_read`, `notif_read_all`, `party_create`, `inv_item_create`) tetap menunggu persetujuan.
+
+Override per tool (`AiToolConfig`): `enabled=false` menyembunyikan tool; tier `must_approve` memaksa antrian untuk semua level; tier `auto` membuat tool langsung dijalankan (kecuali level `read`). `PATCH` hanya mengubah kolom yang dikirim; `null` mengembalikan kolom itu ke bawaan registry.
 
 **Izin efektif satu panggilan = RBAC role user (modul + capability, dijalankan oleh handler asli) ∩ matriks tier di atas.** `tools/list` hanya memuat tool yang lolos modul/capability role + level AIRA; handler asli tetap penentu akhir.
 
@@ -89,7 +91,11 @@ Manusia di Entaris > Persetujuan:
   - Kembali ke versi sebelum ini: versi itu tidak mengenali kunci baru (berawalan orang), jadi panggilan lama yang dikirim ulang akan berjalan lagi. Matikan AIRA, periksa dan tutup dulu panggilan `uncertain`, dan minta agen tidak mengirim ulang panggilan dari sebelum pergantian. Kunci lama tanpa awalan yang berstatus `uncertain` akan dijawab sukses oleh versi itu; ubah dulu dengan `UPDATE mcp_call_logs SET decision = 'inflight' WHERE decision = 'uncertain' AND idempotency_key IS NOT NULL;` selagi server berhenti.
 - **Pilihan pengaman Admin** (`services/airaSwitches.ts`, tabel `aira_switches`): penjaga yang membatasi agen lebih dari levelnya. **Semua mati** sampai super-admin menyalakannya di Pengaturan > AIRA (MCP) > "Pengaman dan fitur lanjutan"; tidak ada baris = mati, dan migrasi, seed, atau variabel lingkungan tidak pernah menyalakannya. Selama mati, keputusan tier di atas tidak berubah. Dibaca pada tiap panggilan tulis tanpa cache.
   - `wajib_kunci`: panggilan tulis tanpa `idempotencyKey` ditolak di semua level (`IDEMPOTENCY_KEY_REQUIRED`). `pratinjau_tool` dan bacaan tidak terpengaruh.
-  - `tahan_sesudah_tak_pasti`: selama orang itu punya panggilan `uncertain` di tool yang sama (juga sesudah `sudahDicek`), setiap panggilan berikutnya menjadi permintaan persetujuan yang hanya diputus orang (`pending_approval` + `ditahan_oleh`), juga yang memang akan antre (level Standar, grup, `must_approve`), kecuali draf. Pemberitahuannya meminta pemutus mengecek dulu apakah transaksinya sudah tercatat. Panggilan yang persis sama tetap dijawab `needs_check` lebih dulu. Lepas sesudah kunci yang sama menemukan hasil aslinya atau orang menutup panggilan itu di riwayat.
+  - `tahan_sesudah_tak_pasti`: selama orang itu punya panggilan `uncertain` di tool yang sama (juga sesudah `sudahDicek`), setiap panggilan berikutnya ke tool kelas `uang` atau `kendali` menjadi permintaan persetujuan yang hanya diputus orang (`pending_approval` + `ditahan_oleh`), juga yang memang akan antre (level Standar, grup, `must_approve`). Pemberitahuannya meminta pemutus mengecek dulu apakah transaksinya sudah tercatat. Panggilan yang persis sama tetap dijawab `needs_check` lebih dulu. Lepas sesudah kunci yang sama menemukan hasil aslinya atau orang menutup panggilan itu di riwayat.
+  - `putusan_oleh_orang`: 14 tool yang memutus (`appr_approve`, `payreq_approve`, `gmr_approve`, dan sejenisnya) ditolak untuk agen di semua level dan hilang dari `tools/list`. Jawabannya `HUMAN_ONLY` + `layar` (tautan ke layarnya).
+  - `kendali_oleh_orang`: sama untuk 10 tool kendali pembukuan (tahun buku, kunci periode, akun sistem, saldo awal, aturan persetujuan, data perusahaan), `pay_record` dengan `isOpeningBalance`, dan `coa_create` dengan `mapAsCash`.
+  - Kedua pilihan itu juga ditegakkan di rutenya (`middleware/humanOnly.ts`): sesi `via=mcp` dijawab 403 `HUMAN_ONLY`. Permintaan AIRA yang sudah antre untuk tool itu kembali ke Pending bila disetujui selama pilihannya menyala. Pilihan tidak terbaca = 409 `AIRA_GUARDS_UNREADABLE`, tidak ada yang dijalankan.
+  - `kunci_auto`: setelan `auto` pada kelas `uang` dan `kendali` ditolak (409 `AIRA_AUTO_LOCKED`) dan yang sudah ada diabaikan. Level Langsung tidak terpengaruh.
   - Permintaan yang lahir dari pilihan pengaman ditandai server di payload (`hanya_orang`) dan hanya bisa diputus dari sesi manusia; `appr_approve`, `appr_reject`, dan `appr_request_revision` dijawab 403 `APPROVAL_HUMAN_ONLY`. Permintaan lain tidak terpengaruh.
   - Tabel belum ada = semua mati. Galat baca lain: bacaan jalan, panggilan tulis dan pratinjaunya dijawab "coba lagi" tanpa dijalankan.
   - Mengubahnya: super-admin aktif (dibaca ulang dari `users`), sesi tanpa `via`, alasan minimal 10 karakter, satu transaksi dengan baris audit `AIRA_SWITCH_CHANGED`. Bila audit gagal ditulis, mengetatkan tetap jadi dan melonggarkan batal.
@@ -126,7 +132,7 @@ Manusia di Entaris > Persetujuan:
 | Risk | Tier | Perilaku (level `standard`) |
 |---|---|---|
 | `read` | Auto | langsung (tetap dibatasi izin pemanggil) |
-| `write` | Draft/Approve | langsung bila `draftCapable` (membuat draft/pengajuan pending), selain itu antrian persetujuan |
+| `write` | Draft/Approve | langsung bila kelasnya `bebas`, selain itu antrian persetujuan |
 | `critical` | Wajib-Approve | selalu antrian persetujuan manusia |
 
 `draftCapable`, `postingEffect`, `confirm_template` menjadi bahan UI persetujuan (teks konfirmasi dirender dari template + argumen).

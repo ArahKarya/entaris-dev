@@ -4,6 +4,7 @@ import path from 'path';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { requirePerm } from '../middleware/auth';
+import { humanOnlyWhen } from '../middleware/humanOnly';
 import { validateBody } from '../utils/validate';
 import { RUPIAH, UpdateCompanySettingsSchema } from '../utils/schemas';
 import { logger } from '../lib/logger';
@@ -96,7 +97,7 @@ router.get('/company', async (req, res) => {
 });
 
 // PUT /api/settings/company (requires settings edit permission)
-router.put('/company', requirePerm('settings'), async (req, res) => {
+router.put('/company', humanOnlyWhen('kendali_oleh_orang'), requirePerm('settings'), async (req, res) => {
   const rawBody = req.body;
   const mergedBody = {
     ...rawBody,

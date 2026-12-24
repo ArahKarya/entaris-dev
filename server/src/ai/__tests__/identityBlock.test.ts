@@ -97,6 +97,15 @@ describe('renderIdentityBlock', () => {
     expect(t).toContain('Level AIRA: Standar');
   });
 
+  it('level Standar names the light steps that run at once, and in a group chat says that they wait', () => {
+    const line = (over: Partial<IdentityFacts>) => renderIdentityBlock(facts(over), NOW).split('\n').find((l) => l.startsWith('- Level AIRA:'));
+    expect(line({})).toMatch(/langkah ringan.*Sales Order.*langsung; tulis lain dan kritis menunggu persetujuan manusia/);
+    for (const airaTier of ['standard', 'direct']) {
+      expect(line({ airaTier, groupFloor: true })).toMatch(/Tool baca & draft langsung; di chat grup langkah ringan, tulis lain, dan kritis menunggu persetujuan manusia/);
+    }
+    expect(line({ airaTier: 'direct', effectiveTier: 'direct' })).toContain('dijalankan langsung');
+  });
+
   it('is pure: same input → same text; unfilled values are explicit', () => {
     const a = renderIdentityBlock(facts({ airaJabatan: null, company: null }), NOW);
     expect(a).toBe(renderIdentityBlock(facts({ airaJabatan: null, company: null }), NOW));

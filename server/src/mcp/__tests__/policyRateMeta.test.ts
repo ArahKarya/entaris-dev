@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { decideForTool, effectiveUserTier } from '../policy';
+import { effectiveUserTier } from '../policy';
 import { checkRate, resetRateLimits } from '../rateLimit';
 import { cariTool, dokumenTool, whoami, metaToolDefs } from '../meta';
 import { inputSchemaFor, toMcpTool } from '../schema';
@@ -7,54 +7,13 @@ import { getTool, listTools } from '../../ai/registry';
 import type { AllowedTool } from '../toolAccess';
 import type { EffectiveTool, ToolParam } from '../../ai/types';
 
-const T = (risk: 'read' | 'write' | 'critical', draftCapable = false) => ({ risk, draftCapable });
-
-describe('decideForTool (tier matrix)', () => {
-  it('read tools always execute, even for read-level users', () => {
-    for (const u of ['read', 'standard', 'direct'] as const) expect(decideForTool(T('read'), 'auto', false, u)).toBe('execute');
-  });
-
-  it('read-level users cannot write/critical (deny)', () => {
-    expect(decideForTool(T('write', true), 'draft', false, 'read')).toBe('deny');
-    expect(decideForTool(T('critical'), 'must_approve', false, 'read')).toBe('deny');
-  });
-
-  it('standard: draftCapable write executes; other write + all critical are queued', () => {
-    expect(decideForTool(T('write', true), 'draft', false, 'standard')).toBe('execute');
-    expect(decideForTool(T('write', false), 'draft', false, 'standard')).toBe('queue');
-    expect(decideForTool(T('critical', false), 'must_approve', false, 'standard')).toBe('queue');
-    // critical + draftCapable (e.g. prod_draft_post) is STILL queued
-    expect(decideForTool(T('critical', true), 'must_approve', false, 'standard')).toBe('queue');
-  });
-
-  it('direct: write and critical execute directly', () => {
-    expect(decideForTool(T('write', false), 'draft', false, 'direct')).toBe('execute');
-    expect(decideForTool(T('critical', false), 'must_approve', false, 'direct')).toBe('execute');
-  });
-
-  it('an explicit admin override pins the tier regardless of user level', () => {
-    expect(decideForTool(T('write', true), 'must_approve', true, 'direct')).toBe('queue');
-    expect(decideForTool(T('critical'), 'auto', true, 'standard')).toBe('execute');
-    expect(decideForTool(T('critical'), 'auto', true, 'read')).toBe('deny');
-  });
-
+describe('effectiveUserTier', () => {
   it('group floor downgrades direct to standard; unknown values fall back to standard', () => {
     expect(effectiveUserTier('direct', true)).toBe('standard');
     expect(effectiveUserTier('direct', false)).toBe('direct');
     expect(effectiveUserTier('read', true)).toBe('read');
     expect(effectiveUserTier('weird', false)).toBe('standard');
     expect(effectiveUserTier(null, false)).toBe('standard');
-  });
-});
-
-describe('recurring template tools (E7-R5)', () => {
-  it('rec_create, rec_update and rec_delete are not draft-capable: a standard user is queued for approval', () => {
-    for (const name of ['rec_create', 'rec_update', 'rec_delete']) {
-      const tool = getTool(name)!;
-      expect(tool.draftCapable, name).toBe(false);
-      expect(decideForTool(tool, 'draft', false, 'standard'), name).toBe('queue');
-      expect(decideForTool(tool, 'draft', false, 'direct'), name).toBe('execute');
-    }
   });
 });
 
@@ -182,7 +141,7 @@ describe('meta tools', () => {
       allowed,
     ).structured as any;
     expect(r.actor).toMatchObject({ nama: 'Budi', jabatan: 'Kasir', role: 'Accountant' });
-    expect(r.aira).toMatchObject({ level: 'direct', level_efektif: 'standard', lantai_grup: true });
+    expect(r.aira).toMatchObject({ level: 'direct', level_efektif: 'standard', lantai_grup: true, arti: expect.stringContaining('di chat grup langkah ringan') });
     expect(r.total_tool).toBe(3);
   });
 });

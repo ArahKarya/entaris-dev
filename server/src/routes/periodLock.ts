@@ -5,6 +5,7 @@ import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
+import { humanOnlyWhen } from '../middleware/humanOnly';
 import { validateBody } from '../utils/validate';
 import { SetPeriodLockSchema } from '../utils/schemas';
 import { handleRouteError } from '../utils/errors';
@@ -23,7 +24,7 @@ router.get('/', async (_req, res) => {
 
 // PUT /api/period-lock — set, move or clear (lockDate null or clear: true) the lock date. Requires period.lock;
 // a reason is required when the date moves back or is cleared.
-router.put('/', requireCap('period.lock'), async (req: AuthRequest, res) => {
+router.put('/', humanOnlyWhen('kendali_oleh_orang'), requireCap('period.lock'), async (req: AuthRequest, res) => {
   const body = validateBody(SetPeriodLockSchema, req.body ?? {}, res);
   if (!body) return;
   try {

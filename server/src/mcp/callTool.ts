@@ -24,8 +24,11 @@ import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
 import { neutralizeDeep } from './resultSource';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
-import { allowedToolsFor, applyGuards, decideCall, loadActiveTools, type GuardedVerdict, type ToolEntry } from './toolAccess';
+import { allowedToolsFor, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
+import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
+import { entarisLink } from '../services/approvalGate';
+import { HUMAN_ONLY } from './constants';
 
 export interface CallContext {
   token: McpToken;
@@ -153,11 +156,18 @@ async function runMeta(ctx: CallContext, name: string, args: Record<string, unkn
 
 interface CheckedCall {
   entry: ToolEntry;
-  verdict: Exclude<GuardedVerdict, { decision: 'retry' }>;
+  verdict: Extract<CallVerdict, { keyRequired: boolean }>;
   args: Record<string, unknown>;
   idempotencyKey?: string;
   /** The agent says it checked the data of an earlier uncertain call. */
   checked: boolean;
+}
+
+/** Refusal of something an option of the Admin leaves to people, with the screen where they do it. */
+function humanOnlyOutcome({ option, screen }: HumanOnlyLock): Outcome {
+  const link = entarisLink(screen);
+  const message = `Tidak dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[option].name}". Ini hanya dilakukan orang di layar Entaris: ${link}. Beri tahu pengguna, dan jangan mencoba jalan lain.`;
+  return { result: errorResult(message, { code: HUMAN_ONLY, layar: link }), decision: 'denied', httpStatus: 403, error: 'human_only' };
 }
 
 /** Tool aktif, tier + RBAC, argumen wajib dan valid: sama untuk panggilan dan pratinjau. */
@@ -175,14 +185,14 @@ async function checkDomainCall(
     };
   }
   const { tool } = entry;
-  const own = await decideCall(entry, ctx.actor);
-  if (own.decision === 'deny') {
-    const msg = own.reason === 'tier'
+  const verdict = await decideCall(entry, ctx.actor, rawArgs);
+  if (verdict.decision === 'deny') {
+    if (verdict.reason === 'human_only') return { ok: false, risk: tool.risk, outcome: humanOnlyOutcome(verdict.lock) };
+    const msg = verdict.reason === 'tier'
       ? `Level akses AIRA Anda (${effectiveUserTier(ctx.actor.airaTier, ctx.actor.groupFloor)}) hanya mengizinkan tool baca. Tool '${name}' bersifat ${tool.risk}.`
       : `Akses ditolak: peran ${ctx.actor.role} tidak memiliki izin untuk '${name}' (modul ${tool.module}).`;
-    return { ok: false, risk: tool.risk, outcome: { result: errorResult(msg), decision: 'denied', error: own.reason } };
+    return { ok: false, risk: tool.risk, outcome: { result: errorResult(msg), decision: 'denied', error: verdict.reason } };
   }
-  const verdict: GuardedVerdict = tool.risk === 'read' ? { ...own, keyRequired: false } : await applyGuards(tool, ctx.actor.id, own.decision);
   if (verdict.decision === 'retry') {
     return { ok: false, risk: tool.risk, outcome: { result: errorResult('Tidak dijalankan: pilihan pengaman AIRA sedang tidak terbaca. Coba lagi sebentar; bila berulang hubungi admin.'), decision: 'error', httpStatus: 503, error: 'guards_unreadable' } };
   }

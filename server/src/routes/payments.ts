@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
+import { humanOnlyWhen } from '../middleware/humanOnly';
 import { validateBody } from '../utils/validate';
 import { CancelReasonSchema, CreatePaymentSchema } from '../utils/schemas';
 import { cancelTrail } from '../utils/cancelClaim';
@@ -168,7 +169,7 @@ router.get('/:id', async (req, res) => {
 // POST /api/payments — record payment/receipt
 // POST /api/payments — record payment/receipt. All 6 paymentType branches
 // + auto-allocate live in services/paymentSubmit.ts.
-router.post('/', async (req: AuthRequest, res) => {
+router.post('/', humanOnlyWhen('kendali_oleh_orang', (req) => !!req.body?.isOpeningBalance), async (req: AuthRequest, res) => {
   const body = validateBody(CreatePaymentSchema, req.body, res);
   if (!body) return;
 

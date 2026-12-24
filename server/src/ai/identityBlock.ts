@@ -70,10 +70,11 @@ export function tierLabel(tier: string): string {
 }
 
 /** Arti satu baris dari level AIRA efektif (dipakai `whoami.aira.arti` dan blok identitas). */
-export function tierMeaning(effective: string): string {
+export function tierMeaning(effective: string, groupFloor = false): string {
   if (effective === 'read') return 'Hanya tool baca.';
   if (effective === 'direct') return 'Tool tulis/kritis dijalankan langsung atas nama Anda (tetap tunduk pada RBAC).';
-  return 'Tool baca & draft langsung; tulis non-draft dan kritis menunggu persetujuan manusia.';
+  if (groupFloor) return 'Tool baca & draft langsung; di chat grup langkah ringan, tulis lain, dan kritis menunggu persetujuan manusia.';
+  return 'Tool baca, draft, dan langkah ringan tanpa pengaruh ke angka (mis. mengajukan Sales Order, mengirim penawaran, membuat Customer) langsung; tulis lain dan kritis menunggu persetujuan manusia.';
 }
 
 export function toolsetHash(summary: ReadonlyArray<ToolsetSummary>): string {
@@ -185,7 +186,7 @@ export function renderIdentityBlock(f: IdentityFacts, now: Date): string {
     `- ID pengguna Entaris: ${f.userId}`,
     `- Peran di Entaris: ${f.roleLabel} (kunci: ${f.roleKey})`,
     `- Jabatan AIRA: ${f.airaJabatan?.trim() || '(tidak diisi)'}`,
-    `- Level AIRA: ${tierLabel(f.effectiveTier)} — ${tierMeaning(f.effectiveTier)}`,
+    `- Level AIRA: ${tierLabel(f.effectiveTier)} — ${tierMeaning(f.effectiveTier, f.groupFloor)}`,
     `- Perusahaan: ${f.company ?? '(belum diisi)'}`,
     `- Waktu sekarang: ${formatNow(now)}`,
     `- Kanal: ${channelText}`,

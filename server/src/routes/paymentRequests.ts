@@ -21,6 +21,7 @@ import multer from 'multer';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { requireCap, type AuthRequest } from '../middleware/auth';
+import { humanOnlyWhen } from '../middleware/humanOnly';
 import { cancelTrail } from '../utils/cancelClaim';
 import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
@@ -498,7 +499,7 @@ router.post('/:id/submit', async (req: AuthRequest, res) => {
   });
 });
 
-router.post('/:id/approve', async (req: AuthRequest, res) => {
+router.post('/:id/approve', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   const body = validateBody(PaymentRequestDecisionSchema, req.body ?? {}, res);
   if (!body) return;
   const ctx = await viewerOf(req);
@@ -509,7 +510,7 @@ router.post('/:id/approve', async (req: AuthRequest, res) => {
 });
 
 for (const [path, mode] of [['reject', 'REJECT'], ['return', 'RETURN']] as const) {
-  router.post(`/:id/${path}`, async (req: AuthRequest, res) => {
+  router.post(`/:id/${path}`, humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
     const body = validateBody(PaymentRequestReasonSchema, req.body, res);
     if (!body) return;
     const ctx = await viewerOf(req);
@@ -592,7 +593,7 @@ router.post('/:id/settlement/submit', async (req: AuthRequest, res) => {
 });
 
 // Supervisor approval (Finance step is /settlement/post).
-router.post('/:id/settlement/approve', async (req: AuthRequest, res) => {
+router.post('/:id/settlement/approve', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   const body = validateBody(PaymentRequestDecisionSchema, req.body ?? {}, res);
   if (!body) return;
   const ctx = await viewerOf(req);
@@ -602,7 +603,7 @@ router.post('/:id/settlement/approve', async (req: AuthRequest, res) => {
   });
 });
 
-router.post('/:id/settlement/return', async (req: AuthRequest, res) => {
+router.post('/:id/settlement/return', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   const body = validateBody(PaymentRequestReasonSchema, req.body, res);
   if (!body) return;
   const ctx = await viewerOf(req);
