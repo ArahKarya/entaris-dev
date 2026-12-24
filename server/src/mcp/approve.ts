@@ -4,6 +4,7 @@
 import type { ApprovalRequest, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import { notifyApprovalFailed } from '../services/approvalFailureNotice';
 import { notifyUsers } from '../services/notificationService';
 import { executeApprovedToolCall, type QueuedToolPayload } from './queue';
 import { explainExecutionError } from './idShape';
@@ -52,12 +53,14 @@ export async function approveQueuedToolCall(
 
   if (!exec.ok) {
     // Tak ada efek (handler menolak / aktor tak valid) → kembali Pending; approver boleh menolak.
-    const failed = { ...(original ?? {}), lastError: explainExecutionError(exec.error ?? 'Eksekusi gagal.'), lastErrorAt: new Date().toISOString() };
+    const reason = explainExecutionError(exec.error ?? 'Eksekusi gagal.');
+    const failed = { ...(original ?? {}), lastError: reason, lastErrorAt: new Date().toISOString() };
     await prisma.approvalRequest.update({
       where: { id: request.id },
       data: { status: 'Pending', payload: failed as unknown as Prisma.InputJsonValue },
     });
     logger.warn({ requestId: request.id, error: exec.error }, 'MCP: eksekusi pengajuan AIRA gagal; dikembalikan ke Pending');
+    await notifyApprovalFailed(request, original?.confirm || original?.tool || 'Permintaan', reason);
     return { ok: false, error: `Eksekusi gagal: ${exec.error ?? 'tidak diketahui'}`, ...(exec.code ? { code: exec.code } : {}) };
   }
 

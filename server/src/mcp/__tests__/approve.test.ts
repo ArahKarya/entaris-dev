@@ -11,6 +11,7 @@ const m = vi.hoisted(() => {
       aiSetting: { findFirst: vi.fn().mockResolvedValue({ agenticEnabled: true }) },
       aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
       auditLog: { create: vi.fn().mockResolvedValue({}), findFirst: vi.fn().mockResolvedValue(null) },
+      notification: { findFirst: vi.fn().mockResolvedValue(null) },
     },
     selfDecisionReason: null as string | null,
     callHandler: vi.fn(),
@@ -127,7 +128,8 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     const upd = m.db.approvalRequest.update.mock.calls[0][0].data;
     expect(upd.status).toBe('Pending');
     expect(upd.payload.lastError).toContain('Stok tidak mencukupi.');
-    expect(m.notifyUsers).not.toHaveBeenCalled();
+    expect(m.notifyUsers).toHaveBeenCalledTimes(1);
+    expect(m.notifyUsers).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userIds: ['u1'], type: 'approval_failed', message: expect.stringContaining('Stok tidak mencukupi.') }));
     expect(r).not.toHaveProperty('code');
   });
 
