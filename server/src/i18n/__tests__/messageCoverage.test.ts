@@ -135,6 +135,11 @@ const IGNORED = new Set<string>([
   'The closed-year snapshot does not match its own hash: it was edited or is incomplete',
   'None of the fiscal years in the snapshot exist here: it was taken from another database',
   '{0} already exists and is not overwritten, it may be the snapshot of the first run (R0): use another --out',
+  // Prune of the year-close baseline (services/repair/baselinePrune.ts), CLI only.
+  'Close check {0} is not registered',
+  'The baseline row {0} {1} is not {2} any more',
+  'The baseline of {0} was captured before and pruned since; a check is captured once.',
+  'Undo refused: the baseline of a closed year is not changed: {0}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */

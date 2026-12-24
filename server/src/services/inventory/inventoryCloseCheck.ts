@@ -126,15 +126,20 @@ async function accountBaselineTotal(tx: Tx): Promise<Decimal | null> {
   return rows.length === 0 ? null : rows.reduce((s, r) => s.plus(r.amount.toString()), new Decimal(0));
 }
 
-/** Gathers the facts for `fy` (read-only) and splits them into the two checks' items. */
-export async function inventoryCloseCheckItems(tx: Tx, fy: CloseCheckYear): Promise<InventoryCloseItems> {
+/** What both checks know about the year end of `fy`: every inventory account, those without a difference included. Read-only. */
+export async function inventoryCloseFacts(tx: Tx, fy: CloseCheckYear): Promise<InventoryCloseFacts> {
   const diffs = await findInventoryGlDiffs(tx, { asOf: fy.lt });
-  const [valueUnknownFrom, accountsMoved, baseTotal] = await Promise.all([
+  const [valueUnknownFrom, accountsMoved, baselineTotal] = await Promise.all([
     accountsBeforeValueBook(tx, fy.endDay),
     inventoryAccountsMovedSince(tx, fy.lt),
     accountBaselineTotal(tx),
   ]);
-  return inventoryCloseItems({ diffs, valueUnknownFrom, accountsMoved, accountBaselineTotal: baseTotal }, fy);
+  return { diffs, valueUnknownFrom, accountsMoved, accountBaselineTotal: baselineTotal };
+}
+
+/** Gathers the facts for `fy` (read-only) and splits them into the two checks' items. */
+export async function inventoryCloseCheckItems(tx: Tx, fy: CloseCheckYear): Promise<InventoryCloseItems> {
+  return inventoryCloseItems(await inventoryCloseFacts(tx, fy), fy);
 }
 
 export const inventoryVsGlCloseCheck: CloseCheck = {

@@ -33,6 +33,11 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     // 11.I2 reads JV-: 'accept' on cause cancelled-jv-unbacked, and on cancelled-jv-shared with value_row 'no'.
     decisionKey: 'ITEM-<inventoryItemId>,JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
+  {
+    // The prune mode (--prune); the capture of the same file is older and not a run.
+    script: 'e1-close-baseline', runbook: [{ stage: 'R9', order: 1 }], lockSteps: [], detection: ['Year-close checklist: items covered by the baseline'],
+    decisionKey: '<check-id>/<item-key-url-encoded>', undo: 'full', undoBlockedBy: [],
+  },
 ];
 
 export function registryEntry(script: string, registry: readonly RepairRegistryEntry[] = REPAIR_REGISTRY): RepairRegistryEntry | null {

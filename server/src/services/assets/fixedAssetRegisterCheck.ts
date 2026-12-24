@@ -73,16 +73,15 @@ function explainedBy(difference: Decimal, left: readonly Decimal[]): Decimal {
 }
 
 /**
- * The accounts whose ledger balance at the end of `asOf` differs from the asset register: every account
- * the register uses, plus those mapped to FIXED_ASSET or ACCUM_DEPRECIATION (a balance no asset was
- * registered for). [] = the register matches.
+ * Every account the asset register uses on `asOf`, plus those mapped to FIXED_ASSET or ACCUM_DEPRECIATION
+ * (a balance no asset was registered for), with the ledger balance next to the register.
  *
- * An account has up to two rows, which add up to its balance and its difference: what the assets
+ * An account has two rows, which add up to its balance and its difference: what the assets
  * disposed of without a journal explain (note legacyDisposed, register 0), and the rest without a note.
  * An opposite difference on the same account can hide an old disposal here, so a caller that has to name
  * them all reads legacyDisposed of assetRegisterAsOf as well.
  */
-export async function findFixedAssetRegisterDiffs(db: Db, { asOf }: { asOf: Day }): Promise<FixedAssetRegisterDiff[]> {
+export async function compareFixedAssetAccounts(db: Db, asOf: Day): Promise<FixedAssetRegisterDiff[]> {
   const { accounts: registered, legacyDisposed } = await assetRegisterAsOf(db, asOf);
   const register = new Map(registered.map((r) => [r.accountId, r.register]));
   const accounts = await db.account.findMany({
@@ -101,12 +100,19 @@ export async function findFixedAssetRegisterDiffs(db: Db, { asOf }: { asOf: Day 
     const own = register.get(accountId) ?? ZERO;
     const explained = explainedBy(gl.sub(own), legacyDisposed.map((row) => legacyLeftOn(account, row)));
     const rest = gl.sub(explained);
-    const rows: FixedAssetRegisterDiff[] = [
+    return [
       { accountId, accountNumber, name, gl: explained, register: ZERO, difference: explained, note: 'legacyDisposed' },
       { accountId, accountNumber, name, gl: rest, register: own, difference: rest.sub(own) },
     ];
-    return rows.filter((row) => !row.difference.isZero());
   });
+}
+
+/**
+ * The accounts whose ledger balance at the end of `asOf` differs from the asset register, the rows of
+ * compareFixedAssetAccounts with a difference; [] = the register matches.
+ */
+export async function findFixedAssetRegisterDiffs(db: Db, { asOf }: { asOf: Day }): Promise<FixedAssetRegisterDiff[]> {
+  return (await compareFixedAssetAccounts(db, asOf)).filter((row) => !row.difference.isZero());
 }
 
 /**

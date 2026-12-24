@@ -39,7 +39,7 @@ type StepAccounts = Pick<RoleTrailStep, 'fromAccountId' | 'toAccountId'>;
  * account no reclass touched is not in it. The steps are of all roles, so a role can join accounts that
  * only another role's balance went through.
  */
-function linkedAccounts(steps: readonly StepAccounts[]): ReadonlyMap<string, readonly string[]> {
+export function linkedAccounts(steps: readonly StepAccounts[]): ReadonlyMap<string, readonly string[]> {
   return steps.reduce<ReadonlyMap<string, readonly string[]>>((links, { fromAccountId: from, toAccountId: to }) => {
     const joined = [...new Set([...(links.get(from) ?? []), ...(links.get(to) ?? []), from, to])];
     return new Map([...links, ...joined.map((id) => [id, joined] as const)]);
@@ -75,7 +75,7 @@ export function registerItems(rows: readonly RegisterDifference[], steps: readon
 }
 
 /** A year that ended before the cut-over has no register: the registers start with the cut-over balances. */
-async function endedBeforeCutover(tx: Tx, fy: CloseCheckYear): Promise<boolean> {
+export async function endedBeforeCutover(tx: Tx, fy: CloseCheckYear): Promise<boolean> {
   const cutover = await storedCutoverDay(tx);
   return cutover !== null && fy.endDay < cutover;
 }

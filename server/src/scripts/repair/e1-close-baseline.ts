@@ -16,8 +16,18 @@
 // as of the year end under such a key (yearEndAmounts: the three register checks) are not captured for a
 // closed year. With several open years and different amounts in the CSV, name the year with --fy.
 //
+// --prune is another mode (plan step 11, PR-11.X1): after the data repairs it lowers the rows to the differences
+// that are left and removes those of 0 (services/repair/baselinePrune.ts). A row that blocks today and would be
+// accepted once lowered needs 'apply' in the decision column and a second dry run. It is a repair run on the framework
+// of lib/repairCli.ts, with its dry run, approval and undo; a capture never uses it. --undo and --close take a
+// prune run back or end it, without --prune.
+//
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e1-close-baseline.js [--fy <name>] [--check <id> ...] [--apply [--allow-existing]] [--out file.csv]
+//   node dist/scripts/repair/e1-close-baseline.js --prune [--decisions <csv>] [--out file.csv]
+//   node dist/scripts/repair/e1-close-baseline.js --prune --apply --approved-plan <manifest> --approved-hash <12 characters>
+//     [--decisions <csv>] --approved-by "<accountant>" --approval-ref "<memo number>" --operator-user <username> [--out file.csv]
+//   node dist/scripts/repair/e1-close-baseline.js --undo <runId> --approved-by ... --approval-ref ... --operator-user ...
 //   (or `npx tsx src/scripts/repair/e1-close-baseline.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
@@ -34,6 +44,20 @@ import {
 // The checks other modules register (ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl,
 // fixed-asset-register, guarantee-register, employee-advance-register), so --check knows them.
 import '../../services/closeCheckPlugins';
+import { assertNeverPruned, baselinePruneStep, baselinePruneUndo, planBaselinePrune } from '../../services/repair/baselinePrune';
+import type { BaselineScope } from '../../services/repair/baselineAmounts';
+import { repairMain, type RepairScript } from './lib/repairCli';
+
+/** The prune as a repair script; `scope` limits it to some baseline rows, for tests. */
+export function pruneScript(scope: BaselineScope = {}): RepairScript {
+  return {
+    name: 'e1-close-baseline', version: 1, switches: ['prune'],
+    plan: (tx) => planBaselinePrune(tx, scope), step: baselinePruneStep(scope), undo: baselinePruneUndo,
+  };
+}
+
+/** The arguments of a prune run; everything else is the capture. */
+export const isPrune = (argv: readonly string[]): boolean => argv.some((a) => ['--prune', '--undo', '--close'].includes(a));
 
 interface Options {
   apply: boolean;
@@ -78,7 +102,10 @@ async function main() {
   const checks = baselineCaptureChecks(opts.checks);
   const checkIds = checks.map((c) => c.id);
   const existing = await prisma.closeCheckBaseline.count();
-  if (opts.apply) await assertBaselineCaptureAllowed(prisma, { checkIds: opts.checks, allowExisting: opts.allowExisting });
+  if (opts.apply) {
+    await assertBaselineCaptureAllowed(prisma, { checkIds: opts.checks, allowExisting: opts.allowExisting });
+    await assertNeverPruned(prisma, checkIds);
+  }
 
   const rows: Row[] = [];
   for (const y of years) {
@@ -119,9 +146,14 @@ async function main() {
   if (!opts.apply && added.length > 0) console.log('Nothing written. Re-run with --apply after review.');
 }
 
-main()
-  .catch((e) => {
-    console.error(e);
-    process.exitCode = 1;
-  })
-  .finally(() => prisma.$disconnect());
+if (typeof require !== 'undefined' && require.main === module) {
+  if (isPrune(process.argv.slice(2))) void repairMain(pruneScript());
+  else {
+    main()
+      .catch((e) => {
+        console.error(e);
+        process.exitCode = 1;
+      })
+      .finally(() => prisma.$disconnect());
+  }
+}
