@@ -9,6 +9,7 @@ import { executeApprovedToolCall, type QueuedToolPayload } from './queue';
 import { explainExecutionError } from './idShape';
 import { approvalSnapshotWhere } from '../services/approvalClaim';
 import { AI_TOOL_EXECUTING } from './constants';
+import { handOnRequestFiles } from './requestDocument';
 import { AIRA_NEEDS_CHECK, NEEDS_CHECK_MESSAGE, markNeedsCheck } from './needsCheck';
 
 export interface AiToolApprovalOutcome {
@@ -73,6 +74,7 @@ export async function approveQueuedToolCall(
       payload: exec.payload as unknown as Prisma.InputJsonValue,
     },
   });
+  await handOnRequestFiles(request.id, original, exec.answer);
   const what = original?.confirm || original?.tool || 'Permintaan';
   await notifyUsers(prisma, {
     userIds: [request.requestedBy],

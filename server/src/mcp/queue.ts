@@ -195,7 +195,7 @@ export function findAuditedAnswer(userId: string, by: 'approvalId' | 'callId', i
  * pengajuan ke Pending agar approver bisa menolak / mencoba lagi. Gagal tidak pasti (timeout,
  * abort, jaringan, 5xx, 409 IDEMPOTENCY_NEEDS_CHECK/IN_FLIGHT) → {ok:false, uncertain:true}: NeedsCheck.
  */
-export async function executeApprovedToolCall(request: ApprovalRequest, deps: { call?: typeof callHandler } = {}): Promise<ApprovedExecution & { payload?: QueuedToolPayload; documentId?: string }> {
+export async function executeApprovedToolCall(request: ApprovalRequest, deps: { call?: typeof callHandler } = {}): Promise<ApprovedExecution & { payload?: QueuedToolPayload; documentId?: string; answer?: unknown }> {
   const payload = request.payload as unknown as QueuedToolPayload | null;
   if (!payload?.tool) return { ok: false, error: 'Payload pengajuan AIRA tidak valid.' };
   const tool = getTool(payload.tool);
@@ -252,5 +252,5 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
     ...payload,
     result: { status: res.status, at: new Date().toISOString(), summary: redactForStorage(formatted.structured.data), ...(forwardedTo ? { approvalId: forwardedTo } : {}) },
   };
-  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, forwardedTo, payload: next };
+  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, forwardedTo, payload: next, answer };
 }
