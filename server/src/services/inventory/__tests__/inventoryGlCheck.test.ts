@@ -144,6 +144,19 @@ describe('findInventoryGlDiffs', () => {
     expect(mocks.findNonJournalAle).toHaveBeenCalledWith(db, { referenceIds: ['pi-1', 'si-9'], duplicatesOnly: true });
   });
 
+  it('counts a journal against document-typed rows with those rows, not as a difference with the value book', async () => {
+    const db = fakeDb({
+      answers: {
+        journal: [{ account_id: 'a140', amount: '300000.00', outside: null }, { account_id: 'a140', amount: '20000.00', outside: 'document-rows' }],
+        nonJournal: [{ account_id: 'a140', reference_type: 'SalesInvoice', reference_id: 'si-9', fiscal_year_id: 'fy', amount: '-20000.00' }],
+        book: [{ account_id: 'a140', book: '300000.00', qty_avg: '300000.00', phantom: '0.00' }],
+      },
+    });
+    const row = (await findInventoryGlDiffs(db as never)).accounts.find((a) => a.accountId === 'a140')!;
+    expect([row.gl, row.nonJournalOther, row.difference].map((v) => v.toFixed(2))).toEqual(['300000.00', '0.00', '0.00']);
+    expect(hasInventoryGlReconciliation(row)).toBe(false);
+  });
+
   it('takes the uninvoiced delivery note out of the difference as a reconciliation item', async () => {
     const db = fakeDb({
       answers: {

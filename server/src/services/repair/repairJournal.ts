@@ -11,6 +11,7 @@ import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { recalcPartyOutstanding } from '../../utils/accountBalance';
 import { businessToday } from '../../utils/businessDate';
+import type { SystemAccountRole } from '../../types/systemAccounts';
 import type { CancelTrail } from '../../utils/cancelClaim';
 import { generateDocumentNumber } from '../../utils/documentNumber';
 import { BusinessError } from '../../utils/errors';
@@ -99,6 +100,9 @@ export interface PostedRepairJournal {
   created: boolean;
 }
 
+/** A group that holds one of these as well is no inventory group: its other accounts may be anything. */
+export const MIXED_GROUP_ROLES = ['CASH', 'EMPLOYEE_ADVANCE'] as const satisfies readonly SystemAccountRole[];
+
 /**
  * Not a stock account by role, but in the group of one: findInventoryGlDiffs compares those too. The
  * group is skipped when it also holds cash or employee advances, as in cashBookRule.
@@ -106,7 +110,7 @@ export interface PostedRepairJournal {
 const OUTSIDE_INVENTORY_RULE: PostableRule = {
   ...DOCUMENT_RULE,
   allowGroupOrInactive: true,
-  outsideGroupOf: { role: 'INVENTORY', code: REPAIR_INVENTORY_ACCOUNT, unlessHolds: ['CASH', 'EMPLOYEE_ADVANCE'] },
+  outsideGroupOf: { role: 'INVENTORY', code: REPAIR_INVENTORY_ACCOUNT, unlessHolds: MIXED_GROUP_ROLES },
 };
 
 /** For an account whose every line takes its balance off (RepairJournalLine.from). */

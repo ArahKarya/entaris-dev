@@ -217,7 +217,7 @@ d('dry run reads', () => {
       row('I', guarantee, { impact: [impact(0, 'akun-lain')] }), row('J', guarantee, { impact: [impact(0), impact(100, 'akun-lain', 0)] }),
       // Rows a script writes itself propose nothing; a row it may write by decision is not ready to post.
       row('R', retained, { cls: 'repair' }), row('V', retained, { cls: 'irreversible' }), row('E', retained, { cls: 'handled-elsewhere' }),
-      row('P', retained, { choices: ['correct-today', 'skip'] }),
+      row('P', retained, { choices: ['correct-today', 'skip'] }), row('S', retained, { choices: ['', 'skip'] }),
     ]));
     const of = (key: string) => rows.filter((r) => r.key === key);
     expect(of('T').map((r) => [r.accountNumber, r.counter, r.status])).toEqual([[retained, sales, 'proposed'], [retained, null, 'proposed']]);
@@ -227,6 +227,8 @@ d('dry run reads', () => {
     expect(of('H').map((r) => r.status)).toEqual(['proposed', 'proposed']);
     expect([...of('I'), ...of('J')].map((r) => r.status)).toEqual(['review', 'review', 'review', 'review']);
     expect([...of('R'), ...of('V'), ...of('E')]).toEqual([]);
+    // A row its script can only skip is nobody's but the accountant's: the proposal stands.
+    expect(of('S').map((r) => r.status)).toEqual(['proposed', 'proposed']);
     expect(of('P')[0]).toMatchObject({ status: 'review', finding: expect.stringContaining(`decided in ${SCRIPT}: correct-today|skip`) });
   });
 });
@@ -439,6 +441,17 @@ d('command line', () => {
     await refused([...args, '--out', file('lagi.csv')], 'already used by run');
     const runId = result.find((l) => l.includes(`,${prefix}-A,`))?.split(',').at(-2) ?? '';
     await refused([...args, '--resume', runId], 'cannot be resumed');
+  });
+
+  it('a script with blockers is dry-run with their names, and its apply is refused before the run starts', async () => {
+    const prefix = await accounts('A');
+    const blocked: RepairScript = { ...toyScript(prefix), blockers: async () => ['e11-lain first'] };
+    const dry = await cli(blocked, ['--out', file('blokir.csv')]);
+    expect(dry).toMatchObject({ code: 0, text: expect.stringContaining('An apply would be refused: e11-lain first') });
+    const args = memo('blokir.manifest.json', (manifestOf('blokir.manifest.json').approvalHash ?? '').slice(0, 12));
+    const runs = await prisma.auditLog.count();
+    expect(await cli(blocked, [...args, '--out', file('blokir-hasil.csv')], { audit })).toMatchObject({ code: 2, text: expect.stringContaining('Refused: e11-lain first') });
+    expect([await namesOf(prefix), await prisma.auditLog.count()]).toEqual([{ A: 'nama lama' }, runs]);
   });
 
   it('exits 3 when every approved row changed, without using up the approval', async () => {

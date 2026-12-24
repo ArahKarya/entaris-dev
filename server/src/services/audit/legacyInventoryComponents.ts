@@ -51,6 +51,8 @@ export interface InventoryComponent extends OriginYear {
   date: Date | null;
   /** Effect on ledger - value book; null when it cannot be valued. */
   amount: Decimal | null;
+  /** The item's ValuationBaseline row was written after it and took its difference in: before the baseline, whatever its date. */
+  inBaseline?: boolean;
 }
 
 const baselineWhere = { referenceType: VALUATION_BASELINE_REFERENCE, isCancelled: false } satisfies Prisma.StockMovementWhereInput;
@@ -96,51 +98,75 @@ async function classParts(tx: Tx, idByNumber: ReadonlyMap<string, string>): Prom
   }));
 }
 
-/**
- * Runs costed at the batch before the value ledger: posted before the item's ValuationBaseline row, which took
- * their difference in. A later input went out at the book average, whatever the replay says. An item without
- * that row needs no other cut: the release wrote one wherever the movements did not explain the value.
- */
-async function oldBatchCostRuns(tx: Tx) {
-  const runs = (await findBatchCostRuns(tx)).filter((r) => !new Decimal(r.difference).isZero());
+/** Whether something of an item happened before its ValuationBaseline row was written, which took the difference in. */
+async function writtenBeforeBaseline(tx: Tx, itemIds: readonly string[]): Promise<(itemId: string, at: Date) => boolean> {
   const baselines = await tx.stockMovement.groupBy({
-    by: ['itemId'], where: { ...baselineWhere, itemId: { in: [...new Set(runs.map((r) => r.itemId))] } }, _max: { createdAt: true },
+    by: ['itemId'], where: { ...baselineWhere, itemId: { in: [...new Set(itemIds)] } }, _max: { createdAt: true },
   });
   const baselineAt = new Map(baselines.map((b) => [b.itemId, b._max.createdAt]));
-  return runs.filter((r) => {
-    const at = baselineAt.get(r.itemId);
-    return at ? r.postedAt < at : false;
-  });
+  return (itemId, at) => {
+    const written = baselineAt.get(itemId);
+    return written ? at < written : false;
+  };
 }
 
 /** Production runs costed at the batch (E6-R3), and those cancelled or edited after their output went out (E6-R10). */
 async function productionParts(tx: Tx): Promise<Part[]> {
-  const batch = await oldBatchCostRuns(tx);
+  const runs = (await findBatchCostRuns(tx)).filter((r) => !new Decimal(r.difference).isZero());
   const used = (await findProductionOutputUsed(tx)).findings.filter((f) => f.estimatedTrueUp === null || !new Decimal(f.estimatedTrueUp).isZero());
   const items = await tx.inventoryItem.findMany({ where: { id: { in: used.map((f) => f.itemId) } }, select: { id: true, accountId: true } });
   const role = await inventoryAccountFor(tx, { accountId: null });
   const accountOf = new Map(items.map((i) => [i.id, i.accountId ?? role]));
+  const inBaseline = await writtenBeforeBaseline(tx, [...runs, ...used].map((r) => r.itemId));
+  // Costed at the batch before the value ledger only. A later input went out at the book average, whatever the
+  // replay says. An item without a baseline row needs no other cut: the release wrote one wherever the
+  // movements did not explain the value.
+  const batch = runs.filter((r) => inBaseline(r.itemId, r.postedAt));
   return [
     // Crediting the ledger above the average leaves it short by the same amount. No average to compare with: not valued.
     ...batch.map((r): Part => ({
-      accountId: r.accountId, cause: 'cause-batch-cost-run', reference: r.runNumber, date: r.date,
+      accountId: r.accountId, cause: 'cause-batch-cost-run', reference: r.runNumber, date: r.date, inBaseline: true,
       amount: new Decimal(r.replayedAverage).isZero() ? null : new Decimal(r.difference).negated(),
     })),
     // The true-up the cancel missed would have debited the ledger. The gap arose at the cancel, not at the run.
     ...used.map((f): Part => ({
-      accountId: accountOf.get(f.itemId) ?? null, cause: 'cause-run-cancelled-or-edited', reference: f.runNumber, date: f.cancelledAt,
+      accountId: accountOf.get(f.itemId) ?? null, cause: 'cause-run-cancelled-or-edited', reference: f.runNumber, date: f.cancelledAt, inBaseline: inBaseline(f.itemId, f.cancelledAt),
       amount: f.estimatedTrueUp === null ? null : new Decimal(f.estimatedTrueUp).negated(),
     })),
   ];
 }
 
+/**
+ * What the journals of invoices with service lines on an inventory account put there without a value row. Not
+ * the amount of the lines: a price revision changes that and posts to 5.11, and an invoice without a journal
+ * has only document-typed rows. Beside goods the journal holds their value as well, so the lines are the limit.
+ */
+async function serviceLineParts(tx: Tx): Promise<Part[]> {
+  const found = await tx.$queryRaw<{ key: string; ledger_net: string }[]>(piServiceLinesSql());
+  const netOf = new Map(found.map((r) => [r.key, new Decimal(r.ledger_net)]));
+  const lines = await tx.purchaseInvoiceItem.findMany({
+    // Landed cost is in the value of the goods it was spread over, by a Revaluation of its own.
+    where: { id: { in: [...netOf.keys()] }, isLandedCost: false, purchaseInvoice: { status: { not: 'Draft' } } },
+    select: {
+      id: true, accountId: true, amount: true, purchaseInvoiceId: true,
+      purchaseInvoice: { select: { invoiceNumber: true, date: true, items: { where: { OR: [{ inventoryItemId: { not: null } }, { goodsReceiptItemId: { not: null } }] }, select: { id: true } } } },
+    },
+  });
+  const groups = lines.reduce((all, l) => {
+    const key = `${l.purchaseInvoiceId}|${l.accountId}`;
+    return new Map([...all, [key, [...(all.get(key) ?? []), l]]]);
+  }, new Map<string, typeof lines>());
+  return [...groups.values()].flatMap((own): Part[] => {
+    const [{ id, accountId, purchaseInvoice: { invoiceNumber, date, items } }] = own;
+    const net = netOf.get(id)!;
+    const billed = own.reduce((sum, l) => sum.plus(l.amount.toString()), new Decimal(0));
+    const amount = items.length === 0 ? net : net.times(billed).lte(0) ? new Decimal(0) : net.abs().lt(billed.abs()) ? net : billed;
+    return amount.isZero() ? [] : [{ accountId, cause: 'cause-pi-service-line', reference: invoiceNumber, date, amount }];
+  });
+}
+
 /** Service lines of purchase invoices debited to an inventory account (E5-R10), and price revisions still active on a cancelled one (E5-R13). */
 async function purchaseParts(tx: Tx, accountIds: readonly string[]): Promise<Part[]> {
-  const serviceKeys = (await tx.$queryRaw<{ key: string }[]>(piServiceLinesSql())).map((r) => r.key);
-  const lines = await tx.purchaseInvoiceItem.findMany({
-    where: { id: { in: serviceKeys }, purchaseInvoice: { status: { not: 'Draft' } } },
-    select: { accountId: true, amount: true, purchaseInvoice: { select: { invoiceNumber: true, date: true } } },
-  });
   const revisions = (await tx.$queryRaw<{ key: string; cause: string; document: string; date: Date }[]>(legacyRevisionsSql()))
     .filter((r) => r.cause === 'cancelled-invoice-active-revision');
   const byJournal = new Map(revisions.map((r) => [r.key, r]));
@@ -150,16 +176,52 @@ async function purchaseParts(tx: Tx, accountIds: readonly string[]): Promise<Par
     _sum: { debit: true, credit: true },
   });
   return [
-    ...lines.map((l): Part => ({
-      accountId: l.accountId, cause: 'cause-pi-service-line', reference: l.purchaseInvoice.invoiceNumber, date: l.purchaseInvoice.date,
-      amount: new Decimal(l.amount.toString()),
-    })),
+    ...(await serviceLineParts(tx)),
     ...posted.flatMap((p): Part[] => {
       const journal = byJournal.get(p.referenceId);
       const amount = new Decimal(p._sum.debit?.toString() ?? 0).minus(p._sum.credit?.toString() ?? 0);
       return journal ? [{ accountId: p.accountId, cause: 'cause-cancelled-pi-revision', reference: journal.document, date: journal.date, amount }] : [];
     }),
   ];
+}
+
+/** An old price revision on one inventory account: `amount` is what its active ledger rows hold there. */
+export interface RevisionInBaseline {
+  journalId: string;
+  accountId: string;
+  amount: Decimal;
+}
+
+/**
+ * Price revisions dated after the baseline day of their account but posted before the ValuationBaseline row of
+ * their goods was written. That row took their value in and is dated the start of the year, so the ledger has
+ * them after the baseline and the value book before it. Not those the value ledger gave a row of their own.
+ */
+export async function findRevisionsInBaseline(tx: Tx, gaps: readonly InventoryAccountGap[]): Promise<RevisionInBaseline[]> {
+  const found = await tx.$queryRaw<{ key: string; invoice_id: string }[]>(legacyRevisionsSql());
+  const invoiceOf = new Map(found.map((r) => [r.key, r.invoice_id]));
+  const invoiceIds = [...new Set(invoiceOf.values())];
+  const goods = await tx.purchaseInvoiceItem.findMany({
+    where: { purchaseInvoiceId: { in: invoiceIds }, inventoryItemId: { not: null } }, select: { purchaseInvoiceId: true, inventoryItemId: true, inventoryItem: { select: { accountId: true } } },
+  });
+  const valued = await tx.stockMovement.findMany({
+    where: { referenceType: 'PurchaseInvoice', referenceId: { in: invoiceIds }, movementType: 'Revaluation', isCancelled: false }, select: { referenceId: true, date: true },
+  });
+  const journals = await tx.journalEntry.findMany({ where: { id: { in: [...invoiceOf.keys()] } }, select: { id: true, date: true, createdAt: true } });
+  const posted = await tx.accountingLedgerEntry.findMany({
+    where: { referenceType: 'JournalEntry', referenceId: { in: [...invoiceOf.keys()] }, isCancelled: false, accountId: { in: gaps.map((g) => g.accountId) } },
+    select: { referenceId: true, accountId: true, debit: true, credit: true },
+  });
+  const role = await inventoryAccountFor(tx, { accountId: null });
+  const inBaseline = await writtenBeforeBaseline(tx, goods.map((g) => g.inventoryItemId!));
+  return gaps.flatMap(({ accountId, baselineDay }) => journals.flatMap((j): RevisionInBaseline[] => {
+    const invoiceId = invoiceOf.get(j.id);
+    if (!baselineDay || businessDay(j.date) <= baselineDay || valued.some((v) => v.referenceId === invoiceId && businessDay(v.date) > baselineDay)) return [];
+    const own = goods.filter((g) => g.purchaseInvoiceId === invoiceId && (g.inventoryItem!.accountId ?? role) === accountId);
+    if (!own.some((g) => inBaseline(g.inventoryItemId!, j.createdAt))) return [];
+    const rows = posted.filter((p) => p.referenceId === j.id && p.accountId === accountId);
+    return [{ journalId: j.id, accountId, amount: rows.reduce((sum, p) => sum.plus(p.debit.toString()).minus(p.credit.toString()), new Decimal(0)) }];
+  }));
 }
 
 /** Every component of every inventory account, one per finding, with the fiscal year it comes from. */
@@ -205,7 +267,7 @@ function componentRows(parts: readonly InventoryComponent[], gaps: readonly Inve
   for (const p of parts) {
     const baseline = gapOf.get(p.accountId ?? '')?.baselineDay;
     const day = p.date && businessDay(p.date);
-    const side = !day ? 'undated' : !baseline ? 'no-baseline' : day > baseline ? 'after-baseline' : 'before-baseline';
+    const side = !day ? 'undated' : !baseline ? 'no-baseline' : day > baseline && !p.inBaseline ? 'after-baseline' : 'before-baseline';
     const key = [p.accountId ?? 'no-account', p.cause, p.fiscalYear ?? 'no-year', side].join(':');
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }

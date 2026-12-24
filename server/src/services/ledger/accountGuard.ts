@@ -628,9 +628,14 @@ async function mappedGroupId(tx: Tx, role: SystemAccountRole): Promise<string | 
 async function outsideGroupId(tx: Tx, spec: NonNullable<PostableRule['outsideGroupOf']>): Promise<string | null> {
   const groupId = await mappedGroupId(tx, spec.role);
   if (!groupId || !spec.unlessHolds?.length) return groupId;
-  const held = await tx.systemAccountMapping.findMany({ where: { role: { in: [...spec.unlessHolds] } }, select: { accountId: true } });
-  for (const m of held) if (await isInSubtree(tx, m.accountId, groupId)) return null;
-  return groupId;
+  return (await groupHoldsRole(tx, groupId, spec.unlessHolds)) ? null : groupId;
+}
+
+/** Whether an account of one of the roles sits in the group. */
+export async function groupHoldsRole(tx: Tx, groupId: string, roles: readonly SystemAccountRole[]): Promise<boolean> {
+  const held = await tx.systemAccountMapping.findMany({ where: { role: { in: [...roles] } }, select: { accountId: true } });
+  for (const m of held) if (await isInSubtree(tx, m.accountId, groupId)) return true;
+  return false;
 }
 
 /** True when the account is `groupId` or sits anywhere below it in the chart. */

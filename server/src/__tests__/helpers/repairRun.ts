@@ -28,7 +28,7 @@ export interface DryRunArgs {
 }
 
 /** `effective` and `corrections` are what the command line writes to its files. */
-export interface DryRunResult extends Pick<DryRunReading, 'plan' | 'matches' | 'effective' | 'corrections'> {
+export interface DryRunResult extends Pick<DryRunReading, 'plan' | 'matches' | 'effective' | 'corrections' | 'blockers'> {
   manifest: RepairManifest;
   decisions: Decisions | undefined;
 }
@@ -84,10 +84,10 @@ async function readOnly<T>(tx: Tx, fn: () => Promise<T>): Promise<T> {
 
 async function dryRun(script: RepairScript, { now, options = {}, decisions }: DryRunArgs, tx: Tx): Promise<DryRunResult> {
   const given = decisionList(decisions);
-  const { plan, matches, effective, corrections, instance, attempt } = await readOnly(tx, () => readDryRun(tx, script, { now, options }, given));
+  const { plan, matches, effective, corrections, instance, attempt, blockers } = await readOnly(tx, () => readDryRun(tx, script, { now, options }, given));
   const approvalHash = decisions || !needsDecisions(plan) ? approvalHashOf(plan.planHash, given, attempt) : null;
   const manifest = buildManifest(plan, { instance, options, approvalHash, attempt, operator: null, now });
-  return { plan, manifest, matches, effective, corrections, decisions };
+  return { plan, manifest, matches, effective, corrections, blockers, decisions };
 }
 
 async function apply(script: RepairScript, args: ApplyArgs, tx: Tx): Promise<ApplyResult> {
@@ -101,6 +101,7 @@ async function apply(script: RepairScript, args: ApplyArgs, tx: Tx): Promise<App
   }));
   const reuse = reuseProblem(await findApprovedRuns(tx, approvalHash), resumeRunId);
   if (reuse) refuse([reuse]);
+  refuse(await readOnly(tx, async () => (await script.blockers?.(tx, { now, options: manifest.options, resumeRunId })) ?? []));
   const plan = await readOnly(tx, async () => buildRepairPlan(name, version, await script.plan(tx, { now, options: manifest.options })));
   const matches = matchApproval(plan, manifest, decisions);
   const rows = matches.flatMap((m): ApprovedRow[] => (m.status === 'apply' && m.row ? [{ row: m.row, decision: m.decision, counter: m.counter }] : []));

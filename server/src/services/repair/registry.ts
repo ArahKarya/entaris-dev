@@ -41,6 +41,22 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     decisionKey: 'OUT-<itemId>-<fiscalYearId>|OPEN-<movementId>|COUNT-<stockOpnameId>-<itemId>', undo: 'full', undoBlockedBy: [],
   },
   {
+    script: 'e11-cancelled-pi-revisions', runbook: [{ stage: 'R5', order: 5 }], lockSteps: [1, 2, 3, 4],
+    detection: ['e5-purchase-audit --section legacy-revisions', 'AP vs Subledger', 'Inventory vs GL'],
+    // 11.I2 reads 'skip' and 'void-only', with the amounts per account in detail.inventory_delta. Only correct-today can be undone.
+    decisionKey: 'JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
+  },
+  {
+    script: 'e11-delivery-order-split', runbook: [{ stage: 'R5', order: 6 }], lockSteps: [1, 3],
+    detection: ['e8-sales-payment-audit --section delivery-billing', 'Inventory vs GL'],
+    // 11.I2 reads 'accept': its detail.lines are AcceptedLine[] (deliveryOrderSplit.ts).
+    decisionKey: 'DO-<deliveryOrderId>', undo: 'full', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
+  },
+  {
+    script: INVENTORY_ALIGN_SCRIPT, runbook: [{ stage: 'R5', order: 7 }], lockSteps: [2, 3, 4], detection: ['Inventory vs GL', 'e11-legacy-inventory-audit --section inventory-components'],
+    decisionKey: '<accountId>-<cause>-<side>-<fiscalYearId>', undo: 'full', undoBlockedBy: [],
+  },
+  {
     script: 'e11-fixed-asset-register', runbook: [{ stage: 'R8', order: 2 }], lockSteps: [3, 4],
     detection: ['Fixed Assets vs GL', 'Depreciation Journals', 'asset-gl', 'depreciation-orphans'],
     // A voided depreciation, and a catch-up that posts depreciation along, cannot be taken back.

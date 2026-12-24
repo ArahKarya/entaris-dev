@@ -10,6 +10,7 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { INVENTORY_ITEM, loadControlAccountMap } from '../ledger/accountGuard';
 import { findNonJournalAle } from '../ledger/nonJournalAle';
+import { INVENTORY_ALIGN_SCRIPT } from '../repair/registry';
 import { missingMappingError } from '../systemAccounts';
 import { assertLedgerInvariant, type LedgerDrift } from './inventoryLedger';
 import { inventoryAccountFor } from './itemMasterGuard';
@@ -69,7 +70,7 @@ export interface InventoryGlDiff {
   accountId: string | null;
   accountNumber: string;
   name: string;
-  /** Σ debit − credit of the account's active ledger rows of journals (reference_type JournalEntry). */
+  /** Σ debit − credit of the account's active ledger rows of journals (reference_type JournalEntry), without those of outsideRowsSql. */
   gl: Decimal;
   /** Σ stock_value of the items posting to the account (Σ value_delta before `asOf` when given). */
   bookValue: Decimal;
@@ -77,9 +78,9 @@ export interface InventoryGlDiff {
   qtyTimesAvg: Decimal | null;
   /** Value of the Out rows of delivery notes not invoiced (yet, or at `asOf`) and without a journal of their own. */
   doUninvoiced: Decimal;
-  /** Σ document-typed ledger rows the step-5 check marks as counted twice (nonJournalAle `duplicate`). */
+  /** Σ document-typed ledger rows the step-5 check marks as counted twice (nonJournalAle `duplicate`), less what an alignment took off. */
   docTypedDuplicate: Decimal;
-  /** Σ the other document-typed ledger rows (outside a journal, not known to be twice). */
+  /** Σ the other document-typed ledger rows (outside a journal, not known to be twice), less what an alignment took off. */
   nonJournalOther: Decimal;
   /** Σ (item stock − Σ its warehouses) x average: value no warehouse holds (owner decision #18); null with `asOf`. */
   phantomQtyValue: Decimal | null;
@@ -100,6 +101,7 @@ export interface InventoryGlScope {
 }
 
 interface AmountRow { account_id: string; amount: string }
+interface JournalAmountRow extends AmountRow { outside: OutsideRows | null }
 interface BookRow { account_id: string; book: string; qty_avg: string; phantom: string }
 
 const ZERO = new Decimal(0);
@@ -125,14 +127,26 @@ async function roleAccountOrMissing(db: Db): Promise<string | null> {
   return null;
 }
 
-async function journalGl(db: Db, ids: readonly string[], asOf?: Date): Promise<AmountRow[]> {
+/** The document-typed rows a journal of e11-inventory-gl-align stands against, as its sourceKey names them. */
+export type OutsideRows = 'document-rows' | 'document-duplicates';
+
+/**
+ * SQL of the OutsideRows of journal `je`, null for every other journal. Such a journal takes document-typed
+ * rows off the balance sheet, so it counts with those rows: among the journals it would open a difference
+ * with the value book that is not there.
+ */
+export const outsideRowsSql = (je: string): Prisma.Sql =>
+  Prisma.sql`substring(${Prisma.raw(je)}.source_key FROM ${`^REPAIR:${INVENTORY_ALIGN_SCRIPT}:[^:]+:.*-(document-rows|document-duplicates)`}::text)`;
+
+async function journalGl(db: Db, ids: readonly string[], asOf?: Date): Promise<JournalAmountRow[]> {
   const before = asOf ? Prisma.sql`AND ale.date < ${asOf}` : Prisma.empty;
-  return db.$queryRaw<AmountRow[]>`
-    SELECT ale.account_id, SUM(ale.debit - ale.credit)::text AS amount
+  return db.$queryRaw<JournalAmountRow[]>`
+    SELECT ale.account_id, ${outsideRowsSql('je')} AS outside, SUM(ale.debit - ale.credit)::text AS amount
       FROM accounting_ledger_entries ale
+      LEFT JOIN journal_entries je ON je.id = ale.reference_id
      WHERE ale.is_cancelled = false AND ale.reference_type = 'JournalEntry'
        AND ale.account_id IN (${Prisma.join([...ids])}) ${before}
-     GROUP BY ale.account_id`;
+     GROUP BY 1, 2`;
 }
 
 /** Document-typed rows per account, split by the nonJournalAle duplicate flag (one classifier). */
@@ -225,9 +239,10 @@ export async function findInventoryGlDiffs(db: Db, scope: InventoryGlScope = {})
     bookByAccount(db, role, scope.asOf),
     deliveredNotInvoiced(db, role, scope.asOf),
   ]);
-  const glBy = sumByAccount(gl);
-  const dupBy = sumByAccount(nonJournal.duplicate);
-  const otherBy = sumByAccount(nonJournal.other);
+  const against = (rows: OutsideRows) => gl.filter((r) => r.outside === rows);
+  const glBy = sumByAccount(gl.filter((r) => !r.outside));
+  const dupBy = sumByAccount([...nonJournal.duplicate, ...against('document-duplicates')]);
+  const otherBy = sumByAccount([...nonJournal.other, ...against('document-rows')]);
   const deliveredBy = sumByAccount(delivered);
   const bookBy = new Map(book.map((b) => [b.account_id, b]));
 

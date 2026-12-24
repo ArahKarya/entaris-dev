@@ -59,6 +59,8 @@ export interface RepairScript {
   /** Flags of this script without a value, e.g. ['prune']. */
   switches?: readonly string[];
   plan(tx: Tx, input: PlanInput): Promise<RepairPlanRow[]>;
+  /** Why nothing may be applied yet, e.g. an earlier script is not finished. A dry run names them, an apply is refused before its run starts, or resumed. */
+  blockers?(tx: Tx, input: PlanInput & { resumeRunId?: string | null }): Promise<string[]>;
   /** Journal lines the row would post under its decision, for the effective CSV. */
   preview?(tx: Tx, item: ApprovedRow, input: PlanInput): Promise<EffectiveLine[]>;
   /**
@@ -66,6 +68,11 @@ export interface RepairScript {
    * ('leave'). Needed when a row with `impact` offers more than one decision besides 'skip'.
    */
   impact?(tx: Tx, item: ApprovedRow, input: PlanInput): Promise<ImpactRow[]>;
+  /**
+   * Instead of `impact`, for a script whose rows move each other's differences: key -> impact of every
+   * row to write, in the order the apply writes them. Throws when the apply would leave one of them alone.
+   */
+  impactTogether?(tx: Tx, items: readonly ApprovedRow[], input: PlanInput): Promise<ReadonlyMap<string, readonly ImpactRow[]>>;
   step: RepairStep;
   /** How each undo kind the step records is taken back (repairUndo.ts); without it --undo is refused. */
   undo?: UndoHandlers;
@@ -191,12 +198,12 @@ const approvedOf = (matches: readonly RowMatch[]): ApprovedRow[] =>
 const leavesRows = (plan: RepairPlan): boolean => plan.rows.some((r) => !needsApproval(r));
 
 /** What the approved row leads to under its decision, for the effective CSV. */
-async function effectOf(tx: Tx, script: RepairScript, item: ApprovedRow, input: PlanInput): Promise<EffectiveRow> {
+async function effectOf(tx: Tx, script: RepairScript, item: ApprovedRow, input: PlanInput, together?: readonly ImpactRow[]): Promise<EffectiveRow> {
   const ambiguous = (item.row.choices ?? []).filter((c) => c !== 'skip').length > 1;
-  if (item.row.impact?.length && ambiguous && !script.impact) {
+  if (item.row.impact?.length && ambiguous && !script.impact && !together) {
     throw new Error(`${script.name} does not say what "${item.decision}" does to the differences of ${item.row.key}`);
   }
-  return { item, lines: (await script.preview?.(tx, item, input)) ?? [], impact: await script.impact?.(tx, item, input) };
+  return { item, lines: (await script.preview?.(tx, item, input)) ?? [], impact: together ?? await script.impact?.(tx, item, input) };
 }
 
 export interface DryRunReading {
@@ -209,6 +216,8 @@ export interface DryRunReading {
   attempt: number;
   /** Runs of the script without an end. */
   unfinished: string[];
+  /** RepairScript.blockers. */
+  blockers: string[];
 }
 
 /**
@@ -221,11 +230,14 @@ export async function readDryRun(tx: Tx, script: RepairScript, input: PlanInput,
   // Only here: at the apply the hash binds the decisions, and a row whose choices differ counts as changed (approvalEntry).
   refuse(decisionProblems(plan, decisions));
   const matches = matchApproval(plan, { rows: approvalRows(plan) }, decisions);
+  const approved = approvedOf(matches);
+  const together = approved.length > 0 ? await script.impactTogether?.(tx, approved, input) : undefined;
   const effective: EffectiveRow[] = [];
-  for (const item of approvedOf(matches)) effective.push(await effectOf(tx, script, item, input));
+  for (const item of approved) effective.push(await effectOf(tx, script, item, input, together?.get(item.row.key)));
   return {
     plan, matches, effective, corrections: await correctionRows(tx, script.name, plan.rows), instance: await readInstance(tx),
     attempt: await nextAttempt(tx, plan.planHash, decisions), unfinished: await findUnfinishedRuns(tx, script.name),
+    blockers: (await script.blockers?.(tx, input)) ?? [],
   };
 }
 
@@ -261,6 +273,7 @@ async function dryRun(s: Session): Promise<number> {
 
   logClasses(s, plan);
   logUnfinished(s, found.unfinished);
+  if (found.blockers.length > 0) s.log(`An apply would be refused: ${found.blockers.join('; ')}`);
   const gone = s.decisions.filter((d) => !plan.rows.some((r) => r.key === d.key));
   if (gone.length > 0) s.log(`Decisions for rows no longer in the plan: ${gone.map((d) => d.key).join(', ')}`);
   if (s.listed !== null) logDefaults(s, plan);
@@ -373,6 +386,7 @@ async function apply(s: Session, audit: RepairRunAudit): Promise<number> {
     const reuse = reuseProblem(await findApprovedRuns(prisma, approvalHash), args.resumeRunId);
     if (reuse) refuse([reuse]);
     logUnfinished(s, (await findUnfinishedRuns(prisma, script.name)).filter((id) => id !== args.resumeRunId));
+    refuse(await readPlanTx(async (tx) => (await script.blockers?.(tx, { ...inputOf(s), resumeRunId: args.resumeRunId })) ?? [], { timeoutMs: args.timeoutMs }));
     const plan = await readPlanTx((tx) => planNow(tx, script, inputOf(s)), { timeoutMs: args.timeoutMs });
     const ctx: RepairRunContext = {
       script: script.name, version: script.version, runId: args.resumeRunId ?? randomUUID(), planHash: manifest.planHash, approvalHash,

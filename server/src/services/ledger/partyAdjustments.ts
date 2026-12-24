@@ -31,6 +31,25 @@ export const ADJUSTMENT_SIGN: Readonly<Record<PartyRole, AdjustmentSign>> = {
 // Constants, never user input; inlined so they compare against the enum columns without a cast.
 const SOURCES_SQL = Prisma.raw(MANUAL_ADJUSTMENT_SOURCES.map((s) => `'${s}'`).join(', '));
 
+const signedAmount = (sign: AdjustmentSign): Prisma.Sql => (sign === 'debit' ? Prisma.sql`ale.debit - ale.credit` : Prisma.sql`ale.credit - ale.debit`);
+
+/** FROM and WHERE of the definition above: ledger rows `ale` of journals `je`. */
+function adjustmentRows(accountIds: readonly string[], partyIds?: readonly string[], before?: Date): Prisma.Sql {
+  const parties = partyIds ? Prisma.sql`AND ale.party_id IN (${Prisma.join(partyIds)})` : Prisma.empty;
+  const dated = before ? Prisma.sql`AND ale.date < ${before}` : Prisma.empty;
+  return Prisma.sql`
+      FROM accounting_ledger_entries ale
+      JOIN journal_entries je ON je.id = ale.reference_id
+     WHERE ale.is_cancelled = false
+       AND ale.reference_type = 'JournalEntry'
+       AND je.status = 'Submitted'
+       AND je.source_type IN (${SOURCES_SQL})
+       AND ale.party_id IS NOT NULL
+       AND ale.account_id IN (${Prisma.join(accountIds)})
+       ${parties}
+       ${dated}`;
+}
+
 /**
  * `SELECT party_id, amount` per party: the manual adjustment on `accountIds`, signed by `sign`.
  * `partyIds` narrows it to those parties; `before` keeps the rows dated before that instant (the
@@ -46,21 +65,9 @@ export function manualPartyAdjustmentSql(
   if (accountIds.length === 0 || partyIds?.length === 0) {
     return Prisma.sql`SELECT NULL::text AS party_id, 0::numeric AS amount WHERE false`;
   }
-  const amount = sign === 'debit' ? Prisma.sql`ale.debit - ale.credit` : Prisma.sql`ale.credit - ale.debit`;
-  const parties = partyIds ? Prisma.sql`AND ale.party_id IN (${Prisma.join(partyIds)})` : Prisma.empty;
-  const dated = before ? Prisma.sql`AND ale.date < ${before}` : Prisma.empty;
   return Prisma.sql`
-    SELECT ale.party_id, SUM(${amount}) AS amount
-      FROM accounting_ledger_entries ale
-      JOIN journal_entries je ON je.id = ale.reference_id
-     WHERE ale.is_cancelled = false
-       AND ale.reference_type = 'JournalEntry'
-       AND je.status = 'Submitted'
-       AND je.source_type IN (${SOURCES_SQL})
-       AND ale.party_id IS NOT NULL
-       AND ale.account_id IN (${Prisma.join(accountIds)})
-       ${parties}
-       ${dated}
+    SELECT ale.party_id, SUM(${signedAmount(sign)}) AS amount
+      ${adjustmentRows(accountIds, partyIds, before)}
      GROUP BY ale.party_id`;
 }
 
@@ -74,4 +81,31 @@ export async function manualPartyAdjustments(
   const rows = await tx.$queryRaw<{ party_id: string; amount: string }[]>`
     SELECT a.party_id, a.amount::text AS amount FROM (${manualPartyAdjustmentSql(accountIds, ADJUSTMENT_SIGN[role], partyIds)}) a`;
   return new Map(rows.map((r) => [r.party_id, new Prisma.Decimal(r.amount)]));
+}
+
+export interface ManualAdjustmentJournal {
+  journalId: string;
+  entryNumber: string;
+  date: Date;
+  createdAt: Date;
+  partyId: string;
+  /** Signed by the role's normal side, as in manualPartyAdjustments. */
+  amount: Prisma.Decimal;
+}
+
+/**
+ * The journals behind manualPartyAdjustments, one row per journal and party, oldest first. A journal and
+ * the active one that reverses it are both left out: together they moved nothing.
+ */
+export async function manualAdjustmentJournals(tx: Tx, role: PartyRole, partyIds: readonly string[]): Promise<ManualAdjustmentJournal[]> {
+  const accountIds = await roleAccountIds(tx, role, { includeFormer: true });
+  if (accountIds.length === 0 || partyIds.length === 0) return [];
+  const rows = await tx.$queryRaw<(Omit<ManualAdjustmentJournal, 'amount'> & { amount: string })[]>`
+    SELECT je.id AS "journalId", je.entry_number AS "entryNumber", je.date, je.created_at AS "createdAt", ale.party_id AS "partyId",
+           SUM(${signedAmount(ADJUSTMENT_SIGN[role])})::text AS amount
+      ${adjustmentRows(accountIds, partyIds)}
+       AND NOT EXISTS (SELECT 1 FROM journal_entries other WHERE other.status = 'Submitted' AND (other.id = je.reversed_by_id OR other.reversed_by_id = je.id))
+     GROUP BY je.id, ale.party_id
+     ORDER BY je.date, je.entry_number`;
+  return rows.map((r) => ({ ...r, amount: new Prisma.Decimal(r.amount) }));
 }

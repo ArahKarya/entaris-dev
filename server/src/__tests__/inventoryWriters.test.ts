@@ -37,7 +37,8 @@ type Counts = Record<string, number>;
 
 const ALLOWLIST: Record<string, Counts> = {
   'services/demoData/wipe.ts': { 'sql:UPDATE inventory_items': 1 },
-  'services/inventory/inventoryLedger.ts': { 'inventoryStock.update': 1, 'inventoryItem.update(stock)': 2, 'stockMovement.create': 1, 'stockMovement.updateMany': 2 },
+  // stockMovement.updateMany: the third is relinkDeliveryMovements. One-off repair (step 11): remove with scripts/repair/e11-delivery-order-split.
+  'services/inventory/inventoryLedger.ts': { 'inventoryStock.update': 1, 'inventoryItem.update(stock)': 2, 'stockMovement.create': 1, 'stockMovement.updateMany': 3 },
   'services/inventory/stockLocks.ts': { 'inventoryStock.createMany': 1 },
 };
 
