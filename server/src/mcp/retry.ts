@@ -64,7 +64,8 @@ async function pressFate(approvalId: string | null | undefined): Promise<CallFat
   if (!request?.confirmMode) return null;
   const closed = request.status === 'Approved';
   if (!closed && request.status !== AI_TOOL_NEEDS_CHECK) return null;
-  const { tool, args } = request.payload as unknown as QueuedToolPayload;
+  const tool = request.documentType.slice(AI_TOOL_DOC_PREFIX.length);
+  const args = (request.payload as unknown as QueuedToolPayload | null)?.args ?? null;
   const claim = await claimFate(request.requestedBy, approvalIdempotencyKey(request.id), tool, args);
   return claim ?? (closed ? recorded(tool, args, 200, { id: request.documentId, documentNumber: request.documentNumber }) : { kind: 'unknown' });
 }

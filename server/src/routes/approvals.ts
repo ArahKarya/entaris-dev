@@ -360,7 +360,7 @@ const CONFLICT_DECISION_CODES: ReadonlySet<string> = new Set([
   STALE_STATUS, APPROVAL_BUSY, AIRA_NEEDS_CHECK, AIRA_EXECUTION_IN_FLIGHT, AIRA_ALREADY_RECORDED, AIRA_REQUEST_HELD, AIRA_GUARDS_UNREADABLE, AIRA_CONFIRM_EXPIRED,
   REQUEST_CONTENT_CHANGED,
 ]);
-function decisionStatus(code: string | undefined): 400 | 403 | 409 | 503 {
+export function decisionStatus(code: string | undefined): 400 | 403 | 409 | 503 {
   if (code === OUTCOME_UNCERTAIN) return 503;
   if (code && FORBIDDEN_DECISION_CODES.has(code)) return 403;
   return code && CONFLICT_DECISION_CODES.has(code) ? 409 : 400;

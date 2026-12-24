@@ -105,7 +105,16 @@ Event SSE: `session {session_id,title}`, `turn {turn_id,message_id,user_message_
 
 ## Kartu hasil (`card`)
 
-Hasil tool MCP yang membuat draft atau mengantre persetujuan menyertakan `structuredContent.card` (aditif): `{kind, title, summary?, href, status?, entityId?, facts?}` dengan `kind` salah satu `cash_book_draft`, `production_draft`, `payment_request_draft`, `purchase_order_draft`, `quotation_draft`, `sales_order_draft`, `approval`. Kartu disimpan di `mcp_call_logs.card` dan dialirkan ke panel (bus in-process saat baris log ditulis; cadangan polling 1 detik).
+Hasil tool MCP yang membuat draft atau mengantre persetujuan menyertakan `structuredContent.card` (aditif): `{kind, title, summary?, href, status?, entityId?, facts?, run?}` dengan `kind` salah satu `cash_book_draft`, `production_draft`, `payment_request_draft`, `purchase_order_draft`, `quotation_draft`, `sales_order_draft`, `approval`. Kartu disimpan di `mcp_call_logs.card` dan dialirkan ke panel (bus in-process saat baris log ditulis; cadangan polling 1 detik).
+
+### Kartu Jalankan
+
+Hanya untuk permintaan yang menunggu tekan pengguna itu sendiri (pengaman `konfirmasi_sendiri`, mati bawaan; lihat [ARSITEKTUR-MCP.md](ARSITEKTUR-MCP.md)): kartu `approval` membawa `run: true`. Klien (`components/aira/RunCard.tsx`) membaca keadaannya dari server, bukan dari kartu yang tersimpan:
+
+- `GET /api/ai/chat/sessions/:id/run/:requestId`: ringkasan dari server (`payload.summary`), status, batas waktu, peringatan. Argumen mentah tidak ikut.
+- `POST` alamat yang sama = tekan Jalankan, lewat jalur dan pemeriksaan yang sama dengan tombol di menu Persetujuan.
+
+Keduanya hanya menjawab permintaan yang dibuat dari sesi itu (`ref`) oleh pemilik sesi; selain itu 404, dan panel menampilkan kartu biasa dengan tautannya. Kartu memuat setiap isian ringkasan (`RunSummary.tsx`; tes `requestSummary.test.ts` gagal bila server menambah isian yang belum dikenal kartu). Yang ditulis agen tampil terpisah dengan label. Bila nilainya tidak diketahui, kartu mengarahkan ke menu Persetujuan tanpa tombol. Kartu Ya/Batal tidak muncul lebih dulu bila engine mengikuti `perlu_konfirmasi: false`; engine lama yang tetap mengirimnya mendapat kartu yang menyebut bahwa tekan Jalankan masih diperlukan.
 
 ## Kartu konfirmasi aksi tulis (`aira.confirm`)
 

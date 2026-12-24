@@ -221,7 +221,7 @@
         },
         "konfirmasi_sendiri": {
           "name": "Direct users press Run themselves",
-          "effect": "Agents of users on the Direct level no longer post on their own: each write call, other than drafts and light steps, waits for that person to press Run in the Approvals menu. Nobody else can press it, only reject it. In a group chat somebody else decides such a call, also when the tool is set to automatic. A request not pressed within 24 hours does not run. The user needs the edit right on Approval in their role. The user's level does not change."
+          "effect": "Agents of users on the Direct level no longer post on their own: each write call, other than drafts and light steps, waits for that person to press Run: in the Approvals menu, in the AIRA chat, or in their private Telegram chat. Nobody else can press it, only reject it. In a group chat somebody else decides such a call, also when the tool is set to automatic. A request not pressed within 24 hours does not run. The user needs the edit right on Approval in their role. The user's level does not change."
         },
         "grup_ringkas": {
           "name": "Group chats only get stock and document status",
@@ -430,6 +430,7 @@
     "label": "Action confirmation",
     "queued": "Once you agree, the request goes to the Approvals menu.",
     "direct": "Once you agree, the action runs right away.",
+    "ownRun": "After you agree, the request still waits for you to press Run.",
     "effect": "Effect",
     "yes": "Yes, continue",
     "no": "Cancel",
@@ -437,5 +438,45 @@
     "answeredNo": "You cancelled this action.",
     "expired": "This card has expired. Ask AIRA again if you still need it.",
     "notLast": "This card is no longer active."
+  },
+  "run": {
+    "label": "Request waiting for you",
+    "done": "Run",
+    "open": "Open in Approvals",
+    "party": "Party",
+    "date": "Date",
+    "value": "Value",
+    "toAccount": "Destination account",
+    "stock": "Stock",
+    "accounts": "Accounts",
+    "attachments": "Attachments",
+    "parts": {
+      "subtotal": "Subtotal",
+      "ppn": "VAT (PPN)",
+      "pph": "Income tax (PPh)",
+      "potongan": "Discount",
+      "biaya_lain": "Other costs",
+      "kas_masuk": "Cash in",
+      "kas_keluar": "Cash out"
+    },
+    "payee": "Payee",
+    "line": "Line",
+    "direction": {
+      "masuk": "in",
+      "keluar": "out",
+      "debit": "debit",
+      "kredit": "credit"
+    },
+    "moreLines_one": "and {{count}} more line",
+    "moreLines_other": "and {{count}} more lines",
+    "byAgent": "Written by the agent, not by Entaris",
+    "readFirst": "Its value is unknown. Read it in Approvals, then press Run there.",
+    "noRight": "Your role has no edit right on Approvals, so you cannot press Run. Ask an administrator to add it.",
+    "failed": "No answer from the server. The status here updates by itself; check it before pressing again.",
+    "ran": "Already run{{number}}.",
+    "forwarded": "Run and passed on for approval of the document. Not recorded until the document request is approved.",
+    "running": "Running.",
+    "rejected": "Rejected, not run.",
+    "needsCheck": "The outcome is uncertain and it may be recorded. Check the data before asking AIRA to submit it again."
   }
 }

@@ -13,6 +13,8 @@
 //   GET    /api/ai/chat/attachments/:id         lampiran milik sendiri
 //   POST   /api/ai/chat/stream                  satu giliran (SSE); tetap jalan walau klien putus
 //   POST   /api/ai/chat/sessions/:id/stop       hentikan giliran yang sedang berjalan
+//   GET    /api/ai/chat/sessions/:id/run/:requestId  permintaan yang menunggu pengguna menekan Jalankan
+//   POST   /api/ai/chat/sessions/:id/run/:requestId  tekan Jalankan
 
 import fs from 'node:fs/promises';
 import { Router, type Response } from 'express';
@@ -28,6 +30,7 @@ import { hasCap } from '../../services/permissionService';
 import { CHAT_ATTACHMENT_MAX_BYTES } from '../../services/chat/attachments';
 import { getChatLimits, getEngineConfig } from '../../services/chat/config';
 import { checkHealth } from '../../services/chat/engineClient';
+import { pressRunCard, readRunCard } from '../../services/chat/runCard';
 import { exportSession } from '../../services/chat/exportSession';
 import { checkTurnRate } from '../../services/chat/rateLimit';
 import { allowLinkRequest, requestLinkCode } from '../../services/chat/telegramLink';
@@ -49,6 +52,7 @@ import { runTurn } from '../../services/chat/turnRun';
 import { registerTurn, stopTurn, unregisterTurn } from '../../services/chat/turnRegistry';
 import { translateFields } from '../../i18n/translateFields';
 import { requestLanguage } from '../../middleware/responseLanguage';
+import { decisionStatus } from '../approvals';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: CHAT_ATTACHMENT_MAX_BYTES, files: 1 } });
@@ -329,6 +333,35 @@ router.post('/sessions/:id/stop', async (req: AuthRequest, res) => {
     return res.json({ ok: true, stopped: orphan });
   } catch (error) {
     return handleRouteError(res, error, 'POST /ai/chat/sessions/:id/stop', 'Gagal menghentikan jawaban.');
+  }
+});
+
+// A request of this session that waits for the user's own press (option konfirmasi_sendiri). A request of
+// another session, or one somebody else decides, is not found here.
+const NOT_IN_SESSION = 'Permintaan ini tidak ada di percakapan ini.';
+
+router.get('/sessions/:id/run/:requestId', async (req: AuthRequest, res) => {
+  const userId = uid(req);
+  if (!userId) return res.status(401).json({ error: 'unauthenticated' });
+  try {
+    const card = await readRunCard(userId, param(req, 'id'), param(req, 'requestId'));
+    if (!card) return res.status(404).json({ error: NOT_IN_SESSION });
+    return res.json(translateFields(card, requestLanguage(req), ['message', 'lastError']));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /ai/chat/sessions/:id/run/:requestId', 'Gagal memuat permintaan.');
+  }
+});
+
+router.post('/sessions/:id/run/:requestId', async (req: AuthRequest, res) => {
+  const userId = uid(req);
+  if (!userId) return res.status(401).json({ error: 'unauthenticated' });
+  try {
+    const result = await pressRunCard({ userId, sessionId: param(req, 'id'), requestId: param(req, 'requestId'), via: req.user!.via });
+    if (!result) return res.status(404).json({ error: NOT_IN_SESSION });
+    if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
+    return res.json(result);
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /ai/chat/sessions/:id/run/:requestId', 'Gagal menjalankan permintaan.');
   }
 });
 

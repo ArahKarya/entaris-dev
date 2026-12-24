@@ -2,7 +2,7 @@
 
 import api from '@/lib/api';
 import i18n from '@/i18n';
-import type { ChatMessageDto, ChatSessionDto, EngineHealth, Paged, SessionStatus } from './types';
+import type { ChatMessageDto, ChatSessionDto, EngineHealth, Paged, RunRequest, SessionStatus } from './types';
 
 export interface MessagesPage {
   data: ChatMessageDto[];
@@ -45,6 +45,16 @@ export async function removeSession(id: string): Promise<void> {
 export async function stopSessionTurn(id: string, turnId?: string): Promise<boolean> {
   const { data } = await api.post<{ ok: boolean; stopped: boolean }>(`/ai/chat/sessions/${id}/stop`, turnId ? { turn_id: turnId } : {});
   return data.stopped;
+}
+
+/** A request made in this conversation that waits for the user's own press on Jalankan. */
+export async function fetchRunRequest(sessionId: string, requestId: string): Promise<RunRequest> {
+  const { data } = await api.get<RunRequest>(`/ai/chat/sessions/${sessionId}/run/${requestId}`);
+  return data;
+}
+
+export async function pressRun(sessionId: string, requestId: string): Promise<void> {
+  await api.post(`/ai/chat/sessions/${sessionId}/run/${requestId}`);
 }
 
 export async function fetchHealth(): Promise<EngineHealth> {

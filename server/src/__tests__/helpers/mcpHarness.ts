@@ -30,6 +30,7 @@ import vehicleRouter from '../../routes/ga/vehicle';
 import goodsReceiptsRouter from '../../routes/goodsReceipts';
 import inventoryRouter from '../../routes/inventory';
 import journalsRouter from '../../routes/journals';
+import aiChatRouter from '../../routes/ai/chat';
 import aiConfigRouter from '../../routes/ai/config';
 import mcpAdminRouter from '../../routes/ai/mcp';
 import partiesRouter from '../../routes/parties';
@@ -94,6 +95,7 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/ai/mcp', requirePerm('settings'), mcpAdminRouter],
   ['/notifications', open, notificationsRouter],
   ['/quotations', requirePerm('quotation'), quotationsRouter],
+  ['/ai/chat', open, aiChatRouter],
 ];
 
 export class McpHarness {

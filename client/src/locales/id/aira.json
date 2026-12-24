@@ -221,7 +221,7 @@
         },
         "konfirmasi_sendiri": {
           "name": "Pengguna Langsung menekan Jalankan sendiri",
-          "effect": "Agen milik pengguna level Langsung tidak lagi memposting sendiri: tiap panggilan tulis, selain draf dan langkah ringan, menunggu orang itu menekan Jalankan di menu Persetujuan. Orang lain tidak bisa menekannya, hanya menolaknya. Di chat grup panggilan seperti itu diputus orang lain, juga bila tool-nya disetel otomatis. Permintaan yang tidak ditekan dalam 24 jam tidak dijalankan. Penggunanya butuh hak ubah Approval pada perannya. Level pengguna tidak berubah."
+          "effect": "Agen milik pengguna level Langsung tidak lagi memposting sendiri: tiap panggilan tulis, selain draf dan langkah ringan, menunggu orang itu menekan Jalankan: di menu Persetujuan, di chat AIRA, atau di Telegram pribadinya. Orang lain tidak bisa menekannya, hanya menolaknya. Di chat grup panggilan seperti itu diputus orang lain, juga bila tool-nya disetel otomatis. Permintaan yang tidak ditekan dalam 24 jam tidak dijalankan. Penggunanya butuh hak ubah Approval pada perannya. Level pengguna tidak berubah."
         },
         "grup_ringkas": {
           "name": "Chat grup hanya stok dan status dokumen",
@@ -430,6 +430,7 @@
     "label": "Konfirmasi aksi",
     "queued": "Setelah Anda setuju, permintaan diajukan ke menu Persetujuan.",
     "direct": "Setelah Anda setuju, aksi langsung dijalankan.",
+    "ownRun": "Setelah Anda setuju, permintaannya masih menunggu Anda menekan Jalankan.",
     "effect": "Efek",
     "yes": "Ya, lanjutkan",
     "no": "Batal",
@@ -437,5 +438,45 @@
     "answeredNo": "Anda membatalkan aksi ini.",
     "expired": "Kartu ini kedaluwarsa. Minta AIRA mengulang bila masih perlu.",
     "notLast": "Kartu ini sudah tidak aktif."
+  },
+  "run": {
+    "label": "Permintaan yang menunggu Anda",
+    "done": "Dijalankan",
+    "open": "Buka di Persetujuan",
+    "party": "Pihak",
+    "date": "Tanggal",
+    "value": "Nilai",
+    "toAccount": "Rekening tujuan",
+    "stock": "Stok",
+    "accounts": "Akun",
+    "attachments": "Lampiran",
+    "parts": {
+      "subtotal": "Subtotal",
+      "ppn": "PPN",
+      "pph": "PPh",
+      "potongan": "Potongan",
+      "biaya_lain": "Biaya lain",
+      "kas_masuk": "Kas masuk",
+      "kas_keluar": "Kas keluar"
+    },
+    "payee": "Penerima",
+    "line": "Baris",
+    "direction": {
+      "masuk": "masuk",
+      "keluar": "keluar",
+      "debit": "debit",
+      "kredit": "kredit"
+    },
+    "moreLines_one": "dan {{count}} baris lain",
+    "moreLines_other": "dan {{count}} baris lain",
+    "byAgent": "Ditulis oleh agen, bukan oleh Entaris",
+    "readFirst": "Nilainya tidak diketahui. Baca isinya di Persetujuan, lalu tekan Jalankan di sana.",
+    "noRight": "Peran Anda tidak punya hak ubah Approval, jadi tidak bisa menekan Jalankan. Minta administrator menambahkannya.",
+    "failed": "Tidak ada jawaban dari server. Statusnya di sini diperbarui sendiri; periksa sebelum menekan lagi.",
+    "ran": "Sudah dijalankan{{number}}.",
+    "forwarded": "Sudah dijalankan dan diteruskan ke persetujuan dokumen. Belum tercatat sampai pengajuan dokumennya disetujui.",
+    "running": "Sedang dijalankan.",
+    "rejected": "Ditolak, tidak dijalankan.",
+    "needsCheck": "Hasilnya belum pasti dan mungkin sudah tercatat. Periksa datanya sebelum meminta AIRA mengajukannya lagi."
   }
 }
