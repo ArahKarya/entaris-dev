@@ -7,12 +7,14 @@ import { Prisma, type ApprovalRequest } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
 import type { APPROVAL_RULE_DOCUMENT_TYPES } from '../utils/approvalRuleSchemas';
 import { sumKg } from '../utils/massUnits';
+import type { AIRA_RULE_TYPE } from './approvalAuthority';
 import { canViewRequest } from './paymentRequestRules';
 import { paymentRequestViewer } from './paymentRequestViewer';
 import { can } from './permissionService';
 
 type Db = Prisma.TransactionClient | typeof prisma;
-type DocumentType = (typeof APPROVAL_RULE_DOCUMENT_TYPES)[number];
+/** Not AiraRequest: no request carries it and no document stands behind it. */
+type DocumentType = Exclude<(typeof APPROVAL_RULE_DOCUMENT_TYPES)[number], typeof AIRA_RULE_TYPE>;
 
 export interface RequestDocument { number: string; amount: number }
 export interface DocumentReader { userId: string; role: string }

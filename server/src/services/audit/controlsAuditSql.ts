@@ -8,8 +8,11 @@
 // right and, when the request has a required role, is that role. The required role is the snapshot
 // 8.C1 stores on the request, or else the active rule of the document type with the highest
 // minimum at or below the amount (the director rule of payment requests, paymentRequestRules.ts).
+// Requests of AIRA follow the AiraRequest rules, the highest one when their value is not known
+// (13.W1a, approvalAuthority.ts).
 
 import { Prisma } from '@prisma/client';
+import { AIRA_RULE_TYPE } from '../approvalAuthority';
 import { PR_APPROVAL_DOC_TYPE } from '../paymentRequestRules';
 import { money, ordered } from './salesPaymentAuditSql';
 import { APPROVALS_MODULE, DECIDE_CAP, OPEN_REQUEST_STATUSES } from './controlsAuditTypes';
@@ -18,8 +21,15 @@ const list = (values: readonly string[]) => Prisma.join(values.map((v) => Prisma
 const openStatuses = list(OPEN_REQUEST_STATUSES);
 const AI_TOOL_TYPES = 'ai_tool:%';
 
-/** Document types whose rules take effect today: the PO (whether it needs approval) and the payment request director step. */
-export const RULE_TYPES_IN_EFFECT = ['PurchaseOrder', PR_APPROVAL_DOC_TYPE] as const;
+/** Document types whose rules take effect today: the PO (whether it needs approval), the payment request director step and requests of AIRA. */
+export const RULE_TYPES_IN_EFFECT = ['PurchaseOrder', PR_APPROVAL_DOC_TYPE, AIRA_RULE_TYPE] as const;
+
+/** Type of the rules a request follows (approvalAuthority.ruleDocumentType). */
+const ruleTypeOf = Prisma.sql`(CASE WHEN ar.document_type LIKE ${AI_TOOL_TYPES} THEN ${AIRA_RULE_TYPE} ELSE ar.document_type END)`;
+/** A request of AIRA whose value nobody knows (approvalAuthority.ruleValue). */
+const unknownValue = (amountState: boolean) => (amountState
+  ? Prisma.sql`(ar.document_type LIKE ${AI_TOOL_TYPES} AND ar.amount_state IS DISTINCT FROM 'tanpa_nilai' AND (ar.amount_state IS DISTINCT FROM 'rupiah' OR ar.amount IS NULL OR ar.amount < 0))`
+  : Prisma.sql`(ar.document_type LIKE ${AI_TOOL_TYPES})`);
 
 const holdsDecide = (role: string) => Prisma.sql`EXISTS (SELECT 1 FROM role_capabilities rc
   WHERE rc.role_id = ${Prisma.raw(role)}.id AND rc.capability = ${DECIDE_CAP})`;
@@ -31,9 +41,9 @@ const decides = (role: string, requiredRole: Prisma.Sql) => Prisma.sql`${Prisma.
   OR (${holdsDecide(role)} AND ${editsApprovals(role)} AND (${requiredRole} IS NULL OR ${Prisma.raw(role)}.key = ${requiredRole})))`;
 
 /** Role a request needs: the 8.C1 snapshot when the column exists and is set, else the matching active rule. */
-const requiredRoleOf = (snapshot: boolean) => {
+const requiredRoleOf = ({ snapshot, amountState }: { snapshot: boolean; amountState: boolean }) => {
   const lookup = Prisma.sql`(SELECT ru.required_role FROM approval_rules ru
-     WHERE ru.document_type = ar.document_type AND ru.is_active AND ru.min_amount <= COALESCE(ar.amount, 0)
+     WHERE ru.document_type = ${ruleTypeOf} AND ru.is_active AND (${unknownValue(amountState)} OR ru.min_amount <= COALESCE(ar.amount, 0))
      ORDER BY ru.min_amount DESC, ru.created_at, ru.id LIMIT 1)`;
   return snapshot ? Prisma.sql`COALESCE(ar.required_role, ${lookup})` : lookup;
 };
@@ -79,11 +89,11 @@ export function selfApprovedSql(opts: { paymentRequests: boolean; ownConfirm: bo
  * reason of 10+ characters, decision #24), else `no-decider`. In dev: the PO Pending by Admin.
  * `own-confirmation`: a request only its requester runs, whoever else could decide.
  */
-export function approvalQueueSql(opts: { snapshot: boolean; ownConfirm: boolean }): Prisma.Sql {
+export function approvalQueueSql(opts: { snapshot: boolean; ownConfirm: boolean; amountState: boolean }): Prisma.Sql {
   return ordered([Prisma.sql`
     WITH q AS (
       SELECT ar.id, ar.document_type, ar.document_number, ar.status, ar.amount, ar.created_at, ar.requested_by,
-             ${requiredRoleOf(opts.snapshot)} AS required_role, ${runByRequester(opts.ownConfirm)} AS own_confirm
+             ${requiredRoleOf(opts)} AS required_role, ${runByRequester(opts.ownConfirm)} AS own_confirm
         FROM approval_requests ar
        WHERE ar.status IN (${openStatuses})
     )
@@ -106,7 +116,7 @@ export function approvalQueueSql(opts: { snapshot: boolean; ownConfirm: boolean 
 }
 
 /**
- * approval-rules: every rule, in effect today (PO, payment request director) or without effect
+ * approval-rules: every rule, in effect today (PO, payment request director, AIRA) or without effect
  * (every other document type, enforced from 8.C1 on, decision #27), inactive, and active rules
  * whose required role is not an active role.
  */
@@ -118,7 +128,7 @@ export function approvalRulesSql(): Prisma.Sql {
            format('%s rule from %s needs role %s%s; %s open request(s) of this type', CASE WHEN ru.is_active THEN 'active' ELSE 'inactive' END,
                   ru.min_amount, ru.required_role,
                   CASE WHEN ru.document_type = 'PurchaseOrder' THEN ' (today it only decides whether the PO needs approval, not who decides)' ELSE '' END,
-                  (SELECT count(*) FROM approval_requests ar WHERE ar.document_type = ru.document_type AND ar.status IN (${openStatuses}))) AS detail
+                  (SELECT count(*) FROM approval_requests ar WHERE ${ruleTypeOf} = ru.document_type AND ar.status IN (${openStatuses}))) AS detail
       FROM approval_rules ru
       CROSS JOIN LATERAL (VALUES
         (CASE WHEN NOT ru.is_active THEN 'rule-inactive' WHEN ru.document_type IN (${inEffect}) THEN 'rule-in-effect' ELSE 'rule-without-effect' END),

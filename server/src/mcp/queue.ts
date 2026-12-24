@@ -9,7 +9,7 @@ import { getTool } from '../ai/registry';
 import type { ToolDef } from '../ai/types';
 import { approvalsLink, entarisLink } from '../services/approvalGate';
 import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
-import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { HUMAN_ONLY_FIELD, otherRequiredRole, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
 import { notifyAdmins, notifyUsers } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
@@ -76,6 +76,8 @@ const HELD_NOTICE = 'Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Se
 export interface QueuedCall {
   approvalId: string;
   confirm: string;
+  /** Guard option that made it wait for a person's decision. */
+  heldBy?: AiraSwitchKey;
   /** Set when the requester runs it: until when. */
   expiresAt?: Date;
 }
@@ -84,6 +86,10 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
   const digest = await describeRequest(input.tool, input.args, input.actor);
   const { amount, amountState, contentHash, fixedContent, summary } = digest;
   const confirm = summary.judul;
+  const documentType = `${AI_TOOL_DOC_PREFIX}${input.tool.name}`;
+  // A rule leaves it to a role the requester does not have: their own press would be refused, so that role decides.
+  const toOtherRole = !!input.confirmSelf && !!(await otherRequiredRole(prisma, { documentType, amount, amountState, requiredRole: null }, input.actor.role));
+  const heldBy = input.heldBy ?? (toOtherRole ? 'konfirmasi_sendiri' : undefined);
   const payload: QueuedToolPayload = {
     tool: input.tool.name,
     args: input.args,
@@ -98,14 +104,13 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
     channel: input.channel,
     ...(input.ref ? { ref: input.ref } : {}),
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
-    ...(input.heldBy ? { [HUMAN_ONLY_FIELD]: input.heldBy } : {}),
+    ...(heldBy ? { [HUMAN_ONLY_FIELD]: heldBy } : {}),
   };
-  const documentType = `${AI_TOOL_DOC_PREFIX}${input.tool.name}`;
   const session: RequestSession = {
     userId: input.actor.id, role: input.actor.role, via: 'mcp', mcpTokenId: input.tokenId, mcpTool: input.tool.name,
     mcpChannel: input.channel ?? undefined, mcpRef: input.ref?.slice(0, 200),
   };
-  const expiresAt = input.confirmSelf ? new Date((input.now ?? new Date()).getTime() + CONFIRM_SELF_HOURS * 3_600_000) : undefined;
+  const expiresAt = input.confirmSelf && !toOtherRole ? new Date((input.now ?? new Date()).getTime() + CONFIRM_SELF_HOURS * 3_600_000) : undefined;
   const req = await prisma.$transaction(async (tx) => tx.approvalRequest.create({
     data: {
       documentType,
@@ -115,7 +120,7 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
       payload: payload as unknown as Prisma.InputJsonValue,
       status: 'Pending',
       requestedBy: input.actor.id,
-      requiredRole: await snapshotRequiredRoleInTx(tx, documentType, amount),
+      requiredRole: await snapshotRequiredRoleInTx(tx, documentType, amount, amountState),
       notes: confirm || null,
       ...(expiresAt ? { confirmMode: CONFIRM_SELF, expiresAt } : {}),
       ...(await requestOriginInTx(tx, session, input.actor.id)),
@@ -133,17 +138,17 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
     });
     return { approvalId: req.id, confirm, expiresAt };
   }
-  const asked = `${input.heldBy === 'tahan_sesudah_tak_pasti' ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}`;
+  const asked = `${heldBy === 'tahan_sesudah_tak_pasti' ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}`;
   const footer = link ? `\n\n🔗 Buka & proses: ${link}` : '';
   await notifyAdmins({
     type: 'approval_pending',
     title: '🔔 Persetujuan: Permintaan AIRA',
     message: `${[asked, messageLines(digest)].filter(Boolean).join('\n')}${footer}`,
     groupMessage: `${asked}${footer}`,
-    metadata: { kind: 'approval', requestId: req.id, documentType: `${AI_TOOL_DOC_PREFIX}${input.tool.name}` },
+    metadata: { kind: 'approval', requestId: req.id, documentType },
     excludeUserId: input.actor.id,
   }).catch((err) => logger.error({ err }, 'MCP: notifikasi approval gagal'));
-  return { approvalId: req.id, confirm };
+  return { approvalId: req.id, confirm, ...(heldBy ? { heldBy } : {}) };
 }
 
 const heldAfterUncertain = (heldBy: AiraSwitchKey): string => `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan panggilan sebelumnya ke tool ini hasilnya belum pasti. `
@@ -151,7 +156,7 @@ const heldAfterUncertain = (heldBy: AiraSwitchKey): string => `Belum dijalankan:
   + 'Panggilan berikutnya ke tool ini juga ditahan sampai hasil yang belum pasti itu jelas: kirim ulang panggilan itu persis sama dengan idempotencyKey-nya, atau minta orang menutupnya di Pengaturan > AIRA (MCP) > Riwayat panggilan, atau di Persetujuan bila berstatus Perlu Cek. Beri tahu pengguna.';
 
 const heldMessage = (heldBy: AiraSwitchKey): string => (heldBy === 'konfirmasi_sendiri'
-  ? `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan di chat grup tool ini lalu diputus orang lain. `
+  ? `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan di chat grup, atau bila aturan persetujuan meminta peran lain, orang lain yang memutus. `
     + 'Permintaan ini menunggu persetujuan orang di Entaris (menu Persetujuan) dan tidak bisa diputus lewat AIRA. Beri tahu pengguna.'
   : heldAfterUncertain(heldBy));
 
@@ -173,8 +178,8 @@ function pendingOwnPress(approvalId: string, confirm: string, expiresAt: Date): 
   return { isError: false, structured, text: JSON.stringify(structured) };
 }
 
-/** Answer to a call that waits: for a person's decision (`heldBy` when a guard option made it wait), or for the requester's own press. */
-export function pendingApproval({ approvalId, confirm, expiresAt }: QueuedCall, heldBy?: AiraSwitchKey): AgentResult {
+/** Answer to a call that waits: for a person's decision, or for the requester's own press. */
+export function pendingApproval({ approvalId, confirm, expiresAt, heldBy }: QueuedCall): AgentResult {
   if (expiresAt) return pendingOwnPress(approvalId, confirm, expiresAt);
   const structured = {
     ok: true,

@@ -6,7 +6,7 @@
 import type { ApprovalRequest } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES } from '../services/airaSwitches';
-import { APPROVAL_ROLE_REQUIRED, requiredRoleOf, requiredRoleMessage } from '../services/approvalAuthority';
+import { APPROVAL_ROLE_REQUIRED, otherRequiredRole, requiredRoleMessage } from '../services/approvalAuthority';
 import { BusinessError } from '../utils/errors';
 import { CONFIRM_SELF } from './constants';
 import type { QueuedToolPayload } from './queue';
@@ -21,6 +21,8 @@ const EXPIRED = 'Permintaan ini sudah kedaluwarsa dan tidak dijalankan. Minta AI
 const EXPIRED_AFTER_TRY = 'Permintaan ini sudah kedaluwarsa. Percobaan sebelumnya gagal atau terputus: pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.';
 const CHANGED = 'Tidak bisa Anda jalankan sendiri lagi: level AIRA, hak, atau pengaturan Anda berubah sejak permintaan ini dibuat. Minta AIRA mengajukannya lagi.';
 const CHANGED_AFTER_TRY = 'Tidak bisa Anda jalankan sendiri lagi: level AIRA, hak, atau pengaturan Anda berubah sejak permintaan ini dibuat. Percobaan sebelumnya gagal atau terputus: pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.';
+const OTHER_ROLE = (role: string): string => `${requiredRoleMessage(role)} Minta AIRA mengajukannya lagi.`;
+const OTHER_ROLE_AFTER_TRY = (role: string): string => `${requiredRoleMessage(role)} Percobaan sebelumnya gagal atau terputus: pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.`;
 const HELD = `Admin menyalakan pengaman "${AIRA_SWITCHES.tahan_sesudah_tak_pasti.name}", dan hasil panggilan AIRA Anda sebelumnya ke tool ini belum pasti. Minta pemutus persetujuan menutupnya (Perlu Cek, atau Belum pasti di riwayat panggilan), lalu tekan Jalankan lagi.`;
 
 const refuse = (message: string): BusinessError => new BusinessError(message, AIRA_CONFIRM_NOT_ALLOWED, 403);
@@ -39,8 +41,9 @@ export async function assertMayConfirm(request: ApprovalRequest, actorUserId: st
   if (!request.expiresAt || request.expiresAt <= now) throw new BusinessError(tried ? EXPIRED_AFTER_TRY : EXPIRED, AIRA_CONFIRM_EXPIRED, 409);
   const actor = await prisma.user.findUnique({ where: { id: actorUserId }, select: { id: true, role: true, isActive: true, airaEnabled: true, airaTier: true } });
   if (!actor?.isActive || !actor.airaEnabled) throw refuse('Akun Anda tidak aktif atau Akses AIRA Anda sudah dicabut.');
-  const requiredRole = await requiredRoleOf(prisma, request);
-  if (requiredRole && requiredRole !== actor.role) throw new BusinessError(requiredRoleMessage(requiredRole), APPROVAL_ROLE_REQUIRED, 403);
+  // A rule or role changed since then (mcp/queue.ts): submitted again, the required role decides it.
+  const requiredRole = await otherRequiredRole(prisma, request, actor.role);
+  if (requiredRole) throw new BusinessError((tried ? OTHER_ROLE_AFTER_TRY : OTHER_ROLE)(requiredRole), APPROVAL_ROLE_REQUIRED, 403);
 
   const entry = (await loadTools()).find((e) => e.tool.name === payload?.tool);
   // Never from a group chat: there level Langsung counts as Standar and the request goes to somebody else.

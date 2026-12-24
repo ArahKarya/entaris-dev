@@ -21,7 +21,7 @@ vi.mock('../permissionService', () => ({
 }));
 
 import {
-  APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, assertCanDecide, snapshotRequiredRoleInTx,
+  APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, assertCanDecide, ruleDocumentType, snapshotRequiredRoleInTx,
 } from '../approvalAuthority';
 
 const users: Record<string, { id: string; role: string; isActive: boolean }> = {
@@ -38,7 +38,7 @@ const db = {
 } as unknown as Parameters<typeof assertCanDecide>[0];
 
 const request = (over: Record<string, unknown> = {}) => ({
-  requestedBy: 'staff', documentType: 'PurchaseOrder', amount: null, requiredRole: null, ...over,
+  requestedBy: 'staff', documentType: 'PurchaseOrder', amount: null, amountState: null, requiredRole: null, ...over,
 }) as Parameters<typeof assertCanDecide>[1];
 
 async function refusal(p: Promise<unknown>): Promise<{ code?: string; status?: number; message?: string }> {
@@ -107,8 +107,29 @@ describe('snapshotRequiredRoleInTx', () => {
       select: { requiredRole: true },
     });
     findFirst.mockResolvedValue(null);
-    expect(await snapshotRequiredRoleInTx(db, 'ai_tool:pay_record', undefined)).toBeNull();
+    expect(await snapshotRequiredRoleInTx(db, 'DeliveryOrder', undefined)).toBeNull();
     expect(findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ minAmount: { lte: 0 } }) }));
+  });
+
+  // 13.W1a: an unknown value is not Rp 0.
+  it.each([
+    ['its value', 5_000, 'rupiah', { minAmount: { lte: 5_000 } }],
+    ['Rp 0', 0, 'rupiah', { minAmount: { lte: 0 } }],
+    ['no value by nature: as 0', null, 'tanpa_nilai', { minAmount: { lte: 0 } }],
+    ['unknown: the highest rule', null, 'tidak_diketahui', {}],
+    ['a state without its amount: the highest rule', null, 'rupiah', {}],
+    ['below zero: the highest rule', -5_000, 'rupiah', {}],
+    ['from before the state existed, with an amount the agent typed: the highest rule', 1, null, {}],
+    ['a caller that leaves the state out: the highest rule', 1, undefined, {}],
+  ])('a request of AIRA follows the AiraRequest rules: %s', async (_label, amount, amountState, bound) => {
+    await snapshotRequiredRoleInTx(db, 'ai_tool:pay_record', amount, amountState);
+    expect(findFirst).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { documentType: 'AiraRequest', isActive: true, ...bound }, orderBy: [{ minAmount: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    }));
+  });
+
+  it('maps only ai_tool:* to the type of the rules for AIRA', () => {
+    expect(['ai_tool:pi_create', 'PurchaseInvoice', 'AiraRequest', 'ai_toolx'].map(ruleDocumentType)).toEqual(['AiraRequest', 'PurchaseInvoice', 'AiraRequest', 'ai_toolx']);
   });
 });
 

@@ -50,7 +50,7 @@ export async function fateOf(row: McpCallLog): Promise<CallFate> {
   });
   if (queued) {
     const { confirm, hanya_orang: heldBy } = queued.payload as unknown as QueuedToolPayload;
-    const result = pendingApproval({ approvalId: queued.id, confirm, ...(queued.confirmMode && queued.expiresAt ? { expiresAt: queued.expiresAt } : {}) }, heldBy);
+    const result = pendingApproval({ approvalId: queued.id, confirm, ...(queued.confirmMode && queued.expiresAt ? { expiresAt: queued.expiresAt } : {}), heldBy });
     return { kind: 'recorded', decision: 'queued', approvalId: queued.id, result };
   }
   const audited = await findAuditedAnswer(row.actorUserId, 'callId', row.id);

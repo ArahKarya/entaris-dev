@@ -37,8 +37,8 @@ describe('section registry', () => {
 describe('query builders', () => {
   it('every query is a plain SELECT (WITH or SELECT), never a write or a lock', () => {
     const all = [
-      selfApprovedSql({ paymentRequests: false, ownConfirm: false }), selfApprovedSql({ paymentRequests: true, ownConfirm: true }), approvalQueueSql({ snapshot: false, ownConfirm: false }),
-      approvalQueueSql({ snapshot: true, ownConfirm: true }), approvalRulesSql(), decidersSql(), airaExecutingSql(), gaVehicleSql(),
+      selfApprovedSql({ paymentRequests: false, ownConfirm: false }), selfApprovedSql({ paymentRequests: true, ownConfirm: true }), approvalQueueSql({ snapshot: false, ownConfirm: false, amountState: false }),
+      approvalQueueSql({ snapshot: true, ownConfirm: true, amountState: true }), approvalRulesSql(), decidersSql(), airaExecutingSql(), gaVehicleSql(),
       controlPostingsSql({ requestJournals: false }), controlPostingsSql({ requestJournals: true }), cashDuplicatesSql(),
     ];
     for (const q of all) {
@@ -54,24 +54,32 @@ describe('query builders', () => {
   });
 
   it('approval-queue uses the 8.C1 role snapshot when present, else the matching active rule; super-admins always decide', () => {
-    const before = sqlOf(approvalQueueSql({ snapshot: false, ownConfirm: false }));
+    const before = sqlOf(approvalQueueSql({ snapshot: false, ownConfirm: false, amountState: false }));
     expect(before).not.toContain('ar.required_role');
-    expect(before).toContain('ru.min_amount <= COALESCE(ar.amount, 0) ORDER BY ru.min_amount DESC');
-    expect(sqlOf(approvalQueueSql({ snapshot: true, ownConfirm: true }))).toContain('COALESCE(ar.required_role, (SELECT ru.required_role');
+    expect(before).toContain('ru.min_amount <= COALESCE(ar.amount, 0)) ORDER BY ru.min_amount DESC');
+    expect(sqlOf(approvalQueueSql({ snapshot: true, ownConfirm: true, amountState: true }))).toContain('COALESCE(ar.required_role, (SELECT ru.required_role');
     expect(before).toContain('d.id <> q.requested_by');
     expect(before).toContain('r.is_super_admin OR');
-    expect(approvalQueueSql({ snapshot: false, ownConfirm: false }).values).toEqual(expect.arrayContaining(['approval.decide', 'approvals', 'Pending', 'NeedsRevision']));
+    expect(approvalQueueSql({ snapshot: false, ownConfirm: false, amountState: false }).values).toEqual(expect.arrayContaining(['approval.decide', 'approvals', 'Pending', 'NeedsRevision']));
   });
 
   it('read confirm_mode only when the column is there (13.C2a)', () => {
-    for (const build of [(ownConfirm: boolean) => selfApprovedSql({ paymentRequests: false, ownConfirm }), (ownConfirm: boolean) => approvalQueueSql({ snapshot: true, ownConfirm })]) {
+    for (const build of [(ownConfirm: boolean) => selfApprovedSql({ paymentRequests: false, ownConfirm }), (ownConfirm: boolean) => approvalQueueSql({ snapshot: true, ownConfirm, amountState: true })]) {
       expect(sqlOf(build(false))).not.toContain('confirm_mode');
       expect(sqlOf(build(true))).toContain('ar.confirm_mode IS NOT NULL');
     }
   });
 
+  it('approval-queue reads amount_state only when the column is there (13.A1a)', () => {
+    for (const amountState of [false, true]) {
+      const query = approvalQueueSql({ snapshot: true, ownConfirm: true, amountState });
+      expect(sqlOf(query).includes('amount_state')).toBe(amountState);
+      expect(query.values).toContain('AiraRequest');
+    }
+  });
+
   it('approval-rules binds the document types whose rules take effect today', () => {
-    expect(approvalRulesSql().values).toEqual(expect.arrayContaining(['PurchaseOrder', 'PaymentRequest']));
+    expect(approvalRulesSql().values).toEqual(expect.arrayContaining(['PurchaseOrder', 'PaymentRequest', 'AiraRequest']));
   });
 
   it('control-postings binds the control and tax roles; ga-vehicle and cash-duplicates bind CASH', () => {
