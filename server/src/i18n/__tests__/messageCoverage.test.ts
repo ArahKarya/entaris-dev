@@ -139,6 +139,7 @@ const IGNORED = new Set<string>([
   'These decisions do not fit together, skip one or more of them: {0}',
   // Alignment of the inventory ledger (services/repair/inventoryGlAlign.ts), CLI only.
   'The inventory ledger cannot be aligned yet: {0}',
+  'These decisions take an account further from its value book, decide its other rows as well or skip more of them: {0}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
