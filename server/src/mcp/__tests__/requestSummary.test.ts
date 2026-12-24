@@ -1,13 +1,15 @@
 // The registry against the request summaries (PR-13.A1a): which tools state a value, and that no title
 // repeats a word of the agent or a bare id. What the figures are is in airaRequestSummary.integration.
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => { process.env.JWT_SECRET = 'unit-test-jwt-secret-value-0123456789'; });
-// No label is found, as for an id that does not exist.
-vi.mock('../../lib/prisma', () => ({ prisma: new Proxy({}, { get: () => ({ findUnique: async () => null, findMany: async () => [], findFirst: async () => null }) }) }));
+// No label is found, as for an id that does not exist, unless a test puts a row in `rows` (by model).
+const rows = vi.hoisted(() => new Map<string, Record<string, unknown>>());
+vi.mock('../../lib/prisma', () => ({ prisma: new Proxy({}, { get: (_t, model: string) => ({ findUnique: async () => rows.get(model) ?? null, findMany: async () => [], findFirst: async () => null }) }) }));
 
 import { listTools } from '../../ai/registry';
 import type { ToolParam } from '../../ai/types';
+import { LABEL_SOURCES } from '../docLabels';
 import { CONTENT_READERS, FAMILIES, MASTER_DATA_TOOLS } from '../requestFamilies';
 import { describeRequest, messageLines } from '../requestSummary';
 import { toolClass } from '../toolPolicy';
@@ -50,7 +52,7 @@ describe('which tools state a value', () => {
     const all = [...Object.keys(FAMILIES), ...MASTER_DATA_TOOLS, ...Object.values(WITHOUT_SUMMARY).flat()];
     expect(all.filter((n) => !writes.some((t) => t.name === n))).toEqual([]);
     expect(all.length).toBe(new Set(all).size);
-    expect(Object.keys(CONTENT_READERS).sort()).toEqual(['kas_draft_posting', 'payreq_pay', 'prod_draft_post']);
+    expect(Object.keys(CONTENT_READERS).sort()).toEqual(['gr_create', 'kas_draft_posting', 'payreq_pay', 'prod_draft_post']);
   });
 });
 
@@ -65,7 +67,20 @@ function sample(p: ToolParam): unknown {
   return p.type === 'object' ? { a: CLAIM } : `${CLAIM} ${ID}`;
 }
 
+/** Arguments a family states itself: as party, day, value, line, account, document or warning. Any other one is listed by its name. */
+const STATED: Record<string, string[]> = {
+  pay_record: names('date partyId amount paymentType accountId allocations splits isOpeningBalance'),
+  si_create: names('date partyId items potongan biayaLain allowNegativeStock'),
+  do_create: names('date partyId items allowNegativeStock'),
+  je_create: names('date items'),
+};
+
+/** Columns that hold a sentence somebody typed, also an agent whose tool runs at once. */
+const FREE_TEXT = { crmActivity: 'summary', partyContact: 'name', cashBookDraftRow: 'description', recurringTemplate: 'name', gaWorkOrder: 'title', gaDocument: 'title', approvalRequest: 'documentNumber' };
+
 describe('titles and messages', () => {
+  afterEach(() => rows.clear());
+
   it('of every write tool leave out what the agent wrote, and full ids', async () => {
     for (const tool of writes) {
       const args = { ...Object.fromEntries((tool.params ?? []).map((p) => [p.name, sample(p)])), [CLAIM]: CLAIM };
@@ -75,6 +90,52 @@ describe('titles and messages', () => {
       expect(seen, tool.name).not.toContain(CLAIM);
       expect(seen, tool.name).not.toContain(ID);
     }
+  });
+
+  it('a record found by its id does not bring its free text into them: that is told apart', async () => {
+    for (const [model, column] of Object.entries(FREE_TEXT)) {
+      const sources = LABEL_SOURCES.filter((s) => s.model === model);
+      expect(sources.length, model).toBeGreaterThan(0);
+      for (const s of sources) expect(s.freeText, model).toEqual([column]);
+      rows.set(model, { code: 'KODE-1', [column]: CLAIM });
+    }
+    const told = new Set<string>();
+    for (const tool of writes) {
+      const digest = await describeRequest(tool, Object.fromEntries((tool.params ?? []).map((p) => [p.name, /Id$|^id$/.test(p.name) ? ID : sample(p)])), WHO);
+      expect(`${digest.summary.judul}\n${messageLines(digest)}\n${JSON.stringify(digest.summary.kolom)}`, tool.name).not.toContain(CLAIM);
+      if (digest.summary.teksAgen.some((t) => t.kolom === 'id' && t.isi === CLAIM)) told.add(tool.name);
+    }
+    expect([...told]).toEqual(expect.arrayContaining(['crm_activity_delete', 'crm_contact_delete', 'gm_wo_close', 'rec_execute', 'kas_baris_tetapkan_karyawan', 'appr_approve']));
+    const { summary } = await describeRequest(writes.find((t) => t.name === 'gm_wo_close')!, { id: ID }, WHO);
+    expect(summary.judul).toContain('KODE-1');
+  });
+
+  it('every argument that was sent is somewhere in the summary', async () => {
+    for (const tool of writes) {
+      const params = tool.params ?? [];
+      const { summary } = await describeRequest(tool, Object.fromEntries(params.map((p) => [p.name, sample(p)])), WHO);
+      const listed = new Set([...(summary.kolom ?? []).map((k) => k.nama), ...summary.teksAgen.map((t) => t.kolom), ...(STATED[tool.name] ?? [])]);
+      const inTitle = (tool.confirm_template ?? '').includes('{id}') ? ['id'] : [];
+      expect(params.map((p) => p.name).filter((n) => !listed.has(n) && !inTitle.includes(n)), tool.name).toEqual([]);
+    }
+  });
+
+  it('lists, objects, cleared fields and unknown arguments are named, without full ids', async () => {
+    const category = await describeRequest(writes.find((t) => t.name === 'gam_asset_cat_update')!, { id: ID, isActive: true, maintenanceChecklistSchema: { oli: CLAIM, ref: ID }, customFieldsSchema: {} }, WHO);
+    expect(category.summary.teksAgen).toEqual([{ kolom: 'maintenanceChecklistSchema', isi: `{"oli":"${CLAIM}","ref":"#9f1c2b3d"}` }, { kolom: 'customFieldsSchema', isi: '{}' }]);
+    expect(messageLines(category)).toContain('maintenanceChecklistSchema, customFieldsSchema');
+
+    const junk = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`x${i}`, i]));
+    const pay = { date: '2606-01-01', partyId: ID, amount: 5, paymentType: 'Pay', accountId: ID, allocations: [], refundSourcePaymentId: ID };
+    const { summary } = await describeRequest(writes.find((t) => t.name === 'pay_record')!, { ...junk, ...pay }, WHO);
+    expect(summary.kolom).toEqual([{ nama: 'refundSourcePaymentId', nilai: '#9f1c2b3d' }]);
+    expect(summary.teksAgen[0]).toEqual({ kolom: 'allocations', isi: '[]' });
+    expect(summary.teksAgen.at(-1)).toEqual({ kolom: 'argumen lain', isi: '20 lagi' });
+
+    const clearable = writes.flatMap((tool) => (tool.params ?? []).filter((p) => p.nullable && p.in === 'body').map((p) => ({ tool, p })));
+    expect(clearable.length).toBeGreaterThan(0);
+    const cleared = await describeRequest(clearable[0].tool, { [clearable[0].p.name]: null }, WHO);
+    expect(cleared.summary.kolom).toEqual([{ nama: clearable[0].p.name, nilai: '(dikosongkan)' }]);
   });
 
   it('text of the agent is kept apart, on one line and cut', async () => {

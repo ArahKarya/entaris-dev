@@ -9,9 +9,11 @@ import { prisma } from '../lib/prisma';
 import { loadApprovalLookups, type AccountLabel } from '../services/approvalContextLookups';
 import { dayString } from '../services/cashBookDraft';
 import { isAdvanceRow } from '../services/cashBookEmployee';
-import { linkedToPoLines, provisionalCost } from '../services/goodsReceiptSubmit';
+import { estimateGoodsReceipt, type EstimatedReceiptLine } from '../services/goodsReceiptEstimate';
+import { unconfirmedVendorBills } from '../services/paymentRequest/vendorBillDuplicate';
 import { canViewRequest } from '../services/paymentRequestRules';
 import { paymentRequestViewer } from '../services/paymentRequestViewer';
+import { isOpeningDeposit } from '../services/paymentSubmit';
 import { sameUnit } from '../services/purchasing/poPricing';
 import { lineAmount, salesDocTotals } from '../services/salesDocTotals';
 import { BusinessError } from '../utils/errors';
@@ -19,7 +21,7 @@ import {
   CreateDeliveryOrderSchema, CreateGoodsReceiptSchema, CreateJournalSchema, CreatePaymentSchema, CreateSalesInvoiceSchema, PaymentRequestPaySchema,
 } from '../utils/schemas';
 import { resolveWarehouseId } from '../utils/warehouseStock';
-import { buildRequest } from './execute';
+import { ArgsError, buildRequest } from './execute';
 import type { AmountState, Requester, RequestSummary, SummaryLine, WarningCode } from './requestSummary';
 
 export interface FamilySummary extends Partial<Omit<RequestSummary, 'judul' | 'baris' | 'barisLain' | 'total' | 'kolom' | 'peringatan' | 'teksAgen'>> {
@@ -27,11 +29,16 @@ export interface FamilySummary extends Partial<Omit<RequestSummary, 'judul' | 'b
   total?: Decimal;
   lines?: SummaryLine[];
   warnings?: WarningCode[];
+  /** Arguments the summary states in full; describeRequest lists every other one by its name. */
+  states?: string[];
 }
 
-interface FamilyInput {
+interface CallInput {
   tool: Pick<ToolDef, 'handler' | 'params'>;
   args: Record<string, unknown>;
+}
+
+interface FamilyInput extends CallInput {
   /** What CONTENT_READERS read for this tool. */
   content: unknown;
   requester: Requester;
@@ -53,7 +60,7 @@ const sum = (values: readonly Decimal.Value[]): Decimal => values.reduce<Decimal
 const ids = (values: readonly (string | null | undefined)[]): string[] => [...new Set(values.filter((v): v is string => !!v))];
 
 /** The body as its route parses it, defaults and all. One it refuses is a BusinessError here too. */
-function parseBody<T>(schema: z.ZodType<T>, { tool, args }: FamilyInput): T {
+function parseBody<T>(schema: z.ZodType<T>, { tool, args }: CallInput): T {
   const parsed = schema.safeParse(buildRequest(tool as ToolDef, args).body ?? {});
   if (!parsed.success) throw new BusinessError(parsed.error.issues[0].message);
   return parsed.data;
@@ -96,51 +103,78 @@ async function payment(input: FamilyInput): Promise<FamilySummary> {
   const { allocations, splits = [] } = body;
   const invoiceIds = (type: string) => (allocations ?? []).filter((a) => a.invoiceType === type).map((a) => a.invoiceId);
   const select = { id: true, invoiceNumber: true } as const;
-  const [names, sales, purchases] = await Promise.all([
+  const refund = body.paymentType === 'VendorRefund' || body.paymentType === 'CustomerRefund';
+  const [names, sales, purchases, refunded, order] = await Promise.all([
     namesOf(body.partyId, [], ids([body.accountId, ...splits.map((s) => s.accountId)])),
     prisma.salesInvoice.findMany({ where: { id: { in: invoiceIds('SalesInvoice') } }, select }),
     prisma.purchaseInvoice.findMany({ where: { id: { in: invoiceIds('PurchaseInvoice') } }, select }),
+    refund && body.refundSourcePaymentId ? prisma.payment.findUnique({ where: { id: body.refundSourcePaymentId }, select: { paymentNumber: true } }) : null,
+    body.paymentType === 'CustomerDeposit' && body.salesOrderId ? prisma.salesOrder.findUnique({ where: { id: body.salesOrderId }, select: { soNumber: true } }) : null,
   ]);
   const numbers = new Map([...sales, ...purchases].map((i) => [i.id, i.invoiceNumber]));
   const cash = names.account(body.accountId);
   const settles = body.paymentType === 'Receive' || body.paymentType === 'Pay';
+  const opening = isOpeningDeposit(body);
+  const toDeposit = settles && body.overpayment === 'deposit';
   return {
     state: 'rupiah',
     total: new Decimal(body.amount),
     pihak: names.party,
     tanggal: day(body.date),
     // An opening balance moves no cash.
-    ...(cash && !body.isOpeningBalance ? { akun: [{ akun: cash, arah: MONEY_IN.has(body.paymentType) ? 'masuk' as const : 'keluar' as const }] } : {}),
-    rujukan: (allocations ?? []).map((a) => ({ jenis: 'Invoice', nomor: numbers.get(a.invoiceId) ?? '-', jumlah: money(a.amount) })),
+    ...(cash && !opening ? { akun: [{ akun: cash, arah: MONEY_IN.has(body.paymentType) ? 'masuk' as const : 'keluar' as const }] } : {}),
+    rujukan: [
+      ...(allocations ?? []).map((a) => ({ jenis: 'Invoice', nomor: numbers.get(a.invoiceId) ?? '-', jumlah: money(a.amount) })),
+      ...(refunded ? [{ jenis: 'Pembayaran yang dikembalikan', nomor: refunded.paymentNumber }] : []),
+      ...(order ? [{ jenis: 'Sales Order', nomor: order.soNumber }] : []),
+    ],
     lines: splits.map((s) => ({ nama: names.account(s.accountId), jumlah: money(s.amount), teks: text(s.notes) })),
     warnings: [
-      ...(body.isOpeningBalance ? ['saldo_awal' as const] : []),
+      ...(opening ? ['saldo_awal' as const] : []),
       ...(settles && !allocations ? ['alokasi_otomatis' as const] : []),
-      ...(settles && body.overpayment === 'deposit' ? ['sisa_jadi_uang_muka' as const] : []),
+      ...(toDeposit ? ['sisa_jadi_uang_muka' as const] : []),
+    ],
+    states: [
+      'date', 'partyId', 'amount', 'paymentType', 'accountId',
+      ...(allocations?.length ? ['allocations'] : []), ...(splits.length > 0 ? ['splits'] : []), ...(refunded ? ['refundSourcePaymentId'] : []), ...(order ? ['salesOrderId'] : []),
+      ...(toDeposit ? ['overpayment'] : []), ...(opening || !body.isOpeningBalance ? ['isOpeningBalance'] : []),
     ],
   };
 }
 
+/** Lines and cost of a goods receipt as it would post now; null when its route would refuse the request itself. */
+async function goodsReceiptContent(input: CallInput) {
+  try {
+    const body = parseBody(CreateGoodsReceiptSchema, input);
+    return { own: !body.isCustomerOwned, lines: await estimateGoodsReceipt(prisma, body) };
+  } catch (err) {
+    if (err instanceof BusinessError || err instanceof ArgsError) return null;
+    throw err;
+  }
+}
+type GoodsReceiptContent = Awaited<ReturnType<typeof goodsReceiptContent>>;
+const hasPrice = ({ line }: EstimatedReceiptLine): boolean => Number(line.lockedUnitCost ?? 0) > 0;
+
+/** The line values the approver reads when the request leaves a price to the PO or the average; those can move while it waits. */
+function borrowedValues(content: GoodsReceiptContent): string[] | null {
+  if (!content?.own || content.lines.every(hasPrice) || content.lines.some((l) => l.unitCost.lte(0))) return null;
+  return content.lines.map((l) => money(l.value));
+}
+
 async function goodsReceipt(input: FamilyInput): Promise<FamilySummary> {
   const body = parseBody(CreateGoodsReceiptSchema, input);
-  const own = !body.isCustomerOwned;
-  const lines = body.purchaseOrderId ? await linkedToPoLines(prisma, body.purchaseOrderId, body.items) : body.items;
-  const [names, warehouses, stock, order, poRows] = await Promise.all([
+  const content = input.content as GoodsReceiptContent;
+  if (!content) return { state: 'tidak_diketahui', warnings: ['tidak_lolos'] };
+  const { own } = content;
+  const lines = content.lines.map((l) => l.line);
+  const [names, warehouses, order] = await Promise.all([
     namesOf(body.partyId, ids(lines.map((l) => l.inventoryItemId)), []),
     warehouseNames(ids(lines.map((l) => l.warehouseId))),
-    prisma.inventoryItem.findMany({ where: { id: { in: ids(lines.map((l) => l.inventoryItemId)) } }, select: { id: true, averageCost: true } }),
     body.purchaseOrderId ? prisma.purchaseOrder.findUnique({ where: { id: body.purchaseOrderId }, select: { poNumber: true } }) : null,
-    prisma.purchaseOrderItem.findMany({
-      where: { id: { in: ids(lines.map((l) => l.purchaseOrderItemId)) }, purchaseOrderId: body.purchaseOrderId ?? '' },
-      select: { id: true, estimatedRate: true, discount: true, unit: true, inventoryItemId: true },
-    }),
   ]);
-  const averages = new Map(stock.map((i) => [i.id, new Decimal(i.averageCost.toString())]));
-  const poLines = new Map(poRows.map((p) => [p.id, p]));
-  const costed = lines.map((l) => {
-    const { line, otherUnit } = goodsLine(names, l);
-    const cost = provisionalCost(l, { id: l.inventoryItemId, averageCost: averages.get(l.inventoryItemId) ?? new Decimal(0) }, poLines.get(l.purchaseOrderItemId ?? ''));
-    return { cost, otherUnit, line: { ...line, gudang: warehouses.get(l.warehouseId), ...(own ? { harga: money(cost.unitCost), jumlah: money(cost.value) } : {}) } };
+  const costed = content.lines.map((cost) => {
+    const { line, otherUnit } = goodsLine(names, cost.line);
+    return { cost, otherUnit, line: { ...line, gudang: warehouses.get(cost.line.warehouseId), ...(own ? { harga: money(cost.unitCost), jumlah: money(cost.value) } : {}) } };
   });
   // The route refuses own goods without any price.
   if (own && costed.some((c) => c.cost.unitCost.lte(0))) return { state: 'tidak_diketahui', warnings: ['tidak_lolos'] };
@@ -154,10 +188,11 @@ async function goodsReceipt(input: FamilyInput): Promise<FamilySummary> {
     lines: costed.map((c) => c.line),
     warnings: [
       ...(own ? [] : ['barang_titipan' as const]),
-      ...(own && lines.some((l) => !(Number(l.lockedUnitCost ?? 0) > 0)) ? ['nilai_perkiraan' as const] : []),
+      ...(own && !content.lines.every(hasPrice) ? ['nilai_perkiraan' as const] : []),
       ...(body.overReceiptReason ? ['melebihi_po' as const] : []),
       ...(costed.some((c) => c.otherUnit) ? ['satuan_beda' as const] : []),
     ],
+    states: ['date', 'partyId', 'isCustomerOwned', 'items', ...(order ? ['purchaseOrderId'] : [])],
   };
 }
 
@@ -183,7 +218,8 @@ async function salesInvoice(input: FamilyInput): Promise<FamilySummary> {
     rincian: parts.filter((p) => !p.jumlah.isZero()).map((p) => ({ ...p, jumlah: money(p.jumlah) })),
     rujukan: notes.map((n) => ({ jenis: 'Surat Jalan', nomor: n.doNumber })),
     lines: shown.map(({ line }, i) => ({ nama: services.get(body.items[i].serviceItemId ?? ''), ...line, harga: money(body.items[i].rate), jumlah: money(amounts[i].amount) })),
-    warnings: shown.some((s) => s.otherUnit) ? ['satuan_beda'] : [],
+    warnings: [...(body.allowNegativeStock ? ['stok_minus' as const] : []), ...(shown.some((s) => s.otherUnit) ? ['satuan_beda' as const] : [])],
+    states: ['date', 'partyId', 'items', 'potongan', 'biayaLain', 'allowNegativeStock'],
   };
 }
 
@@ -199,6 +235,7 @@ async function deliveryNote(input: FamilyInput): Promise<FamilySummary> {
     efekStok: 'keluar',
     lines: shown.map(({ line }, i) => ({ ...line, gudang: warehouses.get(from[i] ?? '') })),
     warnings: [...(body.allowNegativeStock ? ['stok_minus' as const] : []), ...(shown.some((s) => s.otherUnit) ? ['satuan_beda' as const] : [])],
+    states: ['date', 'partyId', 'items', 'allowNegativeStock'],
   };
 }
 
@@ -223,6 +260,7 @@ async function journal(input: FamilyInput): Promise<FamilySummary> {
       jumlah: money(debit.isZero() ? credit : debit), teks: text(source.description),
     })),
     warnings: total.eq(sum(lines.map((l) => l.credit))) ? [] : ['tidak_seimbang'],
+    states: ['date', 'items'],
   };
 }
 
@@ -261,6 +299,7 @@ async function cashBook({ args, content }: FamilyInput): Promise<FamilySummary> 
       tanggal: r.day, arah: r.direction === 'masuk' ? 'masuk' as const : 'keluar' as const, jumlah: r.amount, teks: text(r.description),
     })),
     warnings: String(args.partial) === 'true' ? ['boleh_sebagian'] : [],
+    states: ['partial'],
   };
 }
 
@@ -286,13 +325,19 @@ async function payRequest(input: FamilyInput): Promise<FamilySummary> {
   const pr = input.content as Awaited<ReturnType<typeof paymentRequestContent>>;
   const seen = await prisma.paymentRequest.findUnique({
     where: { id: String(input.args.id) },
-    select: {
-      status: true, requesterId: true, supervisorId: true, directorRole: true, settlementSupervisorId: true,
-      requester: { select: { fullName: true } }, purchaseInvoice: { select: { invoiceNumber: true } }, _count: { select: { attachments: { where: { scope: 'REQUEST' } } } },
+    include: {
+      type: { select: { kind: true } }, requester: { select: { fullName: true } }, purchaseInvoice: { select: { invoiceNumber: true } }, _count: { select: { attachments: { where: { scope: 'REQUEST' } } } },
     },
   });
   // The route answers "not found" to someone who may not open it, so its content is not told here either.
   if (!pr || !seen || !canViewRequest(seen, await paymentRequestViewer({ userId: requester.id, role: requester.role }))) throw new BusinessError('Pengajuan tidak ditemukan.');
+  const { duplicateInvoices: waved = [], duplicateReason } = body;
+  const [open, named] = await Promise.all([
+    unconfirmedVendorBills(prisma, seen),
+    prisma.purchaseInvoice.findMany({ where: { invoiceNumber: { in: waved }, partyId: pr.partyId ?? '' }, select: { invoiceNumber: true, outstanding: true } }),
+  ]);
+  const similar = new Map([...open, ...named].map((i) => [i.invoiceNumber, money(i.outstanding.toString())]));
+  const unconfirmed = open.length > 0 && (!duplicateReason || open.some((i) => !waved.includes(i.invoiceNumber)));
   const names = await namesOf(pr.partyId, [], ids([body.cashAccountId, ...pr.lines.map((l) => l.expenseAccountId)]));
   const cash = names.account(body.cashAccountId);
   const account = pr.bankAccountNo?.trim() ?? '';
@@ -305,8 +350,14 @@ async function payRequest(input: FamilyInput): Promise<FamilySummary> {
     ...(cash ? { akun: [{ akun: cash, arah: 'keluar' as const }] } : {}),
     ...(/^[\d .-]{4,40}$/.test(account) ? { rekeningTujuan: account } : {}),
     lampiran: seen._count.attachments,
-    rujukan: [{ jenis: 'Pengajuan Pembayaran', nomor: pr.number }, ...(seen.purchaseInvoice ? [{ jenis: 'Invoice', nomor: seen.purchaseInvoice.invoiceNumber, jumlah: pr.totalAmount }] : [])],
+    rujukan: [
+      { jenis: 'Pengajuan Pembayaran', nomor: pr.number }, ...(seen.purchaseInvoice ? [{ jenis: 'Invoice', nomor: seen.purchaseInvoice.invoiceNumber, jumlah: pr.totalAmount }] : []),
+      ...[...similar].map(([nomor, jumlah]) => ({ jenis: 'Invoice yang mungkin sama', nomor, jumlah })),
+    ],
     lines: pr.lines.map((l) => ({ nama: names.account(l.expenseAccountId), jumlah: l.amount, teks: text(l.description) })),
+    warnings: [...(open.length > 0 || waved.length > 0 || duplicateReason ? ['kemungkinan_tagihan_ganda' as const] : []), ...(unconfirmed ? ['tidak_lolos' as const] : [])],
+    // A number that is no invoice of this Supplier stays text of the agent.
+    states: ['cashAccountId', 'paymentDate', ...(waved.every((n) => similar.has(n)) ? ['duplicateInvoices'] : [])],
   };
 }
 
@@ -316,11 +367,19 @@ async function productionDraftContent(id: string) {
   return draft && { payload: draft.payload };
 }
 
+interface ContentReader {
+  read: (input: CallInput) => Promise<unknown>;
+  /** What must still be the same at the approval; null when nothing has to. */
+  fixed: (content: unknown) => unknown;
+}
+const byId = (read: (id: string) => Promise<unknown>): ContentReader => ({ read: ({ args }) => read(String(args.id ?? '')), fixed: (content) => content });
+
 /** Per tool, what it only points at; null when that does not exist. A person or an agent can still change it while the request waits. */
-export const CONTENT_READERS: Readonly<Record<string, (id: string) => Promise<unknown>>> = {
-  kas_draft_posting: cashBookContent,
-  payreq_pay: paymentRequestContent,
-  prod_draft_post: productionDraftContent,
+export const CONTENT_READERS: Readonly<Record<string, ContentReader>> = {
+  gr_create: { read: goodsReceiptContent, fixed: (content) => borrowedValues(content as GoodsReceiptContent) },
+  kas_draft_posting: byId(cashBookContent),
+  payreq_pay: byId(paymentRequestContent),
+  prod_draft_post: byId(productionDraftContent),
 };
 
 export const FAMILIES: Readonly<Record<string, (input: FamilyInput) => Promise<FamilySummary>>> = {

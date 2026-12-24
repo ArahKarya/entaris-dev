@@ -9,17 +9,17 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
 import { hashArgs } from './callLog';
-import { approvalIdempotencyKey } from './constants';
-import { displayArgs } from './docLabels';
+import { approvalIdempotencyKey, CLEARED } from './constants';
+import { labelArgs } from './docLabels';
 import { ArgsError } from './execute';
 import { isEntityId } from './idShape';
 import { CONTENT_READERS, FAMILIES, MASTER_DATA_TOOLS, oneLine, type FamilySummary } from './requestFamilies';
 
 export type AmountState = 'rupiah' | 'tanpa_nilai' | 'tidak_diketahui';
 
-/** Code of a refusal: the draft or payment request behind the approval request is not the one that was summarised. */
+/** Code of a refusal: the draft, payment request or price behind the approval request is not the one that was summarised. */
 export const REQUEST_CONTENT_CHANGED = 'REQUEST_CONTENT_CHANGED';
-export const REQUEST_CONTENT_CHANGED_MESSAGE = 'Isinya berubah sejak permintaan ini diajukan, jadi tidak dijalankan. Tolak permintaan ini, lalu minta agen mengajukannya lagi.';
+export const REQUEST_CONTENT_CHANGED_MESSAGE = 'Isi atau harganya berubah sejak permintaan ini diajukan, jadi tidak dijalankan. Tolak permintaan ini, lalu minta agen mengajukannya lagi.';
 
 const WARNINGS = {
   nilai_tidak_diketahui: 'Nilai permintaan ini tidak diketahui. Baca isinya di layar Persetujuan sebelum memutus.',
@@ -27,12 +27,13 @@ const WARNINGS = {
   saldo_awal: 'Ini mencatat saldo awal, bukan uang yang bergerak.',
   alokasi_otomatis: 'Tidak menyebut Invoice: dipakai untuk Invoice terbuka yang paling lama.',
   sisa_jadi_uang_muka: 'Kelebihan bayar dicatat sebagai uang muka.',
-  nilai_perkiraan: 'Harga tidak ditulis di permintaan: nilainya dari PO atau rata-rata stok saat diajukan dan bisa berubah.',
+  nilai_perkiraan: 'Harga tidak ditulis di permintaan: nilainya dari PO atau rata-rata stok saat diajukan. Bila harganya berubah sebelum disetujui, permintaan ini tidak dijalankan.',
   barang_titipan: 'Barang titipan: stok bertambah tanpa nilai.',
   melebihi_po: 'Menerima barang melebihi jumlah di PO.',
   stok_minus: 'Boleh membuat stok minus.',
   satuan_beda: 'Satuan yang ditulis agen berbeda dari satuan barangnya. Jumlah dihitung dalam satuan barang.',
   tidak_seimbang: 'Debit dan kredit tidak sama.',
+  kemungkinan_tagihan_ganda: 'Kemungkinan tagihan ganda. Periksa Invoice Pembelian Supplier ini sebelum membayar.',
   boleh_sebagian: 'Baris yang bermasalah dilewati, jadi yang tercatat bisa kurang dari total ini.',
 } as const;
 export type WarningCode = keyof typeof WARNINGS;
@@ -72,10 +73,13 @@ export interface RequestSummary {
   /** Payee, bank and purpose as typed on the payment request; like teksAgen not for a title or Telegram. */
   penerima?: string;
   lampiran?: number;
-  /** Arguments that hold no free text, for a tool without lines. */
+  /** Arguments that hold no free text and that nothing above states. */
   kolom?: { nama: string; nilai: string }[];
   peringatan: { code: WarningCode; message: string }[];
-  /** Written by the agent (or the person it copied from): shown apart, never in a title or on Telegram. */
+  /**
+   * Written by the agent (or the person it copied from): shown apart, never in a title or on Telegram.
+   * Also the free text of a record an argument points at, and lists and objects nothing above states.
+   */
   teksAgen: { kolom: string; isi: string }[];
 }
 
@@ -90,6 +94,7 @@ type SummaryTool = Pick<ToolDef, 'name' | 'handler' | 'params'> & Partial<Pick<T
 export interface Requester { id: string; role: string }
 
 const MAX_LINES = 30;
+/** Fields in a message, and arguments the tool does not have in a summary; its own are all in there. */
 const MAX_FIELDS = 20;
 const MESSAGE_LINES = 5;
 /** A Telegram message holds 4096 characters. */
@@ -111,23 +116,38 @@ interface ShownArgs {
   /** Per argument: a name or number from Entaris, or a plain value. Arrays stay, for their length. */
   safe: Record<string, unknown>;
   written: RequestSummary['teksAgen'];
+  /** Lists and objects, for when the family does not state them. */
+  nested: RequestSummary['teksAgen'];
+  /** Arguments the tool does not have; even their name is text of the agent. */
+  unknown: RequestSummary['teksAgen'];
+}
+
+const FULL_ID = /\b(?:([0-9a-f]{8})-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|(c[a-z0-9]{7})[a-z0-9]{13,25})\b/gi;
+const asJson = (value: unknown): string => oneLine(JSON.stringify(value).replace(FULL_ID, (_m, uuid?: string, cuid?: string) => `#${uuid ?? cuid}`));
+
+function unknownArgs(entries: [string, unknown][]): RequestSummary['teksAgen'] {
+  const shown = entries.slice(0, MAX_FIELDS).map(([name, value]) => ({ kolom: 'argumen lain', isi: oneLine(`${name}: ${typeof value === 'string' ? value : asJson(value)}`) }));
+  return entries.length > MAX_FIELDS ? [...shown, { kolom: 'argumen lain', isi: `${entries.length - MAX_FIELDS} lagi` }] : shown;
 }
 
 async function showArgs(tool: SummaryTool, args: Record<string, unknown>): Promise<ShownArgs> {
-  const labels = await displayArgs(tool.handler, args);
+  const labels = await labelArgs(tool.handler, args);
   const params = new Map((tool.params ?? []).map((p) => [p.name, p]));
   const safe: Record<string, unknown> = {};
   const written: RequestSummary['teksAgen'] = [];
-  for (const [name, value] of Object.entries(args)) {
-    if (value === undefined || value === null || value === '') continue;
-    // The name of an argument the tool does not have is text of the agent as well.
-    const known = params.has(name);
-    const shown = Array.isArray(value) ? value : labels[name] !== value ? labels[name] : plainValue(params.get(name), value);
+  const nested: RequestSummary['teksAgen'] = [];
+  // What buildRequest leaves out is not sent either.
+  const sent = Object.entries(args).filter(([name, v]) => v !== undefined && v !== '' && (v !== null || (params.get(name)?.nullable && params.get(name)?.in === 'body')));
+  for (const [name, value] of sent) {
+    const label = Object.hasOwn(labels, name) ? labels[name] : undefined;
+    const shown = value === null ? CLEARED : Array.isArray(value) ? value : label?.plain ?? plainValue(params.get(name), value);
     if (shown !== undefined || typeof value === 'string') safe[name] = shown ?? AGENT_TEXT;
-    if (typeof value !== 'string' || shown !== undefined || written.length >= MAX_FIELDS) continue;
-    written.push(known ? { kolom: name, isi: oneLine(value) } : { kolom: 'argumen lain', isi: oneLine(`${name}: ${value}`) });
+    if (!params.has(name)) continue;
+    if (value !== null && typeof value === 'object') nested.push({ kolom: name, isi: asJson(value) });
+    else if (label?.written) written.push({ kolom: name, isi: label.written });
+    else if (shown === undefined && typeof value === 'string') written.push({ kolom: name, isi: oneLine(value) });
   }
-  return { safe, written };
+  return { safe, written, nested, unknown: unknownArgs(sent.filter(([n]) => !params.has(n))) };
 }
 
 /** The confirm template of the tool, filled in without a word of the agent and without a bare id. */
@@ -155,32 +175,39 @@ async function summarize(tool: SummaryTool, args: Record<string, unknown>, conte
   }
 }
 
-const readContent = (tool: string, args: Record<string, unknown>): Promise<unknown> | undefined =>
-  (Object.hasOwn(CONTENT_READERS, tool) ? CONTENT_READERS[tool](String(args.id ?? '')) : undefined);
+async function readContent(tool: SummaryTool, args: Record<string, unknown>): Promise<{ content?: unknown; hash: string | null }> {
+  if (!Object.hasOwn(CONTENT_READERS, tool.name)) return { hash: null };
+  const { read, fixed } = CONTENT_READERS[tool.name];
+  const content = await read({ tool, args });
+  const kept = fixed(content);
+  return { content, hash: kept === null ? null : hashArgs(kept) };
+}
 
 /** Everything the server can say about a call that is about to wait for a decision. */
 export async function describeRequest(tool: SummaryTool, args: Record<string, unknown>, requester: Requester): Promise<RequestDigest> {
   // Read once, so the summary and the fingerprint are of the same content.
-  const content = await readContent(tool.name, args);
-  const [{ safe, written }, family] = await Promise.all([showArgs(tool, args), summarize(tool, args, content, requester)]);
-  const { state, total, warnings = [], lines = [], ...rest } = family;
+  const { content, hash } = await readContent(tool, args);
+  const [{ safe, written, nested, unknown: others }, family] = await Promise.all([showArgs(tool, args), summarize(tool, args, content, requester)]);
+  const { state, total, warnings = [], lines = [], states = [], ...rest } = family;
   const amount = state === 'rupiah' && total ? new Prisma.Decimal(total.toFixed(2)) : null;
+  const inTitle = (tool.confirm_template ?? '').includes('{id}') ? ['id'] : [];
+  const stated = new Set([...inTitle, ...states]);
   const known = new Set((tool.params ?? []).map((p) => p.name));
-  const fields = Object.entries(safe).filter(([name, value]) => name !== 'id' && known.has(name) && typeof value === 'string' && value !== AGENT_TEXT);
+  const fields = Object.entries(safe).filter(([name, value]) => known.has(name) && !stated.has(name) && typeof value === 'string' && value !== AGENT_TEXT);
   const unknown = state === 'tidak_diketahui' || (state === 'rupiah' && !amount);
   return {
     amountState: unknown ? 'tidak_diketahui' : state,
     amount,
-    contentHash: content === undefined ? null : hashArgs(content),
+    contentHash: hash,
     summary: {
       judul: titleOf(tool, safe),
       ...rest,
       baris: lines.slice(0, MAX_LINES),
       ...(lines.length > MAX_LINES ? { barisLain: lines.length - MAX_LINES } : {}),
       ...(amount ? { total: amount.toFixed(2) } : {}),
-      ...(Object.hasOwn(FAMILIES, tool.name) ? {} : { kolom: fields.slice(0, MAX_FIELDS).map(([nama, nilai]) => ({ nama, nilai: String(nilai) })) }),
+      ...(fields.length > 0 ? { kolom: fields.map(([nama, nilai]) => ({ nama, nilai: String(nilai) })) } : {}),
       peringatan: warn([...(unknown ? ['nilai_tidak_diketahui' as const] : []), ...warnings]),
-      teksAgen: written,
+      teksAgen: [...written, ...nested.filter((n) => !stated.has(n.kolom)), ...others],
     },
   };
 }
@@ -190,12 +217,12 @@ export async function describeRequest(tool: SummaryTool, args: Record<string, un
  * fingerprint existed have none. Neither does it matter once a run of this request holds its
  * Idempotency-Key: the route then answers from that run and posts nothing.
  */
-export async function contentChanged(request: Pick<ApprovalRequest, 'id' | 'requestedBy' | 'contentHash'>, tool: string, args: Record<string, unknown>): Promise<boolean> {
+export async function contentChanged(request: Pick<ApprovalRequest, 'id' | 'requestedBy' | 'contentHash'>, tool: SummaryTool, args: Record<string, unknown>): Promise<boolean> {
   if (!request.contentHash) return false;
   const run = await prisma.idempotencyKey.findUnique({
     where: { userId_key: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id) } }, select: { id: true },
   });
-  return !run && hashArgs(await readContent(tool, args)) !== request.contentHash;
+  return !run && (await readContent(tool, args)).hash !== request.contentHash;
 }
 
 const rupiah = (amount: string): string => `Rp ${Number(amount).toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
@@ -211,17 +238,20 @@ function lineText(line: SummaryLine, index: number): string {
 
 /** The summary for a notification: it also goes to Telegram, so nothing the agent wrote is in it. */
 export function messageLines({ amountState, summary }: RequestDigest): string {
-  const { pihak, tanggal, total, rekeningTujuan, baris, barisLain = 0, kolom = [], teksAgen, peringatan } = summary;
+  const { pihak, tanggal, total, rekeningTujuan, rujukan = [], baris, barisLain = 0, kolom = [], teksAgen, peringatan } = summary;
   const more = Math.max(0, baris.length - MESSAGE_LINES) + barisLain;
   const facts = amountState === 'tidak_diketahui' ? [] : [
     pihak && `Pihak: ${pihak}`,
     tanggal && `Tanggal: ${tanggal}`,
     total && `Nilai: ${rupiah(total)}`,
     rekeningTujuan && `Rekening tujuan: ${rekeningTujuan}`,
+    ...rujukan.slice(0, MESSAGE_LINES).map((r) => `${r.jenis}: ${r.nomor}${r.jumlah ? `, ${rupiah(r.jumlah)}` : ''}`),
+    rujukan.length > MESSAGE_LINES && `… dan ${rujukan.length - MESSAGE_LINES} rujukan lain`,
     ...baris.slice(0, MESSAGE_LINES).map(lineText),
     more > 0 && `… dan ${more} baris lain`,
-    ...kolom.map(({ nama, nilai }) => `${nama}: ${nilai}`),
-    teksAgen.length > 0 && `Ditulis agen, baca di layar Persetujuan: ${teksAgen.map((t) => t.kolom).join(', ')}`,
+    ...kolom.slice(0, MAX_FIELDS).map(({ nama, nilai }) => `${nama}: ${nilai}`),
+    kolom.length > MAX_FIELDS && `… dan ${kolom.length - MAX_FIELDS} isian lain`,
+    teksAgen.length > 0 && `Ditulis agen, baca di layar Persetujuan: ${[...new Set(teksAgen.map((t) => t.kolom))].join(', ')}`,
   ];
   return [...facts, ...peringatan.map((p) => `⚠️ ${p.message}`)].filter(Boolean).join('\n');
 }

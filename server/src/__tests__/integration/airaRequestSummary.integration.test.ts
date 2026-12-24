@@ -27,7 +27,7 @@ import { createPaymentRequestInTx } from '../../services/paymentRequestService';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
-import { createPaymentFlowWorld, customerDeposit, receive, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
+import { createPaymentFlowWorld, customerDeposit, purchaseInvoice, receive, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { createProductionWorld, seedWorldStock, worldDate } from '../helpers/productionFixture';
 import { createPurchaseFlowWorld, orderPurchase } from '../helpers/purchaseFlowFixture';
 import { createCapUser } from '../helpers/rbacFixture';
@@ -79,8 +79,10 @@ async function ask(c: World, tool: string, args: Args): Promise<Asked> {
     if (!sent) throw new Error(`no Telegram message for ${tool}`);
     return sent;
   }, { timeout: 5_000 });
-  // The group gets the same words.
-  expect((telegram.group as Sent[]).map((m) => m.message)).toContain(message.message);
+  // The group, whose members have no rights in Entaris, gets the title and the link only.
+  const title = `meminta: ${request.notes}`;
+  const link = message.message.slice(message.message.lastIndexOf('\n\n🔗'));
+  expect((telegram.group as Sent[]).map((m) => m.message)).toContain(`${message.message.slice(0, message.message.indexOf(title))}${title}${message.message.includes('🔗') ? link : ''}`);
   expect(`${request.notes} ${message.title} ${message.message}`).not.toMatch(FULL_ID);
   return { ...request, summary: (request.payload as any).summary, message };
 }
@@ -149,6 +151,43 @@ d('The value an approver reads is the value that is posted', () => {
     expectValue(si, (await c.tx.salesInvoice.findFirstOrThrow({ where: { partyId: w.customerB.id } })).grandTotal.toString());
     await reports(c.tx, [w.customerA.id, w.customerB.id]);
   }), 170_000);
+
+  it('a payment that is no deposit moves money, whatever isOpeningBalance says; a refund names its payment', withWorld(async (c) => {
+    const w = await createPaymentFlowWorld(c.tx, Y);
+    const bill = await purchaseInvoice(c.tx, w, { day: day('02-01'), amount: 50_000 });
+    const base = { date: day('02-05'), partyId: w.supplierA.id, accountId: w.accounts.cash.id, amount: 50_000 };
+    const paid = await ask(c, 'pay_record', { ...base, paymentType: 'Pay', isOpeningBalance: true, allocations: [{ invoiceType: 'PurchaseInvoice', invoiceId: bill.id, amount: 50_000 }] });
+    expect(paid.summary).toMatchObject({ akun: [{ arah: 'keluar' }], kolom: [{ nama: 'isOpeningBalance', nilai: 'ya' }], peringatan: [] });
+    await approved(c, paid.id);
+    const cash = await c.tx.accountingLedgerEntry.findMany({ where: { accountId: w.accounts.cash.id, partyId: w.supplierA.id } });
+    expect(cash.map((e) => e.credit.toFixed(2))).toEqual(['50000.00']);
+
+    const opening = await ask(c, 'pay_record', { ...base, paymentType: 'VendorDeposit', isOpeningBalance: true });
+    expect(opening.summary).toMatchObject({ peringatan: [{ code: 'saldo_awal' }] });
+    expect(opening.summary).not.toHaveProperty('akun');
+
+    const source = await c.tx.payment.findFirstOrThrow({ where: { partyId: w.supplierA.id, paymentType: 'Pay' } });
+    const refund = await ask(c, 'pay_record', { ...base, amount: 20_000, paymentType: 'VendorRefund', refundSourcePaymentId: source.id });
+    expect(refund.summary).toMatchObject({ akun: [{ arah: 'masuk' }], rujukan: [{ jenis: 'Pembayaran yang dikembalikan', nomor: source.paymentNumber }] });
+    expect(refund.message.message).toContain(source.paymentNumber);
+    await approved(c, refund.id);
+    expect(await c.tx.payment.count({ where: { sourcePaymentId: source.id } })).toBe(1);
+    await reports(c.tx, [w.supplierA.id]);
+  }), 120_000);
+
+  it('a goods receipt that repeats an item values the later line at the average after the earlier one', withWorld(async (c) => {
+    const w = await createPurchaseFlowWorld(c.tx, Y);
+    const line = { inventoryItemId: w.item.id, warehouseId: w.warehouse.id, itemName: w.item.name, unit: 'Kg', quantity: 100 };
+    const first = await ask(c, 'gr_create', { date: day('02-01'), partyId: w.supplierA.id, items: [{ ...line, lockedUnitCost: 5_000 }] });
+    await approved(c, first.id);
+    const stt = await ask(c, 'gr_create', { date: day('02-02'), partyId: w.supplierA.id, items: [{ ...line, lockedUnitCost: 7_000 }, line] });
+    expect(stt.summary.baris).toMatchObject([{ harga: '7000.00' }, { harga: '6000.00', jumlah: '600000.00' }]);
+    await approved(c, stt.id);
+    const moves = await c.tx.stockMovement.findMany({ where: { itemId: w.item.id, date: new Date(`${day('02-02')}T00:00:00Z`) } });
+    expectValue(stt, moves.reduce((s, m) => s.plus(m.valueDelta.toString()), new Decimal(0)));
+    await assertLedgerInvariant(c.tx, [w.item.id]);
+    await reports(c.tx, [w.supplierA.id]);
+  }), 120_000);
 
   it('goods receipt at the PO price; goods in another unit and customer-owned goods are said to be so', withWorld(async (c) => {
     const w = await createPurchaseFlowWorld(c.tx, Y);
@@ -230,6 +269,41 @@ async function cashDraft(c: World, w: PaymentFlowWorld) {
 }
 
 d('Content that changes after the request was made', () => {
+  it('a goods receipt without a price: not at another PO price or average than the approver read', withWorld(async (c) => {
+    const w = await createPurchaseFlowWorld(c.tx, Y);
+    const po = await orderPurchase(c.tx, w, { day: day('02-01'), lines: [{ qty: 1_000, rate: 5_000 }] });
+    const line = { inventoryItemId: w.item.id, warehouseId: w.warehouse.id, itemName: w.item.name, unit: 'Kg', quantity: 1_000 };
+    const receive = (over: Args = {}, item: Args = {}) => ask(c, 'gr_create', { date: day('02-02'), partyId: w.supplierA.id, items: [{ ...line, ...item }], ...over });
+    const posted = () => c.tx.goodsReceipt.count({ where: { items: { some: { inventoryItemId: w.item.id } } } });
+    const first = await receive({ purchaseOrderId: po.id });
+    expectValue(first, 5_000_000);
+    const { body, text } = await mcp.call(c.token, 'po_update', { id: po.id, partyId: w.supplierA.id, date: day('02-01'), items: [{ inventoryItemId: w.item.id, itemName: w.item.name, quantity: 1_000, unit: 'Kg', estimatedRate: 50_000 }] });
+    expect(body, text).toMatchObject({ ok: true, status: 200 });
+    await refusedAsChanged(c, first.id);
+    expect(await posted()).toBe(0);
+    const again = await receive({ purchaseOrderId: po.id });
+    await approved(c, again.id);
+    expectValue(again, 50_000_000);
+
+    // At the average: another receipt moved it. A price in the request itself stays what it is.
+    const [atAverage, priced, other] = [await receive(), await receive({}, { lockedUnitCost: 40_000 }), await receive({}, { lockedUnitCost: 60_000 })];
+    expectValue(atAverage, 50_000_000);
+    expect([atAverage, priced].map((r) => !!r.contentHash)).toEqual([true, false]);
+    await approved(c, other.id);
+    await refusedAsChanged(c, atAverage.id);
+    await approved(c, priced.id);
+    expect(await posted()).toBe(3);
+
+    // An average that moves by less than a cent still moves the value of a large receipt.
+    const large = await receive({}, { quantity: 100_000 });
+    const tiny = await receive({}, { quantity: 1, lockedUnitCost: 50_010 });
+    await approved(c, tiny.id);
+    await refusedAsChanged(c, large.id);
+    expect(await posted()).toBe(4);
+    await assertLedgerInvariant(c.tx, [w.item.id]);
+    await reports(c.tx, [w.supplierA.id]);
+  }), 170_000);
+
   it('a cash book draft: nothing is posted, and asking again posts what was read', withWorld(async (c) => {
     const w = await createPaymentFlowWorld(c.tx, Y);
     const draft = await cashDraft(c, w);
@@ -324,6 +398,9 @@ d('Content that changes after the request was made', () => {
     const pay = { id: pr.id, cashAccountId: w.accounts.cash.id, paymentDate: day('03-05') };
     const first = await ask(c, 'payreq_pay', pay);
     expect(first.summary).toMatchObject({ pihak: w.supplierA.name, rekeningTujuan: '123 456 7890', rujukan: [{ nomor: pr.number }], akun: [{ arah: 'keluar' }], penerima: expect.stringContaining(CLAIM) });
+    const toGroup = (telegram.group as Sent[]).map((m) => m.message).join('\n');
+    expect(toGroup).toContain(pr.number);
+    for (const secret of [w.supplierA.name, '123 456 7890', '75.000', 'Nilai', CLAIM]) expect(toGroup).not.toContain(secret);
     const lines = await c.tx.paymentRequestLine.findMany({ where: { paymentRequestId: pr.id } });
     const moved = await mcp.api(c.person, 'PUT', `/payment-requests/${pr.id}/accounts`, { lineAccounts: lines.map((l) => ({ id: l.id, expenseAccountId: w.accounts.rounding.id })) });
     expect(moved.status, JSON.stringify(moved.body)).toBe(200);
@@ -333,6 +410,34 @@ d('Content that changes after the request was made', () => {
     const second = await ask(c, 'payreq_pay', pay);
     await approved(c, second.id);
     expectValue(second, await debitOf(c.tx, [(await c.tx.paymentRequest.findUniqueOrThrow({ where: { id: pr.id } })).journalEntryId!]));
+    await reports(c.tx, [w.supplierA.id]);
+  }), 120_000);
+
+  it('paying what may be a bill that is already an open purchase invoice says so and names it', withWorld(async (c) => {
+    const w = await createPaymentFlowWorld(c.tx, Y);
+    const type = await c.tx.paymentRequestType.create({ data: { code: `IT13A1A-${Date.now()}`, name: 'IT-13A1a tagihan', kind: 'VENDOR_PAYMENT' } });
+    const requester = await createCapUser(c.tx, []);
+    const bill = await purchaseInvoice(c.tx, w, { day: day('03-01'), amount: 75_000 });
+    const pr = await createPaymentRequestInTx(c.tx, { id: requester.userId, role: requester.role, isSuperAdmin: false, isFinance: false }, {
+      typeId: type.id, payeeKind: 'VENDOR', partyId: w.supplierA.id, payeeName: 'IT-13A1a', purpose: 'IT-13A1a', vendorInvoiceNo: 'IT-13A1a',
+      lines: [{ description: 'IT-13A1a', amount: 75_000, expenseAccountId: w.accounts.expense.id, expenseDate: day('03-02') }],
+    });
+    await c.tx.paymentRequest.update({ where: { id: pr.id }, data: { status: 'APPROVED' } });
+    const args = { id: pr.id, cashAccountId: w.accounts.cash.id, paymentDate: day('03-05') };
+    const bare = await ask(c, 'payreq_pay', args);
+    expect(bare.summary.peringatan.map((p: { code: string }) => p.code)).toEqual(['kemungkinan_tagihan_ganda', 'tidak_lolos']);
+    expect(await approve(c, bare.id)).toMatchObject({ status: 400, body: { code: 'VENDOR_BILL_DUPLICATE' } });
+
+    const waved = await ask(c, 'payreq_pay', { ...args, duplicateReason: CLAIM, duplicateInvoices: [bill.invoiceNumber, 'PI-BELUM-ADA'] });
+    expect(waved.summary).toMatchObject({
+      rujukan: [{ nomor: pr.number }, { jenis: 'Invoice yang mungkin sama', nomor: bill.invoiceNumber, jumlah: '75000.00' }],
+      peringatan: [{ code: 'kemungkinan_tagihan_ganda' }],
+      teksAgen: [{ kolom: 'duplicateReason', isi: CLAIM }, { kolom: 'duplicateInvoices', isi: expect.stringContaining('PI-BELUM-ADA') }],
+    });
+    expect(waved.message.message).toContain(bill.invoiceNumber);
+    expect(waved.message.message).toContain('Kemungkinan tagihan ganda');
+    await approved(c, waved.id);
+    expectValue(waved, 75_000);
     await reports(c.tx, [w.supplierA.id]);
   }), 120_000);
 });

@@ -107,10 +107,13 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     },
   }));
   const link = approvalsLink(req.id);
+  const asked = `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}`;
+  const footer = link ? `\n\n🔗 Buka & proses: ${link}` : '';
   await notifyAdmins({
     type: 'approval_pending',
     title: '🔔 Persetujuan: Permintaan AIRA',
-    message: `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${[confirm || input.tool.name, messageLines(digest)].filter(Boolean).join('\n')}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+    message: `${[asked, messageLines(digest)].filter(Boolean).join('\n')}${footer}`,
+    groupMessage: `${asked}${footer}`,
     metadata: { kind: 'approval', requestId: req.id, documentType: `${AI_TOOL_DOC_PREFIX}${input.tool.name}` },
     excludeUserId: input.actor.id,
   }).catch((err) => logger.error({ err }, 'MCP: notifikasi approval gagal'));
@@ -203,7 +206,7 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
   let before: Awaited<ReturnType<typeof findAuditedAnswer>>;
   try {
     before = await findAuditedAnswer(actor.id, 'approvalId', request.id);
-    if (!before && await contentChanged(request, payload.tool, payload.args ?? {})) return { ok: false, status: 409, code: REQUEST_CONTENT_CHANGED, error: REQUEST_CONTENT_CHANGED_MESSAGE };
+    if (!before && await contentChanged(request, tool, payload.args ?? {})) return { ok: false, status: 409, code: REQUEST_CONTENT_CHANGED, error: REQUEST_CONTENT_CHANGED_MESSAGE };
   } catch (err) {
     // Nothing was sent yet, so nothing can have been recorded.
     logger.error({ err, requestId: request.id }, 'MCP: isi pengajuan tidak terbaca; tidak dijalankan');
