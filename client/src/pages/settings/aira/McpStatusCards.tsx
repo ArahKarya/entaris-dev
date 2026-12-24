@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { can } from '@/lib/permissions';
 import { formatNumber } from '@/lib/format';
-import { authorizationHeader, healthCurl, initializeCurl, mcpUrl, normalizeBaseUrl } from '@/lib/mcpEndpoint';
+import { BASE_URL_KEY, authorizationHeader, healthCurl, initializeCurl, mcpUrl, normalizeBaseUrl, savedBaseUrl } from '@/lib/mcpEndpoint';
 import { ConfirmDialog, Field, LoadingState } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -124,26 +124,16 @@ export function McpStatusCard() {
   );
 }
 
-const BASE_KEY = 'aira-mcp-base-url';
-
-function initialBase(): string {
-  try {
-    return localStorage.getItem(BASE_KEY) || window.location.origin;
-  } catch {
-    return window.location.origin;
-  }
-}
-
 /** Info endpoint + header Authorization + cek kesehatan yang berlaku untuk klien MCP mana pun. */
 export function McpEndpointCard() {
   const { t } = useTranslation('aira');
-  const [base, setBase] = useState(initialBase);
+  const [base, setBase] = useState(savedBaseUrl);
   const clean = normalizeBaseUrl(base) || window.location.origin;
 
   const change = (v: string) => {
     setBase(v);
     try {
-      localStorage.setItem(BASE_KEY, v);
+      localStorage.setItem(BASE_URL_KEY, v);
     } catch {
       /* penyimpanan lokal opsional */
     }

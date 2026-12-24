@@ -115,6 +115,9 @@ export class IdentityError extends Error {
 export interface IdentityOptions {
   channel?: IdentityChannel;
   groupFloor?: boolean;
+  /** Limits of the token the question came with (mcp/tokenLimits.ts). */
+  maxTier?: string | null;
+  toolsets?: readonly string[];
 }
 
 /** Baca keadaan TERKINI dari DB. Melempar IdentityError bila user tak boleh memakai AIRA. */
@@ -132,7 +135,7 @@ export async function loadIdentityFacts(userId: string, opts: IdentityOptions = 
   const [roleRow, company, allowed] = await Promise.all([
     prisma.role.findUnique({ where: { key: user.role }, select: { name: true } }),
     prisma.companySettings.findFirst({ select: { companyName: true } }),
-    allowedToolsFor({ role: user.role, airaTier: user.airaTier, groupFloor }),
+    allowedToolsFor({ role: user.role, airaTier: user.airaTier, groupFloor, maxTier: opts.maxTier, toolsets: opts.toolsets }),
   ]);
   const caps: string[] = [];
   for (const key of Object.keys(CAPABILITY_LABELS)) if (await hasCap(user.role, key)) caps.push(key);
@@ -144,7 +147,7 @@ export async function loadIdentityFacts(userId: string, opts: IdentityOptions = 
     roleKey: user.role,
     roleLabel: roleRow?.name?.trim() || ROLE_LABELS[user.role] || user.role,
     airaTier: user.airaTier,
-    effectiveTier: effectiveUserTier(user.airaTier, groupFloor),
+    effectiveTier: effectiveUserTier(user.airaTier, groupFloor, opts.maxTier),
     airaJabatan: user.airaJabatan,
     groupFloor,
     channel: opts.channel ?? 'panel',

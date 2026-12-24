@@ -103,10 +103,13 @@ export const isAutoOnBooks = (tool: Pick<EffectiveTool, 'name' | 'risk' | 'draft
 
 export interface PolicyInput {
   /** `tier`: the registry default, or the Admin's setting when `pinned`. */
-  tool: Pick<EffectiveTool, 'name' | 'risk' | 'draftCapable' | 'tier'>;
+  tool: Pick<EffectiveTool, 'name' | 'risk' | 'draftCapable' | 'tier' | 'toolset'>;
   pinned: boolean;
   airaTier: string | null | undefined;
   groupFloor: boolean;
+  /** Limits of the token (mcp/tokenLimits.ts): highest level (null = the person's own) and toolsets (empty = all). */
+  maxTier?: string | null;
+  toolsets?: readonly string[];
   /** Guard options that are on; none by default. */
   guards?: ReadonlySet<AiraSwitchKey>;
   args?: Record<string, unknown>;
@@ -114,19 +117,21 @@ export interface PolicyInput {
 
 export type PolicyVerdict =
   | { decision: 'execute' | 'queue' }
-  | { decision: 'deny'; reason: 'tier' }
+  | { decision: 'deny'; reason: 'tier' | 'toolset' }
   | { decision: 'deny'; reason: 'human_only'; lock: HumanOnlyLock };
 
 const NO_GUARDS: ReadonlySet<AiraSwitchKey> = new Set();
 
 /** What a call comes to by level, tool class, tool setting and guard options. The first row that applies decides. */
-export function decideTool({ tool, pinned, airaTier, groupFloor, guards = NO_GUARDS, args }: PolicyInput): PolicyVerdict {
+export function decideTool({ tool, pinned, airaTier, groupFloor, maxTier, toolsets = [], guards = NO_GUARDS, args }: PolicyInput): PolicyVerdict {
+  // Before the table, reads included: the token does not reach this tool at all.
+  if (toolsets.length > 0 && !(tool.toolset && toolsets.includes(tool.toolset))) return { decision: 'deny', reason: 'toolset' };
   if (tool.risk === 'read') return { decision: 'execute' };
   // 1
   const lock = humanOnlyLock(tool.name, args);
   if (lock && guards.has(lock.option)) return { decision: 'deny', reason: 'human_only', lock };
   // 3
-  const level = effectiveUserTier(airaTier, groupFloor);
+  const level = effectiveUserTier(airaTier, groupFloor, maxTier);
   if (level === 'read') return { decision: 'deny', reason: 'tier' };
   // 5
   if (pinned && tool.tier === 'must_approve') return { decision: 'queue' };

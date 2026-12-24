@@ -1,11 +1,13 @@
 // Konteks per request MCP: identifikasi aktor dari actor assertion (atau aktor default token).
 //   assertion ada  → verifikasi HMAC + TTL + nonce sekali-pakai → user harus aktif & terdaftar AIRA
-//   assertion tak ada → pakai token.defaultActorUserId (CLI/dev); tanpa itu → 401
+//   assertion tak ada → pakai token.defaultActorUserId (token lama dan token satu orang); tanpa itu → 401
+// Token yang dibatasi hanya bertindak untuk orang yang dipilih (mcp/tokenLimits.ts) → selain itu 403.
 
 import type { McpToken } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { ASSERTION_FUTURE_SKEW_SEC, ASSERTION_TTL_SEC, type AssertionChannel } from './constants';
 import { verifyAssertion } from './assertion';
+import { mayActUnsigned, personRefusal } from './tokenLimits';
 import { consumeNonce, getSigningSecret } from './tokenService';
 
 export interface ActorContext {
@@ -20,6 +22,9 @@ export interface ActorContext {
   ref?: string;
   /** true bila identitas berasal dari assertion bertanda tangan; false = aktor default token. */
   viaAssertion: boolean;
+  /** Limits of the token (mcp/tokenLimits.ts): highest level (null = the person's own) and toolsets (empty = all). */
+  maxTier?: string | null;
+  toolsets?: readonly string[];
 }
 
 export type ContextError = {
@@ -33,11 +38,15 @@ export type ActorResult = { ok: true; actor: ActorContext | null } | ContextErro
 
 const fail = (status: 401 | 403, code: string, message: string): ContextError => ({ ok: false, status, code, message });
 
-async function loadRegisteredUser(userId: string): Promise<ContextError | { ok: true; user: NonNullable<Awaited<ReturnType<typeof findUser>>> }> {
+async function loadRegisteredUser(userId: string, token: McpToken): Promise<ContextError | { ok: true; user: NonNullable<Awaited<ReturnType<typeof findUser>>> }> {
   const user = await findUser(userId);
   if (!user) return fail(403, 'actor_unknown', 'User aktor tidak dikenal di Entaris.');
   if (!user.isActive) return fail(403, 'actor_inactive', 'User aktor tidak aktif.');
   if (!user.airaEnabled) return fail(403, 'actor_not_registered', 'User belum diberi Akses AIRA (Manajemen Pengguna).');
+  const refusal = await personRefusal(token, user);
+  if (refusal === 'actor_not_allowed') return fail(403, refusal, `Token ini tidak berlaku untuk ${user.fullName}. Admin bisa menambahkan namanya pada token ini di Pengaturan > AIRA (MCP).`);
+  if (refusal === 'actor_not_confirmed') return fail(403, refusal, `${user.fullName} menjadi super-admin sesudah dipilih untuk token ini. Super-admin perlu mengonfirmasinya: buka "Ubah" pada token ini di Pengaturan > AIRA (MCP), lalu simpan.`);
+  if (refusal) return fail(403, refusal, `${user.fullName} berhak tinggi dan tidak ikut dalam "Semua pengguna AIRA". Admin bisa mencentang "Sertakan orang berhak tinggi" pada token ini di Pengaturan > AIRA (MCP).`);
   return { ok: true, user };
 }
 
@@ -72,23 +81,23 @@ export async function resolveActor(
     // Nonce sekali pakai; disimpan sampai melewati jendela TTL (+ skew) agar replay tetap tertolak.
     const fresh = await consumeNonce(token.id, a.nonce, new Date((a.ts + ASSERTION_TTL_SEC + ASSERTION_FUTURE_SKEW_SEC) * 1000));
     if (!fresh) return fail(401, 'actor_nonce_replayed', 'Actor assertion sudah pernah dipakai (nonce replay).');
-    const u = await loadRegisteredUser(a.uid);
+    const u = await loadRegisteredUser(a.uid, token);
     if (!u.ok) return u;
     return {
       ok: true,
-      actor: { ...toActor(u.user), channel: a.ch, groupFloor: a.gf, ref: a.ref, viaAssertion: true },
+      actor: { ...toActor(u.user, token), channel: a.ch, groupFloor: a.gf, ref: a.ref, viaAssertion: true },
     };
   }
 
-  if (token.defaultActorUserId) {
-    const u = await loadRegisteredUser(token.defaultActorUserId);
+  if (token.defaultActorUserId && mayActUnsigned(token)) {
+    const u = await loadRegisteredUser(token.defaultActorUserId, token);
     if (!u.ok) return u;
-    return { ok: true, actor: { ...toActor(u.user), channel: 'cli', groupFloor: false, viaAssertion: false } };
+    return { ok: true, actor: { ...toActor(u.user, token), channel: 'cli', groupFloor: false, viaAssertion: false } };
   }
   if (needsActor) return fail(401, 'actor_required', 'Actor assertion (X-Entaris-Actor + X-Entaris-Actor-Sig) wajib; token ini tidak punya aktor default.');
   return { ok: true, actor: null };
 }
 
-function toActor(u: NonNullable<Awaited<ReturnType<typeof findUser>>>) {
-  return { id: u.id, fullName: u.fullName, email: u.email, role: u.role, airaTier: u.airaTier, airaJabatan: u.airaJabatan };
+function toActor(u: NonNullable<Awaited<ReturnType<typeof findUser>>>, token: McpToken) {
+  return { id: u.id, fullName: u.fullName, email: u.email, role: u.role, airaTier: u.airaTier, airaJabatan: u.airaJabatan, maxTier: token.maxTier, toolsets: token.allowedToolsets };
 }

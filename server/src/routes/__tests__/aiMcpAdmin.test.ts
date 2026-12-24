@@ -14,6 +14,9 @@ const m = vi.hoisted(() => {
     $transaction: vi.fn(async (work: (tx: unknown) => unknown): Promise<unknown> => work(m)),
     aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
     user: { findUnique: vi.fn(), findMany: vi.fn() },
+    role: { findUnique: vi.fn(), findMany: vi.fn() },
+    $queryRaw: vi.fn(),
+    $transaction: vi.fn(),
     hasCap: vi.fn(),
   };
 });
@@ -43,7 +46,9 @@ afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: 't1', name: 'aira-dev', prefix: 'entmcp_abcdef', tokenHash: 'HASH', signingSecretEnc: 'ENC', defaultActorUserId: null,
-  expiresAt: null, revokedAt: null, lastUsedAt: null, lastUsedIp: null, createdById: 'admin-1', createdAt: new Date(), rateLimitPerMin: 120, ...over,
+  expiresAt: null, revokedAt: null, lastUsedAt: null, lastUsedIp: null, createdById: 'admin-1', createdAt: new Date(), rateLimitPerMin: 120,
+  allUsers: true, allowPrivileged: true, allowedUserIds: [], confirmedUserIds: [], maxTier: null, allowedToolsets: [], tokenKind: null,
+  ...over,
 });
 const send = (method: string, path: string, body?: unknown) =>
   fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -52,20 +57,24 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.hasCap.mockResolvedValue(true);
   m.user.findMany.mockResolvedValue([]);
+  m.user.findUnique.mockResolvedValue({ role: 'Admin', isActive: true, airaEnabled: true, fullName: 'Budi' });
+  m.role.findUnique.mockResolvedValue({ isSuperAdmin: true, isActive: true });
+  m.role.findMany.mockResolvedValue([]);
+  m.$transaction.mockImplementation((fn: (tx: typeof m) => unknown) => fn(m));
   m.aiToolConfig.findMany.mockResolvedValue([]);
 });
 
 describe('admin REST /api/ai/mcp', () => {
   it('requires rbac.manage on every endpoint', async () => {
     m.hasCap.mockResolvedValue(false);
-    for (const [method, path] of [['GET', '/status'], ['GET', '/tokens'], ['POST', '/tokens'], ['GET', '/calls'], ['PUT', '/status']] as const) {
+    for (const [method, path] of [['GET', '/status'], ['GET', '/tokens'], ['POST', '/tokens'], ['GET', '/calls'], ['PUT', '/status'], ['GET', '/token-people'], ['PATCH', '/tokens/t1'], ['POST', '/tokens/t1/rotate-secret']] as const) {
       expect((await send(method, path, method === 'GET' ? undefined : {})).status).toBe(403);
     }
   });
 
   it('POST /tokens returns token + signingSecret ONCE; stores only hash + ciphertext', async () => {
     m.mcpToken.create.mockImplementation(async ({ data }: any) => row(data));
-    const r = await send('POST', '/tokens', { name: 'aira-dev', rateLimitPerMin: 60 });
+    const r = await send('POST', '/tokens', { name: 'aira-dev', allUsers: true, rateLimitPerMin: 60 });
     expect(r.status).toBe(201);
     const j = (await r.json()) as any;
     expect(j.token).toMatch(/^entmcp_/);
@@ -79,8 +88,9 @@ describe('admin REST /api/ai/mcp', () => {
     expect(r.headers.get('cache-control')).toBe('no-store');
   });
 
-  it('POST /tokens validates name, expiry (future) and default actor registration', async () => {
+  it('POST /tokens validates name, people, expiry (future) and registration of the person', async () => {
     expect((await send('POST', '/tokens', { name: '' })).status).toBe(400);
+    expect((await send('POST', '/tokens', { name: 'x' })).status).toBe(400);
     expect((await send('POST', '/tokens', { name: 'x', expiresAt: '2020-01-01T00:00:00Z' })).status).toBe(400);
     m.user.findUnique.mockResolvedValue({ isActive: true, airaEnabled: false, fullName: 'Budi' });
     const r = await send('POST', '/tokens', { name: 'x', defaultActorUserId: 'u1' });

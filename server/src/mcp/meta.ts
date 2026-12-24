@@ -139,7 +139,7 @@ export function dokumenTool(args: Record<string, unknown>, allowedNames: Set<str
 }
 
 export function whoami(actor: ActorContext, tokenName: string, allowed: AllowedTool[], identityPrompt?: string): MetaResult {
-  const effective = effectiveUserTier(actor.airaTier, actor.groupFloor);
+  const effective = effectiveUserTier(actor.airaTier, actor.groupFloor, actor.maxTier);
   return {
     isError: false,
     structured: {
@@ -153,6 +153,7 @@ export function whoami(actor: ActorContext, tokenName: string, allowed: AllowedT
       channel: actor.channel,
       ref: actor.ref ?? null,
       token: tokenName,
+      ...(actor.maxTier || actor.toolsets?.length ? { batas_token: { level: actor.maxTier ?? null, toolset: actor.toolsets ?? [] } } : {}),
       identitas_dari: actor.viaAssertion ? 'actor_assertion' : 'aktor_default_token',
       toolset: summarizeToolsets(allowed),
       total_tool: allowed.length,

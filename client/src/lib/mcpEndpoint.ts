@@ -7,6 +7,17 @@ export function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
 }
 
+export const BASE_URL_KEY = 'aira-mcp-base-url';
+
+/** The address clients use, as last typed on the endpoint card; otherwise the one of this page. */
+export function savedBaseUrl(): string {
+  try {
+    return localStorage.getItem(BASE_URL_KEY) || window.location.origin;
+  } catch {
+    return window.location.origin;
+  }
+}
+
 export function mcpUrl(baseUrl: string): string {
   return `${normalizeBaseUrl(baseUrl)}/mcp`;
 }

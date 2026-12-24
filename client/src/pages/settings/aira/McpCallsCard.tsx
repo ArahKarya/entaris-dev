@@ -18,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { SettingsCard } from '@/components/settings/SettingsCard';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
-import type { McpTokenRow } from './McpTokensCard';
+import type { McpTokenRow } from './mcpTokenForm';
 import { MCP_TOKENS_KEY } from './keys';
 
 interface CallRow {
