@@ -21,24 +21,28 @@ vi.mock('../permissionService', () => ({
 }));
 
 import {
-  APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, assertCanDecide, snapshotRequiredRoleInTx,
+  APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SCHEDULE_OWNER, APPROVAL_SELF_DECISION, approversOf, assertCanDecide, snapshotRequiredRoleInTx,
 } from '../approvalAuthority';
 
-const users: Record<string, { id: string; role: string; isActive: boolean }> = {
+const users: Record<string, { id: string; role: string; isActive: boolean; isServiceAccount?: boolean }> = {
   admin: { id: 'admin', role: 'Admin', isActive: true },
   director: { id: 'director', role: 'Direktur', isActive: true },
   accountant: { id: 'accountant', role: 'Accountant', isActive: true },
   noPerm: { id: 'noPerm', role: 'DecideOnly', isActive: true },
   gone: { id: 'gone', role: 'Direktur', isActive: false },
+  robot: { id: 'robot', role: 'Direktur', isActive: true, isServiceAccount: true },
 };
 const findFirst = vi.fn();
 const db = {
-  user: { findUnique: async ({ where }: { where: { id: string } }) => users[where.id] ?? null },
+  user: {
+    findUnique: async ({ where }: { where: { id: string } }) => users[where.id] ?? null,
+    findMany: async () => Object.values(users).filter((u) => u.isActive && !u.isServiceAccount),
+  },
   approvalRule: { findFirst },
 } as unknown as Parameters<typeof assertCanDecide>[0];
 
 const request = (over: Record<string, unknown> = {}) => ({
-  requestedBy: 'staff', documentType: 'PurchaseOrder', amount: null, requiredRole: null, ...over,
+  requestedBy: 'staff', documentType: 'PurchaseOrder', amount: null, requiredRole: null, scheduledBy: null, ...over,
 }) as Parameters<typeof assertCanDecide>[1];
 
 async function refusal(p: Promise<unknown>): Promise<{ code?: string; status?: number; message?: string }> {
@@ -54,6 +58,24 @@ beforeEach(() => {
   };
   findFirst.mockReset();
   findFirst.mockResolvedValue(null);
+});
+
+describe('approversOf', () => {
+  it.each([
+    ['any decider', request()],
+    ['a required role', request({ requiredRole: 'Direktur' })],
+    ['a request of a decider', request({ requestedBy: 'director' })],
+    ['a request of a super-admin', request({ requestedBy: 'admin', requiredRole: 'Direktur' })],
+    ['a schedule of a super-admin', request({ requestedBy: 'robot', scheduledBy: 'admin' })],
+    ['a schedule of the only one with the role', request({ requestedBy: 'robot', scheduledBy: 'director', requiredRole: 'Direktur' })],
+  ])('names exactly those assertCanDecide lets approve: %s', async (_label, req) => {
+    const may = async (id: string, reason?: string) => assertCanDecide(db, req, id, { reason }).then(() => true, () => false);
+    const { others, self } = await approversOf(db, req);
+    for (const id of Object.keys(users)) {
+      expect(others.includes(id), id).toBe(await may(id));
+      expect(self === id, id).toBe(!(await may(id)) && (await may(id, 'alasan yang panjang')));
+    }
+  });
 });
 
 describe('assertCanDecide', () => {
@@ -74,6 +96,14 @@ describe('assertCanDecide', () => {
       .toMatchObject({ code: APPROVAL_SELF_DECISION });
     await expect(assertCanDecide(db, request({ requestedBy: 'admin' }), 'admin', { reason: ' Satu-satunya penyetuju ' }))
       .resolves.toEqual({ selfDecisionReason: 'Satu-satunya penyetuju' });
+  });
+
+  it('refuses the maker of the schedule that asks, a super-admin with a reason too, unless they refuse the request', async () => {
+    const req = request({ requestedBy: 'robot', scheduledBy: 'admin' });
+    expect(await refusal(assertCanDecide(db, req, 'admin', { reason: 'alasan yang panjang' }))).toMatchObject({ code: APPROVAL_SCHEDULE_OWNER, status: 403 });
+    await expect(assertCanDecide(db, req, 'admin', { refuses: true })).resolves.toEqual({ selfDecisionReason: null });
+    await expect(assertCanDecide(db, req, 'director')).resolves.toEqual({ selfDecisionReason: null });
+    expect(await refusal(assertCanDecide(db, request(), 'robot'))).toMatchObject({ code: APPROVAL_NOT_PERMITTED });
   });
 
   it('enforces the snapshot role; a super-admin may always decide', async () => {

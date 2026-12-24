@@ -4,6 +4,7 @@
 import type { ApprovalRequest } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import { requesterToTell } from './approvalOrigin';
 import { notifyUsers } from './notificationService';
 
 export const APPROVAL_FAILED_NOTICE = 'approval_failed';
@@ -19,18 +20,19 @@ const sentence = (reason: string): string => {
  * `what`: the request in the server's words. The same reason is told once, however often someone tries
  * again, and never to an account that was closed. Never throws.
  */
-export async function notifyApprovalFailed(request: Pick<ApprovalRequest, 'id' | 'documentType' | 'requestedBy'>, what: string, reason: string): Promise<void> {
+export async function notifyApprovalFailed(request: Pick<ApprovalRequest, 'id' | 'documentType' | 'requestedBy' | 'scheduledBy'>, what: string, reason: string): Promise<void> {
   const message = `${what} sudah disetujui, tetapi gagal dijalankan: ${sentence(reason)} Belum ada yang tercatat, dan permintaannya tetap menunggu.`;
+  const userId = requesterToTell(request);
   try {
-    const requester = await prisma.user.findUnique({ where: { id: request.requestedBy }, select: { isActive: true } });
+    const requester = await prisma.user.findUnique({ where: { id: userId }, select: { isActive: true } });
     if (!requester?.isActive) return;
     const told = await prisma.notification.findFirst({
-      where: { userId: request.requestedBy, type: APPROVAL_FAILED_NOTICE, message, metadata: { path: ['requestId'], equals: request.id } },
+      where: { userId, type: APPROVAL_FAILED_NOTICE, message, metadata: { path: ['requestId'], equals: request.id } },
       select: { id: true },
     });
     if (told) return;
     await notifyUsers(prisma, {
-      userIds: [request.requestedBy],
+      userIds: [userId],
       type: APPROVAL_FAILED_NOTICE,
       title: 'Permintaan AIRA gagal dijalankan',
       message,

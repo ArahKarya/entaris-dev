@@ -126,7 +126,7 @@ const limitFields = {
 
 const CreateTokenSchema = z.object({
   name: z.string().trim().min(1, 'Nama token wajib diisi.').max(80),
-  tokenKind: z.enum(['banyak_orang', 'satu_orang']).optional(),
+  tokenKind: z.enum(['banyak_orang', 'satu_orang', 'jadwal']).optional(),
   ...limitFields,
 });
 

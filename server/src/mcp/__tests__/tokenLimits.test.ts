@@ -42,6 +42,17 @@ describe('changedTokenLimits', () => {
     expect(() => changedTokenLimits(OLD, { allUsers: false }, NOW)).toThrow(/minimal satu pengguna/);
   });
 
+  it('a schedule token has the service account alone and stays at level Standar, whatever changes', () => {
+    const token = newTokenLimits({ tokenKind: 'jadwal', allowedUserIds: ['robot'] }, NOW);
+    expect(token).toMatchObject({ tokenKind: 'jadwal', allUsers: false, defaultActorUserId: null, allowedUserIds: ['robot'], maxTier: 'standard' });
+    expect(changedTokenLimits(token, { maxTier: null }, NOW)).toEqual(token);
+    expect(changedTokenLimits(token, { maxTier: 'read' }, NOW)).toEqual({ ...token, maxTier: 'read' });
+    for (const input of [{ allUsers: true }, { allowedUserIds: ['a'] }, { allowedUserIds: [] }, { defaultActorUserId: 'robot' }]) {
+      expect(() => changedTokenLimits(token, input, NOW), JSON.stringify(input)).toThrow(/akun layanan/);
+    }
+    expect(() => newTokenLimits({ tokenKind: 'jadwal', allUsers: true }, NOW)).toThrow(/akun layanan/);
+  });
+
   it('people stay confirmed as long as they stay on the token, and nobody new is', () => {
     const named = changedTokenLimits(OLD, { allowedUserIds: ['a', 'b'] }, NOW);
     // The old token already acted for everybody, super-admins included.
@@ -69,7 +80,7 @@ describe('changedTokenLimits', () => {
 });
 
 describe('"all AIRA users" without high-right people', () => {
-  const refusal = () => personRefusal({ allUsers: true, allowPrivileged: false, allowedUserIds: [], confirmedUserIds: [] }, { id: 'a', role: 'r' });
+  const refusal = () => personRefusal({ tokenKind: 'banyak_orang', allUsers: true, allowPrivileged: false, allowedUserIds: [], confirmedUserIds: [] }, { id: 'a', role: 'r', isServiceAccount: false });
   const role = (isSuperAdmin: boolean, ...caps: string[]) => ({ key: 'r', isSuperAdmin, isActive: true, capabilities: caps.map((capability) => ({ capability })), permissions: [] });
 
   it('judges the role from the table, and one that is missing as a high one', async () => {

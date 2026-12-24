@@ -2,6 +2,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { BusinessError } from '../../utils/errors';
+import { PEOPLE_ONLY } from '../serviceAccount';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -19,7 +20,7 @@ export interface SalesUserOption {
 /** Active users for the PIC picker (id and name only; open to anyone with CRM view). */
 export async function listSalesUsers(db: Db = prisma): Promise<SalesUserOption[]> {
   return db.user.findMany({
-    where: { isActive: true },
+    where: { ...PEOPLE_ONLY, isActive: true },
     select: { id: true, fullName: true },
     orderBy: { fullName: 'asc' },
   });

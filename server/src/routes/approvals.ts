@@ -19,7 +19,7 @@ import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { approvalMatchView } from '../services/purchaseInvoiceMatch';
 import { receiptLineBillingView } from '../services/purchaseBilling';
-import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SCHEDULE_OWNER, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
 import { requestOriginInTx } from '../services/approvalOrigin';
@@ -347,14 +347,14 @@ router.post('/requests', async (req: AuthRequest, res) => {
 // waits as NeedsCheck (AIRA_NEEDS_CHECK), or a resolve-check meets a run still in flight
 // (AIRA_EXECUTION_IN_FLIGHT), or an option of the Admin holds an agent's request (AIRA_REQUEST_HELD,
 // AIRA_GUARDS_UNREADABLE); 403 when the approver may not decide this request
-// (services/approvalAuthority.ts: own request, other required role, no approvals right, an agent on a
+// (services/approvalAuthority.ts: own request, a schedule of their own, other required role, no approvals right, an agent on a
 // request that needs a person) or lacks a
 // right the document needs (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN; a manual
 // production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); 503 when the COMMIT got no
 // answer (OUTCOME_UNCERTAIN: a 4xx would say that nothing happened); every other failure,
 // PERIOD_LOCKED included, stays 400.
 const FORBIDDEN_DECISION_CODES: ReadonlySet<string> = new Set([
-  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_ROLE_REQUIRED, APPROVAL_HUMAN_ONLY,
+  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_SCHEDULE_OWNER, APPROVAL_ROLE_REQUIRED, APPROVAL_HUMAN_ONLY,
   PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
 ]);
 const CONFLICT_DECISION_CODES: ReadonlySet<string> = new Set([

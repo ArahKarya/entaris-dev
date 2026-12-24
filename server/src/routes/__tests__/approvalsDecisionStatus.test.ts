@@ -112,7 +112,7 @@ describe('PUT /requests/:id/resubmit', () => {
     });
     expect(res).toEqual({ status: 200, body: row });
     expect(snapshot).toHaveBeenCalledWith(expect.anything(), 'ProductionRun', 10);
-    expect(applyResubmit).toHaveBeenCalledWith(expect.anything(), 'req-1', payload, 10, 'Direktur', { via: null, mcpTokenId: null, mcpTool: null, channel: null, ref: null });
+    expect(applyResubmit).toHaveBeenCalledWith(expect.anything(), 'req-1', payload, 10, 'Direktur', { via: null, mcpTokenId: null, mcpTool: null, channel: null, ref: null, scheduledBy: null });
   });
 
   it('refuses someone else, even a holder of approval.view_all (E7-R2)', async () => {

@@ -13,7 +13,7 @@ type Tx = Prisma.TransactionClient;
 
 /** The session a request is made in: `req.user`. */
 export type RequestSession = TokenPayload;
-export type RequestOrigin = Pick<ApprovalRequest, 'via' | 'mcpTokenId' | 'mcpTool' | 'channel' | 'ref'>;
+export type RequestOrigin = Pick<ApprovalRequest, 'via' | 'mcpTokenId' | 'mcpTool' | 'channel' | 'ref' | 'scheduledBy'>;
 
 /** With the option batas_pending on, how many requests of one person may wait at once. */
 export const PENDING_LIMIT = 20;
@@ -27,6 +27,16 @@ const FROM_AGENT = [{ via: 'mcp' }, { documentType: { startsWith: AI_TOOL_DOC_PR
 
 /** Added after the requester's name in the notification of a document. */
 export const viaAiraNote = (session: Pick<RequestSession, 'via'> | undefined): string => (session?.via === 'mcp' ? ' (diajukan lewat AIRA)' : '');
+
+/** Who hears what became of a request: its requester, or whoever made the schedule, since nobody reads the inbox of the service account. */
+export const requesterToTell = (r: Pick<ApprovalRequest, 'requestedBy' | 'scheduledBy'>): string => r.scheduledBy ?? r.requestedBy;
+
+/** Who made the schedule a call came from, by its token. */
+async function scheduleMaker(tx: Tx, session: RequestSession | undefined): Promise<string | null> {
+  if (session?.via !== 'mcp' || !session.mcpTokenId) return null;
+  const token = await tx.mcpToken.findUnique({ where: { id: session.mcpTokenId }, select: { tokenKind: true, createdById: true } });
+  return token?.tokenKind === 'jadwal' ? token.createdById : null;
+}
 
 async function assertRoomForRequest(tx: Tx, requestedBy: string): Promise<void> {
   const { on, readable } = await readAiraSwitches(tx);
@@ -52,5 +62,6 @@ export async function requestOriginInTx(tx: Tx, session: RequestSession | undefi
     mcpTool: session?.mcpTool ?? null,
     channel: session?.mcpChannel ?? null,
     ref: session?.mcpRef ?? null,
+    scheduledBy: await scheduleMaker(tx, session),
   };
 }

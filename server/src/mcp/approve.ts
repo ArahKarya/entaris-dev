@@ -5,6 +5,7 @@ import type { ApprovalRequest, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { notifyApprovalFailed } from '../services/approvalFailureNotice';
+import { requesterToTell } from '../services/approvalOrigin';
 import { notifyUsers } from '../services/notificationService';
 import { executeApprovedToolCall, type QueuedToolPayload } from './queue';
 import { documentNumberOf } from './docLabels';
@@ -86,7 +87,7 @@ export async function approveQueuedToolCall(
   });
   const what = original?.confirm || original?.tool || 'Permintaan';
   await notifyUsers(prisma, {
-    userIds: [request.requestedBy],
+    userIds: [requesterToTell(request)],
     type: 'approval_approved',
     title: 'Permintaan AIRA disetujui',
     message: exec.forwardedTo

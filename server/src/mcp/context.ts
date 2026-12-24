@@ -2,6 +2,7 @@
 //   assertion ada  → verifikasi HMAC + TTL + nonce sekali-pakai → user harus aktif & terdaftar AIRA
 //   assertion tak ada → pakai token.defaultActorUserId (token lama dan token satu orang); tanpa itu → 401
 // Token yang dibatasi hanya bertindak untuk orang yang dipilih (mcp/tokenLimits.ts) → selain itu 403.
+// Token jadwal hanya bertindak sebagai akun layanan, dan akun itu tidak menerima token lain.
 
 import type { McpToken } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -44,6 +45,8 @@ async function loadRegisteredUser(userId: string, token: McpToken): Promise<Cont
   if (!user.isActive) return fail(403, 'actor_inactive', 'User aktor tidak aktif.');
   if (!user.airaEnabled) return fail(403, 'actor_not_registered', 'User belum diberi Akses AIRA (Manajemen Pengguna).');
   const refusal = await personRefusal(token, user);
+  if (refusal === 'actor_service_account') return fail(403, refusal, `${user.fullName} adalah akun layanan: hanya token jadwal yang bisa memakainya, selama perannya bukan Admin.`);
+  if (refusal === 'actor_not_allowed' && token.tokenKind === 'jadwal') return fail(403, refusal, `Token jadwal hanya bertindak sebagai akun layanan, bukan sebagai ${user.fullName}. Pakai token biasa untuk orang.`);
   if (refusal === 'actor_not_allowed') return fail(403, refusal, `Token ini tidak berlaku untuk ${user.fullName}. Admin bisa menambahkan namanya pada token ini di Pengaturan > AIRA (MCP).`);
   if (refusal === 'actor_not_confirmed') return fail(403, refusal, `${user.fullName} menjadi super-admin sesudah dipilih untuk token ini. Super-admin perlu mengonfirmasinya: buka "Ubah" pada token ini di Pengaturan > AIRA (MCP), lalu simpan.`);
   if (refusal) return fail(403, refusal, `${user.fullName} berhak tinggi dan tidak ikut dalam "Semua pengguna AIRA". Admin bisa mencentang "Sertakan orang berhak tinggi" pada token ini di Pengaturan > AIRA (MCP).`);
@@ -53,7 +56,7 @@ async function loadRegisteredUser(userId: string, token: McpToken): Promise<Cont
 function findUser(id: string) {
   return prisma.user.findUnique({
     where: { id },
-    select: { id: true, fullName: true, email: true, role: true, isActive: true, airaEnabled: true, airaTier: true, airaJabatan: true },
+    select: { id: true, fullName: true, email: true, role: true, isActive: true, airaEnabled: true, airaTier: true, airaJabatan: true, isServiceAccount: true },
   });
 }
 
@@ -85,7 +88,7 @@ export async function resolveActor(
     if (!u.ok) return u;
     return {
       ok: true,
-      actor: { ...toActor(u.user, token), channel: a.ch, groupFloor: a.gf, ref: a.ref, viaAssertion: true },
+      actor: { ...toActor(u.user, token), channel: token.tokenKind === 'jadwal' ? 'jadwal' : a.ch, groupFloor: a.gf, ref: a.ref, viaAssertion: true },
     };
   }
 

@@ -5,7 +5,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 
 export interface ActorClaims {
   uid: string;
-  ch: 'whatsapp' | 'telegram' | 'panel' | 'cli';
+  ch: 'whatsapp' | 'telegram' | 'panel' | 'cli' | 'jadwal';
   gf?: boolean;
   ref?: string;
 }

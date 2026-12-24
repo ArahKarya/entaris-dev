@@ -14,10 +14,11 @@ import {
   tokenPrefix,
 } from './crypto';
 import {
-  assertDefaultActorCovered, assertManagesTokens, assertMayGrant, assertMayRotate, changedTokenLimits, isUnlimited, limitsOf, newTokenLimits,
+  assertDefaultActorCovered, assertManagesTokens, assertMayGrant, assertMayRotate, assertNoPeopleChosen, changedTokenLimits, isUnlimited, limitsOf, newTokenLimits,
   withConfirmedPeople, withoutOutgrownConfirmation, type TokenKind, type TokenLimits, type TokenLimitsInput,
 } from './tokenLimits';
 import type { SwitchActor } from '../services/airaSwitches';
+import { ensureServiceAccount } from '../services/serviceAccount';
 
 export type McpTokenStatus = 'active' | 'revoked' | 'expired';
 export type PublicMcpToken = Omit<McpToken, 'tokenHash' | 'signingSecretEnc'> & { status: McpTokenStatus; /** Old token nobody has limited yet. */ unlimited: boolean };
@@ -34,9 +35,10 @@ export function toPublicToken(t: McpToken): PublicMcpToken {
 }
 
 /** Someone a token may name: exists, active, has AIRA access. */
-export async function assertRegisteredActor(userId: string): Promise<void> {
-  const u = await prisma.user.findUnique({ where: { id: userId }, select: { isActive: true, airaEnabled: true, fullName: true } });
+export async function assertRegisteredActor(userId: string, tokenKind: string | null = null): Promise<void> {
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { isActive: true, airaEnabled: true, fullName: true, isServiceAccount: true } });
   if (!u) throw new BusinessError('Pengguna yang dipilih untuk token tidak ditemukan.');
+  if (u.isServiceAccount && tokenKind !== 'jadwal') throw new BusinessError(`${u.fullName} adalah akun layanan. Buat token jadwal untuk memakainya.`);
   if (!u.isActive) throw new BusinessError(`User ${u.fullName} tidak aktif.`);
   if (!u.airaEnabled) throw new BusinessError(`User ${u.fullName} belum diberi Akses AIRA (Manajemen Pengguna).`);
 }
@@ -76,9 +78,11 @@ export interface IssueTokenInput extends TokenLimitsInput { name: string; tokenK
 /** A new token from the settings screen: always with limits, for people who may use AIRA. */
 export async function issueMcpToken({ name, rateLimitPerMin, ...input }: IssueTokenInput, actor: SwitchActor): ReturnType<typeof createMcpToken> {
   await assertManagesTokens(actor, prisma);
-  const limits = await withConfirmedPeople(actor, newTokenLimits(input), prisma);
+  if (input.tokenKind === 'jadwal') assertNoPeopleChosen(input);
+  const chosen = input.tokenKind === 'jadwal' ? { ...input, allowedUserIds: [await ensureServiceAccount(actor.userId)] } : input;
+  const limits = await withConfirmedPeople(actor, newTokenLimits(chosen), prisma);
   await assertMayGrant(actor, null, limits, prisma);
-  for (const id of limits.allowedUserIds) await assertRegisteredActor(id);
+  for (const id of limits.allowedUserIds) await assertRegisteredActor(id, limits.tokenKind);
   return createMcpToken({ name, rateLimitPerMin, createdById: actor.userId, limits });
 }
 

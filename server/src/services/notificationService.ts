@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { pushTelegram, pushTelegramToUser, isPersonalTelegramOn } from './telegramService';
 import { hasCap } from './permissionService';
+import { PEOPLE_ONLY } from './serviceAccount';
 import { businessToday, daysOverdue, purchaseOrderOverdueWhere } from './purchaseOrderOverdue';
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -14,6 +15,8 @@ interface NotifyOpts {
   // Saat true, jangan kirim ke Telegram di sini (notifyRole mengirim sekali
   // sendiri agar fan-out ke banyak user tidak jadi banyak pesan grup).
   skipTelegram?: boolean;
+  /** An approval_pending its reader cannot decide with a button. */
+  withoutApprovalButtons?: boolean;
 }
 
 interface NotifyInput {
@@ -54,7 +57,7 @@ export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts)
             for (const u of linked) {
               if (u.telegramChatId) {
                 const withApprovalButtons =
-                  input.type === 'approval_pending' && !!requestId && (await hasCap(u.role, 'approval.decide'));
+                  input.type === 'approval_pending' && !!requestId && !opts?.withoutApprovalButtons && (await hasCap(u.role, 'approval.decide'));
                 void pushTelegramToUser({
                   chatId: u.telegramChatId,
                   type: input.type,
@@ -89,7 +92,7 @@ export async function notifyRole(
   try {
     const roleList = Array.isArray(roles) ? roles : [roles];
     const users = await prisma.user.findMany({
-      where: { isActive: true, role: { in: roleList as any } },
+      where: { ...PEOPLE_ONLY, isActive: true, role: { in: roleList as any } },
       select: { id: true },
     });
     const userIds = users
@@ -123,7 +126,7 @@ export async function runNotificationChecks(): Promise<{ created: number }> {
   const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
   const targetUsers = await prisma.user.findMany({
-    where: { isActive: true, role: { in: ['Admin', 'Accountant'] } },
+    where: { ...PEOPLE_ONLY, isActive: true, role: { in: ['Admin', 'Accountant'] } },
     select: { id: true },
   });
   const userIds = targetUsers.map((u) => u.id);

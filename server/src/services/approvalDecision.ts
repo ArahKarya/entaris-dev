@@ -24,7 +24,7 @@ import { closeInvoiceRemainderInTx } from './arAdjustment';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { assertCanDecide, assertPersonDecides, SELF_DECISION_AUDIT_ACTION } from './approvalAuthority';
-import { isFromAgent } from './approvalOrigin';
+import { isFromAgent, requesterToTell } from './approvalOrigin';
 import type { OriginWarning } from '../mcp/originState';
 import {
   APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, isDatabaseAnswer, isTransactionBusyError,
@@ -82,7 +82,7 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     assertPersonDecides(request, input.via);
     // E7-R2: who may decide, before the AIRA branch, the claim and any document lock. The note is the
     // reason a super-admin gives to decide their own request.
-    const { selfDecisionReason } = await assertCanDecide(prisma, request, actorUserId, { reason: note });
+    const { selfDecisionReason } = await assertCanDecide(prisma, request, actorUserId, { reason: note, refuses: action !== 'approve' });
     const recordSelf = (status: string) => (selfDecisionReason
       ? afterDecision(() => recordSelfDecision(request, action, status, actorUserId, selfDecisionReason))
       : Promise.resolve());
@@ -349,7 +349,7 @@ async function afterApprove(request: ApprovalRequest, createdDoc: CreatedDoc | n
   }
 
   await notifyUsers(prisma, {
-    userIds: [request.requestedBy],
+    userIds: [requesterToTell(request)],
     type: 'approval_approved',
     title: 'Pengajuan Anda disetujui',
     message: createdDoc && isEditDocumentType(request.documentType)
@@ -367,7 +367,7 @@ async function afterReject(
 ): Promise<void> {
   if (decided.status === 'Rejected') {
     await notifyUsers(prisma, {
-      userIds: [request.requestedBy],
+      userIds: [requesterToTell(request)],
       type: 'approval_rejected',
       title: 'Pengajuan ditolak',
       message: decided.draftReturned
@@ -379,7 +379,7 @@ async function afterReject(
     return;
   }
   await notifyUsers(prisma, {
-    userIds: [request.requestedBy],
+    userIds: [requesterToTell(request)],
     type: 'approval_revision',
     title: 'Pengajuan perlu revisi',
     message: `Pengajuan perlu revisi: ${note}`,

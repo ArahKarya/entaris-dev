@@ -1106,6 +1106,8 @@ model User {
   // read = hanya tool baca | standard = semua tool dgn tier (tulis non-draft & kritis → antrian approval) | direct = tulis/kritis langsung sebagai aktor
   airaTier                            String                       @default("standard") @map("aira_tier")
   airaJabatan                         String?                      @map("aira_jabatan")
+  // Acts only through an MCP token of kind jadwal; nobody logs in as it (services/serviceAccount.ts).
+  isServiceAccount                    Boolean                      @default(false) @map("is_service_account")
   // UI language 'id' | 'en'; NULL = follow CompanySettings.defaultLanguage.
   language                            String?                      @map("language")
   journalEntries                      JournalEntry[]
@@ -2339,6 +2341,8 @@ model ApprovalRequest {
   mcpTool        String?   @map("mcp_tool")
   channel        String?
   ref            String?
+  /// Who made the schedule token this came through; that person does not approve it (approvalAuthority.ts).
+  scheduledBy    String?   @map("scheduled_by")
 
   @@index([documentType, documentId])
   @@index([status])

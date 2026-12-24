@@ -49,6 +49,7 @@ import type { SystemAccountRole } from '../types/systemAccounts';
 import { cashAccountNotMappedError, systemAccounts } from './systemAccounts';
 import { checkLineRate, validateTravel } from './paymentRequestTravel';
 import { initialSettlementStatus } from './paymentRequestSettlementRules';
+import { assertPersonRequestsMoney } from './serviceAccount';
 import {
   PR_APPROVAL_DOC_TYPE,
   PR_EXPENSE_DATE_REQUIRED,
@@ -293,6 +294,7 @@ async function normalizeInput(tx: Tx, input: PaymentRequestInput, storedAccountI
 }
 
 export async function createPaymentRequestInTx(tx: Tx, actor: Actor, input: PaymentRequestInput) {
+  await assertPersonRequestsMoney(actor.id, tx);
   const { header, lines } = await normalizeInput(tx, input);
   await assertVendorInvoiceNoFree(tx, header, null);
   const now = new Date();

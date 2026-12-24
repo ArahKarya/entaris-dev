@@ -7,10 +7,14 @@ import type { McpToken, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { maySetAiraSwitch as isSuperAdminInPerson, type SwitchActor } from '../services/airaSwitches';
 import { addDays, businessDayOf, businessToday, daysBetween, startOfBusinessDay } from '../utils/businessDate';
+import { PEOPLE_ONLY } from '../services/serviceAccount';
 import { BusinessError } from '../utils/errors';
 
-/** banyak_orang: every call is signed. satu_orang: one person, for clients that cannot sign. */
-export type TokenKind = 'banyak_orang' | 'satu_orang';
+/**
+ * banyak_orang: every call is signed. satu_orang: one person, for clients that cannot sign. jadwal:
+ * signed, for work without a person in the chat; acts only as the service account (services/serviceAccount.ts).
+ */
+export type TokenKind = 'banyak_orang' | 'satu_orang' | 'jadwal';
 
 /** Rights that make a role a high one; a super-admin holds them all. Such a person is not part of "all AIRA users" by itself. */
 export const PRIVILEGED_CAPS = ['approval.bypass', 'period.lock', 'rbac.manage', 'journal.control'] as const;
@@ -48,15 +52,18 @@ const roleRights = (key: string, db: Db): Promise<RoleRights | null> => db.role.
 const isPrivileged = (role: RoleRights | null | undefined): boolean =>
   !role || role.isSuperAdmin || role.capabilities.some((c) => (PRIVILEGED_CAPS as readonly string[]).includes(c.capability));
 
-export type PersonRefusal = 'actor_not_allowed' | 'actor_not_confirmed' | 'actor_privileged';
+export type PersonRefusal = 'actor_not_allowed' | 'actor_not_confirmed' | 'actor_privileged' | 'actor_service_account';
 
 /**
  * Why the token does not act for this person; null when it does. Judged by the role of today: someone
  * named by a person who is not a super-admin, and promoted to super-admin since, waits until a
  * super-admin confirms the token (`confirmedUserIds`), also when somebody else widened it after the last
  * confirmation. Otherwise whoever made or widened it would hold an Admin token.
+ * The service account and tokens of kind jadwal go together only, also for a token of "all users".
  */
-export async function personRefusal(token: Pick<McpToken, 'allUsers' | 'allowPrivileged' | 'allowedUserIds' | 'confirmedUserIds'>, user: { id: string; role: string }, db: Db = prisma): Promise<PersonRefusal | null> {
+export async function personRefusal(token: Pick<McpToken, 'tokenKind' | 'allUsers' | 'allowPrivileged' | 'allowedUserIds' | 'confirmedUserIds'>, user: { id: string; role: string; isServiceAccount: boolean }, db: Db = prisma): Promise<PersonRefusal | null> {
+  if (user.isServiceAccount) return token.tokenKind === 'jadwal' && !(await roleRights(user.role, db))?.isSuperAdmin ? null : 'actor_service_account';
+  if (token.tokenKind === 'jadwal') return 'actor_not_allowed';
   if (token.allowedUserIds.includes(user.id)) {
     return token.confirmedUserIds.includes(user.id) || !(await roleRights(user.role, db))?.isSuperAdmin ? null : 'actor_not_confirmed';
   }
@@ -76,6 +83,15 @@ export const isUnlimited = (t: TokenLimits): boolean =>
 /** The token still works on the last of its days, whole business days counted from today. */
 const endOfDayIn = (days: number, now: Date): Date => new Date(startOfBusinessDay(addDays(businessToday(now), days + 1)).getTime() - 1000);
 
+const SCHEDULE_ACCOUNT_ONLY = 'Token jadwal selalu bekerja sebagai akun layanan AIRA Otomatis; orangnya tidak dipilih.';
+/** The highest level of a schedule token: nobody sees its work before it is recorded. */
+const topTier = (kind: string | null): string | null => (kind === 'jadwal' ? 'standard' : null);
+
+/** Refuses people on a schedule token; its account is added by tokenService.issueMcpToken. */
+export function assertNoPeopleChosen(input: TokenLimitsInput): void {
+  if (input.allUsers || input.allowedUserIds?.length || input.defaultActorUserId) throw new BusinessError(SCHEDULE_ACCOUNT_ONLY, TOKEN_LIMITS_INVALID);
+}
+
 function assertLimits(t: TokenLimits, now: Date): void {
   const refuse = (message: string, code = TOKEN_LIMITS_INVALID): never => { throw new BusinessError(message, code); };
   if (t.tokenKind === 'satu_orang') {
@@ -83,6 +99,10 @@ function assertLimits(t: TokenLimits, now: Date): void {
     if (!t.expiresAt || daysBetween(businessToday(now), businessDayOf(t.expiresAt)) > ONE_PERSON_MAX_DAYS) {
       refuse(`Token satu orang wajib punya tanggal kedaluwarsa, paling lama ${ONE_PERSON_MAX_DAYS} hari dari sekarang.`);
     }
+    return;
+  }
+  if (t.tokenKind === 'jadwal') {
+    if (t.allUsers || t.defaultActorUserId || t.allowedUserIds.length !== 1) refuse(SCHEDULE_ACCOUNT_ONLY);
     return;
   }
   if (!t.allUsers && t.allowedUserIds.length === 0) refuse('Pilih minimal satu pengguna, atau centang "Semua pengguna AIRA".', TOKEN_PEOPLE_REQUIRED);
@@ -103,7 +123,7 @@ export function newTokenLimits(input: TokenLimitsInput & { tokenKind?: TokenKind
     allowPrivileged: !!input.allUsers && !!input.allowPrivileged,
     allowedUserIds: people,
     confirmedUserIds: [],
-    maxTier: input.maxTier ?? null,
+    maxTier: input.maxTier ?? topTier(tokenKind),
     allowedToolsets: input.allowedToolsets ?? [],
   };
   assertLimits(limits, now);
@@ -112,6 +132,7 @@ export function newTokenLimits(input: TokenLimitsInput & { tokenKind?: TokenKind
 
 /** The limits of `before` with the change of `input`. The kind of a token never changes. */
 export function changedTokenLimits(before: TokenLimits, input: TokenLimitsInput, now: Date = new Date()): TokenLimits {
+  if (before.tokenKind === 'jadwal') assertNoPeopleChosen(input);
   // Naming people ends "all users", and the other way around, unless the request says both.
   const people = input.allowedUserIds;
   const allUsers = input.allUsers ?? (people?.length ? false : before.allUsers);
@@ -120,6 +141,7 @@ export function changedTokenLimits(before: TokenLimits, input: TokenLimitsInput,
     allowedUserIds: people ? [...new Set(people)] : allUsers ? [] : before.allowedUserIds,
     allowPrivileged: allUsers && (input.allowPrivileged ?? before.allowPrivileged),
   };
+  next.maxTier ??= topTier(before.tokenKind);
   if (before.tokenKind === 'satu_orang') {
     const person = input.defaultActorUserId !== undefined ? input.defaultActorUserId : people ? people[0] ?? null : before.defaultActorUserId;
     next.defaultActorUserId = person;
@@ -139,7 +161,7 @@ export async function withConfirmedPeople(actor: SwitchActor, limits: TokenLimit
 /** The unsigned calls of an old token must stay possible, or be given up on purpose. */
 export async function assertDefaultActorCovered(t: TokenLimits, db: Db): Promise<void> {
   if (!t.defaultActorUserId) return;
-  const user = await db.user.findUnique({ where: { id: t.defaultActorUserId }, select: { id: true, role: true } });
+  const user = await db.user.findUnique({ where: { id: t.defaultActorUserId }, select: { id: true, role: true, isServiceAccount: true } });
   const refusal = user ? await personRefusal(t, user, db) : 'actor_not_allowed';
   if (!refusal || refusal === 'actor_not_confirmed') return;
   throw new BusinessError('Aktor default token ini tidak termasuk orang yang dipilih. Pilih juga orangnya, atau kosongkan aktor default.', TOKEN_LIMITS_INVALID);
@@ -224,10 +246,10 @@ export async function assertMayRotate(actor: SwitchActor, token: TokenLimits): P
 
 export interface TokenPerson { id: string; fullName: string; role: string; airaTier: string; superAdmin: boolean; privileged: boolean }
 
-/** Everybody a token can act for: active, with AIRA access. */
+/** Everybody an ordinary token can act for: active, with AIRA access. */
 export async function listTokenPeople(): Promise<TokenPerson[]> {
   const users = await prisma.user.findMany({
-    where: { isActive: true, airaEnabled: true }, select: { id: true, fullName: true, role: true, airaTier: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
+    where: { ...PEOPLE_ONLY, isActive: true, airaEnabled: true }, select: { id: true, fullName: true, role: true, airaTier: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
   });
   const roles = new Map((await prisma.role.findMany({ where: { key: { in: users.map((u) => u.role) } }, select: ROLE_RIGHTS })).map((r) => [r.key, r]));
   return users.map((u) => ({ ...u, superAdmin: !!roles.get(u.role)?.isSuperAdmin, privileged: isPrivileged(roles.get(u.role)) }));

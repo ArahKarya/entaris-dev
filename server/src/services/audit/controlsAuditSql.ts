@@ -4,7 +4,7 @@
 // nothing here touches the database.
 //
 // "Legal decider" is the rule 8.C1 brings (plan §2.11, decisions #24-#27): an active user other than
-// the requester whose active role is super-admin, or holds approval.decide with the approvals edit
+// the requester and the maker of the schedule it came from, whose active role is super-admin, or holds approval.decide with the approvals edit
 // right and, when the request has a required role, is that role. The required role is the snapshot
 // 8.C1 stores on the request, or else the active rule of the document type with the highest
 // minimum at or below the amount (the director rule of payment requests, paymentRequestRules.ts).
@@ -77,6 +77,8 @@ export function approvalQueueSql(opts: { snapshot: boolean }): Prisma.Sql {
   return ordered([Prisma.sql`
     WITH q AS (
       SELECT ar.id, ar.document_type, ar.document_number, ar.status, ar.amount, ar.created_at, ar.requested_by,
+             -- Read this way because the audit also runs on a database without the column.
+             to_jsonb(ar) ->> 'scheduled_by' AS scheduled_by,
              ${requiredRoleOf(opts.snapshot)} AS required_role
         FROM approval_requests ar
        WHERE ar.status IN (${openStatuses})
@@ -94,7 +96,7 @@ export function approvalQueueSql(opts: { snapshot: boolean }): Prisma.Sql {
       LEFT JOIN roles rq ON rq.key = u.role
      WHERE NOT EXISTS (
        SELECT 1 FROM users d JOIN roles r ON r.key = d.role
-        WHERE d.is_active AND d.id <> q.requested_by AND ${decides('r', Prisma.sql`q.required_role`)}
+        WHERE d.is_active AND d.id <> q.requested_by AND d.id IS DISTINCT FROM q.scheduled_by AND ${decides('r', Prisma.sql`q.required_role`)}
      )`]);
 }
 
