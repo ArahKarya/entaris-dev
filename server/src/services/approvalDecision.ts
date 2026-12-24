@@ -13,7 +13,6 @@ import { submitDeliveryOrderInTx } from './deliveryOrderSubmit';
 import { submitPurchaseReturnInTx } from './purchaseReturnSubmit';
 import { applyPurchaseOrderApprovalDecisionInTx } from './purchaseOrderSubmit';
 import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesReturnSchema, CreateDeliveryOrderSchema, UpdateProductionRunSchema, RevisePurchaseInvoiceSchema, CreatePurchaseReturnSchema, CloseInvoiceRemainderSchema } from '../utils/schemas';
-import { notifyUsers } from './notificationService';
 import { notifyApprovalFailed } from './approvalFailureNotice';
 import { GATED_LABELS } from './approvalGate';
 import { editProductionRunInTx } from './productionRunEdit';
@@ -24,7 +23,8 @@ import { closeInvoiceRemainderInTx } from './arAdjustment';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { assertCanDecide, assertPersonDecides, SELF_DECISION_AUDIT_ACTION } from './approvalAuthority';
-import { isFromAgent, requesterToTell } from './approvalOrigin';
+import { notifyRequester } from './approvalNotice';
+import { isFromAgent } from './approvalOrigin';
 import type { OriginWarning } from '../mcp/originState';
 import {
   APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, isDatabaseAnswer, isTransactionBusyError,
@@ -348,8 +348,7 @@ async function afterApprove(request: ApprovalRequest, createdDoc: CreatedDoc | n
     }
   }
 
-  await notifyUsers(prisma, {
-    userIds: [requesterToTell(request)],
+  await notifyRequester(request, {
     type: 'approval_approved',
     title: 'Pengajuan Anda disetujui',
     message: createdDoc && isEditDocumentType(request.documentType)
@@ -366,8 +365,7 @@ async function afterReject(
   request: ApprovalRequest, action: 'reject' | 'revise', decided: RejectOutcome, actorUserId: string, note: string,
 ): Promise<void> {
   if (decided.status === 'Rejected') {
-    await notifyUsers(prisma, {
-      userIds: [requesterToTell(request)],
+    await notifyRequester(request, {
       type: 'approval_rejected',
       title: 'Pengajuan ditolak',
       message: decided.draftReturned
@@ -378,8 +376,7 @@ async function afterReject(
     logger.info({ requestId: request.id, by: actorUserId }, 'Approval rejected');
     return;
   }
-  await notifyUsers(prisma, {
-    userIds: [requesterToTell(request)],
+  await notifyRequester(request, {
     type: 'approval_revision',
     title: 'Pengajuan perlu revisi',
     message: `Pengajuan perlu revisi: ${note}`,

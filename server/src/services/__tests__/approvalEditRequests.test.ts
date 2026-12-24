@@ -8,7 +8,7 @@ const { notifyApprovers, notifyUsers, editRun, reviseInv, db } = vi.hoisted(() =
   db: { approvalRequest: {}, productionRun: {}, purchaseInvoice: {}, purchaseLandedCostAllocation: {}, inventoryItem: {}, user: {}, transactionAttachment: {}, fiscalYear: {}, $transaction: undefined, $queryRaw: undefined } as any,
 }));
 vi.mock('../notificationService', () => ({ notifyUsers: (...a: any[]) => notifyUsers(...a) }));
-vi.mock('../approvalNotice', () => ({ notifyApprovers: (...a: any[]) => notifyApprovers(...a) }));
+vi.mock('../approvalNotice', async (orig) => ({ ...(await orig<typeof import('../approvalNotice')>()), notifyApprovers: (...a: any[]) => notifyApprovers(...a) }));
 vi.mock('../productionRunEdit', () => ({ editProductionRunInTx: (...a: any[]) => editRun(...a) }));
 vi.mock('../purchaseInvoiceRevise', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../purchaseInvoiceRevise')>()),

@@ -6,10 +6,10 @@ import { PEOPLE_ONLY } from '../serviceAccount';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-/** Throws when the id is not an active user. */
+/** Throws when the id is not an active person. */
 export async function assertSalesOwner(db: Db, userId: string): Promise<void> {
-  const user = await db.user.findUnique({ where: { id: userId }, select: { isActive: true } });
-  if (!user || !user.isActive) throw new BusinessError('PIC sales harus user aktif.');
+  const user = await db.user.findUnique({ where: { id: userId }, select: { isActive: true, isServiceAccount: true } });
+  if (!user || !user.isActive || user.isServiceAccount) throw new BusinessError('PIC sales harus user aktif.');
 }
 
 export interface SalesUserOption {

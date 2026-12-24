@@ -6,6 +6,7 @@
 import type { McpToken, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { maySetAiraSwitch as isSuperAdminInPerson, type SwitchActor } from '../services/airaSwitches';
+import { SCHEDULE_OTHER_MAKER } from '../services/approvalOrigin';
 import { addDays, businessDayOf, businessToday, daysBetween, startOfBusinessDay } from '../utils/businessDate';
 import { PEOPLE_ONLY } from '../services/serviceAccount';
 import { BusinessError } from '../utils/errors';
@@ -236,9 +237,13 @@ export async function withoutOutgrownConfirmation(actor: SwitchActor, before: To
  * A new signing secret is a new credential: for a token that acts as a super-admin only they get one,
  * and one that somebody else gets ends the confirmation, as widening does. Returns what the rotation
  * changes in the limits. An old token is rotated as before, so an engine that lost its secret does not
- * wait for a super-admin.
+ * wait for a super-admin. The secret of a schedule goes to nobody but its maker, also not to a
+ * super-admin: its requests carry the maker's name, who may not approve them (approvalAuthority).
  */
-export async function assertMayRotate(actor: SwitchActor, token: TokenLimits): Promise<Partial<TokenLimits>> {
+export async function assertMayRotate(actor: SwitchActor, token: TokenLimits & { createdById: string }): Promise<Partial<TokenLimits>> {
+  if (token.tokenKind === 'jadwal' && actor.userId !== token.createdById) {
+    throw new BusinessError('Token jadwal ini dibuat orang lain, dan permintaannya tercatat atas nama pembuat itu. Hanya ia yang bisa memutar secret-nya; buat token jadwal sendiri, lalu cabut yang ini.', SCHEDULE_OTHER_MAKER, 409);
+  }
   if (token.tokenKind === null || (await isSuperAdminInPerson(actor))) return {};
   if (await actsAsSuperAdmin(token, prisma)) throw superAdminOnly();
   return { confirmedUserIds: [] };

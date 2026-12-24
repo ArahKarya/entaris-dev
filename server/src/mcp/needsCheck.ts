@@ -8,9 +8,7 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
 import { STALE_STATUS } from '../utils/cancelClaim';
-import { notifyApprovers } from '../services/approvalNotice';
-import { requesterToTell } from '../services/approvalOrigin';
-import { notifyUsers } from '../services/notificationService';
+import { notifyApprovers, notifyRequester } from '../services/approvalNotice';
 import { approvalsLink } from '../services/approvalGate';
 import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from '../services/approvalAuthority';
 import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere, claimApprovalDecision } from '../services/approvalClaim';
@@ -43,8 +41,8 @@ async function notifyNeedsCheck(request: ApprovalRequest): Promise<void> {
     title: 'Perlu Cek: Permintaan AIRA',
     message: `${what}: eksekusi terputus dan mungkin sudah tercatat. Periksa datanya lalu tandai sudah/belum tercatat.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
   });
-  await notifyUsers(prisma, {
-    userIds: [requesterToTell(request)],
+  await notifyRequester(request, {
+    decidersKnow: true,
     type: 'approval_pending',
     title: 'Permintaan AIRA perlu dicek',
     message: `${what}: eksekusi terputus sebelum ada jawaban pasti. Pemutus akan memeriksa apakah sudah tercatat.`,
@@ -168,8 +166,7 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
   if (status === 'Approved') {
     const payload = request.payload as StoredPayload | null;
     const what = payload?.confirm || payload?.tool || 'Permintaan';
-    await notifyUsers(prisma, {
-      userIds: [requesterToTell(request)],
+    await notifyRequester(request, {
       type: 'approval_approved',
       title: 'Permintaan AIRA disetujui',
       message: forwardedTo

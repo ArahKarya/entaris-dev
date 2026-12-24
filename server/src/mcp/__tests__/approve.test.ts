@@ -11,7 +11,7 @@ const m = vi.hoisted(() => {
       aiSetting: { findFirst: vi.fn().mockResolvedValue({ agenticEnabled: true }) },
       aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
       auditLog: { create: vi.fn().mockResolvedValue({}), findFirst: vi.fn().mockResolvedValue(null) },
-      notification: { findFirst: vi.fn().mockResolvedValue(null) },
+      notification: { findMany: vi.fn().mockResolvedValue([]) },
     },
     selfDecisionReason: null as string | null,
     callHandler: vi.fn(),
@@ -22,7 +22,7 @@ const m = vi.hoisted(() => {
 // decideApproval decides inside one transaction; here it runs on the same mock client.
 vi.mock('../../lib/prisma', () => ({ prisma: { ...m.db, $transaction: (fn: (t: unknown) => unknown) => fn(m.db) } }));
 vi.mock('../../services/notificationService', () => ({ notifyUsers: m.notifyUsers }));
-vi.mock('../../services/approvalNotice', () => ({ notifyApprovers: m.notifyApprovers }));
+vi.mock('../../services/approvalNotice', async (orig) => ({ ...(await orig<typeof import('../../services/approvalNotice')>()), notifyApprovers: m.notifyApprovers }));
 // Who may decide is approvalAuthority's own test (approvalAuthority.test.ts); here every actor may.
 vi.mock('../../services/approvalAuthority', async (orig) => ({
   ...(await orig<typeof import('../../services/approvalAuthority')>()),

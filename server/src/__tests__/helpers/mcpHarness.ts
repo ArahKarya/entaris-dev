@@ -30,6 +30,7 @@ import inventoryRouter from '../../routes/inventory';
 import journalsRouter from '../../routes/journals';
 import aiConfigRouter from '../../routes/ai/config';
 import mcpAdminRouter from '../../routes/ai/mcp';
+import inquiriesRouter from '../../routes/inquiries';
 import partiesRouter from '../../routes/parties';
 import paymentRequestsRouter from '../../routes/paymentRequests';
 import paymentsRouter from '../../routes/payments';
@@ -66,6 +67,7 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/parties', requireWrite('parties'), partiesRouter],
   ['/period-lock', requirePerm('journal'), periodLockRouter],
   ['/journals', requirePerm('journal'), journalsRouter],
+  ['/inquiries', requirePerm('quotation'), inquiriesRouter],
   ['/sales/invoices', requirePerm('sales_invoice'), salesRouter],
   ['/purchase/invoices', requirePerm('purchase_invoice'), purchaseRouter],
   ['/purchase/returns', requirePerm('purchase_return'), purchaseReturnsRouter],

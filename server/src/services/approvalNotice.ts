@@ -1,7 +1,8 @@
-// Tells everybody who may decide an approval request that it waits (plan step 13, PR-13.N1b); before,
-// only the role Admin heard of it. Requests of one person in quick succession are told together: an
-// agent can submit twenty in a minute, and twenty messages hide the one that matters. Only people who
-// can open the request (approval.view_all) are told what is in it.
+// Tells everybody who may decide an approval request that it waits, and its requester what became of it
+// (plan step 13, PR-13.N1b); before, only the role Admin heard of a new one. Requests of one person in
+// quick succession are told together: an agent can submit twenty in a minute, and twenty messages hide
+// the one that matters. Only people who can open the request (approval.view_all, or their own) are told
+// what is in it.
 
 import type { ApprovalRequest, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -9,6 +10,8 @@ import { logger } from '../lib/logger';
 import { approversOf } from './approvalAuthority';
 import { approvalsLink } from './approvalGate';
 import { notifyUsers } from './notificationService';
+import { hasCap, isSuperAdminRole } from './permissionService';
+import { PEOPLE_ONLY } from './serviceAccount';
 
 const TYPE = 'approval_pending';
 /** While this many requests of one person, told one by one within the window, still wait for a decision, further ones go in one notice. */
@@ -29,7 +32,7 @@ export interface ApprovalNoticeInput {
 type Tx = Prisma.TransactionClient;
 type Request = Pick<ApprovalRequest, 'id' | 'documentType' | 'amount' | 'requestedBy' | 'requiredRole' | 'scheduledBy'>;
 
-const nameOf = async (tx: Tx, id: string): Promise<string> => (await tx.user.findUnique({ where: { id }, select: { fullName: true } }))?.fullName ?? 'pengguna lain';
+const nameOf = async (tx: Pick<Tx, 'user'>, id: string): Promise<string> => (await tx.user.findUnique({ where: { id }, select: { fullName: true } }))?.fullName ?? 'pengguna lain';
 
 /** Those of `userIds` who already have TOLD_ALONE notices of their own about waiting requests of this person. */
 async function toldEnough(tx: Tx, requestedBy: string, userIds: string[], since: Date): Promise<Set<string>> {
@@ -69,6 +72,69 @@ const CANNOT_OPEN_NOTICE = {
   message: 'Ada pengajuan orang lain yang menunggu keputusan. Peran Anda boleh memutusnya, tetapi belum boleh membukanya. Minta Admin menambahkan hak "Lihat semua pengajuan" ke peran Anda.',
 };
 
+const MAKER_CANNOT_OPEN_NOTICE = {
+  title: '🔔 Persetujuan: permintaan jadwal Anda belum ada pemutusnya',
+  message: 'Ada permintaan dari jadwal yang Anda buat yang menunggu keputusan, tetapi belum ada orang yang bisa membuka dan memutusnya. Anda sendiri tidak lagi punya hak "Lihat semua pengajuan". Beri tahu Admin.',
+};
+
+/**
+ * What the maker of a schedule may read of its requests, which are the service account's: the schedule
+ * runs on after its maker lost approval.view_all, or left.
+ */
+async function makerReads(userId: string): Promise<'requests' | 'nothing' | 'left'> {
+  const maker = await prisma.user.findUnique({ where: { id: userId }, select: { isActive: true, role: true } });
+  if (!maker?.isActive) return 'left';
+  return (await hasCap(maker.role, 'approval.view_all')) ? 'requests' : 'nothing';
+}
+
+async function activeSuperAdmins(): Promise<string[]> {
+  const people = await prisma.user.findMany({ where: { ...PEOPLE_ONLY, isActive: true }, select: { id: true, role: true } });
+  const roles = [...new Set(people.map((p) => p.role))];
+  const superAdmins = new Set((await Promise.all(roles.map(async (role) => ((await isSuperAdminRole(role)) ? [role] : [])))).flat());
+  return people.filter((p) => superAdmins.has(p.role)).map((p) => p.id);
+}
+
+/** Those of `userIds` who are active and do not have this notice about the request yet. */
+async function notYetTold(userIds: string[], requestId: string, { type, message }: Pick<OutcomeNotice, 'type' | 'message'>): Promise<string[]> {
+  const active = await prisma.user.findMany({ where: { id: { in: userIds }, isActive: true }, select: { id: true } });
+  const having = await prisma.notification.findMany({
+    where: { userId: { in: userIds }, type, message, metadata: { path: ['requestId'], equals: requestId } }, select: { userId: true },
+  });
+  const had = new Set(having.map((n) => n.userId));
+  return active.map((u) => u.id).filter((id) => !had.has(id));
+}
+
+export interface OutcomeNotice {
+  type: string;
+  title: string;
+  message: string;
+  metadata: Prisma.InputJsonObject;
+  /** The deciders were told as well, so nobody stands in for the maker of a schedule. */
+  decidersKnow?: boolean;
+  /** Only to active people who do not have the same notice yet. */
+  once?: boolean;
+}
+
+/**
+ * Tells the requester what became of their request. Nobody reads the inbox of the service account, so
+ * whoever made the schedule hears it; the active super-admins do instead once that person may not open
+ * its requests any more. Never throws.
+ */
+export async function notifyRequester(
+  request: Pick<ApprovalRequest, 'id' | 'requestedBy' | 'scheduledBy'>, { type, title, message, metadata, decidersKnow, once }: OutcomeNotice,
+): Promise<void> {
+  try {
+    const { requestedBy, scheduledBy } = request;
+    const standIn = !!scheduledBy && (await makerReads(scheduledBy)) !== 'requests';
+    if (standIn && decidersKnow) return;
+    const notice = { type, title, message: standIn ? `${message}\n\nDiajukan jadwal buatan ${await nameOf(prisma, scheduledBy)}.` : message, metadata };
+    const readers = standIn ? await activeSuperAdmins() : [scheduledBy ?? requestedBy];
+    await notifyUsers(prisma, { userIds: once ? await notYetTold(readers, request.id, notice) : readers, ...notice });
+  } catch (err) {
+    logger.error({ err, requestId: request.id }, 'Pemberitahuan hasil ke pengaju tidak terkirim');
+  }
+}
+
 /** Never throws; returns how many people were told. */
 export async function notifyApprovers(request: Request, { title, message, alone, now = new Date() }: ApprovalNoticeInput): Promise<number> {
   try {
@@ -76,7 +142,9 @@ export async function notifyApprovers(request: Request, { title, message, alone,
     const { others, cannotOpen, self } = await approversOf(prisma, request);
     const deciders = others.filter((id) => !cannotOpen.includes(id));
     // The requester decides only as a super-admin with a reason, the maker of a schedule not at all.
-    const readers = deciders.length > 0 ? deciders : [self ?? scheduledBy].filter((id): id is string => !!id);
+    const maker = deciders.length === 0 && !self && scheduledBy ? { id: scheduledBy, reads: await makerReads(scheduledBy) } : null;
+    const fallback = maker?.reads === 'requests' ? maker.id : self;
+    const readers = deciders.length > 0 ? deciders : fallback ? [fallback] : [];
     if (deciders.length === 0) logger.warn({ requestId: request.id }, 'Pengajuan menunggu tanpa orang lain yang bisa membuka dan memutusnya');
     const since = new Date(now.getTime() - WINDOW_MINUTES * 60_000);
 
@@ -91,7 +159,8 @@ export async function notifyApprovers(request: Request, { title, message, alone,
       };
       return (await notifyUsers(tx, notice, { withoutApprovalButtons: deciders.length === 0 }))
         + (await tellOnce(tx, [...enough], since, ['burstOf', requestedBy], burstNotice(await nameOf(tx, requestedBy)), { withoutGroup: oneByOne.length > 0 }))
-        + (await tellOnce(tx, cannotOpen, since, ['cannotOpen', 'approval'], CANNOT_OPEN_NOTICE, { withoutGroup: true }));
+        + (await tellOnce(tx, cannotOpen, since, ['cannotOpen', 'approval'], CANNOT_OPEN_NOTICE, { withoutGroup: true }))
+        + (await tellOnce(tx, maker?.reads === 'nothing' ? [maker.id] : [], since, ['cannotOpen', 'schedule'], MAKER_CANNOT_OPEN_NOTICE, { withoutGroup: true }));
     }, TX_LIMITS);
   } catch (err) {
     logger.error({ err, requestId: request.id }, 'Pemberitahuan ke pemutus tidak terkirim');

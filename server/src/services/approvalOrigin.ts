@@ -28,10 +28,7 @@ const FROM_AGENT = [{ via: 'mcp' }, { documentType: { startsWith: AI_TOOL_DOC_PR
 /** Added after the requester's name in the notification of a document. */
 export const viaAiraNote = (session: Pick<RequestSession, 'via'> | undefined): string => (session?.via === 'mcp' ? ' (diajukan lewat AIRA)' : '');
 
-/** Who hears what became of a request: its requester, or whoever made the schedule, since nobody reads the inbox of the service account. */
-export const requesterToTell = (r: Pick<ApprovalRequest, 'requestedBy' | 'scheduledBy'>): string => r.scheduledBy ?? r.requestedBy;
-
-/** A schedule of another person made this request or draft (409). */
+/** Another person made the schedule this request, draft or token belongs to (409). */
 export const SCHEDULE_OTHER_MAKER = 'SCHEDULE_OTHER_MAKER';
 
 /** Who made the schedule a call came from, by its token; null for every other session. */

@@ -66,6 +66,16 @@ export async function assertPersonForTelegram(id: string): Promise<void> {
   if (await isServiceAccount(id)) throw fixed('Akun layanan tidak bisa ditautkan ke Telegram.');
 }
 
+/**
+ * What nobody does with their own payment request (SELF_APPROVAL_ERROR in paymentRequestRules), the
+ * account does with none: the rules compare the actor with the requester, who may be whoever made the schedule.
+ */
+export async function assertPersonDecidesMoney(id: string, db: Pick<Db, 'user'>): Promise<void> {
+  if (await isServiceAccount(id, db)) {
+    throw fixed('Akun layanan tidak bisa memutus, membayar, atau mengatur akun pengajuan dana: itu harus dilakukan orang.', 403);
+  }
+}
+
 /** A payment request is settled and answered for by its requester, and must not be approved by whoever made the schedule. */
 export async function assertPersonRequestsMoney(id: string, db: Pick<Db, 'user'>): Promise<void> {
   if (await isServiceAccount(id, db)) {

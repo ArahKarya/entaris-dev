@@ -2222,7 +2222,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].description` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `followUpDate` | body | `date` | tidak | Tanggal rencana tindak lanjut. |
-| `salesOwnerId` | body | `uuid` | tidak | PIC sales (lihat crm_sales_users). Saat membuat, kosong = pembuat; saat mengubah, kosong = tidak berubah. |
+| `salesOwnerId` | body | `uuid` | tidak | PIC sales (lihat crm_sales_users). Saat membuat, kosong = pembuat, atau tanpa PIC bila dibuat jadwal (AIRA Otomatis); saat mengubah, kosong = tidak berubah. |
 
 **Contoh pemanggilan**
 

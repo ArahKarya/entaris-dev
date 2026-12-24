@@ -27,8 +27,11 @@ vi.mock('../../middleware/rateLimiter', async (orig) => ({
 
 import { MODULE_KEYS } from '../../constants/modules';
 import { translateMessage } from '../../i18n/translateMessage';
+import { AI_TOOL_EXECUTING } from '../../mcp/constants';
+import { markNeedsCheck } from '../../mcp/needsCheck';
 import authRouter from '../../routes/auth';
 import usersRouter from '../../routes/users';
+import { notifyApprovalFailed } from '../../services/approvalFailureNotice';
 import { notifyApprovers } from '../../services/approvalNotice';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { ensureServiceAccount } from '../../services/serviceAccount';
@@ -186,6 +189,23 @@ d('A schedule token', () => {
     await expect(tx.$executeRaw`UPDATE users SET aira_tier = 'direct' WHERE id = ${token.uid}`).rejects.toThrow('users_service_account_level_check');
   }), 60_000);
 
+  it('gives a new signing secret to its maker only, whose name its requests carry', withWorld(async ({ tx, admin }) => {
+    const second = await airaAdmin(tx, 'read');
+    const rotate = (by: Person, { id }: McpToken) => mcp.api(by, 'POST', `/ai/mcp/tokens/${id}/rotate-secret`);
+    const token = await schedule(admin);
+    const refusal = await rotate(second, token);
+    expect([refusal.status, refusal.body.code, 'signingSecret' in refusal.body]).toEqual([409, 'SCHEDULE_OTHER_MAKER', false]);
+    expect(translateMessage(refusal.body.error, 'en')).toContain('make a schedule token of your own');
+    ran(await token.call('je_list', {}), 200);
+
+    const { status, body } = await rotate(admin, token);
+    expect(status).toBe(200);
+    expect((await refused(token, { uid: token.uid, ch: 'jadwal' })).status).toBe(401);
+    ran(await mcp.call({ ...token, signingSecret: body.signingSecret }, 'je_list', {}, { uid: token.uid, ch: 'jadwal' }), 200);
+    // A token of people says who acts in every call, so anyone who may manage it still can.
+    expect((await rotate(second, await mcpToken(admin))).status).toBe(200);
+  }), 60_000);
+
   it('the level limit and the maker of a draft are in the folder and in its loose pair, since a fresh database only has their tables after the folder ran', () => inRollback(state, async (tx) => {
     const folder = join(__dirname, '../../../prisma/migrations/20261206850000_user_service_account');
     const block = (file: string) => { const sql = readFileSync(file, 'utf8'); return sql.slice(sql.indexOf('DO $')); };
@@ -305,6 +325,60 @@ d('A request of a schedule', () => {
     expect(await tx.paymentRequest.count({ where: { purpose: 'IT-13N1b' } })).toBe(0);
     ran(await mcp.call(await mcpToken(admin), 'payreq_create', args));
   }), 60_000);
+
+  it('does not decide or pay a payment request, which could be the one of its maker', withWorld(async (c) => {
+    const { tx, w, admin } = c;
+    const type = await tx.paymentRequestType.create({ data: { code: `N1B-${Date.now()}`, name: 'IT-13N1b', kind: 'OTHER' } });
+    const created = await mcp.api(admin, 'POST', '/payment-requests', {
+      typeId: type.id, payeeKind: 'EMPLOYEE', payeeName: 'IT', purpose: 'IT-13N1b', lines: [{ description: 'IT-13N1b', amount: 10_000, expenseDate: DAY, expenseAccountId: w.accounts.expense.id }],
+    });
+    const { id } = created.body;
+    expect((await mcp.api(admin, 'POST', `/payment-requests/${id}/submit`)).body, JSON.stringify(created.body)).toMatchObject({ status: 'PENDING_FINANCE' });
+    const line = await tx.paymentRequestLine.findFirstOrThrow({ where: { paymentRequestId: id } });
+    const token = await schedule(admin);
+
+    // Also when a person lets the call through that waited for them.
+    const second = await airaAdmin(tx, 'read');
+    const { approvalId } = (await token.call('payreq_approve', { id })).body;
+    expect((await approve(second, approvalId)).body).toMatchObject({ code: 'SERVICE_ACCOUNT_FIXED' });
+
+    const reason = 'IT-13N1b alasan';
+    const pay = { cashAccountId: w.accounts.cash.id, paymentDate: DAY };
+    const steps: [state: Record<string, unknown>, calls: Record<string, Record<string, unknown>>][] = [
+      [{ status: 'PENDING_FINANCE' }, {
+        payreq_approve: {}, payreq_reject: { reason }, payreq_return: { reason }, payreq_set_accounts: { lineAccounts: [{ id: line.id, expenseAccountId: w.accounts.expense.id }] },
+      }],
+      [{ status: 'APPROVED' }, { payreq_pay: pay }],
+      [{ status: 'PAID', settlementStatus: 'SUBMITTED' }, { payreq_settlement_approve: {} }],
+      [{ status: 'PAID', settlementStatus: 'PENDING_FINANCE' }, { payreq_settlement_return: { reason }, payreq_settlement_post: { settlementDate: DAY } }],
+    ];
+    await tx.aiToolConfig.createMany({ data: steps.flatMap(([, calls]) => Object.keys(calls)).map((toolName) => ({ toolName, tier: 'auto' })) });
+    for (const [state, calls] of steps) {
+      await tx.paymentRequest.update({ where: { id }, data: state });
+      for (const [tool, args] of Object.entries(calls)) {
+        expect((await token.call(tool, { id, ...args })).body, tool).toMatchObject({ ok: false, status: 403, details: { code: 'SERVICE_ACCOUNT_FIXED' } });
+        expect(await tx.paymentRequest.findUniqueOrThrow({ where: { id } }), tool).toMatchObject(state);
+      }
+    }
+
+    // A person of the same role still does.
+    await tx.paymentRequest.update({ where: { id }, data: { status: 'PENDING_FINANCE', settlementStatus: null } });
+    expect(await mcp.api(second, 'POST', `/payment-requests/${id}/approve`, {})).toMatchObject({ status: 200 });
+    expect(await mcp.api(second, 'POST', `/payment-requests/${id}/pay`, pay)).toMatchObject({ status: 200 });
+    expect(await tx.paymentRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'PAID', paidById: second.userId });
+    await reportsAgree(c);
+  }), 90_000);
+
+  it('makes an inquiry without a sales owner, so that its follow-up reaches people', withWorld(async ({ tx, admin }) => {
+    const token = await schedule(admin);
+    const inquiry = { date: DAY, prospectName: 'IT-13N1b prospek', itemsText: 'IT-13N1b', followUpDate: `${Y}-03-11` };
+    const ownerOf = async (answer: McpAnswer) => (await tx.inquiry.findUniqueOrThrow({ where: { id: ran(answer).id } })).salesOwnerId;
+    expect(await ownerOf(await token.call('inq_create', inquiry))).toBeNull();
+    expect(await ownerOf(await token.call('inq_create', { ...inquiry, salesOwnerId: admin.userId }))).toBe(admin.userId);
+    expect((await token.call('inq_create', { ...inquiry, salesOwnerId: token.uid })).body).toMatchObject({ ok: false, status: 400 });
+    // Made by a person it is theirs, as before.
+    expect(await ownerOf(await mcp.call(await mcpToken(admin), 'inq_create', inquiry))).toBe(admin.userId);
+  }), 60_000);
 });
 
 d('Who hears about a request', () => {
@@ -389,6 +463,48 @@ d('Who hears about a request', () => {
     expect(await told(c.tx, body.approvalId)).toEqual(ids(c.admin));
     expect((await notices(c.tx, c.admin.userId))[0].message).toContain('belum ada orang lain yang bisa membuka dan memutusnya');
   }), 60_000);
+
+  it('a maker who may no longer see requests of others nothing of what is in theirs: the super-admins hear the outcome', withWorld(async (c) => {
+    const { tx, admin } = c;
+    const maker = await airaAdmin(tx, 'read');
+    const token = await schedule(maker);
+    const journalOf = async (amount: number): Promise<string> => (await token.call('je_create', journal(c, amount))).body.approvalId;
+    const waiting = [await journalOf(85_000_000), await journalOf(85_000_001), await journalOf(85_000_002), await journalOf(85_000_003)];
+    await tx.notification.deleteMany({ where: { userId: { in: [maker.userId, admin.userId] } } });
+    const narrow = await createCapUser(tx, [], DECIDE);
+    await tx.user.update({ where: { id: maker.userId }, data: { role: narrow.role } });
+    expect(await mcp.api({ ...maker, role: narrow.role }, 'GET', `/approvals/requests/${waiting[0]}`)).toMatchObject({ status: 404 });
+
+    expect((await approve(admin, waiting[0])).body).toMatchObject({ ok: true });
+    expect(await mcp.api(admin, 'POST', `/approvals/requests/${waiting[1]}/reject`, { notes: 'IT-13N1b tidak jadi' })).toMatchObject({ status: 200 });
+    const failed = await requestOf(tx, waiting[2]);
+    for (let i = 0; i < 2; i++) await notifyApprovalFailed(failed, 'IT-13N1b jurnal', 'Periode terkunci');
+    await tx.approvalRequest.update({ where: { id: waiting[3] }, data: { status: AI_TOOL_EXECUTING } });
+    await markNeedsCheck(await requestOf(tx, waiting[3]), 'terputus');
+    const heard = await tx.notification.findMany({ where: { userId: { in: [maker.userId, admin.userId, token.uid] } }, orderBy: { createdAt: 'asc' } });
+    // Once each: whoever settles the uncertain one was already told to check it.
+    expect(heard.map((n) => [n.userId === admin.userId, n.type])).toEqual(['approval_approved', 'approval_rejected', 'approval_failed', 'approval_pending'].map((type) => [true, type]));
+    for (const n of heard) expect(n.message).toContain('Diajukan jadwal buatan Uji it-aira-');
+
+    // Nobody can open and decide the next ones: the maker hears that, not what they are.
+    const blind = await createCapUser(tx, ['approval.decide'], DECIDE);
+    await tx.user.update({ where: { id: admin.userId }, data: { isActive: false } });
+    const next = await journalOf(85_000_004);
+    await journalOf(85_000_005);
+    expect(await told(tx, next)).toEqual([]);
+    expect(await notices(tx, blind.userId)).toHaveLength(1);
+    const got = await notices(tx, maker.userId);
+    expect(got).toHaveLength(1);
+    expect(got[0].message).toContain('jadwal yang Anda buat');
+    expect(translateMessage(got[0].message, 'en')).toContain('a schedule you made');
+    expect(JSON.stringify([got[0].title, got[0].message, got[0].metadata])).not.toMatch(/85|jurnal|Uji|\/approvals|requestId/i);
+
+    // Nothing at all once they left.
+    await tx.notification.deleteMany({ where: { userId: maker.userId } });
+    await tx.user.update({ where: { id: maker.userId }, data: { isActive: false } });
+    await journalOf(85_000_006);
+    expect(await notices(tx, maker.userId)).toEqual([]);
+  }), 120_000);
 
   it('three requests in a row one by one, the rest of the burst in one notice', withWorld(async (c) => {
     const { tx, admin } = c;

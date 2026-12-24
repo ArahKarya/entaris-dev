@@ -49,7 +49,7 @@ import type { SystemAccountRole } from '../types/systemAccounts';
 import { cashAccountNotMappedError, systemAccounts } from './systemAccounts';
 import { checkLineRate, validateTravel } from './paymentRequestTravel';
 import { initialSettlementStatus } from './paymentRequestSettlementRules';
-import { assertPersonRequestsMoney } from './serviceAccount';
+import { assertPersonDecidesMoney, assertPersonRequestsMoney } from './serviceAccount';
 import {
   PR_APPROVAL_DOC_TYPE,
   PR_EXPENSE_DATE_REQUIRED,
@@ -406,6 +406,7 @@ export async function approvePaymentRequestInTx(
   input: { note?: string | null; lineAccounts?: LineAccounts } & VendorBillAckInput,
   opts: { now?: Date } = {},
 ) {
+  await assertPersonDecidesMoney(actor.id, tx);
   const pr = await lockRequest(tx, id);
   const decide = checkCanDecide(pr, actor);
   if (!decide.ok) throw new BusinessError(decide.error);
@@ -455,6 +456,7 @@ export async function approvePaymentRequestInTx(
 
 /** Reject (final) or return for revision — same eligibility as approving. */
 export async function declinePaymentRequestInTx(tx: Tx, id: string, actor: Actor, mode: 'REJECT' | 'RETURN', reason: string) {
+  await assertPersonDecidesMoney(actor.id, tx);
   assertOk(checkReason(reason));
   const pr = await loadRequest(tx, id);
   const decide = checkCanDecide(pr, actor);
@@ -505,6 +507,7 @@ export async function verifyPaymentRequestAccountsInTx(
   lineAccounts: LineAccounts,
   opts: { now?: Date } = {},
 ) {
+  await assertPersonDecidesMoney(actor.id, tx);
   // Before the line accounts are written: an approval or payment locks the request, then the accounts.
   const pr = await lockRequest(tx, id);
   assertOk(checkFinanceVerify(pr, actor));
@@ -629,6 +632,7 @@ async function finishPaid<J>(tx: Tx, id: string, actorId: string, documents: str
 }
 
 export async function payPaymentRequestInTx(tx: Tx, id: string, actor: Actor, input: PayInput & VendorBillAckInput) {
+  await assertPersonDecidesMoney(actor.id, tx);
   const pr = await lockRequest(tx, id);
   assertOk(checkPayable(pr, actor));
   const now = new Date();
