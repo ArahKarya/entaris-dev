@@ -125,7 +125,7 @@ export interface PolicyInput {
 }
 
 export type PolicyVerdict =
-  /** `awaitsDocument`: it runs because its route makes the one request a person decides (row 7). */
+  /** `awaitsDocument`: it runs because its route makes the one request a person decides (rows 5 and 7). */
   | { decision: 'execute' | 'queue'; awaitsDocument?: true }
   | { decision: 'deny'; reason: 'tier' }
   | { decision: 'deny'; reason: 'human_only'; lock: HumanOnlyLock };
@@ -144,7 +144,7 @@ export function decideTool({ tool, pinned, airaTier, groupFloor, documentApprova
   // A group chat stays as it was: there such a call waits for AIRA first.
   const awaitsDocument = !!documentApproval && !groupFloor;
   // 5 (the approval of the document is the one must_approve asks for)
-  if (pinned && tool.tier === 'must_approve' && !awaitsDocument) return { decision: 'queue' };
+  if (pinned && tool.tier === 'must_approve') return awaitsDocument ? { decision: 'execute', awaitsDocument } : { decision: 'queue' };
   // 6 ('draft' on a critical tool that is draftCapable has always meant: run it)
   const auto = pinned && (tool.tier === 'auto' || (tool.tier === 'draft' && !!tool.draftCapable));
   if (level === 'direct' || (auto && !(guards.has('kunci_auto') && isAutoOnBooks(tool, tool.tier)))) return { decision: 'execute' };

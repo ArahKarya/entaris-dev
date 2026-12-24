@@ -115,12 +115,13 @@ describe('decideTool', () => {
       const tool = getTool(name)!;
       for (const setting of [undefined, 'must_approve'] as const) {
         expect(decide(tool, 'standard', { setting, documentApproval }), name).toEqual({ decision: 'execute', awaitsDocument: true });
-        expect(decide(tool, 'direct', { setting, documentApproval }).decision, name).toBe('execute');
         expect(decide(tool, 'direct', { setting, documentApproval, group: true }), name).toEqual({ decision: 'queue' });
         // A role with approval.bypass posts at once there, so its call still waits for AIRA.
         expect(decide(tool, 'standard', { setting }), name).toEqual({ decision: 'queue' });
       }
       expect(decide(tool, 'direct', { documentApproval }), name).toEqual({ decision: 'execute' });
+      // It runs, but is not announced as direct: the Admin asked for a person.
+      expect(decide(tool, 'direct', { documentApproval, setting: 'must_approve' }), name).toEqual({ decision: 'execute', awaitsDocument: true });
       expect(decide(tool, 'read', { documentApproval }), name).toEqual({ decision: 'deny', reason: 'tier' });
       expect(outcome(name, 'standard', { documentApproval, on: ['kunci_auto'], setting: 'auto' }), name).toBe('execute');
     }

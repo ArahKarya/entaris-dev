@@ -259,7 +259,7 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
         logger.warn({ err, requestId: request.id }, 'approval three-way match failed (ignored)');
       }
     }
-    const salesReturn = await salesReturnApprovalView(prisma, request);
+    const salesReturn = await salesReturnApprovalView(prisma, request, req.user!);
     res.json({
       sttLines, stts, requestAttachments: requestAtt, supplier, priceHistory,
       party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch, salesReturn,

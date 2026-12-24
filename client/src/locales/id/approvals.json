@@ -223,6 +223,8 @@
       "reason": "Alasan:",
       "items": "Barang yang diretur",
       "restock": "Masuk stok lagi",
+      "restockTo": "Masuk stok lagi: {{warehouse}}",
+      "otherWarehouse": "Berbeda dari gudang asal barang: {{warehouse}}",
       "noRestock": "Tidak masuk stok",
       "loading": "Memuat barang dan nilai retur…",
       "unavailable": "Barang dan nilai retur ini tidak bisa dimuat. Tutup lalu buka lagi; bila tetap kosong, periksa Invoice asalnya sebelum memutus.",

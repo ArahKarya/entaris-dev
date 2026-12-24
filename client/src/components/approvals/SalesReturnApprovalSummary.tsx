@@ -6,15 +6,16 @@
 import { useTranslation } from 'react-i18next';
 import { formatNumber, formatRupiah } from '@/lib/format';
 import { SalesReturnPreviewPanel } from '../sales-return/SalesReturnPreviewPanel';
-import type { SalesReturnPreview } from '../sales-return/useSalesReturnPreview';
+import type { SalesReturnFigures } from '../sales-return/useSalesReturnPreview';
 
 interface SalesReturnView {
   invoiceNumber: string;
   customerName: string;
   reason: string | null;
-  lines: { itemName: string; quantity: number; unit: string; restock: boolean; total: string | null }[];
+  /** `deliveredFrom`: the warehouse the goods left, when they would go back into another one. */
+  lines: { itemName: string; quantity: number; unit: string; restock: boolean; warehouse: string | null; deliveredFrom: string | null; total: string | null }[];
   /** What approving would post now; null once decided or when it would be refused (`problem`). */
-  values: SalesReturnPreview | null;
+  values: SalesReturnFigures | null;
   problem: string | null;
 }
 
@@ -42,7 +43,10 @@ export function SalesReturnApprovalSummary({ view, loading, amount }: Props) {
           <li key={i} className="flex items-start justify-between gap-3 px-3 py-2">
             <span className="min-w-0 break-words text-foreground">
               <span className="font-medium">{line.itemName}</span>
-              <span className="block text-muted-foreground">{t(line.restock ? 'detail.salesReturn.restock' : 'detail.salesReturn.noRestock')}</span>
+              <span className="block text-muted-foreground">
+                {line.warehouse ? t('detail.salesReturn.restockTo', { warehouse: line.warehouse }) : t(line.restock ? 'detail.salesReturn.restock' : 'detail.salesReturn.noRestock')}
+              </span>
+              {line.deliveredFrom && <span className="block text-warning-text">{t('detail.salesReturn.otherWarehouse', { warehouse: line.deliveredFrom })}</span>}
             </span>
             <span className="shrink-0 text-right font-mono tabular-nums text-muted-foreground">
               {formatNumber(line.quantity, { maxDecimals: 3 })} {line.unit}

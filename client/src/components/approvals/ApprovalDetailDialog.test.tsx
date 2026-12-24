@@ -222,10 +222,10 @@ describe('ApprovalDetailDialog: sales return', () => {
     payload: { date: '2026-05-04', salesInvoiceId: 'si1', items: [{ salesInvoiceItemId: 'l1', quantity: 8 }] },
   };
   const values = {
-    lines: [], grossAmount: '72000.00', adjustment: '-2000.00', subtotal: '70000.00', taxAmount: '7920.00', pphAmount: '0.00', totalReturn: '77920.00',
-    outstanding: '100000.00', received: '0.00', alreadyCredited: '0.00', arReduce: '77920.00', credit: '0.00', residual: '0.00',
+    grossAmount: '72000.00', adjustment: '-2000.00', subtotal: '70000.00', taxAmount: '7920.00', pphAmount: '0.00', totalReturn: '77920.00',
+    arReduce: '77920.00', credit: '0.00',
   };
-  const view = { invoiceNumber: 'SI-1', customerName: 'Toko Makmur', reason: 'Rusak', lines: [{ itemName: 'Beras', quantity: 8, unit: 'kg', restock: true, total: '77920.00' }], values, problem: null };
+  const view = { invoiceNumber: 'SI-1', customerName: 'Toko Makmur', reason: 'Rusak', lines: [{ itemName: 'Beras', quantity: 8, unit: 'kg', restock: true, warehouse: 'Gudang A', deliveredFrom: null, total: '77920.00' }], values, problem: null };
 
   it('shows Customer, goods, quantity and the server figures, not the purchase invoice view', () => {
     renderDialog(request, { salesReturn: view });
@@ -236,6 +236,16 @@ describe('ApprovalDetailDialog: sales return', () => {
     // The value moved since it was submitted.
     expect(screen.getByText(/Nilai saat diajukan: .*71\.920/)).toBeInTheDocument();
     expect(screen.queryByText(/Hutang Berjalan Supplier|Item Invoice/)).not.toBeInTheDocument();
+  });
+
+  it('names the warehouse the goods go back into, and warns when they left another one', () => {
+    const { unmount } = renderDialog(request, { salesReturn: view });
+    expect(screen.getByText('Masuk stok lagi: Gudang A')).toBeInTheDocument();
+    expect(screen.queryByText(/Berbeda dari gudang asal/)).not.toBeInTheDocument();
+    unmount();
+    renderDialog(request, { salesReturn: { ...view, lines: [{ ...view.lines[0], warehouse: 'Gudang B', deliveredFrom: 'Gudang A' }] } });
+    expect(screen.getByText('Masuk stok lagi: Gudang B')).toBeInTheDocument();
+    expect(screen.getByText('Berbeda dari gudang asal barang: Gudang A')).toBeInTheDocument();
   });
 
   it('says why approving would be refused, and says so when nothing could be loaded', () => {

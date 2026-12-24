@@ -170,8 +170,9 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
   const resolveCheckMut = useMutation({
     mutationFn: async ({ id, outcome }: { id: string; outcome: 'sudah_tercatat' | 'belum_tercatat' }) =>
       (await api.post(`/approvals/requests/${id}/resolve-check`, { outcome })).data,
-    onSuccess: (data: { status?: string }) => {
-      toast.success(t(data?.status === 'Approved' ? 'panel.toast.resolvedRecorded' : 'panel.toast.resolvedNotRecorded'));
+    onSuccess: (data: { status?: string; forwardedTo?: string }) => {
+      if (data?.forwardedTo) toast.warning(t('panel.toast.forwarded'));
+      else toast.success(t(data?.status === 'Approved' ? 'panel.toast.resolvedRecorded' : 'panel.toast.resolvedNotRecorded'));
       invalidateAll();
     },
     onError: (e: unknown) => toast.error((e as { response?: { data?: { error?: string } } })?.response?.data?.error || t('panel.toast.resolveFailed')),

@@ -223,6 +223,8 @@
       "reason": "Reason:",
       "items": "Returned goods",
       "restock": "Goes back into stock",
+      "restockTo": "Goes back into stock: {{warehouse}}",
+      "otherWarehouse": "Not the warehouse the goods came from: {{warehouse}}",
       "noRestock": "Not restocked",
       "loading": "Loading the goods and return value…",
       "unavailable": "The goods and value of this return could not be loaded. Close and open it again; if it stays empty, check its Invoice before you decide.",

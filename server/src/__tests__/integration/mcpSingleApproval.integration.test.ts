@@ -17,6 +17,7 @@ vi.mock('../../lib/prisma', async () => {
 import { CAPABILITY_KEYS, MODULE_KEYS } from '../../constants/modules';
 import { queueToolCall } from '../../mcp/queue';
 import { getTool } from '../../ai/registry';
+import { invalidatePermissionCache } from '../../services/permissionService';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpAnswer, type McpToken, type Person } from '../helpers/mcpHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { createPaymentFlowWorld, salesInvoice } from '../helpers/paymentFlowFixture';
@@ -76,6 +77,7 @@ async function oneApproval(c: World, tool: string, args: Args, documentType: str
   return request.documentId!;
 }
 
+const askedNotice = (c: World, requestId: string) => c.tx.notification.findFirstOrThrow({ where: { type: 'approval_pending', metadata: { path: ['requestId'], equals: requestId } } });
 const requesterNotice = (c: World, type: string) => c.tx.notification.findFirstOrThrow({ where: { userId: c.person.userId, type }, orderBy: { createdAt: 'desc' } });
 
 d('An Accountant on level Standar: one request per document', () => {
@@ -93,6 +95,9 @@ d('An Accountant on level Standar: one request per document', () => {
     const returnId = await oneApproval(c, 'pret_create', { date: day('02-05'), purchaseInvoiceId: piId, items: [{ purchaseInvoiceItemId: invoice.items[0].id, quantity: 10 }] }, 'PurchaseReturn');
     expect(await c.tx.purchaseReturn.findUniqueOrThrow({ where: { id: returnId } })).toMatchObject({ purchaseInvoiceId: piId });
     expect((await bookOf(c.tx, w.item.id)).stock).toBe('90.000');
+    // The one message about it, with a button to approve on Telegram, says what is approved.
+    const { id: requestId } = await c.tx.approvalRequest.findFirstOrThrow({ where: { documentType: 'PurchaseReturn', documentId: returnId } });
+    expect((await askedNotice(c, requestId)).message).toContain(`Retur Pembelian ${invoice.invoiceNumber} senilai Rp 61.000 dari `);
     await assertLedgerInvariant(c.tx, [w.item.id]);
     await reports(c.tx, [w.supplierA.id]);
   }), 170_000);
@@ -150,6 +155,9 @@ d('An Accountant on level Standar: one request per document', () => {
     await c.tx.user.update({ where: { id: c.person.userId }, data: { airaTier: 'direct' } });
     passedOn(await mcp.call(c.token, 'pi_create', purchase(1_001)), 'PurchaseInvoice');
     expect((await requestsOf(c)).map((r) => r.documentType)).toEqual(['PurchaseInvoice', 'PurchaseInvoice']);
+    // Langsung with the setting: the call waits for a person, and is announced so.
+    expect((await mcp.call(c.token, 'cari_tool', { query: 'pi_create' })).body.tools[0]).toMatchObject({ name: 'pi_create', tier: 'persetujuan' });
+    expect((await mcp.call(c.token, 'pratinjau_tool', { tool: 'pi_create', args: purchase(1_003) })).body).toMatchObject({ tindakan: 'persetujuan', perlu_konfirmasi: true });
     // The settings say so.
     const { body: tools } = await mcp.api(c.approver, 'GET', '/ai/config/tools');
     expect((tools as { name: string; documentApproval: boolean }[]).filter((t) => t.documentApproval).map((t) => t.name).sort())
@@ -188,6 +196,31 @@ d('An Accountant on level Standar: one request per document', () => {
     expect((await mcp.call(c.token, 'cari_tool', { query: 'pi_create' })).body.tools[0]).toMatchObject({ name: 'pi_create', tier: 'langsung' });
     expect((await mcp.call(c.token, 'pratinjau_tool', { tool: 'pi_create', args })).body).toMatchObject({ tindakan: 'langsung', perlu_konfirmasi: true });
   }), 120_000);
+
+  it('a lost answer that a person closes as recorded links the request, like one the agent repeats', withWorld(async (c) => {
+    const w = await createPaymentFlowWorld(c.tx, Y);
+    const args = { date: day('03-10'), partyId: w.supplierA.id, items: [piServiceLine(w.accounts.expense.id, { itemName: 'IT-13K2 jasa', rate: 1_000, timbanganDiterima: 1 })] };
+    mcp.fault = { kind: 'lost', path: '/purchase/invoices' };
+    expect((await mcp.call(c.token, 'pi_create', args)).body).toMatchObject({ ok: false, needs_check: true });
+    const [request] = await requestsOf(c);
+    const call = () => c.tx.mcpCallLog.findFirstOrThrow({ where: { tool: 'pi_create', actorUserId: c.person.userId } });
+    const { id } = await call();
+    expect((await mcp.api(c.approver, 'POST', `/ai/mcp/calls/${id}/resolve`, { outcome: 'sudah_tercatat' })).status).toBe(200);
+    expect(await call()).toMatchObject({ decision: 'allowed', httpStatus: 202, approvalId: request.id });
+  }), 60_000);
+
+  it('an answer too long to send whole still gives the card and the id of the request', withWorld(async (c) => {
+    const w = await createPaymentFlowWorld(c.tx, Y);
+    const args = { date: day('03-10'), partyId: w.supplierA.id, notes: 'x'.repeat(61_000), items: [piServiceLine(w.accounts.expense.id, { itemName: 'IT-13K2 jasa', rate: 1_000, timbanganDiterima: 1 })] };
+    const { body } = await mcp.call(c.token, 'pi_create', args);
+    expect(body).toMatchObject({ ok: true, status: 202, data: expect.any(String), diteruskan_ke_persetujuan: true, card: { kind: 'approval', entityId: body.approvalId } });
+
+    const lost = { ...args, date: day('03-11') };
+    mcp.fault = { kind: 'lost', path: '/purchase/invoices' };
+    await mcp.call(c.token, 'pi_create', lost);
+    const [, second] = await requestsOf(c);
+    expect((await mcp.call(c.token, 'pi_create', lost)).body).toMatchObject({ ok: false, needs_check: true, sebelumnya: { status: 'diajukan', approvalId: second.id } });
+  }), 60_000);
 });
 
 d('An AIRA request whose route asks for the approval of the document', () => {
@@ -250,7 +283,10 @@ d('An AIRA request whose route asks for the approval of the document', () => {
     });
     const { status, body } = await mcp.api(c.approver, 'POST', `/approvals/requests/${request.id}/resolve-check`, { outcome: 'sudah_tercatat' });
     expect(status, JSON.stringify(body)).toBe(200);
-    expect(await c.tx.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).toMatchObject({ status: 'Approved', documentId: null, documentNumber: null });
+    expect(body).toMatchObject({ ok: true, status: 'Approved', forwardedTo: 'permintaan-dokumen' });
+    expect(await c.tx.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).toMatchObject({
+      status: 'Approved', documentId: null, documentNumber: null, payload: { tool: 'do_create', result: { status: 202, approvalId: 'permintaan-dokumen' } },
+    });
     const notice = await requesterNotice(c, 'approval_approved');
     expect(notice.message).toContain('diteruskan ke persetujuan dokumen');
     expect(notice.metadata).toMatchObject({ requestId: 'permintaan-dokumen' });
@@ -274,36 +310,88 @@ d('An AIRA request whose route asks for the approval of the document', () => {
 });
 
 d('The approval screen of a sales return', () => {
-  it('shows the goods, quantities, Customer and the figures of the preview; the notification names the value', withWorld(async (c) => {
+  /** 40 kg from warehouse A, billed: the invoice and the arguments of a return of `quantity`. */
+  async function soldGoods(c: World) {
     const w = await createSalesFlowWorld(c.tx, Y);
     await receiveStock(c.tx, w, { warehouseId: w.warehouseA.id, qty: 100, avg: 5_000, day: day('02-01') });
     const note = await deliver(c.tx, w, day('02-02'), [{ qty: 40 }]);
     const invoice = await invoiceDelivery(c.tx, w, day('02-03'), note!, { rate: 9_000, taxPct: 11, potongan: 10_000 });
     const [line] = await c.tx.salesInvoiceItem.findMany({ where: { salesInvoiceId: invoice!.id } });
-    const args = { salesInvoiceId: invoice!.id, date: day('02-10'), items: [{ salesInvoiceItemId: line.id, quantity: 8 }], reason: 'IT-13K2 rusak' };
+    const back = (quantity: number, more: Args = {}) => ({ salesInvoiceId: invoice!.id, date: day('02-10'), items: [{ salesInvoiceItemId: line.id, quantity, ...more }], reason: 'IT-13K2 rusak' });
+    const nameOf = async (id: string) => (await c.tx.warehouse.findUniqueOrThrow({ where: { id } })).name;
+    return { w, invoice: invoice!, back, warehouseA: await nameOf(w.warehouseA.id), warehouseB: await nameOf(w.warehouseB.id) };
+  }
+  const viewAs = async (c: World, person: Person, id: string) => (await mcp.api(person, 'GET', `/approvals/requests/${id}/context`)).body.salesReturn;
+
+  it('shows the goods, quantities, warehouse, Customer and the figures of the preview; the notification names the value', withWorld(async (c) => {
+    const { w, invoice, back, warehouseA } = await soldGoods(c);
+    const args = back(8);
     const preview = (await mcp.api(c.approver, 'POST', '/sales-returns/preview', args)).body;
     const id = passedOn(await mcp.call(c.token, 'sret_create', args), 'SalesReturn');
-    const view = async () => (await mcp.api(c.approver, 'GET', `/approvals/requests/${id}/context`)).body.salesReturn;
+    const view = () => viewAs(c, c.approver, id);
 
+    const { grossAmount, adjustment, subtotal, taxAmount, pphAmount, totalReturn, arReduce, credit } = preview;
     const customer = await c.tx.party.findUniqueOrThrow({ where: { id: w.customer.id } });
+    // Without the balances of the invoice, which the preview also has.
     expect(await view()).toEqual({
-      invoiceNumber: invoice!.invoiceNumber, customerName: customer.name, reason: 'IT-13K2 rusak', values: preview, problem: null,
-      lines: [{ itemName: w.item.name, quantity: 8, unit: 'kg', restock: true, total: preview.lines[0].total }],
+      invoiceNumber: invoice.invoiceNumber, customerName: customer.name, reason: 'IT-13K2 rusak', problem: null,
+      values: { grossAmount, adjustment, subtotal, taxAmount, pphAmount, totalReturn, arReduce, credit },
+      lines: [{ itemName: w.item.name, quantity: 8, unit: 'kg', restock: true, warehouse: warehouseA, deliveredFrom: null, total: preview.lines[0].total }],
     });
     const request = await c.tx.approvalRequest.findUniqueOrThrow({ where: { id } });
-    expect(Number(request.amount)).toBe(Number(preview.totalReturn));
-    const notice = await c.tx.notification.findFirstOrThrow({ where: { type: 'approval_pending', metadata: { path: ['requestId'], equals: id } } });
-    expect(notice.message).toContain(`senilai Rp ${Number(preview.totalReturn).toLocaleString('id-ID')}`);
+    expect(Number(request.amount)).toBe(Number(totalReturn));
+    expect((await askedNotice(c, id)).message).toContain(`senilai Rp ${Number(totalReturn).toLocaleString('id-ID')}`);
 
     // Approving would be refused now: the goods still show, with the reason instead of figures.
-    await c.tx.salesInvoice.update({ where: { id: invoice!.id }, data: { status: 'Cancelled' } });
-    expect(await view()).toMatchObject({ values: null, problem: expect.stringContaining('sudah dibatalkan'), lines: [{ itemName: w.item.name, quantity: 8, unit: 'kg', total: null }] });
-    await c.tx.salesInvoice.update({ where: { id: invoice!.id }, data: { status: 'Submitted' } });
+    await c.tx.salesInvoice.update({ where: { id: invoice.id }, data: { status: 'Cancelled' } });
+    expect(await view()).toMatchObject({ values: null, problem: expect.stringContaining('sudah dibatalkan'), lines: [{ itemName: w.item.name, quantity: 8, unit: 'kg', warehouse: warehouseA, total: null }] });
+    await c.tx.salesInvoice.update({ where: { id: invoice.id }, data: { status: 'Submitted' } });
 
     expect((await approve(c, id)).body).toMatchObject({ ok: true, status: 'Approved' });
     // Decided: what was returned, not what returning it once more would come to.
     expect(await view()).toMatchObject({ values: null, problem: null, lines: [{ itemName: w.item.name, quantity: 8 }] });
     await assertLedgerInvariant(c.tx, [w.item.id]);
     await reports(c.tx, [w.customer.id]);
+  }), 120_000);
+
+  it('names a warehouse the agent chose, and the one the goods came from; none for goods that are not restocked', withWorld(async (c) => {
+    const { w, invoice, back, warehouseA, warehouseB } = await soldGoods(c);
+    const id = passedOn(await mcp.call(c.token, 'sret_create', back(8, { restock: true, warehouseId: w.warehouseB.id })), 'SalesReturn');
+    const chosen = { restock: true, warehouse: warehouseB, deliveredFrom: warehouseA };
+    expect(await viewAs(c, c.approver, id)).toMatchObject({ problem: null, lines: [chosen] });
+    // Also while approving would be refused.
+    await c.tx.salesInvoice.update({ where: { id: invoice.id }, data: { status: 'Cancelled' } });
+    expect(await viewAs(c, c.approver, id)).toMatchObject({ values: null, lines: [chosen] });
+    await c.tx.salesInvoice.update({ where: { id: invoice.id }, data: { status: 'Submitted' } });
+    expect((await approve(c, id)).body).toMatchObject({ ok: true, status: 'Approved' });
+    expect(await c.tx.stockMovement.findFirstOrThrow({ where: { itemId: w.item.id, movementType: 'In', warehouseId: w.warehouseB.id } })).toMatchObject({ isCancelled: false });
+
+    const lostGoods = passedOn(await mcp.call(c.token, 'sret_create', back(2, { restock: false, warehouseId: w.warehouseB.id })), 'SalesReturn');
+    expect(await viewAs(c, c.approver, lostGoods)).toMatchObject({ lines: [{ restock: false, warehouse: null, deliveredFrom: null }] });
+    await assertLedgerInvariant(c.tx, [w.item.id]);
+    await reports(c.tx, [w.customer.id]);
+  }), 120_000);
+
+  it('gives no figures to who may neither open sales returns nor decide', withWorld(async (c) => {
+    const { w, invoice, back } = await soldGoods(c);
+    const id = passedOn(await mcp.call(c.token, 'sret_create', back(8)), 'SalesReturn');
+    const own = async () => (await mcp.call(c.token, 'appr_request_context', { id })).body.data.salesReturn;
+    expect(await own()).toMatchObject({ values: { totalReturn: expect.any(String) } });
+
+    await c.tx.rolePermission.deleteMany({ where: { role: { key: c.person.role }, module: 'sales_return' } });
+    const bystander = await createCapUser(c.tx, ['approval.view_all'], { perms: { approvals: 'view' } });
+    const decider = await createCapUser(c.tx, ['approval.view_all', 'approval.decide'], { perms: { approvals: 'edit' } });
+    invalidatePermissionCache();
+    const bare = { values: null, problem: null, lines: [{ itemName: w.item.name, quantity: 8, total: null }] };
+    expect((await mcp.api(c.person, 'GET', '/sales-returns')).status).toBe(403);
+    expect(await own()).toMatchObject(bare);
+    expect(await viewAs(c, bystander, id)).toMatchObject(bare);
+    // The one who decides sees what approving would post.
+    expect(await viewAs(c, decider, id)).toMatchObject({ values: { totalReturn: expect.any(String) }, problem: null });
+
+    // The reason of a refusal can quote the balances of the invoice.
+    await c.tx.salesInvoice.update({ where: { id: invoice.id }, data: { status: 'Cancelled' } });
+    expect(await own()).toMatchObject(bare);
+    expect(await viewAs(c, decider, id)).toMatchObject({ values: null, problem: expect.stringContaining('sudah dibatalkan') });
   }), 120_000);
 });

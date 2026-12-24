@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { toast } from 'sonner';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post, put: vi.fn() } }));
@@ -134,6 +135,24 @@ describe('ApprovalPanel decision buttons', () => {
     // The confirm dialog renders last (portal), after the list button of the same name.
     fireEvent.click(screen.getAllByRole('button', { name: /Setuju/ }).at(-1)!);
     await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/own-po/approve', { notes: 'Belum ada penyetuju kedua' }));
+  });
+});
+
+describe('ApprovalPanel: a Perlu Cek request answered with "sudah tercatat"', () => {
+  it.each([
+    [{ ok: true, status: 'Approved', forwardedTo: 'r2' }, 'warning', /setujui juga pengajuan dokumennya/],
+    [{ ok: true, status: 'Approved' }, 'success', /sudah tercatat/],
+  ] as const)('%o', async (answer, kind, text) => {
+    vi.stubGlobal('localStorage', { getItem: (k: string) => (k === 'user' ? JSON.stringify({ id: 'boss', role: 'Admin', isSuperAdmin: true }) : null), setItem: vi.fn(), removeItem: vi.fn() });
+    get.mockImplementation(async (url: string) => ({ data: url === '/approvals/requests' ? [{ ...request('r1', 'ai_tool:do_create'), status: 'NeedsCheck' }] : [] }));
+    post.mockReset();
+    post.mockResolvedValue({ data: answer });
+    const shown = vi.spyOn(toast, kind);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ApprovalPanel /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Perlu Cek' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Sudah Tercatat/i }));
+    await waitFor(() => expect(shown).toHaveBeenCalledWith(expect.stringMatching(text)));
+    shown.mockRestore();
   });
 });
 

@@ -132,9 +132,10 @@ export function buildCard(toolName: string, structured: Rec): CardHint | undefin
   if (structured.status === 'pending_approval') return approvalCard(str(structured.approvalId), str(structured.confirm));
   if (structured.ok !== true) return undefined;
   const data = isRec(structured.data) ? structured.data : undefined;
+  // `data` yang terlalu panjang sudah dipotong menjadi teks; approvalId di sampingnya tetap utuh.
+  const queued = str(data?.approvalRequestId) ?? (structured.diteruskan_ke_persetujuan === true ? str(structured.approvalId) : undefined);
+  if (queued) return approvalCard(queued, str(data?.message));
   if (!data) return undefined;
-  const queued = str(data.approvalRequestId) ?? (structured.diteruskan_ke_persetujuan === true ? str(structured.approvalId) : undefined);
-  if (queued) return approvalCard(queued, str(data.message));
   const builder = BUILDERS[toolName];
   return builder ? builder(data) : undefined;
 }

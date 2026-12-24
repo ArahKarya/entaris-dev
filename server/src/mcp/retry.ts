@@ -115,7 +115,8 @@ function leftBy(result: Record<string, unknown> | null): Left {
   if (result?.status === 'pending_approval') return { status: 'diajukan', approvalId: String(result.approvalId) };
   const data = result?.data && typeof result.data === 'object' ? result.data as Record<string, unknown> : {};
   if (result?.status === 202 || data.pendingApproval === true) {
-    const approvalId = documentRequestOf(data);
+    // `data` may have been cut to a text; the id beside it never is.
+    const approvalId = typeof result?.approvalId === 'string' ? result.approvalId : documentRequestOf(data);
     return { status: 'diajukan', ...(approvalId ? { approvalId } : {}) };
   }
   const { id, number } = pickRef(data);
@@ -203,7 +204,10 @@ export async function resolveUncertainCall(input: { callId: string; outcome: Res
     const { count } = await tx.mcpCallLog.updateMany({
       where: { id: row.id, decision: 'uncertain' },
       data: done
-        ? { decision: fate.kind === 'recorded' ? fate.decision : 'allowed', error: CLOSED_AS_RECORDED, resultJson: answer as Prisma.InputJsonValue }
+        ? {
+          decision: 'allowed', error: CLOSED_AS_RECORDED, resultJson: answer as Prisma.InputJsonValue,
+          ...(fate.kind === 'recorded' ? { decision: fate.decision, httpStatus: fate.httpStatus, approvalId: fate.approvalId } : {}),
+        }
         : { decision: 'error', error: 'belum_tercatat', idempotencyKey: null },
     });
     if (count !== 1) throw stale();
