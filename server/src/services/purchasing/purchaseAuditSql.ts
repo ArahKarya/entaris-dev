@@ -159,7 +159,8 @@ export function piServiceLinesSql(): Prisma.Sql {
            format('account %s %s, item_type %s; invoice %s%s; journal %s; ledger net on this account %s; a price revision of this line posts to %s, not to the line account',
              a."accountNumber", a.name, pii.item_type, pi.status, CASE WHEN pi.is_dummy THEN ' (dummy)' ELSE '' END,
              COALESCE(je.entry_number || ' ' || je.status::text, 'none'), COALESCE(ale.net, 0),
-             COALESCE((SELECT num FROM ppv), 'the PURCHASE_PRICE_VARIANCE account (not mapped)')) AS detail
+             COALESCE((SELECT num FROM ppv), 'the PURCHASE_PRICE_VARIANCE account (not mapped)')) AS detail,
+           COALESCE(ale.net, 0)::text AS ledger_net
       FROM purchase_invoice_items pii
       JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
       JOIN accounts a ON a.id = pii.account_id
@@ -258,7 +259,8 @@ export function legacyRevisionsSql(): Prisma.Sql {
            (SELECT COALESCE(SUM(ji.debit), 0) FROM journal_entry_accounts ji WHERE ji.journal_entry_id = je.id)::text AS amount,
            CASE WHEN pi.status::text = 'Cancelled' AND je.status::text <> 'Cancelled' THEN 'cancelled-invoice-active-revision' ELSE 'legacy-revision' END AS cause,
            format('invoice %s %s; journal %s, %s; %s', pi.invoice_number, pi.status, je.status,
-             CASE WHEN je.source_key IS NULL THEN 'no source key (legacy)' ELSE 'source key ' || je.source_key END, je.narration) AS detail
+             CASE WHEN je.source_key IS NULL THEN 'no source key (legacy)' ELSE 'source key ' || je.source_key END, je.narration) AS detail,
+           pi.id AS invoice_id
       FROM journal_entries je
       JOIN purchase_invoices pi
         ON je.narration LIKE 'Revisi harga ' || pi.invoice_number || ' (%'

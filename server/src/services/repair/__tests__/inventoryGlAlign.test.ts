@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
 import type { InventoryAccountGap } from '../../audit/legacyInventoryComponents';
 import { classifyComponent, drawOn, splitAccount } from '../inventoryGlAlign';
-import type { AlignFacts, AlignPart } from '../inventoryGlAlignFacts';
+import { componentOfId, type AlignFacts, type AlignPart } from '../inventoryGlAlignFacts';
 
 const D = (v: number) => new Decimal(v);
 const numbers = ({ taken, left }: ReturnType<typeof drawOn>) => [taken.map(Number), Number(left)];
@@ -21,9 +21,13 @@ describe('splitAccount', () => {
   const diff = (difference: number, over = {}) => ({ difference: D(difference), nonJournalOther: D(0), docTypedDuplicate: D(0), ...over });
   const gapOf = (today: object, atBaseline: object | null): InventoryAccountGap => ({ accountId: 'acc', baselineDay: atBaseline && '2511-01-01', today, atBaseline } as unknown as InventoryAccountGap);
   const note = (day: string, amount: number): AlignPart => ({ accountId: 'acc', cause: 'accepted-note', reference: `SJ-${day}`, date: new Date(day), originDate: new Date(day), amount: D(amount) });
-  const facts = (over: { parts?: AlignPart[]; posted?: [string, number, open?: boolean][]; before?: number } = {}): AlignFacts => ({
+  const facts = (over: { parts?: AlignPart[]; posted?: [string, number][]; before?: number; revised?: number } = {}): AlignFacts => ({
     gaps: [], findings: [], blockers: [], yearOf: () => year, parts: over.parts ?? [],
-    effects: { posted: (over.posted ?? []).map(([id, amount, open = false]) => ({ id, accountId: 'acc', amount: D(amount), open })), before: new Map([['acc', D(over.before ?? 0)]]) },
+    mixedGroup: new Set(), revised: new Map([['acc', D(over.revised ?? 0)]]),
+    effects: {
+      posted: (over.posted ?? []).map(([id, amount]) => ({ journalId: id, label: id, accountId: 'acc', amount: D(amount), component: componentOfId(id, 'acc', [year!]) })),
+      before: new Map([['acc', D(over.before ?? 0)]]),
+    },
   });
   const split = (gap: InventoryAccountGap, f: AlignFacts) => splitAccount(gap, f).components.map((c) => [c.key, Number(c.amount)]);
 
@@ -57,18 +61,33 @@ describe('splitAccount', () => {
     expect(split(gapOf(diff(100), diff(100)), facts({ parts: [settled] }))).toEqual([['acc-cogs-journal-before-fy', 0], ['acc-unexplained-before', 100]]);
   });
 
-  it('keeps the rows of a run that has not ended when what it wrote brought the account to 0', () => {
-    const of = (open: boolean) => split(gapOf(diff(0), diff(150)), facts({
-      parts: [note('2510-12-01', 100), note('2511-02-01', -50)], posted: [['acc-accepted-note-before-fy', -100, open]], before: -100,
-    }));
-    expect(of(true)).toEqual([['acc-unexplained-before', 50], ['acc-accepted-note-after-fy', -50]]);
-    expect(of(false)).toEqual([]);
+  it('counts a revision the baseline took in before it, wherever its journal is dated', () => {
+    expect(split(gapOf(diff(1000), diff(600)), facts({ revised: 400 }))).toEqual([['acc-unexplained-before', 1000]]);
+    expect(split(gapOf(diff(300), diff(-100)), facts({ revised: 400 }))).toEqual([['acc-unexplained-before', 300]]);
+  });
+
+  it('names what an alignment posted beyond the documents that are left, instead of the rest', () => {
+    const of = (parts: AlignPart[]) => splitAccount(gapOf(diff(-300), diff(0)), facts({ parts, posted: [['acc-accepted-note-before-fy', -300]], before: -300 }))
+      .components.map((c) => [c.key, Number(c.amount), c.overAligned, c.documents]);
+    expect(of([])).toEqual([['acc-accepted-note-before-fy', -300, true, 'acc-accepted-note-before-fy']]);
+    expect(of([note('2510-12-01', 100)])[0]).toEqual(['acc-accepted-note-before-fy', -200, true, 'acc-accepted-note-before-fy, SJ-2510-12-01']);
+    expect(of([note('2510-12-01', 500)])[0]).toEqual(['acc-accepted-note-before-fy', 200, false, 'SJ-2510-12-01']);
+  });
+});
+
+describe('componentOfId', () => {
+  const years = ['fy', 'fy-2'].map((id) => ({ id })) as unknown as Parameters<typeof componentOfId>[2];
+  it.each([
+    ['acc-accepted-note-before-fy', 'acc-accepted-note-before-fy'], ['acc-cogs-journal-after-fy-3', 'acc-cogs-journal-after-fy'], ['acc-run-cancelled-before-none-2', 'acc-run-cancelled-before-none'],
+    ['acc-unexplained-before', undefined], ['acc-unexplained-after-2', undefined], ['acc-document-rows', undefined], ['acc-accepted-note-before-lain', undefined],
+  ])('%s -> %s', (id, key) => {
+    expect(componentOfId(id, 'acc', years)?.key).toBe(key);
   });
 });
 
 describe('classifyComponent', () => {
   type Facts = Parameters<typeof classifyComponent>[0];
-  const base: Facts = { cause: 'accepted-note', side: 'before', amount: D(100), today: null, outsideRows: false, worse: false, opposite: false, refusal: null };
+  const base: Facts = { cause: 'accepted-note', side: 'before', amount: D(100), today: null, outsideFirst: false, worse: false, opposite: false, mixedGroup: false, overAligned: false, refusal: null };
   const verdict = (over: Partial<Facts>) => { const { cls, choices } = classifyComponent({ ...base, ...over }); return `${cls} ${(choices ?? []).join('|')}`.trim(); };
 
   it.each<[Partial<Facts>, string]>([
@@ -77,13 +96,15 @@ describe('classifyComponent', () => {
     [{ cause: 'partly-billed-note' }, 'handled-elsewhere'],
     [{ cause: 'skipped-cogs-journal' }, 'handled-elsewhere'],
     [{ amount: D(0) }, 'review'],
-    [{ cause: 'unexplained', side: 'after' }, 'review'],
+    [{ cause: 'unexplained', side: 'after' }, 'review skip|counter:'],
+    [{ cause: 'unexplained', mixedGroup: true }, 'review skip|counter:'],
+    [{ overAligned: true }, 'review skip|counter:'],
     [{ cause: 'unexplained' }, 'repair apply|skip|counter:'],
     [{ today: 'closed-year' }, 'closed-year'],
-    [{ cause: 'document-rows', side: null, outsideRows: true }, 'review skip|counter:'],
-    [{ outsideRows: true }, 'review'],
+    [{ cause: 'document-rows', side: null, outsideFirst: true }, 'review skip|counter:'],
+    [{ outsideFirst: true }, 'review'],
     [{ worse: true, opposite: true }, 'review'],
-    [{ cause: 'document-rows', side: null, outsideRows: true, worse: true }, 'review'],
+    [{ cause: 'document-rows', side: null, outsideFirst: true, worse: true }, 'review'],
     [{ cause: 'cogs-journal' }, 'repair apply|skip|counter:'],
     [{ cause: 'cogs-journal', side: 'after' }, 'review skip|apply|counter:'],
     [{ opposite: true }, 'review skip|apply|counter:'],

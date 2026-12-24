@@ -136,13 +136,37 @@ async function productionParts(tx: Tx): Promise<Part[]> {
   ];
 }
 
+/**
+ * What the journals of invoices with service lines on an inventory account put there without a value row. Not
+ * the amount of the lines: a price revision changes that and posts to 5.11, and an invoice without a journal
+ * has only document-typed rows. Beside goods the journal holds their value as well, so the lines are the limit.
+ */
+async function serviceLineParts(tx: Tx): Promise<Part[]> {
+  const found = await tx.$queryRaw<{ key: string; ledger_net: string }[]>(piServiceLinesSql());
+  const netOf = new Map(found.map((r) => [r.key, new Decimal(r.ledger_net)]));
+  const lines = await tx.purchaseInvoiceItem.findMany({
+    // Landed cost is in the value of the goods it was spread over, by a Revaluation of its own.
+    where: { id: { in: [...netOf.keys()] }, isLandedCost: false, purchaseInvoice: { status: { not: 'Draft' } } },
+    select: {
+      id: true, accountId: true, amount: true, purchaseInvoiceId: true,
+      purchaseInvoice: { select: { invoiceNumber: true, date: true, items: { where: { OR: [{ inventoryItemId: { not: null } }, { goodsReceiptItemId: { not: null } }] }, select: { id: true } } } },
+    },
+  });
+  const groups = lines.reduce((all, l) => {
+    const key = `${l.purchaseInvoiceId}|${l.accountId}`;
+    return new Map([...all, [key, [...(all.get(key) ?? []), l]]]);
+  }, new Map<string, typeof lines>());
+  return [...groups.values()].flatMap((own): Part[] => {
+    const [{ id, accountId, purchaseInvoice: { invoiceNumber, date, items } }] = own;
+    const net = netOf.get(id)!;
+    const billed = own.reduce((sum, l) => sum.plus(l.amount.toString()), new Decimal(0));
+    const amount = items.length === 0 ? net : net.times(billed).lte(0) ? new Decimal(0) : net.abs().lt(billed.abs()) ? net : billed;
+    return amount.isZero() ? [] : [{ accountId, cause: 'cause-pi-service-line', reference: invoiceNumber, date, amount }];
+  });
+}
+
 /** Service lines of purchase invoices debited to an inventory account (E5-R10), and price revisions still active on a cancelled one (E5-R13). */
 async function purchaseParts(tx: Tx, accountIds: readonly string[]): Promise<Part[]> {
-  const serviceKeys = (await tx.$queryRaw<{ key: string }[]>(piServiceLinesSql())).map((r) => r.key);
-  const lines = await tx.purchaseInvoiceItem.findMany({
-    where: { id: { in: serviceKeys }, purchaseInvoice: { status: { not: 'Draft' } } },
-    select: { accountId: true, amount: true, purchaseInvoice: { select: { invoiceNumber: true, date: true } } },
-  });
   const revisions = (await tx.$queryRaw<{ key: string; cause: string; document: string; date: Date }[]>(legacyRevisionsSql()))
     .filter((r) => r.cause === 'cancelled-invoice-active-revision');
   const byJournal = new Map(revisions.map((r) => [r.key, r]));
@@ -152,16 +176,52 @@ async function purchaseParts(tx: Tx, accountIds: readonly string[]): Promise<Par
     _sum: { debit: true, credit: true },
   });
   return [
-    ...lines.map((l): Part => ({
-      accountId: l.accountId, cause: 'cause-pi-service-line', reference: l.purchaseInvoice.invoiceNumber, date: l.purchaseInvoice.date,
-      amount: new Decimal(l.amount.toString()),
-    })),
+    ...(await serviceLineParts(tx)),
     ...posted.flatMap((p): Part[] => {
       const journal = byJournal.get(p.referenceId);
       const amount = new Decimal(p._sum.debit?.toString() ?? 0).minus(p._sum.credit?.toString() ?? 0);
       return journal ? [{ accountId: p.accountId, cause: 'cause-cancelled-pi-revision', reference: journal.document, date: journal.date, amount }] : [];
     }),
   ];
+}
+
+/** An old price revision on one inventory account: `amount` is what its active ledger rows hold there. */
+export interface RevisionInBaseline {
+  journalId: string;
+  accountId: string;
+  amount: Decimal;
+}
+
+/**
+ * Price revisions dated after the baseline day of their account but posted before the ValuationBaseline row of
+ * their goods was written. That row took their value in and is dated the start of the year, so the ledger has
+ * them after the baseline and the value book before it. Not those the value ledger gave a row of their own.
+ */
+export async function findRevisionsInBaseline(tx: Tx, gaps: readonly InventoryAccountGap[]): Promise<RevisionInBaseline[]> {
+  const found = await tx.$queryRaw<{ key: string; invoice_id: string }[]>(legacyRevisionsSql());
+  const invoiceOf = new Map(found.map((r) => [r.key, r.invoice_id]));
+  const invoiceIds = [...new Set(invoiceOf.values())];
+  const goods = await tx.purchaseInvoiceItem.findMany({
+    where: { purchaseInvoiceId: { in: invoiceIds }, inventoryItemId: { not: null } }, select: { purchaseInvoiceId: true, inventoryItemId: true, inventoryItem: { select: { accountId: true } } },
+  });
+  const valued = await tx.stockMovement.findMany({
+    where: { referenceType: 'PurchaseInvoice', referenceId: { in: invoiceIds }, movementType: 'Revaluation', isCancelled: false }, select: { referenceId: true, date: true },
+  });
+  const journals = await tx.journalEntry.findMany({ where: { id: { in: [...invoiceOf.keys()] } }, select: { id: true, date: true, createdAt: true } });
+  const posted = await tx.accountingLedgerEntry.findMany({
+    where: { referenceType: 'JournalEntry', referenceId: { in: [...invoiceOf.keys()] }, isCancelled: false, accountId: { in: gaps.map((g) => g.accountId) } },
+    select: { referenceId: true, accountId: true, debit: true, credit: true },
+  });
+  const role = await inventoryAccountFor(tx, { accountId: null });
+  const inBaseline = await writtenBeforeBaseline(tx, goods.map((g) => g.inventoryItemId!));
+  return gaps.flatMap(({ accountId, baselineDay }) => journals.flatMap((j): RevisionInBaseline[] => {
+    const invoiceId = invoiceOf.get(j.id);
+    if (!baselineDay || businessDay(j.date) <= baselineDay || valued.some((v) => v.referenceId === invoiceId && businessDay(v.date) > baselineDay)) return [];
+    const own = goods.filter((g) => g.purchaseInvoiceId === invoiceId && (g.inventoryItem!.accountId ?? role) === accountId);
+    if (!own.some((g) => inBaseline(g.inventoryItemId!, j.createdAt))) return [];
+    const rows = posted.filter((p) => p.referenceId === j.id && p.accountId === accountId);
+    return [{ journalId: j.id, accountId, amount: rows.reduce((sum, p) => sum.plus(p.debit.toString()).minus(p.credit.toString()), new Decimal(0)) }];
+  }));
 }
 
 /** Every component of every inventory account, one per finding, with the fiscal year it comes from. */

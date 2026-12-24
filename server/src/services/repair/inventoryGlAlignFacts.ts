@@ -9,20 +9,23 @@
 import type { FiscalYear } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { businessDay, fiscalYearRange } from '../../utils/periodGuard';
-import { findInventoryAccountGaps, findInventoryComponents, type InventoryAccountGap, type InventoryComponent, type InventoryComponentCause } from '../audit/legacyInventoryComponents';
+import {
+  findInventoryAccountGaps, findInventoryComponents, findRevisionsInBaseline, type InventoryAccountGap, type InventoryComponent, type InventoryComponentCause, type RevisionInBaseline,
+} from '../audit/legacyInventoryComponents';
 import { inventoryAccountSet } from '../inventory/inventoryGlCheck';
 import { inventoryAccountFor } from '../inventory/itemMasterGuard';
 import { COGS_QUEUE_SCRIPT, type LegacyCogsScope } from '../inventory/legacyCogsQueue';
 import { findStockDrift } from '../inventory/stockDriftRepair';
+import { groupHoldsRole } from '../ledger/accountGuard';
 import { CANCELLED_PI_REVISIONS_SCRIPT, revisionJournalKey, type RevisionScope } from './cancelledPiRevisionFacts';
 import { planCancelledPiRevisions } from './cancelledPiRevisions';
 import { planCogsQueueLegacy } from './cogsQueueLegacy';
 import { itemAccounts, loadNotes, unbilledLines, unpostedCost } from './deliveryOrderFacts';
 import { DELIVERY_ORDER_SPLIT_SCRIPT, deliveryOrderKey, planDeliveryOrderSplit, type SplitScope } from './deliveryOrderSplit';
 import { INVENTORY_ALIGN_SCRIPT } from './registry';
-import { findUnfinishedRuns } from './repairApproval';
 import { loadRun, loadRunItems } from './repairAudit';
 import { loadRepairDecisions, type LoadedRepairDecision } from './repairDecisions';
+import { MIXED_GROUP_ROLES } from './repairJournal';
 import { needsApproval, type RepairPlanRow, type Tx } from './repairPlan';
 import { REPAIR_REVALUATION_REFERENCE } from './repairRevaluation';
 
@@ -63,6 +66,10 @@ export interface AlignFacts {
   /** Findings of the audit that add up to the gap, for the reader of the CSV. */
   findings: InventoryComponent[];
   effects: RepairEffects;
+  /** Account id -> ledger amount dated after the baseline of price revisions whose value the baseline holds. */
+  revised: ReadonlyMap<string, Decimal>;
+  /** Accounts that are compared only because they share a group with stock, and with cash: they may hold anything. */
+  mixedGroup: ReadonlySet<string>;
   yearOf: (date: Date) => FiscalYear | null;
   /** Why no row may be written yet; empty when the scripts before this one are done. */
   blockers: string[];
@@ -70,24 +77,45 @@ export interface AlignFacts {
 
 const ZERO = new Decimal(0);
 const dec = (v: { toString(): string }): Decimal => new Decimal(v.toString());
+const addTo = (all: ReadonlyMap<string, Decimal>, key: string, amount: Decimal): Map<string, Decimal> => new Map([...all, [key, (all.get(key) ?? ZERO).plus(amount)]]);
 
 export const sideOf = (date: Date, baselineDay: string | null): Side => (baselineDay !== null && businessDay(date) <= baselineDay ? 'before' : 'after');
 
 // ---- effect of the repair runs ----
 
-/** An active alignment journal of this script: what it moved the account by, under the id of its sourceKey. */
+/** The documents of one cause and origin year on one side of the baseline. */
+export interface ComponentRef {
+  /** '<accountId>-<cause>-<side>-<fiscalYearId>': RepairPlanRow.key, and the id of its journals. */
+  key: string;
+  cause: ExplainedCause;
+  side: Side;
+  year: FiscalYear | null;
+}
+
+/** An active alignment journal of this script: what it moved the account by. */
 export interface AlignmentPosted {
-  id: string;
+  journalId: string;
+  /** Journal number and counter accounts. */
+  label: string;
   accountId: string;
   amount: Decimal;
-  /** Its run has not ended: rows approved with it may still wait for their batch. */
-  open: boolean;
+  /** What it was posted for; null for what no document explained. */
+  component: ComponentRef | null;
 }
 
 export interface RepairEffects {
   posted: AlignmentPosted[];
   /** Account id -> what repair runs since the baseline moved the gap of before it by. */
   before: ReadonlyMap<string, Decimal>;
+}
+
+export const componentRef = (accountId: string, cause: ExplainedCause, side: Side, year: FiscalYear | null): ComponentRef =>
+  ({ key: `${accountId}-${cause}-${side}-${year?.id ?? 'none'}`, cause, side, year });
+
+/** The component a journal id names; a second journal of it has a number at the end. */
+export function componentOfId(id: string, accountId: string, years: readonly FiscalYear[]): ComponentRef | null {
+  const refs = EXPLAINED.flatMap((cause) => (['before', 'after'] as const).flatMap((side) => [...years, null].map((year) => componentRef(accountId, cause, side, year))));
+  return refs.find(({ key }) => id.startsWith(key) && /^(-\d+)?$/.test(id.slice(key.length))) ?? null;
 }
 
 const alignIdSide = (id: string, accountId: string): Side => (/^-[a-z-]+-before(-|$)/.test(id.slice(accountId.length)) ? 'before' : 'after');
@@ -102,25 +130,23 @@ async function correctedByMovement(tx: Tx, movementIds: readonly string[]): Prom
   }));
 }
 
-/** Journals of runs of this script without an end: the one that is running, or one that stopped and may be resumed. */
-async function openRunJournals(tx: Tx): Promise<ReadonlySet<string>> {
-  const ids: string[] = [];
-  for (const runId of await findUnfinishedRuns(tx, INVENTORY_ALIGN_SCRIPT)) {
-    const run = await loadRun(tx, runId);
-    if (run) ids.push(...(await loadRunItems(tx, run)).map((i) => i.entityId));
-  }
-  return new Set(ids);
+/** Accounts the run has written, each in one batch, so it is done with them. */
+async function accountsWrittenBy(tx: Tx, runId: string | null | undefined, posted: readonly AlignmentPosted[]): Promise<ReadonlySet<string>> {
+  const run = runId ? await loadRun(tx, runId) : null;
+  const ids = new Set(run ? (await loadRunItems(tx, run)).map((i) => i.entityId) : []);
+  return new Set(posted.filter((p) => ids.has(p.journalId)).map((p) => p.accountId));
 }
 
 /**
  * What the active REPAIR:* journals and the value rows of repair runs moved the gap by. A journal and its
  * own value row move the ledger and the book alike, so only the ones without the other count. A correction
- * counts before the baseline unless the journal it corrects is from after it.
+ * counts before the baseline unless the journal it corrects is from after it, and not one of `revisions`.
  */
-export async function repairEffects(tx: Tx, gaps: readonly InventoryAccountGap[]): Promise<RepairEffects> {
+export async function repairEffects(tx: Tx, gaps: readonly InventoryAccountGap[], revisions: readonly RevisionInBaseline[], years: readonly FiscalYear[]): Promise<RepairEffects> {
   const baselineOf = new Map(gaps.map((g) => [g.accountId, g.baselineDay]));
   const journals = await tx.journalEntry.findMany({
-    where: { sourceKey: { startsWith: 'REPAIR:' }, status: 'Submitted', stockMovement: { is: null } }, select: { id: true, date: true, sourceKey: true },
+    where: { sourceKey: { startsWith: 'REPAIR:' }, status: 'Submitted', stockMovement: { is: null } },
+    select: { id: true, date: true, sourceKey: true, entryNumber: true, items: { select: { accountId: true, account: { select: { accountNumber: true } } } } },
   });
   const ledger = await tx.accountingLedgerEntry.findMany({
     where: { referenceType: 'JournalEntry', referenceId: { in: journals.map((j) => j.id) }, isCancelled: false, accountId: { in: [...baselineOf.keys()] } },
@@ -131,24 +157,29 @@ export async function repairEffects(tx: Tx, gaps: readonly InventoryAccountGap[]
   });
   const role = await inventoryAccountFor(tx, { accountId: null });
   const byMovement = await correctedByMovement(tx, moves.map((m) => m.id));
-  const openRuns = await openRunJournals(tx);
-  const segments = new Map(journals.map((j) => [j.id, { date: j.date, parts: j.sourceKey!.split(':') }]));
+  const segments = new Map(journals.map((j) => [j.id, { ...j, parts: j.sourceKey!.split(':') }]));
   const correctedIds = [...byMovement.values(), ...[...segments.values()].map(({ parts }) => parts[3])];
   const corrected = new Map((await tx.journalEntry.findMany({ where: { id: { in: correctedIds } }, select: { id: true, date: true } })).map((j) => [j.id, j.date]));
 
+  const sideOfCorrected = (journalId: string, accountId: string, baselineDay: string): Side => {
+    const date = corrected.get(journalId);
+    return !date || revisions.some((r) => r.journalId === journalId && r.accountId === accountId) ? 'before' : sideOf(date, baselineDay);
+  };
+
   const journalLines = ledger.map((l) => {
-    const { date, parts: [, script, kind, id] } = segments.get(l.referenceId)!;
+    const { date, entryNumber, items, parts: [, script, kind, id] } = segments.get(l.referenceId)!;
     const own = script === INVENTORY_ALIGN_SCRIPT && kind === ALIGN_KIND;
-    return { id, own, open: openRuns.has(l.referenceId), accountId: l.accountId, date, amount: dec(l.debit).minus(l.credit.toString()), side: own ? alignIdSide(id, l.accountId) : null, origin: corrected.get(id) };
+    const against = [...new Set(items.filter((i) => i.accountId !== l.accountId).map((i) => i.account.accountNumber))].join(' ');
+    return { journalId: l.referenceId, label: `${entryNumber} against ${against}`, id, own, accountId: l.accountId, date, amount: dec(l.debit).minus(l.credit.toString()), side: own ? alignIdSide(id, l.accountId) : null, corrects: id };
   });
-  const values = moves.map((m) => ({ accountId: m.item.accountId ?? role, date: m.date, amount: dec(m.valueDelta).negated(), side: null, origin: corrected.get(byMovement.get(m.id) ?? '') }));
-  const before = [...journalLines, ...values].reduce((all, { accountId, date, amount, side, origin }) => {
+  const values = moves.map((m) => ({ accountId: m.item.accountId ?? role, date: m.date, amount: dec(m.valueDelta).negated(), side: null, corrects: byMovement.get(m.id) ?? '' }));
+  const before = [...journalLines, ...values].reduce((all, { accountId, date, amount, side, corrects }) => {
     const baselineDay = baselineOf.get(accountId ?? '');
     // Dated up to the baseline, it is part of the gap there already.
     if (!accountId || !baselineDay || sideOf(date, baselineDay) === 'before') return all;
-    return (side ?? (origin ? sideOf(origin, baselineDay) : 'before')) === 'after' ? all : new Map([...all, [accountId, (all.get(accountId) ?? ZERO).plus(amount)]]);
+    return (side ?? sideOfCorrected(corrects, accountId, baselineDay)) === 'after' ? all : addTo(all, accountId, amount);
   }, new Map<string, Decimal>());
-  return { posted: journalLines.filter((l) => l.own).map(({ id, accountId, amount, open }) => ({ id, accountId, amount, open })), before };
+  return { posted: journalLines.filter((l) => l.own).map(({ journalId, label, id, accountId, amount }) => ({ journalId, label, accountId, amount, component: componentOfId(id, accountId, years) })), before };
 }
 
 // ---- the documents ----
@@ -212,6 +243,16 @@ async function driftBlockers(tx: Tx, gaps: readonly InventoryAccountGap[], itemI
   return phantom.length + drift.length === 0 ? [] : [`stock no warehouse holds, run e3-stock-drift first: ${named([...phantom, ...drift])}`];
 }
 
+// ---- accounts that may hold no stock ----
+
+/** Accounts of the set that are neither a role's nor an item's, in a group with cash or employee advances. */
+async function accountsInMixedGroups(tx: Tx, accounts: Awaited<ReturnType<typeof inventoryAccountSet>>): Promise<ReadonlySet<string>> {
+  const siblings = await tx.account.findMany({ where: { id: { in: accounts.filter((a) => a.kinds.every((k) => k === 'sibling')).map((a) => a.id) } }, select: { id: true, parentId: true } });
+  const mixed = new Set<string>();
+  for (const groupId of new Set(siblings.flatMap((a) => a.parentId ?? []))) if (await groupHoldsRole(tx, groupId, MIXED_GROUP_ROLES)) mixed.add(groupId);
+  return new Set(siblings.filter((a) => a.parentId !== null && mixed.has(a.parentId)).map((a) => a.id));
+}
+
 // ---- scope ----
 
 interface DocumentScope { cogs: LegacyCogsScope; notes: SplitScope; revisions: RevisionScope; itemIds?: string[] }
@@ -233,8 +274,8 @@ async function documentScope(tx: Tx, accountIds: readonly string[] | undefined):
   return { itemIds, cogs: { itemIds }, notes: { deliveryOrderIds: notes.map((n) => n.id) }, revisions: { journalIds: lines.map((l) => l.journalEntryId) } };
 }
 
-/** Throws while a run of 11.I1, 11.S3 or 11.S4 has no end (loadRepairDecisions). */
-export async function loadAlignFacts(tx: Tx, now: Date, { accountIds }: AlignScope = {}): Promise<AlignFacts> {
+/** Throws while a run of 11.I1, 11.S3 or 11.S4 has no end (loadRepairDecisions). `runId`: the run that is asking. */
+export async function loadAlignFacts(tx: Tx, now: Date, { accountIds }: AlignScope = {}, runId?: string | null): Promise<AlignFacts> {
   const scope = await documentScope(tx, accountIds);
   const inScope = (id: string | null): boolean => id !== null && (!accountIds || accountIds.includes(id));
   const gaps = (await findInventoryAccountGaps(tx)).filter((g) => inScope(g.accountId));
@@ -243,23 +284,31 @@ export async function loadAlignFacts(tx: Tx, now: Date, { accountIds }: AlignSco
   const cogs = { rows: await planCogsQueueLegacy(tx, scope.cogs), decisions: await loadRepairDecisions(tx, COGS_QUEUE_SCRIPT) };
   const notes = { rows: await planDeliveryOrderSplit(tx, now, scope.notes), decisions: await loadRepairDecisions(tx, DELIVERY_ORDER_SPLIT_SCRIPT) };
   const revisions = { rows: await planCancelledPiRevisions(tx, null, scope.revisions), decisions: await loadRepairDecisions(tx, CANCELLED_PI_REVISIONS_SCRIPT) };
+  const accounts = await inventoryAccountSet(tx);
+  const idByNumber = new Map(accounts.map((a) => [a.accountNumber, a.id]));
+  const years = await tx.fiscalYear.findMany({ orderBy: { startDate: 'desc' } });
+  const revisedJournals = await findRevisionsInBaseline(tx, gaps);
+  const effects = await repairEffects(tx, gaps, revisedJournals, years);
+  // 11.I1 judges a journal without a value row by the gap of its account, which this run has changed there.
+  const written = await accountsWrittenBy(tx, runId, effects.posted);
+  const settlements = cogs.rows.filter((r) => r.detail.value_row !== 'no' || !written.has(idByNumber.get(String(r.detail.inventory_account)) ?? ''));
   const waiting = [
-    { script: COGS_QUEUE_SCRIPT, what: 'old COGS queue rows or settlement journals', names: undecided(cogs.rows, cogs.decisions) },
+    { script: COGS_QUEUE_SCRIPT, what: 'old COGS queue rows or settlement journals', names: undecided(settlements, cogs.decisions) },
     { script: DELIVERY_ORDER_SPLIT_SCRIPT, what: 'partly billed Surat Jalan', names: undecided(notes.rows, notes.decisions) },
     // One of a closed year is corrected with its value row, which leaves the gap as it is.
     { script: CANCELLED_PI_REVISIONS_SCRIPT, what: 'price revisions of cancelled invoices', names: undecided(revisions.rows.filter((r) => !r.yearClosed), revisions.decisions) },
   ].filter((w) => w.names.length > 0);
 
-  const accounts = await inventoryAccountSet(tx);
-  const years = (await tx.fiscalYear.findMany({ orderBy: { startDate: 'desc' } })).map((year) => ({ year, ...fiscalYearRange(year) }));
+  const ranges = years.map((year) => ({ year, ...fiscalYearRange(year) }));
   return {
-    gaps, findings, effects: await repairEffects(tx, gaps),
+    gaps, findings, effects, mixedGroup: await accountsInMixedGroups(tx, accounts),
+    revised: revisedJournals.reduce((all, r) => addTo(all, r.accountId, r.amount), new Map<string, Decimal>()),
     parts: [
-      ...(await noteParts(tx, notes.rows, notes.decisions)), ...cogsJournalParts(cogs.rows, cogs.decisions, new Map(accounts.map((a) => [a.accountNumber, a.id]))), ...auditedParts(findings, gaps),
+      ...(await noteParts(tx, notes.rows, notes.decisions)), ...cogsJournalParts(cogs.rows, cogs.decisions, idByNumber), ...auditedParts(findings, gaps),
     ].filter((p) => inScope(p.accountId) && !p.amount.isZero()),
     yearOf: (date) => {
       const day = businessDay(date);
-      return years.find((y) => y.startDay <= day && day <= y.endDay)?.year ?? null;
+      return ranges.find((y) => y.startDay <= day && day <= y.endDay)?.year ?? null;
     },
     blockers: [...(await driftBlockers(tx, gaps, scope.itemIds)), ...waiting.map((w) => `${w.what} without a decision, run ${w.script} first: ${named(w.names)}`)],
   };
