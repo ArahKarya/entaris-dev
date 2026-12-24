@@ -30,6 +30,20 @@ export type AssertionResult =
 
 const fail = (code: AssertionErrorCode, message: string): AssertionResult => ({ ok: false, code, message });
 
+/**
+ * The person an assertion NAMES, read without checking its signature. Only for refusing a request
+ * that names two people; never use it to decide who acts (that is verifyAssertion).
+ */
+export function claimedUid(payloadB64: string): string | null {
+  if (payloadB64.length > 2048) return null;
+  try {
+    const uid = (JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as { uid?: unknown } | null)?.uid;
+    return typeof uid === 'string' ? uid : null;
+  } catch {
+    return null;
+  }
+}
+
 export function verifyAssertion(
   payloadB64: string,
   sigHex: string,
