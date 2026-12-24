@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Clock, Check, X, Eye, Pencil, FileText } from 'lucide-react';
+import { Clock, Check, X, Eye, Pencil, FileText, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { cn } from '../lib/utils';
+import { can } from '../lib/permissions';
 import { ApprovalDetailDialog } from './approvals/ApprovalDetailDialog';
 import { fmtDate, fmtNum, approvalTypeLabel, approvalLabels, isAiToolApproval, isEditApprovalType } from './approvals/approval-utils';
 import { decisionAccess, decisionViewer, SELF_DECISION_REASON_MIN, type DecisionAccess } from './approvals/decision-access';
@@ -37,7 +38,8 @@ export interface ApprovalRequest {
 }
 
 // NeedsCheck: an AIRA run that ended without a certain answer, waiting for a person to check it (E7-R4).
-const STATUS_TABS = ['Pending', 'Approved', 'Rejected', 'NeedsRevision', 'NeedsCheck'] as const;
+// Withdrawn by the requester, Expired: an AIRA request nobody decided; neither ever took effect.
+const STATUS_TABS = ['Pending', 'Approved', 'Rejected', 'NeedsRevision', 'NeedsCheck', 'Withdrawn', 'Expired'] as const;
 type StatusKey = typeof STATUS_TABS[number];
 
 interface Props {
@@ -69,6 +71,9 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
   const resubmitFor = (req: ApprovalRequest | null) =>
     req && (!resubmitTypes || resubmitTypes.includes(req.documentType)) ? onResubmit : undefined;
   const [detailReq, setDetailReq] = useState<ApprovalRequest | null>(null);
+  const [withdrawing, setWithdrawing] = useState<ApprovalRequest | null>(null);
+  const mayWithdraw = (req: ApprovalRequest): boolean =>
+    req.requestedBy === currentUserId && (req.status === 'Pending' || req.status === 'NeedsRevision') && can('approvals', 'edit');
   // `self`: a super-admin deciding their own request; the reason is required and approving asks for it too.
   const [reasonModal, setReasonModal] = useState<{ mode: 'approve' | 'reject' | 'revision'; id: string; self: boolean } | null>(null);
 
@@ -190,6 +195,12 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     onError: (e: any) => toast.error(e?.response?.data?.error || t('panel.toast.revisionFailed')),
   });
 
+  const withdrawMut = useMutation({
+    mutationFn: async (id: string) => (await api.post(`/approvals/requests/${id}/withdraw`, {})).data,
+    onSuccess: () => { toast.success(t('panel.toast.withdrawn')); invalidateAll(); },
+    onError: (e: unknown) => toast.error((e as { response?: { data?: { error?: string } } })?.response?.data?.error || t('panel.toast.withdrawFailed')),
+  });
+
   const submitReason = (txt: string) => {
     if (!reasonModal) return;
     if (reasonModal.mode === 'approve') approveMut.mutate({ id: reasonModal.id, notes: txt });
@@ -198,7 +209,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     setReasonModal(null); setDetailReq(null);
   };
 
-  const busy = approveMut.isPending || rejectMut.isPending || revisionMut.isPending || resolveCheckMut.isPending;
+  const busy = approveMut.isPending || rejectMut.isPending || revisionMut.isPending || resolveCheckMut.isPending || withdrawMut.isPending;
 
   return (
     <div className="space-y-3">
@@ -333,6 +344,11 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                       <Pencil aria-hidden /> {t('actions.editResubmit')}
                     </Button>
                   )}
+                  {mayWithdraw(req) && (
+                    <Button size="sm" variant="outline" onClick={() => setWithdrawing(req)} disabled={busy}>
+                      <Undo2 aria-hidden /> {t('actions.withdraw')}
+                    </Button>
+                  )}
                   {req.status === 'Approved' && req.documentId && onViewDocument && (
                     <Button size="sm" variant="outline" onClick={() => onViewDocument(req)}>
                       <FileText aria-hidden /> {t('actions.viewDocument')}
@@ -365,6 +381,15 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
         }}
         loading={busy}
         onConfirm={(reason) => submitReason(reason ?? '')}
+      />
+
+      <ConfirmDialog
+        open={withdrawing !== null}
+        onOpenChange={(open) => !open && setWithdrawing(null)}
+        title={t('panel.withdrawDialog.title')}
+        description={t('panel.withdrawDialog.description', { type: withdrawing ? approvalTypeLabel(withdrawing.documentType) : '' })}
+        confirmLabel={t('actions.withdraw')}
+        onConfirm={() => (withdrawing ? withdrawMut.mutateAsync(withdrawing.id) : undefined)}
       />
 
       <ApprovalDetailDialog

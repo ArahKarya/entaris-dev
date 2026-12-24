@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
@@ -91,6 +91,15 @@ describe('ApprovalPanel decision buttons', () => {
     expect(screen.getByText('Menunggu keputusan role Direktur.')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Setuju/ })).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: /Tolak/ })).toHaveLength(1);
+  });
+
+  it('lets the requester withdraw an own waiting request after a confirmation, and nobody else', async () => {
+    stubUser(decider);
+    renderPanel([pending('own', 'u-acc'), pending('other', 'u-staff'), { ...pending('done', 'u-acc'), status: 'Approved' }]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Tarik' }));
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Tarik' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/own/withdraw', {}));
   });
 
   it('shows no buttons without the approvals edit right', async () => {

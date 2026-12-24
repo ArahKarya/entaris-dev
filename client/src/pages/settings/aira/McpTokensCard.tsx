@@ -179,6 +179,8 @@ export function McpTokensCard() {
   const [revealed, setRevealed] = useState<Revealed | null>(null);
   const [rotating, setRotating] = useState<McpTokenRow | null>(null);
   const [revoking, setRevoking] = useState<McpTokenRow | null>(null);
+  const [rejectRequests, setRejectRequests] = useState(false);
+  const startRevoke = (row: McpTokenRow | null) => { setRejectRequests(false); setRevoking(row); };
 
   const { data: tokens, isLoading, error } = useQuery<McpTokenRow[]>({
     queryKey: MCP_TOKENS_KEY,
@@ -195,11 +197,14 @@ export function McpTokensCard() {
   });
 
   const revoke = useMutation({
-    mutationFn: async (t: McpTokenRow) => api.post(`/ai/mcp/tokens/${t.id}/revoke`),
-    onSuccess: () => {
+    mutationFn: async (t: McpTokenRow) =>
+      (await api.post(`/ai/mcp/tokens/${t.id}/revoke`, rejectRequests ? { rejectRequests } : {})).data as { requests?: { rejected: number; failed: { error: string }[] } },
+    onSuccess: ({ requests }) => {
       qc.invalidateQueries({ queryKey: MCP_TOKENS_KEY });
       qc.invalidateQueries({ queryKey: MCP_STATUS_KEY });
-      toast.success(t('mcp.tokens.revoked'));
+      if (requests) qc.invalidateQueries({ queryKey: ['approval-requests'] });
+      if (requests?.failed.length) toast.warning(t('mcp.tokens.revokedSomeWait', { rejected: requests.rejected, failed: requests.failed.length, reason: requests.failed[0].error }));
+      else toast.success(requests ? t('mcp.tokens.revokedAndRejected', { total: requests.rejected }) : t('mcp.tokens.revoked'));
     },
     onError: (e) => toast.error(apiError(e, t('mcp.tokens.revokeFailed'))),
   });
@@ -219,7 +224,7 @@ export function McpTokensCard() {
       ) : (
         <ul className="space-y-3" aria-label={t('mcp.tokens.listLabel')}>
           {tokens.map((t) => (
-            <TokenItem key={t.id} t={t} canEdit={canEdit} onEdit={() => setForm({ row: t })} onLimit={() => setForm({ row: t, limit: true })} onRotate={() => setRotating(t)} onRevoke={() => setRevoking(t)} />
+            <TokenItem key={t.id} t={t} canEdit={canEdit} onEdit={() => setForm({ row: t })} onLimit={() => setForm({ row: t, limit: true })} onRotate={() => setRotating(t)} onRevoke={() => startRevoke(t)} />
           ))}
         </ul>
       )}
@@ -243,13 +248,23 @@ export function McpTokensCard() {
       />
       <ConfirmDialog
         open={revoking !== null}
-        onOpenChange={(o) => !o && setRevoking(null)}
+        onOpenChange={(o) => !o && startRevoke(null)}
         tone="danger"
         title={t('mcp.tokens.revokeTitle', { name: revoking?.name ?? '' })}
         description={t('mcp.tokens.revokeDescription')}
         confirmLabel={t('mcp.tokens.revokeConfirm')}
         onConfirm={() => (revoking ? revoke.mutateAsync(revoking) : undefined)}
-      />
+      >
+        {!!revoking?.waitingRequests && (
+          <div className="flex items-start gap-2">
+            <Checkbox id="mcp-revoke-rejects" className="mt-0.5" checked={rejectRequests} onCheckedChange={(v) => setRejectRequests(v === true)} aria-describedby="mcp-revoke-rejects-hint" />
+            <div className="min-w-0 space-y-1">
+              <Label htmlFor="mcp-revoke-rejects" className="text-sm font-normal text-foreground">{t('mcp.tokens.revokeRejects', { total: revoking.waitingRequests })}</Label>
+              <p id="mcp-revoke-rejects-hint" className="text-xs text-muted-foreground">{t('mcp.tokens.revokeRejectsHint')}</p>
+            </div>
+          </div>
+        )}
+      </ConfirmDialog>
     </SettingsCard>
   );
 }
