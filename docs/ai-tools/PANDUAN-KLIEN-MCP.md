@@ -17,7 +17,7 @@ Tanpa assertion, panggilan bertindak sebagai **aktor default** token (token "Sat
 
 1. Aktifkan layanan: *Pengaturan > AIRA (MCP)* -> saklar **Layanan AIRA aktif** menyala.
 2. *Manajemen Pengguna*: untuk tiap orang yang boleh memakai AIRA nyalakan **Akses AIRA**, pilih level (**Baca saja / Standar / Langsung**) dan isi **Jabatan AIRA**. Mulailah dengan **Standar**; **Langsung** hanya untuk orang tepercaya (tindakan tulis/kritis jalan tanpa persetujuan terpisah).
-3. *Pengaturan > AIRA (MCP) > Token MCP > Buat token*: beri nama (mis. `aira-dev`) dan pilih jenisnya. **Beberapa orang** untuk engine AIRA: pilih orangnya, atau "Semua pengguna AIRA"; tiap panggilan wajib membawa assertion. **Satu orang** untuk klien yang hanya punya header statis: tanpa assertion, paling lama 90 hari. Batas level dan toolset opsional. Salin **token**, **signing secret**, dan konfigurasi klien (tampil sekali!) ke pengelola rahasia.
+3. *Pengaturan > AIRA (MCP) > Token MCP > Buat token*: beri nama (mis. `aira-dev`) dan pilih jenisnya. **Beberapa orang** untuk engine AIRA: pilih orangnya, atau "Semua pengguna AIRA"; tiap panggilan wajib membawa assertion. **Satu orang** untuk klien yang hanya punya header statis: tanpa assertion, paling lama 90 hari. **Jadwal** untuk pekerjaan terjadwal **baru** tanpa orang di chat: tiap panggilan wajib membawa assertion dengan `uid` akun layanan AIRA Otomatis (tombol salin di kartu tokennya) dan berjalan di level Standar. Jadwal yang sudah berjalan atas nama seseorang tidak perlu diubah. Batas level dan toolset opsional. Salin **token**, **signing secret**, dan konfigurasi klien (tampil sekali!) ke pengelola rahasia.
 4. Env server (opsional tapi disarankan): `MCP_SECRET_KEY` (>= 32 karakter acak). Lihat bagian Deploy di CHANGELOG.
 5. Catat `uid` (id user Entaris) tiap orang dengan tombol salin di formulir token (atau `GET /api/users`). Sisi klien/engine bertugas memetakan identitas channel -> `uid` (Entaris tidak menyimpan nomor WhatsApp/Telegram).
 
@@ -66,14 +66,14 @@ Mengikat satu panggilan ke satu orang. Dibuat oleh **sisi klien yang tepercaya**
 Payload JSON:
 
 ```json
-{"v":1,"uid":"<id user Entaris>","ch":"whatsapp|telegram|panel|cli","gf":false,"ts":1790000000,"nonce":"<uuid>","ref":"<opaque chat/session ref, opsional>"}
+{"v":1,"uid":"<id user Entaris>","ch":"whatsapp|telegram|panel|cli|jadwal","gf":false,"ts":1790000000,"nonce":"<uuid>","ref":"<opaque chat/session ref, opsional>"}
 ```
 
 | Field | Arti |
 |---|---|
 | `v` | versi, selalu `1` |
 | `uid` | id user Entaris yang dilayani |
-| `ch` | channel asal pesan |
+| `ch` | channel asal pesan; `jadwal` = dipicu jadwal, tanpa orang di percakapan |
 | `gf` | *group floor*: pada chat grup, pakai anggota berprivilese terendah sebagai `uid` dan kirim `gf:true`; level `direct` otomatis turun ke `standard` |
 | `ts` | epoch detik. **TTL 120 detik**; maksimal 30 detik di depan jam server |
 | `nonce` | **sekali pakai** (uuid baru tiap panggilan; jangan di-cache atau di-retry dengan header lama) |
@@ -92,7 +92,7 @@ Contoh `tools/call` dengan assertion di argumen:
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"coa_list","arguments":{"_entaris_actor":"<b64>","_entaris_actor_sig":"<hex>"}}}
 ```
 
-Perilaku tanpa assertion: bertindak sebagai `defaultActorUserId` token (channel `cli`); tanpa aktor default, atau pada token "Beberapa orang" -> `401 actor_required`. Orang di luar batas token -> `403 actor_not_allowed`, `403 actor_not_confirmed`, atau `403 actor_privileged`; pesannya menyebut apa yang harus diubah Admin. Assertion lengkap yang *dikirim tetapi salah* tidak pernah jatuh ke aktor default. Di dalam argumen, selalu kirim **kedua** kunci: bila salah satunya hilang atau bukan teks, assertion dianggap tidak dikirim dan token yang punya aktor default menjalankannya atas nama aktor default. Bila penandatanganan gagal, jangan kirim panggilannya.
+Perilaku tanpa assertion: bertindak sebagai `defaultActorUserId` token (channel `cli`); tanpa aktor default, atau pada token "Beberapa orang" -> `401 actor_required`. Orang di luar batas token -> `403 actor_not_allowed`, `403 actor_not_confirmed`, `403 actor_privileged`, atau `403 actor_service_account` (akun layanan dipakai lewat token yang bukan token jadwal); pesannya menyebut apa yang harus diubah Admin. Assertion lengkap yang *dikirim tetapi salah* tidak pernah jatuh ke aktor default. Di dalam argumen, selalu kirim **kedua** kunci: bila salah satunya hilang atau bukan teks, assertion dianggap tidak dikirim dan token yang punya aktor default menjalankannya atas nama aktor default. Bila penandatanganan gagal, jangan kirim panggilannya.
 
 ### Menyuntikkan identitas ke model (`identity_prompt`)
 
