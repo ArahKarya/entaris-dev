@@ -20,6 +20,8 @@ export type AmountState = 'rupiah' | 'tanpa_nilai' | 'tidak_diketahui';
 /** Code of a refusal: the draft, payment request or price behind the approval request is not the one that was summarised. */
 export const REQUEST_CONTENT_CHANGED = 'REQUEST_CONTENT_CHANGED';
 export const REQUEST_CONTENT_CHANGED_MESSAGE = 'Isi atau harganya berubah sejak permintaan ini diajukan, jadi tidak dijalankan. Tolak permintaan ini, lalu minta agen mengajukannya lagi.';
+/** The same for whoever pressed Jalankan on their own request: they may not be able to reject it, and it expires by itself. */
+export const OWN_REQUEST_CONTENT_CHANGED_MESSAGE = 'Isi atau harganya berubah sejak permintaan ini diajukan, jadi tidak dijalankan. Minta AIRA mengajukannya lagi.';
 
 const WARNINGS = {
   nilai_tidak_diketahui: 'Nilai permintaan ini tidak diketahui. Baca isinya di layar Persetujuan sebelum memutus.',

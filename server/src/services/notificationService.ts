@@ -23,6 +23,8 @@ interface NotifyInput {
   message: string;
   /** What the shared Telegram group gets instead of `message`: its members have no rights in Entaris. */
   groupMessage?: string;
+  /** What a private Telegram chat gets instead of `message`, with the Jalankan button for `runRequestId`. An account linked to a group gets `message`. */
+  privateChat?: { message: string; runRequestId?: string };
   metadata?: Prisma.InputJsonValue;
 }
 
@@ -39,6 +41,9 @@ async function decidableOnTelegram(requestId: string): Promise<boolean> {
     return false;
   }
 }
+
+/** /start <kode> also links from a group, whose id is negative: everybody there would read the message. */
+const isPrivateChatId = (chatId: string): boolean => /^\d+$/.test(chatId);
 
 /** Buat notifikasi utk daftar user. Never throws — return jumlah yang dibuat. */
 export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts): Promise<number> {
@@ -70,13 +75,15 @@ export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts)
             for (const u of linked) {
               if (u.telegramChatId) {
                 const withApprovalButtons = buttons && (await hasCap(u.role, 'approval.decide'));
+                const own = isPrivateChatId(u.telegramChatId) ? input.privateChat : undefined;
                 void pushTelegramToUser({
                   chatId: u.telegramChatId,
                   type: input.type,
                   title: input.title,
-                  message: input.message,
+                  message: own?.message ?? input.message,
                   requestId,
                   withApprovalButtons,
+                  ...(own?.runRequestId ? { runRequestId: own.runRequestId } : {}),
                 });
               }
             }
