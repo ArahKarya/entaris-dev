@@ -77,6 +77,14 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Alamat balik harus https, atau http://127.0.0.1 atau http://localhost, tanpa nama pengguna, tanda # atau *.": "The return address must be https, or http://127.0.0.1 or http://localhost, without a user name, # or *.",
   "Jumlah klien untuk kesempatan ini sudah penuh. Minta super-admin membukanya lagi.": "The number of clients for this window is used up. Ask a super-admin to open it again.",
   "Pendaftaran klien sedang ditutup. Minta super-admin membukanya di Entaris.": "Client registration is closed. Ask a super-admin to open it in Entaris.",
+  // access tokens of cloud clients at /mcp (13.L1c)
+  "Token akses ini tidak dikenal atau bukan untuk alamat ini. Sambungkan lagi dari aplikasinya.": "This access token is unknown or not for this address. Connect again from the application.",
+  "Token akses ini sudah habis masa berlakunya.": "This access token has expired.",
+  "Sambungan ini sudah dicabut. Sambungkan lagi dari aplikasinya.": "This connection was revoked. Connect again from the application.",
+  "Sambungan ini hanya berlaku untuk orang yang memberi izin. Jangan mengirim identitas aktor.": "This connection only works for the person who gave permission. Do not send an actor identity.",
+  "{0} sekarang berhak tinggi. Klien ini hanya berlaku untuknya sesudah super-admin menambahkan namanya pada klien ini.": "{0} has high rights now. This client works for them only after a super-admin has added their name to it.",
+  "Belum bisa disetujui: permintaan dari klien AI di cloud hanya dijalankan selama sambungannya berlaku. {0} Pengajuan tetap menunggu, dan masih bisa ditolak.": "Cannot be approved yet: a request of an AI client in the cloud only runs while its connection is valid. {0} The request keeps waiting and can still be rejected.",
+  "Sambungan klien AI di cloud yang mengajukan ini sudah dicabut.": "The connection of the AI client in the cloud that submitted this has been revoked.",
   // origin of approval requests (13.C1b)
   "Tahan permintaan bila AIRA mati atau tokennya dicabut": "Hold requests while AIRA is off or their token is revoked",
   "Paling banyak 20 permintaan menunggu per orang": "At most 20 waiting requests per person",

@@ -5,9 +5,9 @@ import type { ApprovalRequest } from '../ApprovalPanel';
 import { isAiToolApproval } from './approval-utils';
 
 /** Codes of the server (mcp/originState.ts). */
-export type OriginWarningCode = 'aira_mati' | 'token_dicabut' | 'tool_mati' | 'pengaju_nonaktif' | 'akses_dicabut' | 'baca_saja';
+export type OriginWarningCode = 'aira_mati' | 'token_dicabut' | 'sambungan_dicabut' | 'tool_mati' | 'pengaju_nonaktif' | 'akses_dicabut' | 'baca_saja';
 
-type OriginFields = Pick<ApprovalRequest, 'documentType' | 'via' | 'originWarnings' | 'originHeld'>;
+type OriginFields = Pick<ApprovalRequest, 'documentType' | 'via' | 'channel' | 'originWarnings' | 'originHeld'>;
 
 export function ViaAira({ request }: { request: OriginFields }) {
   const { t } = useTranslation('approvals');
@@ -23,7 +23,9 @@ export function OriginWarnings({ request }: { request: OriginFields }) {
   const { t } = useTranslation('approvals');
   const warnings = request.originWarnings ?? [];
   if (warnings.length === 0 && !request.originHeld) return null;
-  const closing = !request.originHeld ? 'note' : warnings.length > 0 ? 'held' : 'unreadable';
+  // A request of a cloud client waits without any option being on (server mcp/originState.ts).
+  const held = request.channel === 'cloud' ? 'heldCloud' : 'held';
+  const closing = !request.originHeld ? 'note' : warnings.length > 0 ? held : 'unreadable';
   return (
     <p className="mt-1.5 rounded-md border border-warning/30 bg-warning-subtle px-2.5 py-1.5 text-xs text-warning-text">
       {warnings.map((w) => <span key={w.code} className="block font-medium">{t(`origin.${w.code}`)}</span>)}

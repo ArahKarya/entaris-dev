@@ -276,12 +276,14 @@
     "submitted": "Submitted through AIRA",
     "aira_mati": "AIRA is switched off.",
     "token_dicabut": "The AIRA token that submitted this has been revoked.",
+    "sambungan_dicabut": "The connection of the AI client in the cloud that submitted this has been revoked.",
     "tool_mati": "The AIRA tool used to submit this has been turned off.",
     "pengaju_nonaktif": "The requester's account has been deactivated.",
     "akses_dicabut": "The requester no longer has AIRA access.",
     "baca_saja": "The requester's AIRA level is now Read only.",
     "note": "Check that this request is still wanted before approving it.",
     "held": "Cannot be approved yet because of a guard an Admin turned on in Settings > AIRA (MCP). This request can still be rejected.",
+    "heldCloud": "Cannot be approved yet: a request of an AI client in the cloud only runs while its connection is valid. This request can still be rejected.",
     "unreadable": "The AIRA guard options cannot be read right now, so this request cannot be approved yet. Try again shortly."
   },
   "comparison": {
