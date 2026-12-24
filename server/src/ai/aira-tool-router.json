@@ -17334,7 +17334,7 @@
       "group": "Master & Sistem",
       "toolset": "sistem",
       "module": "attachments",
-      "desc": "Buat TAUTAN UNGGAH untuk melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB) ke satu dokumen. Pakai ini untuk foto nota atau PDF di atas ±180 KB yang tidak muat di att_upload / payreq_attachment_add. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Kirim isi berkas mentah ke url itu dengan HTTP PUT tanpa header otorisasi (bukan formulir, bukan base64); jawaban 201 memuat id lampirannya, dan baru saat itu berkas terlampir. Url hanya ditampilkan sekali: bila hilang, minta tautan baru dengan idempotencyKey baru. Izin = edit pada modul dokumen induk (pengajuan pembayaran: hanya pengajunya, selama masih bisa diedit), diperiksa saat tautan dibuat DAN saat berkas datang.",
+      "desc": "Buat TAUTAN UNGGAH untuk melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB) ke satu dokumen. Pakai ini untuk foto nota atau PDF di atas ±180 KB yang tidak muat di att_upload / payreq_attachment_add. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Kirim isi berkas mentah ke url itu dengan HTTP PUT tanpa header otorisasi (bukan formulir, bukan base64); jawaban 201 memuat id lampirannya, dan baru saat itu berkas terlampir. Url hanya ditampilkan sekali: bila hilang, minta tautan baru dengan idempotencyKey baru. Bila jawaban unggahannya tidak sampai atau berupa 410, periksa att_list (pengajuan pembayaran: payreq_get) sebelum mengirim lagi. Izin = edit pada modul dokumen induk (pengajuan pembayaran: hanya pengajunya, selama masih bisa diedit), diperiksa saat tautan dibuat DAN saat berkas datang.",
       "risk": "write",
       "roles": [
         "Admin",

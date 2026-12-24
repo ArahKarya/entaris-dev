@@ -7,10 +7,10 @@ import { prisma } from '../lib/prisma';
 import type { AuthRequest } from '../middleware/auth';
 import { buildAuditData } from '../middleware/auditTrail';
 import { checkUploader, UPLOAD_LINK_TOOL } from '../mcp/uploadGate';
-import { detectMimeFromMagicBytes } from '../utils/fileStorage';
+import { detectMimeFromMagicBytes, UndecodableImageError } from '../utils/fileStorage';
 import { ATTACHMENT_REF_TYPES, checkAttachmentAccess, isAttachmentRefType } from './attachmentAccess';
 import { buildUploadUrl, consumeJti, FILE_TICKET_TTL_SEC, fileTicketSecret, releaseJti, signUploadTicket, verifyUploadTicket, type UploadTicketPayload } from './fileTicket';
-import { addPaymentRequestAttachments, type AttachmentAudit, type AttachmentScope, type IncomingPrFile } from './paymentRequestAttachments';
+import { addPaymentRequestAttachments, StoreOutcomeUnknownError, type AttachmentAudit, type AttachmentScope, type IncomingPrFile } from './paymentRequestAttachments';
 import { checkEditable } from './paymentRequestRules';
 import { checkSettlementEditable } from './paymentRequestSettlementRules';
 import { addTransactionAttachments, checkReference, TX_MAX_FILE_SIZE } from './transactionAttachments';
@@ -19,17 +19,19 @@ import { addTransactionAttachments, checkReference, TX_MAX_FILE_SIZE } from './t
 export const UPLOAD_LINK_AGENT_ONLY = 'UPLOAD_LINK_AGENT_ONLY';
 /** Not an upload link, or older than five minutes (401). */
 export const UPLOAD_LINK_INVALID = 'UPLOAD_LINK_INVALID';
-/** The link took its file, or is receiving one now (410). */
+/** The link took its file, or is receiving one now (410): the file may well be attached. */
 export const UPLOAD_LINK_USED = 'UPLOAD_LINK_USED';
 /** AIRA, the token or the person may not upload any more (403, or 503 while AIRA is off). */
 export const UPLOAD_NOT_ALLOWED = 'UPLOAD_NOT_ALLOWED';
 /** Sent as a form or JSON (415). */
 export const UPLOAD_NOT_RAW = 'UPLOAD_NOT_RAW';
 export const UPLOAD_TOO_LARGE = 'UPLOAD_TOO_LARGE';
+/** The database stopped answering while the file was recorded (503): it may or may not be attached. */
+export const UPLOAD_UNCERTAIN = 'UPLOAD_UNCERTAIN';
 /** The contents are not of the type the link was made for (400). */
 export const UPLOAD_TYPE_MISMATCH = 'UPLOAD_TYPE_MISMATCH';
 
-/** A refusal of the upload route; nothing was stored. */
+/** A refusal of the upload route; nothing was stored, unless the code is UPLOAD_LINK_USED or UPLOAD_UNCERTAIN. */
 export class UploadRefusedError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
@@ -42,6 +44,10 @@ const REQUEST_SCOPES: ReadonlyMap<string, AttachmentScope> = new Map([['payment_
 export const UPLOAD_REF_TYPES: readonly string[] = [...ATTACHMENT_REF_TYPES, ...REQUEST_SCOPES.keys()];
 
 interface UploadTarget { refType: string; ref: string }
+
+const standInFor = (refType: string) => (REQUEST_SCOPES.has(refType) ? 'payreq_attachment_add' : 'att_upload');
+/** The tool that shows whether a file is attached. */
+const listToolOf = (refType: string) => (REQUEST_SCOPES.has(refType) ? 'payreq_get' : 'att_list');
 
 /** The rules of POST /attachments/json and /payment-requests/:id/attachments/json, for this person now. */
 async function assertMayAttach({ refType, ref }: UploadTarget, actor: { userId: string; role: string }): Promise<void> {
@@ -79,10 +85,11 @@ export async function createUploadLink(user: NonNullable<AuthRequest['user']>, i
     throw new UploadRefusedError('Tautan unggah hanya untuk agen AIRA. Di layar Entaris, unggah berkasnya langsung di dokumennya.', 403, UPLOAD_LINK_AGENT_ONLY);
   }
   const target = { refType: input.referenceType, ref: input.referenceId };
-  await assertMayAttach(target, user);
+  const approvalId = user.mcpApprovalId ?? null;
+  await authorize({ ...target, uid: user.userId, tokenId: user.mcpTokenId, approvalId });
   const maxBytes = input.fileSize ?? TX_MAX_FILE_SIZE;
   const ticket = signUploadTicket(fileTicketSecret(), {
-    ...target, uid: user.userId, tokenId: user.mcpTokenId, channel: user.mcpChannel ?? null, fn: input.fileName, mime: input.mimeType, max: maxBytes,
+    ...target, uid: user.userId, tokenId: user.mcpTokenId, channel: user.mcpChannel ?? null, approvalId, fn: input.fileName, mime: input.mimeType, max: maxBytes,
   });
   const { url, absolute } = buildUploadUrl(ticket);
   return {
@@ -118,8 +125,8 @@ async function readFile(req: Request, res: Response, max: number): Promise<Buffe
 }
 
 /** Judges the ticket holder and the document as they are now. */
-async function authorize(p: UploadTicketPayload): Promise<{ role: string; tokenName: string }> {
-  const uploader = await checkUploader(p.uid, p.tokenId);
+async function authorize(p: UploadTarget & Pick<UploadTicketPayload, 'uid' | 'tokenId' | 'approvalId'>): Promise<{ role: string; tokenName: string }> {
+  const uploader = await checkUploader({ userId: p.uid, tokenId: p.tokenId, standsFor: standInFor(p.refType), approvalId: p.approvalId });
   if (!uploader.ok) throw new UploadRefusedError(uploader.error, uploader.status, UPLOAD_NOT_ALLOWED);
   await assertMayAttach(p, { userId: p.uid, role: uploader.role });
   return uploader;
@@ -127,11 +134,13 @@ async function authorize(p: UploadTicketPayload): Promise<{ role: string; tokenN
 
 export interface UploadedFile { id: string; referenceType: string; referenceId: string; fileName: string; mimeType: string; fileSize: number; createdAt: Date }
 
-/** Stores the file sent to an upload link and its audit row, or throws and stores nothing. */
+/** Stores the file sent to an upload link and its audit row, or throws an UploadRefusedError. */
 export async function receiveUpload(p: UploadTicketPayload, req: Request, res: Response): Promise<UploadedFile> {
   await authorize(p);
   // Claimed before the body is read, so one link never holds more than one file in memory.
-  if (!consumeJti(p.jti, p.exp)) throw new UploadRefusedError('Tautan unggah sudah dipakai. Minta tautan baru untuk berkas berikutnya.', 410, UPLOAD_LINK_USED);
+  if (!consumeJti(p.jti, p.exp)) {
+    throw new UploadRefusedError(`Tautan unggah ini sudah dipakai, jadi berkasnya mungkin sudah terlampir. Periksa dengan ${listToolOf(p.refType)} sebelum meminta tautan baru.`, 410, UPLOAD_LINK_USED);
+  }
   try {
     const buffer = await readFile(req, res, p.max);
     const detected = detectMimeFromMagicBytes(buffer);
@@ -140,15 +149,20 @@ export async function receiveUpload(p: UploadTicketPayload, req: Request, res: R
     }
     const { role, tokenName } = await authorize(p); // sending the file may have taken minutes
     const describe = ({ id, fileName, mimeType, fileSize, createdAt }: StoredRow): UploadedFile => ({ id, referenceType: p.refType, referenceId: p.ref, fileName, mimeType, fileSize, createdAt });
-    const row = await attach(p, p.uid, { buffer, originalname: p.fn, mimetype: p.mime }, (tx, stored) => tx.auditLog.create({
+    const row = await attach(p, p.uid, { buffer, originalname: p.fn, mimetype: p.mime, mustDecode: true }, (tx, stored) => tx.auditLog.create({
       data: buildAuditData({
-        user: { userId: p.uid, role, via: 'mcp', mcpToken: tokenName, mcpTokenId: p.tokenId, mcpChannel: p.channel ?? undefined, mcpTool: UPLOAD_LINK_TOOL },
+        user: { userId: p.uid, role, via: 'mcp', mcpToken: tokenName, mcpTokenId: p.tokenId, mcpChannel: p.channel ?? undefined, mcpTool: UPLOAD_LINK_TOOL, mcpApprovalId: p.approvalId ?? undefined },
         method: 'POST', originalUrl: '/api/attachments', body: describe(stored), before: null, ip: req.ip, userAgent: req.get('user-agent'),
       }),
     }));
     return describe(row);
   } catch (err) {
+    // The link stays used: a second try could attach the file twice.
+    if (err instanceof StoreOutcomeUnknownError) {
+      throw new UploadRefusedError(`Belum pasti apakah berkasnya terlampir. Periksa dengan ${listToolOf(p.refType)} sebelum meminta tautan baru.`, 503, UPLOAD_UNCERTAIN);
+    }
     releaseJti(p.jti);
+    if (err instanceof UndecodableImageError) throw new UploadRefusedError('Gambar ini tidak bisa dibaca: berkasnya rusak, terpotong, atau bukan gambar. Tidak ada yang disimpan.', 400, UPLOAD_TYPE_MISMATCH);
     throw err;
   }
 }

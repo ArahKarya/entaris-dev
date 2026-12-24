@@ -26,6 +26,7 @@ import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpTo
 import { createPaymentFlowWorld, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, setCutoverDay } from '../helpers/reportFixture';
+import { fileTicketSecret, signUploadTicket } from '../../services/fileTicket';
 import { invalidatePermissionCache } from '../../services/permissionService';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -101,7 +102,8 @@ d('att_upload_link', () => {
       viaMeta: { token: name, channel: 'cli', tool: 'att_upload_link', approvalId: null }, newValues: { id: row.id, referenceId: id },
     });
 
-    expect(await send(url, photo)).toMatchObject({ status: 410, body: { code: 'UPLOAD_LINK_USED' } });
+    // The 201 may have been lost on its way: the answer to a repeat never sounds as if nothing was stored.
+    expect(await send(url, photo)).toMatchObject({ status: 410, body: { code: 'UPLOAD_LINK_USED', error: expect.stringMatching(/mungkin sudah terlampir.*att_list/) } });
     expect((await mcp.call(token, 'att_list', { referenceType: 'journal', referenceId: id })).body.data).toHaveLength(1);
     expect(await tx.approvalRequest.count({ where: { requestedBy: admin.userId } })).toBe(0);
     await assertReportsAgree(tx, { day: `${Y}-12-31`, fyStart: `${Y}-01-01`, agingParties: [] });
@@ -133,6 +135,66 @@ d('att_upload_link', () => {
 
     expect(await send(url, small, { method: 'POST' })).toMatchObject({ status: 201 });
     expect(files()).toHaveLength(before.length + 1);
+  }), 120_000);
+
+  it('refuses a page or script dressed as an image; no file is left behind', run(async (tx) => {
+    const token = await mcpToken(await airaAdmin(tx, 'direct'));
+    const id = await newJournal(tx, token);
+    const before = files();
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const fakes: [fileName: string, mimeType: string, body: Buffer][] = [
+      ['nota.html', 'image/webp', Buffer.from('RIFF0000WEBP<script src=/uploads/x.js></script>')],
+      ['a.js', 'image/webp', Buffer.from('RIFF/***WEBP*/=1;fetch("/api/users")')],
+      ['nota.svg', 'image/png', Buffer.concat([png, Buffer.from('<svg onload="x()"/>')])],
+      ['nota.jpg', 'image/jpeg', small.subarray(0, 200)],
+    ];
+    for (const [fileName, mimeType, body] of fakes) {
+      const url = await link(token, id, { fileName, mimeType });
+      expect(await send(url, body), fileName).toMatchObject({ status: 400, body: { code: 'UPLOAD_TYPE_MISMATCH' } });
+    }
+    expect(await attached(tx, id)).toEqual([]);
+    expect(files()).toEqual(before);
+  }), 120_000);
+
+  it('follows the settings and token limits of the tool it stands in for, also at level Langsung', run(async (tx) => {
+    const person = await airaAdmin(tx, 'direct');
+    const token = await mcpToken(person);
+    const id = await newJournal(tx, token);
+    const type = await tx.paymentRequestType.findFirstOrThrow();
+    const request = await tx.paymentRequest.create({ data: { number: `IT-13F1-${Date.now()}`, requesterId: person.userId, typeId: type.id, payeeName: 'IT', purpose: 'IT-13F1', totalAmount: 75_000 } });
+    const targets: Record<'att_upload' | 'payreq_attachment_add', [string, Record<string, unknown>]> = { att_upload: [id, {}], payreq_attachment_add: [request.id, { referenceType: 'payment_request' }] };
+    const other = { att_upload: 'payreq_attachment_add', payreq_attachment_add: 'att_upload' } as const;
+    for (const tool of ['att_upload', 'payreq_attachment_add'] as const) {
+      for (const setting of [{ enabled: false }, { enabled: true, tier: 'must_approve' }]) {
+        const early = await link(token, ...targets[tool]);
+        await tx.aiToolConfig.create({ data: { toolName: tool, ...setting } });
+        const what = `${tool} ${JSON.stringify(setting)}`;
+        expect((await ask(token, ...targets[tool])).body, what).toMatchObject({ ok: false, status: 403, error: expect.stringContaining(tool) });
+        expect(await send(early, small), what).toMatchObject({ status: 403, body: { code: 'UPLOAD_NOT_ALLOWED' } });
+        await link(token, ...targets[other[tool]]);
+        await tx.aiToolConfig.deleteMany();
+      }
+    }
+    await tx.mcpToken.update({ where: { id: token.id }, data: { allowedToolsets: ['sistem'] } });
+    expect((await ask(token, ...targets.payreq_attachment_add)).body).toMatchObject({ ok: false, status: 403 });
+    expect(await send(await link(token, id), small)).toMatchObject({ status: 201 });
+    expect(await tx.paymentRequestAttachment.count({ where: { paymentRequestId: request.id } })).toBe(0);
+  }), 120_000);
+
+  it('set to must_approve after the link was made: only a link that came from an approved request still works', run(async (tx) => {
+    const person = await airaAccountant(tx, 'standard');
+    const token = await mcpToken(person);
+    const id = await newJournal(tx, await mcpToken(await airaAdmin(tx, 'direct')));
+    const url = await link(token, id);
+    await tx.aiToolConfig.create({ data: { toolName: 'att_upload_link', enabled: true, tier: 'must_approve' } });
+    expect(await send(url, small)).toMatchObject({ status: 403, body: { code: 'UPLOAD_NOT_ALLOWED' } });
+    expect(await attached(tx, id)).toEqual([]);
+
+    const approvalId = '00000000-0000-4000-8000-000000002612';
+    const approved = signUploadTicket(fileTicketSecret(), { uid: person.userId, tokenId: token.id, channel: 'cli', approvalId, refType: 'journal', ref: id, fn: 'nota.jpg', mime: 'image/jpeg', max: MB });
+    const sent = await send(`/api/files/ul/${approved}`, small);
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+    expect(await tx.auditLog.findFirstOrThrow({ where: { entityId: sent.body.id } })).toMatchObject({ viaMeta: { tool: 'att_upload_link', approvalId } });
   }), 120_000);
 
   it('one link takes one file, also when it is sent twice at once', run(async (tx) => {
@@ -228,13 +290,16 @@ d('att_upload_link', () => {
     const token = await mcpToken(person);
     const where = { referenceType: 'payment_request' };
     expect(await send(await link(token, request.id, where), small)).toMatchObject({ status: 201, body: { referenceType: 'payment_request' } });
-    expect(await tx.paymentRequestAttachment.findMany({ where: { paymentRequestId: request.id } })).toMatchObject([{ scope: 'REQUEST', uploadedBy: person.userId }]);
+    const used = await link(token, request.id, { ...where, idempotencyKey: 'IT-13F1-dua' });
+    expect((await send(used, small)).status).toBe(201);
+    expect(await send(used, small)).toMatchObject({ status: 410, body: { error: expect.stringContaining('payreq_get') } });
+    expect(await tx.paymentRequestAttachment.findMany({ where: { paymentRequestId: request.id } })).toMatchObject([{ scope: 'REQUEST', uploadedBy: person.userId }, { scope: 'REQUEST' }]);
     expect((await ask(await mcpToken(other), request.id, where)).body).toMatchObject({ ok: false, status: 404 });
 
     const url = await link(token, request.id, where);
     await tx.paymentRequest.update({ where: { id: request.id }, data: { status: 'PENDING_FINANCE' } });
     expect((await send(url, small)).status).toBe(400);
-    expect(await tx.paymentRequestAttachment.count({ where: { paymentRequestId: request.id } })).toBe(1);
+    expect(await tx.paymentRequestAttachment.count({ where: { paymentRequestId: request.id } })).toBe(2);
   }), 120_000);
 
   it('the ticket is in the first answer only: not in the audit trail, the retry store or the call history', run(async (tx) => {
