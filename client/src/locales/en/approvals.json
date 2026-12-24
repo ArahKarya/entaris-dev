@@ -35,7 +35,9 @@
     "Approved": "Approved",
     "Rejected": "Rejected",
     "NeedsRevision": "Needs revision",
-    "NeedsCheck": "Needs check"
+    "NeedsCheck": "Needs check",
+    "Withdrawn": "Withdrawn",
+    "Expired": "Expired"
   },
   "actions": {
     "detail": "Details",
@@ -46,6 +48,7 @@
     "editResubmit": "Edit & resubmit",
     "alreadyRecorded": "Already recorded",
     "notRecorded": "Not recorded",
+    "withdraw": "Withdraw",
     "viewDocument": "View document",
     "close": "Close",
     "cancel": "Cancel",
@@ -65,6 +68,8 @@
     "requestedBy": "by {{name}} ({{role}})",
     "detailAria": "{{type}} request details",
     "toast": {
+      "withdrawn": "Request withdrawn.",
+      "withdrawFailed": "Could not withdraw the request.",
       "approvedWithDocument": "Approved. {{number}} created.",
       "approved": "Approved.",
       "approveFailed": "Could not approve.",
@@ -84,6 +89,10 @@
       "revisionClosed": "The request was closed as Rejected. The requester was told the reason and can submit a new one."
     },
     "needsCheckHint": "The run was cut off and may already be recorded. Check the data first: if it is there, choose Already recorded; if not, choose Not recorded and approve again.",
+    "withdrawDialog": {
+      "title": "Withdraw this request?",
+      "description": "The {{type}} request is closed and can no longer be approved. Nothing was recorded from it. Submit a new one if it is still needed."
+    },
     "reasonDialog": {
       "revisionTitle": "Request edit (return to staff)",
       "rejectTitle": "Reject request",

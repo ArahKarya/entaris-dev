@@ -105,7 +105,7 @@ export async function requestNow(approvalId: string, actorUserId: string): Promi
   const alasan = notes && notes !== payload?.confirm ? { alasan: notes } : {};
   const now = { status_pengajuan: status };
 
-  if (status === 'Rejected' || (status === 'NeedsRevision' && !comesBackAfterRevision(documentType))) {
+  if (status === 'Rejected' || status === 'Withdrawn' || status === 'Expired' || (status === 'NeedsRevision' && !comesBackAfterRevision(documentType))) {
     const ran = await earlierRunOf(request);
     return { ...now, ...alasan, ...(ran ? ran.closed : CLOSED) };
   }

@@ -27,6 +27,8 @@ export interface TokenPayload {
   mcpApprovalId?: string;
   /** Baris riwayat panggilan (mcp_call_logs.id); auditTrail menyimpannya di via_meta.callId. */
   mcpCallId?: string;
+  /** The person's own approval request that the one this call makes takes the place of. */
+  mcpReplaces?: string;
   /** Referensi opak chat/sesi dari actor assertion (`ref`), diteruskan ke handler. */
   mcpRef?: string;
 }

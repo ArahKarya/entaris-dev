@@ -18,7 +18,8 @@ export function notificationLink(n: NotifItem, role: string | undefined): string
     case 'approval_approved':
     case 'approval_rejected':
     case 'approval_revision':
-    case 'approval_failed': {
+    case 'approval_failed':
+    case 'approval_expired': {
       if (role === 'Admin' || role === 'Accountant' || (n.type === 'approval_pending' && cap('approval.decide') && can('approvals'))) return '/approvals';
       // Pengaju non-admin → ke modul (tab approval ada di sana).
       return meta.documentType === 'ProductionRun' ? '/inventory' : '/purchase';

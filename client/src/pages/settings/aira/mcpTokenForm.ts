@@ -38,6 +38,8 @@ export interface McpTokenRow {
   /** Names of people promoted to super-admin after they were chosen; not served until a super-admin saves the token. */
   unconfirmedSuperAdmins: string[];
   createdByName: string | null;
+  /** Requests of every type that came through this token and still wait. */
+  waitingRequests: number;
 }
 
 export interface TokenPerson { id: string; fullName: string; role: string; airaTier: 'read' | 'standard' | 'direct' | null; superAdmin: boolean; privileged: boolean }

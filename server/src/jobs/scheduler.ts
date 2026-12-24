@@ -8,6 +8,7 @@ import { runSettlementReminders } from '../services/paymentRequestNotify';
 import { pollTelegramUpdates } from '../services/telegramService';
 import { purgePendingClients } from '../mcp/oauth/clients';
 import { purgeExpiredOauth } from '../mcp/oauth/grants';
+import { expireWaitingRequests } from '../mcp/requestExpiry';
 import { purgeExpiredNonces } from '../mcp/tokenService';
 import { purgeArchivedChatSessions } from '../services/chat/retention';
 import { runCrmMorningReminder } from '../services/crm/morningReminder';
@@ -82,6 +83,15 @@ async function purgeExpiredTokens(): Promise<void> {
     }
   } catch (err) {
     logger.error({ err }, 'Token blacklist purge failed');
+  }
+}
+
+async function runRequestExpiry(): Promise<void> {
+  try {
+    const expired = await withAdvisoryLock(BigInt('123456789011'), () => expireWaitingRequests());
+    if (expired) logger.info({ expired }, 'AIRA requests expired');
+  } catch (err) {
+    logger.error({ err }, 'AIRA request expiry failed');
   }
 }
 
@@ -220,8 +230,16 @@ export function startScheduler(): void {
     }, { timezone: 'Asia/Jakarta' }),
   );
 
-  // Run quotation sweeper once at startup to catch anything missed during downtime.
+  // Hourly: AIRA requests nobody decided within 7 days are closed and their requesters told.
+  tasks.push(
+    cron.schedule('25 * * * *', () => {
+      void runRequestExpiry();
+    }),
+  );
+
+  // Once at startup to catch anything missed during downtime.
   void runQuotationSweeper();
+  void runRequestExpiry();
   void purgeExpiredTokens();
 
   logger.info(`Scheduler started: ${tasks.length} cron tasks registered`);

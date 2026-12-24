@@ -211,8 +211,9 @@ const BY_DOC: Readonly<Partial<Record<DocType, Readonly<Record<string, StatusDef
   // Permintaan barang GA: FULFILLED = every item received into stock; PAID = billed and posted by GA finance.
   ga_material_request: { fulfilled: m('completed', 'success'), paid: m('paid', 'success') },
   // Approval requests: Pending → Approved | Rejected | NeedsRevision (back to the requester). An AIRA
-  // request runs as Executing; one that ended without a certain answer waits as NeedsCheck.
-  approval: { needsrevision: m('needsRevision', 'warning'), needscheck: m('needsCheck', 'danger'), executing: m('executing', 'info') },
+  // request runs as Executing; one that ended without a certain answer waits as NeedsCheck. Withdrawn by
+  // its requester or, an AIRA request, Expired: closed without a decision.
+  approval: { needsrevision: m('needsRevision', 'warning'), needscheck: m('needsCheck', 'danger'), executing: m('executing', 'info'), withdrawn: m('withdrawn', 'neutral'), expired: m('expired', 'neutral') },
   // Uang jaminan proyek: Indonesian statuses stored as-is (Disetor → Selesai | Dibatalkan).
   project_guarantee: {
     disetor: m('deposited', 'info'),

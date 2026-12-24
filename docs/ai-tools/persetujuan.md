@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-14 tool (read 6, write 2, critical 6)
+15 tool (read 6, write 3, critical 6)
 
 ## Tujuan
 
@@ -30,7 +30,7 @@ PO memakai aturan approval, bukan peran. Pengajuan Pembayaran punya alurnya send
 
 Dokumen dibuat dengan pengaju sebagai pembuatnya (audit menunjuk si penginput), bukan penyetuju.
 
-**Status pengajuan (`ApprovalRequest.status`).**
+**Status pengajuan (`ApprovalRequest.status`).** Dua status ditutup tanpa keputusan dan tanpa efek: `Withdrawn` (ditarik atau diganti pengajunya) dan `Expired` (`ai_tool:*` yang 7 hari tidak diputus).
 `Pending` → `Approved` (dokumen dieksekusi), `Rejected` (final), atau `NeedsRevision` (bisa kembali ke `Pending` lewat `appr_resubmit`). Hanya pengajuan `Pending` yang bisa diputuskan; yang sudah diproses ditolak dengan "Pengajuan sudah diproses" (409 `STALE_STATUS`). Keputusan diklaim atomik: dua keputusan bersamaan atas satu pengajuan (klik ganda, web dan Telegram) tidak pernah sama-sama dijalankan, yang kalah mendapat 409 `STALE_STATUS` tanpa efek apa pun. Pengecualian: persetujuan pengajuan agen (`ai_tool:*`) yang kalah klaim masih dijawab 400 "Pengajuan sudah diproses" tanpa code; artinya sama (sudah diputuskan, tanpa efek). 409 `APPROVAL_BUSY` berarti keputusan lain masih berjalan; coba lagi sebentar lagi, jangan ulangi berkali-kali. Eksekusi yang gagal (mis. `PERIOD_LOCKED`, 400) membuat pengajuan tetap `Pending`.
 
 Permintaan AIRA (`ai_tool:*`) punya dua status lagi. `Executing` = sedang dijalankan. **`NeedsCheck` (Perlu Cek)** = jawabannya tidak pernah sampai (timeout, koneksi putus, galat server, server dimulai ulang), jadi datanya mungkin sudah tercatat. Setuju, tolak, dan minta revisi ditolak selama itu. Hanya orang yang memegang hak memutus yang menyelesaikannya, di halaman Persetujuan, sesudah memeriksa datanya: "sudah tercatat" (menjadi `Approved`, tidak dijalankan lagi) atau "belum tercatat" (kembali `Pending`). Tidak ada tool untuk itu. Bantu dengan mencari datanya lewat tool baca, sampaikan yang ditemukan, dan jangan mengirim ulang permintaannya.
@@ -44,8 +44,12 @@ Permintaan AIRA (`ai_tool:*`) punya dua status lagi. `Executing` = sedang dijala
 **Menindaklanjuti pengajuan sendiri.**
 1. Simpan `approvalId` dari jawaban; `appr_request_get` memberi statusnya, dan `langkah_berikutnya` di jawabannya menyebut tool berikutnya beserta ID yang sudah diketahui (mis. STT yang sudah jadi -> `gr_get`, lalu `pi_create`).
 2. Tanpa `approvalId`: `appr_requests_list` dengan `mine: true`; `sejak` untuk yang diajukan atau diputus sejak suatu tanggal. Yang masih menunggu orang (`Pending`, `NeedsCheck`) selalu di halaman pertama. Dengan `page` atau `limit` jawabannya `{ data, total, page, limit }`, tanpa keduanya larik 100 baris pertama.
-3. Pengajuan yang disetujui tetapi gagal dijalankan tetap `Pending`: pengaju mendapat pemberitahuan berisi sebabnya, dan untuk `ai_tool:*` sebabnya juga ada di `payload.lastError`. Sampaikan sebabnya; jangan mengirim ulang panggilannya selama pengajuan itu masih menunggu, karena keduanya bisa disetujui.
+3. Pengajuan yang disetujui tetapi gagal dijalankan tetap `Pending`: pengaju mendapat pemberitahuan berisi sebabnya, dan untuk `ai_tool:*` sebabnya juga ada di `payload.lastError`. Sampaikan sebabnya; jangan mengirim ulang panggilannya selama pengajuan itu masih menunggu, karena keduanya bisa disetujui. Bila isinya yang harus berubah (mis. stok opname sudah basi; pesannya menyebut barangnya dan stoknya dari berapa menjadi berapa), ganti pengajuannya (butir 5).
 4. Pengajuan `ai_tool:*` yang diminta revisi sudah ditutup sebagai `Rejected` (pengajuan lama bisa masih `NeedsRevision`): perbaikannya adalah panggilan baru dengan `idempotencyKey` baru, dikirim satu kali. Sesudah ada panggilan lain ke tool yang sama, `langkah_berikutnya` tidak lagi menyebut tool itu, tetapi menunjuk permintaan atau data yang lebih baru untuk diperiksa.
+5. **Mengganti:** kirim panggilan yang benar dengan argumen tambahan `menggantikan: <approvalId lama>`. Yang lama menjadi `Withdrawn` dan yang baru dibuat dalam satu transaksi. Bila yang lama sudah disetujui, sedang dijalankan, atau sudah digantikan yang lain: `APPROVAL_NOT_REPLACEABLE`, tidak ada yang diajukan atau dijalankan. Bila panggilan barunya tidak perlu persetujuan, yang lama ditarik dulu lalu panggilannya dijalankan; bila panggilan itu ditolak, yang lama tetap tertutup dan jawabannya menyebutkannya, dan panggilan perbaikannya boleh memakai `menggantikan` yang sama. Lupa menyertakannya: kirim ulang panggilan yang sama dengan `idempotencyKey` yang sama plus `menggantikan`; yang lama ditutup dan tidak ada yang dijalankan lagi. Tool persetujuan sendiri (`appr_*`) tidak menerima `menggantikan` (400, tidak ada yang ditutup).
+6. **Membatalkan:** `appr_withdraw`, untuk pengajuan sendiri yang `Pending` atau `NeedsRevision`, jenis apa pun. Tidak butuh `approval.decide`. PO kembali menjadi Draf biasa hanya bila tidak ada pengajuan lain yang masih menunggu untuknya; mengajukan PO (`po_submit`) menutup pengajuan lama PO itu, jadi hanya satu yang menunggu.
+7. **Yang sama persis:** permintaan `ai_tool:*` dengan tool dan argumen yang sama dalam 10 menit dijawab dengan yang sudah ada (`sudah_diajukan: true`, `approvalId` lama). Bila pengguna memang ingin dua transaksi yang sama, kirim dengan `memangKembar: true`. Persetujuan dokumen dan panggilan yang langsung dijalankan tidak diperiksa.
+8. **Kedaluwarsa:** `ai_tool:*` yang tidak diputus sampai `berlaku_sampai` (7 hari) menjadi `Expired` dan pengajunya diberi tahu; sesudah waktu itu menyetujuinya ditolak (409). Persetujuan dokumen tidak pernah kedaluwarsa.
 
 **Siapa yang boleh memutus (E7-R2).** Satu pemeriksaan untuk web, Telegram, dan AIRA, dijalankan sebelum apa pun:
 - aktor aktif, punya izin modul `approvals` (edit) dan capability `approval.decide`; bila tidak: 403 `APPROVAL_NOT_PERMITTED`;
@@ -163,6 +167,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 | [`appr_rule_delete`](#appr_rule_delete) | critical | tidak | `DELETE /api/approvals/rules/:id` |
 | [`appr_rule_update`](#appr_rule_update) | critical | tidak | `PUT /api/approvals/rules/:id` |
 | [`appr_rules_list`](#appr_rules_list) | read | - | `GET /api/approvals/rules` |
+| [`appr_withdraw`](#appr_withdraw) | write | ya | `POST /api/approvals/requests/:id/withdraw` |
 
 ## Rincian tool
 
@@ -596,7 +601,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 ### appr_requests_list
 
-**Ringkasan:** Daftar pengajuan approval, maks 100 per halaman: yang menunggu orang (Pending, NeedsCheck) selalu di atas, lalu yang terbaru. Untuk menindaklanjuti pekerjaan sendiri pakai mine = true, dan sejak untuk yang diajukan atau diputus sejak tanggal itu. Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan). Pengajuan dokumen yang butuh persetujuan (jenisnya ada di dokumen_tool toolset persetujuan) dan permintaan AIRA (ai_tool:<nama>).
+**Ringkasan:** Daftar pengajuan approval, maks 100 per halaman: yang menunggu orang (Pending, NeedsCheck) selalu di atas, lalu yang terbaru. Untuk menindaklanjuti pekerjaan sendiri pakai mine = true, dan sejak untuk yang diajukan atau diputus sejak tanggal itu. Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan), Withdrawn (ditarik atau diganti pengajunya), Expired (permintaan AIRA yang 7 hari tidak diputus). Pengajuan dokumen yang butuh persetujuan (jenisnya ada di dokumen_tool toolset persetujuan) dan permintaan AIRA (ai_tool:<nama>).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `view`)
@@ -888,4 +893,57 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 **Isi hasil:** Array aturan terurut documentType lalu minAmount.
 
 **Tool terkait:** [`appr_rule_create`](#appr_rule_create), [`appr_check`](#appr_check)
+
+### appr_withdraw
+
+**Ringkasan:** Pengaju menarik pengajuannya sendiri yang belum disetujui (Pending atau NeedsRevision), jenis apa pun: permintaan AIRA maupun persetujuan dokumen. Statusnya menjadi Withdrawn dan tidak bisa diputus atau diajukan ulang. Untuk memperbaiki permintaan, jangan ditarik dulu: kirim panggilan yang benar dengan argumen menggantikan.
+
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
+- **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `edit`)
+- **Catatan akses:** Hanya pengaju pengajuan itu; tidak butuh approval.decide.
+- **Handler:** `POST /api/approvals/requests/:id/withdraw` (src/routes/approvals.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID pengajuan (approvalId). |
+| `notes` | body | `string` | tidak | Alasan, paling panjang 500 karakter. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "appr_withdraw",
+  "args": {
+    "id": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "data": "<{ ok: true, id, status: \"Withdrawn\" }.>"
+}
+```
+
+**Isi hasil:** { ok: true, id, status: "Withdrawn" }.
+
+**Efek pembukuan/stok:** Tidak ada efek GL/stok: yang diajukan belum pernah dijalankan. PO kembali menjadi Draf biasa, dan draf produksi kembali ke Draft.
+
+**Teks konfirmasi:** Tarik pengajuan {id}? Permintaan itu tidak akan dijalankan.
+
+**Error umum**
+
+- 404: pengajuan tidak ada atau milik orang lain
+- 409 STALE_STATUS: pengajuan sudah disetujui, ditolak, ditarik, kedaluwarsa, sedang dijalankan, atau Perlu Cek; tidak ada perubahan
+- 409 SCHEDULE_OTHER_MAKER: pengajuan ini berasal dari jadwal yang tokennya dibuat orang lain
+
+**Tool terkait:** [`appr_request_get`](#appr_request_get), [`appr_requests_list`](#appr_requests_list)
 

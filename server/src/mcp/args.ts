@@ -8,7 +8,7 @@ import type { ToolDef, ToolParam } from '../ai/types';
 
 export const CLEAR_ARG = 'kosongkan';
 /** Arguments of the MCP layer itself; they are known to every tool. */
-const LAYER_ARGS: ReadonlySet<string> = new Set(['idempotencyKey', 'sudahDicek']);
+export const LAYER_ARGS: ReadonlySet<string> = new Set(['idempotencyKey', 'sudahDicek', 'menggantikan', 'memangKembar']);
 const MAX_IGNORED = 20;
 const MAX_NAME = 60;
 

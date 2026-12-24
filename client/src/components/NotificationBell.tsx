@@ -4,6 +4,7 @@ import {
   Ban,
   Bell,
   Bot,
+  CalendarClock,
   CheckCheck,
   ClipboardCheck,
   CreditCard,
@@ -69,6 +70,7 @@ const TYPE_META: Record<string, { icon: LucideIcon; tone: Tone }> = {
   aira_daily_summary: { icon: Bot, tone: 'info' },
   aira_monitor: { icon: Bot, tone: 'warning' },
   approval_failed: { icon: FileWarning, tone: 'warning' },
+  approval_expired: { icon: CalendarClock, tone: 'warning' },
 };
 
 const FALLBACK_META = { icon: Info, tone: 'info' as Tone };

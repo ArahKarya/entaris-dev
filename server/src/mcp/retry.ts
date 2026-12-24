@@ -76,11 +76,17 @@ async function fatesOf(row: McpCallLog, args: Record<string, unknown> | null = n
   return { call, press: await pressFate(row.approvalId ?? (call.kind === 'recorded' ? call.approvalId : null)) };
 }
 
+/** `menggantikan` the call of this row carried, or replaced later (replaceCall.replaceLate). */
+export const replacedBy = (stored: unknown): { menggantikan?: string } => {
+  const id = (stored as { menggantikan?: unknown } | null)?.menggantikan;
+  return typeof id === 'string' ? { menggantikan: id } : {};
+};
+
 /** Stores the answer that was lost, so the row says what happened. */
 export async function settleRecorded(row: McpCallLog, fate: Extract<CallFate, { kind: 'recorded' }>, note?: string): Promise<void> {
   await finishClaimed(row.id, {
     decision: fate.decision, httpStatus: fate.httpStatus, approvalId: fate.approvalId, durationMs: row.durationMs, error: note,
-    resultJson: fate.result.structured as Prisma.InputJsonValue,
+    resultJson: { ...fate.result.structured, ...replacedBy(row.resultJson) } as Prisma.InputJsonValue,
   });
   if (fate.facts) await recordFacts({ id: row.id }, fate.facts);
 }
@@ -195,6 +201,13 @@ export async function checkedWarning(rows: readonly McpCallLog[], readTool: stri
 
 const PRESS_STATE: Record<string, string> = { Pending: 'masih menunggu pengguna menekan Jalankan', [AI_TOOL_EXECUTING]: 'sedang dijalankan', Approved: 'sudah dijalankan pengguna' };
 
+/** `message` when an identical request answers for the call. */
+export const sameRequestMessage = (at: Date): string => `Tidak diajukan lagi: permintaan yang sama persis sudah diajukan pukul ${clock(at)} dan belum selesai. Beri tahu pengguna bahwa permintaan itu masih diproses. `
+  + 'Hanya bila pengguna memang menginginkan transaksi kedua yang sama, kirim lagi dengan memangKembar: true dan idempotencyKey baru.';
+
+/** Warning on a request identical to one that was approved a moment ago. */
+export const approvedTwinWarning = (at: Date): string => `Sama persis dengan permintaan pukul ${clock(at)} yang sudah disetujui. Bila ini pengulangan, tarik yang baru ini dengan appr_withdraw, dan beri tahu pengguna.`;
+
 /** Warning on a call that runs, or waits for its person's press, although an earlier one deserves a look. */
 export function warningFor({ otherUnknown, twin, pressTwin }: EarlierCalls, readTool: string): string | undefined {
   const parts = [
@@ -237,7 +250,7 @@ export async function resolveUncertainCall(input: { callId: string; outcome: Res
       where: { id: row.id, decision: 'uncertain' },
       data: done
         ? {
-          decision: 'allowed', error: CLOSED_AS_RECORDED, resultJson: answer as Prisma.InputJsonValue,
+          decision: 'allowed', error: CLOSED_AS_RECORDED, resultJson: { ...answer, ...replacedBy(row.resultJson) } as Prisma.InputJsonValue,
           ...(fate.kind === 'recorded' ? { decision: fate.decision, httpStatus: fate.httpStatus, approvalId: fate.approvalId } : {}),
         }
         : { decision: 'error', error: 'belum_tercatat', idempotencyKey: null },

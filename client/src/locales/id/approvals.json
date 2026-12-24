@@ -35,7 +35,9 @@
     "Approved": "Disetujui",
     "Rejected": "Ditolak",
     "NeedsRevision": "Perlu Revisi",
-    "NeedsCheck": "Perlu Cek"
+    "NeedsCheck": "Perlu Cek",
+    "Withdrawn": "Ditarik",
+    "Expired": "Kedaluwarsa"
   },
   "actions": {
     "detail": "Detail",
@@ -46,6 +48,7 @@
     "editResubmit": "Edit & Ajukan Ulang",
     "alreadyRecorded": "Sudah Tercatat",
     "notRecorded": "Belum Tercatat",
+    "withdraw": "Tarik",
     "viewDocument": "Lihat Dokumen",
     "close": "Tutup",
     "cancel": "Batal",
@@ -65,6 +68,8 @@
     "requestedBy": "oleh {{name}} ({{role}})",
     "detailAria": "Detail pengajuan {{type}}",
     "toast": {
+      "withdrawn": "Pengajuan ditarik.",
+      "withdrawFailed": "Gagal menarik pengajuan.",
       "approvedWithDocument": "Disetujui. {{number}} dibuat.",
       "approved": "Disetujui.",
       "approveFailed": "Gagal approve.",
@@ -84,6 +89,10 @@
       "revisionClosed": "Pengajuan ditutup sebagai Ditolak. Pengaju diberi tahu alasannya untuk mengajukan yang baru."
     },
     "needsCheckHint": "Eksekusi terputus dan mungkin sudah tercatat. Periksa datanya dulu: bila sudah ada, pilih Sudah Tercatat; bila belum, pilih Belum Tercatat lalu setujui lagi.",
+    "withdrawDialog": {
+      "title": "Tarik pengajuan ini?",
+      "description": "Pengajuan {{type}} ditutup dan tidak bisa disetujui lagi. Belum ada yang tercatat darinya. Bila masih diperlukan, ajukan yang baru."
+    },
     "reasonDialog": {
       "revisionTitle": "Minta Edit (Kembalikan ke Staff)",
       "rejectTitle": "Tolak Pengajuan",

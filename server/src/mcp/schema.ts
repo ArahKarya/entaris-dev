@@ -57,13 +57,18 @@ export const IDEMPOTENCY_PROP: JsonSchema = {
 };
 
 const CHECKED_PROP: JsonSchema = { type: 'boolean', description: 'true sesudah data diperiksa karena jawaban needs_check.' };
+const REPLACES_PROP: JsonSchema = { type: 'string', description: 'approvalId permintaan sendiri yang digantikan panggilan ini.' };
+const TWIN_PROP: JsonSchema = { type: 'boolean', description: 'true bila permintaan kedua yang sama persis memang disengaja.' };
 
 const clearProp = (names: string[]): JsonSchema => ({
   type: 'array', items: { type: 'string', enum: names },
   description: 'Nama argumen yang isinya dihapus. Hanya ini yang mengosongkan; null dan teks kosong dianggap tidak dikirim.',
 });
 
-/** JSON Schema input satu tool. Tool write/critical mendapat argumen opsional `idempotencyKey` dan `sudahDicek`. */
+/** Tools about approval requests and rules: `menggantikan` there could close the very request the call works on. */
+export const takesReplaces = (tool: Pick<ToolDef, 'handler'>): boolean => !tool.handler.split(' ')[1].startsWith('/api/approvals/');
+
+/** JSON Schema input satu tool. Tool write/critical mendapat argumen opsional tentang panggilannya sendiri. */
 export function inputSchemaFor(tool: ToolDef): JsonSchema {
   let schema: JsonSchema;
   if (tool.params?.length) {
@@ -77,6 +82,7 @@ export function inputSchemaFor(tool: ToolDef): JsonSchema {
     const properties = {
       ...(schema.properties as Record<string, JsonSchema>), ...(clearable.length ? { [CLEAR_ARG]: clearProp(clearable) } : {}),
       idempotencyKey: IDEMPOTENCY_PROP, sudahDicek: CHECKED_PROP,
+      ...(takesReplaces(tool) ? { menggantikan: REPLACES_PROP } : {}), memangKembar: TWIN_PROP,
     };
     schema = { ...schema, properties };
   }

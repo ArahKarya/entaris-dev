@@ -188,6 +188,7 @@ async function queue(f: Fixture): Promise<string> {
     actor: { id: f.requester.userId, fullName: 'Uji AIRA', role: f.requester.role, airaJabatan: null },
     tokenName: `it${Y}`,
     channel: 'panel',
+    intendedTwin: true,
   });
   return approvalId;
 }

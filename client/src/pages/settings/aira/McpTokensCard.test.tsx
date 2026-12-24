@@ -12,7 +12,7 @@ import { clientConfig, type McpTokenRow, kindChange, newTokenForm, tokenBody, ty
 const OLD: McpTokenRow = {
   id: 't1', name: 'aira-lama', prefix: 'entmcp_abc', status: 'active', defaultActorUserId: 'u1', defaultActorName: 'Adi Admin', expiresAt: null, lastUsedAt: null, lastUsedIp: null,
   createdAt: '2026-01-05T00:00:00Z', rateLimitPerMin: 120, tokenKind: null, allUsers: true, allowPrivileged: true, allowedUserIds: [], allowedUsers: [], maxTier: null, allowedToolsets: [], listView: 'penuh', listToolsets: [], unlimited: true,
-  actsAsSuperAdmin: true, unconfirmedSuperAdmins: [], createdByName: 'Adi Admin',
+  actsAsSuperAdmin: true, unconfirmedSuperAdmins: [], createdByName: 'Adi Admin', waitingRequests: 0,
 };
 const PEOPLE = [
   { id: 'u1', fullName: 'Adi Admin', role: 'Admin', airaTier: 'direct', superAdmin: true, privileged: true },
@@ -119,6 +119,25 @@ describe('McpTokensCard', { timeout: 30_000 }, () => {
     fireEvent.click(await tick('Budi Kasir'));
     press('Simpan');
     await waitFor(() => expect(patch).toHaveBeenCalledWith('/ai/mcp/tokens/t1', { allUsers: false, allowPrivileged: false, allowedUserIds: ['u2'] }), WAIT);
+  });
+
+  it('revoking leaves the waiting requests alone unless the box is ticked, and is asked only when there are any', async () => {
+    show([OLD, { ...OLD, id: 't2', name: 'aira-bocor', waitingRequests: 3 }]);
+    post.mockResolvedValue({ data: {} });
+    const revoke = async (index: number, ticked: boolean) => {
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Cabut' }, WAIT))[index]);
+      const dialog = within(await screen.findByRole('alertdialog', {}, WAIT));
+      const box = dialog.queryByRole('checkbox', { name: /Tolak juga 3 permintaan/ });
+      expect(box !== null).toBe(index === 1);
+      if (box) expect(box).not.toBeChecked();
+      if (ticked) fireEvent.click(box!);
+      fireEvent.click(dialog.getByRole('button', { name: 'Cabut token' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull(), WAIT);
+    };
+    await revoke(0, false);
+    await revoke(1, true);
+    await revoke(1, false);
+    expect(post.mock.calls).toEqual([['/ai/mcp/tokens/t1/revoke', {}], ['/ai/mcp/tokens/t2/revoke', { rejectRequests: true }], ['/ai/mcp/tokens/t2/revoke', {}]]);
   });
 
   it('an expired token can be given a new date; a revoked one cannot be changed', async () => {

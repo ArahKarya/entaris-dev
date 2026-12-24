@@ -8,15 +8,17 @@ import { logger } from '../lib/logger';
 import { getTool } from '../ai/registry';
 import type { ToolDef } from '../ai/types';
 import { approvalsLink, entarisLink } from '../services/approvalGate';
+import { closeReplacedInTx } from '../services/approvalWithdraw';
 import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
 import { canRunOwnRequests, HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx, otherRequiredRole } from '../services/approvalAuthority';
-import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
+import { requestOriginInTx, type RequestSession, scheduleMaker } from '../services/approvalOrigin';
 import { notifyApprovers, notifyUsers } from '../services/approvalNotice';
 import { redactForStorage } from '../utils/redact';
 import { toolShape } from './args';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
+import { findTwinInTx, waitsUntil } from './requestAge';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType, approvalIdempotencyKey, CONFIRM_SELF, CONFIRM_SELF_HOURS } from './constants';
@@ -45,6 +47,8 @@ export interface QueuedToolPayload {
   idempotencyKey?: string;
   /** args.toolShape of the tool when the request was made; absent on requests from before 13.V1. */
   toolShape?: string;
+  /** When it closes without a decision (mcp/requestExpiry.ts); none on requests older than that rule. */
+  expiresAt?: string;
   /** `approvalId`: the route made a request for the document instead of the document. */
   result?: { status: number; at: string; summary: unknown; approvalId?: string; facts?: PostedFacts };
   /** The guard option this request comes from: only a person decides it (approvalAuthority.assertPersonDecides). */
@@ -74,6 +78,10 @@ export interface QueueInput {
   heldBy?: AiraSwitchKey;
   /** The requester runs it with one press (toolPolicy row 6), instead of somebody else's decision. */
   confirmSelf?: boolean;
+  /** Own request this one takes the place of; both happen or neither. */
+  replaces?: string;
+  /** The person wants it a second time: an identical request does not answer for it. */
+  intendedTwin?: boolean;
   now?: Date;
 }
 
@@ -98,13 +106,20 @@ async function ownRunMessage(requestId: string, digest: RequestDigest, role: str
 export interface QueuedCall {
   approvalId: string;
   confirm: string;
-  /** Guard option that made it wait for a person's decision. */
+  /** Guard option that made it wait for a person's decision, also when an earlier request answers. */
   heldBy?: AiraSwitchKey;
   /** Set when the requester runs it: until when. */
   expiresAt?: Date;
+  /** Until when somebody else can decide it. */
+  waitsUntil?: string;
+  /** When the identical request was made that answers for this call: nothing new was made. */
+  sameAs?: Date;
+  /** When an identical request was made that has been approved since. */
+  approvedTwin?: Date;
 }
 
 export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
+  const now = input.now ?? new Date();
   const digest = await describeRequest(input.tool, input.args, input.actor);
   const { amount, amountState, contentHash, fixedContent, summary } = digest;
   const confirm = summary.judul;
@@ -112,6 +127,7 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
   // A rule leaves it to a role the requester does not have: their own press would be refused, so that role decides.
   const toOtherRole = !!input.confirmSelf && !!(await otherRequiredRole(prisma, { documentType, amount, amountState, requiredRole: null }, input.actor.role));
   const heldBy = input.heldBy ?? (toOtherRole ? 'konfirmasi_sendiri' : undefined);
+  const expiresAt = input.confirmSelf && !toOtherRole ? new Date(now.getTime() + CONFIRM_SELF_HOURS * 3_600_000) : undefined;
   const payload: QueuedToolPayload = {
     tool: input.tool.name,
     args: input.args,
@@ -128,27 +144,46 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
     ...(input.ref ? { ref: input.ref } : {}),
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     ...(heldBy ? { [HUMAN_ONLY_FIELD]: heldBy } : {}),
+    ...(expiresAt ? {} : { expiresAt: waitsUntil(now) }),
   };
   const session: RequestSession = {
     userId: input.actor.id, role: input.actor.role, via: 'mcp', mcpTokenId: input.tokenId, mcpTool: input.tool.name,
     mcpChannel: input.channel ?? undefined, mcpRef: input.ref?.slice(0, 200),
   };
-  const expiresAt = input.confirmSelf && !toOtherRole ? new Date((input.now ?? new Date()).getTime() + CONFIRM_SELF_HOURS * 3_600_000) : undefined;
-  const req = await prisma.$transaction(async (tx) => tx.approvalRequest.create({
-    data: {
-      documentType,
-      amount,
-      amountState,
-      contentHash,
-      payload: payload as unknown as Prisma.InputJsonValue,
-      status: 'Pending',
-      requestedBy: input.actor.id,
-      requiredRole: await snapshotRequiredRoleInTx(tx, documentType, amount, amountState),
-      notes: confirm || null,
-      ...(expiresAt ? { confirmMode: CONFIRM_SELF, expiresAt } : {}),
-      ...(await requestOriginInTx(tx, session, input.actor.id)),
-    },
-  }));
+  const { replaces } = input;
+  const { req, twin } = await prisma.$transaction(async (tx) => {
+    // One that waits for the person's own press is only warned about (retry.warningFor).
+    const found = input.intendedTwin || expiresAt ? null : await findTwinInTx(tx, {
+      requestedBy: input.actor.id, documentType, args: input.args, contentHash, scheduledBy: await scheduleMaker(tx, session), replaces, heldBy, now,
+    });
+    const answers = !!found && found.status !== 'Approved';
+    if (replaces) await closeReplacedInTx(tx, session, replaces, { resent: answers });
+    if (answers) {
+      // Refused at the limit of batas_pending like any other call: nothing about that option changes.
+      await requestOriginInTx(tx, session, input.actor.id);
+      return { req: null, twin: found };
+    }
+    const made = await tx.approvalRequest.create({
+      data: {
+        documentType,
+        amount,
+        amountState,
+        contentHash,
+        payload: payload as unknown as Prisma.InputJsonValue,
+        status: 'Pending',
+        requestedBy: input.actor.id,
+        requiredRole: await snapshotRequiredRoleInTx(tx, documentType, amount, amountState),
+        notes: confirm || null,
+        ...(expiresAt ? { confirmMode: CONFIRM_SELF, expiresAt } : {}),
+        ...(await requestOriginInTx(tx, session, input.actor.id)),
+      },
+    });
+    return { req: made, twin: found };
+  });
+  if (!req) {
+    const { [HUMAN_ONLY_FIELD]: waitsFor, expiresAt: end, confirm: asked } = twin!.payload as unknown as QueuedToolPayload;
+    return { approvalId: twin!.id, confirm: asked, heldBy: waitsFor, waitsUntil: end, sameAs: twin!.createdAt };
+  }
   const link = approvalsLink(req.id);
   if (expiresAt) {
     // A type of its own, so Telegram adds no Setuju button.
@@ -170,7 +205,7 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
     message: `${[asked, messageLines(digest)].filter(Boolean).join('\n')}${footer}`,
     groupMessage: `${asked}${footer}`,
   });
-  return { approvalId: req.id, confirm, ...(heldBy ? { heldBy } : {}) };
+  return { approvalId: req.id, confirm, ...(heldBy ? { heldBy } : {}), waitsUntil: payload.expiresAt, ...(twin ? { approvedTwin: twin.createdAt } : {}) };
 }
 
 const heldAfterUncertain = (heldBy: AiraSwitchKey): string => `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan panggilan sebelumnya ke tool ini hasilnya belum pasti. `

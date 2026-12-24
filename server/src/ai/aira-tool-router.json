@@ -1932,7 +1932,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Daftar pengajuan approval, maks 100 per halaman: yang menunggu orang (Pending, NeedsCheck) selalu di atas, lalu yang terbaru. Untuk menindaklanjuti pekerjaan sendiri pakai mine = true, dan sejak untuk yang diajukan atau diputus sejak tanggal itu. Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan). Pengajuan dokumen yang butuh persetujuan (jenisnya ada di dokumen_tool toolset persetujuan) dan permintaan AIRA (ai_tool:<nama>).",
+      "desc": "Daftar pengajuan approval, maks 100 per halaman: yang menunggu orang (Pending, NeedsCheck) selalu di atas, lalu yang terbaru. Untuk menindaklanjuti pekerjaan sendiri pakai mine = true, dan sejak untuk yang diajukan atau diputus sejak tanggal itu. Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan), Withdrawn (ditarik atau diganti pengajunya), Expired (permintaan AIRA yang 7 hari tidak diputus). Pengajuan dokumen yang butuh persetujuan (jenisnya ada di dokumen_tool toolset persetujuan) dan permintaan AIRA (ai_tool:<nama>).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -31300,6 +31300,61 @@
       ],
       "related": [
         "wh_update"
+      ]
+    },
+    {
+      "name": "appr_withdraw",
+      "group": "Akuntansi",
+      "toolset": "persetujuan",
+      "module": "approvals",
+      "desc": "Pengaju menarik pengajuannya sendiri yang belum disetujui (Pending atau NeedsRevision), jenis apa pun: permintaan AIRA maupun persetujuan dokumen. Statusnya menjadi Withdrawn dan tidak bisa diputus atau diajukan ulang. Untuk memperbaiki permintaan, jangan ditarik dulu: kirim panggilan yang benar dengan argumen menggantikan.",
+      "risk": "write",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi"
+      ],
+      "input": {
+        "id": "string",
+        "notes": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID pengajuan (approvalId)."
+        },
+        {
+          "name": "notes",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Alasan, paling panjang 500 karakter."
+        }
+      ],
+      "output": {
+        "status": "string"
+      },
+      "outputSummary": "{ ok: true, id, status: \"Withdrawn\" }.",
+      "handler": "POST /api/approvals/requests/:id/withdraw",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": true,
+      "postingEffect": "Tidak ada efek GL/stok: yang diajukan belum pernah dijalankan. PO kembali menjadi Draf biasa, dan draf produksi kembali ke Draft.",
+      "confirm_template": "Tarik pengajuan {id}? Permintaan itu tidak akan dijalankan.",
+      "accessNote": "Hanya pengaju pengajuan itu; tidak butuh approval.decide.",
+      "errors": [
+        "404: pengajuan tidak ada atau milik orang lain",
+        "409 STALE_STATUS: pengajuan sudah disetujui, ditolak, ditarik, kedaluwarsa, sedang dijalankan, atau Perlu Cek; tidak ada perubahan",
+        "409 SCHEDULE_OTHER_MAKER: pengajuan ini berasal dari jadwal yang tokennya dibuat orang lain"
+      ],
+      "related": [
+        "appr_request_get",
+        "appr_requests_list"
       ]
     },
     {

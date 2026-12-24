@@ -55,6 +55,8 @@ export async function ownPressAnswer(approvalId: string, readTool: string, now: 
       if (!payload.lastErrorAt) return ended('expired', 'Permintaan ini kedaluwarsa dan tidak dijalankan. Bila pengguna masih menginginkannya, kirim lagi dengan idempotencyKey baru.');
       return ended('expired', `Permintaan ini kedaluwarsa, dan percobaan menjalankannya gagal atau terputus. Periksa dulu dengan ${readTool} apakah datanya sudah tercatat. Bila belum dan pengguna masih menginginkannya, kirim lagi dengan idempotencyKey baru.`);
     }
+    case 'Withdrawn':
+      return ended('withdrawn', 'Permintaan ini sudah ditarik dan tidak dijalankan. Bila pengguna memintanya lagi, kirim dengan idempotencyKey baru.');
     default:
       return ended('rejected', 'Permintaan ini ditolak dan tidak dijalankan. Bila pengguna memintanya lagi, kirim dengan idempotencyKey baru.', { alasan: request.notes === payload.confirm ? null : request.notes });
   }

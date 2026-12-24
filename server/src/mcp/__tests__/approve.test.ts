@@ -4,7 +4,8 @@ const m = vi.hoisted(() => {
   process.env.JWT_SECRET = 'unit-test-jwt-secret-value-0123456789';
   return {
     db: {
-      approvalRequest: { updateMany: vi.fn(), update: vi.fn().mockResolvedValue({}), create: vi.fn(), findUnique: vi.fn() },
+      approvalRequest: { updateMany: vi.fn(), update: vi.fn().mockResolvedValue({}), create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+      $executeRaw: vi.fn().mockResolvedValue(0),
       user: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([{ id: 'u1', airaEnabled: true, airaTier: 'standard' }]) },
       purchaseOrder: { findUnique: vi.fn() },
       airaSwitch: { findMany: vi.fn().mockResolvedValue([]) },
@@ -60,7 +61,7 @@ describe('queueToolCall', () => {
       actor: { id: 'u1', fullName: 'Budi', role: 'Accountant', airaJabatan: 'Kasir' },
       tokenName: 'aira-dev', channel: 'whatsapp', ref: 'wa:1', idempotencyKey: 'k',
     });
-    expect(r).toEqual({ approvalId: 'apr-9', confirm: 'Pakai uang muka #0a3f1c2e senilai 150000? [teks agen]' });
+    expect(r).toEqual({ approvalId: 'apr-9', confirm: 'Pakai uang muka #0a3f1c2e senilai 150000? [teks agen]', waitsUntil: expect.any(String) });
     const data = m.db.approvalRequest.create.mock.calls[0][0].data;
     // The database here holds no such deposit: an argument named amount is not taken for the value (13.A1a).
     expect(data).toMatchObject({ documentType: 'ai_tool:cdep_apply', status: 'Pending', requestedBy: 'u1', amount: null, amountState: 'tidak_diketahui', contentHash: expect.any(String) });

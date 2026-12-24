@@ -116,6 +116,7 @@ const ROUTES: readonly ApiMount[] = [
   ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
   ['/temporary-delivery-notes', requirePerm('delivery_order'), temporaryDeliveryNotesRouter],
   ['/inventory', open, inventoryRouter],
+  ['/stock-opname', requirePerm('stock_opname'), stockOpnameRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
   ['/notifications', open, notificationsRouter],
   ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],

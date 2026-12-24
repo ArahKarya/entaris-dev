@@ -65,8 +65,16 @@ async function assertRoomForRequest(tx: Tx, requestedBy: string, now: Date): Pro
   );
 }
 
-/** Origin columns of a request made or resubmitted for `requestedBy` in `session`. Throws AIRA_PENDING_LIMIT (409). */
+/**
+ * Origin columns of a request made or resubmitted for `requestedBy` in `session`. A request it takes the
+ * place of (`mcpReplaces`) is closed first, in the same transaction: never two waiting, never none.
+ * Throws AIRA_PENDING_LIMIT (409), and what closeReplacedInTx throws.
+ */
 export async function requestOriginInTx(tx: Tx, session: RequestSession | undefined, requestedBy: string, now = new Date()): Promise<RequestOrigin> {
+  if (session?.via === 'mcp' && session.mcpReplaces) {
+    const { closeReplacedInTx } = await import('./approvalWithdraw');
+    await closeReplacedInTx(tx, session, session.mcpReplaces);
+  }
   // A call approved by a person that asks for its document's own approval replaces the request it came from.
   if (session?.via === 'mcp' && !session.mcpApprovalId) await assertRoomForRequest(tx, requestedBy, now);
   return {
