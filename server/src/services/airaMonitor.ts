@@ -102,10 +102,13 @@ function registryAlert({ loaded, skipped }: RegistryState): Alert[] {
   }
   if (!skipped.length) return [];
   const names = [...skipped].sort();
+  const shown = names.slice(0, MAX_NAMES).join(', ');
   return [{
     key: `registry:skipped:${names.join(',')}`,
     title: `${names.length} tool AIRA tidak dimuat`,
-    message: `Tool ini salah di daftar server dan tidak bisa dipakai agen: ${names.slice(0, MAX_NAMES).join(', ')}${names.length > MAX_NAMES ? `, dan ${names.length - MAX_NAMES} lainnya` : ''}. Tool lain tetap jalan.`,
+    message: names.length > MAX_NAMES
+      ? `Tool ini salah di daftar server dan tidak bisa dipakai agen: ${shown}, dan ${names.length - MAX_NAMES} lainnya. Tool lain tetap jalan.`
+      : `Tool ini salah di daftar server dan tidak bisa dipakai agen: ${shown}. Tool lain tetap jalan.`,
   }];
 }
 
@@ -120,6 +123,13 @@ function surgeAlert({ today: count, average, high }: Surge, day: string, isToday
       : `Agen memposting langsung ${count} kali pada ${dayText(day, true)}; biasanya ${usual} per hari. Tidak ada yang dihentikan. Periksa riwayat panggilan bila ini tidak Anda duga.`,
     link: `/settings?tab=agentic&posted=true&startDate=${day}&endDate=${day}`,
   }];
+}
+
+/** Names and last days of the tokens. Each of the three wordings has its own dictionary entry: words inside the list itself are not translated. */
+function tokenText(tokens: { name: string; day: string }[]): string {
+  if (tokens.length === 1) return `Token "${tokens[0].name}" berlaku sampai ${dayText(tokens[0].day, true)}`;
+  const shown = tokens.slice(0, MAX_NAMES).map((t) => `"${t.name}" (${dayText(t.day, true)})`).join('; ');
+  return `Token ini hampir habis: ${shown}${tokens.length > MAX_NAMES ? `; dan ${tokens.length - MAX_NAMES} token lainnya` : ''}`;
 }
 
 /**
@@ -139,12 +149,11 @@ async function tokenAlert(now: Date): Promise<Alert[]> {
   const fresh = expiring.filter((t) => !told.has(t.tag));
   if (!fresh.length) return [];
   const advice = 'Sesudah itu semua panggilannya ditolak. Buat token baru di Pengaturan > AIRA (MCP), pasang di engine AIRA, lalu cabut yang lama.';
-  const names = fresh.slice(0, MAX_NAMES).map((t) => `Token "${t.name}" berlaku sampai ${dayText(t.day, true)}`).join('; ');
   const title = `${fresh.length > 1 ? `${fresh.length} token` : 'Token'} AIRA hampir habis`;
   return [{
     key: `${TOKENS_KEY}${businessToday(now)}`,
     title,
-    message: `${names}${fresh.length > MAX_NAMES ? `; dan ${fresh.length - MAX_NAMES} token lainnya` : ''}. ${advice}`,
+    message: `${tokenText(fresh)}. ${advice}`,
     telegramMessage: `${fresh.length} token AIRA habis dalam ${TOKEN_NOTICE_DAYS} hari, yang pertama pada ${dayText(fresh[0].day, true)}. ${advice}`,
     tokens: fresh.map((t) => t.tag),
   }];

@@ -33,6 +33,7 @@ vi.mock('../../services/telegramService', async (original) => ({
   pushTelegramToUser: async (m: { title: string; message: string }) => { telegram.sent.push(m); },
 }));
 
+import { translateMessage } from '../../i18n/translateMessage';
 import { hashArgs } from '../../mcp/callLog';
 import { purgeCallHistory } from '../../mcp/callRetention';
 import { forgetReadiness } from '../../mcp/readiness';
@@ -76,6 +77,8 @@ const world = (fn: (s: World) => Promise<void>) => () => inRollback(state, async
 });
 
 const party = (label: string) => ({ name: `IT-13O2 ${label} ${Math.random().toString(36).slice(2, 8)}`, partyType: 'Customer' });
+/** Indonesian words of the alert texts; none may be left in the English one. */
+const LEFT_IN_INDONESIAN = /berlaku sampai|hampir habis|lainnya|\bdan\b|Sesudah|Tool ini/;
 const alertsOf = (tx: Tx, p: Person) => tx.notification.findMany({ where: { userId: p.userId, type: AIRA_MONITOR_TYPE }, orderBy: { createdAt: 'asc' } });
 const row = (token: McpToken, p: Person, createdAt: Date, over: Record<string, unknown> = {}) => ({
   tokenId: token.id, actorUserId: p.userId, tool: 'je_create', risk: 'critical', argsHash: hashArgs({ createdAt }), decision: 'allowed', httpStatus: 201,
@@ -201,6 +204,13 @@ d('Monitoring of the AIRA layer', () => {
     expect([await runAiraMonitor(new Date()), await runAiraMonitor(new Date())]).toEqual([1, 0]);
     expect((await alertsOf(tx, admin)).map((n) => n.message)).toContainEqual(expect.stringContaining('je_create, pay_record'));
     expect((await mcp.api(admin, 'GET', '/ai/mcp/monitor')).body.registry).toEqual({ loaded: expect.any(Number), skipped: ['je_create', 'pay_record'] });
+
+    registry.skipped = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'];
+    expect(await runAiraMonitor(new Date())).toBe(1);
+    const english = (await alertsOf(tx, admin)).map((n) => translateMessage(n.message, 'en'));
+    expect(english).toContainEqual(expect.stringContaining('agents cannot use them: je_create, pay_record. Other tools keep working.'));
+    expect(english).toContainEqual(expect.stringContaining('agents cannot use them: a1, a2, a3, a4, a5, and 2 more. Other tools keep working.'));
+    expect(english.filter((m) => LEFT_IN_INDONESIAN.test(m))).toEqual([]);
   }), 60_000);
 
   it('a surge is told once a day and stops nothing: level Langsung goes on without a button', world(async ({ tx, admin, token }) => {
@@ -253,8 +263,12 @@ d('Monitoring of the AIRA layer', () => {
     for (let i = 0; i < 6; i++) await expiring(`IT-13O2 ${i}`, wib('12 09:00'));
     expect(await runAiraMonitor(wib('10 09:00'))).toBe(1);
     const [alert] = await alertsOf(tx, admin);
-    expect(alert).toMatchObject({ title: '7 token AIRA hampir habis', message: expect.stringContaining(`Token "${lure}" berlaku sampai 11 Mar 2614`) });
-    expect(alert.message).toContain('dan 2 token lainnya');
+    expect(alert).toMatchObject({ title: '7 token AIRA hampir habis', message: expect.stringContaining(`Token ini hampir habis: "${lure}" (11 Mar 2614); "IT-13O2 `) });
+    expect(alert.message).toContain('(12 Mar 2614); dan 2 token lainnya. Sesudah itu');
+    const english = translateMessage(alert.message, 'en');
+    expect(english).toContain(`These tokens are about to expire: "${lure}" (11 Mar 2614); "IT-13O2 `);
+    expect(english).toContain('(12 Mar 2614); and 2 more tokens. After that');
+    expect(english).not.toMatch(LEFT_IN_INDONESIAN);
     await vi.waitFor(() => expect(telegram.sent).toHaveLength(1));
     expect(telegram.sent[0].message).toContain('7 token AIRA');
     expect(JSON.stringify(telegram.sent)).not.toContain('entaris-login');
@@ -266,10 +280,16 @@ d('Monitoring of the AIRA layer', () => {
     await expiring('IT-13O2 baru', wib('13 09:00'));
     expect(await runAiraMonitor(new Date())).toBe(1);
     await expiring('IT-13O2 susulan', wib('13 09:00'));
+    await expiring('IT-13O2 kedua. Susulan', wib('13 09:00'));
     expect(await runAiraMonitor(new Date())).toBe(0);
     vi.setSystemTime(wib('12 08:00'));
     expect([await runAiraMonitor(new Date()), await runAiraMonitor(new Date())]).toEqual([1, 0]);
     expect((await alertsOf(tx, admin)).slice(1).map((n) => n.message)).toEqual([expect.stringContaining('"IT-13O2 baru"'), expect.stringContaining('"IT-13O2 susulan"')]);
+    // Two tokens, all named; a full stop in a name does not cut the text.
+    const two = translateMessage((await alertsOf(tx, admin))[2].message, 'en');
+    expect(two).toContain('"IT-13O2 kedua. Susulan" (13 Mar 2614)');
+    expect(two).toContain('(13 Mar 2614). After that');
+    expect(two).not.toMatch(LEFT_IN_INDONESIAN);
   }), 60_000);
 
   it('a history of two days, or a handful of postings, is no surge', world(async ({ tx, admin, token }) => {
@@ -299,7 +319,9 @@ d('Monitoring of the AIRA layer', () => {
       expiringTokens: [{ id: soon.id, name: 'IT-13O2 token', expiresAt: wib('20 09:00').toISOString() }],
     });
     expect([await runAiraMonitor(new Date()), await runAiraMonitor(new Date())]).toEqual([1, 0]);
-    expect((await alertsOf(tx, admin))[0].message).toContain('Token "IT-13O2 token" berlaku sampai 20 Mar 2614.');
+    const { message } = (await alertsOf(tx, admin))[0];
+    expect(message).toContain('Token "IT-13O2 token" berlaku sampai 20 Mar 2614.');
+    expect(translateMessage(message, 'en')).toMatch(/^Token "IT-13O2 token" is valid until 20 Mar 2614\. After that all its calls are refused\./);
     expect((await mcp.api(await createCapUser(tx, [], { perms: { settings: 'edit' } }), 'GET', '/ai/mcp/monitor')).status).toBe(403);
   }), 60_000);
 });
