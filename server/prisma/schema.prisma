@@ -1393,6 +1393,7 @@ model Warehouse {
   productionLines      ProductionRunItem[]      @relation("ProductionLineWarehouse")
   opnameLines          StockOpnameItem[]        @relation("OpnameLineWarehouse")
   opnames              StockOpname[]            @relation("OpnameWarehouse")
+  opnameDrafts         StockOpnameDraft[]
   deliveryOrderItems   DeliveryOrderItem[]      @relation("DOLineWarehouse")
   goodsReceiptItems    GoodsReceiptItem[]       @relation("GRItemWarehouse")
   purchaseReturnItems  PurchaseReturnItem[]
@@ -1449,6 +1450,8 @@ model InventoryItem {
   quotationItems       QuotationItem[]          @relation("QuotationItemInventory")
   proformaItems ProformaInvoiceItem[] @relation("ProformaItemInventory")
   opnameLines          StockOpnameItem[]        @relation("OpnameLines")
+  opnameDraftLines     StockOpnameDraftItem[]
+  opnameDraftHistory   StockOpnameDraftItemHistory[]
   cogsBackfills        CogsBackfillQueue[]      @relation("CogsBackfillItem")
   transferLines        StockTransferItem[]
   deliveryOrderItems   DeliveryOrderItem[]      @relation("DOLineInventory")
@@ -2035,6 +2038,91 @@ model StockOpnameItem {
   @@index([warehouseId])
   @@index([movementId])
   @@map("stock_opname_items")
+}
+
+/// Count that is not posted yet: no stock, journal or SO number, and it blocks no other count.
+/// Not a stock_opnames row in status Draft: one of those blocks the counts of every warehouse and
+/// reports read that table. No FK to StockOpname/User, like production_run_drafts.
+model StockOpnameDraft {
+  id             String                        @id @default(uuid())
+  draftNumber    String                        @unique @map("draft_number")
+  date           DateTime
+  warehouseId    String                        @map("warehouse_id")
+  warehouse      Warehouse                     @relation(fields: [warehouseId], references: [id])
+  notes          String?
+  // Draft | Posted | Discarded (CHECK); at most one Draft per warehouse (partial unique index).
+  status         String                        @default("Draft")
+  // Goes up by one with every change; a change names the version it was made on.
+  version        Int                           @default(1)
+  createdById    String                        @map("created_by_id")
+  updatedById    String?                       @map("updated_by_id")
+  postedOpnameId String?                       @map("posted_opname_id")
+  lastError      String?                       @map("last_error")
+  createdAt      DateTime                      @default(now()) @map("created_at")
+  updatedAt      DateTime                      @updatedAt @map("updated_at")
+  items          StockOpnameDraftItem[]
+  changes        StockOpnameDraftChange[]
+  itemHistory    StockOpnameDraftItemHistory[]
+
+  @@index([warehouseId])
+  @@map("stock_opname_drafts")
+}
+
+model StockOpnameDraftItem {
+  id                  String           @id @default(uuid())
+  draftId             String           @map("draft_id")
+  draft               StockOpnameDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  itemId              String           @map("item_id")
+  item                InventoryItem    @relation(fields: [itemId], references: [id])
+  actualStock         Decimal          @map("actual_stock") @db.Decimal(15, 3)
+  // System stock as of the count date that was shown when the line was counted.
+  expectedSystemStock Decimal          @map("expected_system_stock") @db.Decimal(15, 3)
+  // When someone confirmed the count of a line whose system stock changed.
+  recheckedAt         DateTime?        @map("rechecked_at")
+  notes               String?
+  // Who last added or changed the line.
+  changedById         String           @map("changed_by_id")
+
+  @@unique([draftId, itemId])
+  @@index([itemId])
+  @@map("stock_opname_draft_items")
+}
+
+// A change of a draft's lines or date, made at `version`.
+model StockOpnameDraftChange {
+  id           String           @id @default(uuid())
+  draftId      String           @map("draft_id")
+  draft        StockOpnameDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  version      Int
+  linesAdded   Int              @map("lines_added")
+  linesChanged Int              @map("lines_changed")
+  linesRemoved Int              @map("lines_removed")
+  // The count date before the change; null when the change kept it.
+  previousDate DateTime?        @map("previous_date")
+  changedById  String           @map("changed_by_id")
+  changedAt    DateTime         @default(now()) @map("changed_at")
+
+  @@unique([draftId, version])
+  @@map("stock_opname_draft_changes")
+}
+
+// The lines each change of a draft replaced or removed, as they were at `version`.
+model StockOpnameDraftItemHistory {
+  id                  String           @id @default(uuid())
+  draftId             String           @map("draft_id")
+  draft               StockOpnameDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  itemId              String           @map("item_id")
+  item                InventoryItem    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  version             Int
+  // Both null: the item had no line yet.
+  actualStock         Decimal?         @map("actual_stock") @db.Decimal(15, 3)
+  expectedSystemStock Decimal?         @map("expected_system_stock") @db.Decimal(15, 3)
+  recheckedAt         DateTime?        @map("rechecked_at")
+  notes               String?
+
+  @@unique([draftId, itemId, version])
+  @@index([itemId])
+  @@map("stock_opname_draft_item_history")
 }
 
 model Notification {

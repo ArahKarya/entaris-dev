@@ -1,4 +1,4 @@
-Toolset **persediaan** memberi AIRA kemampuan membaca dan (dengan persetujuan) mengubah data stok: master item, gudang, kartu stok (pergerakan stok, juga kartu stok bernilai per item `inv_item_stock_card`), transfer antar gudang, stok opname, serta dashboard persediaan. Semua pembacaan aman dipanggil otomatis; setiap tool yang mengubah stok atau jurnal diklasifikasikan `critical` karena efeknya langsung (tidak ada tahap draft pada pergerakan stok, transfer, maupun opname).
+Toolset **persediaan** memberi AIRA kemampuan membaca dan (dengan persetujuan) mengubah data stok: master item, gudang, kartu stok (pergerakan stok, juga kartu stok bernilai per item `inv_item_stock_card`), transfer antar gudang, stok opname, serta dashboard persediaan. Semua pembacaan aman dipanggil otomatis; setiap tool yang mengubah stok atau jurnal diklasifikasikan `critical` karena efeknya langsung (tidak ada tahap draft pada pergerakan stok dan transfer; `opn_create` juga langsung final, hitungan opname yang belum selesai disimpan sebagai draf lewat `opn_draft_*`).
 
 ### Alur bisnis
 
@@ -24,6 +24,7 @@ Pergerakan yang lahir dari dokumen lain (STT/GoodsReceipt, ProductionRun) **tida
 Status dokumen:
 - **Transfer stok**: `Submitted` (langsung saat dibuat) -> `Cancelled`. Enum `DocumentStatus` memang punya `Draft`, tetapi API tidak membuat draft transfer.
 - **Stok opname**: `Submitted` (langsung final saat dibuat) -> `Cancelled`. `Draft` ada di enum, tetapi pembuatan lewat API sekali jalan; bila ada sesi `Draft` lama, pembuatan baru ditolak.
+- **Draf opname** (`DSO-...`, terpisah dari `StockOpname`): `Draft` (terbuka) -> `Discarded` (dibuang, bisa dibuka lagi). Tidak menyentuh stok, jurnal, atau nomor `SO`, dan tidak menghalangi opname di gudang mana pun.
 - **Pergerakan stok**: aktif atau `isCancelled=true` (tidak ada status Draft).
 - **Gudang/Item**: `isActive` true/false; gudang punya satu `isDefault`.
 
@@ -71,6 +72,7 @@ Aturan wajib:
 12. **Batch**. `inv_item_batches` melacak pemakaian yang tertaut `sourceMovementId`; stok yang keluar tanpa tautan (SJ, Stok Keluar manual) dikurangkan dari batch tertua, sehingga total sisa batch tidak melebihi stok gudang. Produksi memakai aturan sisa yang sama.
 13. **Data referensi terbuka**. GET items, gudang tidak butuh izin khusus (semua user login boleh membaca) sehingga tool `read` untuk master tersedia bagi semua role; hanya penulisan butuh `edit`. Pengecualian: kartu stok bernilai (`inv_item_stock_card`) adalah riwayat pergerakan, jadi butuh izin lihat modul `inventory` seperti `inv_mov_list`.
 14. **Stok minus** (hasil penjualan/produksi dengan bypass) dipantau di dashboard "Stok Minus Aktif"; COGS penjualan yang tertunda diselesaikan otomatis (COGS backfill) ketika stok masuk berikutnya tercatat.
+15. **Draf opname untuk hitungan bertahap**. Ambil angka sistem lewat `opn_system_stock`, simpan baris yang sudah dihitung dengan `opn_draft_create`, lalu tambah atau perbaiki baris lewat `opn_draft_update` dengan `versi` terakhir. `OPNAME_DRAFT_EXISTS`: gudang itu sudah punya draf, lanjutkan yang ada (`opn_draft_list` dengan `warehouseId`), jangan membuangnya untuk membuat yang baru. `OPNAME_DRAFT_CHANGED`: orang lain mengubahnya, baca ulang lalu kirim hanya perubahan Anda. Baris `berubah` berarti stok sistem bergerak sesudah barang dihitung: laporkan nilai lama dan barunya, dan tanyakan apakah hitungan fisiknya masih benar atau perlu dihitung ulang; jangan mengganti `actualStock` sendiri. Draf belum bisa diposting langsung: bila hitungan selesai, baca semua halaman `opn_draft_get`, pastikan jumlah baris yang Anda terima sama dengan `jumlahBaris` pada satu `versi` yang sama. Bila ada baris yang `diubahOleh`-nya bukan user Anda, atau `riwayat` memuat baris yang dihapus atau tanggal yang diganti orang lain, sebutkan nama orang, item, dan angkanya, lalu minta user memastikannya sebelum opname dikirim: opname itu tercatat atas nama user. Sesudah itu kirim barisnya lewat `opn_create`. Sesudah opname itu benar-benar terposting (bukan baru diajukan), buang drafnya dengan `versi` yang barisnya Anda kirim; bila ditolak `OPNAME_DRAFT_CHANGED`, ada hitungan yang ditambah atau diubah sesudahnya dan belum ikut terposting: jangan membuangnya, laporkan barisnya ke user. `opn_draft_discard` selain itu hanya untuk draf yang memang tidak dipakai; bila keliru, buka lagi dengan `bukaLagi: true`. Baris yang terlanjur dihapus atau tertimpa dikembalikan dengan `kembalikanVersi` (versinya ada di `riwayat`); perubahan yang dibuat sesudah versi itu ikut mundur.
 
 ### Peta istilah
 
@@ -89,5 +91,6 @@ Aturan wajib:
 | Stok minimum / stok rendah | `minimumStock`; status stok `low` / `out` / `ok` |
 | Batch / lot | pergerakan masuk aktif + sisa tersedia (`inv_item_batches`) |
 | Akun persediaan umum | 1.4.0 |
+| Draf opname / hitungan belum selesai | `StockOpnameDraft` (nomor `DSO-...`) |
 | Tahun fiskal terbuka | `FiscalYear.isClosed=false` yang mencakup tanggal transaksi |
 | Bypass stok minus | capability `inventory.negative_stock` |

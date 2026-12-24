@@ -209,6 +209,7 @@ router.post('/delete-dummy', requirePerm('settings'), async (req: AuthRequest, r
       }
       if (itemIds.length > 0) {
         results.movements = (await tx.stockMovement.deleteMany({ where: { itemId: { in: itemIds } } })).count;
+        await tx.stockOpnameDraftItem.deleteMany({ where: { itemId: { in: itemIds } } });
         results.inventoryItems = (await tx.inventoryItem.deleteMany({ where: { id: { in: itemIds } } })).count;
       }
 

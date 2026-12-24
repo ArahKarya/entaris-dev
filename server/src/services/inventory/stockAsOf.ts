@@ -1,6 +1,6 @@
 /**
  * Stock as of the end of a business day (plan step 6 §2.5; E3-R11, E3-R15). The one as-of rule: the
- * stock count (routes/stockOpname.ts), the per-warehouse snapshot (services/stockSnapshot.ts) and the
+ * stock count (opnameSubmit.ts), the per-warehouse snapshot (services/stockSnapshot.ts) and the
  * valued stock card (GET /inventory/items/:id/stock-card) all read it.
  *
  * Forward-summing movements is wrong (opening balances and some legacy adjustments have no

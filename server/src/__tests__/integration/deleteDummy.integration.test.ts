@@ -6,8 +6,9 @@
  * referencing the dummy journal (no orphan). Only the accounts that lost ledger rows are
  * recalculated. Dummy rows in a closed fiscal year are refused with 409 and nothing is deleted;
  * a dummy journal dated outside every fiscal year is still deleted. Payment requests that name a
- * dummy purchase invoice are kept without it, cancelled when still open or paid (PR-10.P5b). The route
- * needs approval.bypass on top of settings edit. POST /generate-dummy no longer exists.
+ * dummy purchase invoice are kept without it, cancelled when still open or paid (PR-10.P5b). A dummy
+ * item leaves the stock count drafts that list it (PR-13.B3a). The route needs approval.bypass on
+ * top of settings edit. POST /generate-dummy no longer exists.
  *
  * Fixture year 2181 (plan §5.2). Everything runs in a rollback transaction; the route's own
  * transaction is a savepoint (route harness).
@@ -305,6 +306,28 @@ d('delete-dummy: legacy dummy data cleanup (E7-R13)', () => {
       expect(await requestOf(draft)).toMatchObject({ ...released, status: 'CANCELLED', history: [{ action: 'CANCEL', fromStatus: 'DRAFT' }] });
       expect(await requestOf(rejected)).toMatchObject({ ...released, status: 'REJECTED', cancelledAt: null, history: [] });
       expect(await requestOf(other)).toMatchObject({ purchaseInvoiceId: real.id, status: 'APPROVED', history: [] });
+    });
+  }, 60000);
+
+  it('deletes a dummy item that a stock count draft still lists, and keeps the rest of the draft (PR-13.B3a)', async () => {
+    await inRollback(async (tx) => {
+      const actor = await manager(tx);
+      const item = (isDummy: boolean) => tx.inventoryItem.create({ data: { code: `IT-DD-${tag()}`, name: 'IT-DD Barang', unit: 'kg', isDummy } });
+      const [dummy, real] = [await item(true), await item(false)];
+      const warehouse = await tx.warehouse.create({ data: { code: `IT-DD-${tag()}`, name: 'IT-DD Gudang' } });
+      const line = { actualStock: 1, expectedSystemStock: 1, changedById: actor.userId };
+      const draft = await tx.stockOpnameDraft.create({
+        data: {
+          draftNumber: `IT-DD-${tag()}`, date: new Date(`${Y}-05-31`), warehouseId: warehouse.id, status: 'Discarded', createdById: actor.userId,
+          items: { create: [{ ...line, itemId: dummy.id }, { ...line, itemId: real.id }] },
+        },
+      });
+
+      const r = await callRoute(dummyDataRouter, 'post', '/delete-dummy', actor);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.results).toMatchObject({ inventoryItems: 1 });
+      expect(await tx.inventoryItem.findUnique({ where: { id: dummy.id } })).toBeNull();
+      expect(await tx.stockOpnameDraftItem.findMany({ where: { draftId: draft.id }, select: { itemId: true } })).toEqual([{ itemId: real.id }]);
     });
   }, 60000);
 

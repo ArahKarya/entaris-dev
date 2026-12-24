@@ -75,6 +75,8 @@ export const DEFAULT_SNAPSHOT_REGISTRY: SnapshotEntry[] = [
   { prefix: 'inventory/production-runs/drafts', load: byId(prisma.productionRunDraft) },
   // Header only: an edit archives the run's old lines to document_revisions (E7-R14).
   { prefix: 'inventory/production-runs', load: byId(prisma.productionRun) },
+  // Header only: the lines a change replaces stay in stock_opname_draft_item_history.
+  { prefix: 'stock-opname/drafts', load: byId(prisma.stockOpnameDraft) },
   { prefix: 'cash-book-drafts', load: byId(prisma.cashBookDraft) },
   // PATCH <prefix>/<row id>/employee: the row keeps the previous employee here.
   { prefix: 'cash-book-drafts/rows', load: byId(prisma.cashBookDraftRow) },

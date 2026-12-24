@@ -297,6 +297,9 @@ router.delete('/:id', async (req: AuthRequest, res) => {
       if (purchaseUsage > 0 || salesUsage > 0) {
         throw new BusinessError('Item sudah digunakan di invoice. Nonaktifkan item jika tidak ingin dipakai lagi.');
       }
+      if ((await tx.stockOpnameDraftItem.count({ where: { itemId: id } })) > 0) {
+        throw new BusinessError('Item masih tercatat di draf opname. Nonaktifkan item jika tidak ingin dipakai lagi.');
+      }
 
       // Stock without an active movement behind it (drift) would vanish from the stock book with the item
       // and its warehouse rows, while the GL still carries the value.

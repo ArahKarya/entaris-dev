@@ -68,6 +68,7 @@ const ID_BY_RESOURCE: Record<string, Source> = {
   'cash-book-drafts': { model: 'cashBookDraft', fields: ['draftNumber'] },
   'cash-book-drafts/rows': { model: 'cashBookDraftRow', fields: ['description'], ambiguous: true },
   'stock-opname': { model: 'stockOpname', fields: ['opnameNumber'] },
+  'stock-opname/drafts': { model: 'stockOpnameDraft', fields: ['draftNumber'] },
   'fixed-assets': { model: 'fixedAsset', fields: ['assetNumber', 'name'] },
   warehouses: WAREHOUSE,
   coa: ACCOUNT,

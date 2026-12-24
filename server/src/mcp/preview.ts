@@ -21,11 +21,19 @@ const CLEARED = '(dikosongkan)';
  */
 export const DRAFT_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'kas_buat_draft_dari_baris', 'kas_draft_tambah_baris', 'kas_draft_ubah_baris', 'kas_draft_ubah_header',
-  'prod_draft_create', 'prod_draft_update',
+  'prod_draft_create', 'prod_draft_update', 'opn_draft_create', 'opn_draft_update',
   'po_create', 'po_update', 'so_create', 'so_update', 'quot_create', 'quot_update', 'inq_create', 'inq_update',
   'gmr_create', 'gmr_create_from_wo', 'gmr_update',
   'payreq_create', 'payreq_update', 'payreq_settlement_save', 'payreq_attachment_add',
 ]);
+
+/** Argument of a draft-only tool that deletes lines: such a call gets a card, like the tools that delete. */
+const DELETES_LINES: Readonly<Record<string, string>> = { opn_draft_update: 'hapusItemIds' };
+
+function deletesLines(tool: string, args: Record<string, unknown>): boolean {
+  const ids = args[DELETES_LINES[tool] ?? ''];
+  return Array.isArray(ids) && ids.length > 0;
+}
 
 export type PreviewAction = 'baca' | 'draft' | 'persetujuan' | 'langsung';
 
@@ -84,7 +92,7 @@ export async function buildPreview(tool: ToolDef, decision: Exclude<ToolDecision
     risk: tool.risk,
     tindakan,
     // Draft murni tidak berefek GL/stok dan ditinjau manusia saat diajukan: tanpa kartu.
-    perlu_konfirmasi: tindakan === 'persetujuan' || tindakan === 'langsung',
+    perlu_konfirmasi: tindakan === 'persetujuan' || tindakan === 'langsung' || deletesLines(tool.name, rawArgs),
     konfirmasi: renderConfirm(tool.confirm_template, args) || `Jalankan ${tool.name}?`,
     ...(tool.postingEffect ? { efek: tool.postingEffect } : {}),
     rincian: facts(tool.params, args),

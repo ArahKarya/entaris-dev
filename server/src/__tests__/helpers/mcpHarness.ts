@@ -48,6 +48,7 @@ import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
 import salesReturnsRouter from '../../routes/salesReturns';
 import settingsRouter from '../../routes/settings';
+import stockOpnameRouter from '../../routes/stockOpname';
 import systemAccountsRouter from '../../routes/systemAccounts';
 import { signActor, type ActorClaims } from './actorSigner';
 import { createCapUser } from './rbacFixture';
@@ -81,6 +82,7 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/recurring', requirePerm('recurring'), recurringRouter],
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],
+  ['/stock-opname', requirePerm('stock_opname'), stockOpnameRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
   ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],
   ['/system-accounts', requireWrite('settings'), systemAccountsRouter],

@@ -12,7 +12,7 @@ import { businessYearMonth } from './businessDate';
  */
 export async function generateDocumentNumber(
   tx: Prisma.TransactionClient,
-  prefix: 'JV' | 'SI' | 'PI' | 'PAY' | 'SM' | 'PR' | 'OB' | 'SO' | 'QO' | 'INQ' | 'ST' | 'DO' | 'STT' | 'PO' | 'PSN' | 'RN' | 'RB' | 'UJ' | 'PP' | 'DPR' | 'DKB' | 'PRO' | 'ARJ' | 'DEP' | 'FA',
+  prefix: 'JV' | 'SI' | 'PI' | 'PAY' | 'SM' | 'PR' | 'OB' | 'SO' | 'QO' | 'INQ' | 'ST' | 'DO' | 'STT' | 'PO' | 'PSN' | 'RN' | 'RB' | 'UJ' | 'PP' | 'DPR' | 'DKB' | 'PRO' | 'ARJ' | 'DEP' | 'FA' | 'DSO',
   date: Date,
   fiscalYearId: string
 ): Promise<string> {
@@ -115,7 +115,7 @@ async function lastSeriesNumber(tx: Prisma.TransactionClient, prefix: DocumentPr
 }
 
 /** Prefixes whose journals are not named after the document number. */
-const OWN_JOURNAL_NAME = new Set<DocumentPrefix>(['JV', 'OB', 'DPR', 'DKB', 'PRO', 'DEP', 'FA']);
+const OWN_JOURNAL_NAME = new Set<DocumentPrefix>(['JV', 'OB', 'DPR', 'DKB', 'PRO', 'DEP', 'FA', 'DSO']);
 
 const source = (table: string, column: string) => ({
   table: Prisma.raw(`"${table}"`),
@@ -145,6 +145,7 @@ const SERIES_SOURCE: Record<DocumentPrefix, { table: Prisma.Sql; column: Prisma.
   PP: source('payment_requests', 'number'),
   DPR: source('production_run_drafts', 'draft_number'),
   DKB: source('cash_book_drafts', 'draft_number'),
+  DSO: source('stock_opname_drafts', 'draft_number'),
   JV: source('journal_entries', 'entry_number'),
   OB: source('journal_entries', 'entry_number'),
   // DEP: month of the journal date. FA: month the asset is registered. Numbers from before these
