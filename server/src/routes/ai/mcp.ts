@@ -2,13 +2,16 @@
 // Mount: /api/ai/mcp dengan requirePerm('settings'); SEMUA endpoint tambah requireCap('rbac.manage').
 // Token mentah & signing secret hanya muncul di respons create / rotate-secret (sekali).
 
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { logger } from '../../lib/logger';
 import { prisma } from '../../lib/prisma';
 import { requireCap, type AuthRequest } from '../../middleware/auth';
 import { validateBody } from '../../utils/validate';
 import { BusinessError, handleRouteError } from '../../utils/errors';
+import { csvCell } from '../../utils/csv';
+import { businessDayOf, businessToday } from '../../utils/businessDate';
 import { localDayRange } from '../../utils/listQuery';
 import { listTools } from '../../ai/registry';
 import { TOOLSETS } from '../../ai/types';
@@ -24,8 +27,12 @@ import {
 } from '../../mcp/tokenService';
 import { rejectRequestsOfToken, waitingRequestsByToken } from '../../mcp/tokenRequests';
 import { listTokenPeople, reachesSuperAdmin, superAdminsAmong, unconfirmedSuperAdmins } from '../../mcp/tokenLimits';
+import { openCallsWhere } from '../../mcp/callLog';
 import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
-import { resolveUncertainCall } from '../../mcp/retry';
+import { completeFacts, nothingPosted, POSTED, POSTING_TOOLS, postingUnknown, wentThrough } from '../../mcp/postedFacts';
+import { clock, resolveUncertainCall } from '../../mcp/retry';
+import { SUMMARY_CALLS } from '../../services/airaDailySummary';
+import { readAiraMonitor } from '../../services/airaMonitor';
 import { listAiraSwitches, maySetAiraSwitch, setAiraSwitch } from '../../services/airaSwitches';
 
 const router = Router();
@@ -63,6 +70,14 @@ router.get('/status', async (_req, res) => {
     });
   } catch (error) {
     return handleRouteError(res, error, 'GET /ai/mcp/status', 'Gagal mengambil status MCP.');
+  }
+});
+
+router.get('/monitor', async (_req, res) => {
+  try {
+    return res.json(await readAiraMonitor(new Date()));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /ai/mcp/monitor', 'Gagal mengambil pemantauan AIRA.');
   }
 });
 
@@ -252,51 +267,115 @@ const CallsQuery = z.object({
   actor: z.string().max(100).optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** true = only calls that posted something. */
+  posted: z.enum(['true', 'false']).optional(),
+  /** true = only calls of the kinds the daily summary tells about: controls and decisions too. */
+  summary: z.enum(['true', 'false']).optional(),
+  /** csv = every call of the filter, without pages. */
+  format: z.enum(['json', 'csv']).default('json'),
 });
+
+type CallsFilter = z.infer<typeof CallsQuery>;
+
+async function callsWhere(q: CallsFilter): Promise<Prisma.McpCallLogWhereInput> {
+  let actorIds: string[] | undefined;
+  if (q.actor) {
+    const users = await prisma.user.findMany({
+      where: { OR: [{ id: q.actor }, { fullName: { contains: q.actor, mode: 'insensitive' } }, { email: { contains: q.actor, mode: 'insensitive' } }] },
+      select: { id: true },
+      take: 50,
+    });
+    actorIds = users.map((u) => u.id);
+  }
+  const range = localDayRange(q.startDate, q.endDate);
+  return {
+    ...(q.decision && { decision: q.decision }),
+    ...(q.tokenId && { tokenId: q.tokenId }),
+    ...(actorIds && { actorUserId: { in: actorIds } }),
+    ...((range.gte || range.lt) && { createdAt: range }),
+    AND: [q.tool ? { tool: { contains: q.tool, mode: 'insensitive' } } : {}, q.posted === 'true' ? POSTED : {}, q.summary === 'true' ? SUMMARY_CALLS : {}],
+  };
+}
+
+/** Rows of the call history, newest first, with the document each write recorded. */
+async function callRows(where: Prisma.McpCallLogWhereInput, page: { skip?: number; take: number; cursor?: { id: string } }) {
+  const rows = await prisma.mcpCallLog.findMany({
+    where,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    ...page,
+    // resultJson (hasil replay) tidak dikirim ke daftar.
+    select: {
+      id: true, tokenId: true, actorUserId: true, channel: true, tool: true, risk: true, decision: true, httpStatus: true,
+      durationMs: true, approvalId: true, error: true, idempotencyKey: true, createdAt: true, docId: true, docNumber: true, amount: true,
+      clientIp: true, rowCount: true,
+      token: { select: { name: true } },
+    },
+  });
+  const ids = [...new Set(rows.map((r) => r.actorUserId).filter((x): x is string => !!x))];
+  const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } }) : [];
+  const names = new Map(users.map((u) => [u.id, u.fullName]));
+  const facts = await completeFacts(rows.map((r) => ({
+    tool: r.tool, facts: { docId: r.docId ?? undefined, docNumber: r.docNumber ?? undefined, amount: r.amount?.toFixed(2) },
+  })));
+  return rows.map(({ token, ...r }, i) => {
+    const went = r.risk !== 'read' && wentThrough(r);
+    const none = nothingPosted(facts[i]);
+    const byApproval = r.decision === 'queued' || (r.decision === 'allowed' && r.httpStatus === 202);
+    return {
+      ...r, tokenName: token.name, actorName: r.actorUserId ? (names.get(r.actorUserId) ?? null) : null,
+      docNumber: facts[i].docNumber ?? null, amount: none ? null : facts[i].amount ?? null,
+      /** A posting whose value nobody told. */
+      amountUnknown: went && !none && !facts[i].amount && r.tool in POSTING_TOOLS && !postingUnknown(r.tool, facts[i]),
+      mode: byApproval ? 'persetujuan' : went ? 'langsung' : null,
+    };
+  });
+}
+
+/** One page of the call history: the calls whose outcome nobody knows come first, whatever their date. */
+async function callPage(where: Prisma.McpCallLogWhereInput, { page, limit }: CallsFilter) {
+  const open = openCallsWhere(new Date());
+  const among = (part: Prisma.McpCallLogWhereInput): Prisma.McpCallLogWhereInput => ({ ...where, AND: [...(where.AND as Prisma.McpCallLogWhereInput[]), part] });
+  const [total, pinned] = [await prisma.mcpCallLog.count({ where }), await prisma.mcpCallLog.count({ where: among(open) })];
+  const skip = (page - 1) * limit;
+  const first = skip < pinned ? await callRows(among(open), { skip, take: limit }) : [];
+  const rest = first.length < limit ? await callRows(among({ NOT: open }), { skip: Math.max(0, skip - pinned), take: limit - first.length }) : [];
+  return { data: [...first, ...rest], total, page, limit };
+}
+
+const CSV_HEADER = ['Waktu', 'Orang', 'Channel', 'Token', 'Tool', 'Risiko', 'Keputusan', 'Cara', 'Status HTTP', 'Nomor dokumen', 'ID dokumen', 'Nilai', 'ID persetujuan', 'Galat', 'Alamat IP', 'Jumlah baris'];
+const CSV_BATCH = 500;
+
+/** Every call the filter finds, read in batches, so nothing is cut off. */
+async function sendCallsCsv(res: Response, where: Prisma.McpCallLogWhereInput): Promise<void> {
+  const line = (cells: unknown[]) => `${cells.map(csvCell).join(',')}\r\n`;
+  let rows = await callRows(where, { take: CSV_BATCH });
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="riwayat-aira-${businessToday()}.csv"`);
+  res.write(`\uFEFF${line(CSV_HEADER)}`);
+  while (rows.length) {
+    res.write(rows.map((r) => line([
+      `${businessDayOf(r.createdAt)} ${clock(r.createdAt)}`, r.actorName, r.channel, r.tokenName, r.tool, r.risk, r.decision, r.mode, r.httpStatus,
+      r.docNumber, r.docId, r.amount === null ? (r.amountUnknown ? 'tidak diketahui' : null) : Number(r.amount), r.approvalId, r.error,
+      r.clientIp, r.rowCount,
+    ])).join(''));
+    rows = rows.length < CSV_BATCH ? [] : await callRows(where, { take: CSV_BATCH, skip: 1, cursor: { id: rows[rows.length - 1].id } });
+  }
+  res.end();
+}
 
 router.get('/calls', async (req, res) => {
   const parsed = CallsQuery.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Parameter tidak valid.' });
   const q = parsed.data;
   try {
-    let actorIds: string[] | undefined;
-    if (q.actor) {
-      const users = await prisma.user.findMany({
-        where: { OR: [{ id: q.actor }, { fullName: { contains: q.actor, mode: 'insensitive' } }, { email: { contains: q.actor, mode: 'insensitive' } }] },
-        select: { id: true },
-        take: 50,
-      });
-      actorIds = users.map((u) => u.id);
-    }
-    const range = localDayRange(q.startDate, q.endDate);
-    const where: Prisma.McpCallLogWhereInput = {
-      ...(q.decision && { decision: q.decision }),
-      ...(q.tool && { tool: { contains: q.tool, mode: 'insensitive' } }),
-      ...(q.tokenId && { tokenId: q.tokenId }),
-      ...(actorIds && { actorUserId: { in: actorIds } }),
-      ...((range.gte || range.lt) && { createdAt: range }),
-    };
-    const [total, rows] = await Promise.all([
-      prisma.mcpCallLog.count({ where }),
-      prisma.mcpCallLog.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        skip: (q.page - 1) * q.limit,
-        take: q.limit,
-        // resultJson (hasil replay) tidak dikirim ke daftar.
-        select: {
-          id: true, tokenId: true, actorUserId: true, channel: true, tool: true, risk: true, decision: true, httpStatus: true,
-          durationMs: true, approvalId: true, error: true, idempotencyKey: true, createdAt: true,
-          token: { select: { name: true } },
-        },
-      }),
-    ]);
-    const ids = [...new Set(rows.map((r) => r.actorUserId).filter((x): x is string => !!x))];
-    const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } }) : [];
-    const names = new Map(users.map((u) => [u.id, u.fullName]));
-    const data = rows.map(({ token, ...r }) => ({ ...r, tokenName: token.name, actorName: r.actorUserId ? (names.get(r.actorUserId) ?? null) : null }));
-    return res.json({ data, total, page: q.page, limit: q.limit });
+    const where = await callsWhere(q);
+    if (q.format === 'csv') return await sendCallsCsv(res, where);
+    return res.json(await callPage(where, q));
   } catch (error) {
+    if (res.headersSent) { // a CSV cut off halfway must not look complete
+      logger.error({ error }, 'GET /ai/mcp/calls (csv) error');
+      return res.destroy();
+    }
     return handleRouteError(res, error, 'GET /ai/mcp/calls', 'Gagal mengambil riwayat panggilan.');
   }
 });

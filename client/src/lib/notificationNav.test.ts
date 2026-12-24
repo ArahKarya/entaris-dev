@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { notificationLink } from './notificationNav';
+import { AIRA_SUMMARY_TYPE, bellLink, notificationLink } from './notificationNav';
 
 const as = (caps: string[]) => vi.stubGlobal('localStorage', {
   getItem: () => JSON.stringify({ id: 'u', role: 'Direktur', permissions: { approvals: { view: true, edit: true } }, caps }),
@@ -17,5 +17,14 @@ describe('notificationLink of a waiting request', () => {
     expect(notificationLink({ type: 'approval_expired', metadata: { documentType: 'ai_tool:gr_create' } }, 'Direktur')).toBe('/purchase');
     as([]);
     expect(notificationLink({ type: 'approval_pending', metadata: {} }, 'Direktur')).toBe('/purchase');
+  });
+});
+
+describe('AIRA daily summary', () => {
+  it('opens in full from the bell, and the filtered call history from there', () => {
+    const n = { type: AIRA_SUMMARY_TYPE, metadata: { link: '/settings?tab=agentic&summary=true' } };
+    expect(bellLink(n, 'Admin')).toBe('/notifications?type=aira_daily_summary');
+    expect(notificationLink(n, 'Admin')).toBe('/settings?tab=agentic&summary=true');
+    expect(bellLink({ type: 'low_stock' }, 'Admin')).toBe('/inventory');
   });
 });

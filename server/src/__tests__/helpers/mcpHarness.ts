@@ -32,12 +32,14 @@ import aiConfigRouter from '../../routes/ai/config';
 import mcpAdminRouter from '../../routes/ai/mcp';
 import inquiriesRouter from '../../routes/inquiries';
 import partiesRouter from '../../routes/parties';
+import notificationsRouter from '../../routes/notifications';
 import paymentRequestsRouter from '../../routes/paymentRequests';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import purchaseRouter from '../../routes/purchase';
 import purchaseOrdersRouter from '../../routes/purchaseOrders';
 import purchaseReturnsRouter from '../../routes/purchaseReturns';
+import quotationsRouter from '../../routes/quotations';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
@@ -90,6 +92,8 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/ga/vehicle', requirePerm('ga_vehicle'), vehicleRouter],
   ['/ai/config', requirePerm('settings'), aiConfigRouter],
   ['/ai/mcp', requirePerm('settings'), mcpAdminRouter],
+  ['/notifications', open, notificationsRouter],
+  ['/quotations', requirePerm('quotation'), quotationsRouter],
 ];
 
 export class McpHarness {
@@ -182,7 +186,8 @@ export class McpHarness {
       headers: { authorization: `Bearer ${generateToken({ ...person, ...extra })}`, 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    return { status: res.status, body: await res.json().catch(() => null) };
+    const text = await res.text();
+    return { status: res.status, body: /json/.test(res.headers.get('content-type') ?? '') ? JSON.parse(text) : text };
   }
 }
 

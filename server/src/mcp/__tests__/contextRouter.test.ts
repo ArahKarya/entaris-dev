@@ -13,6 +13,7 @@ const m = vi.hoisted(() => {
     mcpNonce: { create: vi.fn() },
     mcpCallLog: { create: vi.fn().mockResolvedValue({}) },
     aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
+    $queryRaw: vi.fn(),
   };
 });
 vi.mock('../../lib/prisma', () => ({ prisma: m }));
@@ -22,6 +23,7 @@ import router, { extractEmbeddedAssertion } from '../router';
 import { resolveActor } from '../context';
 import { encryptSecret, generateMcpToken, sha256Hex, signPayload } from '../crypto';
 import { resetRateLimits } from '../rateLimit';
+import { forgetReadiness } from '../readiness';
 
 const SECRET = 'entsig_unit-secret';
 const TOKEN = generateMcpToken();
@@ -42,6 +44,8 @@ function assertion(over: Record<string, unknown> = {}, secret = SECRET) {
 beforeEach(() => {
   vi.clearAllMocks();
   resetRateLimits();
+  forgetReadiness();
+  m.$queryRaw.mockResolvedValue([]);
   m.user.findUnique.mockResolvedValue(USER);
   m.mcpNonce.create.mockResolvedValue({});
   m.aiSetting.findFirst.mockResolvedValue({ agenticEnabled: true });
@@ -190,6 +194,14 @@ describe('POST /mcp (HTTP gates)', () => {
     expect((await fetch(base, { method: 'DELETE' })).status).toBe(405);
     const h = await fetch(`${base}/health`);
     expect(h.status).toBe(200);
+  });
+
+  it('health without a database: 503 without a reason, and many requests cost one query', async () => {
+    m.$queryRaw.mockRejectedValue(new Error('connect ECONNREFUSED db.internal:5432'));
+    const answers = await Promise.all(Array.from({ length: 5 }, () => fetch(`${base}/health`)));
+    expect(answers.map((r) => r.status)).toEqual([503, 503, 503, 503, 503]);
+    expect(await answers[0].json()).toEqual({ status: 'unavailable', service: 'entaris-mcp', transport: 'streamable-http', stateless: true });
+    expect(m.$queryRaw).toHaveBeenCalledTimes(1);
   });
 
   it('compact tools/list needs no actor (static meta tools only); full list still does', async () => {

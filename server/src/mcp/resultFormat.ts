@@ -25,6 +25,13 @@ function findArrayHolder(data: unknown): { holder: Record<string, unknown>; key:
   return { holder: null, key: null };
 }
 
+/** Rows in an answer: of the list it is, or of the list it holds; undefined when it holds none. */
+export function rowsIn(data: unknown): number | undefined {
+  if (Array.isArray(data)) return data.length;
+  const { holder, key } = findArrayHolder(data);
+  return holder ? (holder[key] as unknown[]).length : undefined;
+}
+
 function paginationMeta(data: unknown): Record<string, unknown> | undefined {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return undefined;
   const d = data as Record<string, unknown>;

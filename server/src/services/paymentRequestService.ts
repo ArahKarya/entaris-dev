@@ -497,7 +497,9 @@ export async function cancelPaymentRequestInTx(tx: Tx, id: string, actor: Actor,
   const updated = await tx.paymentRequest.findUniqueOrThrow({ where: { id } });
   // Only people who already saw it need to know (not for drafts).
   const events = pr.status === 'DRAFT' || pr.status === 'REVISION' ? [] : [eventOf(updated, 'cancelled', actor.id, reason)];
-  return { request: updated, events };
+  // The voided expense, for the caller: the row itself does not say that it had been booked.
+  const accrualVoided = accrued.flatMap((j) => j.items).reduce((s, i) => s.plus(i.debit.toString()), new Decimal(0));
+  return { request: { ...updated, ...(accrued.length > 0 ? { accrualVoided: accrualVoided.toFixed(2) } : {}) }, events };
 }
 
 export async function verifyPaymentRequestAccountsInTx(

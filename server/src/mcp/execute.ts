@@ -114,6 +114,8 @@ export interface HandlerCallInput {
   approvalId?: string;
   /** Own approval request that the one this route makes takes the place of. */
   replaces?: string;
+  /** Row of a direct write in the call history, stored with its audit row. */
+  callId?: string;
   /** Idempotency-Key of a direct write (callLog.routeKeyOf); an approved request has its own. */
   idempotencyKey?: string;
   clientIp?: string;
@@ -142,6 +144,7 @@ export async function callHandler(input: HandlerCallInput): Promise<HandlerResul
       mcpTool: input.tool.name,
       mcpApprovalId: input.approvalId,
       mcpReplaces: input.replaces,
+      ...(input.callId ? { mcpCallId: input.callId } : {}),
       ...(input.ref ? { mcpRef: input.ref.slice(0, 200) } : {}),
     },
     INTERNAL_JWT_TTL_SEC,

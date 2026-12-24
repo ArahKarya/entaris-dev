@@ -11,6 +11,9 @@ import { purgeExpiredNonces } from '../mcp/tokenService';
 import { purgeArchivedChatSessions } from '../services/chat/retention';
 import { runCrmMorningReminder } from '../services/crm/morningReminder';
 import { purgeExpiredIdempotencyKeys } from '../middleware/idempotency';
+import { runAiraDailySummary } from '../services/airaDailySummary';
+import { runAiraMonitor } from '../services/airaMonitor';
+import { purgeCallHistory } from '../mcp/callRetention';
 
 /**
  * Postgres advisory lock with a stable bigint key per job, so two instances never run
@@ -31,6 +34,34 @@ async function withAdvisoryLock<T>(
     }
     return await job();
   }, { timeout: 5 * 60 * 1000 }); // 5 min — recurring runs can have many templates
+}
+
+/** Daily summary of what agents did, once for all instances (lock 008). A failure is made up for by the next one. */
+export async function runAiraSummaryJob(now: Date = new Date()): Promise<number | null> {
+  return withAdvisoryLock(BigInt('123456789008'), async () => {
+    try {
+      const sent = await runAiraDailySummary(now);
+      if (sent > 0) logger.info({ sent }, 'AIRA daily summary sent');
+      return sent;
+    } catch (err) {
+      logger.error({ err }, 'AIRA daily summary failed');
+      return 0;
+    }
+  });
+}
+
+/** Notifications about the AIRA layer, once for all instances (lock 009). */
+export async function runAiraMonitorJob(now: Date = new Date()): Promise<number | null> {
+  return withAdvisoryLock(BigInt('123456789009'), async () => {
+    try {
+      const sent = await runAiraMonitor(now);
+      if (sent > 0) logger.info({ sent }, 'AIRA monitor alerts sent');
+      return sent;
+    } catch (err) {
+      logger.error({ err }, 'AIRA monitor failed');
+      return 0;
+    }
+  });
 }
 
 const tasks: ScheduledTask[] = [];
@@ -177,6 +208,30 @@ export function startScheduler(): void {
     cron.schedule('25 * * * *', () => {
       void runRequestExpiry();
     }),
+  );
+
+  // Daily 17:00:30 Asia/Jakarta: the half minute lets calls that ended by 17:00 reach the call history.
+  tasks.push(
+    cron.schedule('30 0 17 * * *', () => { void runAiraSummaryJob(); }, { timezone: 'Asia/Jakarta' }),
+  );
+
+  // Every 10 minutes: tell the super-admins when agents cannot work, lose their token soon, or post far more than usual.
+  tasks.push(
+    cron.schedule('*/10 * * * *', () => { void runAiraMonitorJob(); }),
+  );
+
+  // Daily 03:50 Asia/Jakarta: retention of the AIRA call history (plan step 13 #11).
+  tasks.push(
+    cron.schedule('50 3 * * *', () => {
+      void withAdvisoryLock(BigInt('123456789010'), async () => {
+        try {
+          const purged = await purgeCallHistory();
+          if (purged.emptied + purged.deleted > 0) logger.info(purged, 'AIRA call history retention run');
+        } catch (err) {
+          logger.error({ err }, 'AIRA call history retention failed');
+        }
+      });
+    }, { timezone: 'Asia/Jakarta' }),
   );
 
   // Once at startup to catch anything missed during downtime.

@@ -2,14 +2,14 @@
 // eksekusi langsung / antrian approval) → catat riwayat. Selalu mengembalikan CallToolResult
 // (kegagalan = isError dengan teks Indonesia), tidak pernah melempar ke transport.
 
-import type { McpToken, Prisma } from '@prisma/client';
+import type { McpCallLog, McpToken, Prisma } from '@prisma/client';
 import { logger } from '../lib/logger';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { emitCall } from './callBus';
 import { buildCard, type CardHint } from './cards';
 import { buildIdentityBlock, type IdentityChannel } from '../ai/identityBlock';
 import {
-  claimIdempotency, findEarlierCalls, finishClaimed, hashArgs, markChecked, openCall, PROCESS_LOST, recordCall, releaseClaim, routeKeyOf,
+  claimIdempotency, findEarlierCalls, finishClaimed, hashArgs, markChecked, openCall, PROCESS_LOST, recordCall, recordFacts, releaseClaim, routeKeyOf,
   type CallDecision, type EarlierCalls, type IdempotencyClaim,
 } from './callLog';
 import type { ActorContext } from './context';
@@ -20,16 +20,19 @@ import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './me
 import { nextStepsFor } from './nextSteps';
 import { IDEMPOTENT_REPLAY } from './resentCalls';
 import { effectiveUserTier } from './policy';
+import { closedAsRecorded, postedFacts, type PostedFacts } from './postedFacts';
 import { buildPreview } from './preview';
 import { closeBeforeRun, reopenAfterRefusal, replaceLate } from './replaceCall';
-import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
-import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { forwardedRequestOf, isUncertainFailure, pendingApproval, queueToolCall } from './queue';
+import { formatHandlerResult, rowsIn, type AgentResult } from './resultFormat';
+import { RESULT_KEPT_DAYS } from './callRetention';
 import { APPROVAL_LIST_TOOL, approvedTwinWarning, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, replacedBy, sameRequestMessage, settleRecorded, warningFor } from './retry';
 import { takesReplaces } from './schema';
 import { allowedToolsFor, asksDocumentApproval, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
 import { entarisLink } from '../services/approvalGate';
+import { businessDayOf } from '../utils/businessDate';
 import { BusinessError } from '../utils/errors';
 import { HUMAN_ONLY } from './constants';
 
@@ -48,6 +51,10 @@ interface Outcome {
   card?: CardHint;
   /** For `peringatan`. */
   warning?: string;
+  /** Document a successful write recorded (call history, daily summary). */
+  facts?: PostedFacts;
+  /** Rows a read tool handed to the agent. */
+  rowCount?: number;
   /** id baris mcp_call_logs bila sudah ditulis runDomainTool. */
   logId?: string;
 }
@@ -131,8 +138,11 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
       error: out.error,
       ref,
       card: out.card as unknown as Prisma.InputJsonValue | undefined,
+      clientIp: ctx.clientIp,
+      rowCount: out.rowCount,
     });
   }
+  if (callId && out.facts) await recordFacts({ id: callId }, out.facts);
   if (ref) {
     emitCall({
       phase: 'end', ref, tool: toolName, risk, decision: out.decision, callId,
@@ -264,6 +274,31 @@ function withFields(result: AgentResult, fields: Record<string, unknown>): Agent
   return { ...result, structured, text: JSON.stringify(structured) };
 }
 
+/** What the history still knows of an answer whose text was removed (mcp/callRetention.ts), so the agent does not take the repeat for a new call. */
+async function forgottenAnswer(row: McpCallLog): Promise<Record<string, unknown>> {
+  const day = businessDayOf(row.createdAt);
+  const gone = `Isi jawabannya hanya disimpan ${RESULT_KEPT_DAYS} hari; baca datanya dengan tool baca. Untuk transaksi baru pakai idempotencyKey baru.`;
+  if (row.httpStatus === 202) {
+    // The route made a request for approval of the document and recorded nothing.
+    const approvalId = (row.decision === 'queued' && row.approvalId && (await forwardedRequestOf(row.approvalId))) || row.approvalId;
+    return {
+      ok: true, status: 202, data: { pendingApproval: true }, diteruskan_ke_persetujuan: true, ...(approvalId ? { approvalId } : {}),
+      keterangan: `Panggilan ini pada ${day} diteruskan ke persetujuan dokumen dan tidak dijalankan lagi: datanya belum tercatat sampai permintaan itu disetujui. Periksa dengan ${APPROVAL_LIST_TOOL} apakah sudah disetujui atau ditolak. ${gone}`,
+    };
+  }
+  if (closedAsRecorded(row) && (row.httpStatus ?? 500) >= 300) {
+    return { ok: true, status: 200, data: null, keterangan: `Panggilan pada ${day} ini sudah diperiksa di Entaris dan dinyatakan sudah tercatat; tidak dijalankan lagi. ${gone}` };
+  }
+  const queued = row.decision === 'queued' && row.httpStatus === null; // a status = approved and carried out since
+  return {
+    ok: true,
+    status: row.httpStatus ?? (queued ? 'pending_approval' : 200),
+    data: row.docId || row.docNumber ? { id: row.docId, nomor: row.docNumber } : null,
+    ...(row.approvalId ? { approvalId: row.approvalId } : {}),
+    keterangan: `Panggilan ini sudah ${queued ? 'diajukan untuk disetujui' : 'dijalankan'} pada ${day} dan tidak dijalankan lagi. ${gone}`,
+  };
+}
+
 /** Answer to a key that was used before. Nothing runs. */
 async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, { kind: 'claimed' }>, { name, args, readTool, replaces }: { name: string; args: Record<string, unknown>; readTool: string; replaces?: string }): Promise<Outcome> {
   if (claim.kind === 'reused') {
@@ -275,7 +310,7 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
   }
   let stored = claim.row.resultJson as Record<string, unknown> | null;
   if (claim.kind === 'unknown') {
-    const fate = await fateOf(claim.row);
+    const fate = await fateOf(claim.row, args);
     if (fate.kind === 'running') {
       return { result: errorResult('Panggilan dengan idempotencyKey ini masih berjalan. Tunggu sebentar, lalu kirim ulang persis sama untuk mendapat hasilnya.'), decision: 'error', httpStatus: 409, error: 'idempotency_inflight' };
     }
@@ -297,7 +332,7 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
       return { result: errorResult(message, { code: err.code, ...(first ? { approvalId: first } : {}) }), decision: 'denied', httpStatus: err.status, error: err.code ?? err.message };
     }
   }
-  const body = { ...(stored ?? { ok: true }), replayed: true };
+  const body = { ...(stored ?? (await forgottenAnswer(claim.row))), replayed: true };
   return { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: IDEMPOTENT_REPLAY };
 }
 
@@ -350,6 +385,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
     argsHash: hashArgs(args),
     durationMs: 0,
     ref: ctx.actor.ref ?? null,
+    clientIp: ctx.clientIp,
   };
   // What such a route records first is a request for approval, not the document.
   const documentRequest = await asksDocumentApproval(ctx.actor.role, name);
@@ -382,7 +418,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
   try {
     past = await lookBack({ actorUserId: ctx.actor.id, tool: name, argsHash: log.argsHash, keyed: !!idempotencyKey, excludeId: rowId }, checked.call.checked, readTool);
     if (!checked.call.checked && past.earlier.unknown.length) {
-      return await finish({ result: await heldResult(past.earlier.unknown[0], readTool, !!idempotencyKey), decision: 'error', httpStatus: 409, error: 'needs_check' });
+      return await finish({ result: await heldResult(past.earlier.unknown[0], args, readTool, !!idempotencyKey), decision: 'error', httpStatus: 409, error: 'needs_check' });
     }
     const missing = await missingIdOutcome(entry, args);
     if (missing) return await finish(missing);
@@ -393,7 +429,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
 
   if (!rowId && checked.call.verdict.decision === 'execute') rowId = await openCall({ ...log, decision: 'inflight' });
   const routeKey = rowId && routeKeyOf({ id: rowId, actorUserId: ctx.actor.id, idempotencyKey: idempotencyKey ?? null });
-  const outcome = await execute(ctx, checked.call, { routeKey, readTool, documentRequest });
+  const outcome = await execute(ctx, checked.call, { callId: rowId, routeKey, readTool, documentRequest });
   const peringatan = outcome.result.isError ? undefined : [past.afterCheck, warningFor(past.earlier, readTool), outcome.warning].filter(Boolean).join(' ');
   return finish(peringatan ? { ...outcome, result: withFields(outcome.result, { peringatan }) } : outcome);
 }
@@ -411,6 +447,7 @@ async function withExtras(ctx: CallContext, name: string, args: Record<string, u
 const CLOSED_ALREADY = 'Permintaan lama yang digantikan sudah ditarik. Perbaiki panggilan ini lalu kirim lagi.';
 
 interface RunOptions {
+  callId?: string;
   routeKey?: string;
   readTool?: string;
   /** The route makes a request for the document, and closes the replaced one in the same transaction. */
@@ -418,7 +455,7 @@ interface RunOptions {
 }
 
 /** Queues the call or runs its route. Never throws; an outcome nobody knows is `uncertain`. */
-async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idempotencyKey, replaces, intendedTwin }: CheckedCall, { routeKey, readTool, documentRequest }: RunOptions = {}): Promise<Outcome> {
+async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idempotencyKey, replaces, intendedTwin }: CheckedCall, { callId, routeKey, readTool, documentRequest }: RunOptions = {}): Promise<Outcome> {
   const queued = verdict.decision === 'queue';
   const uncertain = (error: string, res?: { status: number; structured: Record<string, unknown> }): Outcome => ({
     result: needsCheckResult({
@@ -458,7 +495,7 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
     const res = await callHandler({
       tool, args,
       actor: { id: ctx.actor.id, role: ctx.actor.role },
-      tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, idempotencyKey: routeKey,
+      tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, callId, idempotencyKey: routeKey,
       replaces: documentRequest ? replaces : undefined,
     });
     const answer = formatHandlerResult(res);
@@ -470,7 +507,13 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
     const formatted = !replaces ? answer : res.ok ? withFields(answer, { menggantikan: replaces }) : closedBefore ? await refusedAfterClosing(answer) : answer;
     const decision: CallDecision = res.status === 401 || res.status === 403 ? 'denied' : res.status >= 500 ? 'error' : 'allowed';
     const { approvalId } = formatted.structured;
-    return { result: formatted, decision, httpStatus: res.status, error, ...(typeof approvalId === 'string' ? { approvalId } : {}) };
+    const rowCount = tool.risk === 'read' && res.ok ? rowsIn(formatted.structured.data) : undefined;
+    const facts = tool.risk === 'read' ? {} : postedFacts(tool.name, args, res.status, res.body.kind === 'json' ? res.body.data : null);
+    return {
+      result: formatted, decision, httpStatus: res.status, error,
+      ...(typeof approvalId === 'string' ? { approvalId } : {}), ...(Object.keys(facts).length ? { facts } : {}),
+      ...(rowCount === undefined ? {} : { rowCount }),
+    };
   } catch (err) {
     if (err instanceof ArgsError) {
       const refused = errorResult(err.message);

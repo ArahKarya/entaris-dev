@@ -15,6 +15,8 @@ import { AI_TOOL_EXECUTING } from './constants';
 import { isOverdue, REQUEST_DAYS, waitsAgain } from './requestAge';
 import { expireRequest } from './requestExpiry';
 import { AIRA_NEEDS_CHECK, NEEDS_CHECK_MESSAGE, markNeedsCheck } from './needsCheck';
+import { recordFacts } from './callLog';
+import { postedFacts } from './postedFacts';
 
 export interface AiToolApprovalOutcome {
   ok: boolean;
@@ -77,6 +79,9 @@ export async function approveQueuedToolCall(
     return { ok: false, error: `Eksekusi gagal: ${exec.error ?? 'tidak diketahui'}`, ...(exec.code ? { code: exec.code } : {}) };
   }
 
+  // Read by the daily summary (the request) and the call history (the call that queued it).
+  const facts = postedFacts(original?.tool ?? '', original?.args ?? {}, exec.status ?? 200, exec.answer);
+  const executed = exec.payload?.result ? { ...exec.payload, result: { ...exec.payload.result, facts } } : exec.payload;
   await prisma.approvalRequest.update({
     where: { id: request.id },
     data: {
@@ -86,9 +91,10 @@ export async function approveQueuedToolCall(
       ...(note ? { notes: note } : {}),
       ...(exec.documentId ? { documentId: exec.documentId } : {}),
       ...(exec.docNumber ? { documentNumber: exec.docNumber } : {}),
-      payload: exec.payload as unknown as Prisma.InputJsonValue,
+      payload: executed as unknown as Prisma.InputJsonValue,
     },
   });
+  await recordFacts({ approvalId: request.id, httpStatus: exec.status }, facts);
   const what = original?.confirm || original?.tool || 'Permintaan';
   await notifyRequester(request, {
     type: 'approval_approved',

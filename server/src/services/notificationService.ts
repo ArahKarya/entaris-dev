@@ -19,6 +19,8 @@ interface NotifyOpts {
   withoutApprovalButtons?: boolean;
   /** Not mirrored to the Telegram group: another notice about the same thing is, or it only concerns its readers. */
   withoutGroup?: boolean;
+  /** Text for Telegram when the in-app message is longer than Telegram takes. */
+  telegramMessage?: string;
 }
 
 interface NotifyInput {
@@ -64,7 +66,7 @@ export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts)
                   chatId: u.telegramChatId,
                   type: input.type,
                   title: input.title,
-                  message: input.message,
+                  message: opts?.telegramMessage ?? input.message,
                   requestId,
                   withApprovalButtons,
                 });

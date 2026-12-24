@@ -5,8 +5,24 @@ import { AuthRequest, requirePerm } from '../middleware/auth';
 import { logger } from '../lib/logger';
 import { runNotificationChecks } from '../services/notificationService';
 import { firstString, parseListPaging } from '../utils/listQuery';
+import { AIRA_SUMMARY_TYPE } from '../services/airaDailySummary';
+import { AIRA_MONITOR_TYPE } from '../services/airaMonitor';
 
 const router = Router();
+
+/**
+ * Rows as an agent gets them. A daily summary may fill a whole tool answer (60,000 characters) and push
+ * the other notifications out, so among them it is only its first paragraph; `type` asks for the full text.
+ */
+function rowsFor<T extends { type: string; message: string; metadata: Prisma.JsonValue }>(req: AuthRequest, rows: T[], type?: string): T[] {
+  if (!req.user!.via) return rows;
+  return rows.map((n) => {
+    if (n.type !== AIRA_SUMMARY_TYPE) return n;
+    const { from, until, link } = (n.metadata ?? {}) as Prisma.JsonObject;
+    const message = type === AIRA_SUMMARY_TYPE ? n.message : `${n.message.split('\n\n')[0]} (dipersingkat; teks lengkapnya dengan type=${AIRA_SUMMARY_TYPE})`;
+    return { ...n, message, metadata: { from, until, link } as Prisma.JsonObject };
+  });
+}
 
 /** Params that switch GET /api/notifications into the paged list mode. */
 const NOTIFICATION_LIST_PARAMS = ['page', 'limit', 'isRead', 'type', 'search'] as const;
@@ -50,7 +66,7 @@ router.get('/', async (req: AuthRequest, res) => {
         prisma.notification.count({ where }),
         prisma.notification.count({ where: { userId, isRead: false } }),
       ]);
-      return res.json({ data: notifications, total, page, limit, unreadCount });
+      return res.json({ data: rowsFor(req, notifications, type), total, page, limit, unreadCount });
     } catch (error) {
       logger.error({ error }, 'GET /notifications (list) error');
       return res.status(500).json({ error: 'Gagal mengambil notifikasi.' });
@@ -69,7 +85,7 @@ router.get('/', async (req: AuthRequest, res) => {
         where: { userId, isRead: false },
       }),
     ]);
-    return res.json({ data: notifications, unreadCount });
+    return res.json({ data: rowsFor(req, notifications), unreadCount });
   } catch (error) {
     logger.error({ error }, 'GET /notifications error');
     return res.status(500).json({ error: 'Gagal mengambil notifikasi.' });
@@ -108,15 +124,23 @@ router.get('/unread-count', async (req: AuthRequest, res) => {
   }
 });
 
+/** What people are told about their agents stays unread until a person reads it: a call through AIRA skips it. */
+const readableBy = (req: AuthRequest): Prisma.NotificationWhereInput => (req.user!.via ? { type: { notIn: [AIRA_SUMMARY_TYPE, AIRA_MONITOR_TYPE] } } : {});
+
 // PATCH /api/notifications/:id/read — mark single as read
 router.patch('/:id/read', async (req: AuthRequest, res) => {
   try {
     const userId = req.user!.userId;
-    const notification = await prisma.notification.updateMany({
-      where: { id: req.params.id as string, userId },
-      data: { isRead: true },
-    });
+    const own = { id: req.params.id as string, userId };
+    const notification = await prisma.notification.updateMany({ where: { ...own, ...readableBy(req) }, data: { isRead: true } });
     if (notification.count === 0) {
+      const kept = await prisma.notification.findFirst({ where: own, select: { type: true } });
+      if (kept?.type === AIRA_MONITOR_TYPE) {
+        return res.json({ message: 'Pemberitahuan pemantauan AIRA tetap belum dibaca; hanya orang di Entaris yang menandainya dibaca.' });
+      }
+      if (kept) {
+        return res.json({ message: 'Ringkasan harian AIRA tetap belum dibaca; hanya orang di Entaris yang menandainya dibaca.' });
+      }
       return res.status(404).json({ error: 'Notifikasi tidak ditemukan.' });
     }
     return res.json({ message: 'Notifikasi ditandai sudah dibaca.' });
@@ -131,7 +155,7 @@ router.patch('/read-all', async (req: AuthRequest, res) => {
   try {
     const userId = req.user!.userId;
     await prisma.notification.updateMany({
-      where: { userId, isRead: false },
+      where: { userId, isRead: false, ...readableBy(req) },
       data: { isRead: true },
     });
     return res.json({ message: 'Semua notifikasi ditandai sudah dibaca.' });

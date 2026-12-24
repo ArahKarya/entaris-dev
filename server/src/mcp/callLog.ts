@@ -11,6 +11,7 @@ import type { McpCallLog, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { INTERNAL_JWT_TTL_SEC } from './constants';
+import type { PostedFacts } from './postedFacts';
 
 export type CallDecision = 'allowed' | 'queued' | 'denied' | 'error' | 'inflight' | 'uncertain';
 
@@ -59,6 +60,10 @@ export interface CallLogEntry {
   ref?: string | null;
   /** petunjuk kartu hasil (bukan hasil mentah). */
   card?: Prisma.InputJsonValue | null;
+  /** Address of the MCP client. */
+  clientIp?: string | null;
+  /** Rows a read tool handed to the agent. */
+  rowCount?: number | null;
 }
 
 function toData(e: CallLogEntry): Prisma.McpCallLogUncheckedCreateInput {
@@ -78,6 +83,8 @@ function toData(e: CallLogEntry): Prisma.McpCallLogUncheckedCreateInput {
     resultJson: e.resultJson ?? undefined,
     ref: e.ref ? e.ref.slice(0, 200) : null,
     card: e.card ?? undefined,
+    clientIp: e.clientIp ? e.clientIp.slice(0, 64) : null,
+    rowCount: e.rowCount ?? null,
   };
 }
 
@@ -243,6 +250,28 @@ export async function finishClaimed(logId: string, e: Partial<CallLogEntry> & { 
     logger.error({ err, logId }, 'MCP call log (idempotency) gagal diperbarui');
   }
 }
+
+/**
+ * Document of a write that went through (mcp/postedFacts.ts). A statement of its own, after the
+ * decision is stored: a value the columns refuse must not leave the call undecided. An approved
+ * request stores it on the call that queued it, with the status of its route.
+ */
+export async function recordFacts(where: { id: string } | { approvalId: string; httpStatus?: number }, facts: PostedFacts): Promise<void> {
+  const { httpStatus, ...call } = { httpStatus: undefined, ...where };
+  try {
+    await prisma.mcpCallLog.updateMany({
+      where: { ...call, ...('approvalId' in where ? { decision: 'queued' } : {}) },
+      data: { docId: facts.docId ?? null, docNumber: facts.docNumber ?? null, amount: facts.amount ?? null, ...(httpStatus ? { httpStatus } : {}) },
+    });
+  } catch (err) {
+    logger.error({ err, ...where }, 'MCP: dokumen hasil panggilan tidak tersimpan');
+  }
+}
+
+/** Calls whose outcome nobody knows at `now` and no person has closed. */
+export const openCallsWhere = (now: Date): Prisma.McpCallLogWhereInput => ({
+  OR: [{ decision: 'uncertain' }, { decision: 'inflight', createdAt: { lt: new Date(now.getTime() - INFLIGHT_MAX_MS) } }],
+});
 
 /** Lepas klaim sesudah penolakan PASTI, agar kunci yang sama bisa dicoba lagi. */
 export async function releaseClaim(logId: string): Promise<void> {
