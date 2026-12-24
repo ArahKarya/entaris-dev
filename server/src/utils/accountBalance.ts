@@ -2,7 +2,7 @@ import { Prisma, type RootType } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { logger } from '../lib/logger';
 import { manualPartyAdjustments } from '../services/ledger/partyAdjustments';
-import { loadPartySides, writePartySides } from '../services/ledger/partySides';
+import { loadPartySides, writePartySides, type PartySideFigures } from '../services/ledger/partySides';
 import { PARTY_ROLE_AMBIGUOUS, type PartyRole } from '../services/ledger/partyRules';
 import { BusinessError } from './errors';
 
@@ -135,6 +135,14 @@ async function partyAdjustmentOrNone(
   }
 }
 
+/** Party id -> its stored columns and what recalcPartyOutstanding would write now. */
+export function loadOutstandingFigures(
+  tx: Prisma.TransactionClient,
+  partyIds: readonly string[],
+): Promise<Map<string, PartySideFigures>> {
+  return loadPartySides(tx, partyIds, { adjustments: (role, ids) => partyAdjustmentOrNone(tx, role, ids) });
+}
+
 /**
  * Recalculate a party's receivable_outstanding, payable_outstanding and outstanding_amount (their
  * sum) from its opening amounts, the outstanding of its invoices (not Draft or Cancelled) and its
@@ -147,9 +155,7 @@ export async function recalcPartyOutstanding(
   tx: Prisma.TransactionClient,
   partyId: string
 ): Promise<void> {
-  const figures = (await loadPartySides(tx, [partyId], {
-    adjustments: (role, ids) => partyAdjustmentOrNone(tx, role, ids),
-  })).get(partyId);
+  const figures = (await loadOutstandingFigures(tx, [partyId])).get(partyId);
   if (!figures) return;
 
   const old = new Decimal(figures.party.outstandingAmount.toString());

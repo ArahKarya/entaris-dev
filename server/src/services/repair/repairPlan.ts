@@ -46,6 +46,12 @@ export interface RepairPlanRow {
   cause?: string;
   /** rowFingerprint of the row's class, action and facts (ledger row ids, amounts, status, fiscal years). */
   fingerprint: string;
+  /**
+   * Fingerprints the row may have been approved under as well, because it is now the better state of the same
+   * facts: an earlier batch of a resumed run took a difference down that the approval shows as widening. The
+   * planHash does not cover them.
+   */
+  approvedAs?: readonly string[];
   fiscalYear: string | null;
   yearClosed: boolean;
   /** Year the error comes from (counter account rule, question #17). */

@@ -34,6 +34,11 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
   {
+    script: 'e11-ale-resync', runbook: [{ stage: 'R2', order: 4 }, { stage: 'R3', order: 2 }], lockSteps: [4],
+    detection: ['ALE vs JournalItem Sync', 'e2-ledger-audit --gate trigger'], decisionKey: 'JE-<journalId>', undo: 'full',
+    undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
+  },
+  {
     script: 'e11-cogs-queue-legacy', runbook: [{ stage: 'R5', order: 3 }], lockSteps: [1, 2, 3, 4], detection: ['Legacy COGS Queue', 'Inventory vs GL'],
     // 11.I2 reads JV-: 'accept' on cause cancelled-jv-unbacked, and on cancelled-jv-shared with value_row 'no'.
     decisionKey: 'ITEM-<inventoryItemId>,JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],

@@ -7,6 +7,7 @@ import { INVENTORY_ITEM, loadControlAccountMap } from '../ledger/accountGuard';
 import { REGISTER_ACCOUNT_ROLES, type RegisterAccountRole } from '../ledger/registerRoles';
 import { mappedAccount } from '../systemAccounts';
 import { isWriteDecision } from './repairApproval';
+import { loadMoneyAccountIds } from './repairCash';
 import { readCsv, writeCsv } from './repairManifest';
 import type { RepairClass, RepairPlanRow, Tx } from './repairPlan';
 
@@ -74,8 +75,8 @@ function shrinksRegister(row: RepairPlanRow, accountId: string): boolean {
 }
 
 /** Why a line on this account may not be posted as proposed, or null. */
-function refusal(kinds: readonly string[], row: RepairPlanRow, accountId: string): string | null {
-  if (kinds.includes('CASH')) return 'cash account: enter the real document';
+function refusal(kinds: readonly string[], cash: ReadonlySet<string>, row: RepairPlanRow, accountId: string): string | null {
+  if (cash.has(accountId)) return 'cash account: enter the real document';
   if (kinds.includes('INVENTORY') || kinds.includes(INVENTORY_ITEM)) return 'inventory account: aligned by e11-inventory-gl-align';
   const register = kinds.find(isRegister);
   return register && !shrinksRegister(row, accountId) ? `register account: corrected by ${REGISTER_SCRIPTS[register]}` : null;
@@ -95,13 +96,14 @@ export async function correctionRows(tx: Tx, script: string, rows: readonly Repa
   const numbers = [...new Set(proposals.flatMap((p) => p.lines.map((l) => l.accountNumber)))];
   const found = await tx.account.findMany({ where: { accountNumber: { in: numbers } }, select: { id: true, accountNumber: true, rootType: true } });
   const accounts = new Map(found.map((a) => [a.accountNumber, a]));
-  const kinds = await loadControlAccountMap(tx, ['CASH', ...REGISTER_ACCOUNT_ROLES]);
+  const kinds = await loadControlAccountMap(tx, REGISTER_ACCOUNT_ROLES);
+  const cash = await loadMoneyAccountIds(tx);
   const retained = proposals.some((p) => p.row.originClosed) ? (await mappedAccount(tx, 'RETAINED_EARNINGS')).accountNumber : '';
 
   return proposals.flatMap(({ row, lines }) => {
     const problems = lines.map(({ accountNumber }) => {
       const account = accounts.get(accountNumber);
-      return account ? refusal(kinds.get(account.id) ?? [], row, account.id) : `unknown account ${accountNumber}`;
+      return account ? refusal(kinds.get(account.id) ?? [], cash, row, account.id) : `unknown account ${accountNumber}`;
     });
     const decidable = row.choices?.some(isWriteDecision) ? `decided in ${script}: ${row.choices.join('|')}` : null;
     const wayOut = [...new Set([decidable, ...problems].filter((p) => p !== null))].join('; ');

@@ -133,6 +133,18 @@ describe('matching the approved plan', () => {
     expect(planOf({ ...pair, choices: ['apply', 'skip'] }).planHash).not.toBe(approved.planHash);
   });
 
+  it('a row that improved since the approval is still approved, under the fingerprint it was approved with', () => {
+    const worse = row('W', 'review', { choices: ['skip', 'apply'], cause: 'cash' });
+    const match = (now: RepairPlanRow, approved: RepairPlanRow) =>
+      matchApproval(planOf(now), { rows: approvalRows(planOf(approved)) }, [decided('W', 'apply')])[0];
+    const better = { ...worse, fingerprint: 'lebih baik', approvedAs: [worse.fingerprint] };
+    expect(match(better, worse)).toMatchObject({ status: 'apply', row: { fingerprint: worse.fingerprint } });
+    expect(match(worse, better).status).toBe('changed-since-plan');
+    expect(match({ ...better, cause: 'lain' }, worse).status).toBe('changed-since-plan');
+    // The approval of the better row does not name the other one.
+    expect(planOf(better).planHash).toBe(planOf({ ...better, approvedAs: undefined }).planHash);
+  });
+
   const run = {
     script: 'e11-uji', version: 1, instance: INSTANCE, options: {}, decisions: [] as RepairDecision[],
     approvedHash: approvalHashOf(plan.planHash, []).slice(0, 12), now: new Date(NOW.getTime() + 71 * HOUR),

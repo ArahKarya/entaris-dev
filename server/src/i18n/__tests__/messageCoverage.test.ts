@@ -179,6 +179,10 @@ const IGNORED = new Set<string>([
   'Ledger rows to void or reactivate changed under the lock: {0} of {1} left',
   'The audit row of {0} names no ledger rows to reactivate',
   'Refused: with these decisions the void would widen the difference of a party or register, decide skip for: {0}',
+  // scripts/repair/e11-ale-resync.ts (services/repair/aleResync.ts), CLI only.
+  'Ledger rows to resync changed under the lock: {0} of {1} left',
+  'The audit row of {0} names no ledger rows to take back',
+  'Refused: with these decisions the resync would widen the difference of a party or register, decide skip for: {0}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
