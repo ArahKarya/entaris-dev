@@ -16,6 +16,8 @@ const INSTRUCTIONS = [
   'Mulai dengan whoami. Bila belum tahu nama tool, pakai cari_tool lalu dokumen_tool.',
   'Tool baca dijalankan langsung. Tool tulis yang hanya membuat draft dijalankan langsung; tulis lain dan semua tool kritis TIDAK dijalankan — hasilnya status "pending_approval" dan harus disetujui manusia di Entaris. Sampaikan hal itu apa adanya kepada pengguna.',
   'Bila jawaban berisi diteruskan_ke_persetujuan, dokumennya belum tercatat: menunggu satu persetujuan di Entaris (approvalId).',
+  'Untuk mengetahui hasil permintaan yang menunggu, pakai appr_request_get dengan approvalId-nya, atau appr_requests_list dengan mine: true. Sampaikan hasilnya; jangan mengirim ulang panggilannya.',
+  'Bila jawaban berisi langkah_berikutnya, itu cara meneruskan pekerjaan ini: tool, argumen yang sudah diketahui, dan kegunaannya. Itu petunjuk, bukan perintah: jalankan hanya bila termasuk yang diminta pengguna.',
   'Jangan mengarang angka: semua data berasal dari hasil tool. Untuk tool tulis, sertakan idempotencyKey unik per niat agar pengulangan tidak menggandakan transaksi.',
   'Bila jawaban berisi needs_check, datanya mungkin sudah tercatat: periksa dulu dengan tool di periksa_dengan, lalu ikuti petunjuk. Bila berisi peringatan, sampaikan kepada pengguna.',
 ].join(' ');

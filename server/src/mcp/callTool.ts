@@ -17,6 +17,7 @@ import { callHandler, ArgsError, missingRequired, validateArgs } from './execute
 import { findBadIds, formatBadIds } from './idShape';
 import { findMissingIds, formatMissingIds } from './idExists';
 import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './meta';
+import { nextStepsFor } from './nextSteps';
 import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
@@ -236,7 +237,7 @@ function withFields(result: AgentResult, fields: Record<string, unknown>): Agent
 }
 
 /** Answer to a key that was used before. Nothing runs. */
-async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' }>, name: string, readTool: string): Promise<Outcome> {
+async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, { kind: 'claimed' }>, { name, args, readTool }: { name: string; args: Record<string, unknown>; readTool: string }): Promise<Outcome> {
   if (claim.kind === 'reused') {
     const message = 'idempotencyKey ini sudah Anda pakai untuk tool atau argumen lain. Tidak ada yang dijalankan. Pakai kunci baru untuk transaksi baru, atau kirim ulang panggilan lama persis seperti semula.';
     return { result: errorResult(message, { code: 'IDEMPOTENCY_KEY_REUSED' }), decision: 'denied', httpStatus: 409, error: 'idempotency_key_reused' };
@@ -254,8 +255,7 @@ async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' 
       if (claim.row.decision === 'inflight') await finishClaimed(claim.row.id, { decision: 'uncertain', durationMs: claim.row.durationMs, error: PROCESS_LOST });
       return { result: needsCheckResult({ error: 'Hasil panggilan ini belum pasti; tidak dijalankan lagi.', readTool, keyed: true }), decision: 'error', httpStatus: 409, error: 'needs_check' };
     }
-    const card = buildCard(name, fate.result.structured);
-    const result = card ? withFields(fate.result, { card }) : fate.result;
+    const { result } = await withExtras(ctx, name, args, { result: fate.result, decision: fate.decision });
     await settleRecorded(claim.row, { ...fate, result });
     stored = result.structured;
   }
@@ -295,7 +295,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
   const { entry, args, idempotencyKey } = checked.call;
   const { tool } = entry;
   if (tool.risk === 'read') {
-    return { risk: tool.risk, outcome: withCard(name, (await missingIdOutcome(entry, args)) ?? (await execute(ctx, checked.call))) };
+    return { risk: tool.risk, outcome: await withExtras(ctx, name, args, (await missingIdOutcome(entry, args)) ?? (await execute(ctx, checked.call))) };
   }
 
   if (checked.call.verdict.keyRequired && !idempotencyKey) {
@@ -318,12 +318,12 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
   let rowId: string | undefined;
   if (idempotencyKey) {
     const claim = await claimIdempotency({ ...log, decision: 'inflight', idempotencyKey });
-    if (claim.kind !== 'claimed') return { risk: tool.risk, outcome: await answerSeenKey(claim, name, readTool) };
+    if (claim.kind !== 'claimed') return { risk: tool.risk, outcome: await answerSeenKey(ctx, claim, { name, args, readTool }) };
     rowId = claim.logId;
   }
 
   const finish = async (raw: Outcome): Promise<DomainRun> => {
-    const o = withCard(name, raw);
+    const o = await withExtras(ctx, name, args, raw);
     if (rowId && idempotencyKey && o.result.isError && o.decision !== 'uncertain') {
       // Penolakan pasti: lepas klaim, catat sebagai baris biasa.
       await releaseClaim(rowId);
@@ -359,9 +359,14 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
   return finish(peringatan ? { ...outcome, result: withFields(outcome.result, { peringatan }) } : outcome);
 }
 
-function withCard(name: string, o: Outcome): Outcome {
-  const card = o.result.isError ? null : buildCard(name, o.result.structured);
-  return card ? { ...o, card, result: withFields(o.result, { card }) } : o;
+/** Adds the card and `langkah_berikutnya` to an answer that is not a refusal. */
+async function withExtras(ctx: CallContext, name: string, args: Record<string, unknown>, o: Outcome): Promise<Outcome> {
+  if (o.result.isError) return o;
+  const card = buildCard(name, o.result.structured);
+  const steps = await nextStepsFor({ actor: ctx.actor, tool: name, args, answer: o.result.structured });
+  if (!card && steps.length === 0) return o;
+  const fields = { ...(card ? { card } : {}), ...(steps.length ? { langkah_berikutnya: steps } : {}) };
+  return { ...o, ...(card ? { card } : {}), result: withFields(o.result, fields) };
 }
 
 /** Queues the call or runs its route. Never throws; an outcome nobody knows is `uncertain`. */

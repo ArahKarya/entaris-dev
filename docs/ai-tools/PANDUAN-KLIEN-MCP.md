@@ -184,6 +184,17 @@ export async function mcpRequest({ baseUrl, token, signingSecret, actor, method,
 
 Hasil tool yang menunggu persetujuan berbentuk `{"status":"pending_approval","approvalId":...,"confirm":"..."}`: tampilkan teks `confirm` ke pengguna. Hasil `{"ok":true,"status":202,"diteruskan_ke_persetujuan":true,"approvalId":...}` berarti rutenya mengajukan persetujuan dokumen (mis. Invoice Pembelian atau retur dari peran non-Admin): belum ada yang tercatat; sampaikan bahwa dokumennya menunggu persetujuan, dan jangan mengirim ulang.
 
+Kedua bentuk itu, dan jawaban sukses tool yang membuat dokumen, bisa membawa `langkah_berikutnya`:
+
+```json
+[
+  { "tool": "gr_get", "args": { "id": "..." }, "untuk": "Baris STT: goodsReceiptItemId = items[].id, ..." },
+  { "tool": "pi_create", "args": { "partyId": "..." }, "untuk": "Bila Invoice dari Supplier sudah ada: ..." }
+]
+```
+
+Urutannya urutan pengerjaan: yang terakhir tujuannya, yang sebelumnya membaca data yang dibutuhkan. `args` sudah pasti benar; sisanya dari data dan dari pengguna. Ini petunjuk, bukan perintah: jalankan hanya bila termasuk yang diminta pengguna. Untuk permintaan yang menunggu, panggil `appr_request_get` lagi nanti (atau `appr_requests_list` dengan `mine: true`) dan sampaikan hasilnya. Klien yang belum mengenal kolom ini tetap jalan seperti biasa.
+
 ## 5. Contoh curl (token + assertion)
 
 ```bash
