@@ -31,6 +31,8 @@ export function cleanFileName(name: string): string {
 
 /** Writes the audit row of a new attachment in the transaction that records it. */
 export type AttachmentAudit<T> = (tx: Prisma.TransactionClient, row: T) => Promise<unknown>;
+/** Recording a file may wait for a posting or an approval that holds what it belongs to. */
+const RECORD_TIMEOUT_MS = 30_000;
 type StoredFile = Awaited<ReturnType<typeof saveAttachment>>;
 
 /** The database stopped answering while the row was written: the file may or may not be attached. */
@@ -54,22 +56,24 @@ async function rowDespiteError<T>(saved: StoredFile, find: (saved: StoredFile) =
 /**
  * Stores a file and records it, together with its audit row when the caller brings one. The file is
  * written before the transaction (compressing a photo takes seconds) and removed again when it fails,
- * but only once `find` shows that no row points to it.
+ * but only once `find` shows that no row points to it. `inTx`: `record` needs a transaction of its own,
+ * because it locks what the file belongs to.
  */
 export async function storeAndRecord<T>(
   file: IncomingPrFile,
   record: (db: Prisma.TransactionClient, saved: StoredFile) => Promise<T>,
   find: (saved: StoredFile) => Promise<T | null>,
   audit?: AttachmentAudit<T>,
+  inTx = !!audit,
 ): Promise<T> {
   const saved = await saveAttachment(file.buffer, file.mimetype, { mustDecode: file.mustDecode });
   try {
-    if (!audit) return await record(prisma, saved);
+    if (!inTx) return await record(prisma, saved);
     return await prisma.$transaction(async (tx) => {
       const row = await record(tx, saved);
-      await audit(tx, row);
+      await audit?.(tx, row);
       return row;
-    });
+    }, { timeout: RECORD_TIMEOUT_MS });
   } catch (err) {
     const row = await rowDespiteError(saved, find, err);
     if (row) return row;

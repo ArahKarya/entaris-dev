@@ -322,10 +322,12 @@ async function cashBook({ args, content }: FamilyInput): Promise<FamilySummary> 
   const draft = content as Awaited<ReturnType<typeof cashBookContent>>;
   if (!draft) throw new BusinessError('Draft buku kas tidak ditemukan.');
   const rows = draft.rows.filter((r) => !r.skip && !r.posted);
-  const [names, employees] = await Promise.all([
+  const [names, employees, rowIds] = await Promise.all([
     namesOf(null, [], ids([draft.cashAccountId, ...rows.map((r) => r.accountId)])),
     prisma.user.findMany({ where: { id: { in: ids(rows.map((r) => r.employeeId)) } }, select: { id: true, fullName: true } }),
+    prisma.cashBookDraftRow.findMany({ where: { draftId: String(args.id), skip: false, journalEntryId: null }, select: { id: true } }),
   ]);
+  const lampiran = await prisma.transactionAttachment.count({ where: { referenceType: 'cash_book_draft_row', referenceId: { in: rowIds.map((r) => r.id) } } });
   const people = new Map(employees.map((u) => [u.id, oneLine(u.fullName)]));
   const side = (direction: string) => sum(rows.filter((r) => r.direction === direction).map((r) => r.amount));
   const cash = names.account(draft.cashAccountId);
@@ -333,6 +335,7 @@ async function cashBook({ args, content }: FamilyInput): Promise<FamilySummary> 
     state: 'rupiah',
     total: sum(rows.map((r) => r.amount)),
     rincian: [{ kode: 'kas_masuk', jumlah: money(side('masuk')) }, { kode: 'kas_keluar', jumlah: money(side('keluar')) }],
+    ...(lampiran ? { lampiran } : {}),
     akun: cash ? (['masuk', 'keluar'] as const).filter((arah) => !side(arah).isZero()).map((arah) => ({ akun: cash, arah })) : [],
     lines: rows.map((r) => ({
       nama: isAdvanceRow(r) ? 'Uang Muka Karyawan' : names.account(r.accountId), pihak: people.get(r.employeeId ?? ''),

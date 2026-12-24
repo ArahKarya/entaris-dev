@@ -59,7 +59,8 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 
 ### Lampiran
 
-- `att_list(referenceType, referenceId)`: metadata berkas yang melekat pada satu dokumen. Jenis referensi yang diizinkan saat unggah: `payment`, `journal`, `purchase_invoice`, `sales_invoice`, `sales_order`, `delivery_order`, `goods_receipt`, `approval_request`, dan beberapa lainnya.
+- `att_list(referenceType, referenceId)`: metadata berkas yang melekat pada satu dokumen. Jenis referensi yang diizinkan saat unggah: `payment`, `journal`, `purchase_invoice`, `sales_invoice`, `sales_order`, `delivery_order`, `goods_receipt`, `cash_book_draft_row`, `approval_request`, dan beberapa lainnya.
+- **Lampiran yang ikut berpindah:** berkas pada baris Draft Buku Kas (`cash_book_draft_row`, `referenceId` = `rows[].id`) pindah ke jurnal barisnya saat diposting dan ikut dihapus bila drafnya dibuang. Berkas pada permintaan yang menunggu (`approval_request`, `referenceId` = `approvalId`) pindah ke dokumennya sesudah disetujui; permintaan yang tidak menghasilkan satu dokumen (data master, draft buku kas yang menjadi beberapa jurnal) tetap menyimpannya. Sesudah pindah, `att_list` pada baris atau permintaannya kosong: cari di dokumennya.
 - `att_counts`: jumlah lampiran per daftar ID (POST hanya karena membawa array; tidak mengubah data, di katalog `safeNonGet`).
 - `att_invoice_related(type=sales|purchase, id)`: lampiran faktur + bukti pembayaran/deposit yang dialokasikan ke faktur itu.
 - `att_upload_link(referenceType, referenceId, fileName, mimeType)`: untuk foto nota atau PDF yang terlalu besar bagi `att_upload`. Jawabannya url yang berlaku 5 menit dan sekali pakai; kirim isi berkas mentah ke sana dengan HTTP PUT. Berkas baru terlampir sesudah unggahan dijawab 201. Unggahan yang ditolak (terlalu besar, jenis salah, terputus) tidak menyimpan apa pun dan url yang sama masih bisa dicoba selama belum kedaluwarsa. Bila jawabannya tidak sampai atau berupa 410 (`UPLOAD_LINK_USED`), berkasnya mungkin sudah terlampir: periksa `att_list` dulu, jangan langsung meminta tautan baru. Tautan mengikuti setelan Admin untuk `att_upload` (pengajuan pembayaran: `payreq_attachment_add`). Tool ini tidak bisa lewat persetujuan: bila disetel wajib disetujui, jawabannya `UPLOAD_LINK_NOT_DELIVERABLE` dan pengguna mengunggah sendiri di layar Entaris. Juga untuk bukti pengajuan pembayaran: `referenceType` `payment_request` atau `payment_request_settlement`.
@@ -250,7 +251,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 ### att_list
 
-**Ringkasan:** Daftar metadata lampiran (nama berkas, tipe, ukuran, pengunggah, waktu) untuk satu dokumen. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, approval_request, dll.
+**Ringkasan:** Daftar metadata lampiran (nama berkas, tipe, ukuran, pengunggah, waktu) untuk satu dokumen. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, cash_book_draft_row, approval_request, dll.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `attachments` / `view`)
@@ -293,7 +294,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 ### att_upload
 
-**Ringkasan:** Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB, maks. 5 berkas per dokumen) ke dokumen transaksi apa pun. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, approval_request. Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas; lebih besar pakai att_upload_link). Jenis berkas ditentukan dari isi, bukan nama. Izin = edit pada modul dokumen induk. Untuk pengajuan pembayaran pakai payreq_attachment_add.
+**Ringkasan:** Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB, maks. 5 berkas per dokumen) ke dokumen transaksi apa pun. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, cash_book_draft_row, approval_request. Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas; lebih besar pakai att_upload_link). Jenis berkas ditentukan dari isi, bukan nama. Nota satu baris Draft Buku Kas: cash_book_draft_row + id barisnya (rows[].id); berkasnya pindah ke jurnal saat baris diposting. Permintaan yang menunggu persetujuan: approval_request + approvalId; berkasnya tampil bagi pemutus dan pindah ke dokumennya sesudah disetujui. Izin = edit pada modul dokumen induk. Untuk pengajuan pembayaran pakai payreq_attachment_add.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
@@ -306,7 +307,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `referenceType` | body | `string` | ya | Jenis dokumen induk: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, approval_request. |
+| `referenceType` | body | `string` | ya | Jenis dokumen induk: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, cash_book_draft_row, approval_request. |
 | `referenceId` | body | `string` | ya | ID dokumen induk (UUID). |
 | `fileName` | body | `string` | tidak | Nama berkas (wajib bila contentBase64 diisi; opsional untuk mengganti nama lampiran chat). |
 | `contentBase64` | body | `string` | tidak | Isi berkas base64 (tanpa/dengan prefix data:). Maks. ±180 KB karena batas body MCP; kosongkan untuk memakai lampiran panel chat. |
@@ -369,7 +370,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `referenceType` | body | enum: `payment`, `journal`, `purchase_invoice`, `sales_invoice`, `sales_order`, `delivery_order`, `goods_receipt`, `quotation`, `proforma_invoice`, `purchase_order`, `sales_return`, `purchase_return`, `stock_transfer`, `stock_opname`, `production_run`, `fixed_asset`, `approval_request`, `payment_request`, `payment_request_settlement` | ya | Jenis dokumen induk: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, approval_request, payment_request, payment_request_settlement (bukti pertanggungjawaban uang muka). |
+| `referenceType` | body | enum: `payment`, `journal`, `purchase_invoice`, `sales_invoice`, `sales_order`, `delivery_order`, `goods_receipt`, `quotation`, `proforma_invoice`, `purchase_order`, `sales_return`, `purchase_return`, `stock_transfer`, `stock_opname`, `production_run`, `fixed_asset`, `cash_book_draft_row`, `approval_request`, `payment_request`, `payment_request_settlement` | ya | Jenis dokumen induk: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, cash_book_draft_row, approval_request, payment_request, payment_request_settlement (bukti pertanggungjawaban uang muka). |
 | `referenceId` | body | `string` | ya | ID dokumen induk (UUID). |
 | `fileName` | body | `string` | ya | Nama berkas yang tampil di Entaris, mis. nota-bensin.jpg. |
 | `mimeType` | body | enum: `image/jpeg`, `image/png`, `image/webp`, `application/pdf` | ya | Jenis berkas; harus cocok dengan isinya, kalau tidak unggahan ditolak. |

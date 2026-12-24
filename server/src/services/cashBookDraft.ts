@@ -10,6 +10,7 @@ import { BusinessError } from '../utils/errors';
 import { suggestEmployee } from '../utils/cashBookAdvance';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import {
+  EDITABLE_STATUSES,
   ROW_LIMIT,
   applyRowEdit,
   balanceCheck,
@@ -33,6 +34,7 @@ import {
   type RawRowInput,
   type TxnType,
 } from '../utils/cashBookRules';
+import { removeDraftAttachmentsInTx, rowAttachments } from './cashBookAttachments';
 import { assertCashAccount, resolveAdvanceAccountId } from './paymentRequestService';
 import { ACCOUNT_CONTROL, cashBookRule, EMPLOYEE_REGISTER_RULE, findAccountProblems, type AccountProblem, type PostableRule } from './ledger/accountGuard';
 import { REGISTER_HINTS } from './ledger/registerRoles';
@@ -46,8 +48,7 @@ type Tx = Prisma.TransactionClient;
 
 export const DRAFT_STATUSES = ['Draft', 'PartiallyPosted', 'Posted', 'Discarded'] as const;
 export type DraftStatus = (typeof DRAFT_STATUSES)[number];
-/** Statuses in which header/rows can still be edited (only rows without a journal). */
-export const EDITABLE_STATUSES: readonly string[] = ['Draft', 'PartiallyPosted'];
+export { EDITABLE_STATUSES };
 export const DUPLICATE_REASON = 'kemungkinan duplikat';
 export const NOT_EDITABLE = 'Draft hanya bisa diubah selama berstatus Draft atau Sebagian Diposting.';
 
@@ -698,9 +699,11 @@ export async function ackLedgerDuplicate(
   return { idx: row.idx, duplicateRef: row.duplicateRef };
 }
 
-export async function discardCashBookDraft(tx: Tx, id: string) {
+/** Discards a draft and the attachments of its rows. Returns their files, to delete once this is committed. */
+export async function discardCashBookDraft(tx: Tx, id: string): Promise<string[]> {
   const res = await tx.cashBookDraft.updateMany({ where: { id, status: 'Draft' }, data: { status: 'Discarded' } });
   if (res.count === 0) throw new BusinessError('Hanya draft berstatus Draft yang bisa dibuang.');
+  return removeDraftAttachmentsInTx(tx, id);
 }
 
 // Read model
@@ -712,10 +715,11 @@ export async function getCashBookDraftDetail(db: Tx | typeof import('../lib/pris
   const employeeRefs = await loadEmployeeRefs(db, draft.rows.map((r) => r.employeeId), draft.rows.map((r) => r.paymentRequestId));
   const needsEmployee = (r: (typeof draft.rows)[number]): boolean => isAdvanceRow(r) && !r.employeeId && !r.journalEntryId && !r.skip;
   const candidates = draft.rows.some(needsEmployee) ? await db.user.findMany({ select: { id: true, fullName: true } }) : [];
-  const [cash, creator, ackUsers] = await Promise.all([
+  const [cash, creator, ackUsers, attachments] = await Promise.all([
     db.account.findUnique({ where: { id: draft.cashAccountId }, select: { id: true, accountNumber: true, name: true } }),
     db.user.findUnique({ where: { id: draft.createdById }, select: { id: true, fullName: true } }),
     ackUserIds.length ? db.user.findMany({ where: { id: { in: ackUserIds } }, select: { id: true, fullName: true } }) : [],
+    rowAttachments(db, draft.rows),
   ]);
   const ackNames = new Map(ackUsers.map((u) => [u.id, u.fullName]));
   const journalIds = draft.rows.map((r) => r.journalEntryId).filter((j): j is string => !!j);
@@ -764,6 +768,7 @@ export async function getCashBookDraftDetail(db: Tx | typeof import('../lib/pris
     cashAccount: cash,
     createdBy: creator,
     rows,
+    attachments,
     totals: computeTotals(rows),
     needsReviewCount: pending.filter((r) => r.needsReview).length,
     duplicateCount: pending.filter((r) => r.isDuplicate).length,
