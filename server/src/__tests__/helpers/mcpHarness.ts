@@ -20,7 +20,10 @@ import { CAPABILITY_KEYS, MODULE_KEYS } from '../../constants/modules';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import approvalsRouter from '../../routes/approvals';
+import attachmentLinksRouter from '../../routes/attachmentLinks';
+import attachmentsRouter from '../../routes/attachments';
 import coaRouter from '../../routes/coa';
+import filesRouter from '../../routes/files';
 import fiscalYearsRouter from '../../routes/fiscalYears';
 import materialRequestRouter from '../../routes/ga/materialRequest';
 import vehicleRouter from '../../routes/ga/vehicle';
@@ -76,6 +79,8 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/settings', open, settingsRouter],
   ['/payment-requests', open, paymentRequestsRouter],
   ['/sales-orders', requirePerm('sales_order'), salesOrdersRouter],
+  ['/attachments', open, attachmentLinksRouter],
+  ['/attachments', open, attachmentsRouter],
   ['/ga/material-requests', requirePerm('ga_material_request'), materialRequestRouter],
   ['/ga/vehicle', requirePerm('ga_vehicle'), vehicleRouter],
   ['/ai/config', requirePerm('settings'), aiConfigRouter],
@@ -111,6 +116,7 @@ export class McpHarness {
     const app = express();
     app.use('/mcp', mcpRouter);
     app.use(express.json({ limit: '5mb' }));
+    app.use('/api/files', filesRouter);
     app.use('/api', authMiddleware);
     app.use('/api', (req, res, next) => this.breakAnswer(req, res, next));
     app.use('/api', auditTrailMiddleware, idempotencyMiddleware);

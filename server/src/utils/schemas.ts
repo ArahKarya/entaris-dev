@@ -1379,6 +1379,15 @@ export const AttachmentUploadJsonSchema = z
   .refine((b) => !(b.contentBase64 && b.chatAttachmentId), { message: 'Pilih salah satu: contentBase64 atau chatAttachmentId.' })
   .refine((b) => !b.contentBase64 || !!b.fileName, { message: 'fileName wajib bila contentBase64 diisi.' });
 
+// Tautan unggah satu lampiran (tool MCP att_upload_link). fileSize (byte), bila diisi, menjadi batas tautannya.
+export const AttachmentUploadLinkSchema = z.object({
+  referenceType: z.string().min(1).max(40),
+  referenceId: z.string().min(1).max(100),
+  fileName: z.string().trim().min(1, 'fileName wajib diisi.').max(255),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']),
+  fileSize: z.coerce.number().int('fileSize harus bilangan bulat (byte).').positive('fileSize harus lebih dari 0.').max(5 * 1024 * 1024, 'Ukuran file maksimal 5 MB.').optional(),
+});
+
 // Pertanggungjawaban uang muka / perjalanan dinas (settlement)
 export const PaymentRequestSettlementLineSchema = z.object({
   description: z.string().trim().min(1, 'Uraian realisasi wajib diisi.').max(500),

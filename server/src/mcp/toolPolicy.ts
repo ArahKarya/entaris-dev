@@ -46,9 +46,9 @@ const CONTROL_ARGS: Readonly<Record<string, HumanOnlyLock & { arg: string }>> = 
   coa_create: { arg: 'mapAsCash', option: 'kendali_oleh_orang', screen: '/coa' },
 };
 
-/** Write tools that ran at once on level Standar before these classes: they make a draft or a pending request. */
+/** Write tools that ran at once on level Standar before these classes: they make a draft or a pending request. att_upload_link is newer and does what att_upload does. */
 const DRAFT_TOOLS = names(`
-  appr_request_create appr_resubmit att_upload crm_activity_create crm_contact_create crm_contact_update crm_followup_settle crm_party_profile_update
+  appr_request_create appr_resubmit att_upload att_upload_link crm_activity_create crm_contact_create crm_contact_update crm_followup_settle crm_party_profile_update
   ga_veh_create_service_request ga_veh_create_tax_request gm_wo_create gmr_create gmr_create_from_wo gmr_submit gmr_update inq_create inq_update
   kas_buat_draft_dari_baris kas_draft_buang kas_draft_tambah_baris kas_draft_ubah_baris kas_draft_ubah_header
   payreq_attachment_add payreq_create payreq_settlement_save payreq_settlement_submit payreq_submit payreq_update

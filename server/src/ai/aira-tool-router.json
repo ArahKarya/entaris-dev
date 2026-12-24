@@ -1395,7 +1395,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB) ke pengajuan yang masih editable (DRAFT/REVISION; scope=settlement untuk pertanggungjawaban). Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas; berkas lebih besar wajib lewat cara 1). Jenis berkas ditentukan dari isi, bukan nama. Jenis pengajuan yang mewajibkan lampiran (requiresAttachment) baru bisa di-submit setelah ini.",
+      "desc": "Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB) ke pengajuan yang masih editable (DRAFT/REVISION; scope=settlement untuk pertanggungjawaban). Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas; lebih besar lewat cara 1 atau att_upload_link dengan referenceType payment_request / payment_request_settlement). Jenis berkas ditentukan dari isi, bukan nama. Jenis pengajuan yang mewajibkan lampiran (requiresAttachment) baru bisa di-submit setelah ini.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -1479,7 +1479,7 @@
         "400: File tidak dikenali sebagai JPG/PNG/WebP/PDF",
         "400: Ukuran file maksimal 5 MB",
         "400: pengajuan tidak bisa diedit",
-        "413: body MCP > 256 KB (pakai lampiran chat)"
+        "413: body MCP > 256 KB (pakai att_upload_link atau lampiran chat)"
       ]
     },
     {
@@ -17241,7 +17241,7 @@
       "group": "Master & Sistem",
       "toolset": "sistem",
       "module": "attachments",
-      "desc": "Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB, maks. 5 berkas per dokumen) ke dokumen transaksi apa pun. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, approval_request. Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas). Jenis berkas ditentukan dari isi, bukan nama. Izin = edit pada modul dokumen induk. Untuk pengajuan pembayaran pakai payreq_attachment_add.",
+      "desc": "Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB, maks. 5 berkas per dokumen) ke dokumen transaksi apa pun. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, approval_request. Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas; lebih besar pakai att_upload_link). Jenis berkas ditentukan dari isi, bukan nama. Izin = edit pada modul dokumen induk. Untuk pengajuan pembayaran pakai payreq_attachment_add.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -17326,7 +17326,115 @@
         "400: File tidak dikenali sebagai JPG/PNG/WebP/PDF",
         "400: Ukuran file maksimal 5 MB",
         "400: pengajuan tidak bisa diedit",
-        "413: body MCP > 256 KB (pakai lampiran chat)"
+        "413: body MCP > 256 KB (pakai att_upload_link atau lampiran chat)"
+      ]
+    },
+    {
+      "name": "att_upload_link",
+      "group": "Master & Sistem",
+      "toolset": "sistem",
+      "module": "attachments",
+      "desc": "Buat TAUTAN UNGGAH untuk melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB) ke satu dokumen. Pakai ini untuk foto nota atau PDF di atas ±180 KB yang tidak muat di att_upload / payreq_attachment_add. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Kirim isi berkas mentah ke url itu dengan HTTP PUT tanpa header otorisasi (bukan formulir, bukan base64); jawaban 201 memuat id lampirannya, dan baru saat itu berkas terlampir. Url hanya ditampilkan sekali: bila hilang, minta tautan baru dengan idempotencyKey baru. Izin = edit pada modul dokumen induk (pengajuan pembayaran: hanya pengajunya, selama masih bisa diedit), diperiksa saat tautan dibuat DAN saat berkas datang.",
+      "risk": "write",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi",
+        "Viewer"
+      ],
+      "input": {
+        "referenceType": "string",
+        "referenceId": "string",
+        "fileName": "string",
+        "mimeType": "string",
+        "fileSize": "number"
+      },
+      "params": [
+        {
+          "name": "referenceType",
+          "in": "body",
+          "type": "string",
+          "required": true,
+          "enum": [
+            "payment",
+            "journal",
+            "purchase_invoice",
+            "sales_invoice",
+            "sales_order",
+            "delivery_order",
+            "goods_receipt",
+            "quotation",
+            "proforma_invoice",
+            "purchase_order",
+            "sales_return",
+            "purchase_return",
+            "stock_transfer",
+            "stock_opname",
+            "production_run",
+            "fixed_asset",
+            "approval_request",
+            "payment_request",
+            "payment_request_settlement"
+          ],
+          "description": "Jenis dokumen induk: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, approval_request, payment_request, payment_request_settlement (bukti pertanggungjawaban uang muka)."
+        },
+        {
+          "name": "referenceId",
+          "in": "body",
+          "type": "string",
+          "required": true,
+          "description": "ID dokumen induk (UUID)."
+        },
+        {
+          "name": "fileName",
+          "in": "body",
+          "type": "string",
+          "required": true,
+          "description": "Nama berkas yang tampil di Entaris, mis. nota-bensin.jpg."
+        },
+        {
+          "name": "mimeType",
+          "in": "body",
+          "type": "string",
+          "required": true,
+          "enum": [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "application/pdf"
+          ],
+          "description": "Jenis berkas; harus cocok dengan isinya, kalau tidak unggahan ditolak."
+        },
+        {
+          "name": "fileSize",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "Ukuran berkas dalam byte. Bila diisi menjadi batas tautan ini; kosong = 5 MB."
+        }
+      ],
+      "output": {},
+      "outputSummary": "{url, method:PUT, fileName, mimeType, maxBytes, expiresInSeconds, oneTimeUse, warning?}. url sudah absolut bila PUBLIC_BASE_URL terisi. Foto disimpan dalam ukuran yang diperkecil (WebP).",
+      "handler": "POST /api/attachments/upload-link",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 2,
+      "phase": 1,
+      "draftCapable": true,
+      "postingEffect": "Tidak ada efek GL/stok; tautan hanya bisa menambah satu lampiran pada dokumen itu.",
+      "confirm_template": "Buat tautan unggah berkas {fileName} untuk {referenceType} {referenceId}?",
+      "accessNote": "Hanya untuk agen (panggilan lewat token MCP). Saat berkas datang diperiksa ulang: AIRA menyala, token belum dicabut, Akses AIRA dan level pengguna, dan izin edit dokumen induk.",
+      "related": [
+        "att_upload",
+        "payreq_attachment_add",
+        "att_list",
+        "att_download_link"
+      ],
+      "errors": [
+        "400: Ukuran file maksimal 5 MB",
+        "403: Akses ditolak: Tidak memiliki izin",
+        "404: dokumen induk tidak ditemukan",
+        "Saat mengunggah: 401 UPLOAD_LINK_INVALID (kedaluwarsa), 410 UPLOAD_LINK_USED, 413 UPLOAD_TOO_LARGE, 415 UPLOAD_NOT_RAW, 400 UPLOAD_TYPE_MISMATCH, 403/503 UPLOAD_NOT_ALLOWED"
       ]
     },
     {
