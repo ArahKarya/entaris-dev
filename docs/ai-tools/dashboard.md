@@ -48,7 +48,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### Hak akses
 
-- Default: modul `reports` view (Admin, Accountant, Viewer). `rpt_dash_stock_alerts` dan `rpt_dash_negative_stock` cukup izin `reports` ATAU `inventory` (view), jadi StaffProduksi juga bisa.
+- Default: modul `reports` view (Admin, Accountant, Viewer). Kartu stok di aplikasi (`rpt_dash_stock_alerts`, `rpt_dash_negative_stock`) cukup izin `reports` ATAU `inventory`; lewat AIRA keduanya butuh `reports`, jadi StaffProduksi memakai `inv_items_list`.
 - `rpt_dash_maintenance`: lihat di atas (izin GA per sumber; default hanya Admin karena modul `ga_*` tidak ada di matriks bawaan role lain).
 
 ### Jebakan umum
@@ -420,8 +420,8 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 **Ringkasan:** Item dengan stok minus (level item atau per gudang) beserta pergerakan terakhir sebagai konteks (siapa/kapan/kenapa) — monitor bypass stok negatif. Tanpa parameter.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `reports` / `view`)
-- **Catatan akses:** Cukup izin modul reports ATAU inventory (view).
+- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
+- **Catatan akses:** Cukup izin modul reports ATAU inventory (view). Lewat AIRA butuh izin lihat modul reports: tool ini dikelompokkan sebagai laporan. Untuk stok per item pakai inv_items_list.
 - **Handler:** `GET /api/dashboard/negative-stock` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -521,8 +521,8 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 **Ringkasan:** Item aktif yang stoknya sudah di bawah/sama dengan stok minimum (minimumStock>0), terendah dahulu, maks. 20. Tanpa parameter.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `reports` / `view`)
-- **Catatan akses:** Cukup izin modul reports ATAU inventory (view) — dipakai kartu stok semua role gudang.
+- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
+- **Catatan akses:** Cukup izin modul reports ATAU inventory (view) — dipakai kartu stok semua role gudang. Lewat AIRA butuh izin lihat modul reports: tool ini dikelompokkan sebagai laporan. Untuk stok per item pakai inv_items_list.
 - **Handler:** `GET /api/dashboard/stock-alerts` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 

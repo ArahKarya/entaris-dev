@@ -14,6 +14,13 @@ import { decideTool, touchesBooks, type PolicyVerdict } from './toolPolicy';
 /** Modul registry yang tidak ada di taksonomi RBAC (terbuka bagi user login; handler yang menjaga). */
 const OPEN_MODULES = new Set(['notifications', 'attachments', 'payment_request', 'chat_history']);
 
+/**
+ * Reference data every AIRA user may read, as their routes already allow every signed-in user: names,
+ * dates and rates without balances or totals (services/agentFigures.ts). Listed by name, so no other
+ * tool of the same module opens with them; the account tools with balances keep needing the `coa` right.
+ */
+const OPEN_REFERENCE = new Set(['coa_reference', 'fy_list', 'payreqtype_list', 'sysacct_get', 'tax_get_config']);
+
 export interface ToolEntry {
   tool: EffectiveTool;
   /** true bila tier berasal dari override eksplisit admin. */
@@ -36,7 +43,8 @@ export interface ActorForAccess {
 }
 
 export async function roleMayCall(role: string, tool: EffectiveTool): Promise<boolean> {
-  if (!OPEN_MODULES.has(tool.module) && !(await can(role, tool.module, tool.permAction))) return false;
+  const open = OPEN_MODULES.has(tool.module) || OPEN_REFERENCE.has(tool.name);
+  if (!open && !(await can(role, tool.module, tool.permAction))) return false;
   if (tool.requiresCapability && !(await hasCap(role, tool.requiresCapability))) return false;
   return true;
 }

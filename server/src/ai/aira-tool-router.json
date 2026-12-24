@@ -2421,7 +2421,6 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
         "Viewer"
       ],
       "input": {},
@@ -2435,7 +2434,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET data referensi terbuka bagi semua user login (requireWrite).",
+      "accessNote": "GET data referensi terbuka bagi semua user login (requireWrite). Lewat AIRA butuh izin lihat modul coa: jawabannya memuat saldo akun. Tanpa izin itu pakai coa_reference (daftar akun tanpa saldo).",
       "related": [
         "coa_flat",
         "coa_create"
@@ -2451,7 +2450,6 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
         "Viewer"
       ],
       "input": {
@@ -2486,10 +2484,62 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET data referensi terbuka bagi semua user login (requireWrite).",
+      "accessNote": "GET data referensi terbuka bagi semua user login (requireWrite). Lewat AIRA butuh izin lihat modul coa: jawabannya memuat saldo akun. Tanpa izin itu pakai coa_reference (daftar akun tanpa saldo).",
       "related": [
         "coa_list",
+        "coa_reference",
         "je_create"
+      ]
+    },
+    {
+      "name": "coa_reference",
+      "group": "Akuntansi",
+      "toolset": "akuntansi",
+      "module": "coa",
+      "desc": "Daftar akun AKTIF tanpa saldo (id, nomor, nama, tipe, isGroup) untuk mencari accountId, bagi semua pengguna AIRA. Dengan izin lihat Bagan Akun, coa_flat memberi daftar yang sama beserta saldonya. rule menyaring ke akun yang diterima satu aturan posting, sama dengan coa_flat.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi",
+        "Viewer"
+      ],
+      "input": {
+        "rule": "enum"
+      },
+      "params": [
+        {
+          "name": "rule",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "purchase_line",
+            "sales_line",
+            "payment_split",
+            "payment_split_receive",
+            "cash_book",
+            "payment_account",
+            "disposal_proceeds",
+            "asset_acquisition_counter",
+            "purchase_asset_line"
+          ],
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
+        }
+      ],
+      "output": {
+        "accounts": "array"
+      },
+      "outputSummary": "Array akun aktif tanpa hierarki dan tanpa angka; tiap akun: id, accountNumber, name, accountType, rootType, isGroup, partyRole (AR/AP/CUSTOMER_DEPOSIT/VENDOR_DEPOSIT atau null).",
+      "handler": "GET /api/coa/reference",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "accessNote": "Terbuka untuk semua pengguna AIRA tanpa izin modul di atas, seperti rutenya untuk semua user login.",
+      "related": [
+        "coa_flat",
+        "sysacct_get"
       ]
     },
     {
@@ -2502,7 +2552,6 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
         "Viewer"
       ],
       "input": {
@@ -2533,7 +2582,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET data referensi terbuka bagi semua user login (requireWrite).",
+      "accessNote": "GET data referensi terbuka bagi semua user login (requireWrite). Lewat AIRA butuh izin lihat modul coa: jawabannya memuat saldo akun. Tanpa izin itu pakai coa_reference (daftar akun tanpa saldo).",
       "errors": [
         "404: akun tidak ditemukan",
         "400: tidak ada tahun buku terbuka dan tanggal cut-over belum tersimpan (FISCAL_YEAR_MISSING)"
@@ -3224,7 +3273,6 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
         "Viewer"
       ],
       "input": {},
@@ -3238,7 +3286,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "Cukup izin modul reports ATAU inventory (view).",
+      "accessNote": "Cukup izin modul reports ATAU inventory (view). Lewat AIRA butuh izin lihat modul reports: tool ini dikelompokkan sebagai laporan. Untuk stok per item pakai inv_items_list.",
       "related": [
         "rpt_dash_stock_alerts"
       ]
@@ -3305,7 +3353,6 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
         "Viewer"
       ],
       "input": {},
@@ -3319,7 +3366,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "Cukup izin modul reports ATAU inventory (view) — dipakai kartu stok semua role gudang.",
+      "accessNote": "Cukup izin modul reports ATAU inventory (view) — dipakai kartu stok semua role gudang. Lewat AIRA butuh izin lihat modul reports: tool ini dikelompokkan sebagai laporan. Untuk stok per item pakai inv_items_list.",
       "related": [
         "rpt_dash_negative_stock"
       ]
@@ -3639,7 +3686,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka bagi semua user login (requireWrite settings).",
+      "accessNote": "Terbuka untuk semua pengguna AIRA tanpa izin modul di atas, seperti rutenya untuk semua user login.",
       "related": [
         "fy_close",
         "fy_close_checklist"
@@ -7538,7 +7585,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET data referensi terbuka untuk semua user login (requireWrite); hanya tulis butuh izin edit modul inventory.",
+      "accessNote": "GET data referensi terbuka untuk semua user login (requireWrite); hanya tulis butuh izin edit modul inventory. Lewat AIRA butuh izin lihat modul inventory: jawabannya memuat stok dan HPP.",
       "related": [
         "inv_items_summary",
         "inv_item_batches",
@@ -7587,7 +7634,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login.",
+      "accessNote": "GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul inventory: jawabannya memuat stok dan HPP.",
       "prerequisites": [
         "Item harus ada."
       ],
@@ -7742,7 +7789,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login.",
+      "accessNote": "GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul inventory: jawabannya memuat stok dan HPP.",
       "related": [
         "inv_items_list"
       ]
@@ -7757,8 +7804,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "active": "string"
@@ -7781,7 +7827,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET data referensi terbuka untuk semua user login.",
+      "accessNote": "GET data referensi terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul production: isinya data kerja modul Produksi.",
       "related": [
         "mach_get",
         "prod_dash_oee"
@@ -7797,8 +7843,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "id": "string"
@@ -7821,7 +7866,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login.",
+      "accessNote": "GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul production: isinya data kerja modul Produksi.",
       "errors": [
         "404: mesin tidak ditemukan"
       ]
@@ -8086,8 +8131,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "active": "string",
@@ -8134,7 +8178,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login.",
+      "accessNote": "GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul production: jawabannya memuat tarif biaya produksi.",
       "related": [
         "prod_cost_create"
       ]
@@ -8149,8 +8193,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "active": "string"
@@ -8173,7 +8216,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login."
+      "accessNote": "GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul production: isinya data kerja modul Produksi."
     },
     {
       "name": "prod_run_list",
@@ -8804,8 +8847,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "type": "enum",
@@ -8889,7 +8931,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET master referensi terbuka untuk semua user login (requireWrite: hanya tulis butuh izin parties edit).",
+      "accessNote": "GET master referensi terbuka untuk semua user login (requireWrite: hanya tulis butuh izin parties edit). Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.",
       "errors": [
         "400: jenis mitra/filter tidak valid"
       ],
@@ -8909,8 +8951,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "id": "string"
@@ -8933,7 +8974,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login.",
+      "accessNote": "GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.",
       "errors": [
         "404: pihak tidak ditemukan"
       ],
@@ -8986,7 +9027,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "Butuh izin lihat Invoice Penjualan (side=sales) atau Invoice Pembelian (side=purchase), atau izin lihat Pembayaran.",
+      "accessNote": "Butuh izin lihat Invoice Penjualan (side=sales) atau Invoice Pembelian (side=purchase), atau izin lihat Pembayaran. Lewat AIRA butuh izin lihat modul payment: izin Invoice saja belum cukup, karena jawabannya sisa tagihan untuk mencatat pembayaran.",
       "errors": [
         "400 OPEN_INVOICES_SIDE: side bukan sales atau purchase",
         "403: tanpa izin lihat Invoice di sisi itu maupun Pembayaran",
@@ -9009,8 +9050,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {},
       "params": [],
@@ -9023,7 +9063,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login."
+      "accessNote": "GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak."
     },
     {
       "name": "party_similar",
@@ -9035,8 +9075,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "name": "string",
@@ -9072,7 +9111,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login.",
+      "accessNote": "GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.",
       "related": [
         "party_create"
       ]
@@ -9087,8 +9126,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "type": "enum",
@@ -9148,7 +9186,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login.",
+      "accessNote": "GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.",
       "errors": [
         "400: filter tidak valid"
       ]
@@ -9181,13 +9219,13 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Array jenis + jumlah pengajuan terkait.",
+      "outputSummary": "Array jenis; dengan izin lihat Pengaturan juga jumlah pengajuan terkait (_count).",
       "handler": "GET /api/payment-request-types",
       "permAction": "view",
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka bagi semua user login (requireWrite settings); tulis butuh izin settings edit (Admin).",
+      "accessNote": "Terbuka untuk semua pengguna AIRA tanpa izin modul di atas, seperti rutenya untuk semua user login. Jumlah pengajuan per jenis (_count) hanya bagi pemegang izin lihat Pengaturan. Mengubahnya butuh izin edit Pengaturan.",
       "related": [
         "payreq_create",
         "payreqtype_create"
@@ -12830,8 +12868,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "q": "string",
@@ -12862,7 +12899,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "Semua user login. Mitra & akun COA selalu dicari; faktur/pembayaran/jurnal difilter izin sales_invoice/purchase_invoice/payment/journal (view) per jenis (gagal-tertutup).",
+      "accessNote": "Semua user login. Mitra & akun COA selalu dicari; faktur/pembayaran/jurnal difilter izin sales_invoice/purchase_invoice/payment/journal (view) per jenis (gagal-tertutup). Lewat AIRA butuh izin lihat modul parties: hasilnya selalu memuat Customer dan Supplier.",
       "related": [
         "party_search"
       ]
@@ -12936,7 +12973,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login (data referensi); hanya tulis butuh izin edit modul sales_invoice."
+      "accessNote": "GET terbuka untuk semua user login (data referensi); hanya tulis butuh izin edit modul sales_invoice. Lewat AIRA butuh izin lihat modul sales_invoice: jawabannya memuat harga jasa."
     },
     {
       "name": "set_company_get",
@@ -12946,10 +12983,7 @@
       "desc": "Profil perusahaan: nama, alamat, kontak, NPWP, mata uang, bulan awal tahun fiskal, logo (base64, bisa besar), dan pengaturan cetak faktur.",
       "risk": "read",
       "roles": [
-        "Admin",
-        "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "Admin"
       ],
       "input": {},
       "params": [],
@@ -12962,7 +12996,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login (dipakai header/cetak); hanya perubahan butuh izin settings edit."
+      "accessNote": "GET terbuka untuk semua user login (dipakai header/cetak); hanya perubahan butuh izin settings edit. Lewat AIRA butuh izin lihat modul settings: jawabannya memuat rekening bank dan NPWP perusahaan."
     },
     {
       "name": "opn_list",
@@ -13309,13 +13343,13 @@
       "output": {
         "mapping": "object"
       },
-      "outputSummary": "{ mappings: per role → akun[], roles: definisi role akun sistem (+ usage: posting = dibaca posting otomatis, default = pengisi awal pilihan akun, manual = hanya jurnal manual, belum = belum dipakai kode; balanceMoves: saldo ikut dipindah), formerResidues: akun lama role neraca yang masih bersaldo }.",
+      "outputSummary": "{ mappings: per role → akun[], roles: definisi role akun sistem (+ usage: posting = dibaca posting otomatis, default = pengisi awal pilihan akun, manual = hanya jurnal manual, belum = belum dipakai kode; balanceMoves: saldo ikut dipindah), formerResidues: akun lama role neraca yang masih bersaldo; tidak ada di jawaban bila pemanggil tidak berhak melihat saldo }.",
       "handler": "GET /api/system-accounts",
       "permAction": "view",
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka bagi semua user login (requireWrite settings).",
+      "accessNote": "Terbuka untuk semua pengguna AIRA tanpa izin modul di atas, seperti rutenya untuk semua user login. formerResidues memuat saldo, jadi hanya bagi pemegang izin lihat Bagan Akun atau Pengaturan. Mengubahnya butuh izin edit Pengaturan.",
       "related": [
         "sysacct_update",
         "sysacct_sweep"
@@ -13345,7 +13379,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka bagi semua user login (requireWrite settings).",
+      "accessNote": "Terbuka untuk semua pengguna AIRA tanpa izin modul di atas, seperti rutenya untuk semua user login. Mengubahnya butuh izin edit Pengaturan.",
       "related": [
         "tax_report"
       ]
@@ -13835,8 +13869,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "active": "string"
@@ -13859,7 +13892,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET data referensi terbuka untuk semua user login.",
+      "accessNote": "GET data referensi terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul warehouse: isinya data kerja modul gudang, termasuk stok.",
       "related": [
         "wh_get",
         "wh_stock_snapshot"
@@ -13875,8 +13908,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "id": "string"
@@ -13899,7 +13931,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login.",
+      "accessNote": "GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul warehouse: isinya data kerja modul gudang, termasuk stok.",
       "errors": [
         "404: gudang tidak ditemukan"
       ]
@@ -13914,8 +13946,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "date": "date",
@@ -13946,7 +13977,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET terbuka untuk semua user login.",
+      "accessNote": "GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul warehouse: isinya data kerja modul gudang, termasuk stok.",
       "errors": [
         "400: parameter date tidak valid"
       ],
@@ -17395,7 +17426,7 @@
       "name": "doc_pdf_get",
       "group": "Penjualan",
       "toolset": "penjualan",
-      "module": "sales_order",
+      "module": "attachments",
       "desc": "Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.",
       "risk": "read",
       "roles": [
@@ -17452,7 +17483,7 @@
       "enabled": true,
       "level": 1,
       "phase": 6,
-      "accessNote": "Butuh izin view modul dokumen (laporan: modul Laporan); dicek ulang atas nama pengguna saat PDF dirender.",
+      "accessNote": "Mengikuti hak atas dokumennya: izin lihat modul dokumen itu (laporan: modul Laporan). Pengajuan pembayaran juga bagi pengaju, atasannya, dan penyetujunya. Dicek ulang atas nama pengguna saat PDF dirender.",
       "related": [
         "att_download_link",
         "att_upload",
@@ -18473,7 +18504,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET di /api/fiscal-years terbuka bagi semua user login, tetapi endpoint ini memerlukan capability doc.cancel karena menyebut dokumen.",
+      "accessNote": "GET di /api/fiscal-years terbuka bagi semua user login, tetapi endpoint ini memerlukan capability doc.cancel karena menyebut dokumen. Lewat AIRA juga butuh izin lihat modul settings: daftarnya menyebut dokumen dan selisih, bukan data acuan.",
       "prerequisites": [
         "Capability doc.cancel."
       ],

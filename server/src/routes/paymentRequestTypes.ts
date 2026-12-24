@@ -7,6 +7,7 @@ import type { AuthRequest } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { PaymentRequestTypeSchema } from '../utils/schemas';
+import { mayReadFigures } from '../services/agentFigures';
 import { isAdvanceKind } from '../services/paymentRequestRules';
 import { TYPE_DEFAULT_ACCOUNT_LABEL, assertDetailAccount, assertTypeDefaultAccount } from '../services/paymentRequestService';
 
@@ -37,12 +38,13 @@ function settlementFlag(type: { kind: string; requiresSettlement?: boolean }): b
 }
 
 // GET / — active types (form); ?all=1 also returns inactive ones (settings).
-router.get('/', async (req, res) => {
+router.get('/', async (req: AuthRequest, res) => {
   try {
     const all = req.query.all === '1' || req.query.all === 'true';
     const types = await prisma.paymentRequestType.findMany({
       where: all ? {} : { isActive: true },
-      include: { ...INCLUDE, _count: { select: { requests: true } } },
+      // The number of requests is for the settings screen; an agent without that right does not get it.
+      include: { ...INCLUDE, ...((await mayReadFigures(req.user, ['settings'])) ? { _count: { select: { requests: true } } } : {}) },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
     return res.json(types);

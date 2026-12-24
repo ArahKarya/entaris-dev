@@ -7,8 +7,8 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 | Siapa mengubah apa dan kapan | `audit_list`, `audit_get`, `audit_summary`, `audit_facets` | read | modul `audit` (view; default Admin) |
 | Notifikasi saya | `notif_list`, `notif_types`, `notif_unread_count` | read | semua user login (milik sendiri) |
 | Tandai notifikasi dibaca | `notif_read`, `notif_read_all` | write | semua user login (milik sendiri) |
-| Cari dokumen/mitra/akun | `search_global` | read | semua user login, hasil difilter izin |
-| Profil perusahaan | `set_company_get` | read | semua user login |
+| Cari dokumen/mitra/akun | `search_global` | read | modul `parties` (view), hasil difilter izin |
+| Profil perusahaan | `set_company_get` | read | modul `settings` (view; default Admin): memuat rekening bank dan NPWP |
 | Ubah profil perusahaan | `set_company_update` | critical | modul `settings` (edit; default Admin) |
 | Cek integritas data | `hc_run`, `hc_preview` | read | modul `audit` (view; default Admin) |
 | Lampiran dokumen: daftar dan unduh | `att_list`, `att_counts`, `att_invoice_related`, `att_download_link` | read | izin lihat modul dokumen induknya |

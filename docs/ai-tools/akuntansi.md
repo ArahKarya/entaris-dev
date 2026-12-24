@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-44 tool (read 18, write 6, critical 20)
+45 tool (read 19, write 6, critical 20)
 
 ## Tujuan
 
@@ -14,7 +14,7 @@ Toolset Akuntansi memungkinkan AIRA membaca dan memelihara inti pembukuan Entari
 
 Entaris memakai pembukuan double-entry otomatis: setiap transaksi (faktur, pembayaran, stok, penyusutan) menghasilkan jurnal seimbang yang masuk ke buku besar tak-terhapus (`AccountingLedgerEntry`). Toolset ini adalah jalur manual/administratif di sekitar itu.
 
-1. **Bagan akun (COA)**: pohon akun bernomor bertitik (`1.1.1`, `2.1.1`, ...). Digit pertama menentukan golongan: 1 Aset, 2 Kewajiban, 3 Ekuitas, 4 dan 7 Pendapatan, 5, 6, dan 8 Beban. Tipe akun selalu diturunkan dari digit pertama; nilai `rootType`/`accountType` yang berbeda ditolak. Akun grup (`isGroup`) hanya pengelompok dan tidak boleh dijurnal; transaksi selalu ke akun detail aktif. Cari `accountId` lewat `coa_flat` sebelum membuat jurnal atau pengajuan.
+1. **Bagan akun (COA)**: pohon akun bernomor bertitik (`1.1.1`, `2.1.1`, ...). Digit pertama menentukan golongan: 1 Aset, 2 Kewajiban, 3 Ekuitas, 4 dan 7 Pendapatan, 5, 6, dan 8 Beban. Tipe akun selalu diturunkan dari digit pertama; nilai `rootType`/`accountType` yang berbeda ditolak. Akun grup (`isGroup`) hanya pengelompok dan tidak boleh dijurnal; transaksi selalu ke akun detail aktif. Cari `accountId` lewat `coa_flat` (butuh izin lihat `coa`, memuat saldo) atau `coa_reference` (semua pengguna AIRA, tanpa saldo) sebelum membuat jurnal atau pengajuan.
 2. **Jurnal manual**: `je_create` memposting jurnal `JV-…` langsung berstatus Submitted (tidak ada draf). Dipakai untuk koreksi, transfer antar bank, dan penyesuaian. Aturannya sama dengan seluruh posting buku besar: minimal 2 baris bernilai, total debit tepat sama dengan total kredit (tanpa toleransi sen, `JOURNAL_UNBALANCED`), maksimal 2 desimal, akun detail yang aktif. Baris ke akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, PPN Masukan/Keluaran, Hutang Belum Tagih) butuh capability `journal.control` (default hanya Admin, `ACCOUNT_CONTROL`); akun Uang Muka Customer/Supplier selalu ditolak, koreksinya lewat modul Uang Muka. **Akun register** harus sama dengan catatan modulnya: aset tetap (1.6.x) dan akumulasi penyusutan (1.7.x), serta setiap akun yang dipakai aset terdaftar walau tidak dipetakan di Akun Sistem, butuh `journal.control` dan jurnalnya dibalas dengan `warnings` untuk menautkannya ke aset (sampaikan ke pengguna); uang jaminan proyek (1.8), uang muka karyawan (1.5.6), dan hutang reimburse karyawan selalu ditolak `ACCOUNT_CONTROL`, lewat modul Uang Jaminan Proyek (`pg_create`, `pg_settle`), Pengajuan Dana, atau (kasbon) baris `uang_muka`/`terima_kasbon` Buku Kas. Pihak (`partyId`) wajib di baris Piutang Usaha (Customer) dan Hutang Usaha (Supplier) dan dilarang di baris lain (`PARTY_REQUIRED`, `PARTY_NOT_ALLOWED`, `PARTY_TYPE_MISMATCH`); untuk beban, tulis nama Supplier di keterangan. Saldo piutang/hutang pihak dihitung ulang dari dokumen ditambah penyesuaian manual, juga saat jurnal dibatalkan. `je_cancel` hanya membatalkan jurnal buatan manusia: sumber MANUAL (`je_create`), IMPORT, RECURRING, atau CASH_BOOK (Draft Buku Kas), dan butuh capability `doc.cancel` (ditambah `journal.control` bila memuat akun kontrol, PPN, atau akun register). Jurnal dari modul lain (pembayaran, faktur, STT, HPP, uang muka, tutup buku, penyusutan, saldo awal) dan jurnal lama yang sumbernya tidak tercatat ditolak dengan `JOURNAL_NOT_MANUAL`; batalkan dari dokumen asalnya, atau buat jurnal balik manual dengan `je_create`.
 3. **Saldo awal**: `coa_set_balance` menetapkan saldo akun neraca (aset, kewajiban, ekuitas) **per tanggal cut-over** (awal tahun buku terbuka paling awal, tersimpan saat saldo awal pertama diposting; `asOfDate` lain ditolak `OPENING_DATE_MISMATCH`). Selisih terhadap buku besar sebelum tanggal itu diposting sebagai satu jurnal `JV-…` bersumber OPENING bertanggal cut-over melawan Ekuitas Saldo Awal (3.1); input ulang mengganti jurnal saldo awal berkunci akun itu, nilai yang sama tidak menulis apa pun. Pendapatan/beban, akun kontrol (piutang, hutang, uang muka, hutang belum ditagih), persediaan, 3.1 dan 3.4 ditolak. Akun yang masih punya jurnal saldo awal lama tanpa kunci ditolak `OPENING_LEGACY_REVIEW` sampai akuntan menjalankan audit saldo awal. Bulan cut-over yang terkunci hanya bisa ditembus pemegang `period.lock` dari layar COA, tidak lewat AIRA.
 4. **Tahun buku**: setiap posting wajib jatuh pada tahun buku yang terbuka (`getOpenFiscalYear`). `fy_create` membuat periode; `fy_close` menutup buku (jurnal `CLOSE-<nama>`); `fy_reopen` membukanya lagi. Periode yang ditutup menolak posting baru dengan kode `PERIOD_CLOSED`; tanggal yang tidak tercakup tahun buku mana pun ditolak dengan `FISCAL_YEAR_MISSING`. Di dalam tahun buku yang terbuka berlaku **kunci periode bulanan**: `period_lock_get` menampilkan tanggal kuncinya, dan posting, edit, atau pembatalan bertanggal pada atau sebelum tanggal itu ditolak dengan `PERIOD_LOCKED` (quotation, SO, PO, proforma, inquiry, dan surat jalan sementara dikecualikan karena tanpa efek GL/stok). `period_lock_set` memajukan, memundurkan, atau membuka kunci; butuh capability `period.lock` (default hanya Admin), dan memundurkan atau membuka kunci wajib alasan. Koreksi untuk bulan yang terkunci dibuat di periode terbuka, atau minta pemegang `period.lock` memundurkan kunci. Selama tutup atau buka buku tahun itu masih berjalan, posting ke tahun tersebut menunggu paling lama 3 detik lalu ditolak dengan `PERIOD_BUSY`; tidak ada yang tersimpan, jadi ulangi setelah proses itu selesai.
@@ -69,7 +69,7 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 - **`fa_dispose`**: tanyakan tanggal, jenis (`SALE`, `SCRAP`, `LOST`), nilai jual **tanpa PPN**, dan akun penerimanya; jangan mengisi 0 atau hari ini sendiri, karena nilai 0 memposting seluruh nilai buku sebagai rugi. Jual kredit masuk Piutang Lain-lain (1.2.4), bukan Piutang Usaha. PPN Keluaran (Pasal 16D) dan PPh final tanah/bangunan tidak dihitung; bila terutang, dijurnal terpisah. `SCRAP` dan `LOST` wajib keterangan. Ditolak bila penyusutan sesudah tanggal lepas sudah diposting (`DISPOSAL_BEFORE_POSTED_DEPRECIATION`) atau aset lama belum dipastikan (`ASSET_LEGACY_UNCONFIRMED`). `DISPOSAL_HAS_ARREARS` (409): ada bulan yang tidak pernah dibebankan; tunjukkan nilainya, tawarkan `fa_depreciation_arrears`, dan isi `acknowledgeUnposted=true` hanya bila pengguna setuju nilainya masuk laba/rugi.
 - **`fa_dispose_cancel`** mem-void jurnal pelepasan dan mengaktifkan aset lagi; penyusutan yang ikut diposting tetap. Pelepasan lama tanpa jurnal tidak bisa dibatalkan (`DISPOSAL_JOURNAL_MISSING`); asetnya disebut di pesan `hc_run` (`Fixed Assets vs GL`), dan nilainya yang masih di buku besar tampil di baris `legacyDisposed`. Pelepasan lama yang dijurnal susulan juga tidak bisa dibatalkan di sini (`DISPOSAL_IS_CATCH_UP`; koreksi nilainya dengan jurnal manual).
 - **`sysacct_update`** mengubah akun DR/CR semua posting otomatis berikutnya; salah petakan berarti pembukuan salah di seluruh modul.
-- **Hak akses GET**: beberapa GET (COA, tahun buku, konfigurasi pajak, akun sistem) terbuka bagi semua user login karena data referensi; tool tulisnya tetap dibatasi. Laporan pajak (`tax_report`) butuh izin lihat Laporan.
+- **Hak baca data acuan**: `coa_reference`, `fy_list`, `tax_get_config`, `sysacct_get`, dan `payreqtype_list` terbuka bagi semua pengguna AIRA; tool tulisnya tetap dibatasi. Saldo tidak ikut terbuka: `coa_list`, `coa_flat`, dan `coa_get_opening` butuh izin lihat `coa`, dan `formerResidues` di `sysacct_get` hanya ada bagi pemegang izin lihat `coa` atau `settings`. Laporan pajak (`tax_report`) butuh izin lihat Laporan.
 
 ### Peta istilah
 
@@ -98,6 +98,7 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 | [`coa_flat`](#coa_flat) | read | - | `GET /api/coa/flat` |
 | [`coa_get_opening`](#coa_get_opening) | read | - | `GET /api/coa/:id/opening` |
 | [`coa_list`](#coa_list) | read | - | `GET /api/coa` |
+| [`coa_reference`](#coa_reference) | read | - | `GET /api/coa/reference` |
 | [`coa_set_balance`](#coa_set_balance) | critical | tidak | `PATCH /api/coa/:id/balance` |
 | [`coa_update`](#coa_update) | write | tidak | `PUT /api/coa/:id` |
 | [`cogs_backfill_list`](#cogs_backfill_list) | read | - | `GET /api/cogs-backfill` |
@@ -274,8 +275,8 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 **Ringkasan:** Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=purchase_asset_line: akun aset tetap detail aktif (dipetakan ke peran Aset Tetap di Akun Sistem) untuk baris Invoice pembelian yang membeli aset; tidak untuk biayaLain. rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund). rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).  rule=asset_acquisition_counter: akun lawan jurnal perolehan aset tetap (fa_create NEW_JOURNAL): akun Kas & Bank atau akun hutang detail aktif; bukan akun kontrol, pajak, atau hutang reimburse karyawan. rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `coa` / `view`)
-- **Catatan akses:** GET data referensi terbuka bagi semua user login (requireWrite).
+- **Roles & izin:** Admin, Accountant, Viewer (modul `coa` / `view`)
+- **Catatan akses:** GET data referensi terbuka bagi semua user login (requireWrite). Lewat AIRA butuh izin lihat modul coa: jawabannya memuat saldo akun. Tanpa izin itu pakai coa_reference (daftar akun tanpa saldo).
 - **Handler:** `GET /api/coa/flat` (src/routes/coa.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -308,15 +309,15 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 
 **Isi hasil:** Array akun aktif tanpa hierarki; tiap akun: id, accountNumber, name, accountType, rootType, isGroup, isActive, balance, partyRole (AR/AP/CUSTOMER_DEPOSIT/VENDOR_DEPOSIT atau null: baris jurnal manual di akun ber-partyRole wajib partyId, akun lain menolak partyId).
 
-**Tool terkait:** [`coa_list`](#coa_list), [`je_create`](#je_create)
+**Tool terkait:** [`coa_list`](#coa_list), [`coa_reference`](#coa_reference), [`je_create`](#je_create)
 
 ### coa_get_opening
 
 **Ringkasan:** Membaca saldo awal akun neraca: saldo awal tercatat (jurnal saldo awal berkunci + buku besar sebelum cut-over), tanggal cut-over, daftar jurnal saldo awal, jurnal saldo awal lama tanpa kunci, dan apakah akun bisa diubah lewat coa_set_balance. Gunakan sebelum coa_set_balance; tidak menulis apa pun.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `coa` / `view`)
-- **Catatan akses:** GET data referensi terbuka bagi semua user login (requireWrite).
+- **Roles & izin:** Admin, Accountant, Viewer (modul `coa` / `view`)
+- **Catatan akses:** GET data referensi terbuka bagi semua user login (requireWrite). Lewat AIRA butuh izin lihat modul coa: jawabannya memuat saldo akun. Tanpa izin itu pakai coa_reference (daftar akun tanpa saldo).
 - **Handler:** `GET /api/coa/:id/opening` (src/routes/coa.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -361,8 +362,8 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 **Ringkasan:** Bagan akun (COA) dalam bentuk pohon bertingkat (children) terurut nomor akun, termasuk akun nonaktif, saldo tersimpan tiap akun, dan untuk akun pendapatan/beban saldo tahun buku berjalan dari buku besar (periodBalance).
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `coa` / `view`)
-- **Catatan akses:** GET data referensi terbuka bagi semua user login (requireWrite).
+- **Roles & izin:** Admin, Accountant, Viewer (modul `coa` / `view`)
+- **Catatan akses:** GET data referensi terbuka bagi semua user login (requireWrite). Lewat AIRA butuh izin lihat modul coa: jawabannya memuat saldo akun. Tanpa izin itu pakai coa_reference (daftar akun tanpa saldo).
 - **Handler:** `GET /api/coa` (src/routes/coa.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -390,6 +391,47 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 **Isi hasil:** Array akar pohon; tiap node: id, accountNumber, name, accountType, rootType, isGroup, isActive, balance, periodBalance, periodYearName, periodApplies, reportGroup, cashFlowCategory, reportAttributes, children[]. reportGroup/cashFlowCategory = nilai tersimpan (null = mewarisi induk); reportAttributes = nilai efektif {reportGroup, cashFlowCategory}, masing-masing {value, source: OWN | INHERITED | PATTERN | null, from: nomor akun asal nilai (nomor pola seed untuk PATTERN)}; value null = belum diklasifikasi. periodApplies = true pada akun pendapatan/beban dan CURRENT_PROFIT. periodBalance = saldo tahun buku berjalan dari buku besar untuk akun pendapatan/beban dan laba tahun berjalan untuk akun CURRENT_PROFIT; null untuk akun neraca lain, dan null (dengan periodApplies true) bila tidak ada tahun buku berjalan: saldo tersimpan akun CURRENT_PROFIT bukan laba berjalan.
 
 **Tool terkait:** [`coa_flat`](#coa_flat), [`coa_create`](#coa_create)
+
+### coa_reference
+
+**Ringkasan:** Daftar akun AKTIF tanpa saldo (id, nomor, nama, tipe, isGroup) untuk mencari accountId, bagi semua pengguna AIRA. Dengan izin lihat Bagan Akun, coa_flat memberi daftar yang sama beserta saldonya. rule menyaring ke akun yang diterima satu aturan posting, sama dengan coa_flat.
+
+- **Risk:** `read`, dijalankan langsung
+- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `coa` / `view`)
+- **Catatan akses:** Terbuka untuk semua pengguna AIRA tanpa izin modul di atas, seperti rutenya untuk semua user login.
+- **Handler:** `GET /api/coa/reference` (src/routes/coa.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `rule` | query | enum: `purchase_line`, `sales_line`, `payment_split`, `payment_split_receive`, `cash_book`, `payment_account`, `disposal_proceeds`, `asset_acquisition_counter`, `purchase_asset_line` | tidak | Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "coa_reference",
+  "args": {
+    "rule": "purchase_line"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "data": "<Array akun aktif tanpa hierarki dan tanpa angka; tiap akun: id, accountNumber, name, accou>"
+}
+```
+
+**Isi hasil:** Array akun aktif tanpa hierarki dan tanpa angka; tiap akun: id, accountNumber, name, accountType, rootType, isGroup, partyRole (AR/AP/CUSTOMER_DEPOSIT/VENDOR_DEPOSIT atau null).
+
+**Tool terkait:** [`coa_flat`](#coa_flat), [`sysacct_get`](#sysacct_get)
 
 ### coa_set_balance
 
@@ -1687,7 +1729,7 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `settings` / `view`, capability `doc.cancel`)
-- **Catatan akses:** GET di /api/fiscal-years terbuka bagi semua user login, tetapi endpoint ini memerlukan capability doc.cancel karena menyebut dokumen.
+- **Catatan akses:** GET di /api/fiscal-years terbuka bagi semua user login, tetapi endpoint ini memerlukan capability doc.cancel karena menyebut dokumen. Lewat AIRA juga butuh izin lihat modul settings: daftarnya menyebut dokumen dan selisih, bukan data acuan.
 - **Handler:** `GET /api/fiscal-years/:id/close-checklist` (src/routes/fiscalYears.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1793,7 +1835,7 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `settings` / `view`)
-- **Catatan akses:** GET terbuka bagi semua user login (requireWrite settings).
+- **Catatan akses:** Terbuka untuk semua pengguna AIRA tanpa izin modul di atas, seperti rutenya untuk semua user login.
 - **Handler:** `GET /api/fiscal-years` (src/routes/fiscalYears.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -2228,7 +2270,7 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `settings` / `view`)
-- **Catatan akses:** GET terbuka bagi semua user login (requireWrite settings).
+- **Catatan akses:** Terbuka untuk semua pengguna AIRA tanpa izin modul di atas, seperti rutenya untuk semua user login. formerResidues memuat saldo, jadi hanya bagi pemegang izin lihat Bagan Akun atau Pengaturan. Mengubahnya butuh izin edit Pengaturan.
 - **Handler:** `GET /api/system-accounts` (src/routes/systemAccounts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -2253,7 +2295,7 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 }
 ```
 
-**Isi hasil:** { mappings: per role → akun[], roles: definisi role akun sistem (+ usage: posting = dibaca posting otomatis, default = pengisi awal pilihan akun, manual = hanya jurnal manual, belum = belum dipakai kode; balanceMoves: saldo ikut dipindah), formerResidues: akun lama role neraca yang masih bersaldo }.
+**Isi hasil:** { mappings: per role → akun[], roles: definisi role akun sistem (+ usage: posting = dibaca posting otomatis, default = pengisi awal pilihan akun, manual = hanya jurnal manual, belum = belum dipakai kode; balanceMoves: saldo ikut dipindah), formerResidues: akun lama role neraca yang masih bersaldo; tidak ada di jawaban bila pemanggil tidak berhak melihat saldo }.
 
 **Tool terkait:** [`sysacct_update`](#sysacct_update), [`sysacct_sweep`](#sysacct_sweep)
 
@@ -2502,7 +2544,7 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `settings` / `view`)
-- **Catatan akses:** GET terbuka bagi semua user login (requireWrite settings).
+- **Catatan akses:** Terbuka untuk semua pengguna AIRA tanpa izin modul di atas, seperti rutenya untuk semua user login. Mengubahnya butuh izin edit Pengaturan.
 - **Handler:** `GET /api/tax/config` (src/routes/tax.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 

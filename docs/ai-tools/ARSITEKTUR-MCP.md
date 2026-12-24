@@ -5,7 +5,7 @@ Status: **Tahap 1-4 diimplementasikan** (endpoint `/mcp`, identitas per-user, ti
 ## Ringkasan
 
 - **Satu endpoint** `POST /mcp` (Streamable HTTP, **stateless**, respons JSON). Tidak ada endpoint per-toolset.
-- Menyajikan **semua tool registry yang tidak masuk denylist** (<!--jumlah-tool-->538<!--/--> tool, semuanya `enabled:true` secara default; owner dapat menonaktifkan/menetapkan tier per tool lewat `PATCH /api/ai/config/tools/:name`) ditambah meta-tool `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool` (+ `panggil_tool` pada mode ringkas).
+- Menyajikan **semua tool registry yang tidak masuk denylist** (<!--jumlah-tool-->539<!--/--> tool, semuanya `enabled:true` secara default; owner dapat menonaktifkan/menetapkan tier per tool lewat `PATCH /api/ai/config/tools/:name`) ditambah meta-tool `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool` (+ `panggil_tool` pada mode ringkas).
 - **Entaris, bukan engine AIRA, memutuskan siapa boleh apa**: tiap panggilan dijalankan lewat handler Express asli dengan JWT berumur pendek atas nama **user Entaris** yang sedang dilayani. RBAC, validasi Zod, `needsApproval`, jejak audit berlaku seperti di UI.
 - Hanya dijangkau lewat jaringan privat; jangan dipublikasikan ke internet.
 
@@ -53,7 +53,7 @@ Kode galat (HTTP + JSON-RPC `error.data.code`): `token_missing|token_invalid|tok
 
 Override per tool (`AiToolConfig`): `enabled=false` menyembunyikan tool; tier `must_approve` memaksa antrian untuk semua level; tier `auto` membuat tool langsung dijalankan (kecuali level `read`). `PATCH` hanya mengubah kolom yang dikirim; `null` mengembalikan kolom itu ke bawaan registry.
 
-**Izin efektif satu panggilan = RBAC role user (modul + capability, dijalankan oleh handler asli) ∩ matriks tier di atas.** `tools/list` hanya memuat tool yang lolos modul/capability role + level AIRA; handler asli tetap penentu akhir.
+**Izin efektif satu panggilan = RBAC role user (modul + capability, dijalankan oleh handler asli) ∩ matriks tier di atas.** `tools/list` hanya memuat tool yang lolos modul/capability role + level AIRA; handler asli tetap penentu akhir. Data acuan tanpa angka (`coa_reference`, `fy_list`, `payreqtype_list`, `sysacct_get`, `tax_get_config`) terbuka bagi semua pengguna AIRA. Daftar yang rutenya terbuka tetapi memuat angka atau data kerja tetap mengikuti izin modulnya; alasannya di "Catatan akses" tiap tool ("Lewat AIRA ...").
 
 ## Alur eksekusi
 
@@ -107,7 +107,7 @@ Manusia di Entaris > Persetujuan:
   - Mengubahnya: super-admin aktif (dibaca ulang dari `users`), sesi tanpa `via`, alasan minimal 10 karakter, satu transaksi dengan baris audit `AIRA_SWITCH_CHANGED`. Bila audit gagal ditulis, mengetatkan tetap jadi dan melonggarkan batal.
 - **Asal permintaan** (`services/approvalOrigin.ts`): `approval_requests.via`, `mcp_token_id`, `mcp_tool`, `channel`, `ref` diisi dari sesi (JWT internal membawa id token) di setiap pembuat dan saat diajukan ulang, tidak pernah dari badan permintaan. Layar dan pemberitahuan menulis "diajukan lewat AIRA".
 - **Peringatan saat menyetujui** (`mcp/originState.ts`): AIRA dimatikan, token dicabut, tool dimatikan, akun pengaju dinonaktifkan, atau pengaju kehilangan akses AIRA / turun ke Baca saja sejak permintaan dibuat -> `originWarnings` di daftar, detail, dan jawaban persetujuan. Di Telegram tombol Setuju lalu menampilkan peringatannya dulu, dengan tombol "Tetap setujui". Bawaannya tetap bisa disetujui. Permintaan dari sebelum kolom ini ada tidak punya id token, jadi pencabutannya tidak terbaca.
-- **Mode ringkas** (`X-Entaris-Tools: compact` atau `?mode=compact`): `tools/list` hanya memuat meta-tool + `panggil_tool({tool,args})` dan **tidak butuh aktor**. Wajib dipakai klien yang membatasi konteks: `tools/list` penuh untuk Admin memuat <!--jumlah-tool-->538<!--/--> definisi, ratusan KB.
+- **Mode ringkas** (`X-Entaris-Tools: compact` atau `?mode=compact`): `tools/list` hanya memuat meta-tool + `panggil_tool({tool,args})` dan **tidak butuh aktor**. Wajib dipakai klien yang membatasi konteks: `tools/list` penuh untuk Admin memuat <!--jumlah-tool-->539<!--/--> definisi, ratusan KB.
 
 ## Keputusan keamanan
 

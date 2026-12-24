@@ -154,8 +154,8 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 **Ringkasan:** Dashboard mitra aktif non-dummy: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total hutang (sisi hutang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (hutang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login.
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
+- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
 - **Handler:** `GET /api/parties/dashboard` (src/routes/parties.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -235,8 +235,8 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 **Ringkasan:** Detail satu pelanggan/pemasok termasuk saldo terutang tersimpan (outstandingAmount) dan saldo uang muka vendor/pelanggan.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login.
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
+- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
 - **Handler:** `GET /api/parties/:id` (src/routes/parties.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -280,8 +280,8 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 **Ringkasan:** Daftar/cari pelanggan & pemasok. Mode daftar (aktif bila ada search/sort/isActive/hasOutstanding): filter + sort + paging maks. 500; mode picker (type/page/limit saja): maks. 200 urut nama. type=Customer/Supplier ikut menyertakan pihak bertipe Both.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
-- **Catatan akses:** GET master referensi terbuka untuk semua user login (requireWrite: hanya tulis butuh izin parties edit).
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
+- **Catatan akses:** GET master referensi terbuka untuk semua user login (requireWrite: hanya tulis butuh izin parties edit). Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
 - **Handler:** `GET /api/parties` (src/routes/parties.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -332,8 +332,8 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 **Ringkasan:** Deteksi duplikat: cari maks. 5 mitra bernama mirip (substring + Levenshtein, skor >=0.6). Panggil sebelum party_create. name minimal 2 karakter.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login.
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
+- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
 - **Handler:** `GET /api/parties/similar` (src/routes/parties.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -374,8 +374,8 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 **Ringkasan:** KPI ringkas daftar mitra dengan filter yang sama seperti party_search mode daftar (type, search, isActive, hasOutstanding): jumlah mitra, total piutang/hutang, total uang muka.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login.
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
+- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
 - **Handler:** `GET /api/parties/summary` (src/routes/parties.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -585,7 +585,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `sales_invoice` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login (data referensi); hanya tulis butuh izin edit modul sales_invoice.
+- **Catatan akses:** GET terbuka untuk semua user login (data referensi); hanya tulis butuh izin edit modul sales_invoice. Lewat AIRA butuh izin lihat modul sales_invoice: jawabannya memuat harga jasa.
 - **Handler:** `GET /api/service-items` (src/routes/serviceItems.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 

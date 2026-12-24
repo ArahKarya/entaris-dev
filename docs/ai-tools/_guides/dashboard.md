@@ -38,7 +38,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### Hak akses
 
-- Default: modul `reports` view (Admin, Accountant, Viewer). `rpt_dash_stock_alerts` dan `rpt_dash_negative_stock` cukup izin `reports` ATAU `inventory` (view), jadi StaffProduksi juga bisa.
+- Default: modul `reports` view (Admin, Accountant, Viewer). Kartu stok di aplikasi (`rpt_dash_stock_alerts`, `rpt_dash_negative_stock`) cukup izin `reports` ATAU `inventory`; lewat AIRA keduanya butuh `reports`, jadi StaffProduksi memakai `inv_items_list`.
 - `rpt_dash_maintenance`: lihat di atas (izin GA per sumber; default hanya Admin karena modul `ga_*` tidak ada di matriks bawaan role lain).
 
 ### Jebakan umum

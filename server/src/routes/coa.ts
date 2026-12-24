@@ -115,37 +115,57 @@ async function resolveListRule(req: AuthRequest, name: string): Promise<Postable
   return typeof rule === 'function' ? rule(await hasCap(req.user!.role, 'journal.control')) : rule;
 }
 
-// GET /api/coa/flat — flat list (for dropdowns). ?rule=<LIST_RULES key> keeps only the accounts that rule accepts.
+/** Active accounts for a picker, only those the posting rule in ?rule=<LIST_RULES key> accepts; null for an unknown rule. */
+async function flatAccounts(req: AuthRequest) {
+  const ruleName = typeof req.query.rule === 'string' ? req.query.rule : undefined;
+  if (req.query.rule !== undefined && (ruleName === undefined || !Object.hasOwn(LIST_RULES, ruleName))) return null;
+  const allowedIds = ruleName ? await listPostableAccountIds(prisma, await resolveListRule(req, ruleName)) : null;
+  const accounts = await prisma.account.findMany({
+    where: { isActive: true },
+    select: {
+      id: true,
+      accountNumber: true,
+      name: true,
+      accountType: true,
+      rootType: true,
+      isGroup: true,
+      isActive: true,
+      balance: true,
+    },
+  });
+  // partyRole (AR, AP, CUSTOMER_DEPOSIT, VENDOR_DEPOSIT or null) tells a form whether a line on
+  // the account takes a party (E2-R4 'strict'); same role map as postJournal. An empty id list
+  // never throws PARTY_ROLE_AMBIGUOUS here: the posting reports that conflict.
+  const roles = await loadPartyRoleMap(prisma, []);
+  return accounts
+    .filter((a) => !allowedIds || allowedIds.has(a.id))
+    .sort((a, b) => compareAccountNumber(a.accountNumber, b.accountNumber))
+    .map((acc) => ({ ...acc, partyRole: roles.get(acc.id) ?? null }));
+}
+
+const UNKNOWN_RULE = { error: 'Aturan daftar akun tidak dikenal.' };
+
+// GET /api/coa/flat — flat list (for dropdowns).
 router.get('/flat', async (req: AuthRequest, res) => {
   try {
-    const ruleName = typeof req.query.rule === 'string' ? req.query.rule : undefined;
-    if (req.query.rule !== undefined && (ruleName === undefined || !Object.hasOwn(LIST_RULES, ruleName))) {
-      return res.status(400).json({ error: 'Aturan daftar akun tidak dikenal.' });
-    }
-    const allowedIds = ruleName ? await listPostableAccountIds(prisma, await resolveListRule(req, ruleName)) : null;
-    const accounts = await prisma.account.findMany({
-      where: { isActive: true },
-      select: {
-        id: true,
-        accountNumber: true,
-        name: true,
-        accountType: true,
-        rootType: true,
-        isGroup: true,
-        isActive: true,
-        balance: true,
-      },
-    });
-    const withFlag = await withLocked(allowedIds ? accounts.filter((a) => allowedIds.has(a.id)) : accounts);
-    withFlag.sort((a, b) => compareAccountNumber(a.accountNumber, b.accountNumber));
-    // partyRole (AR, AP, CUSTOMER_DEPOSIT, VENDOR_DEPOSIT or null) tells a form whether a line on
-    // the account takes a party (E2-R4 'strict'); same role map as postJournal. An empty id list
-    // never throws PARTY_ROLE_AMBIGUOUS here: the posting reports that conflict.
-    const roles = await loadPartyRoleMap(prisma, []);
-    return res.json(withFlag.map((acc) => ({ ...acc, partyRole: roles.get(acc.id) ?? null })));
+    const accounts = await flatAccounts(req);
+    return accounts ? res.json(await withLocked(accounts)) : res.status(400).json(UNKNOWN_RULE);
   } catch (error) {
     logger.error({ error }, 'GET /coa/flat error');
     return res.status(500).json({ error: 'Gagal mengambil daftar akun.' });
+  }
+});
+
+// GET /api/coa/reference — the same list without a figure, for agents of roles without the coa right
+// (the MCP tools on /coa and /coa/flat need it, since those answer balances). A new field is named here.
+router.get('/reference', async (req: AuthRequest, res) => {
+  try {
+    const accounts = await flatAccounts(req);
+    if (!accounts) return res.status(400).json(UNKNOWN_RULE);
+    return res.json(accounts.map(({ id, accountNumber, name, accountType, rootType, isGroup, partyRole }) => (
+      { id, accountNumber, name, accountType, rootType, isGroup, partyRole })));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /coa/reference', 'Gagal mengambil daftar akun.');
   }
 });
 

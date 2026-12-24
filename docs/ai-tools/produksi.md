@@ -259,8 +259,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 **Ringkasan:** Detail satu mesin produksi: kode, nama, kapasitas ideal per jam, satuan, status aktif, catatan.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `production` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login.
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
+- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul production: isinya data kerja modul Produksi.
 - **Handler:** `GET /api/inventory/machines/:id` (src/routes/inventory/machines.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -302,8 +302,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 **Ringkasan:** Daftar mesin produksi (master): kode, nama, kapasitas ideal per jam (untuk OEE), satuan, status aktif.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `production` / `view`)
-- **Catatan akses:** GET data referensi terbuka untuk semua user login.
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
+- **Catatan akses:** GET data referensi terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul production: isinya data kerja modul Produksi.
 - **Handler:** `GET /api/inventory/machines` (src/routes/inventory/machines.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -516,8 +516,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 **Ringkasan:** Daftar standar biaya produksi (komponen biaya konversi: sisi input/output, basis perhitungan, tarif default, akun biaya). Filter aktif, sisi biaya, serta item/gudang (menyertakan standar umum tanpa item/gudang).
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `production` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login.
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
+- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul production: jawabannya memuat tarif biaya produksi.
 - **Handler:** `GET /api/inventory/production-cost-standards` (src/routes/inventory/productionCostStandards.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1335,8 +1335,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 **Ringkasan:** Daftar master proses produksi (mis. giling, sortir) beserta urutan, untuk ditautkan ke run produksi (traceability).
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `production` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login.
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
+- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul production: isinya data kerja modul Produksi.
 - **Handler:** `GET /api/inventory/production-processes` (src/routes/inventory/productionProcesses.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 

@@ -29,6 +29,7 @@ describe('findBadIds: pay_record (kasus laporan PMD)', () => {
     const r = findBadIds(tool, { ...ok, partyId: UUID, accountId: 'Bank BCA' });
     expect(r.map((i) => i.path)).toEqual(['accountId']);
     expect(formatBadIds(r)).toContain('coa_flat');
+    expect(formatBadIds(r)).toContain('coa_reference');
   });
 
   it('allocations[].invoiceId berupa nomor dokumen ditolak (field bersarang)', () => {

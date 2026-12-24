@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { humanOnlyWhen } from '../middleware/humanOnly';
 import { BusinessError, handleRouteError } from '../utils/errors';
+import { mayReadFigures } from '../services/agentFigures';
 import { systemAccounts } from '../services/systemAccounts';
 import { postableAccountProblem } from '../services/ledger/accountGuard';
 import { lockArAccounts } from '../services/ledger/postJournal';
@@ -90,7 +91,8 @@ router.get('/', async (req: AuthRequest, res: Response) => {
   });
 
   // Old accounts of balance-sheet roles still holding a balance after a remap (sweep candidates).
-  const formerResidues = await findFormerResidues(prisma);
+  // An agent without the right to balances gets the answer without this field.
+  const formerResidues = (await mayReadFigures(req.user, ['coa', 'settings'])) ? await findFormerResidues(prisma) : undefined;
 
   res.json({ mappings: grouped, roles, formerResidues });
 });

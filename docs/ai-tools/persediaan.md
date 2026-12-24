@@ -367,7 +367,7 @@ Aturan wajib:
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login.
+- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul inventory: jawabannya memuat stok dan HPP.
 - **Handler:** `GET /api/inventory/items/:id/batches` (src/routes/inventory/items.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -647,7 +647,7 @@ Aturan wajib:
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
-- **Catatan akses:** GET data referensi terbuka untuk semua user login (requireWrite); hanya tulis butuh izin edit modul inventory.
+- **Catatan akses:** GET data referensi terbuka untuk semua user login (requireWrite); hanya tulis butuh izin edit modul inventory. Lewat AIRA butuh izin lihat modul inventory: jawabannya memuat stok dan HPP.
 - **Handler:** `GET /api/inventory/items` (src/routes/inventory/items.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -696,7 +696,7 @@ Aturan wajib:
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login.
+- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul inventory: jawabannya memuat stok dan HPP.
 - **Handler:** `GET /api/inventory/items/summary` (src/routes/inventory/items.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1860,8 +1860,8 @@ Aturan wajib:
 **Ringkasan:** Detail satu gudang beserta rincian stok per item yang saldonya tidak nol (kode, nama, satuan, biaya rata-rata, kategori), urut dari stok terbesar.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `warehouse` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login.
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `warehouse` / `view`)
+- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul warehouse: isinya data kerja modul gudang, termasuk stok.
 - **Handler:** `GET /api/warehouses/:id` (src/routes/warehouses.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1903,8 +1903,8 @@ Aturan wajib:
 **Ringkasan:** Daftar gudang (kode, nama, lokasi, default, aktif, urutan) dengan jumlah item bersaldo dan total kuantitas stok per gudang.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `warehouse` / `view`)
-- **Catatan akses:** GET data referensi terbuka untuk semua user login.
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `warehouse` / `view`)
+- **Catatan akses:** GET data referensi terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul warehouse: isinya data kerja modul gudang, termasuk stok.
 - **Handler:** `GET /api/warehouses` (src/routes/warehouses.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1944,8 +1944,8 @@ Aturan wajib:
 **Ringkasan:** Snapshot stok per gudang 'as of' akhir tanggal tertentu (WIB): kuantitas dari riwayat pergerakan stok, nilai dari buku nilai persediaan per tanggal itu (bukan rata-rata hari ini). Nilai barang per gudang mengikuti porsi kuantitasnya. Gudang nonaktif yang masih bersaldo pada tanggal itu ikut tampil. Berguna untuk stok dan nilai historis atau unduh stok akhir periode.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `warehouse` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login.
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `warehouse` / `view`)
+- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul warehouse: isinya data kerja modul gudang, termasuk stok.
 - **Handler:** `GET /api/warehouses/stock-snapshot` (src/routes/warehouses.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
