@@ -1,10 +1,13 @@
 // GET /approvals/requests: what still waits for a person comes first, whatever its age, then the
-// decided requests, newest first. Without `page` or `limit` the answer is the plain array it always
-// was (the first page); with either it is the page contract of utils/listQuery.
+// decided requests, newest first. One whose requester did not press Jalankan in time (confirm_mode,
+// mcp/ownConfirm.ts) stays Pending but waits for nobody, so it comes last. Without `page` or `limit` the answer is the plain array it always
+// was (the first page); with either it is the page contract of utils/listQuery. Also what
+// GET /approvals/requests/:id adds to its row.
 
-import type { Prisma } from '@prisma/client';
+import type { ApprovalRequest, Prisma } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
-import { AI_TOOL_NEEDS_CHECK } from '../mcp/constants';
+import { hashArgs } from '../mcp/callLog';
+import { AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, CONFIRM_SELF_HOURS } from '../mcp/constants';
 import { startOfBusinessDay } from '../utils/businessDate';
 import { firstString, parseDateParam, parseListPaging, type ListPaging } from '../utils/listQuery';
 
@@ -41,18 +44,4 @@ export function parseApprovalRequestQuery(query: Record<string, unknown>, viewer
     paging: parseListPaging(query, { defaultLimit: APPROVAL_LIST_LIMIT, maxLimit: APPROVAL_LIST_LIMIT }),
     paged: firstString(query.page) !== undefined || firstString(query.limit) !== undefined,
   };
-}
-
-/** One page of requests, waiting ones first. */
-export async function listApprovalRequests(db: Db, where: Prisma.ApprovalRequestWhereInput, { skip, limit }: ListPaging) {
-  const waiting: Prisma.ApprovalRequestWhereInput = { AND: [where, { status: { in: WAITING } }] };
-  const settled: Prisma.ApprovalRequestWhereInput = { AND: [where, { status: { notIn: WAITING } }] };
-  const waitingCount = await db.approvalRequest.count({ where: waiting });
-  const first = skip < waitingCount
-    ? await db.approvalRequest.findMany({ where: waiting, include: INCLUDE, orderBy: NEWEST_FIRST, skip, take: limit })
-    : [];
-  const room = limit - first.length;
-  if (room === 0) return first;
-  const rest = await db.approvalRequest.findMany({ where: settled, include: INCLUDE, orderBy: NEWEST_FIRST, skip: Math.max(0, skip - waitingCount), take: room });
-  return [...first, ...rest];
 }

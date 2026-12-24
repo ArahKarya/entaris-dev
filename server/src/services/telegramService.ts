@@ -58,6 +58,7 @@ async function getConfig(): Promise<TelegramConfigCache | null> {
 function typeEnabled(cfg: TelegramConfigCache, type: string): boolean {
   switch (type) {
     case 'approval_pending':
+    case 'approval_confirm':
       return cfg.notifyApproval;
     case 'invoice_overdue':
       return cfg.notifyInvoiceOverdue;

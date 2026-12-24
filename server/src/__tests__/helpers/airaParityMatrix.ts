@@ -166,6 +166,10 @@ export const GUARD_PROBES: Readonly<Record<string, {
     status: 'pending_approval',
     on: { ok: false, code: 'AIRA_PENDING_LIMIT' },
   },
+  konfirmasi_sendiri: {
+    call: (w) => ({ tool: 'je_create', args: w.journal() }),
+    on: { ok: true, status: 'pending_approval', konfirmasi_sendiri: true },
+  },
   grup_ringkas: {
     call: () => ({ tool: 'je_list', args: {}, group: true }),
     status: 200,

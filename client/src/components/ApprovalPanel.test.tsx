@@ -138,6 +138,93 @@ describe('ApprovalPanel decision buttons', () => {
   });
 });
 
+// PR-13.C2a: a request that waits for its requester's own press on Jalankan.
+describe('ApprovalPanel: a request its requester runs', () => {
+  const own = (id: string, over: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
+    ...request(id, 'ai_tool:pay_record'), status: 'Pending', notes: null, via: 'mcp', confirmMode: 'self', expiresAt: '2605-03-11T03:00:00Z', ...over,
+  });
+  function show(user: Record<string, unknown>, rows: ApprovalRequest[]) {
+    vi.stubGlobal('localStorage', { getItem: (k: string) => (k === 'user' ? JSON.stringify(user) : null), setItem: vi.fn(), removeItem: vi.fn() });
+    get.mockImplementation(async (url: string) => ({ data: url === '/approvals/requests' ? rows : [] }));
+    post.mockReset();
+    post.mockResolvedValue({ data: { ok: true, status: 'Approved', docNumber: 'PAY-1' } });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ApprovalPanel /></QueryClientProvider>);
+  }
+  const staff = { id: 'u1', role: 'Kasir', permissions: { approvals: { view: true, edit: true } }, caps: [] };
+
+  it('one press runs it, from the list or the details; expired it cannot be run', async () => {
+    show(staff, [own('siap'), own('lewat', { expiresAt: '2026-01-05T00:00:00Z' })]);
+    const [run, ...rest] = await screen.findAllByRole('button', { name: 'Jalankan' });
+    expect(rest).toEqual([]);
+    expect(screen.getByText(/^Kedaluwarsa .*tidak bisa dijalankan lagi/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Setuju|Tolak/ })).not.toBeInTheDocument();
+    const ran = vi.spyOn(toast, 'success');
+    fireEvent.click(run);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/siap/confirm'));
+    await waitFor(() => expect(ran).toHaveBeenCalledWith('Dijalankan. PAY-1 dibuat.'));
+    ran.mockRestore();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Detail pengajuan/ })[0]);
+    await screen.findByRole('dialog');
+    expect(screen.getByText(/Saat Anda menekan Jalankan/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Jalankan' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  });
+
+  it('one that ran before and expired asks to check the data first', async () => {
+    show(staff, [own('dicoba', { expiresAt: '2026-01-05T00:00:00Z', payload: { lastErrorAt: '2026-01-04T00:00:00Z' } })]);
+    expect(await screen.findByText(/pastikan datanya belum tercatat/)).toBeInTheDocument();
+    expect(screen.queryByText(/tidak dijalankan/)).not.toBeInTheDocument();
+  });
+
+  it('tells whoever presses about an identical request, and still lets them press', async () => {
+    const same = (status: string, documentNumber: string | null = null) => ({ sameRequest: { id: 'lain', status, at: '2605-03-10T03:00:00Z', documentNumber } });
+    show(staff, [own('a', same('Pending')), own('b', same('Approved', 'PAY-9')), own('c', same('NeedsCheck')), own('d')]);
+    expect(await screen.findByText(/sama persis, dibuat .* yang juga menunggu Anda/)).toBeInTheDocument();
+    expect(screen.getByText(/sudah dijalankan .*\(PAY-9\)/)).toBeInTheDocument();
+    expect(screen.getAllByText(/sama persis/)).toHaveLength(3);
+    expect(screen.getByText(/mungkin sudah tercatat/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Jalankan' }).every((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
+  });
+
+  it('a decider rejects one of somebody else, waiting or expired, from the list or the details, and cannot run it', async () => {
+    const boss = { id: 'boss', role: 'Accountant', permissions: { approvals: { view: true, edit: true } }, caps: ['approval.decide'] };
+    show(boss, [own('siap'), own('lewat', { expiresAt: '2026-01-05T00:00:00Z' })]);
+    expect(await screen.findByText(/^Menunggu Staf Gudang menekan Jalankan sendiri/)).toBeInTheDocument();
+    expect(screen.getByText(/^Kedaluwarsa .*Staf Gudang tidak bisa menjalankannya lagi/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Setuju|Minta Edit|^Jalankan/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Tolak/ })).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole('button', { name: /Detail pengajuan/ })[1]);
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('button', { name: /Tolak/ }));
+    fireEvent.change(await screen.findByLabelText(/Alasan/), { target: { value: 'Salah pihak' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Tolak/ }).at(-1)!);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/lewat/reject', { notes: 'Salah pihak' }));
+  });
+
+  it('somebody without the right to decide sees whom it waits for and no button', async () => {
+    show({ ...staff, id: 'u3' }, [own('siap')]);
+    expect(await screen.findByText(/^Menunggu Staf Gudang menekan Jalankan sendiri/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Jalankan$|Setuju|Tolak/ })).not.toBeInTheDocument();
+  });
+
+  it('a super-admin can reject their own with a reason', async () => {
+    show({ id: 'u1', role: 'Admin', isSuperAdmin: true }, [own('milik-saya')]);
+    expect(await screen.findByRole('button', { name: 'Jalankan' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Tolak/ }));
+    expect(await screen.findByLabelText(/Alasan memutus pengajuan sendiri/)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('a super-admin gives the reason the server asks for when closing their own Perlu Cek', async () => {
+    show({ id: 'u1', role: 'Admin', isSuperAdmin: true }, [own('cek', { status: 'NeedsCheck' })]);
+    fireEvent.click(await screen.findByRole('button', { name: /Belum Tercatat/ }));
+    fireEvent.change(await screen.findByLabelText(/Alasan memutus pengajuan sendiri/), { target: { value: 'Tidak ada di daftar' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Belum Tercatat/ }).at(-1)!);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/cek/resolve-check', { outcome: 'belum_tercatat', notes: 'Tidak ada di daftar' }));
+  });
+});
+
 describe('ApprovalPanel: a Perlu Cek request answered with "sudah tercatat"', () => {
   it.each([
     [{ ok: true, status: 'Approved', forwardedTo: 'r2' }, 'warning', /setujui juga pengajuan dokumennya/],

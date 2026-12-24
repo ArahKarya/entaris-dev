@@ -30,7 +30,7 @@ const Y = 2632;
 const DAY = `${Y}-05-10`;
 const REASON = 'Uji pilihan pengaman';
 const AUDIT = 'AIRA_SWITCH_CHANGED';
-const OPTIONS = ['wajib_kunci', 'tahan_sesudah_tak_pasti', 'putusan_oleh_orang', 'kendali_oleh_orang', 'kunci_auto', 'tahan_antrean_dicabut', 'batas_pending', 'grup_ringkas', 'satu_panggilan', 'argumen_ketat'];
+const OPTIONS = ['wajib_kunci', 'tahan_sesudah_tak_pasti', 'putusan_oleh_orang', 'kendali_oleh_orang', 'kunci_auto', 'tahan_antrean_dicabut', 'batas_pending', 'konfirmasi_sendiri', 'grup_ringkas', 'satu_panggilan', 'argumen_ketat'];
 const mcp = new McpHarness();
 /** The features of 13.W0 in the same list (airaFeatureOff.integration.test.ts). */
 const FEATURES_OFF = ['direct_limits', 'cloud_oauth', 'opening_tools'].map((key) => expect.objectContaining({ key, kind: 'fitur', enabled: false }));

@@ -27,11 +27,19 @@ export const APPROVAL_HUMAN_ONLY = 'APPROVAL_HUMAN_ONLY';
 /** Payload field the server sets on such a request; its value names what asks for a person. */
 export const HUMAN_ONLY_FIELD = 'hanya_orang';
 
-/** Throws APPROVAL_HUMAN_ONLY when a marked request is decided in a session that is not a person's (`via` set). */
-export function assertPersonDecides(request: Pick<ApprovalRequest, 'payload'>, via: string | undefined): void {
-  const { payload } = request;
-  if (!via || !payload || typeof payload !== 'object' || Array.isArray(payload) || !payload[HUMAN_ONLY_FIELD]) return;
+/** Throws APPROVAL_HUMAN_ONLY when a marked request, or one with a confirm_mode, is decided in a session that is not a person's (`via` set). */
+export function assertPersonDecides({ payload, confirmMode }: Pick<ApprovalRequest, 'payload' | 'confirmMode'>, via: string | undefined): void {
+  const marked = !!payload && typeof payload === 'object' && !Array.isArray(payload) && !!payload[HUMAN_ONLY_FIELD];
+  if (!via || (!marked && !confirmMode)) return;
   throw new BusinessError('Pengajuan ini hanya bisa diputus orang di Entaris, bukan lewat AIRA.', APPROVAL_HUMAN_ONLY, 403);
+}
+
+/** Somebody approves, or asks to revise, a request that only its requester runs (403). */
+export const APPROVAL_OWN_CONFIRM = 'APPROVAL_OWN_CONFIRM';
+
+/** Throws APPROVAL_OWN_CONFIRM for a request with a confirm_mode: it can be rejected, not approved for its requester. */
+export function assertNotOwnConfirm({ confirmMode }: Pick<ApprovalRequest, 'confirmMode'>): void {
+  if (confirmMode) throw new BusinessError('Permintaan ini hanya dijalankan oleh pengajunya sendiri, dengan tombol Jalankan di menu Persetujuan. Anda masih bisa menolaknya.', APPROVAL_OWN_CONFIRM, 403);
 }
 
 /** Minimum length of the reason a super-admin gives to decide their own request. */
@@ -68,6 +76,11 @@ async function matchingRuleRole(db: Db, documentType: string, amount: Prisma.Dec
 export function snapshotRequiredRoleInTx(db: Db, documentType: string, amount: Prisma.Decimal | number | null | undefined): Promise<string | null> {
   return matchingRuleRole(db, documentType, amount);
 }
+
+/** The role `request` waits for: its snapshot, or the active rule when that is NULL. */
+export const requiredRoleOf = async (db: Db, request: Pick<ApprovalRequest, 'documentType' | 'amount' | 'requiredRole'>): Promise<string | null> =>
+  request.requiredRole ?? matchingRuleRole(db, request.documentType, request.amount);
+export const requiredRoleMessage = (role: string): string => `Pengajuan ini harus diputus oleh peran ${role}.`;
 
 /** Holds the approvals module edit right and approval.decide (super-admin always). */
 export async function canDecideApprovals(role: string): Promise<boolean> {
@@ -115,9 +128,9 @@ export async function assertCanDecide(
   }
 
   if (!superAdmin) {
-    const requiredRole = request.requiredRole ?? (await matchingRuleRole(db, request.documentType, request.amount));
+    const requiredRole = await requiredRoleOf(db, request);
     if (requiredRole && requiredRole !== actor.role) {
-      throw new BusinessError(`Pengajuan ini harus diputus oleh peran ${requiredRole}.`, APPROVAL_ROLE_REQUIRED, 403);
+      throw new BusinessError(requiredRoleMessage(requiredRole), APPROVAL_ROLE_REQUIRED, 403);
     }
   }
   return { selfDecisionReason };

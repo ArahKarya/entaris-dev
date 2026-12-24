@@ -200,6 +200,13 @@ export const DENY_RULES: DenyRule[] = [
       'Memutus pengajuan AIRA berstatus Perlu Cek (eksekusi terputus, mungkin sudah tercatat). Hanya manusia yang memeriksa data dan memutuskan; agen tidak boleh menilai hasil eksekusinya sendiri lalu menjalankannya ulang.',
   },
   {
+    id: 'aira-own-confirm',
+    category: 'ai-internal',
+    exact: ['POST /api/approvals/requests/:id/confirm'],
+    reason:
+      'Tombol Jalankan: pengaju menjalankan sendiri permintaan AIRA yang menunggu konfirmasinya. Hanya dari sesi orangnya di Entaris; agen yang menekannya sendiri menghapus gunanya.',
+  },
+  {
     id: 'employee-advance-opening',
     category: 'destruktif-sistem',
     exact: ['POST /api/payment-requests/advances/openings', 'POST /api/payment-requests/advances/openings/:id/cancel'],

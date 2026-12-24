@@ -197,7 +197,7 @@
         },
         "tahan_sesudah_tak_pasti": {
           "name": "Tahan transaksi berikutnya sesudah hasil tak pasti",
-          "effect": "Selama seseorang masih punya panggilan berstatus Belum pasti, panggilan berikutnya ke tool yang sama menunggu persetujuan orang, juga di level Langsung. Ini berlaku untuk tool yang mengubah atau mengendalikan pembukuan, termasuk yang memutus persetujuan; bacaan, draf, langkah ringan, dan data yang tidak memengaruhi angka tetap jalan. Tutup panggilan itu di Riwayat panggilan untuk melepasnya."
+          "effect": "Selama seseorang masih punya panggilan berstatus Belum pasti, panggilan berikutnya ke tool yang sama menunggu persetujuan orang, juga di level Langsung. Ini berlaku untuk tool yang mengubah atau mengendalikan pembukuan, termasuk yang memutus persetujuan; bacaan, draf, langkah ringan, dan data yang tidak memengaruhi angka tetap jalan. Tutup panggilan itu di Riwayat panggilan, atau di Persetujuan bila berstatus Perlu Cek, untuk melepasnya."
         },
         "putusan_oleh_orang": {
           "name": "Persetujuan hanya diputus orang di Entaris",
@@ -218,6 +218,10 @@
         "batas_pending": {
           "name": "Paling banyak 20 permintaan menunggu per orang",
           "effect": "Sesudah seseorang punya 20 permintaan dari AIRA yang masih menunggu keputusan, permintaan berikutnya lewat AIRA ditolak sampai ada yang diputus. Ini termasuk dokumen yang memang butuh persetujuan, juga di level Langsung. Pengajuan dari layar Entaris tidak dihitung dan tidak ditolak."
+        },
+        "konfirmasi_sendiri": {
+          "name": "Pengguna Langsung menekan Jalankan sendiri",
+          "effect": "Agen milik pengguna level Langsung tidak lagi memposting sendiri: tiap panggilan tulis, selain draf dan langkah ringan, menunggu orang itu menekan Jalankan di menu Persetujuan. Orang lain tidak bisa menekannya, hanya menolaknya. Di chat grup panggilan seperti itu diputus orang lain, juga bila tool-nya disetel otomatis. Permintaan yang tidak ditekan dalam 24 jam tidak dijalankan. Penggunanya butuh hak ubah Approval pada perannya. Level pengguna tidak berubah."
         },
         "grup_ringkas": {
           "name": "Chat grup hanya stok dan status dokumen",

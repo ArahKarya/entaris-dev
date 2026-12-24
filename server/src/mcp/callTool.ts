@@ -21,6 +21,7 @@ import { findBadIds, formatBadIds } from './idShape';
 import { findMissingIds, formatMissingIds } from './idExists';
 import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './meta';
 import { nextStepsFor } from './nextSteps';
+import { ownPressAnswer } from './ownPressAnswer';
 import { IDEMPOTENT_REPLAY } from './resentCalls';
 import { effectiveUserTier } from './policy';
 import { postedFacts, type PostedFacts } from './postedFacts';
@@ -77,6 +78,10 @@ function innerArgs(outer: Record<string, unknown>): Record<string, unknown> {
   const { idempotencyKey, sudahDicek } = outer;
   return { ...(isUsableKey(idempotencyKey) ? { idempotencyKey } : {}), ...(sudahDicek === undefined ? {} : { sudahDicek }), ...(isPlainObject(outer.args) ? outer.args : {}) };
 }
+
+/** The arguments without the two about retries, as runDomainTool hashes them: a later identical call must find this one. */
+const withoutRetryArgs = (args: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'idempotencyKey' && k !== 'sudahDicek'));
 
 /** The result as the agent may read it: text from the data cannot pose as an identity block or turn marker. */
 function neutralized(r: AgentResult): AgentResult {
@@ -149,7 +154,7 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
       channel: ctx.actor.channel,
       tool: toolName,
       risk,
-      argsHash: hashArgs(args),
+      argsHash: hashArgs(withoutRetryArgs(args)),
       decision: out.decision,
       httpStatus: out.httpStatus,
       durationMs: Date.now() - started,
@@ -312,6 +317,8 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
     await settleRecorded(claim.row, { ...fate, result });
     stored = result.structured;
   }
+  const own = stored?.konfirmasi_sendiri === true ? await ownPressAnswer(String(stored.approvalId), readTool) : null;
+  if (own) return withCard(name, { result: own, decision: 'allowed', error: 'idempotent_replay' });
   const body = { ...(stored ?? { ok: true }), replayed: true };
   return { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: IDEMPOTENT_REPLAY };
 }
@@ -440,8 +447,9 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
         tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, ref: ctx.actor.ref,
         ...(idempotencyKey ? { idempotencyKey } : {}),
         ...(verdict.heldBy ? { heldBy: verdict.heldBy } : {}),
+        ...(verdict.confirmSelf ? { confirmSelf: true } : {}),
       });
-      return { result: pendingApproval(q.approvalId, q.confirm, verdict.heldBy), decision: 'queued', approvalId: q.approvalId };
+      return { result: pendingApproval(q, verdict.heldBy), decision: 'queued', approvalId: q.approvalId };
     }
 
     const res = await callHandler({

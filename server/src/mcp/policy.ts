@@ -21,7 +21,8 @@ export function effectiveUserTier(tier: string | null | undefined, groupFloor: b
 }
 
 /** Teks tier untuk deskripsi tool (dibaca agen). */
-export function tierHint(decision: ToolDecision, awaitsDocument = false): string {
+export function tierHint(decision: ToolDecision, { awaitsDocument, confirmSelf }: { awaitsDocument?: boolean; confirmSelf?: boolean } = {}): string {
+  if (confirmSelf) return 'Tier: menunggu pengguna sendiri menekan Jalankan di Entaris (tidak langsung dieksekusi; hasil = pending_approval dengan konfirmasi_sendiri).';
   if (awaitsDocument) return 'Tier: menunggu persetujuan manusia atas dokumennya (hasil = status 202 dengan diteruskan_ke_persetujuan; belum tercatat sampai disetujui).';
   if (decision === 'execute') return '';
   if (decision === 'queue') return 'Tier: menunggu persetujuan manusia (tidak langsung dieksekusi; hasil = pending_approval).';

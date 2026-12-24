@@ -10,7 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { McpCallLog, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
-import { INTERNAL_JWT_TTL_SEC } from './constants';
+import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, CONFIRM_SELF_HOURS, INTERNAL_JWT_TTL_SEC } from './constants';
 import type { PostedFacts } from './postedFacts';
 
 export type CallDecision = 'allowed' | 'queued' | 'denied' | 'error' | 'inflight' | 'uncertain';
@@ -22,6 +22,8 @@ const INFLIGHT_MAX_MS = INTERNAL_JWT_TTL_SEC * 1000;
 const UNCERTAIN_WINDOW_MS = 24 * 60 * MINUTE_MS;
 /** An identical call without a key within this time is answered with a warning. */
 const TWIN_WINDOW_MS = 10 * MINUTE_MS;
+/** The same after a person's own press on Jalankan, which may come this much later than the call. */
+const OWN_PRESS_WINDOW_MS = UNCERTAIN_WINDOW_MS + CONFIRM_SELF_HOURS * 60 * MINUTE_MS;
 
 /** `error` of a row a person closed as recorded (retry.ts); the agent has not heard of it yet. */
 export const CLOSED_AS_RECORDED = 'sudah_tercatat';
@@ -165,7 +167,34 @@ export interface EarlierCalls {
   otherUnknown?: McpCallLog;
   /** Identical call of the last minutes that still runs or, when this call has no key, went through. */
   twin?: McpCallLog;
+  /** Identical call that waits for the person's own press on Jalankan, runs after it or, when this call has no key, ran in the last minutes. */
+  pressTwin?: McpCallLog & { requestStatus: string };
 }
+
+type CallOfPerson = { actorUserId: string; tool: string; id?: { not: string } };
+
+/**
+ * This person's calls to a tool that wait for, or had, their own press (confirm_mode, mcp/ownConfirm.ts),
+ * newest first. Their rows stay `queued`: what became of the call is only on its request.
+ */
+async function findOwnPressCalls(base: CallOfPerson, now: Date) {
+  const rows = await prisma.mcpCallLog.findMany({
+    where: { ...base, decision: 'queued', approvalId: { not: null }, createdAt: { gte: new Date(now.getTime() - OWN_PRESS_WINDOW_MS) } },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (rows.length === 0) return [];
+  const requests = await prisma.approvalRequest.findMany({
+    where: { id: { in: rows.flatMap((r) => r.approvalId ?? []) }, confirmMode: { not: null } },
+    select: { id: true, status: true, expiresAt: true, decidedAt: true },
+  });
+  const byId = new Map(requests.map((r) => [r.id, r]));
+  return rows.flatMap((row) => {
+    const request = byId.get(row.approvalId!);
+    return request ? [{ row, request }] : [];
+  });
+}
+
+const isChecked = (row: Pick<McpCallLog, 'error'>): boolean => !!row.error?.startsWith(CHECKED_BY_AGENT);
 
 /** Earlier calls of this person and tool that matter to a new one. */
 export async function findEarlierCalls(
@@ -180,21 +209,35 @@ export async function findEarlierCalls(
     { decision: 'uncertain', OR: [{ error: null }, { NOT: { error: { startsWith: CHECKED_BY_AGENT } } }] },
     { decision: 'inflight', createdAt: { lt: ago(INFLIGHT_MAX_MS) } },
   ];
-  const same = await prisma.mcpCallLog.findMany({ where: { ...recent, argsHash: q.argsHash, OR: [...unknown, { error: CLOSED_AS_RECORDED }] }, orderBy });
-  const otherUnknown = await prisma.mcpCallLog.findFirst({ where: { ...recent, argsHash: { not: q.argsHash }, OR: unknown }, orderBy });
+  const logged = await prisma.mcpCallLog.findMany({ where: { ...recent, argsHash: q.argsHash, OR: [...unknown, { error: CLOSED_AS_RECORDED }] }, orderBy });
+  const presses = await findOwnPressCalls(base, now);
+  const unsure = presses.filter(({ row, request }) => request.status === AI_TOOL_NEEDS_CHECK && !isChecked(row)).map((p) => p.row);
+  const closed = presses.filter(({ row }) => row.error === CLOSED_AS_RECORDED).map((p) => p.row);
+  const pressed = [...new Set([...unsure, ...closed])].filter((row) => row.argsHash === q.argsHash && !logged.some((r) => r.id === row.id));
+  const otherUnknown = await prisma.mcpCallLog.findFirst({ where: { ...recent, argsHash: { not: q.argsHash }, OR: unknown }, orderBy })
+    ?? unsure.find((row) => row.argsHash !== q.argsHash);
   // A new key tells a finished call apart from this one, but not a retry sent while the first still runs.
   const twins: Prisma.McpCallLogWhereInput[] = [{ decision: 'inflight' }, ...(q.keyed ? [] : [{ decision: 'allowed', httpStatus: { lt: 300 } }])];
   const twin = await prisma.mcpCallLog.findFirst({
     where: { ...base, argsHash: q.argsHash, OR: twins, createdAt: { gte: ago(TWIN_WINDOW_MS) } },
     orderBy,
   });
-  return { unknown: same, ...(otherUnknown ? { otherUnknown } : {}), ...(twin ? { twin } : {}) };
+  const pressTwin = presses.find(({ row, request: { status, expiresAt, decidedAt } }) => row.argsHash === q.argsHash
+    && ((status === 'Pending' && !!expiresAt && expiresAt > now) || status === AI_TOOL_EXECUTING
+      || (!q.keyed && status === 'Approved' && !!decidedAt && decidedAt >= ago(TWIN_WINDOW_MS))));
+  return {
+    unknown: [...logged, ...pressed],
+    ...(otherUnknown ? { otherUnknown } : {}),
+    ...(twin ? { twin } : {}),
+    ...(pressTwin ? { pressTwin: { ...pressTwin.row, requestStatus: pressTwin.request.status } } : {}),
+  };
 }
 
 /**
  * Whether an outcome of this person's calls to `tool` is still unknown, however old, also after the
  * agent said it checked: until the same key found the answer or a person closed the call. A call that
- * lost its run becomes `uncertain` here, because the history offers only those to be closed.
+ * lost its run becomes `uncertain` here, because the history offers only those to be closed. One run by
+ * the person's own press counts while its request is Perlu Cek.
  */
 export async function hasUncertainCall(actorUserId: string, tool: string, now: Date = new Date()): Promise<boolean> {
   await prisma.mcpCallLog.updateMany({
@@ -202,7 +245,11 @@ export async function hasUncertainCall(actorUserId: string, tool: string, now: D
     data: { decision: 'uncertain', error: PROCESS_LOST },
   });
   const row = await prisma.mcpCallLog.findFirst({ where: { actorUserId, tool, decision: 'uncertain' }, select: { id: true } });
-  return !!row;
+  if (row) return true;
+  const pressed = await prisma.approvalRequest.findFirst({
+    where: { requestedBy: actorUserId, documentType: `${AI_TOOL_DOC_PREFIX}${tool}`, confirmMode: { not: null }, status: AI_TOOL_NEEDS_CHECK }, select: { id: true },
+  });
+  return !!pressed;
 }
 
 /** The agent looked at the data (`sudahDicek`): these rows no longer hold its next call. */

@@ -2427,6 +2427,10 @@ model ApprovalRequest {
   mcpTool        String?   @map("mcp_tool")
   channel        String?
   ref            String?
+  /// 'self' = only the requester runs it, with one press in Entaris, until expiresAt (PR-13.C2a,
+  /// mcp/ownConfirm.ts). NULL = decided by somebody else. Set by the server only.
+  confirmMode    String?   @map("confirm_mode")
+  expiresAt      DateTime? @map("expires_at")
   /// AIRA requests only (PR-13.A1a, mcp/requestSummary.ts): rupiah | tanpa_nilai | tidak_diketahui (CHECK
   /// in SQL only), and a fingerprint of the draft, payment request or borrowed price it points at. NULL on older rows.
   amountState    String?   @map("amount_state")

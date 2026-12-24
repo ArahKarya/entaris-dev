@@ -82,6 +82,7 @@ const TYPE_META: Record<string, { key: TypeKey; tone: StatusTone; icon: LucideIc
   payment_received: { key: 'payment_received', tone: 'success', icon: CreditCard },
   low_stock: { key: 'low_stock', tone: 'warning', icon: Package },
   approval_pending: { key: 'approval_pending', tone: 'warning', icon: ClipboardCheck },
+  approval_confirm: { key: 'approval_confirm', tone: 'warning', icon: ClipboardCheck },
   approval_approved: { key: 'approval_approved', tone: 'success', icon: CheckCheck },
   approval_rejected: { key: 'approval_rejected', tone: 'danger', icon: Ban },
   approval_revision: { key: 'approval_revision', tone: 'warning', icon: FileWarning },

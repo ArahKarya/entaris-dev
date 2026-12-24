@@ -83,6 +83,7 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 | `kunci_auto` | Tool pembukuan tidak bisa disetel otomatis |
 | `tahan_antrean_dicabut` | Tahan permintaan bila AIRA mati atau tokennya dicabut |
 | `batas_pending` | Paling banyak 20 permintaan menunggu per orang |
+| `konfirmasi_sendiri` | Pengguna Langsung menekan Jalankan sendiri |
 | `grup_ringkas` | Chat grup hanya stok dan status dokumen |
 | `satu_panggilan` | Satu panggilan tool per kiriman |
 | `argumen_ketat` | Tolak nama argumen yang salah |

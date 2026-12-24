@@ -29,6 +29,7 @@ export const AIRA_SWITCHES = {
   kunci_auto: { kind: 'pengaman', name: 'Tool pembukuan tidak bisa disetel otomatis' },
   tahan_antrean_dicabut: { kind: 'pengaman', name: 'Tahan permintaan bila AIRA mati atau tokennya dicabut' },
   batas_pending: { kind: 'pengaman', name: 'Paling banyak 20 permintaan menunggu per orang' },
+  konfirmasi_sendiri: { kind: 'pengaman', name: 'Pengguna Langsung menekan Jalankan sendiri' },
   grup_ringkas: { kind: 'pengaman', name: 'Chat grup hanya stok dan status dokumen' },
   satu_panggilan: { kind: 'pengaman', name: 'Satu panggilan tool per kiriman' },
   argumen_ketat: { kind: 'pengaman', name: 'Tolak nama argumen yang salah' },

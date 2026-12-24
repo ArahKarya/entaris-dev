@@ -5,7 +5,7 @@ import { SalesReturnApprovalSummary } from './SalesReturnApprovalSummary';
 import { ThreeWayMatchPreview } from '../purchase/ThreeWayMatchPanel';
 import { approvalReceiptQtyMismatch, receiptLineRemainder } from '../purchase/receipt-billing';
 import AttachmentPreview from '../AttachmentPreview';
-import { Check, Pencil, FileText, AlertTriangle } from 'lucide-react';
+import { Check, Pencil, FileText, AlertTriangle, Play } from 'lucide-react';
 import { useState } from 'react';
 import { Textarea } from '@/components/ui/textarea';
 import { useTranslation } from 'react-i18next';
@@ -22,7 +22,8 @@ import { EditComparisonView } from './EditComparisonView';
 import { QueuedRevisionPreview } from './QueuedRevisionPreview';
 import { AiToolApprovalSummary } from './AiToolApprovalSummary';
 import { OriginWarnings, ViaAira } from './OriginNotice';
-import { SELF_DECISION_REASON_MIN, showsDecisionButtons, type DecisionAccess } from './decision-access';
+import { OwnConfirmNote } from './OwnConfirmNote';
+import { mayOnlyReject, SELF_DECISION_REASON_MIN, showsDecisionButtons, type DecisionAccess } from './decision-access';
 
 export interface ApprovalDetailDialogProps {
   request: ApprovalRequest | null;
@@ -39,6 +40,8 @@ export interface ApprovalDetailDialogProps {
   itemUnit: (id: string | null | undefined) => string;
   onResubmit?: (req: ApprovalRequest) => void;
   onViewDocument?: (req: ApprovalRequest) => void;
+  /** The requester runs their own request (`decision.kind` is `run`). */
+  onRun: (id: string) => void;
   onReject: (id: string) => void;
   onRevision: (id: string) => void;
   /** `notes` is the approval note; required as the variance reason when the context says so (E5-R11). */
@@ -68,6 +71,7 @@ function DetailContent({
   itemUnit,
   onResubmit,
   onViewDocument,
+  onRun,
   onReject,
   onRevision,
   onApprove,
@@ -202,7 +206,7 @@ function DetailContent({
         </div>}
 
         {isAi ? (
-          <AiToolApprovalSummary payload={detailReq.payload} status={detailReq.status} />
+          <AiToolApprovalSummary payload={detailReq.payload} status={detailReq.status} ownRun={detailReq.confirmMode === 'self'} />
         ) : isEdit ? (
           <>
             <EditComparisonView
@@ -684,6 +688,17 @@ function DetailContent({
         {decision.kind === 'own' && <p className="mr-auto text-xs text-muted-foreground">{t('panel.decision.own')}</p>}
         {decision.kind === 'otherRole' && (
           <p className="mr-auto text-xs text-muted-foreground">{t('panel.decision.otherRole', { role: decision.requiredRole })}</p>
+        )}
+        <OwnConfirmNote request={detailReq} access={decision} className="mr-auto text-xs text-muted-foreground" />
+        {mayOnlyReject(decision) && (
+          <Button size="sm" variant="outline" className="text-danger-text hover:bg-danger-subtle" onClick={() => onReject(detailReq.id)}>
+            {t('actions.reject')}
+          </Button>
+        )}
+        {decision.kind === 'run' && !decision.expired && (
+          <Button size="sm" disabled={detailReq.originHeld} onClick={() => { onRun(detailReq.id); onClose(); }}>
+            <Play aria-hidden /> {t('actions.run')}
+          </Button>
         )}
         {canDecide && (
           <>

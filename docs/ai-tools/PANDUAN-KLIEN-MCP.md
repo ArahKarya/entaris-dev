@@ -209,6 +209,8 @@ Kedua bentuk itu, dan jawaban sukses tool yang membuat dokumen, bisa membawa `la
 
 Urutannya urutan pengerjaan: yang terakhir tujuannya, yang sebelumnya membaca data yang dibutuhkan. `args` sudah pasti benar; sisanya dari data dan dari pengguna. Ini petunjuk, bukan perintah: jalankan hanya bila termasuk yang diminta pengguna. Untuk permintaan yang menunggu, panggil `appr_request_get` lagi nanti (atau `appr_requests_list` dengan `mine: true`) dan sampaikan hasilnya. Klien yang belum mengenal kolom ini tetap jalan seperti biasa.
 
+Bila jawaban `pending_approval` membawa `konfirmasi_sendiri: true` (hanya bila Admin menyalakan pengamannya), yang menjalankannya adalah pengguna itu sendiri: berikan tautan `jalankan_di` dan sebutkan batasnya (`berlaku_sampai`). Tidak ada tool untuk menekannya. Untuk tahu hasilnya, baca `appr_request_get` dengan `approvalId` itu, atau kirim lagi panggilan yang sama persis dengan `idempotencyKey` yang sama: jawabannya keadaan saat itu, yaitu hasil tool-nya (`status` 2xx) bila sudah dijalankan, `rejected`, `expired`, `running`, `needs_check: true`, atau masih `pending_approval`. Panggilan tanpa `idempotencyKey` jangan diulang untuk memeriksa: itu permintaan baru. Bila jawabannya membawa `peringatan` tentang permintaan yang sama persis dan itu memang pengulangan, minta pengguna menjalankan satu saja. Kirim dengan `idempotencyKey` baru hanya sesudah terbaca bahwa permintaannya kedaluwarsa (atau ditolak) dan pengguna masih menginginkannya; bila ada `payload.lastError`, periksa dulu apakah datanya sudah tercatat.
+
 ## 5. Contoh curl (token + assertion)
 
 ```bash
@@ -279,6 +281,7 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `pending_approval` dengan `ditahan_oleh` | pengaman Admin menahan panggilan itu; `message` menyebut pengamannya dan cara melepasnya. Hanya orang yang bisa memutusnya |
 | `HUMAN_ONLY` | pengaman Admin menyerahkan hal itu kepada orang di layar Entaris; sampaikan tautan di `layar` kepada pengguna, jangan mencoba tool lain |
 | `AIRA_PENDING_LIMIT` | pengaman Admin: orang ini sudah punya 20 permintaan lewat AIRA yang menunggu. Tidak ada yang diajukan; sampaikan kepada pengguna dan ulangi sesudah ada yang diputus |
+| `APPROVAL_OWN_CONFIRM`, `APPROVAL_HUMAN_ONLY` | permintaan ini dijalankan pengajunya sendiri di Entaris, atau hanya boleh diputus orang; `appr_approve` tidak berlaku. Beri tahu pengguna, jangan mengulang |
 | `AIRA_REQUEST_HELD` | pengaman Admin menahan permintaan karena AIRA mati, token atau tool-nya dicabut, atau pengajunya dinonaktifkan atau tidak lagi boleh menulis lewat AIRA; masih bisa ditolak |
 | `GROUP_LIMITED`, atau jawaban dengan `ringkasan_grup` | Admin menyalakan pengaman "Chat grup hanya stok dan status dokumen"; di chat grup harga tidak ikut dan tool lain ditolak. Minta pengguna melanjutkan di chat pribadi |
 | Persetujuan gagal "Eksekusi gagal: ..." | handler menolak (stok/validasi/izin); pengajuan kembali Pending dengan `lastError`; perbaiki lalu setujui lagi atau tolak |

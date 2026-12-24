@@ -197,7 +197,7 @@
         },
         "tahan_sesudah_tak_pasti": {
           "name": "Hold the next transaction after an uncertain outcome",
-          "effect": "While someone still has a call marked Uncertain, their next calls to the same tool wait for a person's approval, also on the Direct level. This covers tools that change or control the books, including those that decide approvals; reads, drafts, light steps and data without an effect on figures still run. Close that call in the call history to release it."
+          "effect": "While someone still has a call marked Uncertain, their next calls to the same tool wait for a person's approval, also on the Direct level. This covers tools that change or control the books, including those that decide approvals; reads, drafts, light steps and data without an effect on figures still run. Close that call in the call history, or in Approvals when it is marked Needs check, to release it."
         },
         "putusan_oleh_orang": {
           "name": "Only people decide approvals, in Entaris",
@@ -218,6 +218,10 @@
         "batas_pending": {
           "name": "At most 20 waiting requests per person",
           "effect": "Once someone has 20 requests from AIRA waiting for a decision, further requests through AIRA are refused until one is decided. This includes documents that need approval anyway, also on the Direct level. Requests made on the Entaris screens are not counted and never refused."
+        },
+        "konfirmasi_sendiri": {
+          "name": "Direct users press Run themselves",
+          "effect": "Agents of users on the Direct level no longer post on their own: each write call, other than drafts and light steps, waits for that person to press Run in the Approvals menu. Nobody else can press it, only reject it. In a group chat somebody else decides such a call, also when the tool is set to automatic. A request not pressed within 24 hours does not run. The user needs the edit right on Approval in their role. The user's level does not change."
         },
         "grup_ringkas": {
           "name": "Group chats only get stock and document status",

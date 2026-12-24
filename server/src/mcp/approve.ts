@@ -94,7 +94,8 @@ export async function approveQueuedToolCall(
   await recordFacts({ approvalId: request.id, httpStatus: exec.status }, facts);
   const what = original?.confirm || original?.tool || 'Permintaan';
   const done = `${what} telah disetujui dan dijalankan${exec.docNumber ? ` (${exec.docNumber})` : ''}.`;
-  await notifyUsers(prisma, {
+  // Whoever pressed Jalankan on their own request reads the outcome there.
+  if (!request.confirmMode) await notifyUsers(prisma, {
     userIds: [request.requestedBy],
     type: 'approval_approved',
     title: 'Permintaan AIRA disetujui',

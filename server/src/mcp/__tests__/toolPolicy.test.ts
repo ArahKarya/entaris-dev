@@ -187,6 +187,22 @@ describe('decideTool with the options on', () => {
     expect(outcome('pi_create', 'standard', { on, setting: 'draft' })).toBe('queue');
     expect(outcome('je_create', 'direct', { on, group: true, setting: 'auto' })).toBe('queue');
   });
+
+  it('konfirmasi_sendiri: level Langsung presses for every class but bebas, also with auto or a document approval; nothing else changes', () => {
+    const on: AiraSwitchKey[] = ['konfirmasi_sendiri'];
+    for (const t of tools) for (const documentApproval of [false, DOCUMENT_APPROVAL_TOOLS.has(t.name)]) for (const setting of [undefined, 'auto', 'must_approve'] as const) {
+      const waits = t.risk !== 'read' && toolClass(t) !== 'bebas' && setting !== 'must_approve';
+      expect(decide(t, 'direct', { on, setting, documentApproval }), t.name).toEqual(waits ? { decision: 'queue', confirmSelf: true } : decide(t, 'direct', { setting, documentApproval }));
+      for (const [level, group] of [['read', false], ['standard', false], ['standard', true]] as const) {
+        expect(decide(t, level, { on, setting, documentApproval, group }), `${t.name} ${level} ${group}`).toEqual(decide(t, level, { setting, documentApproval, group }));
+      }
+      // In a group chat somebody else decides, as before; an 'auto' tool waits there only because of the option, so a person decides it.
+      const inGroup = decide(t, 'direct', { setting, documentApproval, group: true });
+      expect(decide(t, 'direct', { on, setting, documentApproval, group: true }), `${t.name} group`).toEqual(waits && setting === 'auto' ? { decision: 'queue', heldBy: 'konfirmasi_sendiri' } : inGroup);
+    }
+    // The locks come first.
+    expect(decide(getTool('appr_approve')!, 'direct', { on: ['konfirmasi_sendiri', 'putusan_oleh_orang'] })).toMatchObject({ decision: 'deny', reason: 'human_only' });
+  });
 });
 
 const SRC = path.resolve(__dirname, '../..');

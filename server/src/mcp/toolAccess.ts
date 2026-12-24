@@ -28,14 +28,15 @@ export interface ToolEntry {
   pinned: boolean;
 }
 
-/** Semua tool aktif (registry + override AiToolConfig). */
-export async function loadActiveTools(): Promise<ToolEntry[]> {
+/** Every tool of the registry with the Admin's settings, also one that is switched off. */
+export async function loadTools(): Promise<ToolEntry[]> {
   const rows = await prisma.aiToolConfig.findMany();
   const overrides = new Map(rows.map((o) => [o.toolName, { enabled: o.enabled, tier: o.tier }]));
-  return effectiveTools(overrides)
-    .filter((t) => t.enabled)
-    .map((tool) => ({ tool, pinned: overrides.get(tool.name)?.tier != null }));
+  return effectiveTools(overrides).map((tool) => ({ tool, pinned: overrides.get(tool.name)?.tier != null }));
 }
+
+/** Semua tool aktif (registry + override AiToolConfig). */
+export const loadActiveTools = async (): Promise<ToolEntry[]> => (await loadTools()).filter((e) => e.tool.enabled);
 
 export interface ActorForAccess {
   role: string;
@@ -62,6 +63,8 @@ export interface AllowedTool extends ToolEntry {
   decision: 'execute' | 'queue';
   /** It runs, and its route makes a request for the document. */
   awaitsDocument?: true;
+  /** It waits for one press of this person. */
+  confirmSelf?: true;
 }
 
 export type CallVerdict =
@@ -72,7 +75,7 @@ export type CallVerdict =
   /** The options cannot be read: no write runs, so a guard that is on is never skipped. */
   | { decision: 'retry' }
   /** `heldBy`: the option that holds the call, also one that would wait anyway; only a person decides that request. */
-  | { decision: 'execute' | 'queue'; brief?: true; awaitsDocument?: true; heldBy?: AiraSwitchKey; keyRequired: boolean };
+  | { decision: 'execute' | 'queue'; brief?: true; awaitsDocument?: true; confirmSelf?: true; heldBy?: AiraSwitchKey; keyRequired: boolean };
 
 /**
  * What ONE call comes to: the policy (mcp/toolPolicy.ts), the actor's rights, then the options that hold any level's calls.

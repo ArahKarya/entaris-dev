@@ -19,17 +19,18 @@ import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { approvalMatchView } from '../services/purchaseInvoiceMatch';
 import { receiptLineBillingView } from '../services/purchaseBilling';
-import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_OWN_CONFIRM, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
 import { requestOriginInTx } from '../services/approvalOrigin';
-import { listApprovalRequests, parseApprovalRequestQuery } from '../services/approvalRequestList';
+import { listApprovalRequests, parseApprovalRequestQuery, readSameRequests } from '../services/approvalRequestList';
 import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from '../services/approvalRequestDocument';
 import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { AIRA_REQUEST_HELD, readOriginStates } from '../mcp/originState';
+import { AIRA_CONFIRM_EXPIRED, AIRA_CONFIRM_NOT_ALLOWED } from '../mcp/ownConfirm';
+import { AIRA_ALREADY_RECORDED, AIRA_EXECUTION_IN_FLIGHT, AIRA_NEEDS_CHECK, RESOLVE_CHECK_OUTCOMES, resolveNeedsCheck } from '../mcp/needsCheck';
 import { REQUEST_CONTENT_CHANGED } from '../mcp/requestSummary';
-import { AIRA_EXECUTION_IN_FLIGHT, AIRA_NEEDS_CHECK, RESOLVE_CHECK_OUTCOMES, resolveNeedsCheck } from '../mcp/needsCheck';
 
 const router = Router();
 
@@ -112,8 +113,8 @@ router.get('/requests', async (req: AuthRequest, res) => {
     const { where, paging, paged } = query;
 
     const [found, total] = await Promise.all([listApprovalRequests(prisma, where, paging), paged ? prisma.approvalRequest.count({ where }) : 0]);
-    const [requests, stateOf] = await Promise.all([withDocumentFigures(prisma, found, req.user!), readOriginStates(found)]);
-    const data = requests.map((r) => ({ ...r, ...stateOf(r.id) }));
+    const [requests, stateOf, sameAs] = await Promise.all([withDocumentFigures(prisma, found, req.user!), readOriginStates(found), readSameRequests(prisma, found)]);
+    const data = requests.map((r) => ({ ...r, ...stateOf(r.id), ...sameAs(r.id) }));
     res.json(paged ? { data, total, page: paging.page, limit: paging.limit } : data);
   } catch (error) {
     logger.error(error, 'GET /approvals/requests error');
@@ -137,8 +138,8 @@ router.get('/requests/:id', async (req: AuthRequest, res) => {
     if (!(await hasCap(req.user!.role, 'approval.view_all')) && request.requestedBy !== req.user!.userId) {
       return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     }
-    const [[shown], stateOf] = await Promise.all([withDocumentFigures(prisma, [request], req.user!), readOriginStates([request])]);
-    res.json({ ...shown, ...stateOf(request.id), comparison: buildApprovalComparison(request) });
+    const [[shown], stateOf, sameAs] = await Promise.all([withDocumentFigures(prisma, [request], req.user!), readOriginStates([request]), readSameRequests(prisma, [request])]);
+    res.json({ ...shown, ...stateOf(request.id), ...sameAs(request.id), comparison: buildApprovalComparison(request) });
   } catch (error) {
     logger.error(error, 'GET /approvals/requests/:id error');
     res.status(500).json({ error: 'Gagal mengambil pengajuan.' });
@@ -346,20 +347,21 @@ router.post('/requests', async (req: AuthRequest, res) => {
 // HTTP status of a failed decision: 409 when another decision got there first (STALE_STATUS),
 // still holds the request (APPROVAL_BUSY) or an AIRA execution ended uncertain and the request now
 // waits as NeedsCheck (AIRA_NEEDS_CHECK), or a resolve-check meets a run still in flight
-// (AIRA_EXECUTION_IN_FLIGHT), or an option of the Admin holds an agent's request (AIRA_REQUEST_HELD,
-// AIRA_GUARDS_UNREADABLE); 403 when the approver may not decide this request
+// (AIRA_EXECUTION_IN_FLIGHT) or a call known to be recorded (AIRA_ALREADY_RECORDED), or an option of the Admin holds an agent's request (AIRA_REQUEST_HELD,
+// AIRA_GUARDS_UNREADABLE), or the time for the requester's own press has passed (AIRA_CONFIRM_EXPIRED); 403 when the approver may not decide this request
 // (services/approvalAuthority.ts: own request, other required role, no approvals right, an agent on a
-// request that needs a person) or lacks a
+// request that needs a person, anybody but the requester on one waiting for their press) or lacks a
 // right the document needs (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN; a manual
 // production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); 503 when the COMMIT got no
 // answer (OUTCOME_UNCERTAIN: a 4xx would say that nothing happened); every other failure,
 // PERIOD_LOCKED included, stays 400.
 const FORBIDDEN_DECISION_CODES: ReadonlySet<string> = new Set([
-  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_ROLE_REQUIRED, APPROVAL_HUMAN_ONLY,
+  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_ROLE_REQUIRED, APPROVAL_HUMAN_ONLY, APPROVAL_OWN_CONFIRM, AIRA_CONFIRM_NOT_ALLOWED,
   PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
 ]);
 const CONFLICT_DECISION_CODES: ReadonlySet<string> = new Set([
-  STALE_STATUS, APPROVAL_BUSY, AIRA_NEEDS_CHECK, AIRA_EXECUTION_IN_FLIGHT, AIRA_REQUEST_HELD, AIRA_GUARDS_UNREADABLE, REQUEST_CONTENT_CHANGED,
+  STALE_STATUS, APPROVAL_BUSY, AIRA_NEEDS_CHECK, AIRA_EXECUTION_IN_FLIGHT, AIRA_ALREADY_RECORDED, AIRA_REQUEST_HELD, AIRA_GUARDS_UNREADABLE, AIRA_CONFIRM_EXPIRED,
+  REQUEST_CONTENT_CHANGED,
 ]);
 function decisionStatus(code: string | undefined): 400 | 403 | 409 | 503 {
   if (code === OUTCOME_UNCERTAIN) return 503;
@@ -405,6 +407,14 @@ router.post('/requests/:id/request-revision', humanOnlyWhen('putusan_oleh_orang'
     note: req.body?.notes,
     via: req.user!.via,
   });
+  if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
+  res.json(result);
+});
+
+// POST /requests/:id/confirm: the requester runs their own request that waits for their press (confirm_mode
+// 'self', mcp/ownConfirm.ts). A person's session only; no approval.decide, because nobody else is asked.
+router.post('/requests/:id/confirm', async (req: AuthRequest, res) => {
+  const result = await decideApproval({ requestId: req.params.id as string, action: 'confirm', actorUserId: req.user!.userId, via: req.user!.via });
   if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   res.json(result);
 });
