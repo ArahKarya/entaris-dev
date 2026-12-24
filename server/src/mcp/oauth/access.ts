@@ -33,6 +33,21 @@ export const connectionLevel = (scope: string): CloudConnection['level'] => (sco
 
 export const isAccessToken = (raw: string): boolean => raw.startsWith(ACCESS_TOKEN_PREFIX);
 
+/**
+ * The connections behind these rows of mcp_tokens that were not revoked and whose client is approved. For
+ * the requests that wait (mcp/originState.ts): a connection that merely ran out is still in it.
+ */
+export async function standingConnections(mcpTokenIds: readonly string[], now: Date = new Date()): Promise<Map<string, Pick<CloudConnection, 'userId' | 'client'>>> {
+  if (mcpTokenIds.length === 0) return new Map();
+  const grants = await prisma.mcpOauthGrant.findMany({ where: { mcpTokenId: { in: [...mcpTokenIds] }, revokedAt: null }, select: { mcpTokenId: true, clientId: true, userId: true } });
+  const found = await Promise.all([...new Set(grants.map((g) => g.clientId))].map((id) => findClient(id, now)));
+  const approved = new Map(found.flatMap((client) => (client?.approvedAt ? [[client.clientId, client] as const] : [])));
+  return new Map(grants.flatMap((g) => {
+    const client = approved.get(g.clientId);
+    return client ? [[g.mcpTokenId, { userId: g.userId, client }] as const] : [];
+  }));
+}
+
 /** While the feature is off every access token is unknown, also one from before. */
 export async function authenticateAccessToken(raw: string, now: Date): Promise<AccessResult> {
   const addresses = await cloudAddresses();

@@ -76,8 +76,9 @@ function hasIncompleteIdentity(body: unknown): boolean {
 }
 
 const DEAD_TOKEN_CODES = new Set<unknown>(['token_invalid', 'token_revoked', 'token_expired', 'oauth_token_invalid', 'oauth_token_expired', 'oauth_grant_revoked']);
+const OAUTH_UNKNOWN = 'oauth_token_invalid';
 /** Unknown tokens, which are what a guesser sends. */
-const WRONG_TOKEN_CODES = new Set<string>(['token_invalid', 'oauth_token_invalid']);
+const WRONG_TOKEN_CODES = new Set<string>(['token_invalid', OAUTH_UNKNOWN]);
 
 function rpcError(res: Response, status: number, code: number, message: string, data?: Record<string, unknown>, metadataUrl?: string) {
   if (status === 401) {
@@ -121,13 +122,16 @@ router.post('/', async (req: Request, res: Response) => {
     if (!auth.ok) {
       // Counted after the lookup, so a valid token from the same address always gets through.
       const wrong = WRONG_TOKEN_CODES.has(auth.code) ? countWrongToken(req.socket.remoteAddress) : null;
-      if (wrong && !wrong.ok) {
+      const overLimit = !!wrong && !wrong.ok;
+      const oauth = await activeOauth();
+      // The access token of a connection is unknown once it was cleaned up, and its client renews on a 401
+      // only. So while the feature is on it gets one over the limit too, without a line in the log.
+      if (overLimit && !(oauth && auth.code === OAUTH_UNKNOWN)) {
         res.setHeader('Retry-After', String(wrong.retryAfterSec));
         return rpcError(res, 429, -32003, `Terlalu banyak percobaan token MCP yang salah dari alamat ini. Periksa tokennya, lalu coba lagi dalam ${wrong.retryAfterSec} detik.`, { code: 'token_attempts_limited', retryAfterSec: wrong.retryAfterSec });
       }
       // Server log only: mcp_call_logs needs a known token. Attempts over the limit are not logged one by one.
-      logger.warn({ code: auth.code, ip: req.ip, socketAddress: req.socket.remoteAddress, ...(wrong?.remaining === 0 ? { limitReached: true } : {}) }, 'MCP: autentikasi token gagal');
-      const oauth = await activeOauth();
+      if (!overLimit) logger.warn({ code: auth.code, ip: req.ip, socketAddress: req.socket.remoteAddress, ...(wrong?.remaining === 0 ? { limitReached: true } : {}) }, 'MCP: autentikasi token gagal');
       return rpcError(res, 401, -32001, auth.message, { code: auth.code }, oauth ? resourceMetadataUrl(oauth) : undefined);
     }
     const { token, connection } = auth;

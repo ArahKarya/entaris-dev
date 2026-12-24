@@ -20,9 +20,11 @@ vi.mock('../../lib/prisma', async () => {
 
 import { CAPABILITY_KEYS, MODULE_KEYS } from '../../constants/modules';
 import { translateMessage } from '../../i18n/translateMessage';
+import { logger } from '../../lib/logger';
 import { sha256Hex } from '../../mcp/crypto';
 import { discoveryLimit, registrationLimit, tokenLimit } from '../../mcp/oauth/routes';
 import { openRegistration } from '../../mcp/oauth/clients';
+import { purgeExpiredOauth } from '../../mcp/oauth/grants';
 import { closeWindow } from '../../mcp/oauth/window';
 import { resetRateLimits } from '../../mcp/rateLimit';
 import { PRIVILEGED_CAPS } from '../../mcp/tokenLimits';
@@ -292,8 +294,31 @@ d('cloud clients at /mcp: every call is checked again', () => {
     // Presented as an access token, the hash of a refresh token opens nothing either.
     await c.tx.mcpOauthToken.updateMany({ where: { tokenHash: sha256Hex(tokens.access_token) }, data: { kind: 'refresh' } });
     expect(await refusal(tokens.access_token)).toEqual([401, 'oauth_token_invalid']);
-    for (let i = 0; i < 20; i++) await send(`entoat_${'z'.repeat(43)}`);
-    expect(await refusal(`entoat_${'z'.repeat(43)}`)).toEqual([429, 'token_attempts_limited']);
+  }), 60_000);
+
+  it('over the limit of wrong tokens a connection whose old access token was cleaned up still gets the 401 it renews on', withWorld(async (c) => {
+    const tokens = await connect(c);
+    await c.tx.mcpOauthToken.updateMany({ where: { kind: 'access' }, data: { expiresAt: new Date(Date.now() - 1) } });
+    await purgeExpiredOauth();
+    const wrong = `entoat_${'z'.repeat(43)}`;
+    for (let i = 0; i < 20; i++) await send(wrong);
+    expect(await refusal('entmcp_salah')).toEqual([429, 'token_attempts_limited']);
+
+    const warn = vi.spyOn(logger, 'warn');
+    for (const token of [wrong, tokens.access_token]) {
+      const answer = await send(token);
+      expect([answer.status, answer.body.error.data.code]).toEqual([401, 'oauth_token_invalid']);
+      expect(answer.headers.get('www-authenticate')).toContain(METADATA);
+    }
+    expect(warn).not.toHaveBeenCalled(); // over the limit nothing is logged one by one
+    warn.mockRestore();
+    const renewed = await mcp.form('/oauth/token', { grant_type: 'refresh_token', client_id: c.clientId, refresh_token: tokens.refresh_token, resource: RESOURCE });
+    expect(renewed.status, JSON.stringify(renewed.body)).toBe(200);
+    expect((await send(renewed.body.access_token)).status).toBe(200);
+
+    // While the feature is off there is nothing to renew: the limit counts for every wrong token.
+    await c.set('cloud_oauth', false);
+    expect(await refusal(wrong)).toEqual([429, 'token_attempts_limited']);
   }), 60_000);
 
   it('a 401 names the metadata only while the feature is on; the other tokens work as before', withWorld(async (c) => {
@@ -319,8 +344,17 @@ d('cloud clients at /mcp: every call is checked again', () => {
 });
 
 d('cloud clients: requests that wait when the connection ends', () => {
+  /** Through the settings of the role, which leave the connection as it is. */
+  const gainHighRight = async ({ tx, user }: World) => {
+    const role = await tx.role.findUniqueOrThrow({ where: { key: user.role } });
+    await tx.roleCapability.create({ data: { roleId: role.id, capability: 'journal.control' } });
+    invalidatePermissionCache();
+  };
   const ENDS: Record<string, [end: (c: World, t: Tokens) => Promise<unknown>, warning: string]> = {
     'the connection is revoked': [async (c, t) => mcp.api(c.admin, 'DELETE', `/ai/mcp/tokens/${(await grantOf(c.tx, t)).mcpTokenId}`), 'sambungan_dicabut'],
+    'the client is revoked': [(c) => c.tx.mcpOauthClient.updateMany({ data: { revokedAt: new Date() } }), 'sambungan_dicabut'],
+    'the client is no longer approved': [(c) => c.tx.mcpOauthClient.updateMany({ data: { approvedAt: null } }), 'sambungan_dicabut'],
+    'the person got a high right': [(c) => gainHighRight(c), 'klien_belum_diizinkan'],
     'the feature is switched off': [(c) => c.set('cloud_oauth', false), 'sambungan_dicabut'],
     'the feature is off without a clean-up, as after a restore': [(c) => c.tx.airaSwitch.deleteMany(), 'sambungan_dicabut'],
     'AIRA is switched off': [(c) => c.tx.aiSetting.updateMany({ data: { agenticEnabled: false } }), 'aira_mati'],
@@ -347,6 +381,29 @@ d('cloud clients: requests that wait when the connection ends', () => {
       expect((await decide(c.admin, id, 'reject')).body).toMatchObject({ ok: true, status: 'Rejected' });
     }
   })(), 90_000);
+
+  it('a request of a high-right person runs only while a super-admin names them on the client', withWorld(async (c) => {
+    const tokens = await connect(c);
+    await gainHighRight(c);
+    const name = async (privilegedUserIds: string[]) => {
+      const { status, body } = await mcp.browser(c.admin, 'POST', `/oauth/clients/${c.clientId}/approve`, { reason: REASON, redirectUris: [CALLBACK], privilegedUserIds });
+      expect(status, JSON.stringify(body)).toBe(200);
+    };
+    await name([c.user.userId]);
+    const own = (await call(tokens, 'pay_record', c.pay(7_000))).body.approvalId as string;
+    const shown = async () => (await mcp.api(c.admin, 'GET', `/approvals/requests/${own}`)).body;
+    expect(await shown()).toMatchObject({ originHeld: false, originWarnings: [] });
+
+    await name([]);
+    expect(await refusal(tokens.access_token)).toEqual([403, 'actor_not_allowed']);
+    expect(await shown()).toMatchObject({ originHeld: true, originWarnings: [{ code: 'klien_belum_diizinkan' }] });
+    expect(await press(c.user, own)).toMatchObject({ status: 409, body: { code: 'AIRA_REQUEST_HELD' } });
+    expect(await c.payments()).toBe(0);
+
+    await name([c.user.userId]);
+    expect((await press(c.user, own)).body).toMatchObject({ ok: true, status: 'Approved' });
+    expect(await c.payments()).toBe(1);
+  }), 60_000);
 
   it('a connection that only ran out holds nothing, and neither does a revoked ordinary token', withWorld(async (c) => {
     const tokens = await connect(c);

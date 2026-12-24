@@ -5,7 +5,7 @@ import type { ApprovalRequest } from '../ApprovalPanel';
 import { isAiToolApproval } from './approval-utils';
 
 /** Codes of the server (mcp/originState.ts). */
-export type OriginWarningCode = 'aira_mati' | 'token_dicabut' | 'sambungan_dicabut' | 'tool_mati' | 'pengaju_nonaktif' | 'akses_dicabut' | 'baca_saja';
+export type OriginWarningCode = 'aira_mati' | 'token_dicabut' | 'sambungan_dicabut' | 'klien_belum_diizinkan' | 'tool_mati' | 'pengaju_nonaktif' | 'akses_dicabut' | 'baca_saja';
 
 type OriginFields = Pick<ApprovalRequest, 'documentType' | 'via' | 'channel' | 'originWarnings' | 'originHeld'>;
 

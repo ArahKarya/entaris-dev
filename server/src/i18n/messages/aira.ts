@@ -85,6 +85,7 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "{0} sekarang berhak tinggi. Klien ini hanya berlaku untuknya sesudah super-admin menambahkan namanya pada klien ini.": "{0} has high rights now. This client works for them only after a super-admin has added their name to it.",
   "Belum bisa disetujui: permintaan dari klien AI di cloud hanya dijalankan selama sambungannya berlaku. {0} Pengajuan tetap menunggu, dan masih bisa ditolak.": "Cannot be approved yet: a request of an AI client in the cloud only runs while its connection is valid. {0} The request keeps waiting and can still be rejected.",
   "Sambungan klien AI di cloud yang mengajukan ini sudah dicabut.": "The connection of the AI client in the cloud that submitted this has been revoked.",
+  "Pengaju berhak tinggi, dan klien AI di cloud yang mengajukan ini belum diizinkan super-admin untuknya.": "The requester has high rights, and a super-admin has not allowed the AI client in the cloud that submitted this to work for them.",
   // origin of approval requests (13.C1b)
   "Tahan permintaan bila AIRA mati atau tokennya dicabut": "Hold requests while AIRA is off or their token is revoked",
   "Paling banyak 20 permintaan menunggu per orang": "At most 20 waiting requests per person",
