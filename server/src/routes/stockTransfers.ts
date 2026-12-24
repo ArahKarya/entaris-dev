@@ -62,7 +62,7 @@ router.get('/', async (req, res) => {
     const { where } = filter;
     const orderBy = firstString(query.sort)
       ? stockTransferOrderBy(parseSort(query.sort, STOCK_TRANSFER_SORT_FIELDS, DEFAULT_STOCK_TRANSFER_SORT))
-      : { date: 'desc' as const };
+      : [{ date: 'desc' as const }, { transferNumber: 'desc' as const }]; // the number keeps pages stable within a day
 
     const [data, total] = await Promise.all([
       prisma.stockTransfer.findMany({
