@@ -258,7 +258,7 @@ async function moveYear(tx: Tx, { journalId, aleIds, from, to }: Move): Promise<
 }
 
 /** The journal and all its ledger rows, as the audit row keeps them; an undo finds them unchanged or refuses. */
-async function stateOf(tx: Tx, journalId: string): Promise<Record<string, unknown> | null> {
+async function stateOf(tx: Tx, journalId: string) {
   const journal = await tx.journalEntry.findUnique({ where: { id: journalId }, select: { status: true, date: true, fiscalYearId: true } });
   if (!journal) return null;
   const ledger = await tx.accountingLedgerEntry.findMany({
@@ -307,7 +307,17 @@ function wayBack(item: RepairItemRecord): { fiscalYearId: string; aleIds: string
   return { fiscalYearId, aleIds };
 }
 
-/** Undo kind `restore-columns`: the old year again, while the journal and all its ledger rows are as the move left them. */
+/**
+ * The state an undo compares, without the cancelled ledger rows written since the move: e11-ale-resync leaves
+ * its rows cancelled when its own run is undone, and they count nowhere.
+ */
+async function stateSince(tx: Tx, { entityId, after }: RepairItemRecord): Promise<Record<string, unknown> | null> {
+  const state = await stateOf(tx, entityId);
+  const recorded = new Set((after as { ledger?: { id: string }[] } | null)?.ledger?.map((r) => r.id));
+  return state && { ...state, ledger: state.ledger.filter((r) => !r.isCancelled || recorded.has(r.id)) };
+}
+
+/** Undo kind `restore-columns`: the old year again, while the journal and its ledger rows are as the move left them. */
 export const restoreFiscalYear: UndoHandler = {
   periods: async (tx, item) => {
     const journal = await tx.journalEntry.findUnique({ where: { id: item.entityId }, select: { date: true, fiscalYearId: true } });
@@ -315,7 +325,7 @@ export const restoreFiscalYear: UndoHandler = {
     return journal ? [...periodRefs(journal, rows), { date: journal.date, fiscalYearId: wayBack(item).fiscalYearId }] : rows;
   },
   lock: (tx, items) => lockJournals(tx, items.map((i) => i.entityId)),
-  current: (tx, item) => stateOf(tx, item.entityId),
+  current: stateSince,
   undo: async (tx, item) => {
     const { fiscalYearId: to, aleIds } = wayBack(item);
     const { fiscalYearId: from } = await tx.journalEntry.findUniqueOrThrow({ where: { id: item.entityId }, select: { fiscalYearId: true } });

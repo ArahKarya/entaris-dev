@@ -13,6 +13,7 @@ import { txPrismaProxy, type Tx } from '../helpers/routeHarness';
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
+import { aleResyncScript } from '../../scripts/repair/e11-ale-resync';
 import { fiscalYearRetagScript } from '../../scripts/repair/e11-fiscal-year-retag';
 import { currentProfit, pnlPeriodBalances } from '../../services/coa/pnlPeriodBalances';
 import { findAleFiscalYearMismatches, findMisdatedJournalIds } from '../../services/ledger/aleFiscalYearCheck';
@@ -358,6 +359,29 @@ d('e11-fiscal-year-retag', () => {
       await assertImpactNotWorse(tx, { partyIds: [w.supplier.id], registers: { names: registers, day: day('06-15') } }, () => applyRun(tx, [party.id, register.id]));
       await assertRegistersMatchGl(tx, day('06-15'), { registers, before });
       expect(await mismatches(tx, party.id, register.id)).toBe(0);
+    });
+  });
+
+  it('(f) the undo waits for the undo of e11-ale-resync, which rebuilt a moved journal, and works after it', async () => {
+    await inWorld(async (tx, w) => {
+      const [differs, plain] = [await revisionJournal(tx, w, { ledgerLines: revision(w, 60) }), await revisionJournal(tx, w)];
+      await tx.$executeRaw`UPDATE journal_entries SET source_type = 'MANUAL' WHERE id = ${differs.id}`;
+      const ids = [differs.id, plain.id];
+      const before = await snapshot(tx, w, ids)();
+      const { runId } = await applyRun(tx, ids);
+      const undo = () => runRepairInTx(script(...ids), { mode: 'undo', now: NOW, runId }, tx);
+
+      const resync = aleResyncScript({ scope: { journalIds: ids }, clock: () => NOW });
+      const rebuilt = await runRepairInTx(resync, { mode: 'apply', now: NOW, approved: await runRepairInTx(resync, { mode: 'dry-run', now: NOW }, tx) }, tx);
+      expect(rebuilt.outcomes).toEqual([{ key: key(differs.id), status: 'applied' }]);
+      await expect(undo()).rejects.toThrow(`changed-since-repair: ${key(differs.id)}`);
+
+      await runRepairInTx(resync, { mode: 'undo', now: NOW, runId: rebuilt.runId }, tx);
+      await undo();
+      const after = await snapshot(tx, w, ids)();
+      const kept = new Set(before.ledger.map((r) => r.id));
+      expect({ ...after, ledger: after.ledger.filter((r) => kept.has(r.id)) }).toEqual(before);
+      expect(after.ledger.filter((r) => !kept.has(r.id)).map((r) => r.isCancelled)).toEqual([true, true]);
     });
   });
 
