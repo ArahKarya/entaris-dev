@@ -2,11 +2,11 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/persediaan` · 41 tool (read 23, write 9, critical 9)
+41 tool (read 23, write 9, critical 9)
 
 ## Tujuan
 
-Toolset **persediaan** memberi AIRA kemampuan membaca dan (dengan persetujuan) mengubah data stok: master item, gudang, kartu stok (pergerakan stok, juga kartu stok bernilai per item `inv_item_stock_card`), transfer antar gudang, stok opname, serta dashboard persediaan. Semua pembacaan aman dipanggil otomatis; setiap tool yang mengubah stok atau jurnal diklasifikasikan `critical` karena efeknya langsung (tidak ada tahap draft pada pergerakan stok dan transfer; `opn_create` juga langsung final, hitungan opname yang belum selesai disimpan sebagai draf lewat `opn_draft_*`).
+Toolset **persediaan** memberi AIRA kemampuan membaca dan mengubah data stok: master item, gudang, kartu stok (pergerakan stok, juga kartu stok bernilai per item `inv_item_stock_card`), transfer antar gudang, stok opname, serta dashboard persediaan. Semua pembacaan aman dipanggil otomatis; setiap tool yang mengubah stok atau jurnal diklasifikasikan `critical` karena efeknya langsung (tidak ada tahap draft pada pergerakan stok dan transfer; `opn_create` juga langsung final, hitungan opname yang belum selesai disimpan sebagai draf lewat `opn_draft_*`).
 
 ## ALUR BISNIS
 
@@ -22,10 +22,10 @@ Persediaan dicatat di tiga lapis:
 
 Sumber pergerakan stok (siapa yang menghasilkan SM):
 
-1. **Pembelian**: STT/BPB (penerimaan barang) = stok masuk + akrual hutang; PI standalone = stok masuk + hutang (lihat toolset pembelian).
+1. **Pembelian**: STT/BPB (penerimaan barang) = stok masuk + akrual hutang. Invoice Pembelian tidak menambah stok; ia hanya bisa mengoreksi nilainya (lihat toolset pembelian).
 2. **Penjualan**: Surat Jalan (DO) / Invoice penjualan = stok keluar (HPP/COGS memakai `unitCost` yang terkunci).
 3. **Produksi**: `ProductionRun` = bahan input keluar, produk output masuk (lihat toolset produksi).
-4. **Manual** (`inv_mov_create`): stok awal, koreksi, pemakaian lain.
+4. **Manual** (`inv_mov_create`): koreksi dan pemakaian lain. Stok awal diimpor orang di halaman Persediaan, bukan lewat tool.
 5. **Transfer antar gudang** (`stf_create`): `TransferOut` + `TransferIn` berpasangan.
 6. **Stok opname** (`opn_system_stock` lalu `opn_create`): penyesuaian selisih fisik vs stok sistem per tanggal opname, satu gudang per sesi.
 
@@ -62,9 +62,9 @@ Aturan wajib:
 ### Persetujuan
 
 - Modul persediaan **tidak** memakai antrian `ApprovalRequest` (`needsApproval`) untuk pergerakan manual, transfer, maupun opname; keamanannya lewat izin RBAC modul (`inventory`, `stock_transfer`, `stock_opname`) dan capability.
-- Capability yang relevan: `doc.cancel` (wajib untuk `inv_mov_cancel`, `opn_cancel`, `wh_delete`), `inventory.negative_stock` (izin melewati validasi stok minus; dipakai di produksi/penjualan, bukan di pergerakan manual).
-- Pada rancangan AIRA: semua tool `critical` di toolset ini berstatus **Wajib-Approve** (manusia mengonfirmasi sebelum dieksekusi), tool `write` (master) berstatus Draft/Approve, tool `read` otomatis.
-- Peringatan konsistensi: `stf_cancel` hanya butuh izin edit `stock_transfer` (tanpa `doc.cancel`) dan tidak mengecek stok gudang tujuan; manusia sebaiknya meninjau.
+- Capability yang relevan: `doc.cancel` (wajib untuk `inv_mov_update`, `inv_mov_cancel`, `stf_cancel`, `opn_cancel`, `wh_delete`), `inventory.negative_stock` (izin melewati validasi stok minus; dipakai di produksi/penjualan, bukan di pergerakan manual).
+- Lewat AIRA, tool `critical` di toolset ini menunggu persetujuan manusia di level Standar dan dijalankan langsung di level Langsung.
+- `stf_cancel` ditolak bila stok gudang tujuan kurang dari qty transfer (`TRANSFER_CANCEL_INSUFFICIENT_STOCK`), atau batch-nya sudah dipakai transaksi lain.
 
 ### Jebakan umum
 
@@ -157,7 +157,7 @@ Aturan wajib:
 
 **Ringkasan:** Distribusi stok per kategori: item aktif plus item nonaktif yang masih punya stok; jumlah item dan total kuantitas per kategori (item tanpa kategori dikelompokkan 'Lainnya'), urut dari kuantitas terbesar. Untuk NILAI rupiah per kategori gunakan inv_dash_stock_value.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/dashboard/by-category` (src/routes/inventory/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -178,7 +178,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array [{category, itemCount, totalQuantity}] terurut menurun menurut totalQuantity.>"
 }
 ```
@@ -191,7 +191,7 @@ Aturan wajib:
 
 **Ringkasan:** Metrik ringkas persediaan: jumlah item, item aktif (aktif dan berstok), jumlah item stok rendah (di bawah stok minimum), jumlah mutasi stok bulan berjalan, dan total nilai persediaan operasional (stok x biaya rata-rata, BUKAN saldo buku besar) yang juga memuat item nonaktif yang masih punya stok; inactiveWithStock = jumlah item nonaktif itu. Menggantikan alias lama inv_low_stock yang menunjuk endpoint yang sama.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/dashboard/metrics` (src/routes/inventory/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -212,7 +212,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue, inactiv>"
 }
 ```
@@ -229,7 +229,7 @@ Aturan wajib:
 
 **Ringkasan:** Tren pergerakan stok 6 bulan terakhir (kuantitas masuk vs keluar per bulan: In, Out, AdjustmentIn, AdjustmentOut) untuk grafik dashboard persediaan. Transfer antargudang dan baris Revaluation (nilai saja) tidak dihitung.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/dashboard/movement-trend` (src/routes/inventory/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -250,7 +250,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Deret bulanan pergerakan stok masuk dan keluar (6 bulan terakhir).>"
 }
 ```
@@ -261,7 +261,7 @@ Aturan wajib:
 
 **Ringkasan:** 10 pergerakan stok terbaru (nomor SM, item, jenis, kuantitas, nilai) untuk panel aktivitas dashboard. Untuk pencarian/filter gunakan inv_mov_list.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/dashboard/recent-movements` (src/routes/inventory/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -282,7 +282,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array 10 pergerakan stok terakhir.>"
 }
 ```
@@ -295,7 +295,7 @@ Aturan wajib:
 
 **Ringkasan:** Nilai persediaan operasional (kuantitas x biaya rata-rata; item aktif plus item nonaktif yang masih punya stok) dikelompokkan per kategori atau per gudang, lengkap dengan porsi persentase terhadap total.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/dashboard/stock-value` (src/routes/inventory/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -322,7 +322,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {groupBy, total, groups:[{key, label, itemCount, value, share}]}.>"
 }
 ```
@@ -339,7 +339,7 @@ Aturan wajib:
 
 **Ringkasan:** Semua item aktif, plus item nonaktif yang masih punya stok (isActive false), diurutkan menurut nilai stok (kuantitas x biaya rata-rata) dari terbesar. Berguna untuk melihat item yang menyerap modal persediaan terbanyak.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/dashboard/top-items` (src/routes/inventory/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -360,7 +360,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array item dengan kuantitas, biaya rata-rata, dan nilai stok, terurut menurun menurut nila>"
 }
 ```
@@ -373,7 +373,7 @@ Aturan wajib:
 
 **Ringkasan:** Daftar batch stok masuk (pergerakan In/AdjustmentIn aktif) sebuah item beserta biaya satuan dan sisa tersedia per batch (qtyInbound dikurangi pemakaian yang tertaut via sourceMovementId: produksi, penjualan, transfer, penyesuaian keluar). Hanya batch dengan sisa > 0 yang dikembalikan. Dipakai memilih batch bahan baku pada input produksi.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login.
 - **Handler:** `GET /api/inventory/items/:id/batches` (src/routes/inventory/items.ts)
@@ -402,7 +402,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {data:[{id, movementNumber, date, qtyInbound, unitCost, qtyConsumed, qtyAvailable, s>"
 }
 ```
@@ -421,9 +421,9 @@ Aturan wajib:
 
 ### inv_item_create
 
-**Ringkasan:** Membuat master item persediaan baru (kode unik, nama, satuan, kategori, minimum stok, akun persediaan opsional). Stok awal 0; tidak ada jurnal. Stok awal dimasukkan lewat pergerakan stok manual atau opname.
+**Ringkasan:** Membuat master item persediaan baru (kode unik, nama, satuan, kategori, minimum stok, akun persediaan opsional). Stok awal 0; tidak ada jurnal. Stok awal tidak diisi lewat tool: orang mengimpornya dari Excel di halaman Persediaan, supaya harga dan Ekuitas Saldo Awal ikut tercatat. inv_mov_create menolak akun itu sebagai lawan, dan opname menilai surplus dengan rata-rata barang, yang di barang baru masih 0.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `inventory` / `edit`)
 - **Handler:** `POST /api/inventory/items` (src/routes/inventory/items.ts)
@@ -436,7 +436,7 @@ Aturan wajib:
 | `code` | body | `string` | ya | Kode item unik (400 bila sudah dipakai). |
 | `name` | body | `string` | ya | Nama. |
 | `unit` | body | `string` | ya | Satuan dasar (mis. kg, pcs). |
-| `category` | body | `string` | tidak | Kategori aset tetap. |
+| `category` | body | `string` | tidak | Kategori barang. |
 | `description` | body | `string` | tidak | Keterangan. |
 | `minimumStock` | body | `number` | tidak | Batas stok minimum untuk peringatan stok rendah (default 0). |
 | `accountId` | body | `string` | tidak | Opsional: UUID akun persediaan khusus item; kosong = akun Persediaan Umum 1.4.0. |
@@ -459,10 +459,8 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buat item persediaan <code> - <name> (satuan <unit>)?"
+  "status": 200,
+  "data": "<Item yang dibuat (201) beserta akun terkait.>"
 }
 ```
 
@@ -477,13 +475,13 @@ Aturan wajib:
 - 400: Kode item sudah digunakan
 - 400: ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE / ACCOUNT_INACTIVE / ACCOUNT_CONTROL: akun persediaan bukan akun ASSET detail aktif non-kontrol
 
-**Tool terkait:** [`inv_item_update`](#inv_item_update), [`inv_mov_create`](#inv_mov_create), [`opn_create`](#opn_create)
+**Tool terkait:** [`inv_item_update`](#inv_item_update), [`inv_items_list`](#inv_items_list)
 
 ### inv_item_delete
 
 **Ringkasan:** Menghapus PERMANEN master item yang belum pernah punya mutasi stok. Ditolak ITEM_HAS_MOVEMENTS bila item pernah punya mutasi stok, termasuk yang sudah dibatalkan (riwayat stok tidak dihapus), masih memiliki stok (termasuk negatif; ITEM_HAS_STOCK) atau sudah dipakai di invoice penjualan/pembelian; gunakan inv_item_update isActive=false untuk menonaktifkan.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `inventory` / `edit`)
 - **Handler:** `DELETE /api/inventory/items/:id` (src/routes/inventory/items.ts)
@@ -506,12 +504,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS PERMANEN item <id>? Tindakan ini tidak dapat dibatalkan."
@@ -537,7 +534,7 @@ Aturan wajib:
 
 **Ringkasan:** Kartu stok bernilai satu item: gerakan stok aktif dalam rentang tanggal (WIB) dengan saldo kuantitas dan saldo nilai buku sesudah tiap gerakan, saldo awal (per akhir hari sebelum tanggal awal) dan saldo akhir (sama dengan snapshot per tanggal akhir). Dengan warehouseId: kuantitas gudang itu dan nilai tiap gerakan, tanpa saldo nilai (nilai dicatat per item, transfer tidak memindah nilai).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/items/:id/stock-card` (src/routes/inventory/items.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -567,7 +564,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{item, warehouseId, from, to, valueAvailableFrom, opening:{qty, value}, closing:{qty, valu>"
 }
 ```
@@ -591,7 +588,7 @@ Aturan wajib:
 
 **Ringkasan:** Mengubah master item (kode, nama, satuan, kategori, deskripsi, minimum stok, akun persediaan, status aktif). Tidak mengubah stok maupun WAC dan tidak menjurnal ulang. accountId harus akun ASSET detail aktif yang bukan akun kontrol selain Persediaan (ACCOUNT_GROUP, ACCOUNT_ROOT_TYPE, ACCOUNT_INACTIVE, ACCOUNT_CONTROL); accountId juga harus berada di kelompok akun Persediaan (ITEM_ACCOUNT_NOT_INVENTORY). Mengganti accountId ditolak selama item punya stok di item atau gudang mana pun, termasuk stok negatif, atau masih ada di Surat Jalan yang belum ditagih (ITEM_ACCOUNT_HAS_STOCK). Mengganti satuan ditolak bila item sudah punya mutasi stok aktif atau stok (ITEM_UNIT_IN_USE). Menonaktifkan item ditolak selama item punya stok atau ada di Surat Jalan yang belum ditagih (ITEM_HAS_STOCK).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `inventory` / `edit`)
 - **Handler:** `PUT /api/inventory/items/:id` (src/routes/inventory/items.ts)
@@ -605,7 +602,7 @@ Aturan wajib:
 | `code` | body | `string` | tidak | Kode. |
 | `name` | body | `string` | tidak | Nama. |
 | `unit` | body | `string` | tidak | Satuan. |
-| `category` | body | `string` | tidak | Kategori aset tetap. |
+| `category` | body | `string` | tidak | Kategori barang. |
 | `description` | body | `string` | tidak | Keterangan. |
 | `minimumStock` | body | `number` | tidak |  |
 | `accountId` | body | `string` | tidak | ID akun COA. |
@@ -624,12 +621,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah master item <id>?"
@@ -657,7 +653,7 @@ Aturan wajib:
 
 **Ringkasan:** Daftar master item persediaan dengan stok saat ini, biaya rata-rata (WAC), akun persediaan, dan minimum stok. Bila warehouseId diberikan, currentStock diganti saldo gudang itu. Mode halaman daftar (aktif bila sort/stockStatus/category dikirim) menambah status stok per baris.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Catatan akses:** GET data referensi terbuka untuk semua user login (requireWrite); hanya tulis butuh izin edit modul inventory.
 - **Handler:** `GET /api/inventory/items` (src/routes/inventory/items.ts)
@@ -693,7 +689,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {data:[item], total, page, limit}; item memuat code, name, unit, category, currentSt>"
 }
 ```
@@ -706,7 +702,7 @@ Aturan wajib:
 
 **Ringkasan:** Total KPI untuk filter yang sama dengan daftar item (search, isActive, warehouseId, category, stockStatus): jumlah item, total nilai, jumlah habis/rendah, serta daftar kategori.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login.
 - **Handler:** `GET /api/inventory/items/summary` (src/routes/inventory/items.ts)
@@ -719,7 +715,7 @@ Aturan wajib:
 | `search` | query | `string` | tidak | Kata kunci pencarian (nomor dokumen / nama). |
 | `isActive` | query | `string` | tidak | Status aktif. |
 | `warehouseId` | query | `uuid` | tidak | ID gudang. |
-| `category` | query | `string` | tidak | Kategori aset tetap. |
+| `category` | query | `string` | tidak | Kategori barang. |
 | `stockStatus` | query | enum: `out`, `low`, `ok` | tidak |  |
 
 **Contoh pemanggilan**
@@ -739,7 +735,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek ringkasan KPI item (jumlah, nilai, habis/rendah, kategori).>"
 }
 ```
@@ -752,7 +748,7 @@ Aturan wajib:
 
 **Ringkasan:** Membatalkan pergerakan stok manual: stok gudang dan total dibalik, jurnal terkait dibatalkan (ledger ikut batal, saldo akun dikurangi per baris jurnal). Mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) dibatalkan dari dokumennya; saldo awal dikoreksi lewat Penyesuaian Stok.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `inventory` / `edit`, capability `doc.cancel`)
 - **Handler:** `PUT /api/inventory/movements/:id/cancel` (src/routes/inventory/movements.ts)
@@ -775,12 +771,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan pergerakan stok <id>? Stok dan jurnal akan dibalik."
@@ -820,7 +815,7 @@ Aturan wajib:
 
 **Ringkasan:** Mencatat pergerakan stok manual (In, Out, AdjustmentIn, AdjustmentOut) pada satu item di satu gudang aktif. Langsung mengubah stok gudang dan stok total, menghitung ulang WAC pada stok masuk, dan memposting jurnal otomatis. Stok masuk wajib harga satuan > 0 dan akun lawan; stok keluar selalu dinilai rata-rata (WAC) item (unitCost dari input diabaikan) dengan akun lawan default Selisih Persediaan. Gudang default dipakai bila warehouseId kosong. Referensi dokumen (referenceType/referenceId) diisi sistem: nilai dari input diabaikan dan disimpan kosong, hanya referenceNumber (teks bebas) yang disimpan. Mutasi milik dokumen dibatalkan dari dokumennya.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `inventory` / `edit`)
 - **Handler:** `POST /api/inventory/movements` (src/routes/inventory/movements.ts)
@@ -857,12 +852,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat In 1 untuk item <id> tanggal 2026-01-31 (biaya satuan {unitCost}; stok keluar dinilai rata-rata sistem)? Stok dan jurnal akan langsung berubah."
@@ -903,7 +897,7 @@ Aturan wajib:
 
 **Ringkasan:** Detail satu pergerakan stok (nomor SM, item, gudang, jenis, kuantitas, biaya satuan, akun lawan, referensi dokumen, status batal).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/movements/:id` (src/routes/inventory/movements.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -930,7 +924,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek pergerakan stok beserta item dan akun lawan.>"
 }
 ```
@@ -947,7 +941,7 @@ Aturan wajib:
 
 **Ringkasan:** Daftar pergerakan stok (kartu stok) dengan filter item, gudang, jenis, status aktif/batal, rentang tanggal, dan pencarian. Tanpa sort, urutan nomor SM menurun.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/movements` (src/routes/inventory/movements.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -984,7 +978,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {data:[pergerakan dengan item, gudang, akun lawan], total, page, limit}.>"
 }
 ```
@@ -1001,7 +995,7 @@ Aturan wajib:
 
 **Ringkasan:** Total KPI pergerakan stok (jumlah, kuantitas dan nilai masuk/keluar, yang dibatalkan) untuk filter yang sama dengan inv_mov_list. Transfer antargudang TIDAK masuk total masuk/keluar; dilaporkan terpisah (transferIn*/transferOut*).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/movements/summary` (src/routes/inventory/movements.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1035,7 +1029,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai): inCount/inQty/inValue>"
 }
 ```
@@ -1048,7 +1042,7 @@ Aturan wajib:
 
 **Ringkasan:** Mengedit pergerakan stok manual dengan cara membatalkan yang lama (stok dan jurnal dibalik) lalu membuat yang baru; baris lama dibalik sebesar nilainya di buku nilai persediaan, dengan koreksi nilai otomatis bila barangnya sudah keluar sesudahnya dan penyelesaian COGS backfill disesuaikan. BUKAN edit draft. Aturan nilai dan akun lawan sama dengan inv_mov_create: stok keluar dinilai rata-rata item sesudah pembalikan baris lama (unitCost diabaikan), stok masuk wajib unitCost > 0 dan akun lawan. Referensi dokumen diisi sistem: referenceType di input diabaikan dan kolomnya tidak diubah. Mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) dan saldo awal tidak dapat diedit per baris; ubah dari dokumennya, saldo awal lewat Penyesuaian Stok. Bila jenis baru stok masuk, tautan batch sumber dihapus.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `inventory` / `edit`, capability `doc.cancel`)
 - **Handler:** `PUT /api/inventory/movements/:id` (src/routes/inventory/movements.ts)
@@ -1082,12 +1076,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah pergerakan stok <id> menjadi In 1 tanggal 2026-01-31 (biaya satuan {unitCost}; stok keluar dinilai rata-rata sistem)? Stok dan jurnal lama dibalik lalu dibuat ulang."
@@ -1135,7 +1128,7 @@ Aturan wajib:
 
 **Ringkasan:** Membatalkan Stok Opname yang sudah final: penyesuaian stok dibalik (pergerakan penyesuaian dibatalkan), jurnal JV-<nomor opname> dan satelitnya dibatalkan dengan pembatal tercatat, saldo akun dibalik per baris jurnal. Opname Draft atau yang sudah batal tidak dapat dibatalkan.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`, capability `doc.cancel`)
 - **Handler:** `PUT /api/stock-opname/:id/cancel` (src/routes/stockOpname.ts)
@@ -1158,12 +1151,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan stok opname <id>? Penyesuaian stok dan jurnal selisih akan dibalik."
@@ -1202,7 +1194,7 @@ Aturan wajib:
 
 **Ringkasan:** Membuat dan langsung memfinalkan Stok Opname satu gudang dalam satu langkah (untuk hitungan yang belum selesai pakai opn_draft_create): hanya baris yang diubah yang dikirim, masing-masing dengan stok sistem per tanggal opname yang ditampilkan (ambil dulu lewat opn_system_stock). Selisih stok aktual vs stok sistem per tanggal opname menjadi pergerakan penyesuaian stok bertanggal opname + jurnal selisih persediaan. Revaluasi nilai satuan lewat opname tidak ada lagi.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`)
 - **Handler:** `POST /api/stock-opname` (src/routes/stockOpname.ts)
@@ -1240,12 +1232,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Finalkan stok opname tanggal 2026-01-31 gudang 00000000-0000-0000-0000-000000000000? Stok dan jurnal selisih akan langsung diposting."
@@ -1288,7 +1279,7 @@ Aturan wajib:
 
 **Ringkasan:** Menyimpan hitungan Stok Opname satu gudang sebagai DRAF (nomor DSO-...) supaya bisa dilanjutkan bertahap. Tidak ada efek stok, jurnal, atau nomor SO. Satu gudang paling banyak punya satu draf terbuka.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`)
 - **Handler:** `POST /api/stock-opname/drafts` (src/routes/stockOpnameDrafts.ts)
@@ -1331,10 +1322,8 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Simpan draf stok opname tanggal 2026-01-31 gudang 00000000-0000-0000-0000-000000000000? Stok dan jurnal belum berubah."
+  "status": 200,
+  "data": "<201 {id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahB>"
 }
 ```
 
@@ -1357,7 +1346,7 @@ Aturan wajib:
 
 **Ringkasan:** Membuang draf Stok Opname yang tidak jadi dipakai (status Discarded). Hitungannya tetap tersimpan dan bisa dibuka lagi lewat opn_draft_update dengan bukaLagi=true. Tidak berefek ke stok/GL.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`)
 - **Handler:** `DELETE /api/stock-opname/drafts/:id` (src/routes/stockOpnameDrafts.ts)
@@ -1387,10 +1376,8 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buang draf stok opname 00000000-0000-0000-0000-000000000000? Hitungannya tetap tersimpan dan bisa dibuka lagi."
+  "status": 200,
+  "data": "<{message, id, draftNumber, status: 'Discarded', versi}. Pakai versi itu untuk membukanya l>"
 }
 ```
 
@@ -1412,7 +1399,7 @@ Aturan wajib:
 
 **Ringkasan:** Isi satu draf Stok Opname. Stok sistem per tanggal opname dihitung ulang tiap kali dibaca: baris yang stoknya berubah sejak dihitung ditandai `berubah`, dengan nilai lama (expectedSystemStock) dan baru (systemStock). Hitungan fisiknya tidak diubah. `diubahOleh` di tiap baris menyebut siapa yang terakhir menambah atau mengubahnya: orang lain juga bisa mengubah draf ini. `riwayat` menyebut perubahan baris dan tanggal, dengan versi sebelum perubahan itu.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)
 - **Handler:** `GET /api/stock-opname/drafts/:id` (src/routes/stockOpnameDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1441,7 +1428,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris>"
 }
 ```
@@ -1458,7 +1445,7 @@ Aturan wajib:
 
 **Ringkasan:** Daftar draf Stok Opname (nomor DSO-...): hitungan yang belum diposting, tanpa barisnya. Paling banyak satu draf terbuka per gudang. Draf yang dibuang hanya tampil dengan status=Discarded.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)
 - **Handler:** `GET /api/stock-opname/drafts` (src/routes/stockOpnameDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1489,7 +1476,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data:[{id, draftNumber, date, warehouse, status, versi, jumlahBaris, createdBy, updatedBy>"
 }
 ```
@@ -1506,7 +1493,7 @@ Aturan wajib:
 
 **Ringkasan:** Mengubah draf Stok Opname: menambah atau mengganti baris, menghapus baris, mengganti tanggal atau catatan, membuka lagi draf yang dibuang, atau mengembalikan baris yang terlanjur diganti atau dihapus (kembalikanVersi). Hanya baris yang dikirim yang berubah; baris lain tetap. Tiap perubahan menaikkan versi.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`)
 - **Handler:** `PATCH /api/stock-opname/drafts/:id` (src/routes/stockOpnameDrafts.ts)
@@ -1546,10 +1533,8 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ubah draf stok opname 00000000-0000-0000-0000-000000000000?"
+  "status": 200,
+  "data": "<{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris>"
 }
 ```
 
@@ -1576,7 +1561,7 @@ Aturan wajib:
 
 **Ringkasan:** Detail satu Stok Opname: item, stok sistem vs stok aktual, selisih, nilai, serta pergerakan stok yang dihasilkan, dengan ringkasan nilai (surplus, defisit, revaluasi, neto) dan cek terhadap jurnalnya.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)
 - **Handler:** `GET /api/stock-opname/:id` (src/routes/stockOpname.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1603,7 +1588,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal >"
 }
 ```
@@ -1620,7 +1605,7 @@ Aturan wajib:
 
 **Ringkasan:** Daftar sesi Stok Opname dengan nilai selisih (surplus, defisit, revaluasi, neto) dan jumlah item berselisih per sesi. Filter status, gudang, rentang tanggal, pencarian (nomor/catatan/pembuat).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)
 - **Handler:** `GET /api/stock-opname` (src/routes/stockOpname.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1655,7 +1640,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data:[opname + itemsWithDiff + surplusValue + deficitValue + revaluationValue + netValue >"
 }
 ```
@@ -1668,7 +1653,7 @@ Aturan wajib:
 
 **Ringkasan:** Stok sistem per tanggal untuk form Stok Opname: stok tiap item aktif di satu gudang per akhir tanggal tertentu (WIB), ditambah item nonaktif yang masih bersaldo pada tanggal itu. Nilainya dikirim balik sebagai expectedSystemStock di opn_create.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)
 - **Handler:** `GET /api/stock-opname/system-stock` (src/routes/stockOpname.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1696,7 +1681,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{warehouseId, date, items:[{itemId, code, name, unit, systemStock}]} urut kode item.>"
 }
 ```
@@ -1714,7 +1699,7 @@ Aturan wajib:
 
 **Ringkasan:** Membatalkan Transfer Stok: stok dikembalikan ke gudang asal dan dikurangi dari gudang tujuan, pergerakan terkait ditandai batal, status menjadi Cancelled. Ditolak bila batch TransferIn sudah dipakai pergerakan lain (sourceMovementId) atau stok gudang tujuan kurang dari qty transfer. Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `stock_transfer` / `edit`, capability `doc.cancel`)
 - **Handler:** `PATCH /api/stock-transfers/:id/cancel` (src/routes/stockTransfers.ts)
@@ -1739,12 +1724,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan transfer stok <id>? Stok akan dikembalikan ke gudang asal."
@@ -1781,7 +1765,7 @@ Aturan wajib:
 
 **Ringkasan:** Membuat dan langsung memposting Transfer Stok antar gudang (tidak ada tahap draft): stok gudang asal berkurang, gudang tujuan bertambah, dua pergerakan TransferOut/TransferIn tercatat. Stok total item tidak berubah dan tidak ada jurnal.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_transfer` / `edit`)
 - **Handler:** `POST /api/stock-transfers` (src/routes/stockTransfers.ts)
@@ -1823,12 +1807,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Transfer stok dari gudang 00000000-0000-0000-0000-000000000000 ke 00000000-0000-0000-0000-000000000000 tanggal 2026-01-31? Stok akan langsung berpindah."
@@ -1860,7 +1843,7 @@ Aturan wajib:
 
 **Ringkasan:** Detail satu Transfer Stok: gudang asal/tujuan, item beserta kuantitas dan biaya, data pengiriman (nomor mobil, supir, penerima), status, waktu cetak.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_transfer` / `view`)
 - **Handler:** `GET /api/stock-transfers/:id` (src/routes/stockTransfers.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1887,7 +1870,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek transfer lengkap.>"
 }
 ```
@@ -1904,7 +1887,7 @@ Aturan wajib:
 
 **Ringkasan:** Daftar Transfer Stok antar gudang (Surat Jalan Antar Gudang) dengan gudang asal/tujuan, item, dan pembuat. Filter status, gudang (asal atau tujuan), rentang tanggal, pencarian (nomor, catatan, kendaraan, supir, penerima, nama gudang).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_transfer` / `view`)
 - **Handler:** `GET /api/stock-transfers` (src/routes/stockTransfers.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1939,7 +1922,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data:[transfer + gudang + items + user], total, page, limit}.>"
 }
 ```
@@ -1952,7 +1935,7 @@ Aturan wajib:
 
 **Ringkasan:** Menandai SJG (Surat Jalan Antar Gudang) sudah dicetak dengan mengisi printedAt = sekarang. Hanya penanda, tidak berefek ke stok.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_transfer` / `edit`)
 - **Handler:** `POST /api/stock-transfers/:id/mark-printed` (src/routes/stockTransfers.ts)
@@ -1975,12 +1958,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tandai transfer <id> sudah dicetak?"
@@ -1997,7 +1979,7 @@ Aturan wajib:
 
 **Ringkasan:** Mengubah data header pengiriman transfer (catatan, nomor mobil, supir, penerima) pada transfer berstatus Submitted. Tidak mengubah item/kuantitas dan tidak berefek ke stok.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_transfer` / `edit`)
 - **Handler:** `PATCH /api/stock-transfers/:id` (src/routes/stockTransfers.ts)
@@ -2024,12 +2006,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah data pengiriman transfer <id>?"
@@ -2055,7 +2036,7 @@ Aturan wajib:
 
 **Ringkasan:** Membuat gudang baru (kode otomatis huruf besar, nama, lokasi). Bila isDefault=true, gudang default lama dilepas.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `warehouse` / `edit`)
 - **Handler:** `POST /api/warehouses` (src/routes/warehouses.ts)
@@ -2085,12 +2066,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat gudang <code> - <name>?"
@@ -2113,7 +2093,7 @@ Aturan wajib:
 
 **Ringkasan:** Menghapus permanen gudang. Ditolak bila gudang default, masih punya saldo stok, atau punya riwayat pergerakan/transfer (nonaktifkan saja). Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `warehouse` / `edit`, capability `doc.cancel`)
 - **Handler:** `DELETE /api/warehouses/:id` (src/routes/warehouses.ts)
@@ -2136,12 +2116,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS permanen gudang <id>?"
@@ -2170,7 +2149,7 @@ Aturan wajib:
 
 **Ringkasan:** Detail satu gudang beserta rincian stok per item yang saldonya tidak nol (kode, nama, satuan, biaya rata-rata, kategori), urut dari stok terbesar.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `warehouse` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login.
 - **Handler:** `GET /api/warehouses/:id` (src/routes/warehouses.ts)
@@ -2198,7 +2177,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek gudang + stocks:[{item, currentStock}].>"
 }
 ```
@@ -2213,7 +2192,7 @@ Aturan wajib:
 
 **Ringkasan:** Daftar gudang (kode, nama, lokasi, default, aktif, urutan) dengan jumlah item bersaldo dan total kuantitas stok per gudang.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `warehouse` / `view`)
 - **Catatan akses:** GET data referensi terbuka untuk semua user login.
 - **Handler:** `GET /api/warehouses` (src/routes/warehouses.ts)
@@ -2241,7 +2220,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data:[gudang + itemCount + totalStock]}.>"
 }
 ```
@@ -2254,7 +2233,7 @@ Aturan wajib:
 
 **Ringkasan:** Snapshot stok per gudang 'as of' akhir tanggal tertentu (WIB): kuantitas dari riwayat pergerakan stok, nilai dari buku nilai persediaan per tanggal itu (bukan rata-rata hari ini). Nilai barang per gudang mengikuti porsi kuantitasnya. Gudang nonaktif yang masih bersaldo pada tanggal itu ikut tampil. Berguna untuk stok dan nilai historis atau unduh stok akhir periode.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `warehouse` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login.
 - **Handler:** `GET /api/warehouses/stock-snapshot` (src/routes/warehouses.ts)
@@ -2284,7 +2263,7 @@ Aturan wajib:
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{asOfDate, warehouses:[{warehouseId, code, name, isActive, items:[{itemId, code, name, uni>"
 }
 ```
@@ -2301,7 +2280,7 @@ Aturan wajib:
 
 **Ringkasan:** Mengubah data gudang (kode, nama, lokasi, deskripsi, aktif, default, urutan). Menjadikan default akan melepas default lama. Menonaktifkan gudang ditolak bila masih ada stok (termasuk negatif) di gudang itu (WAREHOUSE_HAS_STOCK) atau bila gudang itu default (WAREHOUSE_IS_DEFAULT). Gudang default tidak bisa dilepas lewat isDefault=false; jadikan gudang lain default (WAREHOUSE_IS_DEFAULT). Gudang default harus aktif: menjadikan gudang nonaktif sebagai default juga ditolak (WAREHOUSE_IS_DEFAULT). Bila gudang sedang dipakai transaksi stok, hasilnya WAREHOUSE_BUSY; coba lagi.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `warehouse` / `edit`)
 - **Handler:** `PUT /api/warehouses/:id` (src/routes/warehouses.ts)
@@ -2333,12 +2312,11 @@ Aturan wajib:
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah gudang <id>?"

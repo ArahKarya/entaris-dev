@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/dashboard` · 17 tool (read 17, write 0, critical 0)
+17 tool (read 17, write 0, critical 0)
 
 ## Tujuan
 
@@ -98,7 +98,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Saldo buku besar per akun kas/bank (akun yang dipetakan ke peran CASH) pada akhir tanggal date (default hari ini) beserta total; total = kas di Neraca dan saldo kas akhir rpt_cash_flow pada tanggal itu. Akun nonaktif atau grup hanya tampil bila masih bersaldo.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/cash-position` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -125,7 +125,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{asOf, accounts[{accountId, accountNumber, name, balance}], total}.>"
 }
 ```
@@ -138,7 +138,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Ringkasan umur piutang dan hutang per akhir tanggal asOf (default hari ini) dari rekonstruksi yang sama dengan rpt_aging: 5 ember (Belum JT, 1-30, 31-60, 61-90, >90 hari; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo) dari Invoice bersisa dan saldo awal pihak, plus ember ke-6 "Penyesuaian & selisih GL" bila ada penyesuaian manual atau selisih terhadap GL (juga bila selisih antarpihak saling meniadakan). totalReceivable/totalPayable = saldo GL akun Piutang/Hutang (= jumlah ember). differenceReceivable/differencePayable = selisih GL saja (neto, tanpa penyesuaian manual); partiesWithDifferenceReceivable/partiesWithDifferencePayable = jumlah pihak yang selisihnya bukan 0 (perlu diperiksa walau netonya 0).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/aging-summary` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -165,7 +165,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{asOf, receivable[{label,amount}], payable[{label,amount}], totalReceivable, totalPayable,>"
 }
 ```
@@ -182,7 +182,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Kas masuk dan keluar harian dari jurnal akun kas/bank (akun yang dipetakan ke peran CASH) pada periode (default bulan berjalan; startDate/endDate opsional), dari modul mana pun: Pembayaran, Pengajuan Pembayaran, Buku Kas, jurnal manual. Per dokumen per hari: bersih positif = kas masuk, negatif = kas keluar; transfer antarakun kas, jurnal saldo awal (OPENING) dan jurnal tutup buku tidak dihitung. net = netChange rpt_cash_flow untuk periode yang sama.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/cash-flow` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -211,7 +211,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{startDate, endDate, days[{date, cashIn, cashOut}] (hanya hari yang ada kas masuk/keluar),>"
 }
 ```
@@ -224,7 +224,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Deret bulanan pendapatan vs beban dari buku besar aktif untuk grafik dashboard (default 6 bulan terakhir; startDate/endDate opsional; bulan pertama/terakhir dipotong ke periode). Nilai bersih per bulan, bisa negatif (mis. retur atau koreksi melebihi pendapatan).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/charts` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -253,7 +253,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array {name (label bulan), pendapatan (kredit − debit akun pendapatan), beban (debit − kre>"
 }
 ```
@@ -264,7 +264,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Rincian beban per akun beban pada periode (default bulan berjalan; startDate/endDate opsional) dari buku besar.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/expense-breakdown` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -293,7 +293,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array {accountId, accountName, accountNumber, amount (debit − kredit periode)} setiap akun>"
 }
 ```
@@ -304,7 +304,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Rasio keuangan per akhir hari date (default hari ini) dari Neraca (buku besar aktif): current ratio = aset lancar / liabilitas jangka pendek menurut kelompok laporan efektif akun (atribut COA, bukan nomor akun), debt-to-equity, debt-to-asset; ekuitas termasuk laba sampai tanggal itu. Akun tanpa kelompok lancar/tidak lancar tidak masuk aset/liabilitas lancar (jumlahnya di unclassifiedAccounts).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/financial-ratios` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -331,7 +331,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{asOf, currentRatio, debtToEquity, debtToAsset, currentAssets, currentLiabilities, totalAs>"
 }
 ```
@@ -342,7 +342,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Dashboard pemeliharaan: jadwal PM, work order terbuka, pajak/asuransi kendaraan, dan dokumen legal yang akan/ sudah jatuh tempo (overdue/today/soon/scheduled). Hanya sumber yang boleh dilihat peminta yang dimuat.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_maintenance` / `view`)
 - **Catatan akses:** Tanpa guard mount: izin dicek per sumber di handler — ga_maintenance, ga_vehicle, ga_documents (view). Cukup salah satu; sumber tanpa izin tidak dimuat. 403 bila ketiganya tidak ada.
 - **Handler:** `GET /api/dashboard/maintenance` (src/routes/dashboardMaintenance.ts)
@@ -364,7 +364,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Ringkasan + daftar akan-datang per jenis (schedule, workOrder, vehicleTax, vehicleInsuranc>"
 }
 ```
@@ -379,7 +379,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Tren laba bulanan (pendapatan, beban, laba) dari buku besar aktif, sama dengan Laba Rugi per bulan; default 12 bulan terakhir, startDate/endDate opsional. Bulan rugi tampil negatif; pendapatan/beban bersih juga bisa negatif.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/monthly-profit` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -408,7 +408,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array per bulan {name (label), revenue, expense, profit = revenue − expense}; bisa negatif>"
 }
 ```
@@ -419,7 +419,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Item dengan stok minus (level item atau per gudang) beserta pergerakan terakhir sebagai konteks (siapa/kapan/kenapa) — monitor bypass stok negatif. Tanpa parameter.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `reports` / `view`)
 - **Catatan akses:** Cukup izin modul reports ATAU inventory (view).
 - **Handler:** `GET /api/dashboard/negative-stock` (src/routes/dashboard.ts)
@@ -441,7 +441,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array maks. 50 {id, code, name, unit, currentStock, negativeWarehouses[{warehouseCode, war>"
 }
 ```
@@ -454,7 +454,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Faktur penjualan dan pembelian yang sudah lewat jatuh tempo dan masih bersisa sekarang (sisa tersimpan; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo terlambat sejak hari sesudah tanggalnya); gabungan maks. 10 teratas urut paling terlambat. Tanpa parameter.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/overdue` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -475,7 +475,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate (YYYY-MM-DD >"
 }
 ```
@@ -488,7 +488,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Surat Jalan berstatus Submitted yang belum di-invoice (invoiceId kosong), maks. 50, supaya DO lama tidak terlupa ditagihkan. Tanpa parameter.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/pending-do` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -509,7 +509,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array {id, doNumber, date, customer, itemCount, totalQty, unit, ageDays}.>"
 }
 ```
@@ -520,7 +520,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Item aktif yang stoknya sudah di bawah/sama dengan stok minimum (minimumStock>0), terendah dahulu, maks. 20. Tanpa parameter.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `reports` / `view`)
 - **Catatan akses:** Cukup izin modul reports ATAU inventory (view) — dipakai kartu stok semua role gudang.
 - **Handler:** `GET /api/dashboard/stock-alerts` (src/routes/dashboard.ts)
@@ -542,7 +542,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array {id, code, name, unit, category, currentStock, minimumStock}.>"
 }
 ```
@@ -555,7 +555,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** 5 Customer teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan DPP: jumlah baris Invoice − potongan + biaya lain, tanpa PPN dan PPh, dari Invoice bertanggal di periode (bukan Draft/Cancelled), dikurangi DPP retur penjualan bertanggal di periode. Invoice lama dengan PPN di header (sebelum PPN per baris) dihitung sebesar pendapatan yang dibukukannya (termasuk PPN yang masuk pendapatan), sama dengan nilai returnya.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/top-customers` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -584,7 +584,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array maks. 5 {rank, partyId, partyName, total (DPP Invoice − DPP retur), documents (DPP I>"
 }
 ```
@@ -595,7 +595,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** 5 Supplier teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan nilai Invoice pembelian bertanggal di periode (grand total pada akhir periode: revisi harga bertanggal sesudahnya tidak ikut; PPN/PPh pembelian sudah dilebur ke nilai baris), ditambah selisih revisi harga bertanggal di periode atas Invoice dari periode sebelumnya (tanggal jurnal revisi), dikurangi nilai hutang retur pembelian atas Invoice yang bertanggal di periode.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/top-vendors` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -624,7 +624,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array maks. 5 {rank, partyId, partyName, total (Invoice − retur), documents (total Invoice>"
 }
 ```
@@ -635,7 +635,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Faktur penjualan/pembelian yang BELUM jatuh tempo namun jatuh tempo dalam 14 hari ke depan dan masih bersisa sekarang (sisa tersimpan, termasuk Invoice bertanggal sesudah hari ini; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo bertanggal hari ini ikut dengan daysLeft 0); gabungan maks. 8 teratas urut paling dekat. Pelengkap rpt_dash_overdue.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/upcoming-due` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -656,7 +656,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate (YYYY-MM-DD >"
 }
 ```
@@ -669,7 +669,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Metrik ringkas dashboard dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), hutang usaha (peran Hutang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs GL) per akhir hari endDate (piutang, hutang, dan uang muka termasuk akun yang memegang peran itu sebelum dipindah, sama dengan rpt_aging), paling lambat hari ini (baris bertanggal sesudah hari ini belum menjadi saldo), dan laba bersih periode (pendapatan − beban, sama dengan Laba Rugi). Default bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/metrics` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -698,7 +698,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{asOf (hari saldo = endDate, paling lambat hari ini), cashBalance, accountsReceivable, acc>"
 }
 ```
@@ -711,7 +711,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 **Ringkasan:** Dashboard aset tetap aktif: KPI (total biaya perolehan, akumulasi penyusutan, nilai buku, penyusutan bulan ini dan YTD), per kategori, aset teratas, dan penyusutan jatuh tempo. Tanpa parameter.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/fixed-assets` (src/routes/dashboard/fixedAssets.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -732,7 +732,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{summary, byCategory[], topAssets[], depreciationDue[]}.>"
 }
 ```

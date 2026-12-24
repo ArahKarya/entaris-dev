@@ -40,12 +40,12 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 - GET (daftar, detail, summary, dashboard, similar): terbuka untuk semua user login karena dipakai untuk mengisi form di seluruh aplikasi (guard `requireWrite('parties')`).
 - POST/PUT: izin modul `parties` edit (default Admin, Accountant, StaffProduksi).
-- DELETE: tambahan capability `doc.cancel` (default hanya Admin).
+- DELETE: tambahan capability `doc.cancel` (default Admin dan Accountant).
 
 ### Jebakan umum
 
 - Membuat mitra dengan nama yang hampir sama (mis. "PT Maju" vs "PT. Maju") menimbulkan dua saldo terpisah. Selalu panggil `party_similar` sebelum `party_create`.
-- `party_update` mengirim hanya field yang diubah. Mengirim `email: ""` mengosongkan email; `isActive=false` bukan penghapusan.
+- `party_update` mengirim hanya field yang diubah. Mengosongkan kolom hanya lewat `kosongkan` (mis. `["email"]`); `email: ""` dianggap tidak dikirim. `isActive=false` bukan penghapusan.
 - `party_delete` pada mitra bertransaksi hanya menonaktifkan; jangan menyimpulkan data hilang. Mitra yang dinonaktifkan masih tampil dengan filter `isActive=false`.
 - `outstandingAmount` hanya satu kolom per mitra. `party_dashboard` menghitung mitra bertipe `Both` pada kedua sisi (total piutang dan total hutang), sehingga angkanya bisa terhitung ganda. Untuk rincian per sisi gunakan laporan umur (`rpt_aging`, `type` Customer atau Supplier).
 - Format email harus valid (kosong diperbolehkan); selain itu respons 400 dengan pesan validasi.

@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/pengajuan-pembayaran` · 33 tool (read 10, write 11, critical 12)
+33 tool (read 10, write 11, critical 12)
 
 ## Tujuan
 
@@ -193,7 +193,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Membatalkan posting Tagihan EAM: jurnal di-void (JOURNAL) atau faktur pembelian dibatalkan (PURCHASE_INVOICE) sehingga tagihan kembali ke antrean.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment_request` / `edit`)
 - **Catatan akses:** Hanya Keuangan: izin payment_request edit pada seluruh endpoint /payment-requests/eam. Membatalkan faktur pembelian service log juga butuh capability doc.cancel (sama dengan batal faktur di modul Pembelian).
@@ -220,12 +220,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "BATALKAN posting Tagihan EAM <kind> <id>?"
@@ -256,7 +255,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Antrean Tagihan EAM yang menunggu diposting ke akuntansi (pajak kendaraan, servis kendaraan, MR sparepart) beserta yang sudah diposting bila posting=posted/all. Servis berasal dari impor (source=IMPORT) tidak masuk antrean karena sudah ada di GL.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `payment_request` / `edit`)
 - **Catatan akses:** Hanya Keuangan: izin payment_request edit pada seluruh endpoint /payment-requests/eam.
 - **Handler:** `GET /api/payment-requests/eam` (src/routes/paymentRequestEam.ts)
@@ -292,7 +291,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: tagihan[] (jenis, id, tanggal, nominal, status posting), total, page, limit }.>"
 }
 ```
@@ -305,7 +304,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Memposting satu Tagihan EAM ke akuntansi lewat services/gaFinance: method JOURNAL = jurnal langsung lunas dari kas/bank; method PURCHASE_INVOICE = faktur pembelian ke vendor (dilunasi lewat modul Pembayaran).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment_request` / `edit`)
 - **Catatan akses:** Hanya Keuangan: izin payment_request edit pada seluruh endpoint /payment-requests/eam.
@@ -340,12 +339,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "POSTING Tagihan EAM <kind> <id> dengan metode JOURNAL senilai {amount}?"
@@ -383,7 +381,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Ringkasan antrean Tagihan EAM: jumlah dan nominal yang belum diposting serta yang cocok dengan filter (badge tab).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `payment_request` / `edit`)
 - **Catatan akses:** Hanya Keuangan: izin payment_request edit pada seluruh endpoint /payment-requests/eam.
 - **Handler:** `GET /api/payment-requests/eam/summary` (src/routes/paymentRequestEam.ts)
@@ -416,7 +414,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ pendingCount, pendingAmount, matchedCount, matchedAmount }.>"
 }
 ```
@@ -429,7 +427,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Buku pembantu uang muka karyawan per tanggal: siapa memegang uang muka berapa pada akhir hari asOf, dari Pengajuan Dana (uang muka dan perjalanan dinas, dikurangi pertanggungjawaban) ditambah kasbon Buku Kas (uang_muka dikurangi terima_kasbon) dan saldo awal kasbon per karyawan, dan perbandingannya dengan saldo akun Uang Muka Karyawan (1.5.6) di Buku Besar. Dihitung dari tanggal jurnal yang masih aktif. Pakai untuk pertanyaan sisa kasbon seseorang, umur uang muka, atau posisi per akhir bulan/tahun. Baris employeeId null = baris kasbon lama tanpa karyawan; tetapkan lewat kas_baris_tetapkan_karyawan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `view`)
 - **Catatan akses:** Keuangan/penampil semua melihat seluruh karyawan; user lain hanya uang muka sendiri.
 - **Handler:** `GET /api/payment-requests/advances` (src/routes/paymentRequests.ts)
@@ -461,7 +459,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data[{employeeId, name, isActive, balance, requestBalance, cashBookBalance, oldestDays, >"
 }
 ```
@@ -478,7 +476,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Ringkasan uang muka/perjalanan dinas yang sudah dibayar tetapi belum dipertanggungjawabkan, keadaan sekarang: jumlah, total nominal, yang lewat batas (14 hari sejak bayar), dan rincian per karyawan. Hanya Pengajuan Dana, tanpa kasbon Buku Kas dan tanpa pengajuan yang dibayar tanpa pertanggungjawaban; untuk saldo uang muka karyawan seluruhnya, per tanggal, atau yang dicocokkan dengan Buku Besar pakai payreq_advances_ledger.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `view`)
 - **Catatan akses:** Keuangan/penampil semua melihat seluruh karyawan; user lain hanya uang muka sendiri.
 - **Handler:** `GET /api/payment-requests/advances/summary` (src/routes/paymentRequests.ts)
@@ -500,7 +498,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ count, amount, overdueCount, overdueAmount, byEmployee[] }.>"
 }
 ```
@@ -513,7 +511,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Menyetujui pengajuan pada tahap sekarang: SUBMITTED → PENDING_FINANCE; PENDING_FINANCE → PENDING_DIRECTOR bila ada aturan PaymentRequest yang cocok ambang nominalnya, selain itu APPROVED (Siap Dibayar); PENDING_DIRECTOR → APPROVED. Pada tahap Keuangan boleh menyertakan lineAccounts (akun biaya per baris). Persetujuan terakhir REIMBURSEMENT langsung membukukan bebannya di bulan belanja (lihat postingEffect); untuk itu semua baris wajib punya akun biaya sejak tahap Keuangan. Tahap Keuangan ditolak bila pengajuan mirip Invoice Pembelian terbuka Supplier yang sama, sampai dikonfirmasi dengan duplicateReason + duplicateInvoices. Pengajuan yang membayar Invoice Pembelian ditolak di tahap Keuangan bila Invoice-nya sudah lunas atau sisanya kurang dari nominal.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Hak memutuskan bergantung tahap: SUBMITTED = atasan langsung pengaju; PENDING_FINANCE = user dengan izin payment_request edit (Keuangan); PENDING_DIRECTOR = role dari aturan approval PaymentRequest (atau super-admin). Tidak ada yang boleh memproses pengajuannya sendiri.
@@ -543,12 +541,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "SETUJUI Pengajuan Pembayaran <id>? Catatan: {note}"
@@ -581,7 +578,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB) ke pengajuan yang masih editable (DRAFT/REVISION; scope=settlement untuk pertanggungjawaban). Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas; berkas lebih besar wajib lewat cara 1). Jenis berkas ditentukan dari isi, bukan nama. Jenis pengajuan yang mewajibkan lampiran (requiresAttachment) baru bisa di-submit setelah ini.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Pengaju, hanya saat pengajuan (atau pertanggungjawaban bila scope=settlement) masih bisa diedit. Lampiran chat harus milik pengguna yang sama.
@@ -615,10 +612,8 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Lampirkan berkas {fileName} ke pengajuan <id>?"
+  "status": 200,
+  "data": "<Metadata lampiran yang tersimpan (id, fileName, mimeType, fileSize, scope).>"
 }
 ```
 
@@ -643,7 +638,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Menghapus satu lampiran (nota/kuitansi) dari pengajuan yang masih editable. Hanya metadata/berkas lampiran. Untuk menambah lampiran gunakan payreq_attachment_add; unduh berkas tidak tersedia sebagai tool.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Pengaju, hanya saat pengajuan/pertanggungjawaban masih bisa diedit.
@@ -669,12 +664,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus lampiran <id> dari pengajuan <id>?"
@@ -693,7 +687,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Pengaju membatalkan pengajuannya selama belum PAID/ditolak/dibatalkan (DRAFT, REVISION, SUBMITTED, PENDING_FINANCE, PENDING_DIRECTOR, APPROVED). Status CANCELLED, final. Alasan (reason) opsional, tetapi wajib untuk reimbursement APPROVED yang bebannya sudah dibukukan (payreq_get accrual terisi): itu hanya bisa dibatalkan pemegang hak doc.cancel, yaitu pengajunya sendiri atau Keuangan, dan jurnal akrualnya ikut di-void.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Hanya pengaju; reimbursement yang sudah dibukukan: pemegang hak doc.cancel (pengaju atau Keuangan).
@@ -718,12 +712,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "BATALKAN Pengajuan Pembayaran <id>?"
@@ -750,7 +743,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Keuangan membatalkan pembayaran: jurnal pembayaran di-void dan pengajuan kembali ke APPROVED (Siap Dibayar). Jurnal akrual reimbursement tetap ada, jadi hutangnya terbuka lagi. Ditolak bila pertanggungjawaban uang muka sudah berjalan/selesai atau tahun buku jurnal sudah ditutup. Alasan wajib. Pengajuan yang membayar Invoice Pembelian: Payment-nya ikut dibatalkan dan sisa Invoice kembali; butuh hak doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment_request` / `edit`)
 - **Catatan akses:** Keuangan (payment_request edit); ditambah doc.cancel bila pengajuannya membayar Invoice Pembelian.
@@ -776,12 +769,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "BATALKAN pembayaran Pengajuan <id>? Jurnal akan di-void. Alasan: <reason>"
@@ -815,7 +807,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Membuat Pengajuan Pembayaran berstatus DRAFT (nomor PP-… otomatis) oleh user login sebagai pengaju. Belum masuk antrean persetujuan sampai di-submit. Jenis TRAVEL memakai tujuan/tanggal/peserta dan rincian per kategori. Pembayaran Supplier: tanyakan nomor tagihannya (vendorInvoiceNo); satu nomor hanya untuk satu pengajuan aktif per Supplier. Membayar Invoice Pembelian yang sudah dicatat: isi purchaseInvoiceId (dari pi_list) dan invoiceAmount, lines [] kosong; jenisnya harus VENDOR_PAYMENT dan partyId = Supplier Invoice itu.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Semua user login boleh (tanpa gate modul di mount); hanya pengaju yang bisa mengubah/membatalkan, pengaju dan pihak terkait yang bisa melihat. Catatan: modul payment_request dipakai sebagai acuan dokumentasi/batas AIRA, bukan syarat endpoint.
@@ -880,10 +872,8 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buat draft Pengajuan Pembayaran \"<purpose>\" untuk <payeeName>?"
+  "status": 200,
+  "data": "<Pengajuan draft (id, number, status DRAFT, totalAmount).>"
 }
 ```
 
@@ -918,7 +908,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, daftar jurnal selain pembayaran yang masih aktif (journals: jenis SETTLEMENT/ACCRUAL, hari asal (originDay; tanggal jurnalnya lebih akhir bila periodenya sudah ditutup), jumlah uang muka yang ditutup), hutang reimburse yang sudah dibukukan (accrual: akun dan payFrom = tanggal bayar paling awal), peringatan (warnings: kemungkinan tagihan ganda, atau Invoice Pembelian yang sama juga diajukan di pengajuan lain; untuk Keuangan juga mengapa beban reimbursement baru dibukukan saat dibayar), Invoice Pembelian terbuka yang mirip dan belum dikonfirmasi (duplicateBills, khusus Keuangan: invoiceNumber, date, grandTotal, outstanding), nomor tagihan Supplier (vendorInvoiceNo), Invoice Pembelian yang dibayar pengajuan ini (purchaseInvoice: invoiceNumber, status, grandTotal, outstanding) dan Payment-nya sesudah dibayar (payment.paymentNumber), umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `view`)
 - **Catatan akses:** Semua user login boleh (tanpa gate modul di mount); hanya pengaju yang bisa mengubah/membatalkan, pengaju dan pihak terkait yang bisa melihat. Catatan: modul payment_request dipakai sebagai acuan dokumentasi/batas AIRA, bukan syarat endpoint.
 - **Handler:** `GET /api/payment-requests/:id` (src/routes/paymentRequests.ts)
@@ -946,7 +936,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Pengajuan lengkap + advanceAge + actions.>"
 }
 ```
@@ -963,7 +953,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Daftar Pengajuan Pembayaran per tab (scope): mine (milik saya, default), approvals (menunggu keputusan saya), payable (siap dibayar, khusus Keuangan), advances (uang muka belum dipertanggungjawabkan), all (semua, perlu izin payment_request view). Filter: status, settlementStatus, typeId, startDate/endDate, search, sort, page, limit (maks 500).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `view`)
 - **Catatan akses:** Semua user login boleh (tanpa gate modul di mount); hanya pengaju yang bisa mengubah/membatalkan, pengaju dan pihak terkait yang bisa melihat. Catatan: modul payment_request dipakai sebagai acuan dokumentasi/batas AIRA, bukan syarat endpoint.
 - **Handler:** `GET /api/payment-requests` (src/routes/paymentRequests.ts)
@@ -1001,7 +991,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: pengajuan[] (number, status, purpose, payeeName, totalAmount, tipe, pengaju), tota>"
 }
 ```
@@ -1018,7 +1008,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Konteks pengguna untuk form & tab Pengajuan Pembayaran: atasan langsung, rekening/departemen terakhir yang dipakai, apakah user Keuangan/dapat melihat semua/super-admin, badge jumlah antrean persetujuan & siap-bayar, dan ringkasan uang muka milik sendiri yang belum dipertanggungjawabkan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `view`)
 - **Catatan akses:** Semua user login boleh (tanpa gate modul di mount); hanya pengaju yang bisa mengubah/membatalkan, pengaju dan pihak terkait yang bisa melihat. Catatan: modul payment_request dipakai sebagai acuan dokumentasi/batas AIRA, bukan syarat endpoint.
 - **Handler:** `GET /api/payment-requests/meta` (src/routes/paymentRequests.ts)
@@ -1040,7 +1030,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ openAdvances, overdueDays, me, role, isFinance, canViewAll, isSuperAdmin, lastPayee, bad>"
 }
 ```
@@ -1053,7 +1043,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Keuangan membayar pengajuan berstatus APPROVED (Siap Dibayar): memposting satu jurnal seimbang dari akun kas/bank yang dipilih pada paymentDate dan mengubah status menjadi PAID. Reimbursement yang bebannya sudah dibukukan saat disetujui (payreq_get accrual terisi) melunasi hutangnya; paymentDate paling awal = accrual.payFrom. Jenis uang muka/perjalanan dinas selalu membuka pertanggungjawaban (settlementStatus OPEN). Kemungkinan tagihan ganda diperiksa lagi: Invoice Pembelian mirip yang belum dikonfirmasi saat persetujuan menahan pembayaran. Pengajuan yang membayar Invoice Pembelian (payreq_get purchaseInvoice terisi) dibayar sebagai Pembayaran Supplier (PAY-…) yang dialokasikan ke Invoice itu, bukan beban baru; jangan mencatatnya lagi dengan pay_record.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment_request` / `edit`)
 - **Catatan akses:** Keuangan (payment_request edit); bukan pengaju.
@@ -1084,12 +1074,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "BAYAR Pengajuan Pembayaran <id> dari akun <id> tanggal 2026-01-31? Jurnal kas/bank akan diposting."
@@ -1130,7 +1119,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Menolak pengajuan pada tahap persetujuan (status REJECTED, final). Alasan wajib (min 3 karakter).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Hak memutuskan bergantung tahap: SUBMITTED = atasan langsung pengaju; PENDING_FINANCE = user dengan izin payment_request edit (Keuangan); PENDING_DIRECTOR = role dari aturan approval PaymentRequest (atau super-admin). Tidak ada yang boleh memproses pengajuannya sendiri.
@@ -1156,12 +1145,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "TOLAK Pengajuan Pembayaran <id>? Alasan: <reason>"
@@ -1185,7 +1173,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Mengembalikan pengajuan ke pengaju untuk direvisi (status REVISION; pengaju mengedit lalu submit ulang). Alasan wajib (min 3 karakter).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Hak memutuskan bergantung tahap: SUBMITTED = atasan langsung pengaju; PENDING_FINANCE = user dengan izin payment_request edit (Keuangan); PENDING_DIRECTOR = role dari aturan approval PaymentRequest (atau super-admin). Tidak ada yang boleh memproses pengajuannya sendiri.
@@ -1211,12 +1199,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "KEMBALIKAN Pengajuan Pembayaran <id> untuk revisi? Alasan: <reason>"
@@ -1240,7 +1227,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Keuangan menetapkan/mengubah akun biaya per baris rincian pada tahap PENDING_FINANCE, PENDING_DIRECTOR atau APPROVED (sebelum dibayar). Akun harus akun detail aktif. Reimbursement yang bebannya sudah dibukukan saat disetujui tidak bisa diganti akunnya.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment_request` / `edit`)
 - **Catatan akses:** Keuangan (payment_request edit), bukan pengaju.
@@ -1273,12 +1260,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Atur akun biaya [...] baris pada pengajuan <id>?"
@@ -1305,7 +1291,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Atasan menyetujui pertanggungjawaban (SUBMITTED → PENDING_FINANCE). Tahap Keuangan TIDAK lewat endpoint ini, tetapi memposting pertanggungjawaban.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Tahap atasan: atasan langsung pengaju (snapshot settlementSupervisor). Tahap Keuangan memakai settlement/post.
@@ -1318,7 +1304,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID dokumen/rekaman (UUID). |
 | `note` | body | `string` | tidak | Catatan persetujuan (opsional). |
-| `lineAccounts` | body | `array<object>` | tidak | Finance step only: expense account per line (by line id). |
+| `lineAccounts` | body | `array<object>` | tidak | Tidak dipakai di tahap ini: akun per baris diisi Keuangan saat memposting (payreq_settlement_post). |
 | `lineAccounts[].id` | body | `string` | ya |  |
 | `lineAccounts[].expenseAccountId` | body | `string` | ya |  |
 
@@ -1333,12 +1319,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "SETUJUI pertanggungjawaban uang muka <id>? Catatan: {note}"
@@ -1362,7 +1347,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Keuangan membatalkan posting pertanggungjawaban: semua jurnalnya di-void sekaligus dan settlementStatus kembali PENDING_FINANCE. Ditolak utuh bila salah satu jurnalnya berada di tahun buku tertutup atau bulan terkunci. Alasan wajib. Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment_request` / `edit`)
 - **Catatan akses:** Keuangan dengan capability doc.cancel.
@@ -1388,12 +1373,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "BATALKAN posting pertanggungjawaban <id>? Alasan: <reason>"
@@ -1423,7 +1407,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Keuangan memverifikasi akun dan memposting pertanggungjawaban uang muka pada settlementDate (tidak boleh sebelum tanggal bayar uang muka, sebelum tanggal belanja mana pun, atau sesudah hari ini). Beban dibukukan di bulan belanjanya, jadi bisa lebih dari satu jurnal (ditambah satu jurnal koreksi per pemindahan akun Uang Muka Karyawan yang terjadi sesudah tanggal jurnalnya); bulan yang sudah dikunci atau ditutup dibukukan di hari pertama periode terbuka dengan hari asal di narasi. settlementStatus → SETTLED. Bila realisasi ≠ uang muka wajib cashAccountId. Panggil payreq_settlement_preview dengan settlementDate yang sama dulu.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment_request` / `edit`)
 - **Catatan akses:** Keuangan pada tahap PENDING_FINANCE; bukan pengaju.
@@ -1455,12 +1439,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "POSTING pertanggungjawaban uang muka <id> tanggal 2026-01-31? Jurnal biaya vs Uang Muka Karyawan (1.5.6) akan dibuat."
@@ -1494,7 +1477,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Pratinjau (tanpa menyimpan) jurnal pertanggungjawaban: membandingkan realisasi R dengan uang muka A (mode EXACT / RETURN sisa / REIMBURSE kurang bayar). `journals` = jurnal yang akan diposting, satu per bulan belanja: originDay (hari asal), day (tanggal posting; null bila belum bisa diposting), moved, crossesOpenYear, baris DR/CR. `lines` = gabungan semuanya. `problems` = penghalang posting; `warnings` = beban yang terlambat atau pindah periode, tidak menghalangi. Sampaikan warnings ke pengguna sebelum memposting.
 
-- **Risk / tier:** `read` / Auto (POST murni baca)
+- **Risk:** `read`, dijalankan langsung (POST murni baca)
 - **Roles & izin:** Admin, Accountant (modul `payment_request` / `view`)
 - **Catatan akses:** Keuangan pada tahap PENDING_FINANCE.
 - **Handler:** `POST /api/payment-requests/:id/settlement/preview` (src/routes/paymentRequests.ts)
@@ -1527,7 +1510,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Pratinjau: realized, advance, selisih, mode, journals per bulan belanja, lines gabungan, p>"
 }
 ```
@@ -1540,7 +1523,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Atasan atau Keuangan mengembalikan pertanggungjawaban ke pengaju untuk diperbaiki (settlementStatus REVISION). Alasan wajib.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Atasan (tahap SUBMITTED) atau Keuangan (tahap PENDING_FINANCE).
@@ -1566,12 +1549,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "KEMBALIKAN pertanggungjawaban uang muka <id>? Alasan: <reason>"
@@ -1590,7 +1572,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Pengaju menyimpan draf pertanggungjawaban uang muka/perjalanan dinas yang sudah dibayar: baris realisasi (uraian, nominal, tanggal, kategori, tautan baris rencana), catatan, dan tenggat. Mengganti semua baris realisasi.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Hanya pengaju uang muka, saat settlementStatus OPEN atau REVISION.
@@ -1634,10 +1616,8 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Simpan draf pertanggungjawaban uang muka <id> ([...] baris)?"
+  "status": 200,
+  "data": "<Pengajuan dengan baris realisasi tersimpan.>"
 }
 ```
 
@@ -1664,7 +1644,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Pengaju mengajukan pertanggungjawaban: settlementStatus → SUBMITTED (menunggu atasan) atau langsung PENDING_FINANCE bila tidak ada atasan aktif. Butuh minimal satu baris realisasi dengan total > 0. Jenis yang mewajibkan lampiran (requiresAttachment) ditolak sebelum ada lampiran: lampirkan dulu dengan payreq_attachment_add. Semua baris wajib punya tanggal belanja (expenseDate).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Hanya pengaju.
@@ -1693,10 +1673,8 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ajukan pertanggungjawaban uang muka <id> ke persetujuan?"
+  "status": 200,
+  "data": "<Pengajuan dengan settlementStatus SUBMITTED / PENDING_FINANCE.>"
 }
 ```
 
@@ -1716,7 +1694,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Mengajukan draft/revisi ke persetujuan: status SUBMITTED (menunggu atasan langsung) atau langsung PENDING_FINANCE bila pengaju tidak punya atasan aktif. Memvalidasi minimal satu rincian, total > 0, lampiran bila jenis mewajibkan, dan data perjalanan dinas. Jenis REIMBURSEMENT, VENDOR_PAYMENT, dan OTHER wajib punya tanggal belanja (expenseDate) di semua baris; rencana uang muka dan perjalanan tidak. Jenis VENDOR_PAYMENT juga wajib punya Supplier penerima dan nomor tagihannya (vendorInvoiceNo). Pengajuan yang membayar Invoice Pembelian (purchaseInvoiceId) tidak memerlukan rincian, tanggal belanja, maupun nomor tagihan; nominalnya diperiksa lagi terhadap sisa Invoice. Respons memuat warnings bila Supplier itu punya Invoice Pembelian terbuka yang mirip (kemungkinan tagihan ganda); sampaikan kepada pengaju.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Hanya pengaju.
@@ -1745,10 +1723,8 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ajukan Pengajuan Pembayaran <id> ke persetujuan?"
+  "status": 200,
+  "data": "<Pengajuan dengan status SUBMITTED / PENDING_FINANCE + warnings[].>"
 }
 ```
 
@@ -1780,7 +1756,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** KPI jumlah dan total nominal per status untuk scope + filter yang sama dengan daftar, plus badge tab (antrean persetujuan, siap dibayar).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `view`)
 - **Catatan akses:** Semua user login boleh (tanpa gate modul di mount); hanya pengaju yang bisa mengubah/membatalkan, pengaju dan pihak terkait yang bisa melihat. Catatan: modul payment_request dipakai sebagai acuan dokumentasi/batas AIRA, bukan syarat endpoint.
 - **Handler:** `GET /api/payment-requests/summary` (src/routes/paymentRequests.ts)
@@ -1815,7 +1791,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Ringkasan per status + badges.>"
 }
 ```
@@ -1828,7 +1804,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Mengubah isi pengajuan (header + seluruh rincian diganti) saat masih DRAFT atau Perlu Revisi. Body sama dengan pembuatan. Membayar Invoice Pembelian yang sudah dicatat: isi purchaseInvoiceId (dari pi_list) dan invoiceAmount, lines [] kosong; jenisnya harus VENDOR_PAYMENT dan partyId = Supplier Invoice itu. Untuk kembali ke rincian biaya, kirim purchaseInvoiceId null.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
 - **Catatan akses:** Hanya pengaju, dan hanya saat status DRAFT atau REVISION.
@@ -1895,10 +1871,8 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Simpan perubahan Pengajuan Pembayaran <id>?"
+  "status": 200,
+  "data": "<Pengajuan setelah diubah.>"
 }
 ```
 
@@ -1926,7 +1900,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Membuat jenis pengajuan baru. kind menentukan akun debit saat dibayar (CASH_ADVANCE/TRAVEL → Uang Muka Karyawan 1.5.6, lainnya → akun biaya); jenis CASH_ADVANCE/TRAVEL selalu wajib dipertanggungjawabkan (requiresSettlement boleh dikosongkan, false ditolak).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `settings` / `edit`)
 - **Handler:** `POST /api/payment-request-types` (src/routes/paymentRequestTypes.ts)
@@ -1959,12 +1933,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat jenis pengajuan <code> - <name> (REIMBURSEMENT)?"
@@ -1990,7 +1963,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Menghapus jenis pengajuan yang belum pernah dipakai; jenis yang sudah dipakai harus dinonaktifkan (lewat payreqtype_update isActive=false).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `settings` / `edit`)
 - **Handler:** `DELETE /api/payment-request-types/:id` (src/routes/paymentRequestTypes.ts)
@@ -2013,12 +1986,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS jenis pengajuan <id>?"
@@ -2041,7 +2013,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Daftar jenis pengajuan (kode, nama, kind REIMBURSEMENT/VENDOR_PAYMENT/CASH_ADVANCE/TRAVEL/OTHER, akun biaya default, wajib lampiran, wajib pertanggungjawaban, aktif). all=1 menyertakan jenis nonaktif.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `settings` / `view`)
 - **Catatan akses:** GET terbuka bagi semua user login (requireWrite settings); tulis butuh izin settings edit (Admin).
 - **Handler:** `GET /api/payment-request-types` (src/routes/paymentRequestTypes.ts)
@@ -2069,7 +2041,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array jenis + jumlah pengajuan terkait.>"
 }
 ```
@@ -2082,7 +2054,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Ringkasan:** Mengubah jenis pengajuan (body lengkap seperti pembuatan). Pengajuan yang sudah ada tidak berubah jurnalnya; jenis nonaktif tidak bisa dipakai pengajuan baru.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `settings` / `edit`)
 - **Handler:** `PUT /api/payment-request-types/:id` (src/routes/paymentRequestTypes.ts)
@@ -2117,12 +2089,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah jenis pengajuan <id> (<code>)?"

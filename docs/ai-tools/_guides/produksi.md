@@ -64,7 +64,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - Antrian `ProductionRun` lama tanpa draft tetap bisa disetujui.
 - Pembatalan run **tidak** melewati antrian, tetapi butuh capability `doc.cancel`.
 - Bypass stok minus: `allowNegativeStock=true` butuh capability `inventory.negative_stock` **dan** `negativeStockReason` minimal 10 karakter (juga pada pembatalan run).
-- Pada AIRA: `prod_draft_create/update/delete` = write (Draft/Approve), `prod_draft_post`, `prod_run_update`, `prod_run_cancel` = critical (Wajib-Approve). Tool `prod_draft_*` berstatus `draftCapable`: untuk non-Admin hasilnya hanya draft/pengajuan, bukan posting.
+- Lewat AIRA: `prod_draft_create`, `prod_draft_update`, dan `prod_draft_delete` langsung di level Standar dan Langsung; `prod_draft_post`, `prod_run_update`, dan `prod_run_cancel` menunggu persetujuan di level Standar. Tool `prod_draft_*` berstatus `draftCapable`: untuk non-Admin hasilnya hanya draft/pengajuan, bukan posting.
 
 ### Jebakan umum
 

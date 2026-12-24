@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/master-data` · 12 tool (read 6, write 5, critical 1)
+12 tool (read 6, write 5, critical 1)
 
 ## Tujuan
 
@@ -50,12 +50,12 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 - GET (daftar, detail, summary, dashboard, similar): terbuka untuk semua user login karena dipakai untuk mengisi form di seluruh aplikasi (guard `requireWrite('parties')`).
 - POST/PUT: izin modul `parties` edit (default Admin, Accountant, StaffProduksi).
-- DELETE: tambahan capability `doc.cancel` (default hanya Admin).
+- DELETE: tambahan capability `doc.cancel` (default Admin dan Accountant).
 
 ### Jebakan umum
 
 - Membuat mitra dengan nama yang hampir sama (mis. "PT Maju" vs "PT. Maju") menimbulkan dua saldo terpisah. Selalu panggil `party_similar` sebelum `party_create`.
-- `party_update` mengirim hanya field yang diubah. Mengirim `email: ""` mengosongkan email; `isActive=false` bukan penghapusan.
+- `party_update` mengirim hanya field yang diubah. Mengosongkan kolom hanya lewat `kosongkan` (mis. `["email"]`); `email: ""` dianggap tidak dikirim. `isActive=false` bukan penghapusan.
 - `party_delete` pada mitra bertransaksi hanya menonaktifkan; jangan menyimpulkan data hilang. Mitra yang dinonaktifkan masih tampil dengan filter `isActive=false`.
 - `outstandingAmount` hanya satu kolom per mitra. `party_dashboard` menghitung mitra bertipe `Both` pada kedua sisi (total piutang dan total hutang), sehingga angkanya bisa terhitung ganda. Untuk rincian per sisi gunakan laporan umur (`rpt_aging`, `type` Customer atau Supplier).
 - Format email harus valid (kosong diperbolehkan); selain itu respons 400 dengan pesan validasi.
@@ -97,7 +97,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Ringkasan:** Buat pelanggan/pemasok baru (name dan partyType wajib). Langsung aktif; tidak ada draft. Cek duplikat dulu dengan party_similar.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `edit`)
 - **Handler:** `POST /api/parties` (src/routes/parties.ts)
@@ -132,10 +132,8 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buat mitra baru \"<name>\" bertipe Customer. Setujui?"
+  "status": 200,
+  "data": "<Record mitra baru (201).>"
 }
 ```
 
@@ -155,7 +153,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Ringkasan:** Dashboard mitra aktif non-dummy: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total hutang (sisi hutang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (hutang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login.
 - **Handler:** `GET /api/parties/dashboard` (src/routes/parties.ts)
@@ -177,7 +175,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCusto>"
 }
 ```
@@ -188,7 +186,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Ringkasan:** Hapus mitra. Bila sudah punya faktur penjualan/pembelian/pembayaran, mitra TIDAK dihapus melainkan dinonaktifkan; hanya mitra tanpa transaksi yang benar-benar dihapus. Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `parties` / `edit`, capability `doc.cancel`)
 - **Handler:** `DELETE /api/parties/:id` (src/routes/parties.ts)
@@ -211,12 +209,11 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus/nonaktifkan mitra <id>? Mitra dengan transaksi hanya dinonaktifkan. Setujui?"
@@ -237,7 +234,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Ringkasan:** Detail satu pelanggan/pemasok termasuk saldo terutang tersimpan (outstandingAmount) dan saldo uang muka vendor/pelanggan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login.
 - **Handler:** `GET /api/parties/:id` (src/routes/parties.ts)
@@ -265,7 +262,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Satu record mitra lengkap.>"
 }
 ```
@@ -282,7 +279,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Ringkasan:** Daftar/cari pelanggan & pemasok. Mode daftar (aktif bila ada search/sort/isActive/hasOutstanding): filter + sort + paging maks. 500; mode picker (type/page/limit saja): maks. 200 urut nama. type=Customer/Supplier ikut menyertakan pihak bertipe Both.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
 - **Catatan akses:** GET master referensi terbuka untuk semua user login (requireWrite: hanya tulis butuh izin parties edit).
 - **Handler:** `GET /api/parties` (src/routes/parties.ts)
@@ -317,7 +314,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data[] mitra {id, name, partyType, phone, email, address, taxId, isActive, isWapu, outsta>"
 }
 ```
@@ -334,7 +331,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Ringkasan:** Deteksi duplikat: cari maks. 5 mitra bernama mirip (substring + Levenshtein, skor >=0.6). Panggil sebelum party_create. name minimal 2 karakter.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login.
 - **Handler:** `GET /api/parties/similar` (src/routes/parties.ts)
@@ -363,7 +360,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data[] {id, name, partyType, phone, isActive, similarity 0..1}}.>"
 }
 ```
@@ -376,7 +373,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Ringkasan:** KPI ringkas daftar mitra dengan filter yang sama seperti party_search mode daftar (type, search, isActive, hasOutstanding): jumlah mitra, total piutang/hutang, total uang muka.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login.
 - **Handler:** `GET /api/parties/summary` (src/routes/parties.ts)
@@ -408,7 +405,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Agregat KPI mitra (jumlah per tipe, totalReceivable dari sisi piutang, totalPayable dari s>"
 }
 ```
@@ -423,7 +420,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Ringkasan:** Ubah data mitra (nama, tipe, kontak, NPWP, isWapu, isActive). Parsial: hanya field yang dikirim berubah; phone/email/address/taxId dihapus dengan argumen kosongkan. Perhatian: isWapu/taxId memengaruhi perlakuan pajak faktur berikutnya; isActive=false menyembunyikan dari pilihan transaksi baru. Ganti partyType yang melepas sisi piutang atau hutang ditolak selama sisi itu masih dipakai (menambah sisi, mis. Customer ke Customer & Supplier, selalu boleh).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `edit`)
 - **Handler:** `PUT /api/parties/:id` (src/routes/parties.ts)
@@ -456,12 +453,11 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah mitra <id>. Setujui?"
@@ -485,7 +481,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Ringkasan:** Membuat master item jasa baru (kode unik, nama, satuan, tarif default, akun pendapatan). Dipakai pada baris invoice jenis jasa.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`)
 - **Handler:** `POST /api/service-items` (src/routes/serviceItems.ts)
@@ -515,12 +511,11 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat item jasa <code> - <name>?"
@@ -542,7 +537,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Ringkasan:** Menonaktifkan item jasa (soft delete: isActive=false; data tidak dihapus dan dapat diaktifkan lagi lewat svc_update). Butuh capability doc.cancel.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`, capability `doc.cancel`)
 - **Handler:** `DELETE /api/service-items/:id` (src/routes/serviceItems.ts)
@@ -565,12 +560,11 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Nonaktifkan item jasa <id>?"
@@ -589,7 +583,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Ringkasan:** Daftar item jasa (master layanan untuk invoice: kode, nama, satuan, tarif default, akun pendapatan). Tanpa page: semua baris; dengan page: paging.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `sales_invoice` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login (data referensi); hanya tulis butuh izin edit modul sales_invoice.
 - **Handler:** `GET /api/service-items` (src/routes/serviceItems.ts)
@@ -622,7 +616,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: ServiceItem[] (dengan account), total?, page?, limit? }.>"
 }
 ```
@@ -633,7 +627,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Ringkasan:** Mengubah sebagian field master item jasa (kode, nama, satuan, tarif default, akun, deskripsi, status aktif).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`)
 - **Handler:** `PATCH /api/service-items/:id` (src/routes/serviceItems.ts)
@@ -665,12 +659,11 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah item jasa <id>?"

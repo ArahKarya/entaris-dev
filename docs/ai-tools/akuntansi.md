@@ -2,11 +2,11 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/akuntansi` · 44 tool (read 18, write 6, critical 20)
+44 tool (read 18, write 6, critical 20)
 
 ## Tujuan
 
-Toolset Akuntansi memungkinkan AIRA membaca dan (dengan persetujuan) memelihara inti pembukuan Entaris: bagan akun (COA), jurnal umum/buku besar, tahun buku (periode dan tutup buku), pemetaan akun sistem untuk auto-posting, konfigurasi dan laporan pajak, aset tetap beserta penyusutannya, dan antrian backfill HPP. Hampir semua tool tulis di sini bersifat critical karena langsung memengaruhi saldo buku besar; tool baca aman dipanggil otomatis. Pengajuan pembayaran dan persetujuan dokumen punya toolset sendiri (lihat Pengajuan Pembayaran dan Persetujuan).
+Toolset Akuntansi memungkinkan AIRA membaca dan memelihara inti pembukuan Entaris: bagan akun (COA), jurnal umum/buku besar, tahun buku (periode dan tutup buku), pemetaan akun sistem untuk auto-posting, konfigurasi dan laporan pajak, aset tetap beserta penyusutannya, dan antrian backfill HPP. Hampir semua tool tulis di sini bersifat critical karena langsung memengaruhi saldo buku besar; tool baca aman dipanggil otomatis. Pengajuan pembayaran dan persetujuan dokumen punya toolset sendiri (lihat Pengajuan Pembayaran dan Persetujuan).
 
 ## ALUR BISNIS
 
@@ -39,7 +39,7 @@ Entaris memakai pembukuan double-entry otomatis: setiap transaksi (faktur, pemba
 | `fa_depreciation_arrears` | Laba Ditahan 3.2 (atau Beban Penyusutan) | Akumulasi Penyusutan | Satu jurnal per bulan, bertanggal hari pertama periode terbuka |
 | `fa_dispose` | Akumulasi Penyusutan + akun hasil jual | Akun aset sebesar harga perolehan | Selisih ke Laba/Rugi Pelepasan Aset 8.6: rugi debit, laba kredit. Nilai jual tanpa PPN |
 
-Akun sistem utama (jangan dihapus/diubah; didefinisikan di `constants/accountNumbers.ts`): 1.1.x Kas/Bank (akun kas/bank = yang dipetakan peran CASH di Akun Sistem, per id, bukan awalan nomor), 1.2.1 Piutang Usaha, 1.3 Uang Muka Pembelian, 1.4.0 Persediaan, 1.5.6 Uang Muka Karyawan, 2.1.1 Hutang Usaha, 2.1.5 Hutang Belum Tagih, 3.1 Ekuitas Saldo Awal, 3.2 Laba Ditahan, 3.4 Laba Tahun Berjalan, 4.1 Penjualan, 4.2 Pendapatan Jasa, 5 HPP, 5.11 Selisih Harga Pembelian.
+Akun sistem utama (jangan dihapus/diubah; didefinisikan di `constants/accountNumbers.ts`): 1.1.x Kas/Bank (akun kas/bank = yang dipetakan peran CASH di Akun Sistem, per id, bukan awalan nomor), 1.2.1 Piutang Usaha, 1.3 Uang Muka Pembelian, 1.4.0 Persediaan, 1.5.6 Uang Muka Karyawan, 2.1.1 Hutang Usaha, 2.2.3 Hutang Pembelian Belum Ditagih, 3.1 Ekuitas Saldo Awal, 3.2 Laba Ditahan, 3.4 Laba Tahun Berjalan, 4.1 Penjualan, 4.2 Pendapatan Jasa, 5 HPP, 5.11 Selisih Harga Pembelian.
 
 Yang TIDAK menghasilkan jurnal (sering disangka sebaliknya): `fa_create` dan `fa_import` dengan LINK_JOURNAL (kecuali susulan `ARREARS`) atau OPENING `alreadyInGl`, dan `fa_confirm_legacy` (kecuali susulan `ARREARS`).
 
@@ -52,12 +52,12 @@ Toolset ini tidak memakai antrian `ApprovalRequest`. Pengamanannya berlapis:
 - Capability `journal.control` (default hanya Admin) untuk `fa_depreciation_arrears`, `fa_confirm_legacy`, dan untuk `closedMonths=ARREARS` di `fa_create` dan `fa_import`; `doc.cancel` untuk `fa_cancel_registration`.
 - `sysacct_update` memeriksa role Admin secara eksplisit.
 - `sysacct_update` mengganti seluruh pemetaan setiap peran yang dikirim (peran Kas & Bank juga): ambil daftar CASH terbaru dari `sysacct_get` tepat sebelumnya dan kirim lengkap. Untuk akun bank baru, pakai `coa_create` dengan `mapAsCash: true` (Admin): pemetaan ditambahkan tanpa melepas akun kas lain.
-Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manusia (antrian approval) bila dipanggil agen.
+Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Standar; di level Langsung dijalankan langsung sebatas hak di atas.
 
 ### Jebakan umum
 
 - **Tahun buku tidak terbuka**: posting jurnal/saldo awal ditolak ("tahun buku tidak ditemukan/ditutup"). Periksa `fy_list` lebih dulu.
-- **Jurnal tidak seimbang**: toleransi hanya 0,01. Jangan memecah satu baris menjadi debit dan kredit sekaligus.
+- **Jurnal tidak seimbang**: total debit dan kredit harus tepat sama, tanpa toleransi sen (`JOURNAL_UNBALANCED`). Jangan memecah satu baris menjadi debit dan kredit sekaligus.
 - **`je_cancel` pada jurnal otomatis** selalu ditolak (`JOURNAL_NOT_MANUAL`); gunakan pembatalan dokumen asal (faktur, pembayaran, aplikasi/offset uang muka) atau jurnal balik manual untuk jurnal lama tanpa sumber. Jurnal koreksi dari skrip perbaikan data lama ditolak dengan `JOURNAL_REPAIR_USE_UNDO`: hanya operator yang membaliknya, jangan buat jurnal baliknya.
 - **`coa_update`** hanya menyimpan nomor, nama, status grup, dan aktif; tipe akun dan induk tidak dapat diubah, dan mengganti nama tidak mengubah tipe. Nomor akun yang dipetakan sebagai akun sistem tidak boleh diganti; akun grup yang masih punya anak tidak bisa dijadikan akun detail. Akun yang sudah punya transaksi tidak boleh berganti digit pertama nomor atau status grup (`ACCOUNT_STRUCTURE_LOCKED`; nomor yang masih dalam golongan yang sama boleh diganti). Menonaktifkan akun ditolak (`ACCOUNT_DEACTIVATE_BLOCKED`) bila saldo tersimpan akun neraca tidak tepat nol, akun dipetakan sebagai akun sistem, masih punya sub-akun aktif, atau masih bersaldo di buku besar. Untuk akun pendapatan/beban saldo tersimpan (jumlah sepanjang masa, termasuk tahun tertutup) tidak dipakai; yang menahan hanya saldo buku besarnya di tahun buku terbuka, jadi akun yang hanya bertransaksi di tahun tertutup boleh dinonaktifkan.
 - **`coa_delete`** menolak bila ada sub-akun, pemetaan akun sistem, tautan ke item persediaan/jasa, mutasi buku besar, atau saldo bukan nol.
@@ -144,7 +144,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Membuat akun baru di bagan akun (akun detail atau akun grup). Nomor akun harus angka bertitik dengan digit pertama 1-8; rootType/accountType diturunkan dari digit pertama (1 aset, 2 kewajiban, 3 ekuitas, 4 dan 7 pendapatan, 5, 6, dan 8 beban) dan boleh dikosongkan; nilai yang berbeda ditolak 400. Bila parentId diisi, induk harus akun grup bertipe sama dan nomor akun baru harus diawali nomor induk. reportGroup dan cashFlowCategory (atribut penyajian laporan) opsional: kosongkan agar mewarisi akun induk.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `coa` / `edit`)
 - **Handler:** `POST /api/coa` (src/routes/coa.ts)
@@ -177,12 +177,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat akun <accountNumber> - <name> ({accountType})?"
@@ -219,7 +218,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Menghapus akun COA yang aman dihapus: tanpa sub-akun, tidak dipetakan sebagai Akun Sistem, tidak tertaut ke item persediaan/jasa, dan tidak punya mutasi buku besar, dan bersaldo nol.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `coa` / `edit`, capability `doc.cancel`)
 - **Handler:** `DELETE /api/coa/:id` (src/routes/coa.ts)
@@ -242,12 +241,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS permanen akun <id> dari bagan akun?"
@@ -275,7 +273,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=purchase_asset_line: akun aset tetap detail aktif (dipetakan ke peran Aset Tetap di Akun Sistem) untuk baris Invoice pembelian yang membeli aset; tidak untuk biayaLain. rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund). rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).  rule=asset_acquisition_counter: akun lawan jurnal perolehan aset tetap (fa_create NEW_JOURNAL): akun Kas & Bank atau akun hutang detail aktif; bukan akun kontrol, pajak, atau hutang reimburse karyawan. rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `coa` / `view`)
 - **Catatan akses:** GET data referensi terbuka bagi semua user login (requireWrite).
 - **Handler:** `GET /api/coa/flat` (src/routes/coa.ts)
@@ -303,7 +301,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array akun aktif tanpa hierarki; tiap akun: id, accountNumber, name, accountType, rootType>"
 }
 ```
@@ -316,7 +314,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Membaca saldo awal akun neraca: saldo awal tercatat (jurnal saldo awal berkunci + buku besar sebelum cut-over), tanggal cut-over, daftar jurnal saldo awal, jurnal saldo awal lama tanpa kunci, dan apakah akun bisa diubah lewat coa_set_balance. Gunakan sebelum coa_set_balance; tidak menulis apa pun.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `coa` / `view`)
 - **Catatan akses:** GET data referensi terbuka bagi semua user login (requireWrite).
 - **Handler:** `GET /api/coa/:id/opening` (src/routes/coa.ts)
@@ -344,7 +342,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<cutoverDate (YYYY-MM-DD) dan cutoverStored (false = turunan dari awal tahun buku terbuka p>"
 }
 ```
@@ -362,7 +360,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Bagan akun (COA) dalam bentuk pohon bertingkat (children) terurut nomor akun, termasuk akun nonaktif, saldo tersimpan tiap akun, dan untuk akun pendapatan/beban saldo tahun buku berjalan dari buku besar (periodBalance).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `coa` / `view`)
 - **Catatan akses:** GET data referensi terbuka bagi semua user login (requireWrite).
 - **Handler:** `GET /api/coa` (src/routes/coa.ts)
@@ -384,7 +382,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array akar pohon; tiap node: id, accountNumber, name, accountType, rootType, isGroup, isAc>"
 }
 ```
@@ -397,7 +395,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Menetapkan saldo awal akun neraca (aset, kewajiban, ekuitas) per tanggal cut-over. balance = saldo akun pada tanggal cut-over di sisi normalnya (negatif untuk akun kontra). Selisih terhadap buku besar sebelum tanggal cut-over (ditambah saldo awal yang sudah tercatat dengan cara lain pada hari itu, mis. setoran modal berlawanan 3.1) diposting sebagai satu jurnal saldo awal berlawanan dengan Ekuitas Saldo Awal (3.1). Saldo awal piutang, hutang, dan uang muka diisi per pihak; persediaan lewat impor stok awal.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `coa` / `edit`)
 - **Handler:** `PATCH /api/coa/:id/balance` (src/routes/coa.ts)
@@ -423,12 +421,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Set saldo awal akun <id> per tanggal cut-over menjadi 1? Selisih terhadap buku besar sebelum cut-over diposting ke Ekuitas Saldo Awal (3.1); jurnal saldo awal berkunci yang lama diganti."
@@ -465,7 +462,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Mengubah akun: nomor akun, nama, status grup, atau aktif/nonaktif. accountType, rootType, dan parentId tidak dapat diubah (diabaikan). Mengganti nama tidak mengubah tipe akun. Akun yang sudah punya transaksi tidak boleh berganti digit pertama nomor maupun status grup (ACCOUNT_STRUCTURE_LOCKED); akun tanpa transaksi yang digit pertamanya berubah diturunkan ulang tipenya; akun yang punya sub-akun tidak boleh berganti nomor sama sekali. Menonaktifkan akun hanya bila bukan Akun Sistem, tanpa sub-akun aktif, dan tanpa saldo di buku besar (akun pendapatan/beban: tahun buku terbuka saja); akun neraca juga wajib bersaldo tersimpan tepat 0, sedangkan saldo tersimpan akun pendapatan/beban (sepanjang masa) tidak dipakai. currency hanya boleh 'IDR' (pembukuan hanya rupiah, nilai lain ditolak 400) dan tidak disimpan. Nomor akun yang dipetakan sebagai Akun Sistem tidak boleh diganti. reportGroup dan cashFlowCategory mengubah penyajian akun di laporan (Neraca, Laba Rugi, Arus Kas), bukan saldo; dikosongkan (argumen kosongkan) = mewarisi induk.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `coa` / `edit`)
 - **Handler:** `PUT /api/coa/:id` (src/routes/coa.ts)
@@ -497,12 +494,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah akun <id>: nomor/nama/status sesuai input?"
@@ -541,7 +537,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Antrian backfill HPP: penjualan yang terjadi saat stok/HPP belum ada sehingga HPP diposting provisional. Antrean lama ini tidak bertambah dan tidak diselesaikan otomatis lagi; sisanya dibereskan skrip perbaikan data lama atas persetujuan akuntan. Baris milik Invoice batal tidak tampil, kecuali status=Cancelled. Filter: status (default Pending & PartiallySettled), itemId, limit (maks 200).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/cogs-backfill` (src/routes/cogsBackfill.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -571,7 +567,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: entri antrian + item + faktur + riwayat settlement }.>"
 }
 ```
@@ -584,7 +580,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Ringkasan antrian backfill HPP yang belum tuntas: jumlah entri pending dan rincian qty pending per item. Baris milik Invoice batal tidak dihitung.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/cogs-backfill/summary` (src/routes/cogsBackfill.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -605,7 +601,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ pendingCount, breakdown per item }.>"
 }
 ```
@@ -618,7 +614,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Membatalkan pendaftaran aset tetap yang salah ketik (harga, akun, umur, sumber) sebelum penyusutan pertamanya diposting: status menjadi Cancelled, jurnal perolehan atau saldo awal yang dibuat pendaftarannya di-void, jadwalnya dihapus, dan tautan ke jurnal, Invoice Pembelian, serta aset EAM dilepas sehingga aset bisa didaftarkan ulang (fa_create). Jurnal yang hanya ditautkan (LINK_JOURNAL) dan Invoice Pembelian (LINK_PI) tidak dibatalkan. Tidak bisa dikembalikan. Untuk aset yang benar-benar dijual atau dibuang pakai fa_dispose. Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/fixed-assets/:id/cancel-registration` (src/routes/fixedAssets.ts)
@@ -642,12 +638,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan pendaftaran aset <id>? Jurnal perolehan yang dibuatnya di-void dan jadwal penyusutannya dihapus. Alasan: {reason}"
@@ -680,7 +675,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Daftar kategori aset tetap yang tersedia untuk filter/pengisian.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `fixed_assets` / `view`)
 - **Handler:** `GET /api/fixed-assets/categories` (src/routes/fixedAssets.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -701,7 +696,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array kategori.>"
 }
 ```
@@ -714,7 +709,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Memastikan perolehan satu aset lama (acquisitionSource LEGACY: aset hasil impor atau yang didaftarkan sebelum ada sumber perolehan). Selama belum dipastikan, harga dan akumulasinya belum terbukti ada di buku besar. Dua cara: OPENING untuk aset yang dimiliki sebelum tanggal cut-over dan saldo awalnya sudah ada di buku besar (isi openingAccumulated); LINK_JOURNAL untuk aset yang dibeli sesudahnya (tautkan jurnal pembeliannya). Harga aset tidak dijurnal. Bulan yang sudah diposting tidak disentuh; sisa nilai yang belum disusutkan dibagi ulang ke bulan yang belum diposting, bulan terakhirnya tetap. Akumulasi awal harus dari catatan akuntan: tanyakan ke pengguna, jangan menebak atau mengisi 0 sendiri. Butuh capability journal.control.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `fixed_assets` / `edit`, capability `journal.control`)
 - **Handler:** `POST /api/fixed-assets/:id/confirm-legacy` (src/routes/fixedAssets.ts)
@@ -743,12 +738,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Pastikan perolehan aset lama <id> sebagai OPENING (akumulasi awal {openingAccumulated}, jurnal {acquisitionJournalEntryId})?"
@@ -791,7 +785,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Mencatat aset tetap baru (nomor FA-YYYYMM-NNNN otomatis, menurut bulan pencatatan) dan membuat jadwal penyusutan garis lurus: satu baris per bulan sepanjang masa manfaat, mulai bulan sesudah tanggal perolehan (juga untuk tanggal 29-31); sisa pembulatan di bulan terakhir. Nilai sisa sama dengan harga perolehan = tanpa jadwal. Aset tanpa penyusutan (tanah): depreciationMethod none, tanpa umur dan tanpa akun penyusutan. acquisitionSource wajib: NEW_JOURNAL memposting jurnal perolehan (Dr akun aset / Cr counterAccountId) bertanggal perolehan; LINK_JOURNAL menautkan jurnal pembelian yang sudah diposting (acquisitionJournalEntryId) tanpa jurnal baru; LINK_PI menautkan Invoice Pembelian yang barisnya memakai akun aset itu (acquisitionPurchaseInvoiceId), juga tanpa jurnal baru; OPENING untuk aset yang sudah dimiliki sebelum tanggal cut-over: jurnal saldo awal di tanggal cut-over, atau tanpa jurnal bila alreadyInGl=true (harga dan akumulasinya sudah ada di buku besar), dan jadwal mulai bulan cut-over. Jangan pakai NEW_JOURNAL bila pembeliannya sudah dijurnal atau ada di Invoice Pembelian, dan jangan pakai OPENING berjurnal bila saldo awalnya sudah diimpor: nilainya menjadi dobel. Bila LINK_JOURNAL atau LINK_PI menjawab CLOSED_MONTHS_UNDECIDED, atau OPENING menjawab OPENING_MAY_DUPLICATE, tanyakan ke pengguna; jangan menebak closedMonths atau mengisi confirmNotInGl sendiri. Tidak ada hitungan PPN: isi harga tanpa PPN bila PPN-nya dikreditkan, termasuk PPN bila tidak; untuk LINK_PI ikuti nilai yang dibukukan Invoice (pi_get fixedAssets.accounts.left).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`)
 - **Handler:** `POST /api/fixed-assets` (src/routes/fixedAssets.ts)
@@ -839,12 +833,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat aset tetap <name> (<category>) senilai 1, sumber perolehan NEW_JOURNAL?"
@@ -893,7 +886,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Memposting satu baris jadwal penyusutan (entryId) menjadi jurnal. Menaikkan akumulasi penyusutan dan menurunkan nilai buku aset. Harus urut bulan: bulan lebih awal yang masih bisa diposting harus diposting dulu. Bulan yang terkunci di tahun terbuka dijurnal di hari pertama periode terbuka; bulan di tahun buku tertutup tidak diposting di sini (pakai fa_depreciation_arrears). Bulan sebelum tahun buku pertama atau sebelum tanggal cut-over saldo awal termasuk akumulasi di saldo awal, bukan diposting. Bulan yang tidak bisa diposting tidak menahan bulan berikutnya.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`)
 - **Handler:** `POST /api/fixed-assets/:id/depreciate` (src/routes/fixedAssets.ts)
@@ -918,12 +911,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Posting penyusutan jadwal 00000000-0000-0000-0000-000000000000 untuk aset <id>?"
@@ -958,7 +950,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Memposting penyusutan semua aset Aktif yang jatuh tempo pada bulan (month YYYY-MM, default bulan berjalan). Dengan dryRun=true hanya menghitung (pratinjau) tanpa memposting, dengan pemeriksaan yang sama. Baris yang tertahan (bulan sebelumnya belum diposting, tahun buku tertutup atau tidak ada, bulan sebelum cut-over saldo awal, terkunci sampai akhir tahun) dilaporkan di skippedItems dengan alasannya dan tidak menggagalkan yang lain. Selalu panggil dryRun dulu.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`)
 - **Handler:** `POST /api/fixed-assets/depreciate-bulk` (src/routes/fixedAssets.ts)
@@ -983,12 +975,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Posting penyusutan massal bulan <month> (dryRun=true)?"
@@ -1016,7 +1007,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Menyusulkan penyusutan satu aset untuk bulan-bulan yang tahun bukunya sudah ditutup atau tidak ada (sebelum tahun buku pertama), atau yang sebelum tanggal cut-over saldo awal. Satu jurnal per bulan, bertanggal hari pertama periode terbuka, lawan Laba Ditahan (default) atau beban penyusutan. Semua baris berhasil atau tidak sama sekali. Bulan sejak cut-over di tahun yang masih terbuka ditolak: pakai fa_depreciate. PERINGATAN: bulan sebelum tahun buku pertama atau sebelum cut-over biasanya sudah termasuk akumulasi penyusutan di saldo awal; menyusulkannya membuat akumulasi tercatat dua kali. Jangan sarankan susulan untuk bulan itu sebelum pengguna memeriksa saldo awal akun akumulasi. Butuh capability journal.control.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `fixed_assets` / `edit`, capability `journal.control`)
 - **Handler:** `POST /api/fixed-assets/:id/depreciation/arrears` (src/routes/fixedAssets.ts)
@@ -1045,12 +1036,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Susulkan penyusutan [...] aset <id> ke {counter}? Alasan: <reason>"
@@ -1088,7 +1078,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Membatalkan posting satu baris jadwal penyusutan aset: jurnal DEP-… di-void, baris kembali belum diposting, akumulasi penyusutan turun dan nilai buku naik sebesar nilai baris. Hanya baris terposting terakhir (seq terbesar) per aset; batalkan mundur satu per satu. Pengecualian: baris susulan (fa_depreciation_arrears) bisa dibatalkan kapan saja selama periode jurnalnya terbuka. Setelah dibatalkan baris bisa diposting ulang (fa_depreciate) dengan nomor DEP baru. Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/fixed-assets/:id/depreciation/:entryId/cancel` (src/routes/fixedAssets.ts)
@@ -1114,12 +1104,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan posting penyusutan baris <id> aset <id>? Jurnal penyusutannya di-void dan nilai buku aset dipulihkan."
@@ -1157,7 +1146,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Melepas aset tetap (dijual, dibuang, atau hilang) beserta jurnalnya. Penyusutan sampai bulan pelepasan yang belum diposting ikut diposting, lalu satu jurnal menghapus harga dan akumulasi aset; selisihnya dengan nilai jual menjadi laba/rugi pelepasan (8.6). Nilai jual selalu tanpa PPN: PPN Keluaran tidak dihitung. Selalu panggil fa_dispose_preview dulu dan tunjukkan laba/ruginya. Bisa dibatalkan lewat fa_dispose_cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`)
 - **Handler:** `POST /api/fixed-assets/:id/dispose` (src/routes/fixedAssets.ts)
@@ -1189,12 +1178,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Lepas aset <id> pada 2026-01-31 (SALE) dengan nilai jual tanpa PPN {disposalAmount}? Jurnal pelepasan dan laba/ruginya langsung diposting."
@@ -1231,7 +1219,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Membatalkan pelepasan aset: jurnal pelepasannya di-void dan aset kembali Active, sehingga bisa disusutkan dan dilepas lagi. Penyusutan yang ikut diposting saat pelepasan TETAP terposting. Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/fixed-assets/:id/dispose/cancel` (src/routes/fixedAssets.ts)
@@ -1255,12 +1243,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan pelepasan aset <id>? Jurnal pelepasannya di-void dan aset kembali aktif."
@@ -1295,7 +1282,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Pratinjau pelepasan aset tanpa menulis apa pun: nilai buku, laba/rugi, baris jurnal, bulan penyusutan yang ikut diposting, bulan yang tidak pernah dibebankan, dan peringatan PPN. Menolak dengan kode yang sama seperti fa_dispose. Panggil sebelum fa_dispose.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `fixed_assets` / `view`)
 - **Handler:** `GET /api/fixed-assets/:id/dispose/preview` (src/routes/fixedAssets.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1326,7 +1313,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ id, assetNumber, name, disposalDate, acquisitionCost, accumulatedDepreciation, bookValue>"
 }
 ```
@@ -1350,7 +1337,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Detail satu aset tetap beserta jadwal penyusutan bulanan (entry terposting/belum), akun aset/beban/akumulasi, sumber perolehan (acquisitionSource), jurnal perolehannya (acquisitionJournalEntry), dan Invoice Pembeliannya bila dari sana (acquisitionPurchaseInvoice).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `fixed_assets` / `view`)
 - **Handler:** `GET /api/fixed-assets/:id` (src/routes/fixedAssets.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1377,7 +1364,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Aset + depreciationEntries[] urut seq (nomor bulan dalam jadwal): { id, seq, periodDate (t>"
 }
 ```
@@ -1390,7 +1377,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Mendaftarkan banyak aset tetap sekaligus dari JSON (body JSON biasa, bukan unggah berkas), paling banyak 500 aset, dengan aturan yang sama dengan fa_create: nomor FA-YYYYMM-NNNN berurutan, jadwal penyusutan, pemeriksaan peran akun, dan jurnal menurut acquisitionSource. acquisitionSource berlaku untuk seluruh daftar, begitu juga akun lawan (NEW_JOURNAL), satu jurnal pembelian (LINK_JOURNAL), satu Invoice Pembelian (LINK_PI), dan alreadyInGl (OPENING); akumulasi awal, sisa umur, dan closedMonths diisi per aset. Satu transaksi: satu aset salah membatalkan semuanya, dan galat menyebut urutan serta nama asetnya. Aset yang sudah dimiliki sebelum cut-over memakai OPENING, dengan alreadyInGl=true bila saldo awalnya sudah ada di buku besar: jumlah harga dan jumlah akumulasi seluruh aset per akun harus tercakup saldo yang belum terdaftar. Jangan menebak acquisitionSource, closedMonths, atau confirmNotInGl; tanyakan ke pengguna.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`)
 - **Handler:** `POST /api/fixed-assets/import` (src/routes/fixedAssets.ts)
@@ -1442,12 +1429,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Daftarkan [...] aset tetap sekaligus, sumber perolehan NEW_JOURNAL?"
@@ -1497,7 +1483,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Daftar aset tetap. Tanpa parameter page → semua aset; dengan page/limit → paging (maks 500). Filter: status (Active/Disposed/Cancelled), category; dengan page juga acquisitionSource (LEGACY = aset lama yang belum dipastikan), startDate/endDate (tanggal perolehan), search, sort. Cancelled = pendaftaran yang dibatalkan: jangan dihitung dalam jumlah atau nilai aset.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `fixed_assets` / `view`)
 - **Handler:** `GET /api/fixed-assets` (src/routes/fixedAssets.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1533,7 +1519,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array aset (atau {data,total,page,limit}) dengan nilai buku, akumulasi penyusutan, akun te>"
 }
 ```
@@ -1546,7 +1532,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Ringkasan aset tetap per kategori: jumlah aset, total harga perolehan, akumulasi penyusutan, nilai buku.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `fixed_assets` / `view`)
 - **Handler:** `GET /api/fixed-assets/summary/by-category` (src/routes/fixedAssets.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1567,7 +1553,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array ringkasan per kategori.>"
 }
 ```
@@ -1580,7 +1566,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Mengubah metadata aset: nama, kategori, deskripsi. Nominal, masa manfaat, dan akun TIDAK bisa diubah.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`)
 - **Handler:** `PUT /api/fixed-assets/:id` (src/routes/fixedAssets.ts)
@@ -1609,12 +1595,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah data aset <id> (nama/kategori/deskripsi)?"
@@ -1638,7 +1623,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Tutup buku: menjalankan daftar cek tutup buku (lihat fy_close_checklist) di dalam transaksi, lalu menghitung laba/rugi tahun itu dari ledger pendapatan dan beban, memposting jurnal penutup, dan menandai tahun buku isClosed sehingga tidak ada posting baru pada periode tersebut. Ditolak selama ada butir daftar cek yang memblokir.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `settings` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/fiscal-years/:id/close` (src/routes/fiscalYears.ts)
@@ -1661,12 +1646,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "TUTUP BUKU tahun <id>? Posting baru pada periode ini akan ditolak."
@@ -1701,7 +1685,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Daftar cek tutup buku satu tahun buku (pratinjau, tidak mengubah data): butir yang memblokir tutup buku (block) dan yang hanya peringatan (warn), per pemeriksaan. Pemeriksaan bawaan: prev-year-open (tahun buku sebelumnya masih terbuka, block), drafts-ledger (jurnal/invoice/pembayaran Draft bertanggal di tahun ini, block), drafts-other (draft buku kas, draft produksi, transfer stok, stok opname Draft, dan draf hitungan opname DSO yang terbuka, warn), depreciation-unposted (penyusutan aset aktif bulan-bulan tahun ini belum diposting, block), ledger-balanced (baris ledger aktif per dokumen tidak seimbang, block), ale-vs-journal (baris ledger tidak sama dengan baris jurnal per jurnal dan akun, block), non-journal-ale-duplicate (dokumen yang punya baris ledger sendiri di samping jurnalnya sendiri di tahun buku yang sama (JV-<nomor> atau jurnal pembayarannya) sehingga laba tahun itu terhitung dua kali, butir berkunci <tipe>:<id>@<id tahun buku>, block; baris yang hanya mirip baris jurnal lain dengan nominal sama hanya dilaporkan di Pemeriksaan Sistem dan audit ledger), legacy-stt-cancel (STT yang dibatalkan dengan cara lama: jurnal asli Cancelled di samping JV-<STT>-CXL dan belum dipasangkan, kelas A/B/C/REVIEW, butir berkunci GoodsReceipt:<id>, warn; dibereskan dengan skrip e1-stt-cancel-model atas persetujuan akuntan), system-accounts (Laba Tahun Berjalan / Laba Ditahan belum dipetakan, block), do-uninvoiced (surat jalan Submitted s.d. akhir tahun yang belum ditagih, warn). Pemeriksaan tambahan: ar-subledger (Piutang di Buku Besar vs sisa tagihan invoice + saldo awal piutang per Customer, block), customer-deposit-subledger (Uang Muka Customer di Buku Besar vs sisa uang muka per Customer, block), dan ap-subledger (Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier, block); ketiganya memakai saldo hari ini, hanya untuk mitra yang punya baris ledger atau dokumen (invoice, uang muka, pemakaian uang muka) di tahun itu, butir berkunci Party:<id> atau Party:none:<id tahun buku> (baris tanpa party bertanggal di tahun itu). Lalu inventory-vs-gl (saldo akun persediaan di Buku Besar per akhir tahun vs nilai buku persediaan, Surat Jalan yang belum ditagih per akhir tahun diperhitungkan, butir berkunci Account:<id akun>, block; bila akun persediaan dipindah (remap INVENTORY atau ganti akun item) sesudah akhir tahun, yang memblokir hanya butir Total:<id tahun buku>) dan inventory-vs-gl-notes (warn: angka per akun yang tidak tepat karena pemindahan akun itu, atau akun yang nilai persediaannya tidak tersedia sebelum tanggal nilai awal buku nilai, tanpa nominal). Lalu tiga cek register per hari terakhir tahun itu, sehingga transaksi tahun berikutnya yang sudah diposting tidak dihitung, block, butir berkunci Account:<id akun>: fixed-asset-register (akun aset tetap dan akumulasi penyusutan di Buku Besar vs register aset), guarantee-register (uang jaminan vs jaminan yang belum kembali), employee-advance-register (uang muka karyawan vs uang muka per karyawan); rinciannya lewat hc_run (saldo hari ini), pg_summary dan payreq_advances_ledger dengan asOf akhir tahun. Dua peringatan (warn): recurring-backlog (jatuh tempo template jurnal berulang aktif di tahun itu yang belum punya jurnal) dan expense-cutoff (reimbursement atau pertanggungjawaban uang muka bertanggal belanja di tahun itu yang dibebankan di tahun lain atau belum dibebankan; amount = bagian itu, butir berkunci PaymentRequest:<id>). Selisih ledger lama yang tercatat di baseline dengan nominal yang sama ditandai baselined dan tidak memblokir; untuk ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl, dan ketiga cek register selisih bertanda sama yang tidak lebih besar dari baseline juga baselined (Total: terhadap jumlah baseline per akun).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `settings` / `view`, capability `doc.cancel`)
 - **Catatan akses:** GET di /api/fiscal-years terbuka bagi semua user login, tetapi endpoint ini memerlukan capability doc.cancel karena menyebut dokumen.
 - **Handler:** `GET /api/fiscal-years/:id/close-checklist` (src/routes/fiscalYears.ts)
@@ -1729,7 +1713,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ fiscalYear: { id, name, startDay, endDay, isClosed }, canClose, blocking, warnings, chec>"
 }
 ```
@@ -1751,7 +1735,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Membuat tahun buku baru (nama unik, startDate < endDate, tidak boleh tumpang tindih dengan tahun buku lain).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `settings` / `edit`)
 - **Handler:** `POST /api/fiscal-years` (src/routes/fiscalYears.ts)
@@ -1778,12 +1762,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat tahun buku <name> (2026-01-31 s/d 2026-01-31)?"
@@ -1808,7 +1791,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Daftar tahun buku (nama, rentang tanggal, status isClosed). Dipakai untuk mengetahui periode yang masih terbuka sebelum memposting.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `settings` / `view`)
 - **Catatan akses:** GET terbuka bagi semua user login (requireWrite settings).
 - **Handler:** `GET /api/fiscal-years` (src/routes/fiscalYears.ts)
@@ -1830,7 +1813,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array tahun buku terurut terbaru.>"
 }
 ```
@@ -1843,7 +1826,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Membuka kembali tahun buku yang sudah ditutup, dengan alasan wajib: jurnal penutup CLOSE-<nama> yang aktif dibatalkan (status Cancelled, tetap tersimpan beserta alasannya; tidak dihapus) dan status ditutup dicabut sehingga periode bisa diposting lagi. Ditolak bila tahun buku sesudahnya masih ditutup atau kunci periode mencakup tanggal akhir tahun ini.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `settings` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/fiscal-years/:id/reopen` (src/routes/fiscalYears.ts)
@@ -1868,12 +1851,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "BUKA KEMBALI tahun buku <id> dengan alasan \"<reason>\"? Jurnal penutup akan dibatalkan."
@@ -1908,7 +1890,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Membatalkan jurnal yang dibuat manusia (sumber MANUAL, IMPORT, RECURRING, atau CASH_BOOK) dengan membalik saldo akun (DR/CR ditukar) dan menandai status Cancelled. Butuh capability doc.cancel. Ditolak: jurnal di tahun buku tertutup; jurnal bersumber lain (tutup buku, penyusutan, saldo awal, offset uang muka, dokumen sumber seperti pembayaran, faktur, STT, produksi, HPP, revisi harga PI); jurnal lama yang sumbernya tidak tercatat (koreksi lewat jurnal balik manual); refund uang muka customer/supplier (dibatalkan lewat cdep_refund_cancel/vdep_refund_cancel); dan jurnal yang terhubung ke stok, aplikasi uang muka, GA, pengajuan dana, atau uang jaminan: batalkan dari modul asalnya atau buat jurnal koreksi.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`, capability `doc.cancel`)
 - **Handler:** `PATCH /api/journals/:id/cancel` (src/routes/journals.ts)
@@ -1932,12 +1914,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan (reverse) jurnal <id>?"
@@ -1979,7 +1960,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Membuat jurnal manual langsung berstatus Submitted (tidak ada draft) pada tahun buku terbuka sesuai tanggal. Minimal 2 baris bernilai, total debit harus tepat sama dengan total kredit (tanpa toleransi), maksimal 2 angka desimal, dan satu baris tidak boleh berisi debit sekaligus kredit. Akun harus akun detail aktif; akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih) serta akun aset tetap dan akumulasi penyusutan butuh journal.control; akun uang muka Customer/Supplier, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan tidak pernah bisa dijurnal manual (lewat modulnya). Respons berisi warnings bila jurnal menyentuh akun register Aset Tetap: tautkan jurnal itu ke asetnya; sampaikan peringatan ini ke pengguna.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
 - **Catatan akses:** Baris ke akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, PPN Masukan/Keluaran, Hutang Belum Tagih) butuh capability journal.control (default hanya Admin). Akun Uang Muka Customer/Supplier dan Uang Muka Karyawan ditolak walau punya journal.control; koreksinya lewat modul Uang Muka, dan untuk karyawan lewat Pengajuan Dana atau baris kasbon Buku Kas.
@@ -2016,12 +1997,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Posting jurnal manual tanggal 2026-01-31 (<narration>) dengan [...] baris?"
@@ -2063,7 +2043,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Detail satu jurnal beserta baris debit/kredit per akun, pihak, dan status.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/journals/:id` (src/routes/journals.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2090,7 +2070,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Jurnal lengkap (entryNumber, date, narration, status, items[], reversedBy { id, entryNumbe>"
 }
 ```
@@ -2103,7 +2083,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Daftar jurnal umum/buku besar dengan paging. Filter: status (Submitted/Cancelled/…), hideCancelled=true, accountId, startDate/endDate, search (nomor/narasi), sort, page, limit (maks 200).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/journals` (src/routes/journals.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2139,7 +2119,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: jurnal[] (header + baris item per akun, reversedBy { id, entryNumber } bila jurnal>"
 }
 ```
@@ -2152,7 +2132,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Tanggal kunci periode bulanan saat ini (lockDate, YYYY-MM-DD atau null = tanpa kunci), siapa yang terakhir mengubahnya, dan 50 perubahan terakhir beserta alasannya. Posting, edit, dan pembatalan bertanggal pada atau sebelum lockDate ditolak PERIOD_LOCKED.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/period-lock` (src/routes/periodLock.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2173,7 +2153,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ lockDate, updatedAt, updatedBy: { id, fullName } | null, logs: [{ id, oldDate, newDate, >"
 }
 ```
@@ -2186,7 +2166,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Mengatur, memajukan, memundurkan, atau membuka (clear=true, tanpa lockDate) kunci periode bulanan. Setelah dikunci, semua posting, edit, dan pembatalan bertanggal pada atau sebelum lockDate ditolak PERIOD_LOCKED (kecuali quotation, SO, PO, proforma, inquiry, surat jalan sementara). Memundurkan atau membuka kunci wajib alasan dan tercatat di riwayat. Butuh capability period.lock (default hanya Admin).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `journal` / `edit`, capability `period.lock`)
 - **Handler:** `PUT /api/period-lock` (src/routes/periodLock.ts)
@@ -2212,12 +2192,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah kunci periode bulanan sesuai rincian (lockDate baru, atau clear=true untuk membuka kunci)? Dokumen bertanggal sampai tanggal kunci tidak bisa diposting, diubah, atau dibatalkan."
@@ -2248,7 +2227,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Pemetaan akun sistem (role → akun COA) untuk auto-posting GL, mis. Piutang, Hutang, Persediaan, HPP, Uang Muka Karyawan, Laba Ditahan, serta daftar role yang tersedia dan mana yang wajib.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `settings` / `view`)
 - **Catatan akses:** GET terbuka bagi semua user login (requireWrite settings).
 - **Handler:** `GET /api/system-accounts` (src/routes/systemAccounts.ts)
@@ -2270,7 +2249,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ mappings: per role → akun[], roles: definisi role akun sistem (+ usage: posting = dibaca>"
 }
 ```
@@ -2283,7 +2262,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Memindahkan sisa saldo di akun lama sebuah role neraca (akun asal jurnal reklas pemetaan akun sistem sebelumnya, mis. setelah invoice lama dibatalkan) ke akun yang dipetakan sekarang, lewat jurnal reklas SYSTEM_DOC bertanggal hari ini (per pihak untuk Piutang/Hutang/Uang Muka). Hanya role Admin. Tanpa sisa saldo tidak memposting apa pun. Daftar sisa saldo ada di sysacct_get (formerResidues) dan cek kesehatan 'Former Role Accounts'.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `settings` / `edit`)
 - **Handler:** `POST /api/system-accounts/:role/sweep` (src/routes/systemAccounts.ts)
@@ -2308,12 +2287,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Pindahkan sisa saldo akun lama role <role> ke akun yang dipetakan sekarang? Alasan: <reason>"
@@ -2347,7 +2325,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Mengubah pemetaan akun sistem (mappings: role+accountId+sortOrder; clearRoles: melepas role non-wajib). Hanya role Admin (dicek eksplisit). Mempengaruhi SEMUA posting otomatis berikutnya. Memindah role neraca satu-akun (mis. Piutang, Hutang, Persediaan, Uang Muka) dari akun yang masih bersaldo ditolak kecuali transferBalance=true dengan reason: saldo seluruh riwayat akun lama direklas ke akun baru (per pihak untuk Piutang/Hutang/Uang Muka) dalam satu jurnal SYSTEM_DOC bertanggal hari ini. Role laba rugi (mis. HPP, Retur Penjualan) dipindah tanpa reklas; riwayat tetap di akun lama.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `settings` / `edit`)
 - **Handler:** `PUT /api/system-accounts` (src/routes/systemAccounts.ts)
@@ -2382,12 +2360,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah pemetaan akun sistem ([...] pemetaan, lepas [...], pindahkan saldo: {transferBalance})? Berdampak pada semua posting otomatis."
@@ -2427,7 +2404,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Menambah konfigurasi pajak baru (nama, tarif persen, tipe sales/purchase/withholding, akun GL opsional).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `settings` / `edit`)
 - **Handler:** `POST /api/tax/config` (src/routes/tax.ts)
@@ -2455,12 +2432,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tambah konfigurasi pajak <name> 1% (sales)?"
@@ -2479,7 +2455,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Menghapus konfigurasi tarif pajak (PPN/PPh) dari master. Dokumen yang sudah diposting tidak berubah.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `settings` / `edit`, capability `doc.cancel`)
 - **Handler:** `DELETE /api/tax/config/:id` (src/routes/tax.ts)
@@ -2502,12 +2478,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS konfigurasi pajak <id>?"
@@ -2526,7 +2501,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Daftar konfigurasi tarif pajak (PPN penjualan/pembelian, PPh potong) beserta akun GL terkait.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `settings` / `view`)
 - **Catatan akses:** GET terbuka bagi semua user login (requireWrite settings).
 - **Handler:** `GET /api/tax/config` (src/routes/tax.ts)
@@ -2548,7 +2523,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array konfigurasi pajak (name, rate, type, accountId, isActive).>"
 }
 ```
@@ -2561,7 +2536,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Laporan pajak bulanan untuk rentang startDate-endDate (wajib): PPN keluaran dari faktur penjualan dan PPN masukan/PPh dari faktur pembelian berstatus Submitted/Paid/PartiallyPaid/Overdue, dikelompokkan per bulan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Catatan akses:** Butuh izin lihat modul Laporan (requirePerm reports), sama dengan laporan lain. Konfigurasi pajak (tax_get_config) tetap terbuka bagi semua user login.
 - **Handler:** `GET /api/tax/report` (src/routes/tax.ts)
@@ -2591,7 +2566,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Ringkasan per bulan: ppnKeluaran, ppnMasukan, pph, plus total.>"
 }
 ```
@@ -2609,7 +2584,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Ringkasan:** Mengubah konfigurasi pajak (nama, tarif, tipe, akun, aktif/nonaktif). Tidak mengubah faktur yang sudah diposting.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `settings` / `edit`)
 - **Handler:** `PUT /api/tax/config/:id` (src/routes/tax.ts)
@@ -2639,12 +2614,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah konfigurasi pajak <id>?"

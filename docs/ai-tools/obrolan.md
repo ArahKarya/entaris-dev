@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/obrolan` · 2 tool (read 2, write 0, critical 0)
+2 tool (read 2, write 0, critical 0)
 
 ## Tujuan
 
@@ -43,7 +43,7 @@ Toolset **obrolan** memberi agen (AIRA) memori percakapan: mencari dan membaca r
 
 **Ringkasan:** Baca pesan satu sesi percakapan panel chat MILIK pemanggil (urut waktu, berpaging). Gunakan setelah chat_cari_riwayat untuk mengingat detail percakapan lama. Sesi milik orang lain ditolak (tidak ditemukan).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `chat_history` / `view`)
 - **Catatan akses:** Semua user login; hanya sesi chat MILIK pemanggil (sesi lain = 404). Isi pesan dipotong 4.000 karakter per pesan.
 - **Handler:** `GET /api/chat-history/sessions/:id` (src/routes/chatHistory.ts)
@@ -73,7 +73,7 @@ Toolset **obrolan** memberi agen (AIRA) memori percakapan: mencari dan membaca r
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{session:{id,title,status,...}, data:[{id, role, status, date, content}], total, page, lim>"
 }
 ```
@@ -86,7 +86,7 @@ Toolset **obrolan** memberi agen (AIRA) memori percakapan: mencari dan membaca r
 
 **Ringkasan:** Cari di riwayat percakapan panel chat MILIK pemanggil sendiri (pesan pengguna dan jawaban AIRA; pencarian teks penuh + kata). Mengembalikan id sesi, judul, tanggal, dan cuplikan; pakai chat_ambil_sesi untuk membaca sesi lengkap. Hanya sesi milik pemanggil: tidak pernah menampilkan percakapan orang lain.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `chat_history` / `view`)
 - **Catatan akses:** Semua user login; hanya sesi chat MILIK pemanggil (ditegakkan di server berdasarkan uid aktor). Modul "chat_history" bukan modul RBAC (tanpa matriks izin).
 - **Handler:** `GET /api/chat-history/search` (src/routes/chatHistory.ts)
@@ -115,7 +115,7 @@ Toolset **obrolan** memberi agen (AIRA) memori percakapan: mencari dan membaca r
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data:[{sessionId, sessionTitle, messageId, role, date, snippet}], total, hint}.>"
 }
 ```

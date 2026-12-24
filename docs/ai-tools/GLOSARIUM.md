@@ -14,7 +14,7 @@ Istilah bisnis (Indonesia) dan padanan teknisnya di kode/tool. Lihat juga pandua
 | **SI / Invoice Penjualan** | Tagihan ke pelanggan; DR Piutang 1.2.1 / CR Penjualan 4.1 | `SalesInvoice` |
 | **Retur Penjualan** | Pengembalian barang dari pelanggan (dapat restock) | `SalesReturn` |
 | **PO** | Purchase Order / Pesanan Pembelian — perencanaan, tanpa GL/stok | `PurchaseOrder` |
-| **STT / BPB** | **Surat Tanda Terima / Bukti Penerimaan Barang** (Goods Receipt): stok masuk + akrual hutang (DR Persediaan 1.4.0 / CR Hutang Belum Tagih 2.1.5) | `GoodsReceipt` |
+| **STT / BPB** | **Surat Tanda Terima / Bukti Penerimaan Barang** (Goods Receipt): stok masuk + akrual hutang (DR Persediaan 1.4.0 / CR Hutang Belum Tagih, akun sistem `ACCRUED_PAYABLE`, bawaan 2.2.3) | `GoodsReceipt` |
 | **PI / Invoice Pembelian** | Faktur pemasok: harga aktual, selisih harga (5.11), hutang riil (2.1.1) | `PurchaseInvoice` |
 | **Uang muka** | Pembayaran di muka. Pelanggan: `CustomerDeposit`; vendor: `VendorDeposit` (akun 1.3); karyawan: akun 1.5.6 | deposit |
 | **Pembayaran / Payment** | Penerimaan (Receive: DR Kas/Bank / CR Piutang) atau pembayaran (Pay: DR Hutang / CR Kas/Bank) | `Payment` |
@@ -37,7 +37,7 @@ Istilah bisnis (Indonesia) dan padanan teknisnya di kode/tool. Lihat juga pandua
 | **GL** | General Ledger / Buku Besar |
 | **DR / CR** | Debit / Kredit |
 | **Piutang (1.2.1) / Hutang Usaha (2.1.1)** | AR / AP dagang |
-| **Hutang Belum Tagih (2.1.5)** | Akrual penerimaan barang yang belum difakturkan |
+| **Hutang Belum Tagih (2.2.3)** | Akrual penerimaan barang yang belum difakturkan |
 | **WAC / HPP** | Weighted Average Cost (biaya rata-rata tertimbang) / Harga Pokok Penjualan (COGS, akun 5) |
 | **Selisih Harga Pembelian (5.11)** | Variance harga STT (provisional) vs PI (aktual) |
 | **Tahun buku** | Fiscal year; penutupan memindah laba ke Laba Ditahan (3.2) |
@@ -48,7 +48,7 @@ Istilah bisnis (Indonesia) dan padanan teknisnya di kode/tool. Lihat juga pandua
 | Istilah | Arti |
 |---|---|
 | **Approval gate / `needsApproval`** | Role tanpa capability `approval.bypass` (default hanya Admin) tidak langsung membuat dokumen; payload disimpan di `ApprovalRequest` dan dieksekusi saat disetujui |
-| **Capability** | Hak sensitif di luar view/edit: `doc.cancel`, `approval.decide`, `approval.bypass`, `approval.view_all`, `inventory.negative_stock`, `rbac.manage` |
+| **Capability** | Hak sensitif di luar view/edit, mis. `doc.cancel` dan `approval.decide`; daftar lengkap dan pemegang bawaannya di [persetujuan.md](persetujuan.md) |
 | **RBAC modul** | Matriks role x modul -> `view`/`edit` (`server/src/constants/modules.ts`) |
 | **Role bawaan** | Admin (super-admin), Accountant, StaffProduksi, Viewer |
 | **Draft** | Dokumen yang belum berefek ke GL/stok |
@@ -60,9 +60,10 @@ Istilah bisnis (Indonesia) dan padanan teknisnya di kode/tool. Lihat juga pandua
 |---|---|
 | **AIRA** | Agen AI Entaris |
 | **Tool** | Satu fungsi ERP yang dapat dipanggil agen (entri registry) |
-| **Toolset** | Kelompok tool (satu endpoint MCP per toolset) |
-| **Tier** | read=Auto, write=Draft/Approve, critical=Wajib-Approve |
+| **Toolset** | Kelompok tool (semuanya lewat satu endpoint `/mcp`) |
+| **Level AIRA** | Baca saja, Standar (draf langsung, sisanya menunggu persetujuan), atau Langsung (dijalankan pada panggilan itu juga) |
 | **Denylist** | Endpoint yang tidak boleh menjadi tool ([DENYLIST.md](DENYLIST.md)) |
 | **MCP** | Model Context Protocol — cara engine AIRA memanggil tool Entaris |
 | **Actor assertion** | Pernyataan identitas bertanda tangan HMAC yang menyertai tiap panggilan ([ARSITEKTUR-MCP.md](ARSITEKTUR-MCP.md)) |
+| **Perlu Cek** | Permintaan AIRA yang disetujui tetapi eksekusinya terputus, jadi mungkin sudah tercatat; diputus orang ([persetujuan.md](persetujuan.md)) |
 | **AIRA registry** | Daftar orang yang boleh berbicara dengan AIRA + peran/domain/flag mereka |

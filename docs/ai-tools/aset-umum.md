@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/aset-umum` · 141 tool (read 49, write 68, critical 24)
+141 tool (read 49, write 68, critical 24)
 
 ## Tujuan
 
@@ -64,9 +64,9 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 
 ### Persetujuan
 
-- Tidak memakai `ApprovalRequest`/`needsApproval`. Persetujuan MR (`gmr_approve`, `gmr_reject`) hanyalah transisi status oleh siapa pun yang punya izin `edit` pada modul `ga_material_request`; tidak ada capability khusus dan tidak ada larangan pemohon menyetujui MR miliknya sendiri. Perlakukan sebagai langkah `critical` yang wajib konfirmasi manusia.
+- Tidak memakai `ApprovalRequest`/`needsApproval`. Persetujuan MR (`gmr_approve`, `gmr_reject`) hanyalah transisi status oleh siapa pun yang punya izin `edit` pada modul `ga_material_request`; tidak ada capability khusus dan tidak ada larangan pemohon menyetujui MR miliknya sendiri. Keduanya `critical`: lewat AIRA menunggu di Persetujuan pada level Standar, dan langsung dijalankan pada level Langsung.
 - Tidak ada capability `doc.cancel` pada tool bagian ini; `gmr_cancel` dan penghapusan cukup izin `edit` modulnya.
-- Pada tahap katalog, tier tool `critical` = wajib-approve; tier `write` = draft/approve.
+- Tool tulis lain di toolset ini: di level Standar draf dan langkah ringan langsung, sisanya menunggu di Persetujuan; di level Langsung semuanya dijalankan pada panggilan itu juga, sebatas izin peran.
 
 ### Jebakan umum
 
@@ -374,7 +374,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen maksimal 200 aset beserta foto (file di disk) dan QR-nya. Gagal bila ada aset yang masih dirujuk (work order, dokumen, MR, kendaraan, dsb). Tidak bisa dibatalkan.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_assets` / `edit`)
 - **Handler:** `POST /api/ga/assets/bulk/delete` (src/routes/ga/assets.ts)
@@ -397,12 +397,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS PERMANEN [...] aset. Setujui?"
@@ -424,7 +423,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah massal maksimal 200 aset sekaligus pada field yang diizinkan saja: status, condition, branchId, costCenterId, picUserId, location. Nilai null mengosongkan costCenterId, picUserId, dan location. Status RETIRED atau LOST ditolak untuk seluruh batch selama salah satu asetnya masih tertaut ke aset tetap Active: lepas aset tetapnya dulu (fa_dispose).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_assets` / `edit`)
 - **Handler:** `PATCH /api/ga/assets/bulk/update` (src/routes/ga/assets.ts)
@@ -449,12 +448,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah massal [...] aset dengan data [...]. Setujui?"
@@ -478,7 +476,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mendaftarkan aset EAM baru. Bila kode kosong, kode dibuat otomatis dan sebuah QR publik aset ikut dibuat. Tidak membuat aset tetap/penyusutan di GL.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_assets` / `edit`)
 - **Handler:** `POST /api/ga/assets` (src/routes/ga/assets.ts)
@@ -516,12 +514,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Daftarkan aset <name> (kategori <id>, cabang <id>). Setujui?"
@@ -549,7 +546,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus satu foto aset (baris DB dan file di disk). Idempotent: tidak error bila foto sudah tidak ada.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_assets` / `edit`)
 - **Handler:** `DELETE /api/ga/assets/:id/photos/:photoId` (src/routes/ga/assets.ts)
@@ -574,12 +571,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus foto <id> dari aset <id>. Setujui?"
@@ -596,7 +592,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Detail satu aset EAM: kategori, cabang, cost center, QR, daftar foto, PIC, dan profil aset tetap (keuangan/penyusutan) bila ada.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_assets` / `view`)
 - **Handler:** `GET /api/ga/assets/:id` (src/routes/ga/assets.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -623,7 +619,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek aset lengkap dengan relasi dan nama PIC.>"
 }
 ```
@@ -640,7 +636,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar aset EAM dengan filter kategori (boleh beberapa id dipisah koma), cabang, cost center, PIC, status, kondisi, rentang tanggal perolehan, dan pencarian teks (kode/nama/serial/lokasi). Gunakan paginated=1 untuk hasil berhalaman beserta total.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_assets` / `view`)
 - **Handler:** `GET /api/ga/assets` (src/routes/ga/assets.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -682,7 +678,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array aset (atau {data,total,page,limit} bila paginated=1) beserta kategori, cabang, cost >"
 }
 ```
@@ -699,7 +695,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengusulkan kode aset berikutnya untuk kombinasi kategori + cabang (awalan dari kode kategori/cabang + urutan 4 digit). Hanya saran: kode sebenarnya dibuat atomik saat aset dibuat.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_assets` / `view`)
 - **Handler:** `GET /api/ga/assets/_next-code` (src/routes/ga/assets.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -728,7 +724,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {code} berisi kode aset yang disarankan.>"
 }
 ```
@@ -746,7 +742,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Memperbarui kondisi fisik aset (GOOD/FAIR/POOR/BROKEN) dan opsional catatan (maks 2000 karakter; catatan lama ditimpa bila dikirim).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_assets` / `edit`)
 - **Handler:** `PATCH /api/ga/assets/:id/condition` (src/routes/ga/assets.ts)
@@ -772,12 +768,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Set kondisi aset <id> menjadi GOOD. Setujui?"
@@ -799,7 +794,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah data aset. Hanya field yang dikirim yang berubah; argumen kosongkan mengosongkan field opsional (cost center, PIC, nomor seri, tanggal & nilai perolehan, lokasi, catatan). Status RETIRED atau LOST ditolak selama aset tetap yang tertaut masih Active: lepas aset tetapnya dulu (fa_dispose).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_assets` / `edit`)
 - **Handler:** `PUT /api/ga/assets/:id` (src/routes/ga/assets.ts)
@@ -838,12 +833,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah data aset <id>. Setujui?"
@@ -867,7 +861,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat kontrak sewa gedung (SEWA_MASUK = perusahaan menyewa; SEWA_KELUAR = menyewakan). Hanya data kontrak, tidak membuat tagihan/jurnal.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_building` / `edit`)
 - **Handler:** `POST /api/ga/building/assets/:id/rentals` (src/routes/ga/building.ts)
@@ -905,12 +899,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat sewa <arah> gedung <id> dengan <pihak>, Rp 1/<periode>, <tanggalMulai> s/d <tanggalAkhir>. Setujui?"
@@ -927,7 +920,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen catatan kontrak sewa gedung (data kontraktual).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_building` / `edit`)
 - **Handler:** `DELETE /api/ga/building/assets/:id/rentals/:rid` (src/routes/ga/building.ts)
@@ -952,12 +945,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS kontrak sewa <rid> gedung <id>. Setujui?"
@@ -976,7 +968,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengakhiri kontrak sewa (status BERAKHIR) tanpa menghapus riwayat.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_building` / `edit`)
 - **Handler:** `PATCH /api/ga/building/assets/:id/rentals/:rid/end` (src/routes/ga/building.ts)
@@ -1001,12 +993,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Akhiri kontrak sewa <rid> gedung <id>. Setujui?"
@@ -1023,7 +1014,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Data bangunan (1-1 dengan aset): jenis, kepemilikan, luas, lantai, alamat, sertifikat, NJOP. Null bila belum diisi.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_building` / `view`)
 - **Handler:** `GET /api/ga/building/assets/:id` (src/routes/ga/building.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1050,7 +1041,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek GaBuildingData atau null.>"
 }
 ```
@@ -1061,7 +1052,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar kontrak sewa gedung (masuk/keluar) dengan nilai, periode, pihak, status, dan dokumen kontrak.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_building` / `view`)
 - **Handler:** `GET /api/ga/building/assets/:id/rentals` (src/routes/ga/building.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1088,7 +1079,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array sewa.>"
 }
 ```
@@ -1099,7 +1090,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menyimpan (upsert) data bangunan; field yang tidak dikirim dikosongkan.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_building` / `edit`)
 - **Handler:** `PUT /api/ga/building/assets/:id` (src/routes/ga/building.ts)
@@ -1141,12 +1132,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Simpan data bangunan aset <id> (jenis <jenis>). Setujui?"
@@ -1163,7 +1153,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah data kontrak sewa gedung.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_building` / `edit`)
 - **Handler:** `PATCH /api/ga/building/assets/:id/rentals/:rid` (src/routes/ga/building.ts)
@@ -1199,12 +1189,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah kontrak sewa <rid> gedung <id>. Setujui?"
@@ -1221,7 +1210,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat hasil kalibrasi dan menyinkronkan lastCalibratedAt serta jadwal kalibrasi berikutnya (= validUntil) pada data equipment.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_equipment` / `edit`)
 - **Handler:** `POST /api/ga/equipment/assets/:id/calibration-logs` (src/routes/ga/equipment.ts)
@@ -1260,12 +1249,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat kalibrasi 2026-01-31 oleh <lembaga> (sertifikat <noSertifikat>, hasil <hasil>) untuk equipment <id>. Setujui?"
@@ -1282,7 +1270,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Riwayat kalibrasi equipment: lembaga, no. sertifikat, hasil, deviasi, berlaku sampai.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_equipment` / `view`)
 - **Handler:** `GET /api/ga/equipment/assets/:id/calibration-logs` (src/routes/ga/equipment.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1309,7 +1297,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array log kalibrasi.>"
 }
 ```
@@ -1320,7 +1308,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen log kalibrasi (catatan kepatuhan). Jadwal kalibrasi pada data equipment TIDAK dihitung ulang.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_equipment` / `edit`)
 - **Handler:** `DELETE /api/ga/equipment/assets/:id/calibration-logs/:lid` (src/routes/ga/equipment.ts)
@@ -1345,12 +1333,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS log kalibrasi <lid> equipment <id>. Setujui?"
@@ -1367,7 +1354,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Data equipment/alat ukur (timbangan): kapasitas, satuan, akurasi, kelas, interval & tanggal kalibrasi terakhir/berikutnya. Null bila belum diisi.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_equipment` / `view`)
 - **Handler:** `GET /api/ga/equipment/assets/:id` (src/routes/ga/equipment.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1394,7 +1381,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek GaEquipmentData atau null.>"
 }
 ```
@@ -1405,7 +1392,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menyimpan (upsert) data equipment; field yang tidak dikirim dikosongkan.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_equipment` / `edit`)
 - **Handler:** `PUT /api/ga/equipment/assets/:id` (src/routes/ga/equipment.ts)
@@ -1436,12 +1423,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Simpan data equipment aset <id>. Setujui?"
@@ -1458,7 +1444,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat satu pengisian BBM dan memajukan odometer terakhir bila lebih besar. Hanya data operasional; tidak membuat jurnal.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/fuel-logs` (src/routes/ga/vehicle.ts)
@@ -1492,12 +1478,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat BBM 1 liter, total Rp 1, kendaraan <id>, tgl 2026-01-31. Setujui?"
@@ -1514,7 +1499,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Melaporkan insiden/kecelakaan kendaraan (default status DILAPORKAN).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/incidents` (src/routes/ga/vehicle.ts)
@@ -1549,12 +1534,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Laporkan insiden <severity> kendaraan <id>: <description>. Setujui?"
@@ -1571,7 +1555,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat hasil inspeksi berkala kendaraan. nextDueDate dihitung otomatis dari intervalDays (default 30 hari) bila tidak diisi. Foto bukti diunggah terpisah lewat UI.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/inspections` (src/routes/ga/vehicle.ts)
@@ -1607,12 +1591,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat inspeksi kendaraan <id> tgl 2026-01-31, hasil <overallResult>. Setujui?"
@@ -1631,7 +1614,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat polis asuransi kendaraan (jenis, perusahaan, premi, nilai pertanggungan, periode).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/insurances` (src/routes/ga/vehicle.ts)
@@ -1668,12 +1651,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat polis <type> dari <provider> untuk kendaraan <id>, 2026-01-31 s/d 2026-01-31. Setujui?"
@@ -1690,7 +1672,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat penggantian oli (odometer, merek, volume, odometer ganti berikutnya) dan memajukan odometer terakhir kendaraan.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/oil-logs` (src/routes/ga/vehicle.ts)
@@ -1724,12 +1706,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat ganti oli <brand> 1 L pada odometer 1 km, kendaraan <id>. Setujui?"
@@ -1746,7 +1727,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat servis kendaraan (source=EAM) dan memajukan odometer terakhir. Default TIDAK membuat jurnal: log berbiaya > 0 masuk antrian Tagihan EAM (Pengajuan Pembayaran) untuk dibayar/diposting Keuangan. Dengan postJournal=true jurnal langsung diposting (tidak disarankan untuk agen).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Catatan akses:** Posting/batal jurnal butuh izin payment_request edit (Keuangan); tanpa izin itu 403 GA_VEHICLE_JOURNAL_FORBIDDEN.
@@ -1782,12 +1763,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat servis <jenisService> kendaraan <id> tgl 2026-01-31, biaya Rp {biaya}, posting jurnal: {postJournal}. Setujui?"
@@ -1816,7 +1796,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat data pajak/STNK/KIR kendaraan. Status IN_PROCESS (atau tagihan yang disetujui) membuat record masuk antrian Tagihan EAM untuk dibayar Keuangan; tidak ada jurnal di sini.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/taxes` (src/routes/ga/vehicle.ts)
@@ -1850,12 +1830,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat <type> tahun 1 kendaraan <id>, jatuh tempo 2026-01-31, nominal Rp {amount}. Setujui?"
@@ -1874,7 +1853,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat pemasangan ban pada posisi tertentu. Hanya satu ban ACTIVE per posisi.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/tires` (src/routes/ga/vehicle.ts)
@@ -1910,12 +1889,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat ban <serialNumber> posisi <position> pada kendaraan <id>. Setujui?"
@@ -1936,7 +1914,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menyetujui pengajuan servis SUBMITTED dan otomatis membuat Work Order OPEN (PREVENTIVE untuk oli/tune up/servis berkala, selain itu CORRECTIVE). Idempoten: memakai WO lama bila sudah ada.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Catatan akses:** Siapa pun dengan izin edit modul ga_vehicle (tidak ada capability approval khusus, tidak ada cek atasan).
@@ -1960,12 +1938,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "SETUJUI pengajuan servis <id> dan buat Work Order. Setujui?"
@@ -1988,7 +1965,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menyetujui pengajuan pajak dan otomatis membuat record pajak berstatus IN_PROCESS, yang langsung masuk antrian Tagihan EAM di Pengajuan Pembayaran untuk dibayar.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Catatan akses:** Siapa pun dengan izin edit modul ga_vehicle; pembayaran/posting tetap butuh izin payment_request edit (fork D).
@@ -2012,12 +1989,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "SETUJUI pengajuan pajak <id> (masuk antrian Tagihan EAM). Setujui?"
@@ -2038,7 +2014,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menugaskan atau melepas driver/PIC kendaraan (GaAsset.picUserId). Untuk melepas driver: kosongkan: ["picUserId"].
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/assets/:id/driver` (src/routes/ga/vehicle.ts)
@@ -2064,12 +2040,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tetapkan driver kendaraan <id> ke user {picUserId}. Setujui?"
@@ -2086,7 +2061,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membatalkan (soft-cancel) jurnal log servis dan melepas tautannya sehingga log bisa diubah/diposting ulang. Log yang ditagih lewat Invoice pembelian dibatalkan lewat Tagihan EAM (eambill_cancel), bukan di sini.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Catatan akses:** Posting/batal jurnal butuh izin payment_request edit (Keuangan); tanpa izin itu 403 GA_VEHICLE_JOURNAL_FORBIDDEN.
@@ -2112,12 +2087,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "BATALKAN jurnal log servis <sid> kendaraan <id>. Setujui?"
@@ -2147,7 +2121,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membatalkan pengajuan servis yang masih SUBMITTED. Hanya pengaju asli yang boleh membatalkan.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Catatan akses:** Hanya pengaju pengajuan tersebut (403 untuk user lain).
@@ -2171,12 +2145,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan pengajuan servis <id>. Setujui?"
@@ -2198,7 +2171,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membatalkan pengajuan pajak yang masih SUBMITTED; hanya pengaju asli yang boleh.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Catatan akses:** Hanya pengaju pengajuan tersebut (403 untuk user lain).
@@ -2222,12 +2195,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan pengajuan pajak <id>. Setujui?"
@@ -2249,7 +2221,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengajukan permintaan servis kendaraan (status SUBMITTED) untuk disetujui GA; belum membuat WO.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/service-requests` (src/routes/ga/vehicle.ts)
@@ -2283,10 +2255,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ajukan servis <jenisService> untuk kendaraan <id>: <deskripsi>. Setujui?"
+  "status": 200,
+  "data": "<{id, status:\"SUBMITTED\"}.>"
 }
 ```
 
@@ -2302,7 +2272,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengajukan pembayaran pajak/STNK/KIR kendaraan (status SUBMITTED) untuk disetujui; belum masuk antrian Tagihan EAM sampai disetujui.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/tax-requests` (src/routes/ga/vehicle.ts)
@@ -2339,10 +2309,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ajukan <type> tahun 1 kendaraan <id>, jatuh tempo 2026-01-31, estimasi Rp {estimatedAmount}. Setujui?"
+  "status": 200,
+  "data": "<{id, status:\"SUBMITTED\"}.>"
 }
 ```
 
@@ -2358,7 +2326,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak GL).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/fuel-logs/:fid` (src/routes/ga/vehicle.ts)
@@ -2383,12 +2351,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus log BBM <fid> kendaraan <id>. Setujui?"
@@ -2405,7 +2372,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus catatan insiden kendaraan (data operasional, tanpa dampak GL).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/incidents/:iid` (src/routes/ga/vehicle.ts)
@@ -2430,12 +2397,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus insiden <iid> kendaraan <id>. Setujui?"
@@ -2452,7 +2418,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus satu inspeksi beserta seluruh foto fisiknya (file ikut terhapus).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/inspections/:iid` (src/routes/ga/vehicle.ts)
@@ -2477,12 +2443,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus inspeksi <iid> kendaraan <id> beserta fotonya. Setujui?"
@@ -2499,7 +2464,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus satu foto bukti inspeksi (metadata dan berkas).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/inspections/:iid/photos/:pid` (src/routes/ga/vehicle.ts)
@@ -2526,12 +2491,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus foto <pid> dari inspeksi <iid>. Setujui?"
@@ -2548,7 +2512,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen catatan polis asuransi kendaraan (data kontraktual).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/insurances/:iid` (src/routes/ga/vehicle.ts)
@@ -2573,12 +2537,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS polis <iid> kendaraan <id>. Setujui?"
@@ -2595,7 +2558,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak GL).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/oil-logs/:oid` (src/routes/ga/vehicle.ts)
@@ -2620,12 +2583,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus log oli <oid> kendaraan <id>. Setujui?"
@@ -2642,7 +2604,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen satu log servis (ditolak bila sudah dijurnal). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/services/:sid` (src/routes/ga/vehicle.ts)
@@ -2667,12 +2629,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS log servis <sid> kendaraan <id>. Setujui?"
@@ -2693,7 +2654,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen record pajak kendaraan. PERHATIAN: kode tidak memeriksa apakah record sudah terjurnal/berfaktur sebelum menghapus.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/taxes/:tid` (src/routes/ga/vehicle.ts)
@@ -2718,12 +2679,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS data pajak <tid> kendaraan <id>. Setujui?"
@@ -2744,7 +2704,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus catatan ban kendaraan (data operasional, tanpa dampak GL/stok).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/tires/:tid` (src/routes/ga/vehicle.ts)
@@ -2769,12 +2729,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus catatan ban <tid> kendaraan <id>. Setujui?"
@@ -2791,7 +2750,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar armada berhalaman: identitas kendaraan, driver, odometer, status jatuh tempo pajak/STNK/KIR/asuransi/inspeksi, dan jumlah insiden terbuka.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/fleet` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2802,15 +2761,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 |---|---|---|---|---|
 | `categoryKind` | query | `string` | tidak | Jenis kategori aset (default vehicle). |
 | `sort` | query | `string` | tidak | code\|noPlat\|name\|odometer\|nextDue\|status; awalan "-" = menurun. |
-| `categoryKind` | body | `string` | tidak | Jenis kategori aset (default vehicle). |
-| `id` | body | `string` | tidak | Saring satu aset. |
-| `search` | body | `string` | tidak | Cari kode/nama/plat/merek/driver (alias q). |
-| `status` | body | enum: `ACTIVE`, `IN_REPAIR`, `RETIRED`, `LOST` | tidak | Status aset: ACTIVE, IN_REPAIR, RETIRED, LOST. |
-| `due` | body | enum: `overdue`, `dueSoon`, `attention` | tidak | overdue, dueSoon, atau attention (gabungan). |
-| `doc` | body | enum: `tax`, `stnk`, `kir`, `insurance`, `inspection` | tidak | Batasi jenis dokumen: tax, stnk, kir, insurance, inspection. |
-| `page` | body | `number` | tidak | Halaman. |
-| `limit` | body | `number` | tidak | Ukuran halaman (maks 200, default 25). |
-| `sort` | body | `string` | tidak | code\|noPlat\|name\|odometer\|nextDue\|status; awalan "-" = menurun. |
+| `id` | query | `string` | tidak | Saring satu aset. |
+| `search` | query | `string` | tidak | Cari kode/nama/plat/merek/driver (alias q). |
+| `status` | query | enum: `ACTIVE`, `IN_REPAIR`, `RETIRED`, `LOST` | tidak | Status aset: ACTIVE, IN_REPAIR, RETIRED, LOST. |
+| `due` | query | enum: `overdue`, `dueSoon`, `attention` | tidak | overdue, dueSoon, atau attention (gabungan). |
+| `doc` | query | enum: `tax`, `stnk`, `kir`, `insurance`, `inspection` | tidak | Batasi jenis dokumen: tax, stnk, kir, insurance, inspection. |
+| `page` | query | `number` | tidak | Halaman. |
+| `limit` | query | `number` | tidak | Ukuran halaman (maks 200, default 25). |
 
 **Contoh pemanggilan**
 
@@ -2829,7 +2786,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data,total,page,limit,...} baris armada dengan status jatuh tempo per dokumen.>"
 }
 ```
@@ -2846,7 +2803,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Laporan biaya & kinerja armada lintas-kendaraan untuk satu periode: tren biaya per kategori, kendaraan terboros.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/fleet-report` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2855,12 +2812,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `from` | query | `string` | tidak | Tanggal awal (default 12 bulan sampai akhir bulan ini). |
-| `to` | query | `string` | tidak | Tanggal akhir (default akhir bulan ini). |
+| `from` | query | `date` | tidak | Tanggal awal (default 12 bulan sampai akhir bulan ini). |
+| `to` | query | `date` | tidak | Tanggal akhir (default akhir bulan ini). |
 | `categoryId` | query | `string` | tidak | Saring satu kategori aset. |
-| `from` | body | `date` | tidak | Tanggal awal (default 12 bulan sampai akhir bulan ini). |
-| `to` | body | `date` | tidak | Tanggal akhir (default akhir bulan ini). |
-| `categoryId` | body | `string` | tidak | Saring satu kategori aset. |
 
 **Contoh pemanggilan**
 
@@ -2868,8 +2822,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 {
   "tool": "ga_veh_fleet_report",
   "args": {
-    "from": "<from>",
-    "to": "<to>"
+    "from": "2026-01-31",
+    "to": "2026-01-31"
   }
 }
 ```
@@ -2879,7 +2833,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek laporan armada (periode, total, tren bulanan, topSpenders).>"
 }
 ```
@@ -2890,7 +2844,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Ringkasan armada: jumlah kendaraan, pajak/asuransi yang jatuh tempo atau segera jatuh tempo (30 hari), insiden terbuka, inspeksi belum pernah dilakukan, serta biaya servis dan BBM bulan berjalan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/fleet-summary` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2901,8 +2855,6 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 |---|---|---|---|---|
 | `categoryKind` | query | `string` | tidak | Jenis kategori aset (kosong = tanpa filter jenis). |
 | `categoryId` | query | `string` | tidak | Saring satu kategori aset. |
-| `categoryKind` | body | `string` | tidak | Jenis kategori aset (kosong = tanpa filter jenis). |
-| `categoryId` | body | `string` | tidak | Saring satu kategori aset. |
 
 **Contoh pemanggilan**
 
@@ -2921,7 +2873,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek ringkasan KPI armada.>"
 }
 ```
@@ -2936,7 +2888,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Riwayat pengisian BBM kendaraan (terbaru dulu): liter, harga, total biaya, SPBU, driver, odometer.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/fuel-logs` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2963,7 +2915,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array log BBM.>"
 }
 ```
@@ -2974,7 +2926,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Data teknis kendaraan (1-1 dengan aset): plat, merek, tipe, tahun, no. mesin/rangka, BBM, tangki, odometer. Mengembalikan null bila belum diisi.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3001,7 +2953,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek GaVehicleData atau null.>"
 }
 ```
@@ -3012,7 +2964,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Riwayat insiden/kecelakaan kendaraan (tingkat keparahan, status, estimasi & biaya aktual, no. klaim asuransi).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/incidents` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3039,7 +2991,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array insiden.>"
 }
 ```
@@ -3050,7 +3002,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Struktur kategori & butir checklist inspeksi kendaraan (referensi statis, dipakai untuk menyusun checklist).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/inspection-categories` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3071,7 +3023,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array kategori beserta butir.>"
 }
 ```
@@ -3082,7 +3034,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar titik pemeriksaan standar inspeksi kendaraan (referensi statis).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/inspection-checkpoints` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3103,7 +3055,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array titik pemeriksaan.>"
 }
 ```
@@ -3114,7 +3066,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Riwayat inspeksi berkala kendaraan: checklist, hasil keseluruhan, jadwal inspeksi berikutnya, dan metadata foto.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/inspections` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3141,7 +3093,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array inspeksi dengan photos (metadata).>"
 }
 ```
@@ -3152,7 +3104,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Riwayat polis asuransi kendaraan (akhir polis terbaru dulu) dengan dokumen polis terkait.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/insurances` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3179,7 +3131,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array polis {id, type, provider, policyNumber, premium, coverageValue, startDate, endDate,>"
 }
 ```
@@ -3190,7 +3142,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Riwayat penggantian oli kendaraan beserta odometer jatuh tempo berikutnya.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/oil-logs` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3217,7 +3169,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array log oli.>"
 }
 ```
@@ -3228,7 +3180,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Memposting jurnal biaya untuk log servis EAM yang belum berjurnal (1 log = maksimal 1 jurnal). Log historis (source IMPORT/WORK_ORDER) dan log yang ditagih lewat Invoice pembelian (Tagihan EAM) tidak boleh diposting.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Catatan akses:** Posting/batal jurnal butuh izin payment_request edit (Keuangan); tanpa izin itu 403 GA_VEHICLE_JOURNAL_FORBIDDEN.
@@ -3256,12 +3208,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Posting jurnal biaya servis <sid> kendaraan <id>. Setujui?"
@@ -3292,7 +3243,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menolak pengajuan servis SUBMITTED dengan alasan wajib.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/service-requests/:id/reject` (src/routes/ga/vehicle.ts)
@@ -3317,12 +3268,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "TOLAK pengajuan servis <id>. Alasan: <reason>. Setujui?"
@@ -3343,7 +3293,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menolak pengajuan pajak SUBMITTED dengan alasan wajib.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/tax-requests/:id/reject` (src/routes/ga/vehicle.ts)
@@ -3368,12 +3318,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "TOLAK pengajuan pajak <id>. Alasan: <reason>. Setujui?"
@@ -3394,7 +3343,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Laporan satu kendaraan untuk satu periode: biaya per kategori (servis, BBM, pajak, asuransi, insiden), tren, odometer, dan status dokumen.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/report` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3404,10 +3353,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |
-| `from` | query | `string` | tidak | Tanggal awal (default 12 bulan terakhir). |
-| `to` | query | `string` | tidak | Tanggal akhir. |
-| `from` | body | `date` | tidak | Tanggal awal (default 12 bulan terakhir). |
-| `to` | body | `date` | tidak | Tanggal akhir. |
+| `from` | query | `date` | tidak | Tanggal awal (default 12 bulan terakhir). |
+| `to` | query | `date` | tidak | Tanggal akhir. |
 
 **Contoh pemanggilan**
 
@@ -3425,7 +3372,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek laporan kendaraan.>"
 }
 ```
@@ -3440,7 +3387,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Detail satu pengajuan servis: kendaraan, WO hasil approve, dan log servis terkait.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/service-requests/:id` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3467,7 +3414,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Pengajuan lengkap dengan asset.vehicleData, workOrder, serviceLog.>"
 }
 ```
@@ -3482,7 +3429,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar pengajuan servis kendaraan (urut status, urgensi, terbaru) lengkap dengan WO hasil persetujuan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/service-requests` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3491,12 +3438,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `status` | query | `string` | tidak | SUBMITTED, APPROVED, REJECTED, CANCELLED. |
+| `status` | query | enum: `SUBMITTED`, `APPROVED`, `REJECTED`, `CANCELLED` | tidak | SUBMITTED, APPROVED, REJECTED, CANCELLED. |
 | `assetId` | query | `string` | tidak | Saring per kendaraan. |
-| `mine` | query | `string` | tidak | true = hanya pengajuan milik pemanggil. |
-| `status` | body | enum: `SUBMITTED`, `APPROVED`, `REJECTED`, `CANCELLED` | tidak | SUBMITTED, APPROVED, REJECTED, CANCELLED. |
-| `assetId` | body | `string` | tidak | Saring per kendaraan. |
-| `mine` | body | enum: `true`, `false` | tidak | true = hanya pengajuan milik pemanggil. |
+| `mine` | query | enum: `true`, `false` | tidak | true = hanya pengajuan milik pemanggil. |
 
 **Contoh pemanggilan**
 
@@ -3504,7 +3448,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 {
   "tool": "ga_veh_service_requests",
   "args": {
-    "status": "<status>",
+    "status": "SUBMITTED",
     "assetId": "<id>"
   }
 }
@@ -3515,7 +3459,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array pengajuan {id, assetId, jenisService, urgensi, status, asset, workOrder}.>"
 }
 ```
@@ -3526,7 +3470,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Riwayat servis kendaraan (terbaru dulu) beserta WO asal, status jurnal, dan akun beban/kredit bila sudah dijurnal.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/services` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3553,7 +3497,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array log servis {id, tanggal, jenisService, deskripsi, bengkel, biaya, source, workOrder,>"
 }
 ```
@@ -3566,7 +3510,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Detail satu pengajuan pajak kendaraan beserta record pajaknya.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/tax-requests/:id` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3593,7 +3537,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Pengajuan lengkap dengan asset.vehicleData dan tax.>"
 }
 ```
@@ -3608,7 +3552,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar pengajuan pajak kendaraan (urut status, urgensi, terbaru) dengan tautan record pajak hasil approve.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/tax-requests` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3617,12 +3561,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `status` | query | `string` | tidak | SUBMITTED, APPROVED, REJECTED, CANCELLED. |
+| `status` | query | enum: `SUBMITTED`, `APPROVED`, `REJECTED`, `CANCELLED` | tidak | SUBMITTED, APPROVED, REJECTED, CANCELLED. |
 | `assetId` | query | `string` | tidak | Saring per kendaraan. |
-| `mine` | query | `string` | tidak | true = hanya milik pemanggil. |
-| `status` | body | enum: `SUBMITTED`, `APPROVED`, `REJECTED`, `CANCELLED` | tidak | SUBMITTED, APPROVED, REJECTED, CANCELLED. |
-| `assetId` | body | `string` | tidak | Saring per kendaraan. |
-| `mine` | body | enum: `true`, `false` | tidak | true = hanya milik pemanggil. |
+| `mine` | query | enum: `true`, `false` | tidak | true = hanya milik pemanggil. |
 
 **Contoh pemanggilan**
 
@@ -3630,7 +3571,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 {
   "tool": "ga_veh_tax_requests",
   "args": {
-    "status": "<status>",
+    "status": "SUBMITTED",
     "assetId": "<id>"
   }
 }
@@ -3641,7 +3582,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array pengajuan pajak {id, type, periodYear, status, asset, tax}.>"
 }
 ```
@@ -3652,7 +3593,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Riwayat pajak/STNK/KIR kendaraan per tahun (jatuh tempo terbaru dulu) dengan dokumen terkait.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/taxes` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3679,7 +3620,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array {id, type, periodYear, amount, dueDate, paidAt, status, journalEntryId, purchaseInvo>"
 }
 ```
@@ -3690,7 +3631,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar ban kendaraan per posisi (nomor seri, merek, ukuran, pemasangan, status).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/tires` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3717,7 +3658,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array ban diurut posisi.>"
 }
 ```
@@ -3728,7 +3669,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menyimpan (upsert) data teknis kendaraan; semua field dikirim penuh (field yang tidak dikirim dikosongkan).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PUT /api/ga/vehicle/assets/:id` (src/routes/ga/vehicle.ts)
@@ -3763,12 +3704,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Simpan data kendaraan aset <id> (plat {noPlat}). Setujui?"
@@ -3791,7 +3731,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah data insiden (status penanganan, biaya, nomor klaim).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/assets/:id/incidents/:iid` (src/routes/ga/vehicle.ts)
@@ -3827,12 +3767,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah insiden <iid> kendaraan <id>. Setujui?"
@@ -3849,7 +3788,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah data polis asuransi kendaraan.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/assets/:id/insurances/:iid` (src/routes/ga/vehicle.ts)
@@ -3886,12 +3825,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah polis <iid> kendaraan <id>. Setujui?"
@@ -3908,7 +3846,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Ditolak bila log sudah punya jurnal aktif untuk field tanggal/biaya/deskripsi.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/assets/:id/services/:sid` (src/routes/ga/vehicle.ts)
@@ -3941,12 +3879,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah log servis <sid> kendaraan <id>. Setujui?"
@@ -3967,7 +3904,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah data pajak kendaraan. Status record yang sudah IN_PROCESS/terjurnal/berfaktur tidak boleh diturunkan (409).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/assets/:id/taxes/:tid` (src/routes/ga/vehicle.ts)
@@ -4002,12 +3939,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah data pajak <tid> kendaraan <id>. Setujui?"
@@ -4028,7 +3964,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah data/posisi/status ban (mis. pindah ke ARCHIVED). Menolak bila posisi ACTIVE bentrok.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/assets/:id/tires/:tid` (src/routes/ga/vehicle.ts)
@@ -4064,12 +4000,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah ban <tid> kendaraan <id>. Setujui?"
@@ -4090,7 +4025,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membuat kategori aset baru di master EAM. Kode harus unik; tidak berdampak ke GL maupun stok.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `POST /api/ga/master/asset-categories` (src/routes/ga/master.ts)
@@ -4118,12 +4053,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat kategori aset baru kode <code> - <name>. Setujui?"
@@ -4147,7 +4081,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen kategori aset berdasarkan id. Gagal bila masih dipakai oleh aset (batasan relasi); nonaktifkan lewat update bila ingin menyimpannya.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `DELETE /api/ga/master/asset-categories/:id` (src/routes/ga/master.ts)
@@ -4170,12 +4104,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS PERMANEN kategori aset <id>. Setujui?"
@@ -4198,7 +4131,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah sebagian atau seluruh field kategori aset berdasarkan id (partial update). Field yang tidak dikirim tidak diubah.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `PUT /api/ga/master/asset-categories/:id` (src/routes/ga/master.ts)
@@ -4226,12 +4159,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah kategori aset <id>. Setujui?"
@@ -4254,7 +4186,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar kategori aset (master EAM) berurut kode. Tidak ada filter; dipakai sebagai referensi untuk form aset, dokumen, dan inventaris.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_master` / `view`)
 - **Handler:** `GET /api/ga/master/asset-categories` (src/routes/ga/master.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -4275,7 +4207,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array kategori aset lengkap dengan id, kode, nama, dan status.>"
 }
 ```
@@ -4288,7 +4220,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membuat cabang baru di master EAM. Kode harus unik; tidak berdampak ke GL maupun stok.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `POST /api/ga/master/branches` (src/routes/ga/master.ts)
@@ -4315,12 +4247,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat cabang baru kode <code> - <name>. Setujui?"
@@ -4344,7 +4275,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen cabang berdasarkan id. Gagal bila masih dipakai oleh aset, cost center, dan lokasi (batasan relasi); nonaktifkan lewat update bila ingin menyimpannya.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `DELETE /api/ga/master/branches/:id` (src/routes/ga/master.ts)
@@ -4367,12 +4298,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS PERMANEN cabang <id>. Setujui?"
@@ -4395,7 +4325,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah sebagian atau seluruh field cabang berdasarkan id (partial update). Field yang tidak dikirim tidak diubah.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `PUT /api/ga/master/branches/:id` (src/routes/ga/master.ts)
@@ -4424,12 +4354,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah cabang <id>. Setujui?"
@@ -4452,7 +4381,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar cabang (master EAM) berurut kode. Tidak ada filter; dipakai sebagai referensi untuk form aset, dokumen, dan inventaris.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_master` / `view`)
 - **Handler:** `GET /api/ga/master/branches` (src/routes/ga/master.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -4473,7 +4402,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array cabang lengkap dengan id, kode, nama, dan status.>"
 }
 ```
@@ -4486,7 +4415,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen cost center berdasarkan id. Gagal bila masih dipakai oleh aset (batasan relasi); nonaktifkan lewat update bila ingin menyimpannya.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `DELETE /api/ga/master/cost-centers/:id` (src/routes/ga/master.ts)
@@ -4509,12 +4438,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS PERMANEN cost center <id>. Setujui?"
@@ -4537,7 +4465,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah sebagian atau seluruh field cost center berdasarkan id (partial update). Field yang tidak dikirim tidak diubah.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `PUT /api/ga/master/cost-centers/:id` (src/routes/ga/master.ts)
@@ -4564,12 +4492,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah cost center <id>. Setujui?"
@@ -4592,7 +4519,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membuat cost center baru di master EAM. Kode harus unik; tidak berdampak ke GL maupun stok.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `POST /api/ga/master/cost-centers` (src/routes/ga/master.ts)
@@ -4620,12 +4547,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat cost center baru kode <code> - <name>. Setujui?"
@@ -4649,7 +4575,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar cost center (master EAM) berurut kode. Tidak ada filter; dipakai sebagai referensi untuk form aset, dokumen, dan inventaris.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_master` / `view`)
 - **Handler:** `GET /api/ga/master/cost-centers` (src/routes/ga/master.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -4670,7 +4596,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array cost center lengkap dengan id, kode, nama, dan status.>"
 }
 ```
@@ -4683,7 +4609,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membuat tipe dokumen legal baru di master EAM. Kode harus unik; tidak berdampak ke GL maupun stok.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `POST /api/ga/master/document-types` (src/routes/ga/master.ts)
@@ -4696,7 +4622,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `code` | body | `string` | ya | Kode. |
 | `name` | body | `string` | ya | Nama. |
 | `isActive` | body | `boolean` | tidak | Status aktif. |
-| `category` | body | `string` | tidak | Kategori aset tetap. |
+| `category` | body | `string` | tidak | Kategori tipe dokumen. |
 | `customFieldsSchema` | body | `object` | tidak |  |
 
 **Contoh pemanggilan**
@@ -4711,12 +4637,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat tipe dokumen legal baru kode <code> - <name>. Setujui?"
@@ -4740,7 +4665,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen tipe dokumen legal berdasarkan id. Gagal bila masih dipakai oleh dokumen legal (batasan relasi); nonaktifkan lewat update bila ingin menyimpannya.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `DELETE /api/ga/master/document-types/:id` (src/routes/ga/master.ts)
@@ -4763,12 +4688,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS PERMANEN tipe dokumen legal <id>. Setujui?"
@@ -4791,7 +4715,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah sebagian atau seluruh field tipe dokumen legal berdasarkan id (partial update). Field yang tidak dikirim tidak diubah.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `PUT /api/ga/master/document-types/:id` (src/routes/ga/master.ts)
@@ -4819,12 +4743,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah tipe dokumen legal <id>. Setujui?"
@@ -4847,7 +4770,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar tipe dokumen legal (master EAM) berurut kode. Tidak ada filter; dipakai sebagai referensi untuk form aset, dokumen, dan inventaris.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_master` / `view`)
 - **Handler:** `GET /api/ga/master/document-types` (src/routes/ga/master.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -4868,7 +4791,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array tipe dokumen legal lengkap dengan id, kode, nama, dan status.>"
 }
 ```
@@ -4881,7 +4804,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membuat kategori inventaris GA baru di master EAM. Kode harus unik; tidak berdampak ke GL maupun stok.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `POST /api/ga/master/inventory-categories` (src/routes/ga/master.ts)
@@ -4908,12 +4831,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat kategori inventaris GA baru kode <code> - <name>. Setujui?"
@@ -4937,7 +4859,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen kategori inventaris GA berdasarkan id. Gagal bila masih dipakai oleh item inventaris GA (batasan relasi); nonaktifkan lewat update bila ingin menyimpannya.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `DELETE /api/ga/master/inventory-categories/:id` (src/routes/ga/master.ts)
@@ -4960,12 +4882,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS PERMANEN kategori inventaris GA <id>. Setujui?"
@@ -4988,7 +4909,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah sebagian atau seluruh field kategori inventaris GA berdasarkan id (partial update). Field yang tidak dikirim tidak diubah.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `PUT /api/ga/master/inventory-categories/:id` (src/routes/ga/master.ts)
@@ -5014,12 +4935,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah kategori inventaris GA <id>. Setujui?"
@@ -5042,7 +4962,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar kategori inventaris GA (master EAM) berurut kode. Tidak ada filter; dipakai sebagai referensi untuk form aset, dokumen, dan inventaris.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_master` / `view`)
 - **Handler:** `GET /api/ga/master/inventory-categories` (src/routes/ga/master.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5063,7 +4983,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array kategori inventaris GA lengkap dengan id, kode, nama, dan status.>"
 }
 ```
@@ -5076,7 +4996,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membuat lokasi gudang EAM baru di master EAM. Kode harus unik; tidak berdampak ke GL maupun stok.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `POST /api/ga/master/locations` (src/routes/ga/master.ts)
@@ -5103,12 +5023,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat lokasi gudang EAM baru kode <code> - <name>. Setujui?"
@@ -5132,7 +5051,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen lokasi gudang EAM berdasarkan id. Gagal bila masih dipakai oleh stok inventaris GA (batasan relasi); nonaktifkan lewat update bila ingin menyimpannya.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `DELETE /api/ga/master/locations/:id` (src/routes/ga/master.ts)
@@ -5155,12 +5074,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS PERMANEN lokasi gudang EAM <id>. Setujui?"
@@ -5183,7 +5101,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah sebagian atau seluruh field lokasi gudang EAM berdasarkan id (partial update). Field yang tidak dikirim tidak diubah.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `PUT /api/ga/master/locations/:id` (src/routes/ga/master.ts)
@@ -5209,12 +5127,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah lokasi gudang EAM <id>. Setujui?"
@@ -5237,7 +5154,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar lokasi (master EAM) berurut kode. Tidak ada filter; dipakai sebagai referensi untuk form aset, dokumen, dan inventaris.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_master` / `view`)
 - **Handler:** `GET /api/ga/master/locations` (src/routes/ga/master.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5258,7 +5175,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array lokasi lengkap dengan id, kode, nama, dan status.>"
 }
 ```
@@ -5271,7 +5188,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat dokumen legal/sertifikat baru (metadata). Bila kode kosong dibuat otomatis dari kode tipe + tahun. Berkas PDF diunggah terpisah sebagai versi (di luar katalog tool).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_documents` / `edit`)
 - **Handler:** `POST /api/ga/documents` (src/routes/ga/documents.ts)
@@ -5304,12 +5221,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat dokumen <title> (tipe <id>), kedaluwarsa {expiryDate}. Setujui?"
@@ -5337,7 +5253,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus permanen dokumen legal beserta semua versinya (baris DB; file fisik dibiarkan di disk). Tidak bisa dibatalkan.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_documents` / `edit`)
 - **Handler:** `DELETE /api/ga/documents/:id` (src/routes/ga/documents.ts)
@@ -5360,12 +5276,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS PERMANEN dokumen <id>. Setujui?"
@@ -5386,7 +5301,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Detail satu dokumen legal beserta tipe, aset terkait, dan seluruh versi berkas (nomor versi, ukuran, pengunggah; isi berkas tidak dikirim).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_documents` / `view`)
 - **Handler:** `GET /api/ga/documents/:id` (src/routes/ga/documents.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5413,7 +5328,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek dokumen dengan daftar versions (terbaru dahulu).>"
 }
 ```
@@ -5430,7 +5345,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar dokumen legal/sertifikat dengan filter tipe, aset, status, dan pencarian teks (kode/judul). Tanpa page: array lama dengan filter expiringSoon/expiringDays untuk dokumen akan kedaluwarsa. Dengan page: {data,total,page,limit} dengan expiryState (expired/expiring/valid) dan filter expiry.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_documents` / `view`)
 - **Handler:** `GET /api/ga/documents` (src/routes/ga/documents.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5468,7 +5383,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array dokumen (mode lama) atau {data,total,page,limit} (mode berhalaman) dengan tipe dan a>"
 }
 ```
@@ -5485,7 +5400,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Ringkasan jumlah dokumen: total, kedaluwarsa, segera kedaluwarsa (30 hari), dan masih berlaku, dengan filter yang sama seperti daftar berhalaman.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_documents` / `view`)
 - **Handler:** `GET /api/ga/documents/summary` (src/routes/ga/documents.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5517,7 +5432,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {count, expiredCount, expiringCount, validCount}.>"
 }
 ```
@@ -5530,7 +5445,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah metadata dokumen. PERHATIAN: field opsional yang tidak dikirim (aset, penerbit, nomor, tanggal berlaku, tanggal kedaluwarsa) akan di-NULL-kan; kirim ulang nilai yang dipertahankan.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_documents` / `edit`)
 - **Handler:** `PUT /api/ga/documents/:id` (src/routes/ga/documents.ts)
@@ -5563,12 +5478,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah dokumen <id>. Setujui?"
@@ -5591,7 +5505,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Ringkasan dashboard inventaris GA: jumlah item, stok rendah/habis, stok per lokasi/kategori, dan mutasi 30 hari terakhir. Dihitung langsung dari stok dan mutasi.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/dashboard` (src/routes/ga/inventory.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5612,7 +5526,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {summary{totalItems,totalQty,lowStockCount,...}, stok per kategori/lokasi, daftar st>"
 }
 ```
@@ -5625,7 +5539,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Ekspor CSV (titik koma, BOM UTF-8) daftar item (type=items, default) atau 5000 mutasi terakhir (type=movements). Dikembalikan sebagai teks CSV.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/export` (src/routes/ga/inventory.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5652,7 +5566,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Teks CSV (bukan JSON) dengan header Indonesia.>"
 }
 ```
@@ -5665,7 +5579,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membuat item katalog inventaris GA (SKU, nama, kategori, satuan, stok minimum). Stok awal 0; isi stok lewat penerimaan/movement atau stock-set.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_inventory` / `edit`)
 - **Handler:** `POST /api/ga/inventory/items` (src/routes/ga/inventory.ts)
@@ -5696,12 +5610,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat item inventaris <sku> - <name> (<uom>). Setujui?"
@@ -5724,7 +5637,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Detail satu item inventaris GA beserta kategori dan stok per lokasi.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/items/:id` (src/routes/ga/inventory.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5751,7 +5664,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek item dengan stocks per lokasi.>"
 }
 ```
@@ -5768,7 +5681,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menghapus gambar item inventaris GA (file di disk dan referensinya). Aman bila item belum punya gambar.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_inventory` / `edit`)
 - **Handler:** `DELETE /api/ga/inventory/items/:id/image` (src/routes/ga/inventory.ts)
@@ -5791,12 +5704,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus gambar item <id>. Setujui?"
@@ -5817,7 +5729,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah data katalog item inventaris GA (partial). Tidak mengubah stok.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_inventory` / `edit`)
 - **Handler:** `PUT /api/ga/inventory/items/:id` (src/routes/ga/inventory.ts)
@@ -5846,12 +5758,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah item inventaris <id>. Setujui?"
@@ -5872,7 +5783,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar item inventaris GA (sparepart/ATK) dengan total stok dan penanda stok rendah. Mode lama: array, filter categoryId/q/limit. Dengan paginated=1: {data,total,page,limit} dengan filter search, locationId, isActive, stockStatus (out/low/ok), sort.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/items` (src/routes/ga/inventory.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5909,7 +5820,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array item (atau {data,total,page,limit}) berisi sku, nama, kategori, satuan, minStock, to>"
 }
 ```
@@ -5926,7 +5837,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Hitungan KPI item inventaris GA (total, aktif, aman, rendah, habis) untuk filter yang sama dengan daftar berhalaman.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/items/summary` (src/routes/ga/inventory.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5958,7 +5869,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {count, activeCount, okCount, lowCount, outCount}.>"
 }
 ```
@@ -5971,7 +5882,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar item aktif yang total stoknya di bawah stok minimum, diurutkan dari kekurangan terbesar. Dasar untuk permintaan barang/pengadaan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/low-stock` (src/routes/ga/inventory.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5992,7 +5903,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array {id, sku, name, uom, category, type, totalStock, minStock, shortfall}.>"
 }
 ```
@@ -6005,7 +5916,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat mutasi stok inventaris GA dan memperbarui stok per lokasi secara atomik. IN menambah lokasi tujuan; OUT mengurangi lokasi asal; TRANSFER memindahkan asal ke tujuan; ADJUSTMENT menambah qty (positif) pada lokasi tujuan. Stok tidak boleh minus.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_inventory` / `edit`)
 - **Handler:** `POST /api/ga/inventory/movements` (src/routes/ga/inventory.ts)
@@ -6036,12 +5947,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat mutasi IN 1 untuk item <id> (asal {fromLocationId}, tujuan {toLocationId}). Setujui?"
@@ -6069,7 +5979,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Riwayat mutasi stok inventaris GA (IN/OUT/TRANSFER/ADJUSTMENT). Tanpa page: 100 terbaru (filter itemId, type). Dengan page: {data,total,page,limit} dengan filter lokasi, rentang tanggal, pencarian, dan sort.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/movements` (src/routes/ga/inventory.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -6105,7 +6015,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array mutasi (atau {data,total,page,limit}) dengan item, lokasi asal/tujuan, referensi, ca>"
 }
 ```
@@ -6122,7 +6032,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Opname cepat: menetapkan stok ABSOLUT item pada satu lokasi. Selisih terhadap stok sistem dicatat sebagai mutasi ADJUSTMENT (referensi OPNAME), boleh bernilai minus. Tidak ada mutasi bila selisih 0.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_inventory` / `edit`)
 - **Handler:** `POST /api/ga/inventory/stock-set` (src/routes/ga/inventory.ts)
@@ -6150,12 +6060,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Set stok item <id> di lokasi <id> menjadi 1. Setujui?"
@@ -6174,7 +6083,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membuat jadwal maintenance preventif untuk satu aset (minimal satu interval hari/jam/km) dengan tanggal jatuh tempo pertama.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `POST /api/ga/maintenance/schedules` (src/routes/ga/maintenance.ts)
@@ -6204,12 +6113,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat jadwal maintenance aset <id>, jatuh tempo pertama <nextDueAt>. Setujui?"
@@ -6232,7 +6140,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah interval, jatuh tempo, catatan, atau mengaktifkan/menonaktifkan jadwal maintenance.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `PUT /api/ga/maintenance/schedules/:id` (src/routes/ga/maintenance.ts)
@@ -6263,12 +6171,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah jadwal maintenance <id>. Setujui?"
@@ -6287,7 +6194,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar jadwal maintenance preventif (interval hari/jam/km, jatuh tempo berikutnya), urut jatuh tempo terdekat. Filter per aset dan status aktif.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_maintenance` / `view`)
 - **Handler:** `GET /api/ga/maintenance/schedules` (src/routes/ga/maintenance.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -6297,9 +6204,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `assetId` | query | `string` | tidak | Saring jadwal satu aset. |
-| `active` | query | `string` | tidak | true/false: hanya jadwal aktif / nonaktif; kosong = semua. |
-| `assetId` | body | `string` | tidak | Saring jadwal satu aset. |
-| `active` | body | enum: `true`, `false` | tidak | true/false: hanya jadwal aktif / nonaktif; kosong = semua. |
+| `active` | query | enum: `true`, `false` | tidak | true/false: hanya jadwal aktif / nonaktif; kosong = semua. |
 
 **Contoh pemanggilan**
 
@@ -6308,7 +6213,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "tool": "gm_schedules",
   "args": {
     "assetId": "<id>",
-    "active": "<active>"
+    "active": "true"
   }
 }
 ```
@@ -6318,7 +6223,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array jadwal {id, assetId, intervalDays/Hours/Km, nextDueAt, lastDoneAt, isActive, asset{i>"
 }
 ```
@@ -6331,7 +6236,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat pemakaian sparepart pada WO. Bila fromLocationId diisi, stok GA di lokasi itu langsung berkurang (movement OUT, referensi MAINTENANCE_<kode WO>); stok boleh menjadi negatif dengan peringatan.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `POST /api/ga/maintenance/work-orders/:id/parts` (src/routes/ga/maintenance.ts)
@@ -6361,12 +6266,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Pakai 1 unit item <id> (Rp 1/unit) pada Work Order <id>. Stok GA berkurang. Setujui?"
@@ -6390,7 +6294,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menugaskan WO (status OPEN atau ASSIGNED) ke seorang teknisi; status menjadi ASSIGNED, prioritas boleh diubah sekaligus.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `PATCH /api/ga/maintenance/work-orders/:id/assign` (src/routes/ga/maintenance.ts)
@@ -6416,12 +6320,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tugaskan Work Order <id> ke teknisi <id>. Setujui?"
@@ -6444,7 +6347,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membatalkan WO yang belum DONE/CLOSED/CANCELLED dengan alasan wajib. Tidak dapat dibuka kembali; sparepart yang sudah dipakai TIDAK dikembalikan ke stok.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `PATCH /api/ga/maintenance/work-orders/:id/cancel` (src/routes/ga/maintenance.ts)
@@ -6469,12 +6372,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "BATALKAN Work Order <id>. Alasan: <reason>. Setujui?"
@@ -6495,7 +6397,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menutup WO yang sudah DONE (DONE → CLOSED). Otomatis mencatat log servis kendaraan (source WORK_ORDER, biaya = tenaga kerja + vendor luar) bila belum ada.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `PATCH /api/ga/maintenance/work-orders/:id/close` (src/routes/ga/maintenance.ts)
@@ -6518,12 +6420,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tutup Work Order <id>. Setujui?"
@@ -6546,7 +6447,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menandai WO selesai (DONE) dengan resolusi, checklist, jam & biaya tenaga kerja, vendor luar. Checklist wajib harus lengkap; jadwal preventif sumber di-roll-forward (lastDoneAt, nextDueAt).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Catatan akses:** Hanya teknisi yang ditugaskan pada WO tersebut.
@@ -6581,12 +6482,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tandai Work Order <id> selesai (biaya tenaga kerja {laborCost}, vendor luar {externalCost}). Setujui?"
@@ -6611,7 +6511,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membuat Work Order baru berstatus OPEN (korektif atau preventif) untuk satu aset; kode WO-YYYY-NNNN dibuat otomatis, pelapor = pemanggil.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `POST /api/ga/maintenance/work-orders` (src/routes/ga/maintenance.ts)
@@ -6647,10 +6547,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buat Work Order \"<title>\" untuk aset <id> (prioritas {priority}). Setujui?"
+  "status": 200,
+  "data": "<{id, code} WO baru.>"
 }
 ```
 
@@ -6670,7 +6568,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Detail satu Work Order: aset, jadwal asal, daftar sparepart terpakai, foto, checklist, biaya, dan seluruh jejak status.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_maintenance` / `view`)
 - **Handler:** `GET /api/ga/maintenance/work-orders/:id` (src/routes/ga/maintenance.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -6697,7 +6595,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek WO lengkap dengan parts, photos, schedule, totalCost.>"
 }
 ```
@@ -6712,7 +6610,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar Work Order maintenance dengan total biaya (tenaga kerja + vendor luar + sparepart) per WO. Tanpa page → array polos; dengan page → {data,total,page,limit} plus filter lanjutan (due, tanggal lapor, search, sort).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_maintenance` / `view`)
 - **Handler:** `GET /api/ga/maintenance/work-orders` (src/routes/ga/maintenance.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -6721,26 +6619,19 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `page` | query | `string` | tidak | Bila diisi → mode berhalaman {data,total,page,limit}; bila kosong → array polos semua WO (mode legacy). |
+| `page` | query | `number` | tidak | Bila diisi → mode berhalaman {data,total,page,limit}; bila kosong → array polos semua WO (mode legacy). |
 | `status` | query | `string` | tidak | Status WO: OPEN, ASSIGNED, IN_PROGRESS, DONE, CLOSED, CANCELLED; mode berhalaman juga menerima ACTIVE (semua yang belum selesai). |
-| `priority` | query | `string` | tidak | Prioritas WO. |
-| `type` | query | `string` | tidak | Jenis WO: PREVENTIVE (berkala) atau CORRECTIVE (perbaikan). |
+| `priority` | query | enum: `LOW`, `MEDIUM`, `HIGH`, `URGENT` | tidak | Prioritas WO. |
+| `type` | query | enum: `PREVENTIVE`, `CORRECTIVE` | tidak | Jenis WO: PREVENTIVE (berkala) atau CORRECTIVE (perbaikan). |
 | `assetId` | query | `string` | tidak | Saring per aset. |
 | `assignedToId` | query | `string` | tidak | Saring per teknisi (user id). |
-| `mine` | query | `string` | tidak | true = hanya WO yang ditugaskan ke pemanggil. |
-| `page` | body | `number` | tidak | Bila diisi → mode berhalaman {data,total,page,limit}; bila kosong → array polos semua WO (mode legacy). |
-| `limit` | body | `number` | tidak | Ukuran halaman (maks 200) — hanya berlaku bila page diisi. |
-| `status` | body | `string` | tidak | Status WO: OPEN, ASSIGNED, IN_PROGRESS, DONE, CLOSED, CANCELLED; mode berhalaman juga menerima ACTIVE (semua yang belum selesai). |
-| `priority` | body | enum: `LOW`, `MEDIUM`, `HIGH`, `URGENT` | tidak | Prioritas WO. |
-| `type` | body | enum: `PREVENTIVE`, `CORRECTIVE` | tidak | Jenis WO: PREVENTIVE (berkala) atau CORRECTIVE (perbaikan). |
-| `assetId` | body | `string` | tidak | Saring per aset. |
-| `assignedToId` | body | `string` | tidak | Saring per teknisi (user id). |
-| `mine` | body | enum: `true`, `false` | tidak | true = hanya WO yang ditugaskan ke pemanggil. |
-| `due` | body | enum: `overdue`, `dueSoon` | tidak | overdue = lewat jatuh tempo, dueSoon = segera jatuh tempo (mode berhalaman). |
-| `startDate` | body | `date` | tidak | Tanggal lapor mulai (YYYY-MM-DD), mode berhalaman. |
-| `endDate` | body | `date` | tidak | Tanggal lapor akhir (YYYY-MM-DD), mode berhalaman. |
-| `search` | body | `string` | tidak | Cari kode/judul/aset (mode berhalaman). |
-| `sort` | body | `string` | tidak | Kolom urut: code\|reportedAt\|dueAt\|priority\|status; awalan "-" = menurun. |
+| `mine` | query | enum: `true`, `false` | tidak | true = hanya WO yang ditugaskan ke pemanggil. |
+| `limit` | query | `number` | tidak | Ukuran halaman (maks 200) — hanya berlaku bila page diisi. |
+| `due` | query | enum: `overdue`, `dueSoon` | tidak | overdue = lewat jatuh tempo, dueSoon = segera jatuh tempo (mode berhalaman). |
+| `startDate` | query | `date` | tidak | Tanggal lapor mulai (YYYY-MM-DD), mode berhalaman. |
+| `endDate` | query | `date` | tidak | Tanggal lapor akhir (YYYY-MM-DD), mode berhalaman. |
+| `search` | query | `string` | tidak | Cari kode/judul/aset (mode berhalaman). |
+| `sort` | query | `string` | tidak | Kolom urut: code\|reportedAt\|dueAt\|priority\|status; awalan "-" = menurun. |
 
 **Contoh pemanggilan**
 
@@ -6748,7 +6639,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 {
   "tool": "gm_wo_list",
   "args": {
-    "page": "<page>",
+    "page": 1,
     "status": "<status>"
   }
 }
@@ -6759,7 +6650,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array WO atau {data,total,page,limit}; tiap WO membawa aset, jumlah part/foto, totalCost (>"
 }
 ```
@@ -6772,7 +6663,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Memulai pengerjaan WO: ASSIGNED → IN_PROGRESS dan mencatat waktu mulai.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Catatan akses:** Hanya teknisi yang ditugaskan pada WO tersebut (403 untuk user lain, termasuk Admin).
@@ -6796,12 +6687,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Mulai pengerjaan Work Order <id>. Setujui?"
@@ -6825,7 +6715,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** KPI Work Order untuk filter yang sama dengan daftar berhalaman: jumlah, aktif, terlambat, selesai bulan ini, dan total biaya.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_maintenance` / `view`)
 - **Handler:** `GET /api/ga/maintenance/work-orders/summary` (src/routes/ga/maintenance.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -6834,15 +6724,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `status` | body | `string` | tidak | Status WO: OPEN, ASSIGNED, IN_PROGRESS, DONE, CLOSED, CANCELLED; mode berhalaman juga menerima ACTIVE (semua yang belum selesai). |
-| `priority` | body | `string` | tidak | Prioritas WO. |
-| `type` | body | `string` | tidak | Jenis WO: PREVENTIVE (berkala) atau CORRECTIVE (perbaikan). |
-| `assetId` | body | `string` | tidak | Saring per aset. |
-| `mine` | body | enum: `true`, `false` | tidak | true = hanya WO yang ditugaskan ke pemanggil. |
-| `due` | body | enum: `overdue`, `dueSoon` | tidak | overdue = lewat jatuh tempo, dueSoon = segera jatuh tempo (mode berhalaman). |
-| `startDate` | body | `date` | tidak | Tanggal lapor mulai (YYYY-MM-DD), mode berhalaman. |
-| `endDate` | body | `date` | tidak | Tanggal lapor akhir (YYYY-MM-DD), mode berhalaman. |
-| `search` | body | `string` | tidak | Cari kode/judul/aset (mode berhalaman). |
+| `status` | query | `string` | tidak | Status WO: OPEN, ASSIGNED, IN_PROGRESS, DONE, CLOSED, CANCELLED; mode berhalaman juga menerima ACTIVE (semua yang belum selesai). |
+| `priority` | query | `string` | tidak | Prioritas WO. |
+| `type` | query | `string` | tidak | Jenis WO: PREVENTIVE (berkala) atau CORRECTIVE (perbaikan). |
+| `assetId` | query | `string` | tidak | Saring per aset. |
+| `mine` | query | enum: `true`, `false` | tidak | true = hanya WO yang ditugaskan ke pemanggil. |
+| `due` | query | enum: `overdue`, `dueSoon` | tidak | overdue = lewat jatuh tempo, dueSoon = segera jatuh tempo (mode berhalaman). |
+| `startDate` | query | `date` | tidak | Tanggal lapor mulai (YYYY-MM-DD), mode berhalaman. |
+| `endDate` | query | `date` | tidak | Tanggal lapor akhir (YYYY-MM-DD), mode berhalaman. |
+| `search` | query | `string` | tidak | Cari kode/judul/aset (mode berhalaman). |
 | `assignedToId` | query | `string` | tidak | Saring per teknisi (user id). |
 
 **Contoh pemanggilan**
@@ -6862,7 +6752,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{count, active, overdue, doneThisMonth, totalCost}.>"
 }
 ```
@@ -6879,7 +6769,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menyetujui MR: SUBMITTED menjadi APPROVED, mencatat penyetuju dan waktu. Setelah APPROVED barulah pengadaan per item dan penerimaan barang dapat dilakukan. Memakai izin edit modul ga_material_request (tidak ada capability/antrian approval terpisah).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Catatan akses:** Siapa pun dengan izin edit modul ga_material_request dapat menyetujui, termasuk pemohon sendiri (tidak ada pemisahan tugas di kode).
@@ -6903,12 +6793,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "SETUJUI MR <id>. Setujui?"
@@ -6931,7 +6820,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membatalkan MR berstatus DRAFT, SUBMITTED, atau APPROVED menjadi CANCELLED. MR REJECTED/CANCELLED/FULFILLED/PAID tidak bisa dibatalkan. Stok yang sudah diterima per item TIDAK dikembalikan.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `PATCH /api/ga/material-requests/:id/cancel` (src/routes/ga/materialRequest.ts)
@@ -6954,12 +6843,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "BATALKAN MR <id>. Setujui?"
@@ -6980,7 +6868,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membuat MR sparepart baru berstatus DRAFT (kode otomatis MR-TAHUN-NNNN), standalone atau terhubung work order/aset. Belum ada efek stok.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `POST /api/ga/material-requests` (src/routes/ga/materialRequest.ts)
@@ -7024,10 +6912,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buat permintaan barang untuk {machineTarget} dengan [...] item. Setujui?"
+  "status": 200,
+  "data": "<Objek {id, code} MR yang dibuat.>"
 }
 ```
 
@@ -7048,7 +6934,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Membuat MR DRAFT langsung dari sebuah work order: workOrderId dan aset diisi otomatis dari WO; body cukup items (+ machineTarget/notes).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `POST /api/ga/material-requests/from-work-order/:workOrderId` (src/routes/ga/materialRequest.ts)
@@ -7092,10 +6978,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buat MR dari work order <id> dengan [...] item. Setujui?"
+  "status": 200,
+  "data": "<Objek {id, code} MR yang dibuat.>"
 }
 ```
 
@@ -7115,7 +6999,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Detail satu MR: header, aset, referensi work order, dan semua item beserta status pengadaan per item (vendor, harga, nomor PO, qty diterima, lokasi tujuan).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_material_request` / `view`)
 - **Handler:** `GET /api/ga/material-requests/:id` (src/routes/ga/materialRequest.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -7142,7 +7026,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek MR lengkap dengan items.>"
 }
 ```
@@ -7159,7 +7043,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Daftar Permintaan Barang (MR) sparepart EAM. Tanpa page: array terbaru dahulu dengan filter status/workOrderId/mine. Dengan page: {data,total,page,limit} dengan filter assetId, tanggal, pencarian, sort, dan data pemohon.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_material_request` / `view`)
 - **Handler:** `GET /api/ga/material-requests` (src/routes/ga/materialRequest.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -7196,7 +7080,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array MR (atau {data,total,page,limit}) dengan kode MR-YYYY-NNNN, status, item ringkas.>"
 }
 ```
@@ -7213,7 +7097,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mencatat proses pengadaan satu item MR: vendor, harga satuan, nomor PO, dan status pengadaan (REQUESTED, QUOTED, ORDERED, CANCELLED). Status RECEIVED tidak boleh diset di sini (gunakan gmr_receive_item). Tidak mengubah stok. Harga satuan (x qty) menjadi nilai tagihan EAM jenis MATERIAL_REQUEST di Pengajuan Pembayaran.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `PATCH /api/ga/material-requests/:id/items/:itemId/procurement` (src/routes/ga/materialRequest.ts)
@@ -7244,12 +7128,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Update pengadaan item <id> MR <id>: vendor {vendorName}, harga {unitPrice}. Setujui?"
@@ -7273,7 +7156,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menerima barang satu item MR ke stok inventaris GA secara atomik: (bila perlu membuat item inventaris baru) menambah stok lokasi tujuan, mencatat mutasi IN referensi MR_<kode>, menandai item RECEIVED; bila semua item RECEIVED/CANCELLED maka MR menjadi FULFILLED. Hanya untuk MR APPROVED.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `PATCH /api/ga/material-requests/:id/items/:itemId/receive` (src/routes/ga/materialRequest.ts)
@@ -7306,12 +7189,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Terima 1 barang item <id> MR <id> ke lokasi <id>. Setujui?"
@@ -7342,7 +7224,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Menolak MR: SUBMITTED menjadi REJECTED dengan alasan wajib; mencatat penolak dan waktu.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `PATCH /api/ga/material-requests/:id/reject` (src/routes/ga/materialRequest.ts)
@@ -7367,12 +7249,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "TOLAK MR <id> dengan alasan: <reason>. Setujui?"
@@ -7395,7 +7276,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengajukan MR: status DRAFT menjadi SUBMITTED (menunggu persetujuan). Tanpa efek stok/GL.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `PATCH /api/ga/material-requests/:id/submit` (src/routes/ga/materialRequest.ts)
@@ -7423,10 +7304,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ajukan MR <id> untuk persetujuan. Setujui?"
+  "status": 200,
+  "data": "<Objek {id, status}.>"
 }
 ```
 
@@ -7446,7 +7325,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Jumlah MR per status (DRAFT..PAID, CANCELLED) untuk filter yang sama dengan daftar berhalaman (filter status diabaikan agar semua status tetap terhitung).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_material_request` / `view`)
 - **Handler:** `GET /api/ga/material-requests/summary` (src/routes/ga/materialRequest.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -7479,7 +7358,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {total, byStatus:{DRAFT,SUBMITTED,APPROVED,REJECTED,FULFILLED,PAID,CANCELLED}}.>"
 }
 ```
@@ -7492,7 +7371,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Ringkasan:** Mengubah header dan MENGGANTI seluruh daftar item MR. Hanya untuk MR berstatus DRAFT.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `PUT /api/ga/material-requests/:id` (src/routes/ga/materialRequest.ts)
@@ -7537,10 +7416,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ubah MR <id> (ganti seluruh item). Setujui?"
+  "status": 200,
+  "data": "<Objek {id}.>"
 }
 ```
 

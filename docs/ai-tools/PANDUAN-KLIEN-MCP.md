@@ -54,7 +54,7 @@ curl -s ENTARIS_URL/mcp -H "Authorization: Bearer entmcp_..." \
 
 ### Mode ringkas (compact)
 
-`tools/list` penuh untuk Admin sekitar 445 KB (+-465 definisi), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
+`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->546<!--/--> definisi (ratusan KB), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
 
 `cari_tool` menerima permintaan sehari-hari dalam bahasa Indonesia atau Inggris, mis. "buat faktur penjualan". Yang dibandingkan kata utuh beserta padanannya (faktur = invoice, pemasok = supplier); yang disebut lebih dulu dan yang ada di nama tool berbobot lebih besar. Imbuhan, bahasa obrolan ("batalin SJ"), singkatan (SO, PO, STT, SJ, PI), dan salah ketik satu huruf dikenali; tanpa kata kerja, jumlah ("8 ton") dibaca sebagai mencatat dan waktu ("bulan ini") sebagai melihat. Beberapa jenis kalimat dibaca utuh: keputusan pelanggan atas penawaran, dokumen untuk diteruskan ("minta file invoice"), data baru beserta rinciannya, kewajiban yang akan datang, dan bahan yang menjadi hasil produksi. Pencarian bisa meleset: bila tool yang dicari tidak ada di hasil teratas, sebut tindakan dan nama dokumennya atau isi `toolset`. Hanya 500 karakter pertama dari `query` yang dibaca; bila terpotong, `hint` menyebutkannya.
 
@@ -246,8 +246,9 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 ## 6. Alur persetujuan (uji akhir)
 
 1. Pengguna level Standar meminta tindakan kritis lewat chat; hasil tool `pending_approval` + teks konfirmasi.
-2. Admin membuka *Persetujuan* di Entaris: baris **Permintaan AIRA** (teks konfirmasi, argumen, siapa/channel/token) -> **Setuju** menjalankan permintaan sebagai pengaju asli; **Tolak** tidak menjalankan apa pun.
-3. Jejak: *Pengaturan > AIRA (MCP) > Riwayat panggilan* (keputusan, dokumen dan nilainya, link ke persetujuan, unduh CSV) dan *Jejak Audit* (`via=mcp`, token, channel).
+2. Admin membuka *Persetujuan* di Entaris: baris **Permintaan AIRA** (teks konfirmasi, argumen, siapa/channel/token) -> **Setuju** menjalankan permintaan sebagai pengaju asli; **Tolak** tidak menjalankan apa pun. Bila eksekusinya terputus tanpa jawaban, permintaannya menjadi **Perlu Cek**: orang memeriksa datanya, lalu memilih "sudah tercatat" atau "belum tercatat". Agen tidak bisa memutuskannya.
+3. Pengguna level Langsung tidak melewati langkah 1 dan 2: panggilannya dijalankan saat itu juga. Persetujuan dokumen dari rutenya sendiri tetap berlaku di level ini: misalnya `pi_create` oleh peran tanpa `approval.bypass` dijawab 202 `pendingApproval`, dan Invoice-nya baru ada sesudah disetujui. Dokumen tiap tool menyebutnya.
+4. Jejak: *Pengaturan > AIRA (MCP) > Riwayat panggilan* (keputusan, dokumen dan nilainya, link ke persetujuan, unduh CSV) dan *Jejak Audit* (`via=mcp`, token, channel). Super-admin juga menerima ringkasan harian pukul 17.00 WIB.
 
 ## 7. Pemecahan masalah
 
@@ -270,6 +271,8 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `500 internal_error` pada setiap panggilan ber-assertion, padahal tokennya aktif | signing secret tersimpan tidak terbaca karena `MCP_SECRET_KEY` (atau `JWT_SECRET`) berubah; kembalikan kunci lama atau **Putar secret** (bagian 8) |
 | `504` atau halaman galat proxy | batas waktu proxy lebih pendek dari 60 detik server (bagian 8); transaksinya mungkin tetap tercatat, periksa datanya sebelum mengulang |
 | Tool tidak muncul di `tools/list` | level AIRA `Baca saja`, role tak punya izin modul/capability, tool dinonaktifkan di override, atau mode ringkas aktif (pakai `cari_tool`) |
+| Hasil `needs_check: true` (`OUTCOME_UNCERTAIN`) | jawaban rutenya tidak sampai; transaksinya mungkin sudah tercatat, atau masih berjalan dan belum terlihat. Tunggu beberapa menit, lalu kirim lagi panggilan yang persis sama dengan `idempotencyKey` yang sama: tidak dijalankan lagi, dan hasil aslinya diberikan bila sudah ada. Bila tetap belum pasti, periksa dengan tool di `periksa_dengan`. Baru bila datanya memang belum ada, kirim dengan `sudahDicek: true` dan `idempotencyKey` baru; ini benar-benar dijalankan |
+| Sebuah kolom tidak ikut kosong | `null` dan `''` dianggap tidak dikirim; pakai `kosongkan: ["dueDate"]`. Lihat `argumen_diabaikan` di jawabannya |
 | Hasil `isError` "Argumen tidak valid" | enum/wajib salah; baca `dokumen_tool` |
 | Hasil `pending_approval` padahal ingin langsung | level `Standar` (kritis dan tulis di luar draf dan langkah ringan selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
 | `IDEMPOTENCY_KEY_REQUIRED` | Admin menyalakan pengaman "Panggilan tulis wajib membawa kunci pengulangan"; kirim `idempotencyKey` baru per transaksi, sama persis saat mengulang |

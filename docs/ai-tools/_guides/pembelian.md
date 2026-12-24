@@ -1,8 +1,8 @@
-Toolset **pembelian** memungkinkan AIRA melihat dan menjalankan rantai pengadaan Entaris: Purchase Order (PO), Penerimaan Barang (STT/BPB), Invoice Pembelian (PI), Retur Pembelian (RB), dan Uang Muka Vendor. Tool baca (daftar, detail, ringkasan, pratinjau three-way match) aman dipanggil otomatis. Tool tulis membuat dokumen perencanaan atau posting ke stok dan buku besar, sehingga setiap penulisan melewati konfirmasi/persetujuan; pembatalan dan pembayaran selalu bertingkat kritis.
+Toolset **pembelian** memungkinkan AIRA melihat dan menjalankan rantai pengadaan Entaris: Purchase Order (PO), Penerimaan Barang (STT/BPB), Invoice Pembelian (PI), Retur Pembelian (RB), dan Uang Muka Vendor. Tool baca (daftar, detail, ringkasan, pratinjau three-way match) aman dipanggil otomatis. Tool tulis membuat dokumen perencanaan atau posting ke stok dan buku besar, dan pembatalan serta pembayaran bertingkat kritis; mana yang menunggu persetujuan bergantung pada level AIRA penggunanya.
 
 ### Alur bisnis
 
-Rantai dokumen pembelian (Phase 4+). Setiap langkah **independen**: PO boleh dilewati, dan PI boleh dibuat tanpa STT (mode legacy/standalone).
+Rantai dokumen pembelian (Phase 4+). Setiap langkah **independen**: PO boleh dilewati, dan PI tanpa STT hanya untuk baris jasa, biaya, atau aset tetap. Barang persediaan selalu masuk lewat STT; PI tidak pernah menambah stok.
 
 ```
 PO (perencanaan, tanpa GL/stok)
@@ -87,7 +87,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - Sebelum `pi_revise_price`, `pi_revise_preview` menghitung revisi yang sama tanpa menyimpan apa pun (transaksi dibatalkan) dan tanpa antrian: selisih total, porsi stok/5.11/akun baris jasa, grand total dan sisa hutang baru. Penolakannya sama dengan revisi sungguhan. Riwayat revisi ada di `revisions` pada `pi_get`.
 - `pret_create` non-bypass: antrian `PurchaseReturn` (HTTP 202) sesudah cek yang sama dengan posting kecuali stok; nilai dihitung ulang dari sumbernya saat disetujui (penolakan saat itu membuat pengajuan tetap Pending). Pengajuan yang diminta revisi bisa diajukan ulang dengan payload yang diperbaiki.
 - PO: persetujuan berbasis `ApprovalRule` (nilai minimum), bukan role. Hasil: PO Draft + `approvalStatus=Pending`.
-- Pembatalan (`po_cancel`, `po_close`, `gr_cancel`, `pi_cancel`, `pret_cancel`, `vdep_apply_cancel`, `vdep_refund_payment_cancel`, `vdep_refund_cancel`) butuh capability `doc.cancel` (default hanya Admin). Catatan: `vdep_cancel` (batal uang muka) **tidak** dijaga capability, hanya izin edit modul `vendor_deposit`.
+- Pembatalan (`po_cancel`, `po_close`, `gr_cancel`, `pi_cancel`, `pret_cancel`, `vdep_apply_cancel`, `vdep_cancel`, `vdep_refund_payment_cancel`, `vdep_refund_cancel`) butuh capability `doc.cancel` (default Admin dan Accountant).
 - STT dan `vdep_apply`/`vdep_refund` tidak melewati antrian approval: langsung memposting.
 
 ### Jebakan umum
@@ -111,7 +111,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | PO Umum / PO Khusus | `partyId` kosong / terisi |
 | Tutup PO (short-close) | `po_close`, `closedAt` |
 | STT / BPB / Penerimaan Barang | `GoodsReceipt`, nomor `STT-...`; STT/BPB = Bukti Penerimaan Barang (dokumen yang sama) |
-| Hutang Belum Tagih / accrual | akun 2.1.5, dibentuk saat STT, dibalik saat PI |
+| Hutang Belum Tagih / accrual | akun sistem `ACCRUED_PAYABLE` (bawaan 2.2.3), dibentuk saat STT, dibalik saat PI |
 | PI / Faktur Pembelian | `PurchaseInvoice`, nomor `PI-...`, status `Draft/Submitted/PartiallyPaid/Paid/Overdue/Cancelled` |
 | Hutang Usaha / AP | akun 2.1.1, `outstanding` pada PI |
 | Selisih Harga Pembelian | akun 5.11 (varian harga STT vs PI, revisi harga) |

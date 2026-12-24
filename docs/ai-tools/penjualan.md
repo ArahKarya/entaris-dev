@@ -2,11 +2,11 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/penjualan` · 98 tool (read 42, write 36, critical 20)
+98 tool (read 42, write 36, critical 20)
 
 ## Tujuan
 
-Toolset **penjualan** memungkinkan AIRA membaca dan mengoperasikan siklus penjualan Entaris: Inquiry (permintaan prospek), Penawaran (Quotation), Pesanan Penjualan (Sales Order/SO), Surat Jalan (Delivery Order/DO) termasuk Surat Jalan Sementara (SJS), Invoice Penjualan, Retur Penjualan, dan Uang Muka Pelanggan. Hampir semua tool baca (daftar, detail, ringkasan) aman dipanggil otomatis; tool tulis dipisah menurut dampaknya: dokumen non-posting (draft/status) versus tool yang memposting stok atau jurnal (invoice, DO, retur, uang muka), yang selalu berisiko `critical` atau butuh konfirmasi. Master item jasa (`svc_*`) tercatat di toolset master-data tetapi dipakai pada baris invoice.
+Toolset **penjualan** memungkinkan AIRA membaca dan mengoperasikan siklus penjualan Entaris: Inquiry (permintaan prospek), Penawaran (Quotation), Pesanan Penjualan (Sales Order/SO), Surat Jalan (Delivery Order/DO) termasuk Surat Jalan Sementara (SJS), Invoice Penjualan, Retur Penjualan, dan Uang Muka Pelanggan. Hampir semua tool baca (daftar, detail, ringkasan) aman dipanggil otomatis; tool tulis dipisah menurut dampaknya: dokumen non-posting (draft/status) versus tool yang memposting stok atau jurnal (invoice, DO, retur, uang muka), yang berisiko `critical` (menunggu persetujuan di level Standar, langsung di level Langsung). Master item jasa (`svc_*`) tercatat di toolset master-data tetapi dipakai pada baris invoice.
 
 ## ALUR BISNIS
 
@@ -59,7 +59,7 @@ Biaya (HPP) baris dari DO = seluruh nilai mutasi Keluar SJ itu (berapa pun qty i
 
 - **Retur Penjualan** (`sret_create`): bila role pemanggil tidak punya capability `approval.bypass` (default hanya Admin), dokumen TIDAK dibuat; payload masuk antrian `ApprovalRequest` tipe `SalesReturn` (HTTP 202) dan dieksekusi saat disetujui (aktor = pengaju). Admin/role bypass langsung memposting (201).
 - **Surat Jalan** (`do_create`): antrian approval tipe `DeliveryOrder` hanya muncul pada kasus stok minus: `allowNegativeStock=true` tanpa capability `inventory.negative_stock`. Perhatikan: `so_generate_do` dan `do_update` TIDAK mengantrikan approval — keduanya menolak dengan 403 bila bypass stok minus diminta tanpa capability.
-- **Pembatalan** memakai capability `doc.cancel` (default hanya Admin): `quot_cancel`, `do_cancel`, `si_cancel`, `sret_cancel`, `cdep_apply_cancel`, `cdep_refund_payment_cancel`, `cdep_refund_cancel`, `si_close_remainder_cancel`, `tdn_cancel`, `svc_delete`. Pengecualian yang tidak ber-capability: `so_cancel` dan `cdep_cancel` (hanya izin edit modul) — pertimbangkan ini saat mengatur tier tool.
+- **Pembatalan** memakai capability `doc.cancel` (default Admin dan Accountant): `quot_cancel`, `proforma_cancel`, `do_cancel`, `si_cancel`, `sret_cancel`, `cdep_cancel`, `cdep_apply_cancel`, `cdep_refund_payment_cancel`, `cdep_refund_cancel`, `si_close_remainder_cancel`, `tdn_cancel`, `svc_delete`. `do_update` juga membutuhkannya. `so_cancel` tidak: cukup izin edit modulnya.
 - Keputusan approval dilakukan di toolset persetujuan; tool penjualan hanya mengantrikan.
 
 ### CRM: tindak lanjut dan catat lewat chat
@@ -229,7 +229,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Memakai uang muka pelanggan untuk melunasi (sebagian) Invoice Penjualan pada tanggal tertentu (tanggal akuntansi, wajib diisi). Memposting jurnal; outstanding & status invoice diperbarui.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`)
 - **Catatan akses:** Risiko direklasifikasi dari write: memposting jurnal.
@@ -259,12 +259,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Pakai uang muka 00000000-0000-0000-0000-000000000000 Rp 1 untuk invoice 00000000-0000-0000-0000-000000000000 pada tanggal 2026-01-31?"
@@ -302,7 +301,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membatalkan pemakaian uang muka pada invoice: jurnal aplikasi dibalik, outstanding invoice dipulihkan.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/customer-deposits/apply/:id/cancel` (src/routes/customerDeposits.ts)
@@ -326,12 +325,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan pemakaian uang muka (aplikasi <id>)?"
@@ -365,7 +363,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Saldo uang muka satu pelanggan: daftar uang muka Submitted yang masih bersisa (>0) dengan jumlah terpakai/sisa, dan total saldo.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `view`)
 - **Handler:** `GET /api/customer-deposits/balance/:partyId` (src/routes/customerDeposits.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -392,7 +390,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: [{id,paymentNumber,date,amount,totalApplied,remaining,referenceNo,account}], total>"
 }
 ```
@@ -405,7 +403,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membatalkan uang muka pelanggan: jurnal penerimaan dibalik, saldo uang muka pelanggan berkurang, status Cancelled. Ditolak bila sudah dipakai pada Invoice atau sudah pernah di-refund. Uang muka lama tanpa jurnal ditolak (DEPOSIT_LEGACY_NO_JOURNAL; perbaiki lewat saldo awal pihak). Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`, capability `doc.cancel`)
 - **Handler:** `PATCH /api/customer-deposits/:id/cancel` (src/routes/customerDeposits.ts)
@@ -429,12 +427,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan uang muka pelanggan <id> (jurnal dibalik)?"
@@ -472,7 +469,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar uang muka pelanggan (Payment tipe CustomerDeposit) beserta angka terpakai/refund/sisa. Tanpa page: semua baris { data }; dengan page: paging + status turunan (Active/PartiallyUsed/FullyUsed).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `view`)
 - **Handler:** `GET /api/customer-deposits` (src/routes/customerDeposits.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -507,7 +504,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: Deposit[] (amount, refundedAmount, totalApplied, remaining, state), total?, page?,>"
 }
 ```
@@ -520,7 +517,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menyelesaikan sisa uang muka Customer pada tanggal tertentu: offset ke piutang (ke Invoice yang dipilih lewat allocations, atau FIFO ke Invoice terbuka bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau refund tunai ke kas/bank. Total offset+refund tidak boleh melebihi sisa uang muka. Offset dibatalkan per aplikasi lewat cdep_apply_cancel; refund kas lewat cdep_refund_payment_cancel (refund lama tanpa dokumen: cdep_refund_cancel). Refund kas dibuat sebagai dokumen Pembayaran bernomor PAY (tipe CustomerDepositRefund, induknya uang muka ini) dan butuh izin modul Pembayaran (edit) serta capability deposit.refund; offset saja tidak.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`)
 - **Handler:** `POST /api/customer-deposits/:id/refund` (src/routes/customerDeposits.ts)
@@ -552,12 +549,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Selesaikan uang muka <id> pada tanggal 2026-01-31: offset piutang Rp {offsetAmount}, refund kas Rp {cashAmount}?"
@@ -600,7 +596,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membatalkan satu refund kas uang muka pelanggan lewat ID jurnalnya (untuk refund lama yang hanya berupa jurnal; jurnal milik dokumen refund PAY membatalkan dokumen itu): jurnal refund di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka pelanggan dipulihkan. Pakai journalEntryId dari cdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (cdep_cancel). Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/customer-deposits/:id/refunds/:journalId/cancel` (src/routes/customerDeposits.ts)
@@ -626,12 +622,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan refund <id> dari uang muka pelanggan <id>? Jurnal refund di-void dan saldo uang muka dipulihkan."
@@ -668,7 +663,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar refund kas satu uang muka pelanggan (dokumen refund PAY dan jurnal refund lama), terbaru dulu, termasuk yang sudah dibatalkan: nomor jurnal, tanggal, jumlah, akun kas/bank, status, dan siapa/alasan pembatalannya. Jurnal lama tanpa tanda sumber hanya tampil bila bentuknya persis jurnal refund modul Uang Muka (jurnal manual bernarasi serupa tidak ikut).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `view`)
 - **Handler:** `GET /api/customer-deposits/:id/refunds` (src/routes/customerDeposits.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -695,7 +690,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: [{ refundPaymentId, paymentNumber, journalEntryId, entryNumber, date, amount, stat>"
 }
 ```
@@ -712,7 +707,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membatalkan satu dokumen refund kas uang muka pelanggan (Pembayaran PAY tipe CustomerDepositRefund): dokumen Cancelled, jurnal JV-<PAY> di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka pelanggan dipulihkan. Pakai refundPaymentId dari cdep_refund_list (refund lama tanpa dokumen: cdep_refund_cancel). Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (cdep_cancel). Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/customer-deposits/refunds/:id/cancel` (src/routes/customerDeposits.ts)
@@ -736,12 +731,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan dokumen refund <id> uang muka pelanggan? Jurnal refund di-void dan saldo uang muka dipulihkan."
@@ -776,7 +770,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Ringkasan KPI uang muka pelanggan (total, terpakai, sisa, jumlah per status turunan) untuk filter yang sama dengan mode paging cdep_list.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `view`)
 - **Handler:** `GET /api/customer-deposits/summary` (src/routes/customerDeposits.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -808,7 +802,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Total uang muka, terpakai, refund, sisa, dan hitungan per state.>"
 }
 ```
@@ -821,7 +815,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mencatat aktivitas sales (telepon, WA, kunjungan, email, catatan) pada Customer dan/atau Inquiry, opsional dengan tanggal follow-up berikutnya. Pada Inquiry: tanggal berikutnya menjadi follow-up Inquiry; tanpa tanggal, follow-up Inquiry dianggap selesai; Inquiry Baru menjadi Diproses. Pada Customer: follow-up Customer sebelumnya dianggap selesai.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `POST /api/crm/activities` (src/routes/crm.ts)
@@ -858,10 +852,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Catat aktivitas Telepon: <summary> (follow-up berikutnya: {nextFollowUpDate})?"
+  "status": 200,
+  "data": "<Aktivitas yang dibuat (id, type, summary, nextFollowUpDate, party, inquiry, contact).>"
 }
 ```
 
@@ -882,7 +874,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menghapus aktivitas sales. Hanya pencatatnya, atau pemegang capability doc.cancel.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `DELETE /api/crm/activities/:id` (src/routes/crm.ts)
@@ -905,12 +897,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus aktivitas 00000000-0000-0000-0000-000000000000?"
@@ -927,7 +918,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Detail satu aktivitas sales: jenis, ringkasan, hasil, tanggal follow-up, Customer, Inquiry, kontak, dan pencatat.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/activities/:id` (src/routes/crm.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -954,7 +945,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Aktivitas dengan party, inquiry, contact, creator.>"
 }
 ```
@@ -965,7 +956,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Riwayat aktivitas sales (telepon, WA, kunjungan, email, catatan) untuk satu Customer atau satu Inquiry, terbaru di atas.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/activities` (src/routes/crm.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -996,7 +987,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: [{id, type, summary, outcome, occurredAt, nextFollowUpDate, followUpDoneAt, source>"
 }
 ```
@@ -1009,7 +1000,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menambah kontak PIC pada Customer. Nomor telepon dinormalkan ke 62xxx; hasil memuat peringatan bila nomor sama sudah dipakai Customer lain. Kontak pertama otomatis menjadi kontak utama.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `POST /api/crm/parties/:id/contacts` (src/routes/crm.ts)
@@ -1044,10 +1035,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Tambah kontak <name> ({phone}) ke Customer 00000000-0000-0000-0000-000000000000?"
+  "status": 200,
+  "data": "<{ contact, warning{ phoneUsedBy[] } }>"
 }
 ```
 
@@ -1063,7 +1052,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menghapus kontak PIC Customer. Aktivitas yang menyebut kontak ini tetap ada, tautan kontaknya dikosongkan.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `DELETE /api/crm/contacts/:id` (src/routes/crm.ts)
@@ -1086,12 +1075,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus kontak 00000000-0000-0000-0000-000000000000?"
@@ -1108,7 +1096,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar kontak PIC milik satu Customer (kontak utama di atas). Nomor telepon dalam format 62xxx.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/parties/:id/contacts` (src/routes/crm.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1135,7 +1123,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<[{ id, name, position, phone, email, isPrimary, notes }]>"
 }
 ```
@@ -1148,7 +1136,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengubah kontak PIC Customer (nama, jabatan, telepon, email, kontak utama, catatan). Kirim semua field yang ingin dipertahankan.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `PUT /api/crm/contacts/:id` (src/routes/crm.ts)
@@ -1183,10 +1171,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ubah kontak 00000000-0000-0000-0000-000000000000 menjadi <name> ({phone})?"
+  "status": 200,
+  "data": "<{ contact, warning{ phoneUsedBy[] } }>"
 }
 ```
 
@@ -1202,7 +1188,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar yang perlu ditindaklanjuti hari ini: inquiry jatuh tempo follow-up, follow-up Customer, Quotation terkirim tanpa jawaban, dan Customer langganan yang telat order.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/followups` (src/routes/crm.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1231,7 +1217,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ today, items: [{kind, id, partyId, partyName, title, documentNumber, dueOn, overdueDays,>"
 }
 ```
@@ -1244,7 +1230,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menandai follow-up selesai atau menundanya ke tanggal lain. kind=inquiry untuk follow-up Inquiry, kind=party untuk follow-up Customer (id aktivitas dari crm_followup_list).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `POST /api/crm/followups/settle` (src/routes/crm.ts)
@@ -1275,10 +1261,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Perbarui follow-up inquiry 00000000-0000-0000-0000-000000000000 (tunda ke: {snoozeTo})?"
+  "status": 200,
+  "data": "<{ success: true }>"
 }
 ```
 
@@ -1294,7 +1278,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengganti PIC sales banyak Customer sekaligus (maksimal 500).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `POST /api/crm/parties/bulk-owner` (src/routes/crm.ts)
@@ -1321,12 +1305,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ganti PIC sales untuk Customer terpilih menjadi 00000000-0000-0000-0000-000000000000?"
@@ -1343,7 +1326,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Ringkasan 360 derajat satu Customer: kontak, 10 aktivitas terakhir, Inquiry dan Quotation terbuka, pembelian 12 bulan, invoice terakhir, piutang (bila boleh melihat invoice), dan status radar pesan ulang.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/parties/:id/overview` (src/routes/crm.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1370,7 +1353,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ party, contacts[], activities[], activityTotal, inquiries[], quotations[], purchases{las>"
 }
 ```
@@ -1383,7 +1366,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengubah profil sales Customer: PIC sales, siklus order manual (hari) untuk radar pesan ulang, atau jeda radar sampai tanggal tertentu. Field yang tidak dikirim tidak berubah; argumen kosongkan mengosongkannya.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `PUT /api/crm/parties/:id/profile` (src/routes/crm.ts)
@@ -1416,10 +1399,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Perbarui profil sales Customer 00000000-0000-0000-0000-000000000000?"
+  "status": 200,
+  "data": "<{ id, salesOwnerId, reorderCycleDays, reorderSnoozedUntil }>"
 }
 ```
 
@@ -1435,7 +1416,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Radar pesan ulang: Customer langganan dengan siklus order (manual per Customer atau rata-rata jarak invoice) beserta status telat, tanggal order terakhir, dan nilai order rata-rata.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/reorder-radar` (src/routes/crm.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1464,7 +1445,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: [{partyId, partyName, state, orderCount, lastOrderOn, avgIntervalDays, cycleDays, >"
 }
 ```
@@ -1477,7 +1458,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar user aktif (id dan nama) untuk memilih PIC sales Customer atau Inquiry.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/sales-users` (src/routes/crm.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1498,7 +1479,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<[{ id, fullName }]>"
 }
 ```
@@ -1509,7 +1490,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Pengaturan CRM: jam dan hari pengingat pagi, batas hari Quotation tanpa jawaban, faktor toleransi dan minimal invoice radar pesan ulang.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/settings` (src/routes/crm.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1530,7 +1511,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ reminderEnabled, reminderTime, reminderDays[], quotationNoReplyDays, reorderToleranceFac>"
 }
 ```
@@ -1541,7 +1522,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengubah pengaturan CRM: jam dan hari pengingat pagi, batas hari Quotation tanpa jawaban, faktor toleransi dan minimal invoice radar pesan ulang. Butuh izin edit Pengaturan.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `crm` / `edit`)
 - **Handler:** `PUT /api/crm/settings` (src/routes/crm.ts)
@@ -1574,12 +1555,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah pengaturan CRM (pengingat <reminderTime>, aktif true)?"
@@ -1598,7 +1578,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membatalkan Surat Jalan: stok dikembalikan (per gudang), pergerakan stok ditandai batal, status Cancelled. Ditolak bila DO sudah masuk invoice.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `delivery_order` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/delivery-orders/:id/cancel` (src/routes/deliveryOrders.ts)
@@ -1621,12 +1601,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan Surat Jalan <id> (stok dikembalikan)?"
@@ -1659,7 +1638,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membuat Surat Jalan standalone: stok barang langsung keluar. Bila allowNegativeStock=true tanpa capability inventory.negative_stock, SJ tidak dibuat tetapi masuk antrian approval (HTTP 202).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
+- **Persetujuan dokumen, juga di level Langsung:** hanya bila meminta stok minus (`allowNegativeStock`) tanpa hak `inventory.negative_stock`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Catatan akses:** Risiko direklasifikasi dari write (menggerakkan stok).
@@ -1707,12 +1687,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat Surat Jalan untuk pelanggan 00000000-0000-0000-0000-000000000000 tanggal 2026-01-31 (stok akan keluar)?"
@@ -1746,7 +1725,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membuat Surat Jalan retroaktif dari Invoice Penjualan lama yang dijual langsung (invoice itu sendiri punya mutasi stok keluar aktif; SJ menyusul). Tidak menggerakkan stok lagi dan langsung tertaut ke invoice. Invoice yang ditagih dari Surat Jalan ditolak.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Handler:** `POST /api/delivery-orders/from-invoice/:invoiceId` (src/routes/deliveryOrders.ts)
@@ -1775,12 +1754,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat Surat Jalan retroaktif dari invoice <id> tanggal 2026-01-31?"
@@ -1811,7 +1789,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Detail satu Surat Jalan: baris, gudang, pergerakan stok, pelanggan, dan invoice terkait.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/delivery-orders/:id` (src/routes/deliveryOrders.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1838,7 +1816,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<DeliveryOrder lengkap (items+inventoryItem+warehouse+stockMovement, customer, invoice).>"
 }
 ```
@@ -1853,7 +1831,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar Surat Jalan (Delivery Order/pengiriman) dengan paging. Filter: status (Submitted=belum di-invoice, Invoiced=sudah di-invoice, Cancelled, Draft), pelanggan, rentang tanggal, pencarian nomor DO / nama pelanggan / no. mobil.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/delivery-orders` (src/routes/deliveryOrders.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1888,7 +1866,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: DeliveryOrder[], total, page, limit } — doNumber, pelanggan, tanggal, invoice terk>"
 }
 ```
@@ -1901,7 +1879,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengubah field header Surat Jalan saja (catatan, no. mobil, driver, penerima). Tidak mengubah item/qty, pergerakan stok, maupun biayanya. Hanya SJ berstatus Submitted di periode terbuka.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Handler:** `PATCH /api/delivery-orders/:id` (src/routes/deliveryOrders.ts)
@@ -1930,12 +1908,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah data header Surat Jalan <id>?"
@@ -1962,7 +1939,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar Surat Jalan Submitted milik satu pelanggan yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/delivery-orders/pending` (src/routes/deliveryOrders.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1989,7 +1966,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount}, customer, salesOrd>"
 }
 ```
@@ -2006,7 +1983,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengedit penuh Surat Jalan dengan biaya asli dipertahankan (nomor DO tetap): baris lama dan baru dipasangkan per item dan gudang. Baris yang tidak berubah tetap memakai pergerakan stoknya; qty turun dikembalikan pada nilai satuan asli baris itu; qty naik hanya tambahannya dinilai rata-rata saat ini (ditolak bila sudah ada barang masuk item itu sesudah baris dicatat: tambahkan selisihnya sebagai baris baru); baris dihapus dibalik sebesar nilainya; baris baru dinilai rata-rata saat ini. Untuk mengubah header saja (sopir, no. mobil, penerima, catatan) pakai do_patch. Hanya SJ Submitted yang belum masuk invoice. Customer SJ dari Sales Order atau yang tertaut Surat Jalan Sementara tidak bisa diganti. Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `delivery_order` / `edit`, capability `doc.cancel`)
 - **Catatan akses:** Risiko direklasifikasi dari write (membalik dan menerapkan ulang pergerakan stok).
@@ -2056,12 +2033,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Edit penuh Surat Jalan <id> (baris yang tidak berubah tetap memakai biaya lama)?"
@@ -2106,7 +2082,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.
 
-- **Risk / tier:** `read` / Auto (POST murni baca)
+- **Risk:** `read`, dijalankan langsung (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `sales_order` / `view`)
 - **Catatan akses:** Butuh izin view modul dokumen (laporan: modul Laporan); dicek ulang atas nama pengguna saat PDF dirender.
 - **Handler:** `POST /api/attachments/pdf-link` (src/routes/attachmentLinks.ts)
@@ -2136,7 +2112,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{url, docType, docId, mimeType:application/pdf, expiresInSeconds, oneTimeUse, warning?}.>"
 }
 ```
@@ -2149,7 +2125,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menyiapkan data awal pembuatan penawaran dari inquiry. PERHATIAN: walau metode GET, endpoint ini MEMUTASI data — bila inquiry berupa prospek tanpa partyId, otomatis dibuat master Pelanggan baru (Party Customer) dan inquiry ditautkan ke pelanggan itu.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Catatan akses:** Risiko direklasifikasi dari read (GET yang bermutasi).
@@ -2173,12 +2149,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Siapkan konversi inquiry <id> ke penawaran (dapat membuat pelanggan baru dari prospek)?"
@@ -2202,7 +2177,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mencatat inquiry baru dari calon/pelanggan (nomor INQ otomatis, status awal Baru). Barang minat boleh teks bebas (itemsMode=freetext) atau terstruktur (items[]).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `POST /api/inquiries` (src/routes/inquiries.ts)
@@ -2247,10 +2222,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Catat inquiry baru dari <prospectName> (channel {channel}) tanggal 2026-01-31?"
+  "status": 200,
+  "data": "<Objek Inquiry yang dibuat (id, inquiryNumber, status Baru, items).>"
 }
 ```
 
@@ -2274,7 +2247,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menghapus permanen sebuah inquiry (hard delete) yang belum dikonversi menjadi penawaran. Inquiry berstatus Dikonversi tidak dapat dihapus.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `DELETE /api/inquiries/:id` (src/routes/inquiries.ts)
@@ -2297,12 +2270,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus permanen inquiry <id>?"
@@ -2324,7 +2296,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Detail satu inquiry beserta baris barang, pelanggan, dan tautan penawaran bila sudah dikonversi.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/inquiries/:id` (src/routes/inquiries.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2351,7 +2323,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek Inquiry lengkap (items, party, quotation).>"
 }
 ```
@@ -2368,7 +2340,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menautkan inquiry ke penawaran yang baru dibuat; status inquiry otomatis menjadi Dikonversi dan terkunci.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `POST /api/inquiries/:id/link` (src/routes/inquiries.ts)
@@ -2393,12 +2365,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tautkan inquiry <id> ke penawaran 00000000-0000-0000-0000-000000000000 (status menjadi Dikonversi)?"
@@ -2427,7 +2398,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar inquiry (permintaan harga/prospek masuk) dengan paging. Filter: status, channel, pelanggan, rentang tanggal, dan pencarian nomor/prospek/pelanggan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/inquiries` (src/routes/inquiries.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2463,7 +2434,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: Inquiry[], total, page, limit } — tiap baris memuat nomor INQ, prospek/pelanggan, >"
 }
 ```
@@ -2476,7 +2447,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengubah status inquiry (Baru, Diproses, Hilang, Ditutup). Status Dikonversi tidak bisa diset di sini (hanya lewat inq_link) dan Hilang wajib alasan minimal 5 karakter.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `PATCH /api/inquiries/:id/status` (src/routes/inquiries.ts)
@@ -2502,12 +2473,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah status inquiry <id> menjadi Baru?"
@@ -2530,7 +2500,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Statistik inquiry per status dan tingkat konversi (%) pada rentang tanggal opsional.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/inquiries/stats` (src/routes/inquiries.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2559,7 +2529,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ counts: {Baru,Diproses,Dikonversi,Hilang,Ditutup}, total, conversionRate }.>"
 }
 ```
@@ -2572,7 +2542,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Ringkasan KPI inquiry (jumlah per status) dengan filter yang sama seperti inq_list.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/inquiries/summary` (src/routes/inquiries.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2605,7 +2575,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Hitungan inquiry per status untuk filter yang diberikan.>"
 }
 ```
@@ -2618,7 +2588,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengubah isi inquiry (penuh, bukan parsial): tanggal, kontak, channel, barang minat, catatan, follow-up. Baris items diganti seluruhnya.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `PUT /api/inquiries/:id` (src/routes/inquiries.ts)
@@ -2667,10 +2637,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ubah inquiry <id> (prospek <prospectName>)?"
+  "status": 200,
+  "data": "<Objek Inquiry setelah diubah.>"
 }
 ```
 
@@ -2689,9 +2657,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### proforma_cancel
 
-**Ringkasan:** Membatalkan proforma invoice. Ditolak bila sudah dikonversi ke Sales Invoice atau masih ada uang muka aktif tertaut yang belum direfund penuh (batalkan uang muka lewat menu Uang Muka Pelanggan dulu); uang muka yang sudah direfund penuh tidak menghalangi, dan refund-nya tidak bisa dibatalkan lagi sesudah proforma dibatalkan.
+**Ringkasan:** Membatalkan proforma invoice. Ditolak bila sudah dikonversi ke Sales Invoice atau masih ada uang muka aktif tertaut yang belum direfund penuh (batalkan uang mukanya dulu dengan cdep_cancel); uang muka yang sudah direfund penuh tidak menghalangi, dan refund-nya tidak bisa dibatalkan lagi sesudah proforma dibatalkan.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`, capability `doc.cancel`)
 - **Handler:** `PATCH /api/proforma-invoices/:id/cancel` (src/routes/proformaInvoices.ts)
@@ -2701,7 +2669,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID penawaran. |
+| `id` | path | `string` | ya | ID proforma. |
 
 **Contoh pemanggilan**
 
@@ -2714,19 +2682,18 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan proforma <id>?"
 }
 ```
 
-**Isi hasil:** Quotation berstatus Cancelled.
+**Isi hasil:** Proforma berstatus Cancelled.
 
 **Efek pembukuan/stok:** Tidak ada efek GL/stok. Status menjadi Cancelled (tidak bisa diaktifkan lagi).
 
@@ -2739,9 +2706,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### proforma_convert_payload
 
-**Ringkasan:** Data prefill untuk membuat Sales Invoice dari proforma (hanya status Sent). Menyertakan DP yang sudah dibayar; DP TIDAK otomatis diterapkan, gunakan Terapkan Uang Muka setelah invoice terbit.
+**Ringkasan:** Data prefill untuk membuat Sales Invoice dari proforma (hanya status Sent). Menyertakan DP yang sudah dibayar; DP TIDAK otomatis diterapkan, pakai cdep_apply setelah Invoice terbit.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `proforma_invoice` / `view`)
 - **Handler:** `GET /api/proforma-invoices/:id/convert-payload` (src/routes/proformaInvoices.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2750,7 +2717,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID penawaran. |
+| `id` | path | `string` | ya | ID proforma. |
 
 **Contoh pemanggilan**
 
@@ -2768,12 +2735,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
-  "data": "<{ quotationId, quotationNumber, partyId, partyName, potongan, biayaLain, terms, notes, ite>"
+  "status": 200,
+  "data": "<{ proformaId, proformaNumber, partyId, partyName, customerRefNo, potongan, biayaLain, labe>"
 }
 ```
 
-**Isi hasil:** { quotationId, quotationNumber, partyId, partyName, potongan, biayaLain, terms, notes, items[] } siap dipakai untuk si_create.
+**Isi hasil:** { proformaId, proformaNumber, partyId, partyName, customerRefNo, potongan, biayaLain, labelPotongan, labelBiaya, terms, notes, depositPaid, depositPaymentNumbers[], items[] } untuk mengisi si_create.
 
 **Error umum**
 
@@ -2785,7 +2752,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membuat Proforma Invoice (nomor PRO otomatis, status Draft): tagihan awal / permintaan DP kepada pelanggan, bisa tertaut penawaran (quotationId) atau Sales Order (salesOrderId). TIDAK ada efek stok/GL/piutang.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`)
 - **Handler:** `POST /api/proforma-invoices` (src/routes/proformaInvoices.ts)
@@ -2798,11 +2765,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `validUntil` | body | `string` | ya | Tanggal berlaku-sampai (YYYY-MM-DD); proforma Sent yang lewat tanggal ini tampil sebagai Expired. |
 | `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |
-| `items` | body | `array<object>` | ya | Baris penawaran: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. |
+| `items` | body | `array<object>` | ya | Baris proforma: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
-| `items[].warehouseId` | body | `uuid` | tidak | multi-warehouse: source for SI, destination for PI |
+| `items[].warehouseId` | body | `uuid` | tidak | Tidak dipakai di proforma (tanpa stok). |
 | `items[].serviceItemId` | body | `uuid` | tidak |  |
 | `items[].accountId` | body | `uuid` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |
@@ -2812,8 +2779,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].taxPct` | body | `number` | tidak | PPN % per baris |
 | `items[].pphPct` | body | `number` | tidak | PPh % per baris |
 | `items[].description` | body | `string` | tidak |  |
-| `items[].deliveryOrderItemId` | body | `uuid` | tidak | From-DO line: skip stock-out (DO already did); COGS is the value of the DO movement. |
-| `items[].sourceMovementId` | body | `uuid` | tidak | the sales line for Phase 6 "loaded margin" reports. |
+| `items[].deliveryOrderItemId` | body | `uuid` | tidak | Tidak dipakai di proforma (tanpa stok). |
+| `items[].sourceMovementId` | body | `uuid` | tidak | Tidak dipakai di proforma (tanpa stok). |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `potongan` | body | `number` | tidak | Potongan nominal tingkat dokumen. |
 | `biayaLain` | body | `number` | tidak | Biaya tambahan (boleh negatif). |
@@ -2850,14 +2817,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buat proforma invoice untuk pelanggan <id>, berlaku sampai <validUntil>? Tidak ada efek GL/stok/piutang. Hanya dokumen berstatus Draft."
+  "status": 200,
+  "data": "<Proforma yang dibuat (id, proformaNumber, status Draft, items, subtotal, grandTotal, reque>"
 }
 ```
 
-**Isi hasil:** Quotation yang dibuat (id, quotationNumber, status Draft, items, subtotal, grandTotal).
+**Isi hasil:** Proforma yang dibuat (id, proformaNumber, status Draft, items, subtotal, grandTotal, requestedAmount).
 
 **Efek pembukuan/stok:** Tidak ada efek GL/stok/piutang. Hanya dokumen Proforma Invoice berstatus Draft.
 
@@ -2865,14 +2830,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Prasyarat**
 
-- Tahun fiskal terbuka pada tanggal penawaran.
-- Pelanggan terdaftar.
+- Tahun buku terbuka pada tanggal proforma (kunci periode bulanan tidak berlaku).
+- Pelanggan terdaftar; sama dengan pelanggan penawaran atau Sales Order asalnya.
 
 **Error umum**
 
 - 400: format tanggal tidak valid.
 - 400: validasi body (minimal satu item).
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
+- 400: requestedAmount melebihi total proforma, validUntil sebelum date, penawaran asal Rejected/Cancelled, atau Sales Order asal Cancelled
 
 **Tool terkait:** [`proforma_send`](#proforma_send), [`proforma_update`](#proforma_update)
 
@@ -2880,7 +2846,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menghapus permanen proforma invoice berstatus Draft. Yang sudah diterbitkan harus memakai proforma_cancel.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`)
 - **Handler:** `DELETE /api/proforma-invoices/:id` (src/routes/proformaInvoices.ts)
@@ -2890,7 +2856,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID penawaran. |
+| `id` | path | `string` | ya | ID proforma. |
 
 **Contoh pemanggilan**
 
@@ -2903,12 +2869,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus permanen draft proforma <id>?"
@@ -2932,7 +2897,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Detail proforma invoice: baris, pelanggan, penawaran/SO asal, DP tertaut, status tampilan (Paid/PartiallyPaid/Expired dihitung) dan ringkasan pembayaran (DP dihitung neto refund-nya; DP yang sudah dipakai di Invoice tetap terhitung).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `proforma_invoice` / `view`)
 - **Handler:** `GET /api/proforma-invoices/:id` (src/routes/proformaInvoices.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2941,7 +2906,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID penawaran. |
+| `id` | path | `string` | ya | ID proforma. |
 
 **Contoh pemanggilan**
 
@@ -2959,22 +2924,22 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
-  "data": "<Objek Quotation lengkap.>"
+  "status": 200,
+  "data": "<Proforma lengkap (items, customer, quotation, salesOrder, salesInvoice, deposits) + paymen>"
 }
 ```
 
-**Isi hasil:** Objek Quotation lengkap.
+**Isi hasil:** Proforma lengkap (items, customer, quotation, salesOrder, salesInvoice, deposits) + payment {target, paid, remaining, paidPct} + displayStatus.
 
 **Error umum**
 
-- 404: proforma invoice tidak ditemukan.
+- 400: proforma invoice tidak ditemukan.
 
 ### proforma_link
 
 **Ringkasan:** Menautkan Sales Invoice yang baru dibuat ke proforma (proforma menjadi Converted). Dipanggil setelah si_create berhasil.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`)
 - **Handler:** `POST /api/proforma-invoices/:id/link` (src/routes/proformaInvoices.ts)
@@ -2984,7 +2949,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID penawaran. |
+| `id` | path | `string` | ya | ID proforma. |
 | `salesInvoiceId` | body | `uuid` | ya | ID Invoice Penjualan hasil konversi. |
 
 **Contoh pemanggilan**
@@ -2999,19 +2964,18 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tautkan invoice 00000000-0000-0000-0000-000000000000 ke proforma <id>?"
 }
 ```
 
-**Isi hasil:** Quotation dengan salesInvoice {id, invoiceNumber}.
+**Isi hasil:** Proforma berstatus Converted dengan salesInvoice {id, invoiceNumber}.
 
 **Efek pembukuan/stok:** Tidak ada efek GL/stok baru (invoice sudah diposting oleh si_create). Hanya mengisi salesInvoiceId/convertedAt dan status Converted pada proforma.
 
@@ -3019,20 +2983,20 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Prasyarat**
 
-- Penawaran Accepted.
-- Invoice sudah dibuat (si_create).
+- Proforma berstatus Sent.
+- Invoice sudah dibuat (si_create) untuk pelanggan yang sama dan tidak dibatalkan.
 
 **Error umum**
 
-- 400: hanya Accepted yang bisa di-link.
-- 400: sudah ter-link ke invoice lain.
-- 400: customer invoice tidak sama dengan penawaran.
+- 400: hanya proforma Sent yang bisa ditautkan.
+- 400: proforma sudah tertaut ke invoice lain, atau invoice sudah tertaut ke proforma lain.
+- 400: pelanggan invoice tidak sama dengan proforma.
 
 ### proforma_list
 
 **Ringkasan:** Daftar proforma invoice dengan paging. Filter: status (Draft/Sent/Converted/Cancelled atau turunan Paid/PartiallyPaid/Expired), pelanggan, pencarian nomor/pelanggan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `proforma_invoice` / `view`)
 - **Handler:** `GET /api/proforma-invoices` (src/routes/proformaInvoices.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3045,7 +3009,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `limit` | query | `number` | tidak | Baris per halaman (maks 500). |
 | `status` | query | enum: `Draft`, `Sent`, `Converted`, `Cancelled`, `PartiallyPaid`, `Paid`, `Expired` | tidak | Filter status. |
 | `partyId` | query | `uuid` | tidak | ID pelanggan. |
-| `search` | query | `string` | tidak | Cari nomor penawaran / nama pelanggan. |
+| `search` | query | `string` | tidak | Cari nomor proforma / nama pelanggan. |
 
 **Contoh pemanggilan**
 
@@ -3064,12 +3028,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
-  "data": "<{ data: Quotation[], total, page, limit } — nomor QO, pelanggan, status, validUntil, grand>"
+  "status": 200,
+  "data": "<{ data: proforma[] (proformaNumber, customer, status, displayStatus, payment, validUntil, >"
 }
 ```
 
-**Isi hasil:** { data: Quotation[], total, page, limit } — nomor QO, pelanggan, status, validUntil, grandTotal.
+**Isi hasil:** { data: proforma[] (proformaNumber, customer, status, displayStatus, payment, validUntil, grandTotal), total, page, limit }.
 
 **Tool terkait:** [`proforma_get`](#proforma_get)
 
@@ -3077,7 +3041,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menandai proforma invoice terkirim ke pelanggan (Draft -> Sent). Setelah itu tidak bisa diedit.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`)
 - **Handler:** `PATCH /api/proforma-invoices/:id/send` (src/routes/proformaInvoices.ts)
@@ -3087,7 +3051,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID penawaran. |
+| `id` | path | `string` | ya | ID proforma. |
 
 **Contoh pemanggilan**
 
@@ -3105,14 +3069,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Tandai proforma <id> sebagai terkirim ke pelanggan?"
+  "status": 200,
+  "data": "<Proforma berstatus Sent.>"
 }
 ```
 
-**Isi hasil:** Quotation berstatus Sent.
+**Isi hasil:** Proforma berstatus Sent.
 
 **Efek pembukuan/stok:** Tidak ada efek GL/stok/piutang. Status Draft -> Sent (sentAt terisi); setelah itu tidak bisa diedit.
 
@@ -3128,7 +3090,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengubah proforma invoice berstatus Draft (ganti baris, total, jumlah tagihan, syarat). Total dihitung ulang server.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`)
 - **Handler:** `PUT /api/proforma-invoices/:id` (src/routes/proformaInvoices.ts)
@@ -3138,15 +3100,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID penawaran. |
+| `id` | path | `string` | ya | ID proforma. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `validUntil` | body | `string` | ya | Berlaku sampai (YYYY-MM-DD). |
 | `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |
-| `items` | body | `array<object>` | ya | Baris dokumen (item). |
+| `items` | body | `array<object>` | ya | Baris proforma: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
-| `items[].warehouseId` | body | `uuid` | tidak | multi-warehouse: source for SI, destination for PI |
+| `items[].warehouseId` | body | `uuid` | tidak | Tidak dipakai di proforma (tanpa stok). |
 | `items[].serviceItemId` | body | `uuid` | tidak |  |
 | `items[].accountId` | body | `uuid` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |
@@ -3156,8 +3118,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].taxPct` | body | `number` | tidak | PPN % per baris |
 | `items[].pphPct` | body | `number` | tidak | PPh % per baris |
 | `items[].description` | body | `string` | tidak |  |
-| `items[].deliveryOrderItemId` | body | `uuid` | tidak | From-DO line: skip stock-out (DO already did); COGS is the value of the DO movement. |
-| `items[].sourceMovementId` | body | `uuid` | tidak | the sales line for Phase 6 "loaded margin" reports. |
+| `items[].deliveryOrderItemId` | body | `uuid` | tidak | Tidak dipakai di proforma (tanpa stok). |
+| `items[].sourceMovementId` | body | `uuid` | tidak | Tidak dipakai di proforma (tanpa stok). |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `potongan` | body | `number` | tidak |  |
 | `biayaLain` | body | `number` | tidak |  |
@@ -3193,14 +3155,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ubah proforma <id> untuk pelanggan <id>?"
+  "status": 200,
+  "data": "<Proforma setelah diubah (total dihitung ulang).>"
 }
 ```
 
-**Isi hasil:** Quotation setelah diubah (total dihitung ulang).
+**Isi hasil:** Proforma setelah diubah (total dihitung ulang).
 
 **Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC.
 
@@ -3209,7 +3169,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Error umum**
 
 - 400: hanya Draft yang dapat diedit.
-- 404: tidak ditemukan.
+- 400: proforma invoice tidak ditemukan.
+- 400: pelanggan proforma yang berasal dari penawaran atau Sales Order tidak bisa diganti.
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 
 **Tool terkait:** [`proforma_get`](#proforma_get)
@@ -3218,7 +3179,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menandai penawaran Sent sebagai Accepted (disetujui pelanggan). Gagal bila sudah lewat validUntil.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `PATCH /api/quotations/:id/accept` (src/routes/quotations.ts)
@@ -3246,10 +3207,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Tandai penawaran <id> diterima pelanggan?"
+  "status": 200,
+  "data": "<Quotation berstatus Accepted.>"
 }
 ```
 
@@ -3270,7 +3229,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membatalkan penawaran dari status apa pun (kecuali sudah dikonversi ke invoice). Butuh capability doc.cancel (default Admin dan Accountant).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`, capability `doc.cancel`)
 - **Handler:** `PATCH /api/quotations/:id/cancel` (src/routes/quotations.ts)
@@ -3293,12 +3252,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan penawaran <id>?"
@@ -3320,7 +3278,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengambil data awal untuk membuat Invoice Penjualan dari penawaran (pelanggan, baris, potongan, syarat). Murni baca; hanya penawaran Accepted yang belum dikonversi.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/quotations/:id/convert-payload` (src/routes/quotations.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3347,7 +3305,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ quotationId, quotationNumber, partyId, partyName, potongan, biayaLain, terms, notes, ite>"
 }
 ```
@@ -3365,7 +3323,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membuat penawaran harga (nomor QO otomatis, status Draft, non-binding). Memuat baris barang/jasa, potongan, biaya lain, syarat; total dihitung server.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `POST /api/quotations` (src/routes/quotations.ts)
@@ -3426,10 +3384,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buat penawaran untuk pelanggan <id>, berlaku sampai <validUntil>?"
+  "status": 200,
+  "data": "<Quotation yang dibuat (id, quotationNumber, status Draft, items, subtotal, grandTotal).>"
 }
 ```
 
@@ -3456,7 +3412,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menghapus permanen penawaran berstatus Draft (hard delete). Penawaran yang sudah diterbitkan harus memakai quot_cancel.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `DELETE /api/quotations/:id` (src/routes/quotations.ts)
@@ -3479,12 +3435,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus permanen draft penawaran <id>?"
@@ -3508,7 +3463,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Detail satu penawaran: baris barang/jasa, pelanggan, total, status siklus (Draft/Sent/Accepted/...), dan tautan invoice bila sudah dikonversi.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/quotations/:id` (src/routes/quotations.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3535,7 +3490,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek Quotation lengkap.>"
 }
 ```
@@ -3550,7 +3505,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menautkan Invoice Penjualan yang baru dibuat ke penawaran Accepted (convertedAt terisi). Customer invoice harus sama dengan penawaran.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `POST /api/quotations/:id/link` (src/routes/quotations.ts)
@@ -3575,12 +3530,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tautkan penawaran <id> ke invoice 00000000-0000-0000-0000-000000000000?"
@@ -3608,7 +3562,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar penawaran (quotation) dengan paging. Filter: status, pelanggan, rentang tanggal, pencarian nomor/pelanggan, urutan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/quotations` (src/routes/quotations.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3643,7 +3597,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: Quotation[], total, page, limit } — nomor QO, pelanggan, status, validUntil, grand>"
 }
 ```
@@ -3656,7 +3610,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menandai penawaran Sent sebagai Rejected (ditolak pelanggan) dengan alasan wajib.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `PATCH /api/quotations/:id/reject` (src/routes/quotations.ts)
@@ -3686,10 +3640,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Tandai penawaran <id> ditolak pelanggan dengan alasan: <reason>?"
+  "status": 200,
+  "data": "<Quotation berstatus Rejected.>"
 }
 ```
 
@@ -3707,7 +3659,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menandai penawaran Draft sebagai Sent (terkirim ke pelanggan). Harus memuat minimal satu item dan validUntil belum lewat.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `PATCH /api/quotations/:id/send` (src/routes/quotations.ts)
@@ -3735,10 +3687,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Tandai penawaran <id> sebagai terkirim ke pelanggan?"
+  "status": 200,
+  "data": "<Quotation berstatus Sent.>"
 }
 ```
 
@@ -3758,7 +3708,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Statistik penawaran: jumlah dan nilai (grand total) per status pada rentang tanggal opsional.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/quotations/stats` (src/routes/quotations.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3787,7 +3737,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ counts: per status, values: per status, ... }.>"
 }
 ```
@@ -3800,7 +3750,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Ringkasan KPI penawaran (jumlah/nilai per status, yang akan kedaluwarsa) untuk filter yang sama dengan quot_list.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/quotations/summary` (src/routes/quotations.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -3832,7 +3782,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Total jumlah dan nilai per status serta penawaran Sent yang segera berakhir.>"
 }
 ```
@@ -3845,7 +3795,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengubah penawaran (penuh; baris items diganti seluruhnya). Hanya penawaran berstatus Draft yang boleh diedit.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `PUT /api/quotations/:id` (src/routes/quotations.ts)
@@ -3908,10 +3858,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ubah penawaran <id> untuk pelanggan <id>?"
+  "status": 200,
+  "data": "<Quotation setelah diubah (total dihitung ulang).>"
 }
 ```
 
@@ -3933,7 +3881,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membatalkan Invoice Penjualan: jurnal penjualan & HPP dibalik, stok dikembalikan, Surat Jalan terkait dilepas (bisa ditagih ulang), kecuali Surat Jalan yang dibuat dari invoice itu (/from-invoice) yang ikut dibatalkan. Ditolak bila masih punya retur aktif (batalkan returnya dulu), sudah lunas (kecuali Rp 0), punya alokasi pembayaran, alokasi uang muka aktif, atau penyesuaian piutang (tutup sisa) aktif.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/sales/invoices/:id/cancel` (src/routes/sales.ts)
@@ -3957,12 +3905,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan Invoice Penjualan <id> (jurnal & stok dibalik)?"
@@ -4000,7 +3947,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menutup sisa kecil Invoice Penjualan yang tidak akan dibayar Customer (selisih transfer, pembulatan) dengan dokumen Penyesuaian Piutang ARJ-YYYYMM-NNNN. Jumlahnya selalu seluruh sisa tagihan (outstanding) saat diproses, paling banyak batas tutup sisa perusahaan (bawaan Rp 10.000, closeRemainderLimit di si_get). Invoice menjadi Paid. Selama penyesuaian aktif, Invoice tidak bisa dibatalkan atau diretur. Role tanpa approval.bypass hanya mengajukan: 202 pendingApproval (SalesInvoiceCloseRemainder), dieksekusi saat disetujui sebesar sisa tagihan yang dilihat saat pengajuan.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
+- **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`)
 - **Handler:** `POST /api/sales/invoices/:id/close-remainder` (src/routes/sales.ts)
@@ -4026,12 +3974,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tutup sisa tagihan Invoice Penjualan <id> sebagai penyesuaian piutang (DR Pembulatan / CR Piutang)?"
@@ -4066,7 +4013,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membatalkan Penyesuaian Piutang (tutup sisa) sebuah Invoice Penjualan: jurnalnya di-void dan sisa tagihan Invoice naik lagi sebesar jumlahnya. Dipakai sebelum membatalkan atau meretur Invoice itu.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/sales/invoices/:id/close-remainder/:adjustmentId/cancel` (src/routes/sales.ts)
@@ -4092,12 +4039,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan penyesuaian piutang <id> pada Invoice Penjualan <id> (sisa tagihan dibuka lagi)?"
@@ -4127,7 +4073,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membuat dan LANGSUNG memposting Invoice Penjualan (nomor SI otomatis) dari Surat Jalan: jurnal piutang/pendapatan/PPN/PPh dan jurnal HPP dari nilai Surat Jalan. Baris barang wajib dari Surat Jalan, dan tiap Surat Jalan ditagih utuh. Tidak ada status draft.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`)
 - **Catatan akses:** Risiko direklasifikasi dari write: endpoint ini memposting GL, stok, dan HPP sekaligus.
@@ -4186,12 +4132,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Terbitkan Invoice Penjualan untuk pelanggan <id> tanggal 2026-01-31 (jurnal & stok langsung diposting)?"
@@ -4234,7 +4179,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Detail satu Invoice Penjualan: baris (item, WAC, batch sumber, DO asal), pelanggan, alokasi pembayaran (dengan split), aplikasi uang muka (termasuk yang dibatalkan), dan penyesuaian piutang (tutup sisa) beserta batas tutup sisa.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `sales_invoice` / `view`)
 - **Handler:** `GET /api/sales/invoices/:id` (src/routes/sales.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -4261,7 +4206,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<SalesInvoice lengkap + paymentAllocations + depositApplications + arAdjustments[] {id, adj>"
 }
 ```
@@ -4278,7 +4223,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar Invoice Penjualan dengan paging. Filter: status, pelanggan, rentang tanggal, pencarian nomor/pelanggan, urutan (termasuk outstanding).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `sales_invoice` / `view`)
 - **Handler:** `GET /api/sales/invoices` (src/routes/sales.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -4313,7 +4258,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: SalesInvoice[], total, page, limit } — invoiceNumber, pelanggan, tanggal, dueDate,>"
 }
 ```
@@ -4326,7 +4271,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Ringkasan KPI Invoice Penjualan: jumlah, grand total, dan outstanding per status plus total jatuh tempo, untuk filter yang sama dengan si_list.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `sales_invoice` / `view`)
 - **Handler:** `GET /api/sales/invoices/summary` (src/routes/sales.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -4358,7 +4303,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Total per status {count, grandTotal, outstanding} dan blok overdue.>"
 }
 ```
@@ -4371,7 +4316,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengubah field non-finansial invoice: catatan, jatuh tempo, dan syarat. Nilai, baris, dan jurnal TIDAK berubah. Ditolak bila invoice Cancelled.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`)
 - **Handler:** `PUT /api/sales/invoices/:id` (src/routes/sales.ts)
@@ -4399,12 +4344,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah catatan/jatuh tempo/syarat invoice <id>?"
@@ -4427,7 +4371,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membatalkan Sales Order. Ditolak bila masih ada Surat Jalan aktif; batalkan SJ terlebih dahulu. Tidak butuh capability doc.cancel (hanya izin edit modul).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_order` / `edit`)
 - **Handler:** `POST /api/sales-orders/:id/cancel` (src/routes/salesOrders.ts)
@@ -4450,12 +4394,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan Sales Order <id>?"
@@ -4479,7 +4422,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membuat Sales Order (komitmen jual; nomor PSN otomatis, status Draft). Tidak memotong stok dan tidak memposting jurnal. Dapat merujuk penawaran (quotationId).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_order` / `edit`)
 - **Handler:** `POST /api/sales-orders` (src/routes/salesOrders.ts)
@@ -4533,10 +4476,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buat Sales Order untuk pelanggan <id> tanggal 2026-01-31?"
+  "status": 200,
+  "data": "<SalesOrder yang dibuat (id, soNumber, status Draft, items, subtotal, grandTotal).>"
 }
 ```
 
@@ -4562,7 +4503,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membuat Surat Jalan (DO) dari Sales Order: stok barang langsung keluar (WAC dikunci di pergerakan stok), DO ditautkan ke SO, qty terkirim & status SO (PartiallyDelivered/FullyDelivered) dihitung ulang. Over-delivery diperbolehkan. Hanya SO Submitted/PartiallyDelivered.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_order` / `edit`)
 - **Catatan akses:** Risiko direklasifikasi dari write (menggerakkan stok).
@@ -4606,12 +4547,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat Surat Jalan dari SO <id> tanggal 2026-01-31 (stok akan keluar)?"
@@ -4642,7 +4582,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Detail satu Sales Order: baris + qty terkirim, DO terkait (beserta invoice-nya), penawaran asal, dan ringkasan uang muka (diterima, terpakai, sisa, persen).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `sales_order` / `view`)
 - **Handler:** `GET /api/sales-orders/:id` (src/routes/salesOrders.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -4669,7 +4609,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<SalesOrder lengkap + depositSummary {received, applied, depositRemaining, grandTotal, rema>"
 }
 ```
@@ -4684,7 +4624,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar Sales Order (SO/Pesanan Penjualan) dengan paging. Filter: status, pelanggan, rentang tanggal, pencarian nomor SO/pelanggan/No. PO pelanggan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `sales_order` / `view`)
 - **Handler:** `GET /api/sales-orders` (src/routes/salesOrders.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -4719,7 +4659,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: SalesOrder[], total, page, limit } — nomor PSN, pelanggan, status, expectedDeliver>"
 }
 ```
@@ -4732,7 +4672,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Submit Sales Order Draft menjadi Submitted (dikunci, siap diproses menjadi Surat Jalan). Tidak ada jurnal atau mutasi stok.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_order` / `edit`)
 - **Handler:** `POST /api/sales-orders/:id/submit` (src/routes/salesOrders.ts)
@@ -4760,10 +4700,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Submit Sales Order <id> (SO akan dikunci dan siap dibuat Surat Jalan)?"
+  "status": 200,
+  "data": "<SalesOrder berstatus Submitted.>"
 }
 ```
 
@@ -4783,7 +4721,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Ringkasan KPI Sales Order (jumlah & nilai per status) untuk filter yang sama dengan so_list.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `sales_order` / `view`)
 - **Handler:** `GET /api/sales-orders/summary` (src/routes/salesOrders.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -4815,7 +4753,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Hitungan dan grandTotal per status SO.>"
 }
 ```
@@ -4828,7 +4766,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengubah Sales Order (penuh; baris diganti seluruhnya). Hanya SO berstatus Draft yang boleh diubah.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_order` / `edit`)
 - **Handler:** `PUT /api/sales-orders/:id` (src/routes/salesOrders.ts)
@@ -4884,10 +4822,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ubah Sales Order <id>?"
+  "status": 200,
+  "data": "<SalesOrder setelah diubah (total dihitung ulang).>"
 }
 ```
 
@@ -4906,7 +4842,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membatalkan Retur Penjualan: jurnal retur & jurnal HPP dibalik, stok masuk dibatalkan, kredit pelanggan hasil retur dibalik. Ditolak bila kredit sudah dipakai di faktur lain atau sudah di-refund (batalkan penggunaan atau refund-nya dulu), atau kreditnya sudah dibatalkan lewat menu Uang Muka (data lama; perbaiki lewat jurnal koreksi atau saldo awal pihak).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_return` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/sales-returns/:id/cancel` (src/routes/salesReturns.ts)
@@ -4932,12 +4868,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan Retur Penjualan <id> (jurnal & stok dibalik)?"
@@ -4974,7 +4909,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membuat Retur Penjualan terhadap satu invoice (nomor RN otomatis). Role tanpa capability approval.bypass hanya mengajukan approval (HTTP 202) dengan nilai sama dengan sret_preview — dokumen dibuat saat disetujui; role bypass langsung memposting retur. Cek angkanya dulu dengan sret_preview.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
+- **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `edit`)
 - **Catatan akses:** Role tanpa approval.bypass hanya mengantrikan approval; keputusan oleh Admin/pemegang approval.decide.
@@ -5013,12 +4949,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat Retur Penjualan untuk invoice <id> tanggal 2026-01-31?"
@@ -5058,7 +4993,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Baris invoice yang masih dapat diretur: qty asal, sudah diretur, sisa, apakah barang inventori, gudang, tarif/diskon/PPN. Dipakai sebelum membuat retur.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
 - **Handler:** `GET /api/sales-returns/eligible/:invoiceId` (src/routes/salesReturns.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5085,7 +5020,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ invoice{id,invoiceNumber,status,outstanding,grandTotal,customer}, lines[{salesInvoiceIte>"
 }
 ```
@@ -5102,7 +5037,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Detail satu Retur Penjualan beserta baris, invoice asal, dan jurnal JV-<nomor retur> (akun debit/kredit).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
 - **Handler:** `GET /api/sales-returns/:id` (src/routes/salesReturns.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5129,7 +5064,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<SalesReturn lengkap + journal (items per akun) bila ada.>"
 }
 ```
@@ -5144,7 +5079,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar Retur Penjualan dengan paging. Filter: status, pelanggan, invoice asal, rentang tanggal, pencarian nomor retur/pelanggan/invoice.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
 - **Handler:** `GET /api/sales-returns` (src/routes/salesReturns.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5180,7 +5115,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: SalesReturn[], total, page, limit } — returnNumber, invoice asal, total retur, sta>"
 }
 ```
@@ -5193,7 +5128,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Pratinjau Retur Penjualan tanpa menyimpan apa pun: nilai yang akan diposting saat ini per baris (porsi qty nilai baris Invoice, porsi potongan/biaya lain, DPP neto, porsi PPN dan PPh Invoice asal, total) dan pembagiannya ke Piutang (sampai sisa tagihan) dan kredit Uang Muka Customer (paling banyak uang yang sudah diterima atas Invoice). Gudang tujuan default = gudang Surat Jalan asal. Penolakan sama dengan sret_create (mis. SALES_RETURN_WAREHOUSE_REQUIRED, SALES_RETURN_EXCEEDS_RECEIVED, qty melebihi sisa). Tidak pernah mengantrekan persetujuan.
 
-- **Risk / tier:** `read` / Auto (POST murni baca)
+- **Risk:** `read`, dijalankan langsung (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `edit`)
 - **Catatan akses:** POST di bawah izin modul sales_return, jadi butuh izin edit walau hanya membaca.
 - **Handler:** `POST /api/sales-returns/preview` (src/routes/salesReturns.ts)
@@ -5236,7 +5171,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ invoice{id,invoiceNumber,partyId,customerName}, lines[{salesInvoiceItemId,itemName,quant>"
 }
 ```
@@ -5257,7 +5192,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membatalkan Surat Jalan Sementara. Tidak bisa bila sudah Linked ke DO resmi (batalkan DO dulu). Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `delivery_order` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/temporary-delivery-notes/:id/cancel` (src/routes/temporaryDeliveryNotes.ts)
@@ -5280,12 +5215,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan Surat Jalan Sementara <id>?"
@@ -5307,7 +5241,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Membuat Surat Jalan Sementara (status Open) untuk pengiriman sebelum data produksi diinput. Barang wajib dari master item; tidak memotong stok dan tidak ada jurnal.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Handler:** `POST /api/temporary-delivery-notes` (src/routes/temporaryDeliveryNotes.ts)
@@ -5354,10 +5288,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buat Surat Jalan Sementara untuk pelanggan 00000000-0000-0000-0000-000000000000 tanggal 2026-01-31?"
+  "status": 200,
+  "data": "<SJS yang dibuat (number, status Open, items).>"
 }
 ```
 
@@ -5378,7 +5310,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Detail satu Surat Jalan Sementara beserta baris dan DO resmi yang ditautkan (bila ada).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/temporary-delivery-notes/:id` (src/routes/temporaryDeliveryNotes.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5405,7 +5337,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<SJS lengkap (items, status, deliveryOrderId).>"
 }
 ```
@@ -5420,7 +5352,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Menautkan SJS Open ke Surat Jalan resmi (DO) yang sudah ada (mis. lupa dicentang saat membuat DO). Hanya mengubah status SJS menjadi Linked.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Handler:** `POST /api/temporary-delivery-notes/:id/link` (src/routes/temporaryDeliveryNotes.ts)
@@ -5445,12 +5377,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tautkan SJS <id> ke Surat Jalan resmi 00000000-0000-0000-0000-000000000000?"
@@ -5475,7 +5406,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar SJS berstatus Open milik satu pelanggan yang siap ditautkan ke DO resmi (dipakai di form DO). Mengembalikan array kosong bila partyId kosong.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/temporary-delivery-notes/linkable` (src/routes/temporaryDeliveryNotes.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5502,7 +5433,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array { id, number, date, nomorMobil, items[{itemName,quantity,unit,inventoryItemId}] }.>"
 }
 ```
@@ -5515,7 +5446,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Daftar Surat Jalan Sementara (SJS) dengan paging. SJS adalah dokumen kirim sementara sebelum produksi diinput: tidak menyentuh stok/GL dan nanti ditautkan ke DO resmi.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/temporary-delivery-notes` (src/routes/temporaryDeliveryNotes.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5550,7 +5481,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: SJS[], total, page, limit } — number, pelanggan, tanggal, status Open/Linked/Cance>"
 }
 ```
@@ -5563,7 +5494,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Ringkasan pengingat SJS: jumlah SJS Open dan yang umurnya melewati batas hari (default 7).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/temporary-delivery-notes/summary` (src/routes/temporaryDeliveryNotes.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -5590,7 +5521,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ open, overdue, days }.>"
 }
 ```
@@ -5603,7 +5534,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Ringkasan:** Mengubah Surat Jalan Sementara (penuh; baris diganti). Hanya SJS berstatus Open (Terbuka).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Handler:** `PUT /api/temporary-delivery-notes/:id` (src/routes/temporaryDeliveryNotes.ts)
@@ -5652,10 +5583,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ubah Surat Jalan Sementara <id>?"
+  "status": 200,
+  "data": "<SJS setelah diubah.>"
 }
 ```
 

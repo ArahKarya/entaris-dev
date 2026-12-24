@@ -5,7 +5,7 @@ Status: **Tahap 1-4 diimplementasikan** (endpoint `/mcp`, identitas per-user, ti
 ## Ringkasan
 
 - **Satu endpoint** `POST /mcp` (Streamable HTTP, **stateless**, respons JSON). Tidak ada endpoint per-toolset.
-- Menyajikan **semua tool registry yang tidak masuk denylist** (462, semuanya `enabled:true` secara default; owner dapat menonaktifkan/menetapkan tier per tool lewat `PATCH /api/ai/config/tools/:name`) ditambah meta-tool `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool` (+ `panggil_tool` pada mode ringkas).
+- Menyajikan **semua tool registry yang tidak masuk denylist** (<!--jumlah-tool-->546<!--/--> tool, semuanya `enabled:true` secara default; owner dapat menonaktifkan/menetapkan tier per tool lewat `PATCH /api/ai/config/tools/:name`) ditambah meta-tool `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool` (+ `panggil_tool` pada mode ringkas).
 - **Entaris, bukan engine AIRA, memutuskan siapa boleh apa**: tiap panggilan dijalankan lewat handler Express asli dengan JWT berumur pendek atas nama **user Entaris** yang sedang dilayani. RBAC, validasi Zod, `needsApproval`, jejak audit berlaku seperti di UI.
 - Hanya dijangkau lewat jaringan privat; jangan dipublikasikan ke internet.
 
@@ -145,7 +145,7 @@ Manusia di Entaris > Persetujuan:
   - Mengubahnya: super-admin aktif (dibaca ulang dari `users`), sesi tanpa `via`, alasan minimal 10 karakter, satu transaksi dengan baris audit `AIRA_SWITCH_CHANGED`. Bila audit gagal ditulis, mengetatkan tetap jadi dan melonggarkan batal.
 - **Asal permintaan** (`services/approvalOrigin.ts`): `approval_requests.via`, `mcp_token_id`, `mcp_tool`, `channel`, `ref` diisi dari sesi (JWT internal membawa id token) di setiap pembuat dan saat diajukan ulang, tidak pernah dari badan permintaan. Layar dan pemberitahuan menulis "diajukan lewat AIRA".
 - **Peringatan saat menyetujui** (`mcp/originState.ts`): AIRA dimatikan, token dicabut, tool dimatikan, akun pengaju dinonaktifkan, atau pengaju kehilangan akses AIRA / turun ke Baca saja sejak permintaan dibuat -> `originWarnings` di daftar, detail, dan jawaban persetujuan. Di Telegram tombol Setuju lalu menampilkan peringatannya dulu, dengan tombol "Tetap setujui". Bawaannya tetap bisa disetujui. Permintaan dari sebelum kolom ini ada tidak punya id token, jadi pencabutannya tidak terbaca.
-- **Mode ringkas** (`X-Entaris-Tools: compact` atau `?mode=compact`): `tools/list` hanya memuat meta-tool + `panggil_tool({tool,args})` dan **tidak butuh aktor**. Wajib dipakai klien yang membatasi konteks: `tools/list` penuh untuk Admin ~445 KB (±465 definisi).
+- **Mode ringkas** (`X-Entaris-Tools: compact` atau `?mode=compact`): `tools/list` hanya memuat meta-tool + `panggil_tool({tool,args})` dan **tidak butuh aktor**. Wajib dipakai klien yang membatasi konteks: `tools/list` penuh untuk Admin memuat <!--jumlah-tool-->546<!--/--> definisi, ratusan KB.
 
 ## Keputusan keamanan
 
@@ -180,9 +180,9 @@ Manusia di Entaris > Persetujuan:
 
 | Risk | Tier | Perilaku (level `standard`) |
 |---|---|---|
-| `read` | Auto | langsung (tetap dibatasi izin pemanggil) |
-| `write` | Draft/Approve | langsung bila kelasnya `bebas`, selain itu antrian persetujuan |
-| `critical` | Wajib-Approve | selalu antrian persetujuan manusia |
+| `read` | `auto` | langsung (tetap dibatasi izin pemanggil) |
+| `write` | `draft` | langsung bila kelasnya `bebas`, selain itu antrian persetujuan |
+| `critical` | `must_approve` (bawaan; hanya menahan level Langsung bila Admin menyetelnya sendiri) | antrian persetujuan manusia |
 
 `draftCapable`, `postingEffect`, `confirm_template` menjadi bahan UI persetujuan (teks konfirmasi dirender dari template + argumen).
 
