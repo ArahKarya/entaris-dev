@@ -80,7 +80,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 1. **`POST /production-runs` membuat DRAFT, bukan run.** Nama tool `prod_draft_create` (dulu `prod_run_create`) sengaja diganti agar tidak menyesatkan. Run baru muncul di `prod_run_list` hanya setelah `prod_draft_post` sukses (atau disetujui).
 2. **Posting oleh non-Admin berarti menunggu persetujuan** (202). Jangan menganggap stok sudah berubah; cek status draft `PendingApproval` / `Posted`.
-3. **Draft gagal posting tidak hilang**: status tetap `Draft`, lihat `lastError` di `prod_draft_get`, perbaiki dengan `prod_draft_update`, posting ulang.
+3. **Draft gagal posting tidak hilang**: status tetap `Draft`, lihat `lastError` di `prod_draft_get`, perbaiki dengan `prod_draft_update`, posting ulang. Bila persetujuannya yang gagal, draft tetap `PendingApproval` dan `lastError` memuat alasannya; permintaannya bisa disetujui lagi sesudah sebabnya dibereskan.
 4. **Produk samping wajib NRV** (`unitPrice`), kalau tidak payload ditolak. Jangan memberi NRV lebih besar dari biaya total: HPP output utama menjadi 0.
 5. **`prod_run_update` menggantikan seluruh baris** input/output; kirim daftar lengkap, bukan delta. Pada non-Admin edit hanya diantrekan (202) dan satu pengajuan Pending per run.
 6. **Pembatalan bisa ditolak** bila stok output sudah terpakai (stok tidak cukup untuk dibalik) kecuali bypass minus dengan alasan.

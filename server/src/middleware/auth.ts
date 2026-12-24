@@ -11,6 +11,7 @@ export interface AuthRequest extends Request {
     /** 'mcp' bila panggilan berasal dari layer MCP (JWT internal); dicatat auditTrail. */
     via?: 'mcp' | 'demo';
     mcpToken?: string;
+    mcpTokenId?: string;
     mcpChannel?: string;
     mcpTool?: string;
     mcpApprovalId?: string;

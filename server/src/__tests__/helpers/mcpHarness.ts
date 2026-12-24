@@ -21,8 +21,14 @@ import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import approvalsRouter from '../../routes/approvals';
 import coaRouter from '../../routes/coa';
+import deliveryOrdersRouter from '../../routes/deliveryOrders';
+import fiscalYearsRouter from '../../routes/fiscalYears';
+import materialRequestRouter from '../../routes/ga/materialRequest';
+import vehicleRouter from '../../routes/ga/vehicle';
 import goodsReceiptsRouter from '../../routes/goodsReceipts';
+import inventoryRouter from '../../routes/inventory';
 import journalsRouter from '../../routes/journals';
+import aiConfigRouter from '../../routes/ai/config';
 import mcpAdminRouter from '../../routes/ai/mcp';
 import partiesRouter from '../../routes/parties';
 import notificationsRouter from '../../routes/notifications';
@@ -30,11 +36,15 @@ import paymentRequestsRouter from '../../routes/paymentRequests';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import purchaseRouter from '../../routes/purchase';
+import purchaseOrdersRouter from '../../routes/purchaseOrders';
+import purchaseReturnsRouter from '../../routes/purchaseReturns';
 import quotationsRouter from '../../routes/quotations';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
+import salesOrdersRouter from '../../routes/salesOrders';
 import salesReturnsRouter from '../../routes/salesReturns';
 import settingsRouter from '../../routes/settings';
+import systemAccountsRouter from '../../routes/systemAccounts';
 import { signActor, type ActorClaims } from './actorSigner';
 import { createCapUser } from './rbacFixture';
 import type { Tx } from './routeHarness';
@@ -51,7 +61,8 @@ export interface McpAnswer { isError: boolean; body: any; text: string } // stru
  */
 export interface Fault { kind: 'lost' | 'cut' | 'error'; path: string; release?: () => void }
 
-const anyone: RequestHandler = (_req, _res, next) => next();
+const open: RequestHandler = (_req, _res, next) => next();
+
 const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = [
   ['/coa', requireWrite('coa'), coaRouter],
   ['/parties', requireWrite('parties'), partiesRouter],
@@ -59,16 +70,26 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/journals', requirePerm('journal'), journalsRouter],
   ['/sales/invoices', requirePerm('sales_invoice'), salesRouter],
   ['/purchase/invoices', requirePerm('purchase_invoice'), purchaseRouter],
+  ['/purchase/returns', requirePerm('purchase_return'), purchaseReturnsRouter],
+  ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
   ['/payments', requirePerm('payment'), paymentsRouter],
-  ['/payment-requests', anyone, paymentRequestsRouter],
   ['/recurring', requirePerm('recurring'), recurringRouter],
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],
+  ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
+  ['/inventory', open, inventoryRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
+  ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],
+  ['/system-accounts', requireWrite('settings'), systemAccountsRouter],
+  ['/settings', open, settingsRouter],
+  ['/payment-requests', open, paymentRequestsRouter],
+  ['/sales-orders', requirePerm('sales_order'), salesOrdersRouter],
+  ['/ga/material-requests', requirePerm('ga_material_request'), materialRequestRouter],
+  ['/ga/vehicle', requirePerm('ga_vehicle'), vehicleRouter],
+  ['/ai/config', requirePerm('settings'), aiConfigRouter],
   ['/ai/mcp', requirePerm('settings'), mcpAdminRouter],
-  ['/notifications', anyone, notificationsRouter],
+  ['/notifications', open, notificationsRouter],
   ['/quotations', requirePerm('quotation'), quotationsRouter],
-  ['/settings', anyone, settingsRouter],
 ];
 
 export class McpHarness {
@@ -155,7 +176,7 @@ export class McpHarness {
   }
 
   /** A person's own request to /api (a session without `via`). */
-  async api(person: Person, method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown, extra: { via?: 'mcp' } = {}): Promise<{ status: number; body: any }> {
+  async api(person: Person, method: string, path: string, body?: unknown, extra: { via?: 'mcp' } = {}): Promise<{ status: number; body: any }> {
     const res = await fetch(`${this.base}/api${path}`, {
       method,
       headers: { authorization: `Bearer ${generateToken({ ...person, ...extra })}`, 'content-type': 'application/json' },
@@ -170,9 +191,10 @@ export const answerOf = (result: any): McpAnswer => ({ isError: !!result.isError
 
 const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-/** AIRA switched on, no tool settings and no approval rules, whatever the database holds. */
+/** AIRA switched on, no guard options, tool settings or approval rules, whatever the database holds. */
 export async function resetAira(tx: Tx): Promise<void> {
   await tx.aiToolConfig.deleteMany();
+  await tx.airaSwitch.deleteMany();
   await tx.approvalRule.updateMany({ where: { isActive: true }, data: { isActive: false } });
   const { count } = await tx.aiSetting.updateMany({ data: { agenticEnabled: true } });
   if (count === 0) await tx.aiSetting.create({ data: { agenticEnabled: true } });

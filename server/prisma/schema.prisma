@@ -2331,6 +2331,14 @@ model ApprovalRequest {
   /// resubmitted (services/approvalAuthority.ts). NULL = no rule matched then; the decision looks
   /// the active rule up instead. A super-admin may always decide.
   requiredRole   String?   @map("required_role")
+  /// Origin (PR-13.C1b), from the session that sent the content (services/approvalOrigin.ts), never the
+  /// request body. via: 'mcp' = an agent through AIRA, 'demo' = the demo generator, NULL = the screen or
+  /// an older row. mcpTokenId has no relation: a request outlives its token.
+  via            String?
+  mcpTokenId     String?   @map("mcp_token_id")
+  mcpTool        String?   @map("mcp_tool")
+  channel        String?
+  ref            String?
 
   @@index([documentType, documentId])
   @@index([status])
@@ -4304,6 +4312,21 @@ model McpNonce {
   @@id([tokenId, nonce])
   @@index([expiresAt])
   @@map("mcp_nonces")
+}
+
+/// Options a super-admin sets for the AIRA layer (guards and features). No row = off. Read and written
+/// only by services/airaSwitches.ts, which knows the valid keys. `changedBy` has no relation: the table
+/// survives a data reset, users do not.
+model AiraSwitch {
+  key       String   @id
+  /// pengaman | fitur (CHECK)
+  kind      String
+  enabled   Boolean  @default(false)
+  reason    String?
+  changedBy String?  @map("changed_by")
+  changedAt DateTime @default(now()) @map("changed_at")
+
+  @@map("aira_switches")
 }
 
 /// Sesi panel chat AIRA milik satu user. Entaris adalah sumber kebenaran transkrip

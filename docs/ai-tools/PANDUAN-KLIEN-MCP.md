@@ -102,7 +102,7 @@ Sebelum memanggil tool tulis, klien dapat memanggil `pratinjau_tool({tool, args}
 
 | Field | Isi |
 |---|---|
-| `tindakan` | `baca`, `draft` (hanya membuat draft), `persetujuan` (masuk antrean Persetujuan), atau `langsung` (dieksekusi saat dipanggil) |
+| `tindakan` | `baca`, `draft` (hanya membuat draft), `persetujuan` (masuk antrean Persetujuan, sebagai permintaan AIRA atau langsung sebagai persetujuan dokumennya), atau `langsung` (dieksekusi saat dipanggil) |
 | `perlu_konfirmasi` | `true` untuk `persetujuan` dan `langsung` (hanya tool di daftar draft murni `DRAFT_ONLY_TOOLS` yang berstatus `draft`); klien menampilkan kartu Ya/Batal dan baru memanggil tool setelah pengguna menekan Ya |
 | `konfirmasi` | teks resmi dari `confirm_template`, dirender dengan argumen; bukan buatan model |
 | `efek`, `rincian` | efek pembukuan/stok dan argumen skalar (array = jumlah baris) untuk ditampilkan di kartu |
@@ -182,7 +182,18 @@ export async function mcpRequest({ baseUrl, token, signingSecret, actor, method,
 }
 ```
 
-Hasil tool yang menunggu persetujuan berbentuk `{"status":"pending_approval","approvalId":...,"confirm":"..."}`: tampilkan teks `confirm` ke pengguna.
+Hasil tool yang menunggu persetujuan berbentuk `{"status":"pending_approval","approvalId":...,"confirm":"..."}`: tampilkan teks `confirm` ke pengguna. Hasil `{"ok":true,"status":202,"diteruskan_ke_persetujuan":true,"approvalId":...}` berarti rutenya mengajukan persetujuan dokumen (mis. Invoice Pembelian atau retur dari peran non-Admin): belum ada yang tercatat; sampaikan bahwa dokumennya menunggu persetujuan, dan jangan mengirim ulang.
+
+Kedua bentuk itu, dan jawaban sukses tool yang membuat dokumen, bisa membawa `langkah_berikutnya`:
+
+```json
+[
+  { "tool": "gr_get", "args": { "id": "..." }, "untuk": "Baris STT: goodsReceiptItemId = items[].id, ..." },
+  { "tool": "pi_create", "args": { "partyId": "..." }, "untuk": "Bila Invoice dari Supplier sudah ada: ..." }
+]
+```
+
+Urutannya urutan pengerjaan: yang terakhir tujuannya, yang sebelumnya membaca data yang dibutuhkan. `args` sudah pasti benar; sisanya dari data dan dari pengguna. Ini petunjuk, bukan perintah: jalankan hanya bila termasuk yang diminta pengguna. Untuk permintaan yang menunggu, panggil `appr_request_get` lagi nanti (atau `appr_requests_list` dengan `mine: true`) dan sampaikan hasilnya. Klien yang belum mengenal kolom ini tetap jalan seperti biasa.
 
 ## 5. Contoh curl (token + assertion)
 
@@ -241,7 +252,12 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `504` atau halaman galat proxy | batas waktu proxy lebih pendek dari 60 detik server (bagian 8); transaksinya mungkin tetap tercatat, periksa datanya sebelum mengulang |
 | Tool tidak muncul di `tools/list` | level AIRA `Baca saja`, role tak punya izin modul/capability, tool dinonaktifkan di override, atau mode ringkas aktif (pakai `cari_tool`) |
 | Hasil `isError` "Argumen tidak valid" | enum/wajib salah; baca `dokumen_tool` |
-| Hasil `pending_approval` padahal ingin langsung | level `Standar` (tulis non-draft/kritis selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
+| Hasil `pending_approval` padahal ingin langsung | level `Standar` (kritis dan tulis di luar draf dan langkah ringan selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
+| `IDEMPOTENCY_KEY_REQUIRED` | Admin menyalakan pengaman "Panggilan tulis wajib membawa kunci pengulangan"; kirim `idempotencyKey` baru per transaksi, sama persis saat mengulang |
+| `pending_approval` dengan `ditahan_oleh` | pengaman Admin menahan panggilan itu; `message` menyebut pengamannya dan cara melepasnya. Hanya orang yang bisa memutusnya |
+| `HUMAN_ONLY` | pengaman Admin menyerahkan hal itu kepada orang di layar Entaris; sampaikan tautan di `layar` kepada pengguna, jangan mencoba tool lain |
+| `AIRA_PENDING_LIMIT` | pengaman Admin: orang ini sudah punya 20 permintaan lewat AIRA yang menunggu. Tidak ada yang diajukan; sampaikan kepada pengguna dan ulangi sesudah ada yang diputus |
+| `AIRA_REQUEST_HELD` | pengaman Admin menahan permintaan karena AIRA mati, token atau tool-nya dicabut, atau pengajunya dinonaktifkan atau tidak lagi boleh menulis lewat AIRA; masih bisa ditolak |
 | Persetujuan gagal "Eksekusi gagal: ..." | handler menolak (stok/validasi/izin); pengajuan kembali Pending dengan `lastError`; perbaiki lalu setujui lagi atau tolak |
 | `tools/list` penuh terlalu besar untuk model | pakai `X-Entaris-Tools: compact` + `cari_tool`/`panggil_tool` |
 

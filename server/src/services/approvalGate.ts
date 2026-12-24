@@ -4,6 +4,7 @@
 import type { Prisma } from '@prisma/client';
 import { hasCap } from './permissionService';
 import { snapshotRequiredRoleInTx } from './approvalAuthority';
+import { requestOriginInTx, type RequestSession } from './approvalOrigin';
 
 type Tx = Prisma.TransactionClient;
 
@@ -33,9 +34,14 @@ export async function needsApproval(roleKey: string): Promise<boolean> {
   return !(await hasCap(roleKey, 'approval.bypass'));
 }
 
+const appBaseUrl = (): string => (process.env.APP_BASE_URL ?? '').replace(/\/+$/, '');
+
+/** URL of an Entaris screen, from APP_BASE_URL; only its path when that is unset. */
+export const entarisLink = (screen: string): string => `${appBaseUrl()}${screen}`;
+
 /** Approvals page URL for notifications, from APP_BASE_URL; null when unset (notification goes out without a link). */
 export function approvalsLink(requestId?: string): string | null {
-  const base = (process.env.APP_BASE_URL ?? '').replace(/\/+$/, '');
+  const base = appBaseUrl();
   if (!base) return null;
   return requestId ? `${base}/approvals?request=${requestId}` : `${base}/approvals`;
 }
@@ -51,6 +57,7 @@ export async function queueApproval(
     payload: unknown;     // body submit asli (akan dieksekusi saat approve)
     amount: number;       // nilai dokumen utk ditampilkan di antrian
     requestedBy: string;
+    session?: RequestSession; // req.user: asal pengajuan (layar atau AIRA)
     label?: string;       // ringkasan utk document_number sementara
   },
 ) {
@@ -64,6 +71,7 @@ export async function queueApproval(
       requestedBy: params.requestedBy,
       requiredRole: await snapshotRequiredRoleInTx(tx, params.documentType, params.amount),
       status: 'Pending',
+      ...(await requestOriginInTx(tx, params.session, params.requestedBy)),
     },
   });
 }

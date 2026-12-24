@@ -7,13 +7,15 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { getTool } from '../ai/registry';
 import { approvalsLink } from '../services/approvalGate';
-import { snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
+import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
 import { notifyAdmins } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
-import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from './constants';
 
@@ -31,7 +33,10 @@ export interface QueuedToolPayload {
   channel: string | null;
   ref?: string;
   idempotencyKey?: string;
-  result?: { status: number; at: string; summary: unknown; facts?: PostedFacts };
+  /** `approvalId`: the route made a request for the document instead of the document. */
+  result?: { status: number; at: string; summary: unknown; approvalId?: string; facts?: PostedFacts };
+  /** The guard option this request comes from: only a person decides it (approvalAuthority.assertPersonDecides). */
+  [HUMAN_ONLY_FIELD]?: AiraSwitchKey;
 }
 
 /** Render confirm_template dengan args (`{id}` → nilai; yang tak ada dibiarkan). */
@@ -56,10 +61,16 @@ export interface QueueInput {
   args: Record<string, unknown>;
   actor: { id: string; fullName: string; role: string; airaJabatan: string | null };
   tokenName: string;
+  tokenId?: string;
   channel: string | null;
   ref?: string;
   idempotencyKey?: string;
+  /** Guard option that holds this call. */
+  heldBy?: AiraSwitchKey;
 }
+
+/** First lines of the notification about a held request: the approver may decide in Telegram, without the details page. */
+const HELD_NOTICE = 'Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.\n\n';
 
 export async function queueToolCall(input: QueueInput): Promise<{ approvalId: string; confirm: string }> {
   const confirm = renderConfirm(input.tool.confirm_template, await displayArgs(input.tool.handler, input.args));
@@ -75,39 +86,50 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     channel: input.channel,
     ...(input.ref ? { ref: input.ref } : {}),
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+    ...(input.heldBy ? { [HUMAN_ONLY_FIELD]: input.heldBy } : {}),
   };
   const amount = numericAmount(input.args);
   const documentType = `${AI_TOOL_DOC_PREFIX}${input.tool.name}`;
-  const req = await prisma.approvalRequest.create({
+  const session: RequestSession = {
+    userId: input.actor.id, role: input.actor.role, via: 'mcp', mcpTokenId: input.tokenId, mcpTool: input.tool.name,
+    mcpChannel: input.channel ?? undefined, mcpRef: input.ref?.slice(0, 200),
+  };
+  const req = await prisma.$transaction(async (tx) => tx.approvalRequest.create({
     data: {
       documentType,
       amount,
       payload: payload as unknown as Prisma.InputJsonValue,
       status: 'Pending',
       requestedBy: input.actor.id,
-      requiredRole: await snapshotRequiredRoleInTx(prisma, documentType, amount),
+      requiredRole: await snapshotRequiredRoleInTx(tx, documentType, amount),
       notes: confirm || null,
+      ...(await requestOriginInTx(tx, session, input.actor.id)),
     },
-  });
+  }));
   const link = approvalsLink(req.id);
   await notifyAdmins({
     type: 'approval_pending',
     title: '🔔 Persetujuan: Permintaan AIRA',
-    message: `${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+    message: `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
     metadata: { kind: 'approval', requestId: req.id, documentType: `${AI_TOOL_DOC_PREFIX}${input.tool.name}` },
     excludeUserId: input.actor.id,
   }).catch((err) => logger.error({ err }, 'MCP: notifikasi approval gagal'));
   return { approvalId: req.id, confirm };
 }
 
-/** Answer to a call that waits for a person. */
-export function pendingApproval(approvalId: string, confirm: string): AgentResult {
+const heldMessage = (heldBy: AiraSwitchKey): string => `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan panggilan sebelumnya ke tool ini hasilnya belum pasti. `
+  + 'Permintaan ini menunggu persetujuan orang di Entaris (menu Persetujuan) dan tidak bisa diputus lewat AIRA. '
+  + 'Panggilan berikutnya ke tool ini juga ditahan sampai hasil yang belum pasti itu jelas: kirim ulang panggilan itu persis sama dengan idempotencyKey-nya, atau minta orang menutupnya di Pengaturan > AIRA (MCP) > Riwayat panggilan. Beri tahu pengguna.';
+
+/** Answer to a call that waits for a person; `heldBy` when a guard option made it wait. */
+export function pendingApproval(approvalId: string, confirm: string, heldBy?: AiraSwitchKey): AgentResult {
   const structured = {
     ok: true,
     status: 'pending_approval',
     approvalId,
     confirm,
-    message: 'Belum dijalankan. Permintaan menunggu persetujuan manusia di Entaris (menu Persetujuan). Beritahu pengguna bahwa permintaan sudah diajukan; hasilnya akan diproses setelah disetujui.',
+    message: heldBy ? heldMessage(heldBy) : 'Belum dijalankan. Permintaan menunggu persetujuan manusia di Entaris (menu Persetujuan). Beritahu pengguna bahwa permintaan sudah diajukan; hasilnya akan diproses setelah disetujui.',
+    ...(heldBy ? { ditahan_oleh: heldBy } : {}),
   };
   return { isError: false, structured, text: JSON.stringify(structured) };
 }
@@ -116,6 +138,8 @@ export interface ApprovedExecution {
   ok: boolean;
   status?: number;
   docNumber?: string;
+  /** The route made this request for the document; the document does not exist yet. */
+  forwardedTo?: string;
   error?: string;
   /** The handler's error `code` (e.g. PERIOD_CLOSED), when it sent one. */
   code?: string;
@@ -137,9 +161,9 @@ export function isUncertainFailure(status: number, code: string | undefined): bo
   return status === 409 && (code === IDEMPOTENCY_NEEDS_CHECK || code === IDEMPOTENCY_IN_FLIGHT);
 }
 
-/** Document id and number from a handler's answer (or the claim body that stored it). */
+/** Document id and number from a handler's answer (or the claim body that stored it); none for a 202, which made no document. */
 export function pickRef(data: unknown): { id?: string; number?: string } {
-  if (!data || typeof data !== 'object') return {};
+  if (!data || typeof data !== 'object' || documentRequestOf(data)) return {};
   const o = data as Record<string, unknown>;
   const inner = (o.request && typeof o.request === 'object' ? (o.request as Record<string, unknown>) : o);
   const number = [inner.documentNumber, inner.invoiceNumber, inner.poNumber, inner.runNumber, inner.number, inner.doNumber, inner.draftNumber]
@@ -184,6 +208,7 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
       args: payload.args ?? {},
       actor: { id: actor.id, role: actor.role },
       tokenName: payload.tokenName,
+      tokenId: request.mcpTokenId ?? undefined,
       channel: payload.channel,
       approvalId: request.id,
       ref: payload.ref,
@@ -207,10 +232,10 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
     };
   }
   const answer = res.body.kind === 'json' ? res.body.data : null;
-  const ref = pickRef(answer);
+  const [ref, forwardedTo] = [pickRef(answer), documentRequestOf(answer)];
   const next: QueuedToolPayload = {
     ...payload,
-    result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data) },
+    result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data), ...(forwardedTo ? { approvalId: forwardedTo } : {}) },
   };
-  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, payload: next, answer };
+  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, forwardedTo, payload: next, answer };
 }

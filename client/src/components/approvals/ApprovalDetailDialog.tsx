@@ -1,6 +1,7 @@
 /** Detail dialog for one approval request: submitted payload, supporting context and decision actions. */
 import PurchaseOrderApprovalSummary from '../PurchaseOrderApprovalSummary';
 import { PurchaseReturnApprovalSummary } from './PurchaseReturnApprovalSummary';
+import { SalesReturnApprovalSummary } from './SalesReturnApprovalSummary';
 import { ThreeWayMatchPreview } from '../purchase/ThreeWayMatchPanel';
 import { approvalReceiptQtyMismatch, receiptLineRemainder } from '../purchase/receipt-billing';
 import AttachmentPreview from '../AttachmentPreview';
@@ -20,6 +21,7 @@ import { approvalCostLines, approvalTypeLabel, fmtDate, fmtNum, isAiToolApproval
 import { EditComparisonView } from './EditComparisonView';
 import { QueuedRevisionPreview } from './QueuedRevisionPreview';
 import { AiToolApprovalSummary } from './AiToolApprovalSummary';
+import { OriginWarnings, ViaAira } from './OriginNotice';
 import { SELF_DECISION_REASON_MIN, showsDecisionButtons, type DecisionAccess } from './decision-access';
 
 export interface ApprovalDetailDialogProps {
@@ -76,6 +78,7 @@ function DetailContent({
   const isDO = detailReq.documentType === 'DeliveryOrder';
   const isPO = detailReq.documentType === 'PurchaseOrder';
   const isPurchaseReturn = detailReq.documentType === 'PurchaseReturn';
+  const isSalesReturn = detailReq.documentType === 'SalesReturn';
   const isEdit = isEditApprovalType(detailReq.documentType);
   const piItems: any[] = p.items ?? [];
   // Account of a purchase invoice line without item, or of biayaLain (E5-R10), from the context lookups.
@@ -94,7 +97,7 @@ function DetailContent({
   const basisLabel = (basis: unknown): string =>
     basis === 'InputQty' || basis === 'OutputQty' || basis === 'Fixed' ? t(`detail.basis.${basis}`) : String(basis ?? '');
   const fmtT = (v: any) => (v ? new Date(v).toLocaleString(LOCALE, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
-  const pi = isProd || isDO || isEdit || isPurchaseReturn || isAiToolApproval(detailReq.documentType) ? null : resolvePiTotals(detailCtx, p);
+  const pi = isProd || isDO || isEdit || isPurchaseReturn || isSalesReturn || isAiToolApproval(detailReq.documentType) ? null : resolvePiTotals(detailCtx, p);
   const piFromServer = !!detailCtx?.piTotals;
   const costSummary = isProd ? prodCostSummary(p, itemUnit, detailCtx?.costStandards) : null;
   const docLabel = approvalTypeLabel(detailReq.documentType);
@@ -117,11 +120,12 @@ function DetailContent({
         <DialogTitle>{t('detail.title', { type: docLabel })}</DialogTitle>
         <DialogDescription>
           <StatusBadge status={detailReq.status} docType="approval" className="align-middle" /> {t('detail.requestedBy', { name: detailReq.requester.fullName, role: detailReq.requester.role })} •{' '}
-          {fmtDate(detailReq.createdAt)}
+          {fmtDate(detailReq.createdAt)} <ViaAira request={detailReq} />
           {detailReq.documentNumber && detailReq.status === 'Approved' && <span className="ml-2 font-mono">{detailReq.documentNumber}</span>}
         </DialogDescription>
       </PinnedHeader>
       <PinnedBody className="space-y-4 text-sm">
+        <OriginWarnings request={detailReq} />
         {detailReq.notes && (detailReq.status === 'Rejected' || detailReq.status === 'NeedsRevision') && (
           <div className="text-xs bg-warning-subtle border border-warning/30 rounded px-3 py-2 text-warning-text">
             <span className="font-medium">{detailReq.status === 'Rejected' ? t('reason.rejected') : t('reason.revision')}</span> {detailReq.notes}
@@ -217,6 +221,8 @@ function DetailContent({
           ) : null
         ) : isPurchaseReturn ? (
           <PurchaseReturnApprovalSummary payload={p} />
+        ) : isSalesReturn ? (
+          <SalesReturnApprovalSummary view={detailCtx?.salesReturn} loading={detailCtxLoading} amount={detailReq.amount == null ? null : Number(detailReq.amount)} />
         ) : isDO ? (
           <>
             {p.negativeStockReason && (
@@ -691,7 +697,7 @@ function DetailContent({
             )}
             <Button
               size="sm"
-              disabled={noteMissing}
+              disabled={noteMissing || detailReq.originHeld}
               onClick={() => {
                 onApprove(detailReq.id, noteRequired || selfDecision ? approveNote.trim() : undefined);
                 onClose();

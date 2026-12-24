@@ -15,6 +15,7 @@ import { PI_LINE_ACCOUNT_REFUSALS, planPurchaseInvoiceLines } from './purchaseIn
 import { BusinessError } from '../utils/errors';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { APPROVAL_ALREADY_DECIDED } from './approvalClaim';
+import type { RequestOrigin } from './approvalOrigin';
 import { assertCostBasesHaveMass, PRODUCTION_BASIS_NO_MASS } from './production/productionCosting';
 import {
   PRODUCTION_COST_ADHOC_FORBIDDEN,
@@ -164,9 +165,10 @@ export async function productionRunResubmitCostError(
 // Conditional on NeedsRevision: a request that moved on since the route read it (resubmitted twice
 // at once, or decided) gets STALE_STATUS instead of being overwritten. The row is read back after
 // the update because the route answers with it and the audit trail takes its id from that answer.
-// `requiredRole` is the role the new amount needs (approvalAuthority.snapshotRequiredRoleInTx).
+// `requiredRole` is the role the new amount needs (approvalAuthority.snapshotRequiredRoleInTx);
+// `origin` replaces the first one, because the content now comes from this session.
 export async function applyResubmit(
-  db: Db, requestId: string, rawPayload: Prisma.InputJsonValue, amount: number, requiredRole: string | null,
+  db: Db, requestId: string, rawPayload: Prisma.InputJsonValue, amount: number, requiredRole: string | null, origin: RequestOrigin,
 ): Promise<ApprovalRequest> {
   const res = await db.approvalRequest.updateMany({
     where: { id: requestId, status: 'NeedsRevision' },
@@ -174,6 +176,7 @@ export async function applyResubmit(
       payload: rawPayload,
       amount,
       requiredRole,
+      ...origin,
       status: 'Pending',
       rejectedBy: null,
       decidedAt: null,

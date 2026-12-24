@@ -29,6 +29,7 @@ import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
 import { completeFacts, nothingPosted, POSTED, POSTING_TOOLS, postingUnknown, wentThrough } from '../../mcp/postedFacts';
 import { clock, resolveUncertainCall } from '../../mcp/retry';
 import { SUMMARY_CALLS } from '../../services/airaDailySummary';
+import { listAiraSwitches, maySetAiraSwitch, setAiraSwitch } from '../../services/airaSwitches';
 
 const router = Router();
 router.use(requireCap('rbac.manage'));
@@ -79,6 +80,31 @@ router.put('/status', async (req, res) => {
     return res.json({ enabled: saved.agenticEnabled });
   } catch (error) {
     return handleRouteError(res, error, 'PUT /ai/mcp/status', 'Gagal menyimpan status MCP.');
+  }
+});
+
+// Guard options and features: off until a super-admin switches one on (services/airaSwitches.ts)
+
+const switchesView = async (req: AuthRequest) => ({ data: await listAiraSwitches(), canChange: await maySetAiraSwitch(req.user!) });
+
+router.get('/switches', async (req: AuthRequest, res) => {
+  try {
+    return res.json(await switchesView(req));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /ai/mcp/switches', 'Gagal mengambil pilihan pengaman AIRA.');
+  }
+});
+
+const SwitchSchema = z.object({ enabled: z.boolean(), reason: z.string().max(500).nullish() });
+
+router.put('/switches/:key', async (req: AuthRequest, res) => {
+  const body = validateBody(SwitchSchema, req.body, res);
+  if (!body) return;
+  try {
+    await setAiraSwitch({ key: req.params.key as string, enabled: body.enabled, reason: body.reason ?? '', actor: req.user!, ip: req.ip });
+    return res.json(await switchesView(req));
+  } catch (error) {
+    return handleRouteError(res, error, 'PUT /ai/mcp/switches/:key', 'Gagal mengubah pilihan AIRA. Muat ulang untuk melihat keadaannya, lalu coba lagi.');
   }
 });
 

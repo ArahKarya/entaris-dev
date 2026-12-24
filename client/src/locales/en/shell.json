@@ -231,6 +231,7 @@
       "approval_approved": "Approved",
       "approval_rejected": "Rejected",
       "approval_revision": "Needs revision",
+      "approval_failed": "Could not be carried out",
       "quotation_expiring": "Quotation expiring",
       "guarantee_due": "Guarantee due",
       "po_overdue": "Late PO",
@@ -454,7 +455,7 @@
     },
     "tierHints": {
       "read": "The agent may only read data.",
-      "standard": "Reads and creates drafts directly; other actions (posting, payments, cancellations) wait for human approval.",
+      "standard": "Reads, creates drafts and takes light steps without an effect on figures (such as submitting a Sales Order or creating a Customer) directly; other actions (posting, payments, cancellations) wait for human approval. In a group chat the light steps wait too.",
       "direct": "Write and critical actions run directly on behalf of this user, without a separate approval. Still limited by the role's access rights."
     }
   },

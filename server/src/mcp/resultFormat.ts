@@ -78,6 +78,23 @@ function upstreamMessage(status: number, data: unknown): string {
   return `Permintaan ditolak oleh sistem (HTTP ${status}).`;
 }
 
+/** Id of the request a route made instead of the document (202 `{pendingApproval, request}`); nothing is recorded until it is approved. */
+export function documentRequestOf(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const { pendingApproval, request } = data as { pendingApproval?: unknown; request?: { id?: unknown } | null };
+  return pendingApproval === true && typeof request?.id === 'string' ? request.id : undefined;
+}
+
+/**
+ * Request a document still waits on, from a tool's answer (structuredContent): `approvalRequestId` in
+ * the document, or the 202 above. A posted production draft keeps the id of the request that posted it.
+ */
+export function waitingDocumentRequest(answer: Record<string, unknown>): string | undefined {
+  const data = answer.data && typeof answer.data === 'object' ? answer.data as Record<string, unknown> : {};
+  if (typeof data.approvalRequestId === 'string' && data.approvalRequestId && data.status !== 'Posted') return data.approvalRequestId;
+  return answer.diteruskan_ke_persetujuan === true && typeof answer.approvalId === 'string' ? answer.approvalId : undefined;
+}
+
 export function formatHandlerResult(res: HandlerResult, maxChars: number = MAX_RESULT_CHARS): AgentResult {
   const b = res.body;
   let data: unknown;
@@ -94,12 +111,14 @@ export function formatHandlerResult(res: HandlerResult, maxChars: number = MAX_R
 
   const cut = truncateData(data, maxChars);
   const pagination = paginationMeta(cut.data);
+  const approvalId = documentRequestOf(data);
   const structured: Record<string, unknown> = {
     ok: true,
     status: res.status,
     data: cut.data,
     ...(cut.truncated ? { truncated: cut.truncated } : {}),
     ...(pagination ? { pagination } : {}),
+    ...(approvalId ? { diteruskan_ke_persetujuan: true, approvalId } : {}),
   };
   return { isError: false, structured, text: JSON.stringify(structured) };
 }

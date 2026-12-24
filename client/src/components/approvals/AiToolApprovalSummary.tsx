@@ -1,5 +1,6 @@
 /** Ringkasan pengajuan dari agen AIRA (documentType `ai_tool:<nama>`): apa yang diminta, siapa, lewat mana. */
 import { Trans, useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { AiraIcon } from '@/components/shell/AiraIcon';
 
 interface AiToolPayload {
@@ -11,7 +12,10 @@ interface AiToolPayload {
   channel?: string | null;
   risk?: string;
   lastError?: string;
-  result?: { status?: number; at?: string };
+  /** The AIRA guard option that made this request. */
+  hanya_orang?: string;
+  /** 202: the route made a request for the document (`approvalId`) instead of the document. */
+  result?: { status?: number; at?: string; approvalId?: string };
 }
 
 export function AiToolApprovalSummary({ payload, status }: { payload: Record<string, unknown> | null | undefined; status: string }) {
@@ -41,9 +45,20 @@ export function AiToolApprovalSummary({ payload, status }: { payload: Record<str
           </p>
         </div>
       </div>
+      {p.hanya_orang === 'tahan_sesudah_tak_pasti' && status === 'Pending' && (
+        <p className="rounded-md border border-warning/30 bg-warning-subtle px-3 py-2 text-xs text-warning-text">{t('aiTool.heldAfterUncertain')}</p>
+      )}
       {p.lastError && status === 'Pending' && (
         <p role="alert" className="rounded-md border border-warning/30 bg-warning-subtle px-3 py-2 text-xs text-warning-text">
           <span className="font-medium">{t('aiTool.lastError')}</span> {p.lastError}
+        </p>
+      )}
+      {p.result?.status === 202 && status === 'Approved' && (
+        <p className="rounded-md border border-warning/30 bg-warning-subtle px-3 py-2 text-xs text-warning-text">
+          {t('aiTool.forwarded')}{' '}
+          {p.result.approvalId && (
+            <Link className="font-medium underline underline-offset-4" to={`/approvals?request=${p.result.approvalId}`}>{t('aiTool.openForwarded')}</Link>
+          )}
         </p>
       )}
       <div>

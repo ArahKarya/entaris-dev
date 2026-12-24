@@ -13,7 +13,7 @@ const m = vi.hoisted(() => {
 vi.mock('../../lib/prisma', () => ({ prisma: m.db }));
 
 import { Prisma } from '@prisma/client';
-import { displayArgs, idIsSubRecord, LABEL_SOURCES, resourceOf, sourceFor } from '../docLabels';
+import { displayArgs, documentNumberOf, idIsSubRecord, LABEL_SOURCES, resourceOf, sourceFor } from '../docLabels';
 import { buildPreview } from '../preview';
 import { getTool, listTools } from '../../ai/registry';
 
@@ -25,6 +25,14 @@ beforeEach(() => {
   m.db.purchaseOrder.findUnique.mockResolvedValue({ poNumber: 'PO-202610-0001' });
   m.db.party.findUnique.mockResolvedValue({ name: 'CV Lumbung' });
   m.db.account.findUnique.mockResolvedValue({ accountNumber: '1110', name: 'Kas Besar' });
+});
+
+it('documentNumberOf: only a number the server gave', async () => {
+  expect(await documentNumberOf('POST /api/purchase-orders/:id/close', { id: PO_ID })).toBe('PO-202610-0001');
+  // A name, the number on a request, a record below :id, a path without :id.
+  for (const handler of ['PUT /api/parties/:id', 'POST /api/approvals/requests/:id/approve', 'POST /api/purchase-orders/:id/files/:fid', 'POST /api/purchase-orders']) {
+    expect(await documentNumberOf(handler, { id: PARTY_ID }), handler).toBeUndefined();
+  }
 });
 
 describe('displayArgs', () => {

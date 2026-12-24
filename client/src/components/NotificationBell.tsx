@@ -66,6 +66,7 @@ const TYPE_META: Record<string, { icon: LucideIcon; tone: Tone }> = {
   approval_rejected: { icon: Ban, tone: 'danger' },
   approval_revision: { icon: FileWarning, tone: 'warning' },
   aira_daily_summary: { icon: Bot, tone: 'info' },
+  approval_failed: { icon: FileWarning, tone: 'warning' },
 };
 
 const FALLBACK_META = { icon: Info, tone: 'info' as Tone };

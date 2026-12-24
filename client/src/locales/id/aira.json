@@ -147,6 +147,67 @@
       "openConsole": "Buka AIRA Engine",
       "consoleFailed": "Gagal membuka AIRA Engine."
     },
+    "switches": {
+      "title": "Pengaman dan fitur lanjutan",
+      "description": "Semua pilihan ini mati sampai super-admin menyalakannya. Selama mati, agen bekerja sesuai level AIRA dan hak peran penggunanya.",
+      "guards": "Pengaman (mengetatkan)",
+      "on": "Menyala",
+      "off": "Mati",
+      "turnOn": "Nyalakan",
+      "turnOff": "Matikan",
+      "changed": "Diubah {{name}}, {{time}}. Alasan: {{reason}}",
+      "someone": "pengguna yang sudah dihapus",
+      "adminOnly": "Hanya super-admin yang bisa mengubah pilihan ini.",
+      "loading": "Memuat pilihan pengaman…",
+      "loadFailed": "Gagal memuat pilihan pengaman.",
+      "retry": "Coba lagi",
+      "turnedOn": "{{name}}: menyala. Berlaku mulai panggilan berikutnya.",
+      "turnedOff": "{{name}}: mati. Berlaku mulai panggilan berikutnya.",
+      "changeFailed": "Gagal mengubah pilihan.",
+      "reason": "Alasan",
+      "reasonHint": "Minimal {{min}} karakter. Tercatat di jejak audit.",
+      "confirm": {
+        "on": {
+          "title": "Nyalakan \"{{name}}\"?",
+          "keyword": "NYALAKAN"
+        },
+        "off": {
+          "title": "Matikan \"{{name}}\"?",
+          "description": "Agen kembali bekerja seperti sebelum pilihan ini dinyalakan, mulai panggilan berikutnya.",
+          "keyword": "MATIKAN"
+        }
+      },
+      "items": {
+        "wajib_kunci": {
+          "name": "Panggilan tulis wajib membawa kunci pengulangan",
+          "effect": "Panggilan tulis tanpa idempotencyKey ditolak dengan petunjuk, di semua level. Bila engine AIRA belum mengirim kunci, agen tidak bisa mencatat apa pun."
+        },
+        "tahan_sesudah_tak_pasti": {
+          "name": "Tahan transaksi berikutnya sesudah hasil tak pasti",
+          "effect": "Selama seseorang masih punya panggilan berstatus Belum pasti, panggilan berikutnya ke tool yang sama menunggu persetujuan orang, juga di level Langsung. Ini berlaku untuk tool yang mengubah atau mengendalikan pembukuan, termasuk yang memutus persetujuan; bacaan, draf, langkah ringan, dan data yang tidak memengaruhi angka tetap jalan. Tutup panggilan itu di Riwayat panggilan untuk melepasnya."
+        },
+        "putusan_oleh_orang": {
+          "name": "Persetujuan hanya diputus orang di Entaris",
+          "effect": "Agen tidak bisa menyetujui, menolak, atau mengembalikan pengajuan apa pun, di semua level: persetujuan dokumen, pengajuan dana, permintaan barang, dan servis atau pajak kendaraan. Orang tetap memutusnya di Entaris, dan tombol persetujuan di Telegram tetap berfungsi."
+        },
+        "kendali_oleh_orang": {
+          "name": "Tutup buku, kunci periode, dan kendali pembukuan hanya di layar",
+          "effect": "Agen tidak bisa menutup atau membuka tahun buku, mengubah kunci periode, akun sistem, saldo awal, aturan persetujuan, atau data perusahaan, di semua level. Permintaan agen untuk hal itu yang sudah menunggu persetujuan tidak bisa dijalankan selama pilihan ini menyala."
+        },
+        "kunci_auto": {
+          "name": "Tool pembukuan tidak bisa disetel otomatis",
+          "effect": "Setelan otomatis pada tool yang mengubah atau mengendalikan pembukuan, termasuk yang memutus persetujuan, tidak bisa dibuat, dan yang sudah ada diabaikan: di level Standar dan di chat grup tool itu menunggu persetujuan lagi. Level Langsung di chat pribadi tidak terpengaruh."
+        },
+        "tahan_antrean_dicabut": {
+          "name": "Tahan permintaan bila AIRA mati atau tokennya dicabut",
+          "effect": "Permintaan yang diajukan lewat AIRA tidak bisa disetujui selama AIRA dimatikan, tokennya dicabut, tool-nya dimatikan, atau pengajunya dinonaktifkan, kehilangan akses AIRA, atau turun ke level Baca saja. Permintaan tetap menunggu dan masih bisa ditolak. Token yang hanya habis masa berlakunya tidak menahan apa pun. Mengganti token berarti mencabut yang lama, jadi pengajuan dari token lama ikut tertahan."
+        },
+        "batas_pending": {
+          "name": "Paling banyak 20 permintaan menunggu per orang",
+          "effect": "Sesudah seseorang punya 20 permintaan dari AIRA yang masih menunggu keputusan, permintaan berikutnya lewat AIRA ditolak sampai ada yang diputus. Ini termasuk dokumen yang memang butuh persetujuan, juga di level Langsung. Pengajuan dari layar Entaris tidak dihitung dan tidak ditolak."
+        }
+      }
+    },
     "calls": {
       "title": "Riwayat panggilan",
       "description": "Setiap panggilan tool dari engine AIRA: siapa, lewat channel apa, keputusan, dokumen beserta nilainya, dan tautan ke persetujuan. Panggilan yang hasilnya belum pasti tampil paling atas. Argumen tidak disimpan.",

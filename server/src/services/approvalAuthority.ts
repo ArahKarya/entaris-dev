@@ -21,6 +21,19 @@ export const APPROVAL_SELF_DECISION = 'APPROVAL_SELF_DECISION';
 /** The request needs another role than the actor's (403). */
 export const APPROVAL_ROLE_REQUIRED = 'APPROVAL_ROLE_REQUIRED';
 
+/** An agent may not decide this request (403): a guard option or a tool that always needs a person made it. */
+export const APPROVAL_HUMAN_ONLY = 'APPROVAL_HUMAN_ONLY';
+
+/** Payload field the server sets on such a request; its value names what asks for a person. */
+export const HUMAN_ONLY_FIELD = 'hanya_orang';
+
+/** Throws APPROVAL_HUMAN_ONLY when a marked request is decided in a session that is not a person's (`via` set). */
+export function assertPersonDecides(request: Pick<ApprovalRequest, 'payload'>, via: string | undefined): void {
+  const { payload } = request;
+  if (!via || !payload || typeof payload !== 'object' || Array.isArray(payload) || !payload[HUMAN_ONLY_FIELD]) return;
+  throw new BusinessError('Pengajuan ini hanya bisa diputus orang di Entaris, bukan lewat AIRA.', APPROVAL_HUMAN_ONLY, 403);
+}
+
 /** Minimum length of the reason a super-admin gives to decide their own request. */
 export const SELF_DECISION_REASON_MIN = 10;
 

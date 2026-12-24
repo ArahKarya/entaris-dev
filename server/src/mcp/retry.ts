@@ -15,7 +15,7 @@ import { AI_TOOL_DOC_PREFIX, OUTCOME_UNCERTAIN } from './constants';
 import { AIRA_EXECUTION_IN_FLIGHT, type ResolveCheckOutcome } from './needsCheck';
 import { postedFacts, type PostedFacts } from './postedFacts';
 import { findAuditedAnswer, pendingApproval, pickRef, type QueuedToolPayload } from './queue';
-import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 
 export type CallFate =
   | { kind: 'recorded'; decision: 'allowed' | 'queued'; httpStatus?: number; approvalId?: string; result: AgentResult; facts?: PostedFacts }
@@ -23,7 +23,7 @@ export type CallFate =
   | { kind: 'unknown' };
 
 const recorded = (tool: string, args: Record<string, unknown> | null, status: number, data: unknown): CallFate => ({
-  kind: 'recorded', decision: 'allowed', httpStatus: status, result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
+  kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
   facts: postedFacts(tool, args, status, data),
 });
 
@@ -43,7 +43,8 @@ export async function fateOf(row: McpCallLog, args: Record<string, unknown> | nu
     select: { id: true, payload: true },
   });
   if (queued) {
-    const result = pendingApproval(queued.id, (queued.payload as unknown as QueuedToolPayload).confirm);
+    const { confirm, hanya_orang: heldBy } = queued.payload as unknown as QueuedToolPayload;
+    const result = pendingApproval(queued.id, confirm, heldBy);
     return { kind: 'recorded', decision: 'queued', approvalId: queued.id, result };
   }
   const audited = await findAuditedAnswer(row.actorUserId, 'callId', row.id);
@@ -116,8 +117,12 @@ interface Left { status: 'tercatat' | 'diajukan'; id?: string; nomor?: string; a
 function leftBy(result: Record<string, unknown> | null): Left {
   if (result?.status === 'pending_approval') return { status: 'diajukan', approvalId: String(result.approvalId) };
   const data = result?.data && typeof result.data === 'object' ? result.data as Record<string, unknown> : {};
+  if (result?.status === 202 || data.pendingApproval === true) {
+    // `data` may have been cut to a text; the id beside it never is.
+    const approvalId = typeof result?.approvalId === 'string' ? result.approvalId : documentRequestOf(data);
+    return { status: 'diajukan', ...(approvalId ? { approvalId } : {}) };
+  }
   const { id, number } = pickRef(data);
-  if (result?.status === 202 || data.pendingApproval === true) return { status: 'diajukan', ...(id ? { approvalId: id } : {}) };
   const nomor = number ?? Object.entries(data).find(([k, v]) => k.endsWith('Number') && typeof v === 'string')?.[1];
   return { status: 'tercatat', ...(id ? { id } : {}), ...(nomor ? { nomor: String(nomor) } : {}) };
 }
@@ -202,7 +207,10 @@ export async function resolveUncertainCall(input: { callId: string; outcome: Res
     const { count } = await tx.mcpCallLog.updateMany({
       where: { id: row.id, decision: 'uncertain' },
       data: done
-        ? { ...(fate.kind === 'recorded' ? { decision: fate.decision, httpStatus: fate.httpStatus } : { decision: 'allowed' }), error: CLOSED_AS_RECORDED, resultJson: answer as Prisma.InputJsonValue }
+        ? {
+          decision: 'allowed', error: CLOSED_AS_RECORDED, resultJson: answer as Prisma.InputJsonValue,
+          ...(fate.kind === 'recorded' ? { decision: fate.decision, httpStatus: fate.httpStatus, approvalId: fate.approvalId } : {}),
+        }
         : { decision: 'error', error: 'belum_tercatat', idempotencyKey: null },
     });
     if (count !== 1) throw stale();

@@ -1,0 +1,157 @@
+// Which class a write tool has and what a call of it comes to (plan step 13 §2.2). `decideTool` is the
+// only decision; its row numbers are those of that table, and rows not built yet belong there too.
+//
+// The lists are the source of who may do what: never derived from documentation text (postingEffect,
+// desc, guides). A tool that is not listed counts as `uang`, so a new one waits for approval until
+// someone classifies it (toolPolicy.test.ts holds the full list of write tools).
+
+import type { EffectiveTool } from '../ai/types';
+import type { AiraSwitchKey } from '../services/airaSwitches';
+import { effectiveUserTier } from './policy';
+
+/** kendali: decides approvals or controls the books. bebas: runs at once on level Standar. biasa: no effect on figures. uang: all others. */
+export type ToolClass = 'kendali' | 'bebas' | 'biasa' | 'uang';
+export type HumanOnlyOption = Extract<AiraSwitchKey, 'putusan_oleh_orang' | 'kendali_oleh_orang'>;
+
+const names = (text: string): readonly string[] => text.trim().split(/\s+/);
+
+/** The option that leaves something to people, and the screen where they do it. */
+export interface HumanOnlyLock { option: HumanOnlyOption; screen: string }
+
+/** The 24 control tools per option and screen. Their routes carry humanOnlyWhen(option) as well. */
+const CONTROL_SCREENS: Readonly<Record<HumanOnlyOption, Readonly<Record<string, readonly string[]>>>> = {
+  putusan_oleh_orang: {
+    '/approvals': names('appr_approve appr_reject appr_request_revision'),
+    '/payment-requests': names('payreq_approve payreq_reject payreq_return payreq_settlement_approve payreq_settlement_return'),
+    '/ga/material-requests': names('gmr_approve gmr_reject'),
+    '/ga/vehicle': names('ga_veh_approve_service ga_veh_reject_service ga_veh_approve_tax_request ga_veh_reject_tax_request'),
+  },
+  kendali_oleh_orang: {
+    '/approvals?tab=rules': names('appr_rule_create appr_rule_update appr_rule_delete'),
+    '/settings?tab=fiscal': names('fy_close fy_reopen period_lock_set'),
+    '/settings?tab=accounts': names('sysacct_update sysacct_sweep'),
+    '/settings': names('set_company_update'),
+    '/coa': names('coa_set_balance'),
+  },
+};
+
+export const CONTROL_TOOLS: ReadonlyMap<string, HumanOnlyLock> = new Map(
+  (Object.keys(CONTROL_SCREENS) as HumanOnlyOption[]).flatMap((option) =>
+    Object.entries(CONTROL_SCREENS[option]).flatMap(([screen, tools]) => tools.map((tool) => [tool, { option, screen }] as const))),
+);
+
+/** Arguments that make a call of another tool a control of the books: an opening balance, a system account. */
+const CONTROL_ARGS: Readonly<Record<string, HumanOnlyLock & { arg: string }>> = {
+  pay_record: { arg: 'isOpeningBalance', option: 'kendali_oleh_orang', screen: '/payments' },
+  coa_create: { arg: 'mapAsCash', option: 'kendali_oleh_orang', screen: '/coa' },
+};
+
+/** Write tools that ran at once on level Standar before these classes: they make a draft or a pending request. */
+const DRAFT_TOOLS = names(`
+  appr_request_create appr_resubmit att_upload crm_activity_create crm_contact_create crm_contact_update crm_followup_settle crm_party_profile_update
+  ga_veh_create_service_request ga_veh_create_tax_request gm_wo_create gmr_create gmr_create_from_wo gmr_submit gmr_update inq_create inq_update
+  kas_buat_draft_dari_baris kas_draft_buang kas_draft_tambah_baris kas_draft_ubah_baris kas_draft_ubah_header
+  payreq_attachment_add payreq_create payreq_settlement_save payreq_settlement_submit payreq_submit payreq_update
+  po_create po_delete po_submit po_update prod_draft_create prod_draft_delete prod_draft_update proforma_create proforma_update quot_create quot_update
+  recon_add_items recon_create recon_delete recon_match recon_unmatch so_create so_update tdn_create tdn_update
+`);
+
+/** Steps without an effect on figures that no longer wait on level Standar. A group chat stays as it was: there they do. */
+const LIGHT_STEPS: ReadonlySet<string> = new Set(names(`
+  so_submit quot_send quot_accept quot_reject proforma_send notif_read notif_read_all party_create inv_item_create
+`));
+
+/**
+ * Tools whose route asks for approval of the document itself from a role without approval.bypass
+ * (services/approvalGate.needsApproval), whatever the arguments, on the screen too. toolPolicy.test.ts
+ * looks for every place that makes such a request; do_create is not here because it only asks below
+ * zero stock.
+ */
+export const DOCUMENT_APPROVAL_TOOLS: ReadonlySet<string> = new Set(names(`
+  pi_create pi_revise_price pret_create prod_draft_post prod_run_update si_close_remainder sret_create
+`));
+
+const FREE_TOOLS: ReadonlySet<string> = new Set([...DRAFT_TOOLS, ...LIGHT_STEPS]);
+
+const PLAIN_TOOLS: ReadonlySet<string> = new Set(names(`
+  crm_activity_delete crm_contact_delete crm_party_bulk_owner do_patch fa_update
+  ga_asset_bulk_update ga_asset_create ga_asset_delete_photo ga_asset_set_condition ga_asset_update
+  ga_bld_add_rental ga_bld_end_rental ga_bld_update ga_bld_update_rental ga_eqp_add_calibration ga_eqp_update
+  ga_veh_add_fuel_log ga_veh_add_incident ga_veh_add_inspection ga_veh_add_insurance ga_veh_add_oil_log ga_veh_add_tire ga_veh_assign_driver
+  ga_veh_delete_fuel_log ga_veh_delete_incident ga_veh_delete_inspection ga_veh_delete_inspection_photo ga_veh_delete_oil_log ga_veh_delete_tire
+  ga_veh_update ga_veh_update_incident ga_veh_update_insurance ga_veh_update_tire
+  gam_asset_cat_create gam_asset_cat_delete gam_asset_cat_update gam_branch_create gam_branch_delete gam_branch_update
+  gam_cc_delete gam_cc_update gam_cost_center_create gam_doctype_create gam_doctype_delete gam_doctype_update
+  gam_invcat_create gam_invcat_delete gam_invcat_update gam_location_create gam_location_delete gam_location_update
+  gd_create gd_update gi_item_create gi_item_image_delete gi_item_update
+  gm_schedule_create gm_schedule_update gm_wo_assign gm_wo_close gm_wo_complete gm_wo_start
+  inq_convert_payload inq_delete inq_link inq_set_status mach_create mach_update payreq_attachment_delete pi_update
+  prod_proc_create prod_proc_update proforma_delete proforma_link quot_delete quot_link si_update
+  stf_mark_printed stf_update tdn_link wh_create wh_update
+`));
+
+/** Class of a write tool. A critical tool is never bebas or biasa, whatever the lists say. */
+export function toolClass(tool: Pick<EffectiveTool, 'name' | 'risk'>): ToolClass {
+  if (CONTROL_TOOLS.has(tool.name)) return 'kendali';
+  if (tool.risk === 'critical') return 'uang';
+  if (FREE_TOOLS.has(tool.name)) return 'bebas';
+  return PLAIN_TOOLS.has(tool.name) ? 'biasa' : 'uang';
+}
+
+/** The lock that covers this call; it only counts while its option is on. */
+export function humanOnlyLock(tool: string, args: Record<string, unknown> = {}): HumanOnlyLock | undefined {
+  const byArg = Object.hasOwn(CONTROL_ARGS, tool) ? CONTROL_ARGS[tool] : undefined;
+  return CONTROL_TOOLS.get(tool) ?? (byArg && String(args[byArg.arg]) === 'true' ? byArg : undefined);
+}
+
+/** Whether a tool changes or controls the books: what kunci_auto and tahan_sesudah_tak_pasti cover. */
+export const touchesBooks = (tool: Pick<EffectiveTool, 'name' | 'risk'>): boolean => ['uang', 'kendali'].includes(toolClass(tool));
+
+/** Whether an Admin's setting `tier` makes such a tool run without approval. */
+export const isAutoOnBooks = (tool: Pick<EffectiveTool, 'name' | 'risk' | 'draftCapable'>, tier: EffectiveTool['tier']): boolean =>
+  touchesBooks(tool) && (tier === 'auto' || (tier === 'draft' && !!tool.draftCapable));
+
+export interface PolicyInput {
+  /** `tier`: the registry default, or the Admin's setting when `pinned`. */
+  tool: Pick<EffectiveTool, 'name' | 'risk' | 'draftCapable' | 'tier'>;
+  pinned: boolean;
+  airaTier: string | null | undefined;
+  groupFloor: boolean;
+  /** The route will ask for approval of the document: one of DOCUMENT_APPROVAL_TOOLS and a role without approval.bypass. */
+  documentApproval?: boolean;
+  /** Guard options that are on; none by default. */
+  guards?: ReadonlySet<AiraSwitchKey>;
+  args?: Record<string, unknown>;
+}
+
+export type PolicyVerdict =
+  /** `awaitsDocument`: it runs because its route makes the one request a person decides (rows 5 and 7). */
+  | { decision: 'execute' | 'queue'; awaitsDocument?: true }
+  | { decision: 'deny'; reason: 'tier' }
+  | { decision: 'deny'; reason: 'human_only'; lock: HumanOnlyLock };
+
+const NO_GUARDS: ReadonlySet<AiraSwitchKey> = new Set();
+
+/** What a call comes to by level, tool class, tool setting and guard options. The first row that applies decides. */
+export function decideTool({ tool, pinned, airaTier, groupFloor, documentApproval, guards = NO_GUARDS, args }: PolicyInput): PolicyVerdict {
+  if (tool.risk === 'read') return { decision: 'execute' };
+  // 1
+  const lock = humanOnlyLock(tool.name, args);
+  if (lock && guards.has(lock.option)) return { decision: 'deny', reason: 'human_only', lock };
+  // 3
+  const level = effectiveUserTier(airaTier, groupFloor);
+  if (level === 'read') return { decision: 'deny', reason: 'tier' };
+  // A group chat stays as it was: there such a call waits for AIRA first.
+  const awaitsDocument = !!documentApproval && !groupFloor;
+  // 5 (the approval of the document is the one must_approve asks for)
+  if (pinned && tool.tier === 'must_approve') return awaitsDocument ? { decision: 'execute', awaitsDocument } : { decision: 'queue' };
+  // 6 ('draft' on a critical tool that is draftCapable has always meant: run it)
+  const auto = pinned && (tool.tier === 'auto' || (tool.tier === 'draft' && !!tool.draftCapable));
+  if (level === 'direct' || (auto && !(guards.has('kunci_auto') && isAutoOnBooks(tool, tool.tier)))) return { decision: 'execute' };
+  // 7
+  if (awaitsDocument) return { decision: 'execute', awaitsDocument };
+  // 8
+  if (toolClass(tool) === 'bebas' && !(groupFloor && LIGHT_STEPS.has(tool.name))) return { decision: 'execute' };
+  // 10
+  return { decision: 'queue' };
+}

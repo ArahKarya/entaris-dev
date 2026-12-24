@@ -21,6 +21,7 @@ import multer from 'multer';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { requireCap, type AuthRequest } from '../middleware/auth';
+import { humanOnlyWhen } from '../middleware/humanOnly';
 import { cancelTrail } from '../utils/cancelClaim';
 import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
@@ -54,10 +55,10 @@ import { heldPayable, unaccruedWarnings } from '../services/paymentRequest/reimb
 import { unconfirmedVendorBills, vendorBillWarnings } from '../services/paymentRequest/vendorBillDuplicate';
 import { PR_INVOICE_FORBIDDEN, invoiceRequestWarnings } from '../services/paymentRequest/invoicePayment';
 import { ACTIVE_REQUEST_JOURNAL } from '../services/paymentRequestJournals';
-import { can, hasCap, isSuperAdminRole } from '../services/permissionService';
+import { can, hasCap } from '../services/permissionService';
+import { paymentRequestViewer } from '../services/paymentRequestViewer';
 import eamRoutes from './paymentRequestEam';
 import {
-  PR_MODULE,
   PR_SCOPES,
   canViewRequest,
   checkCanDecide,
@@ -142,15 +143,7 @@ const uploadFiles = (req: AuthRequest, res: Response, next: () => void) =>
     return res.status(400).json({ error: message });
   });
 
-async function viewerOf(req: AuthRequest): Promise<ViewerCtx> {
-  const { userId, role } = req.user!;
-  const [isSuperAdmin, isFinance, canViewAll] = await Promise.all([
-    isSuperAdminRole(role),
-    can(role, PR_MODULE, 'edit'),
-    can(role, PR_MODULE, 'view'),
-  ]);
-  return { id: userId, role, isSuperAdmin, isFinance, canViewAll };
-}
+const viewerOf = (req: AuthRequest): Promise<ViewerCtx> => paymentRequestViewer(req.user!);
 
 function fail(res: Response, error: unknown, context: string, fallback: string) {
   if (error instanceof NotFoundError) return res.status(404).json({ error: error.message });
@@ -506,7 +499,7 @@ router.post('/:id/submit', async (req: AuthRequest, res) => {
   });
 });
 
-router.post('/:id/approve', async (req: AuthRequest, res) => {
+router.post('/:id/approve', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   const body = validateBody(PaymentRequestDecisionSchema, req.body ?? {}, res);
   if (!body) return;
   const ctx = await viewerOf(req);
@@ -517,7 +510,7 @@ router.post('/:id/approve', async (req: AuthRequest, res) => {
 });
 
 for (const [path, mode] of [['reject', 'REJECT'], ['return', 'RETURN']] as const) {
-  router.post(`/:id/${path}`, async (req: AuthRequest, res) => {
+  router.post(`/:id/${path}`, humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
     const body = validateBody(PaymentRequestReasonSchema, req.body, res);
     if (!body) return;
     const ctx = await viewerOf(req);
@@ -600,7 +593,7 @@ router.post('/:id/settlement/submit', async (req: AuthRequest, res) => {
 });
 
 // Supervisor approval (Finance step is /settlement/post).
-router.post('/:id/settlement/approve', async (req: AuthRequest, res) => {
+router.post('/:id/settlement/approve', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   const body = validateBody(PaymentRequestDecisionSchema, req.body ?? {}, res);
   if (!body) return;
   const ctx = await viewerOf(req);
@@ -610,7 +603,7 @@ router.post('/:id/settlement/approve', async (req: AuthRequest, res) => {
   });
 });
 
-router.post('/:id/settlement/return', async (req: AuthRequest, res) => {
+router.post('/:id/settlement/return', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   const body = validateBody(PaymentRequestReasonSchema, req.body, res);
   if (!body) return;
   const ctx = await viewerOf(req);

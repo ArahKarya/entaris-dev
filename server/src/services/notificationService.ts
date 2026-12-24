@@ -41,12 +41,13 @@ export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts)
     });
     // Telegram echo: direct message to each recipient with a linked account; broadcast types are
     // optionally mirrored to the group (no-op without a group chat ID). notifyRole sets skipTelegram.
+    // A closed account keeps its chat id, so only active people are written to.
     if (!opts?.skipTelegram) {
       void (async () => {
         try {
           if (await isPersonalTelegramOn()) {
             const linked = await prisma.user.findMany({
-              where: { id: { in: input.userIds }, telegramChatId: { not: null } },
+              where: { id: { in: input.userIds }, isActive: true, telegramChatId: { not: null } },
               select: { telegramChatId: true, role: true },
             });
             // Tombol aksi hanya utk approval_pending ke user dgn capability

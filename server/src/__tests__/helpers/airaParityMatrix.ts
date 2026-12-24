@@ -4,6 +4,9 @@
  * may be added for new tools; changing or removing one needs an owner decision.
  */
 import type { AiraTier } from '../../mcp/constants';
+import { queueApproval } from '../../services/approvalGate';
+import type { McpToken, Person } from './mcpHarness';
+import type { Tx } from './routeHarness';
 
 const names = (text: string): readonly string[] => text.trim().split(/\s+/);
 
@@ -78,3 +81,89 @@ export function decisionBefore(kind: ParityKind, level: AiraTier, group: boolean
   if (level === 'direct' && !group) return 'execute';
   return kind === 'writeDraft' ? 'execute' : 'queue';
 }
+
+/**
+ * A difference P1 allows (row 8 of the plan's §2.2 table, open question #9): light steps that ran
+ * at once on level Langsung only and now do on level Standar too, outside a group chat and unless the
+ * Admin set the tool to must_approve.
+ */
+export const NOW_DIRECT_ON_STANDARD: ReadonlySet<string> = new Set(names(`
+  inv_item_create notif_read notif_read_all party_create proforma_send quot_accept quot_reject quot_send so_submit
+`));
+
+/**
+ * The other one (row 7, open question #5): the route of these tools makes its own approval request for a
+ * role without approval.bypass, so on level Standar the call goes there instead of waiting for AIRA first.
+ * On level Langsung it always did; there only the setting must_approve changes. Not in a group chat.
+ */
+export const DOCUMENT_APPROVAL_ONLY: ReadonlySet<string> = new Set(names(`
+  pi_create pi_revise_price pret_create prod_draft_post prod_run_update si_close_remainder sret_create
+`));
+
+export interface GuardWorld { tx: Tx; admin: Person; token: McpToken; journal: () => Record<string, unknown> }
+
+interface GuardCall { tool: string; args: Record<string, unknown>; /** Sent from a group chat, where level Langsung counts as Standar. */ group?: boolean }
+
+/**
+ * One row per guard option (P12): a call of an Admin on level Langsung that runs (`status`, 201 unless
+ * given) while the option is off, before and after, and what its answer says while it is on. A new
+ * option needs a row (airaSwitches.test.ts compares the keys).
+ */
+export const GUARD_PROBES: Readonly<Record<string, {
+  arrange?: (w: GuardWorld) => Promise<unknown>;
+  call: (w: GuardWorld) => GuardCall | Promise<GuardCall>;
+  status?: number | 'pending_approval';
+  on: Record<string, unknown>;
+}>> = {
+  wajib_kunci: {
+    call: (w) => ({ tool: 'je_create', args: w.journal() }),
+    on: { ok: false, code: 'IDEMPOTENCY_KEY_REQUIRED' },
+  },
+  tahan_sesudah_tak_pasti: {
+    arrange: ({ tx, admin, token }) => tx.mcpCallLog.create({
+      data: { tokenId: token.id, actorUserId: admin.userId, tool: 'je_create', risk: 'critical', argsHash: 'panggilan lain', decision: 'uncertain' },
+    }),
+    call: (w) => ({ tool: 'je_create', args: w.journal() }),
+    on: { ok: true, status: 'pending_approval', ditahan_oleh: 'tahan_sesudah_tak_pasti' },
+  },
+  putusan_oleh_orang: {
+    call: async ({ tx, admin }) => {
+      const { id } = await queueApproval(tx, { documentType: 'PurchaseInvoice', payload: {}, amount: 1, requestedBy: admin.userId });
+      return { tool: 'appr_reject', args: { id, notes: 'IT-13C1a uji kesetaraan' } };
+    },
+    status: 200,
+    on: { ok: false, code: 'HUMAN_ONLY' },
+  },
+  kendali_oleh_orang: {
+    call: ({ admin }) => ({ tool: 'appr_rule_create', args: { documentType: 'PurchaseOrder', minAmount: 5, requiredRole: admin.role } }),
+    on: { ok: false, code: 'HUMAN_ONLY' },
+  },
+  // Never holds level Langsung itself; in a group chat it counts as Standar, where the setting matters.
+  kunci_auto: {
+    arrange: ({ tx }) => tx.aiToolConfig.create({ data: { toolName: 'je_create', tier: 'auto' } }),
+    call: (w) => ({ tool: 'je_create', args: w.journal(), group: true }),
+    on: { ok: true, status: 'pending_approval' },
+  },
+  // An agent approves a colleague's request that came through a token revoked since.
+  tahan_antrean_dicabut: {
+    call: async ({ tx, admin }) => {
+      const requester = await tx.user.create({ data: { username: `it-13c1b-${Date.now()}`, fullName: 'IT-13C1b', email: `it-13c1b-${Date.now()}@test.invalid`, passwordHash: '-', role: admin.role, airaEnabled: true } });
+      const { id } = await queueApproval(tx, {
+        documentType: 'PurchaseInvoice', payload: null, amount: 1, requestedBy: requester.id,
+        session: { userId: requester.id, role: admin.role, via: 'mcp', mcpTokenId: 'sudah-dicabut', mcpTool: 'pi_create' },
+      });
+      return { tool: 'appr_approve', args: { id } };
+    },
+    status: 200,
+    on: { ok: false, status: 409, details: { code: 'AIRA_REQUEST_HELD' } },
+  },
+  // Never holds a call that runs at once; in a group chat level Langsung counts as Standar and waits.
+  batas_pending: {
+    arrange: async ({ tx, admin }) => {
+      for (let i = 0; i < 20; i++) await tx.approvalRequest.create({ data: { documentType: 'PurchaseInvoice', requestedBy: admin.userId, via: 'mcp' } });
+    },
+    call: () => ({ tool: 'wh_create', args: { code: 'IT-13C1b', name: 'IT-13C1b gudang' }, group: true }),
+    status: 'pending_approval',
+    on: { ok: false, code: 'AIRA_PENDING_LIMIT' },
+  },
+};

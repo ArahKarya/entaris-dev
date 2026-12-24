@@ -8,6 +8,7 @@ import { cn } from '../lib/utils';
 import { ApprovalDetailDialog } from './approvals/ApprovalDetailDialog';
 import { fmtDate, fmtNum, approvalTypeLabel, approvalLabels, isAiToolApproval, isEditApprovalType } from './approvals/approval-utils';
 import { decisionAccess, decisionViewer, SELF_DECISION_REASON_MIN, type DecisionAccess } from './approvals/decision-access';
+import { OriginWarnings, ViaAira, type OriginWarningCode } from './approvals/OriginNotice';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
 
@@ -26,6 +27,11 @@ export interface ApprovalRequest {
   requester: { fullName: string; role: string };
   approver?: { fullName: string } | null;
   rejecter?: { fullName: string } | null;
+  /** 'mcp': an agent submitted it through AIRA. */
+  via?: string | null;
+  /** On a waiting request of an agent: what changed since, and whether an Admin option holds it. */
+  originWarnings?: { code: OriginWarningCode }[];
+  originHeld?: boolean;
   decidedAt: string | null;
   createdAt: string;
 }
@@ -81,8 +87,10 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     queryFn: async () => (await api.get(`/approvals/requests/${focusRequestId}`)).data,
     enabled: !!focusRequestId && focusHandledRef.current !== focusRequestId,
     retry: false,
+    gcTime: 0, // its status may have changed when it is opened again
   });
   useEffect(() => {
+    if (!focusRequestId) focusHandledRef.current = null; // the same link opens it again
     if (focusReq && focusRequestId && focusHandledRef.current !== focusRequestId) {
       focusHandledRef.current = focusRequestId;
       setStatus((focusReq.status as StatusKey) ?? 'Pending');
@@ -145,7 +153,8 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
       return (await api.post(`/approvals/requests/${id}/approve`, { notes })).data;
     },
     onSuccess: (data: any) => {
-      toast.success(data?.createdDocument ? t('panel.toast.approvedWithDocument', { number: data.createdDocument.number }) : t('panel.toast.approved'));
+      if (data?.forwardedTo) toast.warning(t('panel.toast.forwarded'));
+      else toast.success(data?.createdDocument ? t('panel.toast.approvedWithDocument', { number: data.createdDocument.number }) : t('panel.toast.approved'));
       invalidateAll();
     },
     onError: (e: any) => {
@@ -161,8 +170,9 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
   const resolveCheckMut = useMutation({
     mutationFn: async ({ id, outcome }: { id: string; outcome: 'sudah_tercatat' | 'belum_tercatat' }) =>
       (await api.post(`/approvals/requests/${id}/resolve-check`, { outcome })).data,
-    onSuccess: (data: { status?: string }) => {
-      toast.success(t(data?.status === 'Approved' ? 'panel.toast.resolvedRecorded' : 'panel.toast.resolvedNotRecorded'));
+    onSuccess: (data: { status?: string; forwardedTo?: string }) => {
+      if (data?.forwardedTo) toast.warning(t('panel.toast.forwarded'));
+      else toast.success(t(data?.status === 'Approved' ? 'panel.toast.resolvedRecorded' : 'panel.toast.resolvedNotRecorded'));
       invalidateAll();
     },
     onError: (e: unknown) => toast.error((e as { response?: { data?: { error?: string } } })?.response?.data?.error || t('panel.toast.resolveFailed')),
@@ -238,6 +248,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-medium text-foreground">{docLabel}</span>
                     <StatusBadge status={req.status} docType="approval" />
+                    <ViaAira request={req} />
                     {req.documentNumber && (req.status === 'Approved' || isEditApprovalType(req.documentType)) && (
                       <span className="num text-xs text-muted-foreground">{req.documentNumber}</span>
                     )}
@@ -246,7 +257,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                     <span className="num font-semibold text-foreground">
                       {isAi
                         ? req.payload?.confirm || req.payload?.tool || req.documentType
-                        : req.documentType === 'ProductionRun' || req.documentType === 'ProductionRunEdit'
+                        : req.amount == null ? '-' : req.documentType === 'ProductionRun' || req.documentType === 'ProductionRunEdit'
                           ? t('panel.amountKgInput', { value: fmtNum(Number(req.amount ?? 0)) })
                           : `Rp ${fmtNum(Number(req.amount ?? 0))}`}
                     </span>
@@ -263,6 +274,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   {access?.kind === 'otherRole' && (
                     <p className="text-xs text-muted-foreground">{t('panel.decision.otherRole', { role: access.requiredRole })}</p>
                   )}
+                  <OriginWarnings request={req} />
                   {/* Reason (reject / revision) */}
                   {(req.status === 'Rejected' || req.status === 'NeedsRevision') && req.notes && (
                     <p className="mt-1.5 rounded-md border border-warning/30 bg-warning-subtle px-2.5 py-1.5 text-xs text-warning-text">
@@ -285,7 +297,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                       <Button
                         size="sm"
                         onClick={() => (self ? setReasonModal({ mode: 'approve', id: req.id, self }) : approveMut.mutate(req.id))}
-                        disabled={busy}
+                        disabled={busy || req.originHeld}
                         loading={approveMut.isPending && approveMut.variables === req.id}
                       >
                         {!(approveMut.isPending && approveMut.variables === req.id) && <Check aria-hidden />} {t('actions.approve')}

@@ -19,6 +19,7 @@ import {
 import { UpdateProductionRunSchema } from '../utils/schemas';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { snapshotRequiredRoleInTx } from './approvalAuthority';
+import { requestOriginInTx, viaAiraNote, type RequestSession } from './approvalOrigin';
 import { notifyAdmins } from './notificationService';
 import { assertLandedLinesRevisable, assertNoExternalLanded } from './purchaseInvoiceRevise';
 import { previewPurchaseInvoiceRevision } from './purchaseInvoiceRevisePreview';
@@ -369,9 +370,9 @@ export type QueueEditResult =
  */
 export async function queueEditApproval(
   db: typeof import('../lib/prisma').prisma,
-  params: { documentType: EditDocumentType; targetId: string; body: Body; rawBody: unknown; userId: string },
+  params: { documentType: EditDocumentType; targetId: string; body: Body; rawBody: unknown; userId: string; session?: RequestSession },
 ): Promise<QueueEditResult> {
-  const { documentType, targetId, body, rawBody, userId } = params;
+  const { documentType, targetId, body, rawBody, userId, session } = params;
   let prepared: { number: string; before: object; amount: number; summary: string; stored?: Record<string, unknown> };
   try {
     prepared = documentType === 'ProductionRunEdit'
@@ -401,6 +402,7 @@ export async function queueEditApproval(
         requestedBy: userId,
         requiredRole: await snapshotRequiredRoleInTx(tx, documentType, prepared.amount),
         status: 'Pending',
+        ...(await requestOriginInTx(tx, session, userId)),
       },
     });
   });
@@ -411,7 +413,7 @@ export async function queueEditApproval(
   await notifyAdmins({
     type: 'approval_pending',
     title: `🔔 Persetujuan: ${GATED_LABELS[documentType as GatedDocumentType]}`,
-    message: `${GATED_LABELS[documentType as GatedDocumentType]} ${prepared.number} (${prepared.summary}) dari ${requester?.fullName ?? 'staf'} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+    message: `${GATED_LABELS[documentType as GatedDocumentType]} ${prepared.number} (${prepared.summary}) dari ${requester?.fullName ?? 'staf'}${viaAiraNote(session)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
     metadata: { kind: 'approval', requestId: request.id, documentType },
     excludeUserId: userId,
   });
