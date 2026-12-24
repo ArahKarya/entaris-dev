@@ -23,6 +23,7 @@ import { type AuthRequest } from '../../middleware/auth';
 import { validateBody } from '../../utils/validate';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { getFullPath } from '../../utils/fileStorage';
+import { isAiraOn } from '../../services/airaKillSwitch';
 import { hasCap } from '../../services/permissionService';
 import { CHAT_ATTACHMENT_MAX_BYTES } from '../../services/chat/attachments';
 import { getChatLimits, getEngineConfig } from '../../services/chat/config';
@@ -55,11 +56,6 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: CHA
 const uid = (req: AuthRequest): string | null => req.user?.userId ?? null;
 const param = (req: AuthRequest, key: string): string => String(req.params[key] ?? '');
 
-async function agenticEnabled(): Promise<boolean> {
-  const setting = await prisma.aiSetting.findFirst({ select: { agenticEnabled: true } });
-  return !!setting?.agenticEnabled;
-}
-
 // GET /health: dipanggil panel (banner offline) dan Pengaturan (baris status)
 router.get('/health', async (req: AuthRequest, res) => {
   const cfg = getEngineConfig();
@@ -68,7 +64,7 @@ router.get('/health', async (req: AuthRequest, res) => {
   return res.json({
     ...health,
     // The panel shows the kill switch as its own banner; every other chat route answers 403.
-    agenticEnabled: await agenticEnabled(),
+    agenticEnabled: await isAiraOn(),
     acceptsPdf: cfg.acceptPdf,
     checkedAt: new Date().toISOString(),
     ...(admin && cfg.baseUrl ? { url: cfg.baseUrl } : {}),
@@ -78,7 +74,7 @@ router.get('/health', async (req: AuthRequest, res) => {
 // Semua endpoint di bawah: kill switch layanan AIRA.
 router.use(async (_req, res, next) => {
   try {
-    if (!(await agenticEnabled())) {
+    if (!(await isAiraOn())) {
       return res.status(403).json({ error: 'agentic_disabled', message: 'Layanan AIRA sedang dinonaktifkan oleh administrator.' });
     }
     return next();

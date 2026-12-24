@@ -29,6 +29,8 @@ import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
 import { completeFacts, nothingPosted, POSTED, POSTING_TOOLS, postingUnknown, wentThrough } from '../../mcp/postedFacts';
 import { clock, resolveUncertainCall } from '../../mcp/retry';
 import { SUMMARY_CALLS } from '../../services/airaDailySummary';
+import { airaSetting, setAiraOn } from '../../services/airaKillSwitch';
+import { asHeld } from '../../services/airaRestoreHold';
 import { listAiraSwitches, maySetAiraSwitch, setAiraSwitch } from '../../services/airaSwitches';
 
 const router = Router();
@@ -42,10 +44,10 @@ router.use((_req, res, next) => {
 
 router.get('/status', async (_req, res) => {
   try {
-    const setting = (await prisma.aiSetting.findFirst()) ?? (await prisma.aiSetting.create({ data: {} }));
+    const setting = await airaSetting();
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const [tokens, calls, overrides] = await Promise.all([
-      prisma.mcpToken.findMany({ select: { revokedAt: true, expiresAt: true } }),
+      prisma.mcpToken.findMany({ select: { id: true, revokedAt: true, expiresAt: true } }).then((rows) => rows.map(asHeld)),
       prisma.mcpCallLog.groupBy({ by: ['decision'], where: { createdAt: { gte: since } }, _count: { _all: true } }),
       prisma.aiToolConfig.findMany({ where: { enabled: false } }),
     ]);
@@ -73,11 +75,7 @@ router.put('/status', async (req, res) => {
   const body = validateBody(z.object({ agenticEnabled: z.boolean() }), req.body, res);
   if (!body) return;
   try {
-    const existing = await prisma.aiSetting.findFirst();
-    const saved = existing
-      ? await prisma.aiSetting.update({ where: { id: existing.id }, data: { agenticEnabled: body.agenticEnabled } })
-      : await prisma.aiSetting.create({ data: { agenticEnabled: body.agenticEnabled } });
-    return res.json({ enabled: saved.agenticEnabled });
+    return res.json({ enabled: (await setAiraOn(body.agenticEnabled)).agenticEnabled });
   } catch (error) {
     return handleRouteError(res, error, 'PUT /ai/mcp/status', 'Gagal menyimpan status MCP.');
   }
@@ -172,7 +170,7 @@ router.patch('/tokens/:id', async (req, res) => {
     const id = req.params.id as string;
     const existing = await prisma.mcpToken.findUnique({ where: { id } });
     if (!existing) throw new BusinessError('Token MCP tidak ditemukan.');
-    if (existing.revokedAt) throw new BusinessError('Token sudah dicabut dan tidak dapat diubah.');
+    if (asHeld(existing).revokedAt) throw new BusinessError('Token sudah dicabut dan tidak dapat diubah.');
     if (body.defaultActorUserId) await assertRegisteredActor(body.defaultActorUserId);
     const data: Prisma.McpTokenUncheckedUpdateInput = {
       ...(body.name !== undefined && { name: body.name }),
@@ -181,6 +179,10 @@ router.patch('/tokens/:id', async (req, res) => {
       ...(body.rateLimitPerMin !== undefined && { rateLimitPerMin: body.rateLimitPerMin }),
     };
     const saved = await prisma.mcpToken.update({ where: { id }, data });
+    keepToken(id, {
+      ...(body.defaultActorUserId !== undefined && { defaultActorUserId: saved.defaultActorUserId }),
+      ...(body.expiresAt !== undefined && { expiresAt: saved.expiresAt }),
+    });
     return res.json((await withActorName([toPublicToken(saved)]))[0]);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ai/mcp/tokens/:id', 'Gagal mengubah token MCP.');

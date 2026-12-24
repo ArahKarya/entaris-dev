@@ -151,6 +151,8 @@
       "title": "Pengaman dan fitur lanjutan",
       "description": "Semua pilihan ini mati sampai super-admin menyalakannya. Selama mati, agen bekerja sesuai level AIRA dan hak peran penggunanya.",
       "guards": "Pengaman (mengetatkan)",
+      "features": "Fitur lanjutan (membuka)",
+      "featuresHint": "Fitur ini membuka jalan baru bagi agen. Tiap kali dinyalakan, isinya mulai dari kosong.",
       "on": "Menyala",
       "off": "Mati",
       "turnOn": "Nyalakan",
@@ -158,6 +160,16 @@
       "changed": "Diubah {{name}}, {{time}}. Alasan: {{reason}}",
       "someone": "pengguna yang sudah dihapus",
       "adminOnly": "Hanya super-admin yang bisa mengubah pilihan ini.",
+      "missing": "Belum bisa dinyalakan: {{list}}.",
+      "gaps": {
+        "belum_terpasang": "belum terpasang di versi ini",
+        "restore_belum_selesai": "pengamanan sesudah pemulihan backup belum selesai; mulai ulang aplikasi",
+        "alamat_https": "alamat publik https belum diisi (PUBLIC_BASE_URL)",
+        "kunci_rahasia": "MCP_SECRET_KEY belum diisi",
+        "tanggal_cut_over": "belum ada tanggal cut-over saldo awal",
+        "tahun_buku": "tahun buku tanggal cut-over tidak terbuka",
+        "bulan_terkunci": "bulan tanggal cut-over sudah dikunci"
+      },
       "loading": "Memuat pilihan pengaman…",
       "loadFailed": "Gagal memuat pilihan pengaman.",
       "retry": "Coba lagi",
@@ -174,7 +186,8 @@
         "off": {
           "title": "Matikan \"{{name}}\"?",
           "description": "Agen kembali bekerja seperti sebelum pilihan ini dinyalakan, mulai panggilan berikutnya.",
-          "keyword": "MATIKAN"
+          "keyword": "MATIKAN",
+          "featureDescription": "Fitur ini ditutup mulai panggilan berikutnya, dan batas atau sambungan yang pernah diberikan dihapus. Menyalakannya lagi mulai dari kosong."
         }
       },
       "items": {
@@ -185,6 +198,18 @@
         "tahan_sesudah_tak_pasti": {
           "name": "Tahan transaksi berikutnya sesudah hasil tak pasti",
           "effect": "Selama seseorang masih punya panggilan berstatus Belum pasti, panggilan berikutnya ke tool yang sama menunggu persetujuan orang, juga di level Langsung. Draf dan bacaan tetap jalan. Tutup panggilan itu di Riwayat panggilan untuk melepasnya."
+        },
+        "direct_limits": {
+          "name": "Posting langsung di bawah batas nominal",
+          "effect": "Transaksi kecil dari agen level Standar diposting tanpa tombol, sampai batas yang Anda isi per peran, token, dan perusahaan. Semua batas mulai dari 0."
+        },
+        "cloud_oauth": {
+          "name": "Klien AI di cloud",
+          "effect": "Aplikasi AI di internet bisa meminta izin untuk bekerja atas nama seorang pengguna. Tiap tulisan ke pembukuan tetap menunggu satu tekan di Entaris."
+        },
+        "opening_tools": {
+          "name": "Tool saldo awal",
+          "effect": "Agen bisa mengajukan saldo awal pihak dan stok awal saat menyiapkan perusahaan. Setiap permintaan menunggu persetujuan orang, juga di level Langsung."
         }
       }
     },

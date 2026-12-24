@@ -14,7 +14,6 @@
  * No fiscal year is created.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,6 +23,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
+import { psql, scratchDatabase, scratchSupport } from '../helpers/scratchDatabase';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -33,57 +33,18 @@ import { createBackup, restoreBackup } from '../../services/backupService';
 import backupRouter from '../../routes/backup';
 
 const DB_URL = process.env.DATABASE_URL ?? '';
-/** psql rejects Prisma's `?schema=` parameter. */
-const plainUrl = (url: string) => url.replace(/\?.*$/, '');
-
-function clientMajor(cmd: string): number | null {
-  try {
-    const m = /(\d+)(?:\.\d+)?/.exec(execFileSync(cmd, ['--version'], { encoding: 'utf8' }));
-    return m ? Number(m[1]) : null;
-  } catch {
-    return null;
-  }
-}
-
-function psql(url: string, sql: string): string {
-  return execFileSync('psql', [plainUrl(url), '-X', '-At', '-v', 'ON_ERROR_STOP=1', '-c', sql], { encoding: 'utf8' }).trim();
-}
-
-const toolsOk = (clientMajor('psql') ?? 0) >= 16 && (clientMajor('pg_dump') ?? 0) >= 16;
-if (DB_URL && !toolsOk) {
-  if (process.env.CI) throw new Error('backupRestore integration test needs psql and pg_dump 16+ (install postgresql-client-16)');
-  console.warn('backupRestore.integration: skipped, psql/pg_dump 16+ not found');
-}
-const canCreateDb = (() => {
-  if (!DB_URL || !toolsOk) return false;
-  try {
-    return psql(DB_URL, 'SELECT rolcreatedb OR rolsuper FROM pg_roles WHERE rolname = current_user') === 't';
-  } catch {
-    return false;
-  }
-})();
-if (DB_URL && toolsOk && !canCreateDb) {
-  console.warn('backupRestore.integration: round-trip case skipped, the database role has no CREATEDB');
-}
-
-const d = DB_URL && toolsOk ? describe : describe.skip;
+const { tools: toolsOk, createDb: canCreateDb } = scratchSupport('backupRestore.integration');
+const d = toolsOk ? describe : describe.skip;
 const tag = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 const probe = `it_restore_probe_${tag}`;
-const scratchDb = `entaris_restore_probe_${tag}`;
-const scratchUrl = (() => {
-  if (!DB_URL) return '';
-  const u = new URL(DB_URL);
-  u.pathname = `/${scratchDb}`;
-  return u.toString();
-})();
+const scratch = scratchDatabase('entaris_restore_probe');
 
 let prisma: PrismaClient;
 let pool: Pool;
 let dir: string;
-let scratchCreated = false;
 
 beforeAll(async () => {
-  if (!DB_URL || !toolsOk) return;
+  if (!toolsOk) return;
   pool = new Pool({ connectionString: DB_URL });
   prisma = new PrismaClient({ adapter: new PrismaPg(pool as any) });
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'backup-restore-'));
@@ -92,10 +53,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   vi.unstubAllEnvs();
-  if (DB_URL && toolsOk) {
+  if (toolsOk) {
     // Only reached when the all-or-nothing guarantee regressed and the probe survived.
     psql(DB_URL, `DROP TABLE IF EXISTS ${probe}`);
-    if (scratchCreated) psql(DB_URL, `DROP DATABASE IF EXISTS ${scratchDb} WITH (FORCE)`);
+    scratch.drop();
   }
   if (dir) fs.rmSync(dir, { recursive: true, force: true });
   if (prisma) await prisma.$disconnect();
@@ -134,7 +95,7 @@ d('backup restore against a real database', () => {
 
     await inRollback(async (tx) => {
       const journalsBefore = Number(psql(DB_URL, 'SELECT count(*) FROM journal_entries'));
-      const actor = await createCapUser(tx, ['doc.cancel']);
+      const actor = await createCapUser(tx, [], { superAdmin: true });
 
       const r = await callRoute(backupRouter, 'post', '/restore', { body: { filename: bad }, ...actor });
 
@@ -155,7 +116,7 @@ d('backup restore against a real database', () => {
     const safetyBefore = fs.readdirSync(dir).filter((f) => f.startsWith('pre-restore-')).length;
 
     await inRollback(async (tx) => {
-      const actor = await createCapUser(tx, ['doc.cancel']);
+      const actor = await createCapUser(tx, [], { superAdmin: true });
 
       const r = await callRoute(backupRouter, 'post', '/restore', { body: { filename: cut }, ...actor });
 
@@ -169,15 +130,14 @@ d('backup restore against a real database', () => {
 
   it.skipIf(!canCreateDb)('(b) restores a createBackup dump into a scratch database with the same rows', async () => {
     const dump = await createBackup('backup');
-    psql(DB_URL, `CREATE DATABASE ${scratchDb}`);
-    scratchCreated = true;
+    scratch.create();
 
-    const { safetyBackup } = await restoreBackup(path.join(dir, dump.filename), { databaseUrl: scratchUrl });
+    const { safetyBackup } = await restoreBackup(path.join(dir, dump.filename), { databaseUrl: scratch.url });
 
     expect(safetyBackup).toMatch(/^pre-restore-/);
     for (const table of ['_prisma_migrations', '_loose_sql_migrations', 'accounts', 'users', 'roles']) {
       const sql = `SELECT count(*) FROM ${table}`;
-      expect(psql(scratchUrl, sql), table).toBe(psql(DB_URL, sql));
+      expect(psql(scratch.url, sql), table).toBe(psql(DB_URL, sql));
     }
   }, 180_000);
 });

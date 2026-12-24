@@ -43,4 +43,19 @@ describe('AiraSwitchesCard', { timeout: 20_000 }, () => {
     expect(screen.getByText(/Hanya super-admin/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
   });
+
+  it('keeps the button of a feature off with the reasons while something is missing, and never blocks switching off', async () => {
+    const feature = (key: string, over: object) => row(key, { kind: 'fitur', ...over });
+    get.mockResolvedValue({ data: { canChange: true, data: [
+      row('wajib_kunci'), feature('cloud_oauth', { missing: ['alamat_https', 'kunci_rahasia'] }), feature('direct_limits', { missing: [] }),
+      feature('opening_tools', { enabled: true, missing: ['bulan_terkunci'] }),
+    ] } });
+    show();
+    expect(await screen.findByRole('region', { name: 'Fitur lanjutan (membuka)' }, WAIT)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nyalakan: Klien AI di cloud' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Nyalakan: Klien AI di cloud' })).toHaveAccessibleDescription(/alamat publik https .*; MCP_SECRET_KEY/);
+    expect(screen.getByRole('button', { name: 'Nyalakan: Posting langsung di bawah batas nominal' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Matikan: Tool saldo awal' }));
+    expect(screen.getByText(/Menyalakannya lagi mulai dari kosong/)).toBeInTheDocument();
+  });
 });

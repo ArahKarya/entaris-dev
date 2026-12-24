@@ -18,6 +18,7 @@ import { randomBytes } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { logger } from '../lib/logger';
+import { holdAiraSafeguards } from './airaRestore';
 import { systemAccounts } from './systemAccounts';
 import { invalidatePermissionCache } from './permissionService';
 import { invalidateTelegramConfigCache } from './telegramService';
@@ -369,7 +370,10 @@ export const BACKUP_FILE_INVALID = 'BACKUP_FILE_INVALID';
 /** Error code: the restore failed after psql may have committed; the safety backup undoes it. */
 export const RESTORE_UNCERTAIN = 'RESTORE_UNCERTAIN';
 
-type BackupErrorCode = typeof SAFETY_BACKUP_FAILED | typeof RESTORE_FAILED | typeof BACKUP_FILE_INVALID | typeof RESTORE_UNCERTAIN;
+/** Error code: the backup is in, but what it must not undo for AIRA is not written yet (services/airaRestore.ts). */
+export const RESTORE_CLEANUP_FAILED = 'RESTORE_CLEANUP_FAILED';
+
+type BackupErrorCode = typeof RESTORE_CLEANUP_FAILED | typeof SAFETY_BACKUP_FAILED | typeof RESTORE_FAILED | typeof BACKUP_FILE_INVALID | typeof RESTORE_UNCERTAIN;
 
 /** A restore or safety-backup failure, with the safety backup name when one was made. */
 export class BackupOperationError extends Error {
@@ -377,6 +381,8 @@ export class BackupOperationError extends Error {
     readonly code: BackupErrorCode,
     readonly reason: unknown,
     readonly safetyBackup: string | null = null,
+    /** With RESTORE_UNCERTAIN: the AIRA clean-up failed as well, so it waits for the next start. */
+    readonly cleanupFailed = false,
   ) {
     super(reason instanceof Error ? reason.message : String(reason));
     this.name = 'BackupOperationError';
@@ -410,13 +416,24 @@ export function verifyArchive(filepath: string, timeoutMs: number): Promise<void
   });
 }
 
+let lastRestore: Promise<unknown> = Promise.resolve();
+
+/** One restore at a time: the next one waits, because they share the database and what is held for AIRA. */
+export function restoreBackup(filepath: string, target: DbTarget = {}): Promise<{ safetyBackup: string; airaOff: boolean }> {
+  const restore = lastRestore.then(() => runRestore(filepath, target));
+  lastRestore = restore.catch(() => undefined);
+  return restore;
+}
+
 /**
  * Restores `filepath` (an existing file in BACKUP_DIR) into the database: the archive is checked
  * whole first, then a `pre-restore` safety backup (no restore when either fails; its rotation
  * spares `filepath`), then one all-or-nothing psql transaction. Runtime caches are dropped
- * afterwards either way.
+ * afterwards either way. A restore that was, or may have been, applied leaves every AIRA feature off, and
+ * the guards, the tokens and a stopped AIRA from before it in force (services/airaRestore.ts); `airaOff`
+ * says that AIRA was stopped before the restore and still is.
  */
-export async function restoreBackup(filepath: string, target: DbTarget = {}): Promise<{ safetyBackup: string }> {
+async function runRestore(filepath: string, target: DbTarget): Promise<{ safetyBackup: string; airaOff: boolean }> {
   try {
     await verifyArchive(filepath, restoreTimeoutMs());
   } catch (err) {
@@ -432,13 +449,28 @@ export async function restoreBackup(filepath: string, target: DbTarget = {}): Pr
 
   const conn = parseDatabaseUrl(target.databaseUrl);
   const { cmd, args } = buildRestoreCommand(conn);
+  const safeguards = await holdAiraSafeguards(backupDir(), target.databaseUrl).catch((err: unknown) => {
+    throw new BackupOperationError(RESTORE_FAILED, err, safety.filename);
+  });
+  let failure: BackupOperationError | null = null;
   try {
     await spawnRestorePipeline('gunzip', ['-c', filepath], cmd, args, { ...process.env, PGPASSWORD: conn.password }, restoreTimeoutMs());
   } catch (err) {
-    const code = err instanceof RestoreMayHaveAppliedError ? RESTORE_UNCERTAIN : RESTORE_FAILED;
-    throw new BackupOperationError(code, err, safety.filename);
+    failure = new BackupOperationError(err instanceof RestoreMayHaveAppliedError ? RESTORE_UNCERTAIN : RESTORE_FAILED, err, safety.filename);
   } finally {
     invalidateRuntimeCaches();
   }
-  return { safetyBackup: safety.filename };
+  if (failure?.code === RESTORE_FAILED) {
+    safeguards.release();
+    throw failure;
+  }
+  let airaOff: boolean;
+  try {
+    ({ airaOff } = await safeguards.apply());
+  } catch (err) {
+    logger.error({ err }, 'Restore: what the restore must not undo for AIRA is not written yet, the next start tries again');
+    throw new BackupOperationError(failure?.code ?? RESTORE_CLEANUP_FAILED, failure?.reason ?? err, safety.filename, true);
+  }
+  if (failure) throw failure;
+  return { safetyBackup: safety.filename, airaOff };
 }
