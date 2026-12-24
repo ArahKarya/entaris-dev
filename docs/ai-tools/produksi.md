@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/produksi` · 28 tool (read 13, write 9, critical 6)
+28 tool (read 13, write 9, critical 6)
 
 ## Tujuan
 
@@ -74,7 +74,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - Antrian `ProductionRun` lama tanpa draft tetap bisa disetujui.
 - Pembatalan run **tidak** melewati antrian, tetapi butuh capability `doc.cancel`.
 - Bypass stok minus: `allowNegativeStock=true` butuh capability `inventory.negative_stock` **dan** `negativeStockReason` minimal 10 karakter (juga pada pembatalan run).
-- Pada AIRA: `prod_draft_create/update/delete` = write (Draft/Approve), `prod_draft_post`, `prod_run_update`, `prod_run_cancel` = critical (Wajib-Approve). Tool `prod_draft_*` berstatus `draftCapable`: untuk non-Admin hasilnya hanya draft/pengajuan, bukan posting.
+- Lewat AIRA: `prod_draft_create`, `prod_draft_update`, dan `prod_draft_delete` langsung di level Standar dan Langsung; `prod_draft_post`, `prod_run_update`, dan `prod_run_cancel` menunggu persetujuan di level Standar. Tool `prod_draft_*` berstatus `draftCapable`: untuk non-Admin hasilnya hanya draft/pengajuan, bukan posting.
 
 ### Jebakan umum
 
@@ -153,7 +153,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Membuat master mesin produksi (kode, nama, kapasitas ideal per jam untuk perhitungan OEE, satuan).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Handler:** `POST /api/inventory/machines` (src/routes/inventory/machines.ts)
@@ -182,12 +182,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat mesin <code> - <name>?"
@@ -210,7 +209,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Menghapus permanen master mesin. Ditolak (409) bila mesin sudah dipakai di proses produksi atau catatan downtime; gunakan mach_update isActive=false untuk menonaktifkan.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Handler:** `DELETE /api/inventory/machines/:id` (src/routes/inventory/machines.ts)
@@ -233,12 +232,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "HAPUS permanen mesin <id>?"
@@ -260,7 +258,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Detail satu mesin produksi: kode, nama, kapasitas ideal per jam, satuan, status aktif, catatan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `production` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login.
 - **Handler:** `GET /api/inventory/machines/:id` (src/routes/inventory/machines.ts)
@@ -288,7 +286,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek mesin {id, code, name, idealRatePerHour, unit, isActive, notes}.>"
 }
 ```
@@ -303,7 +301,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Daftar mesin produksi (master): kode, nama, kapasitas ideal per jam (untuk OEE), satuan, status aktif.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `production` / `view`)
 - **Catatan akses:** GET data referensi terbuka untuk semua user login.
 - **Handler:** `GET /api/inventory/machines` (src/routes/inventory/machines.ts)
@@ -331,7 +329,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data:[mesin]}.>"
 }
 ```
@@ -344,7 +342,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Mengubah master mesin (nama, kode, kapasitas ideal, satuan, aktif, catatan). Run lama tidak dihitung ulang.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Handler:** `PUT /api/inventory/machines/:id` (src/routes/inventory/machines.ts)
@@ -375,12 +373,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah mesin <id>?"
@@ -401,7 +398,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif default, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri. Butuh capability production.cost_adhoc (default hanya Admin): tarif standar menentukan biaya konversi setiap run yang memakainya.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `production` / `edit`, capability `production.cost_adhoc`)
 - **Handler:** `POST /api/inventory/production-cost-standards` (src/routes/inventory/productionCostStandards.ts)
@@ -434,12 +431,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat standar biaya produksi <name> (tarif 1)?"
@@ -466,7 +462,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Menghapus standar biaya produksi: bila sudah dipakai di run, hanya DINONAKTIFKAN (soft); bila belum pernah dipakai, dihapus permanen. Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `production` / `edit`, capability `doc.cancel`)
 - **Handler:** `DELETE /api/inventory/production-cost-standards/:id` (src/routes/inventory/productionCostStandards.ts)
@@ -489,12 +485,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus/nonaktifkan standar biaya produksi <id>?"
@@ -520,7 +515,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Daftar standar biaya produksi (komponen biaya konversi: sisi input/output, basis perhitungan, tarif default, akun biaya). Filter aktif, sisi biaya, serta item/gudang (menyertakan standar umum tanpa item/gudang).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `production` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login.
 - **Handler:** `GET /api/inventory/production-cost-standards` (src/routes/inventory/productionCostStandards.ts)
@@ -552,7 +547,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data:[standar biaya]}.>"
 }
 ```
@@ -565,7 +560,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya. Butuh capability production.cost_adhoc (default hanya Admin), juga untuk mengaktifkan/menonaktifkan.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `production` / `edit`, capability `production.cost_adhoc`)
 - **Handler:** `PUT /api/inventory/production-cost-standards/:id` (src/routes/inventory/productionCostStandards.ts)
@@ -599,12 +594,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah standar biaya produksi <id>?"
@@ -630,7 +624,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Laporan OEE (Overall Equipment Effectiveness) periode tertentu: ringkasan availability/performance/quality, tren, per shift, per mesin, dan Pareto downtime per kategori. Hanya memuat run yang dilengkapi data mesin/waktu.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Catatan akses:** Guard sebenarnya modul 'inventory' (bukan 'production').
 - **Handler:** `GET /api/inventory/dashboard/oee` (src/routes/inventory/dashboard.ts)
@@ -660,7 +654,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {summary, trend, perShift, perMachine, downtimeByCategory}.>"
 }
 ```
@@ -673,7 +667,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Dashboard produksi komprehensif untuk satu periode (default bulan berjalan) dibanding periode sebelumnya dengan durasi sama: volume input/output, yield, biaya, tren harian. Dapat difilter per item output. loadedHpp.avgLoadedHppPerKg = biaya bersih (bahan + biaya − nilai produk samping) / total kg hasil utama SEMUA produk periode (bukan hanya 5 teratas di perProduct), hanya dari produksi berbasis kg (ada kg bahan, ada kg hasil utama, tidak ada hasil utama pcs/karung; aturan yang sama dengan laporan biaya produksi dan laporan harian); null bila tidak ada produksi berbasis kg (bukan Rp 0).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Catatan akses:** Guard sebenarnya modul 'inventory' (bukan 'production').
 - **Handler:** `GET /api/inventory/dashboard/production` (src/routes/inventory/dashboard.ts)
@@ -704,7 +698,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek dashboard produksi (ringkasan periode, pembanding periode lalu, tren, rincian per it>"
 }
 ```
@@ -717,7 +711,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Statistik produksi ringkas: total proses produksi aktif (tidak dibatalkan), jumlah bulan ini, dan rata-rata yield (%) dari 50 proses terakhir.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Catatan akses:** Guard sebenarnya modul 'inventory' (bukan 'production'): role dengan izin lihat stok dapat membacanya.
 - **Handler:** `GET /api/inventory/dashboard/production-stats` (src/routes/inventory/dashboard.ts)
@@ -739,7 +733,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {totalRuns, thisMonthRuns, avgYield}.>"
 }
 ```
@@ -752,7 +746,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Rata-rata yield produksi (%) per bulan selama 6 bulan terakhir, beserta rata-rata keseluruhan, nilai terbaru, dan selisih persen terhadap bulan sebelumnya.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Catatan akses:** Guard sebenarnya modul 'inventory' (bukan 'production').
 - **Handler:** `GET /api/inventory/dashboard/yield-trend` (src/routes/inventory/dashboard.ts)
@@ -774,7 +768,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {months:[{month, avgYield,...}], overallAvg, latest, deltaPct}.>"
 }
 ```
@@ -785,7 +779,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Menyimpan input produksi sebagai DRAFT (nomor DPR-YYYYMM-NNNN, status Draft). Tidak ada efek stok, GL, WAC, COGS, laporan maupun OEE; hanya memvalidasi payload dan mengembalikan warnings (mis. stok input kurang). Posting dilakukan terpisah via prod_draft_post.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Handler:** `POST /api/inventory/production-runs` (src/routes/inventory/productionRuns.ts)
@@ -873,10 +867,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Simpan draft produksi tanggal 2026-01-31 ({notes})? Belum ada efek stok/GL sampai diposting."
+  "status": 200,
+  "data": "<201 {draft:{id, draftNumber, status:'Draft', ...}, warnings:[string]}.>"
 }
 ```
 
@@ -906,7 +898,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Membuang draft produksi (soft delete: status menjadi Discarded dan hilang dari daftar). Hanya selagi status Draft dan oleh pembuat draft atau pemegang approval.bypass. Tidak berefek ke stok/GL.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Catatan akses:** Pembuat draft atau pemegang approval.bypass.
@@ -935,10 +927,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buang draft produksi <id>?"
+  "status": 200,
+  "data": "<{message: 'Draft produksi dihapus.'}>"
 }
 ```
 
@@ -960,7 +950,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Detail satu draft produksi lengkap dengan payload (isian formulir), ringkasan, status, lastError (alasan gagal posting terakhir), dan nomor run bila sudah diposting.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
 - **Handler:** `GET /api/inventory/production-runs/drafts/:id` (src/routes/inventory/productionRunDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -987,7 +977,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek draft {id, draftNumber, status, date, payload, summary, lastError, postedRunId, post>"
 }
 ```
@@ -1004,7 +994,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Daftar draft produksi (DPR-...) tanpa payload penuh, dengan hitungan per status. Draft yang dibuang (Discarded) tidak ditampilkan. Status: Draft, PendingApproval (menunggu persetujuan), Posted (sudah jadi Data Produksi).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
 - **Handler:** `GET /api/inventory/production-runs/drafts` (src/routes/inventory/productionRunDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1037,7 +1027,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {data:[draft + createdBy + summary], total, page, limit, counts:{status:jumlah}}.>"
 }
 ```
@@ -1054,7 +1044,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Memposting draft produksi menjadi Data Produksi. Role dengan approval.bypass: langsung diposting (201), draft menjadi Posted + postedRunId. Role lain: diantrekan sebagai ApprovalRequest 'ProductionRun' (202), draft menjadi PendingApproval dan manajer/Admin diberi notifikasi; efek baru terjadi saat disetujui. Pengecekan stok terjadi saat posting; bila gagal draft tetap Draft dengan lastError.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Catatan akses:** Pembuat draft atau pemegang approval.bypass. Klaim draft atomik sehingga tidak bisa dobel-posting.
@@ -1078,12 +1068,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Posting draft produksi <id> menjadi Data Produksi? Stok, WAC, dan jurnal akan terbentuk (non-Admin: masuk antrian persetujuan)."
@@ -1127,7 +1116,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Mengubah isi draft produksi (payload sama dengan prod_draft_create). Hanya selagi status Draft dan hanya oleh pembuat draft atau pemegang capability approval.bypass. Tetap tanpa efek stok/GL.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Catatan akses:** Pembuat draft atau pemegang approval.bypass.
@@ -1218,10 +1207,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Simpan perubahan draft produksi <id>?"
+  "status": 200,
+  "data": "<{draft, warnings}.>"
 }
 ```
 
@@ -1251,7 +1238,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Membuat master proses produksi (nama, deskripsi, urutan tampil).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Handler:** `POST /api/inventory/production-processes` (src/routes/inventory/productionProcesses.ts)
@@ -1276,12 +1263,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat proses produksi <name>?"
@@ -1298,7 +1284,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Menghapus master proses produksi: bila sudah dipakai di run produksi, hanya dinonaktifkan; bila belum, dihapus permanen. Butuh capability doc.cancel.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `production` / `edit`, capability `doc.cancel`)
 - **Handler:** `DELETE /api/inventory/production-processes/:id` (src/routes/inventory/productionProcesses.ts)
@@ -1321,12 +1307,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Hapus/nonaktifkan proses produksi <id>?"
@@ -1348,7 +1333,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Daftar master proses produksi (mis. giling, sortir) beserta urutan, untuk ditautkan ke run produksi (traceability).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `production` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login.
 - **Handler:** `GET /api/inventory/production-processes` (src/routes/inventory/productionProcesses.ts)
@@ -1376,7 +1361,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data:[proses]}.>"
 }
 ```
@@ -1387,7 +1372,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Mengubah master proses produksi (nama, deskripsi, urutan, aktif).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Handler:** `PUT /api/inventory/production-processes/:id` (src/routes/inventory/productionProcesses.ts)
@@ -1416,12 +1401,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah proses produksi <id>?"
@@ -1442,7 +1426,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Membatalkan Data Produksi yang sudah diposting: semua pergerakan stok dibalik, tiap baris persis sebesar nilainya di buku nilai persediaan (bila barangnya sudah keluar sejak run diposting, selisih nilainya dikoreksi otomatis ke COGS pada hari pembatalan; ditolak bila output run sudah dipilih sebagai batch dokumen lain), jurnal JV-<runNo> dan revisinya JV-<runNo>-R<n> dibatalkan (JV-<runNo>0 milik run lain tidak tersentuh) dengan pembatal tercatat, run ditandai batal. Bypass stok minus (allowNegativeStock di body atau query) butuh alasan minimal 10 karakter dan capability inventory.negative_stock.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `production` / `edit`, capability `doc.cancel`)
 - **Handler:** `PUT /api/inventory/production-runs/:id/cancel` (src/routes/inventory/productionRuns.ts)
@@ -1468,12 +1452,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan Data Produksi <id>? Stok dan jurnal produksi akan dibalik."
@@ -1514,7 +1497,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Detail satu Data Produksi: baris input/output (dengan batch sumber dan gudang), komponen biaya, mesin/downtime, jurnal GL aktif (JV-<runNumber>, revisi terbaru), dan glSummary dari nilai yang diposting, sama dengan laporan modal produksi: nilai bahan keluar (materialValue, satuan massa) dan kemasan keluar (packagingValue) terpisah, inputKg/mainKg/byproductKg dalam kg, nilai output utama dan produk samping masuk, conversionCredit (kredit konversi di jurnal aktif run: akun peran PRODUCTION_CONVERSION sekarang atau baris kredit konversi yang diposting, jadi tetap sama sesudah peran dipindah), conversionDiff (nilai masuk − nilai keluar), rawMaterialPerKg, packagingPerKg, glPerKg, yieldPct (null bila run tidak berbasis kg: tanpa kg bahan, tanpa kg output utama, atau ada output utama bersatuan lain seperti pcs/karung = nonMassMainOutput true).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
 - **Handler:** `GET /api/inventory/production-runs/:id` (src/routes/inventory/productionRuns.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1541,7 +1524,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek run lengkap + journal (atau null) + glSummary.>"
 }
 ```
@@ -1558,7 +1541,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Daftar Data Produksi yang sudah DIPOSTING (production run) dengan item input/output, mesin, dan pembuat. Filter status aktif/batal, mesin, rentang tanggal, pencarian. Draft produksi yang belum diposting TIDAK muncul di sini (lihat prod_draft_list).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
 - **Handler:** `GET /api/inventory/production-runs` (src/routes/inventory/productionRuns.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1593,7 +1576,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {data:[run dengan items, machine, createdBy], total, page, limit}.>"
 }
 ```
@@ -1606,7 +1589,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Total KPI Data Produksi untuk filter yang sama dengan prod_run_list: jumlah run, total qty input, output utama, produk samping, dan yield keseluruhan run yang tidak dibatalkan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
 - **Handler:** `GET /api/inventory/production-runs/summary` (src/routes/inventory/productionRuns.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1638,7 +1621,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek ringkasan {jumlah run aktif/batal, qty input, qty output utama, qty produk samping, >"
 }
 ```
@@ -1651,7 +1634,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Ringkasan:** Mengedit Data Produksi yang SUDAH diposting (bukan draft): membatalkan efek lama lalu menerapkan ulang dengan nomor run yang sama dan jurnal revisi JV-<runNo>-R<n>. Untuk role tanpa approval.bypass, tidak langsung dieksekusi melainkan diantrekan sebagai ApprovalRequest 'ProductionRunEdit' (202).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Catatan akses:** Role tanpa capability approval.bypass hanya mengantrekan permintaan edit; satu pengajuan Pending per run (409 bila sudah ada).
@@ -1737,12 +1720,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Edit Data Produksi <id>? Stok, WAC, dan jurnal akan direvisi (non-Admin: masuk antrian persetujuan)."

@@ -23,6 +23,8 @@ const IGNORED = new Set<string>([
   'No Admin user available to attribute public inquiry to',
   'Inventory item {0} not found during COGS backfill settle.',
   'HTTP {0}',
+  // Stops `npm run ai-tools:docs` (ai/catalog/generatedFacts.ts), never reaches a client.
+  'docs generator: a guide asks for the unknown table {0}',
   // Programming errors of the value ledger's callers (services/inventory/inventoryLedger.ts), never reach a client.
   '{0}: quantity must be above 0',
   'postInbound: {0} is not an inbound type',

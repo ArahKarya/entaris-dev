@@ -308,7 +308,7 @@ Total **538** tool (read 249 · write 165 · critical 124); semuanya aktif secar
 | [`je_create`](akuntansi.md#je_create) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/journals` |
 | [`je_get`](akuntansi.md#je_get) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/journals/:id` |
 | [`je_list`](akuntansi.md#je_list) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/journals` |
-| [`kas_baris_tetapkan_karyawan`](kas-bank.md#kas_baris_tetapkan_karyawan) | kas-bank | critical | tidak | Admin | `PATCH /api/cash-book-drafts/rows/:id/employee` |
+| [`kas_baris_tetapkan_karyawan`](kas-bank.md#kas_baris_tetapkan_karyawan) | kas-bank | critical | tidak | Admin, Accountant | `PATCH /api/cash-book-drafts/rows/:id/employee` |
 | [`kas_buat_draft_dari_baris`](kas-bank.md#kas_buat_draft_dari_baris) | kas-bank | write | ya | Admin, Accountant | `POST /api/cash-book-drafts` |
 | [`kas_daftar_akun`](kas-bank.md#kas_daftar_akun) | kas-bank | read | - | Admin, Accountant, Viewer | `GET /api/cash-book-drafts/accounts` |
 | [`kas_daftar_karyawan`](kas-bank.md#kas_daftar_karyawan) | kas-bank | read | - | Admin, Accountant, Viewer | `GET /api/cash-book-drafts/employees` |
@@ -556,7 +556,7 @@ Total **538** tool (read 249 · write 165 · critical 124); semuanya aktif secar
 | [`vdep_list`](pembelian.md#vdep_list) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/vendor-deposits` |
 | [`vdep_refund`](pembelian.md#vdep_refund) | pembelian | critical | tidak | Admin, Accountant | `POST /api/vendor-deposits/:id/refund` |
 | [`vdep_refund_cancel`](pembelian.md#vdep_refund_cancel) | pembelian | critical | tidak | Admin, Accountant | `POST /api/vendor-deposits/:id/refunds/:journalId/cancel` |
-| [`vdep_refund_list`](pembelian.md#vdep_refund_list) | pembelian | read | - | Admin, Accountant | `GET /api/vendor-deposits/:id/refunds` |
+| [`vdep_refund_list`](pembelian.md#vdep_refund_list) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/vendor-deposits/:id/refunds` |
 | [`vdep_refund_payment_cancel`](pembelian.md#vdep_refund_payment_cancel) | pembelian | critical | tidak | Admin, Accountant | `POST /api/vendor-deposits/refunds/:id/cancel` |
 | [`vdep_summary`](pembelian.md#vdep_summary) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/vendor-deposits/summary` |
 | [`wh_create`](persediaan.md#wh_create) | persediaan | write | tidak | Admin, Accountant | `POST /api/warehouses` |

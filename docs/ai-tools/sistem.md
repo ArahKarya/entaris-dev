@@ -2,11 +2,11 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/sistem` · 19 tool (read 15, write 3, critical 1)
+19 tool (read 15, write 3, critical 1)
 
 ## Tujuan
 
-Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, notifikasi pribadi, pencarian universal, profil perusahaan, diagnostik integritas data (health check), dan metadata lampiran. Hampir semuanya read-only. Fungsi administratif yang berbahaya (login, user/role, backup, reset data, konfigurasi AI/Telegram, unggah berkas) sengaja TIDAK tersedia sebagai tool; lihat bagian "Yang sengaja tidak dibuka" dan `DENYLIST.md`.
+Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, notifikasi pribadi, pencarian universal, profil perusahaan, diagnostik integritas data (health check), dan metadata lampiran. Hampir semuanya read-only. Fungsi administratif yang berbahaya (login, user/role, backup, reset data, konfigurasi AI/Telegram, impor massal) sengaja TIDAK tersedia sebagai tool; lihat bagian "Yang sengaja tidak dibuka" dan `DENYLIST.md`.
 
 ## ALUR BISNIS
 
@@ -21,7 +21,8 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 | Profil perusahaan | `set_company_get` | read | semua user login |
 | Ubah profil perusahaan | `set_company_update` | critical | modul `settings` (edit; default Admin) |
 | Cek integritas data | `hc_run`, `hc_preview` | read | modul `audit` (view; default Admin) |
-| Metadata lampiran dokumen | `att_list`, `att_counts`, `att_invoice_related` | read | semua user login |
+| Lampiran dokumen: daftar dan unduh | `att_list`, `att_counts`, `att_invoice_related`, `att_download_link` | read | izin lihat modul dokumen induknya |
+| Melampirkan berkas | `att_upload` | write | izin edit modul dokumen induknya |
 
 ### Jejak Audit
 
@@ -55,22 +56,45 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 
 `hc_run` menjalankan pemeriksaan paralel: `ALE vs JournalItem Sync` (baris ledger tiap jurnal vs baris jurnalnya, di seluruh buku; tiap temuan punya sebab: `no-ledger`, `ledger-without-journal`, `cancelled-active-ale`, `legacy-stt-pair` (STT yang dibatalkan dengan cara lama lewat jurnal `-CXL`), `draft-with-ale`, `amount-differs`; `warning` bila semua temuan `legacy-stt-pair` di tahun terbuka, menunggu skrip data STT lama `e1-stt-cancel-model` yang dijalankan atas persetujuan akuntan, selain itu `error`), `Account Balance Drift` (`account-balance-drift`: saldo tersimpan akun vs jumlah ledger aktif sepanjang masa, semua tahun buku; untuk akun laba rugi detail menyebut sumbangan tahun tertutup. Tutup dan buka tahun buku tidak mengubah saldo tersimpan), `Unbalanced Journal Entries` (jurnal terposting dengan debit != kredit), `Orphan ALE Entries` (entri ledger yang dokumen sumbernya sudah tidak ada), `Stock vs Movement Mismatch` (stok item vs jumlah pergerakan stok), `Drift Stok per Gudang` (stok total item vs jumlah stok per gudang), `AR vs Subledger` (Piutang di Buku Besar vs sisa tagihan invoice per Customer), `Customer Deposit vs Subledger` (Uang Muka Customer di Buku Besar vs sisa uang muka per Customer), `Customer Deposit Counter` (saldo uang muka tersimpan Customer, yang ditawarkan "Gunakan Uang Muka", vs sisa uang muka), `AP vs Subledger` (Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang + jurnal manual per Supplier, termasuk sisi hutang mitra Customer & Supplier; ketiga cek ini hanya deteksi, berstatus `warning`, dan memakai saldo hari ini; cek tutup buku `ap-subledger` memakai rumus yang sama dengan baseline), `Accrued Payable vs Receipts` (Hutang Belum Ditagih di Buku Besar per Supplier vs akrual STT Submitted bukan titipan yang belum ditagih: `round(qty x biaya terkunci, 2)` − akrual yang dibalik baris Invoice aktif − akrual yang diambil retur dari STT; STT backfill lama dianggap 0; selisih lama dari STT yang dibatalkan dengan cara lama juga muncul di sini dan sudah ditandai cek tutup buku `legacy-stt-cancel`), `Vendor Deposit vs Subledger` (Uang Muka Pembelian di Buku Besar per Supplier, dan saldo uang muka tersimpan mitra, masing-masing vs sisa uang muka: nilai − pemakaian aktif − refund; detail memuat `gl_difference` dan `counter_difference`); kedua cek pembelian ini hanya deteksi, berstatus `warning`, memakai saldo hari ini, dan belum menahan tutup buku, `ALE vs Fiscal Year` (baris ledger sebuah jurnal yang dibukukan ke Fiscal Year selain yang memuat hari bisnis WIB-nya; hanya deteksi, tanpa kode `hc_preview` dan tanpa perbaikan; `warning` selama semua tahun terkait masih terbuka, `error` begitu ada tahun yang sudah ditutup), `Fixed Assets vs GL` (per akun, saldo aset tetap dan akumulasi penyusutan di Buku Besar hari ini vs register aset menurut tanggal jurnal; baris `note` = `legacyDisposed` adalah harga dan akumulasi aset lama yang dilepas tanpa jurnal dan masih tertinggal di Buku Besar, hanya bila selisihnya memuat nilai penuh aset itu; baris tanpa `note` adalah selisih yang tidak bisa dipastikan berasal dari pelepasan lama, misalnya jurnal manual ke akun aset atau aset yang terdaftar tanpa jurnal; pesan menyebut jumlah aset lama yang belum dipastikan serta jumlah, nilai, dan nomor (paling banyak 5) semua aset yang dilepas tanpa jurnal, yang sendirinya bukan temuan: pelepasannya bisa sudah dijurnal manual, atau tertutup selisih berlawanan di akun yang sama, jadi minta akuntan memeriksa buku besar akunnya sebelum menjurnal pelepasan itu; `warning`), `Depreciation Journals` (jurnal penyusutan aktif yang tidak ditunjuk baris jadwal mana pun, biasanya bulan yang diposting dobel; dikoreksi akuntan, jangan dibalik sendiri; `warning`), `Fixed Asset Accumulated Drift` (akumulasi penyusutan tersimpan aset vs akumulasi awal + penyusutan yang jurnalnya aktif; `warning`), `Project Guarantees vs GL` (per akun Uang Jaminan Proyek, termasuk akun bekas perannya: saldo Buku Besar hari ini vs sisa jaminan di daftar jaminan; `difference` = `gl` − `register`; `warning`, hanya deteksi. Kolom `note`: `remapResidue` = jaminan atau settlement yang dibatalkan sesudah ikut terbawa pemindahan peran, atau yang bertanggal sesudah hari ini; sapu akun bekas perannya dengan `sysacct_sweep`. `sharedAccount` = akun itu juga dipakai peran Akun Sistem lain, jadi saldonya memuat jumlah peran itu; petakan Uang Jaminan ke akun tersendiri dan jangan daftarkan selisihnya. `accountUnknown` = jaminan tanpa akun tersimpan karena jurnal setornya tidak ditemukan; datanya perlu dibetulkan sebelum settlement. Tanpa `note`: `difference` positif biasanya jaminan lama yang belum didaftarkan, daftarkan dengan `pg_create` `registerOnly: true`; selain itu jurnal manual di akun jaminan, ditinjau akuntan), `Non-Journal Ledger Entries` (baris ledger bertipe dokumen seperti Sales Invoice, Purchase Invoice, atau Payment, bukan jurnal; per tipe, dengan jumlah dokumen yang juga tercatat lewat jurnalnya sendiri di tahun buku yang sama (JV-<nomor> atau jurnal pembayarannya) sehingga terhitung ganda, dan jumlah dokumen yang mungkin ganda karena semua barisnya mirip baris jurnal lain (akun, mitra, hari, nominal sama; hanya laporan); `warning`; daftar per dokumen ada di audit ledger, seksi `nonJournalAle`, dan dokumen ganda menahan tutup buku lewat cek `non-journal-ale-duplicate`), `Employee Advances vs GL` (saldo Uang Muka Karyawan 1.5.6 di Buku Besar vs uang muka per karyawan dari Pengajuan Dana dan kasbon Buku Kas, per akun, hari ini; `warning`; `note` = `remapResidue`: sisa di akun bekas peran, sapu dengan `sysacct_sweep`; `sharedAccount`: akun juga dipakai peran akun sistem lain; tanpa `note` = ada jurnal ke akun itu di luar kedua modul, atau saldo lama yang belum dirinci; rincian per karyawan lewat `payreq_advances_ledger`), `Party Outstanding Drift` (sisa saldo tersimpan mitra vs hitungan saldo awal + invoice + jurnal manual; `warning`), `Reimbursement Payable vs GL` (Hutang Reimburse Karyawan di Buku Besar per akun vs reimbursement yang sudah disetujui dan dibukukan tetapi belum dibayar + kelebihan belanja pertanggungjawaban yang belum dilunasi, saldo hari ini; `warning`; `note` = `remapResidue`: sisa pemindahan akun, sapu dengan `sysacct_sweep`; selisih lain berasal dari jurnal yang ditulis langsung ke akun itu), `Reports Agree` (laporan keuangan per hari ini dari Buku Besar saling cocok: Neraca seimbang, Laba Rugi dari awal tahun buku berjalan = Laba Tahun Berjalan di Neraca, kas awal + kenaikan bersih Arus Kas = kas akhir, dan kas akhir = baris akun kas (peran CASH) di Neraca; `error` bila ada yang beda; detail hanya perbandingan yang gagal, `comparison` = `balanceSheet` / `profitLoss` / `cashFlow` / `cashFlowClosing` dengan `value`, `counterpart`, `difference`. Laba Rugi = angka laporan Laba Rugi: semua jurnal di akun pendapatan/beban, tiap akun ditempatkan menurut hierarki laporan (akun pendapatan di bawah induk beban mengurangi laba, akun yang induknya bukan pendapatan/beban tidak terhitung); Neraca tanpa jurnal tutup buku dan per root type, jadi `profitLoss` beda bila jurnal tutup buku menyentuh akun laba rugi atau akun laba rugi berada di bawah induk root type lain), `Aging vs GL` (per mitra, Piutang dan Hutang: invoice + saldo awal + penyesuaian manual pada aging hari ini vs saldo Buku Besar mitra itu, termasuk baris tanpa mitra; `warning`, karena riwayat yang tidak bisa direkonstruksi memang masuk baris selisih aging), `Aging vs Stored Outstanding` (invoice penjualan dan pembelian yang sisa tagihan tersimpannya berbeda dengan sisa hasil rekonstruksi aging dari semua pembayaran, uang muka, retur, dan penyesuaian, termasuk yang bertanggal sesudah hari ini; invoice bertanggal sesudah hari ini ikut diperiksa; `warning`), dan `Required Database Triggers` (trigger append-only `audit_trail` ada dan aktif; hanya deteksi, tidak bisa diperbaiki dari aplikasi, pesannya menyebut langkah pemulihan). Status keseluruhan: `ok`, `warning`, atau `error`. `count` tiap pemeriksaan adalah jumlah temuan seluruhnya; `details` paling banyak 20 baris. Semua pemeriksaan hanya mendeteksi; koreksi selisih lewat jurnal di periode berjalan atau skrip perbaikan. Satu-satunya perbaikan otomatis adalah hitung ulang saldo akun (`account-balance-drift`): `hc_preview` (`check` = `account-balance-drift`; check lain ditolak 400) menunjukkan apa yang akan diubah. Perbaikan (`POST /health-check/fix/:check`) sengaja tidak tersedia untuk agen: ia menimpa saldo tersimpan, hanya menulis akun yang selisih (baris ledger tidak berubah), dan butuh capability `doc.cancel` (tanpa itu 403); Admin menjalankannya setelah meninjau pratinjau. Ia hanya menulis selisih yang dijelaskan tutup/buka tahun buku (`class` = `closed-year` di pratinjau); selama ada baris `unexplained` (termasuk setiap selisih akun neraca) seluruh perbaikan ditolak dengan `STORED_BALANCE_REVIEW_REQUIRED`, dan baris itu ditinjau akuntan lewat skrip `e2-stored-balance-recalc` (`--include-unexplained`). Perbaikan massal ALE (`ale-sync`, `orphan-ale`) sudah dihapus.
 
-### Lampiran (metadata saja)
+### Menulis lewat agen (berlaku untuk semua toolset)
+
+- **Level AIRA pengguna** menentukan apa yang menunggu. *Baca saja*: hanya tool baca. *Standar*: draf dan langkah ringan langsung, tulis lain dan semua `critical` menjawab `pending_approval` dan menunggu orang di Persetujuan. *Langsung*: semua yang boleh dilakukan perannya dijalankan pada panggilan itu juga, tanpa tombol. Di chat grup, Langsung dihitung Standar. Level sendiri ada di `whoami`; tiap dokumen tool menyebut perlakuannya. Dokumen yang digerbang rutenya (tabel di toolset persetujuan) tetap menunggu satu persetujuan untuk peran tanpa `approval.bypass`, juga di level Langsung.
+- **`idempotencyKey`**: teks baru untuk tiap transaksi, dan sama persis saat mengulang panggilan yang sama. Pengulangan mengembalikan hasil pertama tanpa memposting lagi.
+- **`needs_check: true`** berarti jawabannya tidak pernah sampai dan datanya mungkin sudah tercatat. Baca datanya dengan tool di `periksa_dengan`. Sudah ada: selesai, sampaikan nomornya. Belum ada: kirim panggilan yang sama dengan `sudahDicek: true` dan `idempotencyKey` baru (kunci lama tidak pernah menjalankannya lagi). Jangan mengisi `sudahDicek` tanpa memeriksa. Tidak perlu menunggu orang.
+- **Perlu Cek** (`NeedsCheck`) hal yang berbeda: permintaan yang sudah disetujui orang tetapi eksekusinya terputus. Hanya orang yang memutuskannya (toolset persetujuan).
+- **Mengosongkan kolom** hanya lewat `kosongkan: ["dueDate"]`, untuk nama yang tercantum di "Bisa dikosongkan". `null` dan teks kosong dianggap tidak dikirim.
+- **`argumen_diabaikan`** menyebut argumen yang tidak dikenal atau kosong, jadi isinya tidak tersimpan. Transaksi yang sudah diproses jangan dikirim ulang; lengkapi lewat tool ubah.
+- **Pilihan pengaman**: super-admin bisa membatasi agen di Pengaturan > AIRA (MCP). Semuanya mati sampai dinyalakan. Selama mati, level di atas berlaku apa adanya. Panggilan yang tertahan menyebut nama pilihannya: sampaikan kepada pengguna, jangan mencari jalan lain.
+
+| Kunci | Nama di layar |
+| --- | --- |
+| `wajib_kunci` | Panggilan tulis wajib membawa kunci pengulangan |
+| `tahan_sesudah_tak_pasti` | Tahan transaksi berikutnya sesudah hasil tak pasti |
+| `putusan_oleh_orang` | Persetujuan hanya diputus orang di Entaris |
+| `kendali_oleh_orang` | Tutup buku, kunci periode, dan kendali pembukuan hanya di layar |
+| `kunci_auto` | Tool pembukuan tidak bisa disetel otomatis |
+| `tahan_antrean_dicabut` | Tahan permintaan bila AIRA mati atau tokennya dicabut |
+| `batas_pending` | Paling banyak 20 permintaan menunggu per orang |
+| `argumen_ketat` | Tolak nama argumen yang salah |
+
+- **Ringkasan harian**: pukul 17.00 WIB semua super-admin aktif menerima ringkasan pekerjaan agen (kendali yang diubah, persetujuan yang diputus, jumlah dan total posting, pembatalan, hasil yang belum pasti). Tidak dikirim bila tidak ada kegiatan.
+
+### Lampiran
 
 - `att_list(referenceType, referenceId)`: metadata berkas yang melekat pada satu dokumen. Jenis referensi yang diizinkan saat unggah: `payment`, `journal`, `purchase_invoice`, `sales_invoice`, `sales_order`, `delivery_order`, `goods_receipt`, `approval_request`, dan beberapa lainnya.
 - `att_counts`: jumlah lampiran per daftar ID (POST hanya karena membawa array; tidak mengubah data, di katalog `safeNonGet`).
 - `att_invoice_related(type=sales|purchase, id)`: lampiran faktur + bukti pembayaran/deposit yang dialokasikan ke faktur itu.
-- Unggah, unduh isi berkas, dan hapus lampiran tidak tersedia sebagai tool (berkas biner). Respons metadata juga memuat path internal berkas; abaikan, jangan diteruskan ke pengguna akhir.
+- `att_upload` melampirkan satu berkas; isi yang dibawa langsung paling besar sekitar 180 KB, lampiran panel chat sampai 5 MB. `att_download_link` memberi tautan unduh 5 menit, sekali pakai. Menghapus lampiran tidak tersedia sebagai tool. Respons metadata juga memuat path internal berkas; abaikan, jangan diteruskan ke pengguna akhir.
 
 ### Yang sengaja tidak dibuka
 
-Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/roles`), backup/restore, reset & data dummy, impor massal, konfigurasi AIRA/Telegram, endpoint publik (QR aset, formulir inquiry), unggah/unduh berkas, probe `/health` dan `/api/version`, `GET /api/settings/runtime` (info server), `GET /api/settings/check-update` (menjalankan git fetch), ekspor `.xlsx`, dan pemicu job notifikasi. Alasan tiap entri ada di `DENYLIST.md`.
+Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/roles`), backup/restore, reset & data dummy, impor massal, konfigurasi AIRA/Telegram, endpoint publik (QR aset, formulir inquiry), hapus lampiran, probe `/health` dan `/api/version`, `GET /api/settings/runtime` (info server), `GET /api/settings/check-update` (menjalankan git fetch), ekspor `.xlsx`, dan pemicu job notifikasi. Alasan tiap entri ada di `DENYLIST.md`.
 
 ### Jebakan umum
 
 - Jejak audit memuat `oldValues`/`newValues` yang bisa berisi data sensitif (nama, email, nilai transaksi). Ringkas, jangan menempelkan seluruh JSON ke chat grup.
 - `audit_*` dan `hc_*` default hanya untuk Admin; Accountant mendapat 403 kecuali izin `audit` diberikan.
-- `att_list` tidak memeriksa izin per jenis dokumen (semua user login boleh membaca metadata) sehingga hormati kebijakan data-access AIRA pada lapisan atas.
+- `att_list`, `att_counts`, dan `att_invoice_related` mengikuti izin lihat modul dokumen induknya; tanpa izin itu 403.
 - `set_company_update` tanpa membaca nilai lama akan menghapus data profil (lihat di atas).
 
 ### Peta istilah
@@ -115,9 +139,9 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Hitung jumlah lampiran per dokumen secara batch (POST hanya karena body berisi daftar ID; tidak mengubah data).
 
-- **Risk / tier:** `read` / Auto (POST murni baca)
+- **Risk:** `read`, dijalankan langsung (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `attachments` / `view`)
-- **Catatan akses:** Tanpa guard modul/dokumen: semua user login dapat membaca metadata lampiran (tidak ada cek izin per jenis dokumen). Isi berkas tidak diekspos sebagai tool.
+- **Catatan akses:** Butuh izin lihat modul dokumen induknya (referenceType). Isi berkas diunduh lewat att_download_link.
 - **Handler:** `POST /api/attachments/counts` (src/routes/attachments.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -145,7 +169,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {referenceId: jumlah}; {} bila input kosong.>"
 }
 ```
@@ -158,7 +182,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Buat TAUTAN UNDUH isi satu lampiran (PDF/JPG/PNG/WebP). Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai), fileName, mimeType, size. Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = membaca dokumen induk lampiran. Cari id lampiran lewat att_list / payreq_get.
 
-- **Risk / tier:** `read` / Auto (POST murni baca)
+- **Risk:** `read`, dijalankan langsung (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `attachments` / `view`)
 - **Catatan akses:** Pemeriksaan view dokumen induk saat membuat tautan DAN saat mengunduh.
 - **Handler:** `POST /api/attachments/download-link` (src/routes/attachmentLinks.ts)
@@ -186,12 +210,12 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
-  "data": "<{url, fileName, mimeType, size, expiresInSeconds, oneTimeUse, warning?}. url sudah absolut>"
+  "status": 200,
+  "data": "<{url, fileName, mimeType, size, expiresInSeconds, oneTimeUse, warning?}. Bila alamat publi>"
 }
 ```
 
-**Isi hasil:** {url, fileName, mimeType, size, expiresInSeconds, oneTimeUse, warning?}. url sudah absolut bila PUBLIC_BASE_URL terisi.
+**Isi hasil:** {url, fileName, mimeType, size, expiresInSeconds, oneTimeUse, warning?}. Bila alamat publik server belum diatur, url relatif dan warning menjelaskannya.
 
 **Tool terkait:** [`att_list`](#att_list), [`att_counts`](#att_counts), [`payreq_get`](pengajuan-pembayaran.md#payreq_get)
 
@@ -199,9 +223,9 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Semua lampiran terkait satu faktur: lampiran faktur sendiri + lampiran tiap pembayaran/deposit yang dialokasikan ke faktur tersebut (bukti transfer).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `attachments` / `view`)
-- **Catatan akses:** Tanpa guard modul/dokumen: semua user login dapat membaca metadata lampiran (tidak ada cek izin per jenis dokumen). Isi berkas tidak diekspos sebagai tool.
+- **Catatan akses:** Butuh izin lihat modul dokumen induknya (referenceType). Isi berkas diunduh lewat att_download_link.
 - **Handler:** `GET /api/attachments/invoice/:type/:id/related` (src/routes/attachments.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -229,7 +253,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{invoice[] (source=invoice), payments[] (source=payment + info {paymentNumber, paymentType>"
 }
 ```
@@ -246,9 +270,9 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Daftar metadata lampiran (nama berkas, tipe, ukuran, pengunggah, waktu) untuk satu dokumen. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, approval_request, dll.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `attachments` / `view`)
-- **Catatan akses:** Tanpa guard modul/dokumen: semua user login dapat membaca metadata lampiran (tidak ada cek izin per jenis dokumen). Isi berkas tidak diekspos sebagai tool.
+- **Catatan akses:** Butuh izin lihat modul dokumen induknya (referenceType). Isi berkas diunduh lewat att_download_link.
 - **Handler:** `GET /api/attachments/:referenceType/:referenceId` (src/routes/attachments.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -276,7 +300,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array lampiran {id, referenceType, referenceId, fileName, mimeType, fileSize, createdAt, u>"
 }
 ```
@@ -289,7 +313,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB, maks. 5 berkas per dokumen) ke dokumen transaksi apa pun. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, approval_request. Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas). Jenis berkas ditentukan dari isi, bukan nama. Izin = edit pada modul dokumen induk. Untuk pengajuan pembayaran pakai payreq_attachment_add.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `attachments` / `edit`)
 - **Catatan akses:** Butuh izin edit modul dokumen induk (approval_request: hanya pengaju). Lampiran chat harus milik pengguna yang sama.
@@ -324,10 +348,8 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Lampirkan berkas ke <referenceType> <id>?"
+  "status": 200,
+  "data": "<Metadata lampiran tersimpan (array 1 elemen: id, fileName, mimeType, fileSize, referenceTy>"
 }
 ```
 
@@ -352,7 +374,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Opsi filter audit: daftar aksi, jenis entitas, dan user yang muncul di log (untuk mengisi parameter audit_list).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `audit` / `view`)
 - **Handler:** `GET /api/audit-logs/facets` (src/routes/audit.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -373,7 +395,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{actions[], entityTypes[], users[{id, fullName}]}.>"
 }
 ```
@@ -386,7 +408,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Satu catatan audit lengkap (nilai lama/baru, IP, user agent) berdasarkan ID — untuk deep link dari audit_list.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `audit` / `view`)
 - **Handler:** `GET /api/audit-logs/:id` (src/routes/audit.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -413,7 +435,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Satu record audit + user.>"
 }
 ```
@@ -430,7 +452,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Jejak audit (siapa mengubah apa kapan) berpaging dengan filter pelaku/aksi/entitas/tanggal. Setiap mutasi POST/PUT/PATCH/DELETE tercatat otomatis dengan nilai lama/baru (rahasia di-redact). Default 50 baris, maks. 200, terbaru dulu.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `audit` / `view`)
 - **Catatan akses:** Izin modul audit (view) — default hanya Admin.
 - **Handler:** `GET /api/audit-logs` (src/routes/audit.ts)
@@ -467,7 +489,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data[] {id, userId, user{fullName,email}, action, entityType, entityId, oldValues, newVal>"
 }
 ```
@@ -484,7 +506,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Jumlah catatan audit per aksi (CREATE/UPDATE/DELETE) dengan filter yang sama seperti audit_list.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `audit` / `view`)
 - **Handler:** `GET /api/audit-logs/summary` (src/routes/audit.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -517,7 +539,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Agregat jumlah per aksi + total.>"
 }
 ```
@@ -534,7 +556,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Pratinjau (tanpa mengubah data) perbaikan otomatis hitung ulang saldo akun. Hanya untuk check: account-balance-drift; pemeriksaan lain hanya mendeteksi (ditolak 400). Saldo tersimpan dibandingkan dengan jumlah ledger aktif sepanjang masa (semua tahun buku); count = semua akun yang selisih, details paling banyak 50 baris (saldo tersimpan, saldo ledger, selisih, sumbangan tahun tertutup untuk akun laba rugi, class closed-year bila selisihnya dijelaskan tutup/buka tahun buku atau unexplained, dan penjelasannya). Perbaikan itu sendiri (fix) tidak tersedia sebagai tool: ia menimpa kolom saldo tersimpan akun yang selisih (baris ledger tidak berubah), butuh capability doc.cancel, dan ditolak seluruhnya (STORED_BALANCE_REVIEW_REQUIRED) selama ada baris unexplained; baris itu ditinjau akuntan lewat skrip e2-stored-balance-recalc.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `audit` / `view`)
 - **Handler:** `GET /api/health-check/preview/:check` (src/routes/healthCheck.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -561,7 +583,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{success, data:{check, description, count, details[], warning?}}.>"
 }
 ```
@@ -578,7 +600,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Jalankan diagnostik integritas data secara paralel: sinkron ledger per jurnal dengan sebab (ALE vs JournalItem Sync), selisih saldo akun, jurnal tak seimbang, ledger yatim, selisih stock movement, selisih stok gudang, Piutang di Buku Besar vs sisa tagihan invoice per Customer (AR vs Subledger), Uang Muka Customer di Buku Besar vs sisa uang muka per Customer (Customer Deposit vs Subledger), saldo uang muka tersimpan Customer vs sisa uang muka (Customer Deposit Counter), Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier (AP vs Subledger), Hutang Belum Ditagih di Buku Besar vs STT yang belum ditagih per Supplier (Accrued Payable vs Receipts), Uang Muka Pembelian di Buku Besar dan saldo uang muka tersimpan mitra vs sisa uang muka per Supplier (Vendor Deposit vs Subledger), entri Buku Besar jurnal yang tercatat di Tahun Buku berbeda dengan tanggalnya (ALE vs Fiscal Year), akun lama role neraca akun sistem yang masih bersaldo setelah pemindahan pemetaan (Former Role Accounts, pindahkan lewat sysacct_sweep), saldo akun aset tetap dan akumulasi penyusutan di Buku Besar vs register aset (Fixed Assets vs GL, warning; note legacyDisposed = aset lama yang dilepas tanpa jurnal, tanpa note = selisih lain; pesan juga menyebut jumlah aset lama yang belum dipastikan dan semua aset yang dilepas tanpa jurnal, keduanya bukan temuan), jurnal penyusutan aktif yang tidak ditunjuk jadwal aset mana pun, biasanya bulan yang diposting dobel (Depreciation Journals, warning), akumulasi penyusutan tersimpan aset vs saldo awal + penyusutan yang diposting (Fixed Asset Accumulated Drift, warning), saldo Buku Besar tiap akun uang jaminan vs daftar jaminan hari ini (Project Guarantees vs GL, warning; kolom note: remapResidue = sisa pemindahan peran, sapu lewat sysacct_sweep; sharedAccount = akun juga dipakai peran lain; accountUnknown = akun jaminan tidak tersimpan; tanpa note = biasanya jaminan lama yang belum didaftarkan, pg_create dengan registerOnly true), Hutang Reimburse Karyawan di Buku Besar vs reimbursement disetujui yang belum dibayar dan kelebihan belanja pertanggungjawaban yang belum dilunasi (Reimbursement Payable vs GL, warning; note remapResidue = sapu lewat sysacct_sweep), saldo Uang Muka Karyawan di Buku Besar vs uang muka per karyawan dari Pengajuan Dana dan kasbon Buku Kas (Employee Advances vs GL, warning; rinciannya payreq_advances_ledger; note remapResidue = sapu akun bekas peran, sharedAccount = akun juga dipakai peran lain), baris Buku Besar bertipe dokumen di luar jurnal per tipe dan berapa dokumen yang juga tercatat lewat jurnal (Non-Journal Ledger Entries), sisa saldo tersimpan mitra vs hitungannya (Party Outstanding Drift), laporan keuangan per hari ini saling cocok: Neraca seimbang, Laba Rugi tahun buku berjalan = Laba Tahun Berjalan di Neraca, kas awal + arus kas = kas akhir = kas di Neraca (Reports Agree, error bila beda; detail comparison balanceSheet/profitLoss/cashFlow/cashFlowClosing dengan value, counterpart, difference), mitra yang aging-nya (invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Hutang di Buku Besar, termasuk baris tanpa mitra (Aging vs GL, warning), invoice penjualan/pembelian yang sisa tagihan tersimpannya berbeda dengan hitungan aging hari ini (Aging vs Stored Outstanding, warning), dan trigger database wajib (jejak audit hanya-tambah). Semua cek selain selisih saldo akun hanya deteksi (tanpa perbaikan otomatis). Sinkron ledger: warning bila semua temuan adalah STT yang dibatalkan dengan cara lama (jurnal -CXL) di tahun terbuka, error untuk sebab lain atau tahun tertutup; detail memuat sebab (no-ledger, ledger-without-journal, cancelled-active-ale, legacy-stt-pair, draft-with-ale, amount-differs). Cek Tahun Buku berstatus error bila melibatkan tahun buku tertutup; cek AR, Uang Muka Customer, AP, Hutang Belum Ditagih, dan Uang Muka Pembelian memakai saldo hari ini; dua cek pembelian hanya peringatan dan belum menahan tutup buku. count adalah jumlah temuan seluruhnya; details paling banyak 20 baris. Hanya membaca.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `audit` / `view`)
 - **Catatan akses:** Izin modul audit (view) — default hanya Admin.
 - **Handler:** `GET /api/health-check` (src/routes/healthCheck.ts)
@@ -600,7 +622,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{success, data:{status: ok|warning|error, checks[] {id, status, ringkasan, jumlah masalah}>"
 }
 ```
@@ -613,7 +635,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Notifikasi milik user pemanggil. Tanpa parameter: 50 terbaru + unreadCount. Dengan page/limit/isRead/type/search: daftar berpaging (default 25, maks. 100).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `notifications` / `view`)
 - **Catatan akses:** Semua user login; hanya notifikasi MILIK pemanggil. Modul "notifications" bukan modul RBAC (tanpa matriks izin).
 - **Handler:** `GET /api/notifications` (src/routes/notifications.ts)
@@ -646,7 +668,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data[] notifikasi, total, page, limit, unreadCount}.>"
 }
 ```
@@ -663,7 +685,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Tandai satu notifikasi milik sendiri sebagai sudah dibaca.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `notifications` / `edit`)
 - **Catatan akses:** Semua user login; hanya notifikasi MILIK pemanggil. Modul "notifications" bukan modul RBAC (tanpa matriks izin).
@@ -692,10 +714,8 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Tandai notifikasi <id> sebagai sudah dibaca?"
+  "status": 200,
+  "data": "<{message}.>"
 }
 ```
 
@@ -713,7 +733,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Tandai SEMUA notifikasi belum dibaca milik user pemanggil sebagai sudah dibaca.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `notifications` / `edit`)
 - **Catatan akses:** Semua user login; hanya notifikasi MILIK pemanggil. Modul "notifications" bukan modul RBAC (tanpa matriks izin).
@@ -736,10 +756,8 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Tandai semua notifikasi sebagai sudah dibaca?"
+  "status": 200,
+  "data": "<{message}.>"
 }
 ```
 
@@ -753,7 +771,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Jenis notifikasi yang ada pada user pemanggil beserta jumlahnya (untuk filter type di notif_list), mis. stok rendah, faktur lewat jatuh tempo, pemeliharaan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `notifications` / `view`)
 - **Catatan akses:** Semua user login; hanya notifikasi MILIK pemanggil. Modul "notifications" bukan modul RBAC (tanpa matriks izin).
 - **Handler:** `GET /api/notifications/types` (src/routes/notifications.ts)
@@ -775,7 +793,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{data[{type, count}]}.>"
 }
 ```
@@ -788,7 +806,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Jumlah notifikasi belum dibaca milik user pemanggil.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `notifications` / `view`)
 - **Catatan akses:** Semua user login; hanya notifikasi MILIK pemanggil. Modul "notifications" bukan modul RBAC (tanpa matriks izin).
 - **Handler:** `GET /api/notifications/unread-count` (src/routes/notifications.ts)
@@ -810,7 +828,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{count}.>"
 }
 ```
@@ -821,7 +839,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Pencarian universal (min. 2 karakter) lintas mitra, akun COA, faktur penjualan/pembelian, pembayaran, dan jurnal; maks. 20 hasil per jenis (default 10). Jenis dokumen hanya dikembalikan bila pemanggil punya izin view modulnya.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
 - **Catatan akses:** Semua user login. Mitra & akun COA selalu dicari; faktur/pembayaran/jurnal difilter izin sales_invoice/purchase_invoice/payment/journal (view) per jenis (gagal-tertutup).
 - **Handler:** `GET /api/search` (src/routes/search.ts)
@@ -850,7 +868,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Array hasil {type, id, label/nomor, info} lintas entitas.>"
 }
 ```
@@ -863,7 +881,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Profil perusahaan: nama, alamat, kontak, NPWP, mata uang, bulan awal tahun fiskal, logo (base64, bisa besar), dan pengaturan cetak faktur.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `settings` / `view`)
 - **Catatan akses:** GET terbuka untuk semua user login (dipakai header/cetak); hanya perubahan butuh izin settings edit.
 - **Handler:** `GET /api/settings/company` (src/routes/settings.ts)
@@ -885,7 +903,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Record CompanySettings (slug default) atau null bila belum diisi. openingCutover = { day (>"
 }
 ```
@@ -896,7 +914,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 **Ringkasan:** Simpan profil perusahaan (upsert penuh): companyName, alamat, kontak, NPWP, fiscalYearStartMonth (1-12), logo, dan invoiceSettings (rekening bank & catatan kaki faktur). PERHATIAN: bukan patch — field yang tidak dikirim di-reset (alamat/telepon/email/NPWP jadi kosong, fiscalYearStartMonth jadi 1). Kirim ulang semua nilai yang ada kecuali mata uang: jangan kirim currency (server selalu menyimpan IDR, pembukuan hanya rupiah); nilai selain 'IDR' ditolak 400.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `settings` / `edit`)
 - **Handler:** `PUT /api/settings/company` (src/routes/settings.ts)
@@ -941,12 +959,11 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah profil perusahaan menjadi \"<companyName>\" (mata uang Rupiah, awal tahun fiskal bulan {fiscalYearStartMonth}). Setujui?"

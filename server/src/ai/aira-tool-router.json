@@ -1931,7 +1931,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Daftar pengajuan approval (maks 100, Pending lebih dulu). Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan). Pengajuan dokumen yang butuh persetujuan (Invoice Pembelian, Produksi, Retur, Surat Jalan, PO, edit produksi, revisi harga PI).",
+      "desc": "Daftar pengajuan approval (maks 100 baris, tanpa halaman; urut nama status menurut abjad, lalu terbaru). Untuk yang menunggu keputusan selalu kirim status=Pending: tanpa filter, yang Approved bisa memenuhi 100 baris itu. Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan). Pengajuan dokumen yang butuh persetujuan (jenisnya ada di dokumen_tool toolset persetujuan) dan permintaan AIRA (ai_tool:<nama>).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -1947,7 +1947,7 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Filter status dokumen."
+          "description": "Satu status saja; kosong = semua."
         }
       ],
       "output": {
@@ -2111,7 +2111,7 @@
       "enabled": true,
       "level": 1,
       "phase": 6,
-      "accessNote": "Tanpa guard modul/dokumen: semua user login dapat membaca metadata lampiran (tidak ada cek izin per jenis dokumen). Isi berkas tidak diekspos sebagai tool.",
+      "accessNote": "Butuh izin lihat modul dokumen induknya (referenceType). Isi berkas diunduh lewat att_download_link.",
       "related": [
         "att_counts",
         "att_invoice_related"
@@ -2157,7 +2157,7 @@
       "enabled": true,
       "level": 1,
       "phase": 6,
-      "accessNote": "Tanpa guard modul/dokumen: semua user login dapat membaca metadata lampiran (tidak ada cek izin per jenis dokumen). Isi berkas tidak diekspos sebagai tool.",
+      "accessNote": "Butuh izin lihat modul dokumen induknya (referenceType). Isi berkas diunduh lewat att_download_link.",
       "errors": [
         "400: type harus 'sales' atau 'purchase'"
       ],
@@ -4936,20 +4936,6 @@
         {
           "name": "active",
           "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "true/false: hanya jadwal aktif / nonaktif; kosong = semua."
-        },
-        {
-          "name": "assetId",
-          "in": "body",
-          "type": "string",
-          "required": false,
-          "description": "Saring jadwal satu aset."
-        },
-        {
-          "name": "active",
-          "in": "body",
           "type": "enum",
           "required": false,
           "enum": [
@@ -5002,7 +4988,7 @@
         {
           "name": "page",
           "in": "query",
-          "type": "string",
+          "type": "number",
           "required": false,
           "description": "Bila diisi → mode berhalaman {data,total,page,limit}; bila kosong → array polos semua WO (mode legacy)."
         },
@@ -5016,62 +5002,6 @@
         {
           "name": "priority",
           "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "Prioritas WO."
-        },
-        {
-          "name": "type",
-          "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "Jenis WO: PREVENTIVE (berkala) atau CORRECTIVE (perbaikan)."
-        },
-        {
-          "name": "assetId",
-          "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "Saring per aset."
-        },
-        {
-          "name": "assignedToId",
-          "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "Saring per teknisi (user id)."
-        },
-        {
-          "name": "mine",
-          "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "true = hanya WO yang ditugaskan ke pemanggil."
-        },
-        {
-          "name": "page",
-          "in": "body",
-          "type": "number",
-          "required": false,
-          "description": "Bila diisi → mode berhalaman {data,total,page,limit}; bila kosong → array polos semua WO (mode legacy)."
-        },
-        {
-          "name": "limit",
-          "in": "body",
-          "type": "number",
-          "required": false,
-          "description": "Ukuran halaman (maks 200) — hanya berlaku bila page diisi."
-        },
-        {
-          "name": "status",
-          "in": "body",
-          "type": "string",
-          "required": false,
-          "description": "Status WO: OPEN, ASSIGNED, IN_PROGRESS, DONE, CLOSED, CANCELLED; mode berhalaman juga menerima ACTIVE (semua yang belum selesai)."
-        },
-        {
-          "name": "priority",
-          "in": "body",
           "type": "enum",
           "required": false,
           "enum": [
@@ -5084,7 +5014,7 @@
         },
         {
           "name": "type",
-          "in": "body",
+          "in": "query",
           "type": "enum",
           "required": false,
           "enum": [
@@ -5095,21 +5025,21 @@
         },
         {
           "name": "assetId",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Saring per aset."
         },
         {
           "name": "assignedToId",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Saring per teknisi (user id)."
         },
         {
           "name": "mine",
-          "in": "body",
+          "in": "query",
           "type": "enum",
           "required": false,
           "enum": [
@@ -5119,8 +5049,15 @@
           "description": "true = hanya WO yang ditugaskan ke pemanggil."
         },
         {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Ukuran halaman (maks 200) — hanya berlaku bila page diisi."
+        },
+        {
           "name": "due",
-          "in": "body",
+          "in": "query",
           "type": "enum",
           "required": false,
           "enum": [
@@ -5131,28 +5068,28 @@
         },
         {
           "name": "startDate",
-          "in": "body",
+          "in": "query",
           "type": "date",
           "required": false,
           "description": "Tanggal lapor mulai (YYYY-MM-DD), mode berhalaman."
         },
         {
           "name": "endDate",
-          "in": "body",
+          "in": "query",
           "type": "date",
           "required": false,
           "description": "Tanggal lapor akhir (YYYY-MM-DD), mode berhalaman."
         },
         {
           "name": "search",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Cari kode/judul/aset (mode berhalaman)."
         },
         {
           "name": "sort",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Kolom urut: code|reportedAt|dueAt|priority|status; awalan \"-\" = menurun."
@@ -5232,35 +5169,35 @@
       "params": [
         {
           "name": "status",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Status WO: OPEN, ASSIGNED, IN_PROGRESS, DONE, CLOSED, CANCELLED; mode berhalaman juga menerima ACTIVE (semua yang belum selesai)."
         },
         {
           "name": "priority",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Prioritas WO."
         },
         {
           "name": "type",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Jenis WO: PREVENTIVE (berkala) atau CORRECTIVE (perbaikan)."
         },
         {
           "name": "assetId",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Saring per aset."
         },
         {
           "name": "mine",
-          "in": "body",
+          "in": "query",
           "type": "enum",
           "required": false,
           "enum": [
@@ -5271,7 +5208,7 @@
         },
         {
           "name": "due",
-          "in": "body",
+          "in": "query",
           "type": "enum",
           "required": false,
           "enum": [
@@ -5282,21 +5219,21 @@
         },
         {
           "name": "startDate",
-          "in": "body",
+          "in": "query",
           "type": "date",
           "required": false,
           "description": "Tanggal lapor mulai (YYYY-MM-DD), mode berhalaman."
         },
         {
           "name": "endDate",
-          "in": "body",
+          "in": "query",
           "type": "date",
           "required": false,
           "description": "Tanggal lapor akhir (YYYY-MM-DD), mode berhalaman."
         },
         {
           "name": "search",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Cari kode/judul/aset (mode berhalaman)."
@@ -5932,27 +5869,13 @@
         {
           "name": "from",
           "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "Tanggal awal (default 12 bulan terakhir)."
-        },
-        {
-          "name": "to",
-          "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "Tanggal akhir."
-        },
-        {
-          "name": "from",
-          "in": "body",
           "type": "date",
           "required": false,
           "description": "Tanggal awal (default 12 bulan terakhir)."
         },
         {
           "name": "to",
-          "in": "body",
+          "in": "query",
           "type": "date",
           "required": false,
           "description": "Tanggal akhir."
@@ -6107,29 +6030,22 @@
           "description": "code|noPlat|name|odometer|nextDue|status; awalan \"-\" = menurun."
         },
         {
-          "name": "categoryKind",
-          "in": "body",
-          "type": "string",
-          "required": false,
-          "description": "Jenis kategori aset (default vehicle)."
-        },
-        {
           "name": "id",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Saring satu aset."
         },
         {
           "name": "search",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Cari kode/nama/plat/merek/driver (alias q)."
         },
         {
           "name": "status",
-          "in": "body",
+          "in": "query",
           "type": "enum",
           "required": false,
           "enum": [
@@ -6142,7 +6058,7 @@
         },
         {
           "name": "due",
-          "in": "body",
+          "in": "query",
           "type": "enum",
           "required": false,
           "enum": [
@@ -6154,7 +6070,7 @@
         },
         {
           "name": "doc",
-          "in": "body",
+          "in": "query",
           "type": "enum",
           "required": false,
           "enum": [
@@ -6168,24 +6084,17 @@
         },
         {
           "name": "page",
-          "in": "body",
+          "in": "query",
           "type": "number",
           "required": false,
           "description": "Halaman."
         },
         {
           "name": "limit",
-          "in": "body",
+          "in": "query",
           "type": "number",
           "required": false,
           "description": "Ukuran halaman (maks 200, default 25)."
-        },
-        {
-          "name": "sort",
-          "in": "body",
-          "type": "string",
-          "required": false,
-          "description": "code|noPlat|name|odometer|nextDue|status; awalan \"-\" = menurun."
         }
       ],
       "output": {
@@ -6223,41 +6132,20 @@
         {
           "name": "from",
           "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "Tanggal awal (default 12 bulan sampai akhir bulan ini)."
-        },
-        {
-          "name": "to",
-          "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "Tanggal akhir (default akhir bulan ini)."
-        },
-        {
-          "name": "categoryId",
-          "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "Saring satu kategori aset."
-        },
-        {
-          "name": "from",
-          "in": "body",
           "type": "date",
           "required": false,
           "description": "Tanggal awal (default 12 bulan sampai akhir bulan ini)."
         },
         {
           "name": "to",
-          "in": "body",
+          "in": "query",
           "type": "date",
           "required": false,
           "description": "Tanggal akhir (default akhir bulan ini)."
         },
         {
           "name": "categoryId",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Saring satu kategori aset."
@@ -6298,20 +6186,6 @@
         {
           "name": "categoryId",
           "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "Saring satu kategori aset."
-        },
-        {
-          "name": "categoryKind",
-          "in": "body",
-          "type": "string",
-          "required": false,
-          "description": "Jenis kategori aset (kosong = tanpa filter jenis)."
-        },
-        {
-          "name": "categoryId",
-          "in": "body",
           "type": "string",
           "required": false,
           "description": "Saring satu kategori aset."
@@ -6393,27 +6267,6 @@
         {
           "name": "status",
           "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "SUBMITTED, APPROVED, REJECTED, CANCELLED."
-        },
-        {
-          "name": "assetId",
-          "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "Saring per kendaraan."
-        },
-        {
-          "name": "mine",
-          "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "true = hanya pengajuan milik pemanggil."
-        },
-        {
-          "name": "status",
-          "in": "body",
           "type": "enum",
           "required": false,
           "enum": [
@@ -6426,14 +6279,14 @@
         },
         {
           "name": "assetId",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Saring per kendaraan."
         },
         {
           "name": "mine",
-          "in": "body",
+          "in": "query",
           "type": "enum",
           "required": false,
           "enum": [
@@ -6507,27 +6360,6 @@
         {
           "name": "status",
           "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "SUBMITTED, APPROVED, REJECTED, CANCELLED."
-        },
-        {
-          "name": "assetId",
-          "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "Saring per kendaraan."
-        },
-        {
-          "name": "mine",
-          "in": "query",
-          "type": "string",
-          "required": false,
-          "description": "true = hanya milik pemanggil."
-        },
-        {
-          "name": "status",
-          "in": "body",
           "type": "enum",
           "required": false,
           "enum": [
@@ -6540,14 +6372,14 @@
         },
         {
           "name": "assetId",
-          "in": "body",
+          "in": "query",
           "type": "string",
           "required": false,
           "description": "Saring per kendaraan."
         },
         {
           "name": "mine",
-          "in": "body",
+          "in": "query",
           "type": "enum",
           "required": false,
           "enum": [
@@ -7887,7 +7719,7 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Kategori aset tetap."
+          "description": "Kategori barang."
         },
         {
           "name": "stockStatus",
@@ -11503,7 +11335,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Umur piutang (type=Customer, default) atau umur hutang (type=Supplier) per pihak (per partyId, bukan per nama) pada akhir tanggal asOf (default hari ini), direkonstruksi dari dokumen bertanggal (Invoice bukan Draft/Cancelled sekarang dikurangi pembayaran, uang muka, retur, tutup sisa, dan revisi harga sampai tanggal itu) plus saldo awal pihak, lalu diikat ke buku besar akun Piutang/Hutang: baris per pihak = ember umur + penyesuaian manual (jurnal manual/impor/berulang ber-pihak) + selisih terhadap GL, sehingga total = GL. Ember: current (belum JT), 1-30, 31-60, 61-90, >90 hari; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo. Baris partyId null = baris buku besar Piutang/Hutang tanpa pihak. Catatan: nama tool menyebut receivable tetapi juga melayani hutang lewat type=Supplier.",
+      "desc": "Umur piutang (type=Customer, default) atau umur hutang (type=Supplier) per pihak (per partyId, bukan per nama) pada akhir tanggal asOf (default hari ini), direkonstruksi dari dokumen bertanggal (Invoice bukan Draft/Cancelled sekarang dikurangi pembayaran, uang muka, retur, tutup sisa, dan revisi harga sampai tanggal itu) plus saldo awal pihak, lalu diikat ke buku besar akun Piutang/Hutang: baris per pihak = ember umur + penyesuaian manual (jurnal manual/impor/berulang ber-pihak) + selisih terhadap GL, sehingga total = GL. Ember: current (belum JT), 1-30, 31-60, 61-90, >90 hari; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo. Baris partyId null = baris buku besar Piutang/Hutang tanpa pihak.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -17164,7 +16996,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tergantung documentType: PurchaseInvoice → faktur pembelian dibuat+posting seperti pi_create (CR Hutang Usaha 2.1.1; baris tertaut STT: DR Hutang Belum Tagih 2.1.5 @ biaya STT, selisih lewat baris Revaluation ke Persediaan/HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, WAC/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseReturn → retur pembelian diposting seperti pret_create (stok keluar rata-rata, JV-RB: DR Hutang Usaha/Uang Muka Pembelian atau Hutang Belum Ditagih / CR Persediaan, selisih ke 5.11; nilai dihitung ulang dari sumbernya saat disetujui); PurchaseOrder → status Draft→Submitted tanpa GL; ProductionRunEdit / PurchaseInvoiceRevisePrice → edit/revisi dieksekusi (koreksi stok/GL); SalesInvoiceCloseRemainder → tutup sisa seperti si_close_remainder sebesar sisa tagihan yang disimpan saat pengajuan (ditolak AR_ADJUSTMENT_AMOUNT_CHANGED bila sisa tagihan berubah). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak dengan pasti (4xx), pengajuan kembali Pending; bila eksekusi terputus tanpa jawaban pasti (timeout, jaringan, 5xx, klaim Idempotency-Key yang masih berjalan atau terputus restart), pengajuan menjadi NeedsCheck dan bisa saja sudah tercatat).",
+      "postingEffect": "Tergantung documentType: PurchaseInvoice → faktur pembelian dibuat+posting seperti pi_create (CR Hutang Usaha 2.1.1; baris tertaut STT: DR Hutang Belum Tagih (akun sistem ACCRUED_PAYABLE, bawaan 2.2.3) @ biaya STT, selisih harga ke Persediaan untuk barang yang masih di stok dan ke Selisih Harga Pembelian 5.11 untuk yang sudah keluar, tidak pernah ke HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, WAC/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseReturn → retur pembelian diposting seperti pret_create (stok keluar rata-rata, JV-RB: DR Hutang Usaha/Uang Muka Pembelian atau Hutang Belum Ditagih / CR Persediaan, selisih ke 5.11; nilai dihitung ulang dari sumbernya saat disetujui); PurchaseOrder → status Draft→Submitted tanpa GL; ProductionRunEdit / PurchaseInvoiceRevisePrice → edit/revisi dieksekusi (koreksi stok/GL); SalesInvoiceCloseRemainder → tutup sisa seperti si_close_remainder sebesar sisa tagihan yang disimpan saat pengajuan (ditolak AR_ADJUSTMENT_AMOUNT_CHANGED bila sisa tagihan berubah). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak dengan pasti (4xx), pengajuan kembali Pending; bila eksekusi terputus tanpa jawaban pasti (timeout, jaringan, 5xx, klaim Idempotency-Key yang masih berjalan atau terputus restart), pengajuan menjadi NeedsCheck dan bisa saja sudah tercatat).",
       "confirm_template": "SETUJUI pengajuan {id} dan jalankan dokumennya? (efek posting sesuai tipe dokumen)",
       "prerequisites": [
         "Capability approval.decide dan izin modul approvals (edit).",
@@ -17342,7 +17174,7 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Tipe dokumen yang diatur: PurchaseOrder, PaymentRequest, PurchaseInvoice, ProductionRun, SalesReturn, DeliveryOrder, PurchaseReturn, ProductionRunEdit, PurchaseInvoiceRevisePrice."
+          "description": "Tipe dokumen yang diatur: PurchaseOrder, PaymentRequest, PurchaseInvoice, ProductionRun, SalesReturn, DeliveryOrder, PurchaseReturn, ProductionRunEdit, PurchaseInvoiceRevisePrice, SalesInvoiceCloseRemainder."
         },
         {
           "name": "minAmount",
@@ -17421,7 +17253,7 @@
       "enabled": true,
       "level": 1,
       "phase": 6,
-      "accessNote": "Tanpa guard modul/dokumen: semua user login dapat membaca metadata lampiran (tidak ada cek izin per jenis dokumen). Isi berkas tidak diekspos sebagai tool.",
+      "accessNote": "Butuh izin lihat modul dokumen induknya (referenceType). Isi berkas diunduh lewat att_download_link.",
       "related": [
         "att_list"
       ]
@@ -17452,7 +17284,7 @@
         }
       ],
       "output": {},
-      "outputSummary": "{url, fileName, mimeType, size, expiresInSeconds, oneTimeUse, warning?}. url sudah absolut bila PUBLIC_BASE_URL terisi.",
+      "outputSummary": "{url, fileName, mimeType, size, expiresInSeconds, oneTimeUse, warning?}. Bila alamat publik server belum diatur, url relatif dan warning menjelaskannya.",
       "handler": "POST /api/attachments/download-link",
       "permAction": "view",
       "enabled": true,
@@ -21368,7 +21200,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Kategori aset tetap."
+          "description": "Kategori tipe dokumen."
         },
         {
           "name": "customFieldsSchema",
@@ -23317,7 +23149,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Membuat master item persediaan baru (kode unik, nama, satuan, kategori, minimum stok, akun persediaan opsional). Stok awal 0; tidak ada jurnal. Stok awal dimasukkan lewat pergerakan stok manual atau opname.",
+      "desc": "Membuat master item persediaan baru (kode unik, nama, satuan, kategori, minimum stok, akun persediaan opsional). Stok awal 0; tidak ada jurnal. Stok awal tidak diisi lewat tool: orang mengimpornya dari Excel di halaman Persediaan, supaya harga dan Ekuitas Saldo Awal ikut tercatat. inv_mov_create menolak akun itu sebagai lawan, dan opname menilai surplus dengan rata-rata barang, yang di barang baru masih 0.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -23360,7 +23192,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Kategori aset tetap."
+          "description": "Kategori barang."
         },
         {
           "name": "description",
@@ -23402,8 +23234,7 @@
       ],
       "related": [
         "inv_item_update",
-        "inv_mov_create",
-        "opn_create"
+        "inv_items_list"
       ]
     },
     {
@@ -25355,7 +25186,7 @@
           "in": "body",
           "type": "array<object>",
           "required": false,
-          "description": "Finance step only: expense account per line (by line id).",
+          "description": "Tidak dipakai di tahap ini: akun per baris diisi Keuangan saat memposting (payreq_settlement_post).",
           "fields": [
             {
               "name": "id",
@@ -30267,7 +30098,8 @@
       "module": "vendor_deposit",
       "roles": [
         "Admin",
-        "Accountant"
+        "Accountant",
+        "StaffProduksi"
       ],
       "desc": "Daftar refund kas satu uang muka supplier (dokumen refund PAY dan jurnal refund lama), terbaru dulu, termasuk yang sudah dibatalkan: nomor jurnal, tanggal, jumlah, akun kas/bank, status, dan siapa/alasan pembatalannya. Jurnal lama tanpa tanda sumber hanya tampil bila bentuknya persis jurnal refund modul Uang Muka (jurnal manual bernarasi serupa tidak ikut).",
       "risk": "read",
@@ -30676,7 +30508,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Pengaju memperbaiki payload lalu mengajukan ulang pengajuan berstatus NeedsRevision: status kembali Pending (dokumen baru dibuat hanya saat disetujui). Hanya tipe PurchaseInvoice dan ProductionRun; payload divalidasi dengan skema dokumennya. ProductionRun dengan allowNegativeStock butuh capability inventory.negative_stock pada pengaju ulang.",
+      "desc": "Pengaju memperbaiki payload lalu mengajukan ulang pengajuan berstatus NeedsRevision: status kembali Pending (dokumen baru dibuat hanya saat disetujui). Hanya tipe PurchaseInvoice, PurchaseReturn, dan ProductionRun; payload divalidasi dengan skema dokumennya. ProductionRun dengan allowNegativeStock butuh capability inventory.negative_stock pada pengaju ulang.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -30700,13 +30532,13 @@
           "in": "body",
           "type": "object",
           "required": true,
-          "description": "Payload dokumen lengkap yang sudah dikoreksi (skema CreatePurchaseInvoice / CreateProductionRun)."
+          "description": "Payload dokumen lengkap yang sudah dikoreksi (skema CreatePurchaseInvoice / CreatePurchaseReturn / CreateProductionRun)."
         }
       ],
       "output": {
         "status": "string"
       },
-      "outputSummary": "Pengajuan berstatus Pending. Invoice Pembelian: amount = grand total invoice (Σ harga akhir baris + biayaLain).",
+      "outputSummary": "Pengajuan berstatus Pending. Invoice Pembelian: amount = grand total invoice (Σ harga akhir baris + biayaLain). Retur Pembelian: nilainya dihitung ulang dari sumbernya.",
       "handler": "PUT /api/approvals/requests/:id/resubmit",
       "permAction": "edit",
       "enabled": true,
@@ -32848,7 +32680,7 @@
           "type": "string",
           "required": false,
           "nullable": true,
-          "description": "Kategori aset tetap."
+          "description": "Kategori barang."
         },
         {
           "name": "description",
@@ -35968,7 +35800,7 @@
               "in": "body",
               "type": "uuid",
               "required": false,
-              "description": "multi-warehouse: source for SI, destination for PI"
+              "description": "Tidak dipakai di proforma (tanpa stok)."
             },
             {
               "name": "serviceItemId",
@@ -36032,17 +35864,17 @@
               "in": "body",
               "type": "uuid",
               "required": false,
-              "description": "From-DO line: skip stock-out (DO already did); COGS is the value of the DO movement."
+              "description": "Tidak dipakai di proforma (tanpa stok)."
             },
             {
               "name": "sourceMovementId",
               "in": "body",
               "type": "uuid",
               "required": false,
-              "description": "the sales line for Phase 6 \"loaded margin\" reports."
+              "description": "Tidak dipakai di proforma (tanpa stok)."
             }
           ],
-          "description": "Baris penawaran: itemType product|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct."
+          "description": "Baris proforma: itemType product|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct."
         },
         {
           "name": "notes",
@@ -36116,7 +35948,7 @@
         "id": "string",
         "number": "string"
       },
-      "outputSummary": "Quotation yang dibuat (id, quotationNumber, status Draft, items, subtotal, grandTotal).",
+      "outputSummary": "Proforma yang dibuat (id, proformaNumber, status Draft, items, subtotal, grandTotal, requestedAmount).",
       "handler": "POST /api/proforma-invoices",
       "permAction": "edit",
       "enabled": true,
@@ -36126,13 +35958,14 @@
       "postingEffect": "Tidak ada efek GL/stok/piutang. Hanya dokumen Proforma Invoice berstatus Draft.",
       "confirm_template": "Buat proforma invoice untuk pelanggan {partyId}, berlaku sampai {validUntil}? Tidak ada efek GL/stok/piutang. Hanya dokumen berstatus Draft.",
       "prerequisites": [
-        "Tahun fiskal terbuka pada tanggal penawaran.",
-        "Pelanggan terdaftar."
+        "Tahun buku terbuka pada tanggal proforma (kunci periode bulanan tidak berlaku).",
+        "Pelanggan terdaftar; sama dengan pelanggan penawaran atau Sales Order asalnya."
       ],
       "errors": [
         "400: format tanggal tidak valid.",
         "400: validasi body (minimal satu item).",
-        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
+        "400: requestedAmount melebihi total proforma, validUntil sebelum date, penawaran asal Rejected/Cancelled, atau Sales Order asal Cancelled"
       ],
       "related": [
         "proforma_send",
@@ -36171,7 +36004,7 @@
           "in": "path",
           "type": "string",
           "required": true,
-          "description": "ID penawaran."
+          "description": "ID proforma."
         },
         {
           "name": "date",
@@ -36227,7 +36060,7 @@
               "in": "body",
               "type": "uuid",
               "required": false,
-              "description": "multi-warehouse: source for SI, destination for PI"
+              "description": "Tidak dipakai di proforma (tanpa stok)."
             },
             {
               "name": "serviceItemId",
@@ -36291,17 +36124,17 @@
               "in": "body",
               "type": "uuid",
               "required": false,
-              "description": "From-DO line: skip stock-out (DO already did); COGS is the value of the DO movement."
+              "description": "Tidak dipakai di proforma (tanpa stok)."
             },
             {
               "name": "sourceMovementId",
               "in": "body",
               "type": "uuid",
               "required": false,
-              "description": "the sales line for Phase 6 \"loaded margin\" reports."
+              "description": "Tidak dipakai di proforma (tanpa stok)."
             }
           ],
-          "description": "Baris dokumen (item)."
+          "description": "Baris proforma: itemType product|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct."
         },
         {
           "name": "notes",
@@ -36358,7 +36191,7 @@
       "output": {
         "id": "string"
       },
-      "outputSummary": "Quotation setelah diubah (total dihitung ulang).",
+      "outputSummary": "Proforma setelah diubah (total dihitung ulang).",
       "handler": "PUT /api/proforma-invoices/:id",
       "permAction": "edit",
       "enabled": true,
@@ -36369,7 +36202,8 @@
       "confirm_template": "Ubah proforma {id} untuk pelanggan {partyId}?",
       "errors": [
         "400: hanya Draft yang dapat diedit.",
-        "404: tidak ditemukan.",
+        "400: proforma invoice tidak ditemukan.",
+        "400: pelanggan proforma yang berasal dari penawaran atau Sales Order tidak bisa diganti.",
         "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
       ],
       "related": [
@@ -36396,7 +36230,7 @@
           "in": "path",
           "type": "string",
           "required": true,
-          "description": "ID penawaran."
+          "description": "ID proforma."
         }
       ],
       "output": {
@@ -36439,13 +36273,13 @@
           "in": "path",
           "type": "string",
           "required": true,
-          "description": "ID penawaran."
+          "description": "ID proforma."
         }
       ],
       "output": {
         "status": "string"
       },
-      "outputSummary": "Quotation berstatus Sent.",
+      "outputSummary": "Proforma berstatus Sent.",
       "handler": "PATCH /api/proforma-invoices/:id/send",
       "permAction": "edit",
       "enabled": true,
@@ -36465,7 +36299,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "proforma_invoice",
-      "desc": "Membatalkan proforma invoice. Ditolak bila sudah dikonversi ke Sales Invoice atau masih ada uang muka aktif tertaut yang belum direfund penuh (batalkan uang muka lewat menu Uang Muka Pelanggan dulu); uang muka yang sudah direfund penuh tidak menghalangi, dan refund-nya tidak bisa dibatalkan lagi sesudah proforma dibatalkan.",
+      "desc": "Membatalkan proforma invoice. Ditolak bila sudah dikonversi ke Sales Invoice atau masih ada uang muka aktif tertaut yang belum direfund penuh (batalkan uang mukanya dulu dengan cdep_cancel); uang muka yang sudah direfund penuh tidak menghalangi, dan refund-nya tidak bisa dibatalkan lagi sesudah proforma dibatalkan.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -36480,13 +36314,13 @@
           "in": "path",
           "type": "string",
           "required": true,
-          "description": "ID penawaran."
+          "description": "ID proforma."
         }
       ],
       "output": {
         "status": "string"
       },
-      "outputSummary": "Quotation berstatus Cancelled.",
+      "outputSummary": "Proforma berstatus Cancelled.",
       "handler": "PATCH /api/proforma-invoices/:id/cancel",
       "permAction": "edit",
       "requiresCapability": "doc.cancel",
@@ -36522,20 +36356,20 @@
           "in": "path",
           "type": "string",
           "required": true,
-          "description": "ID penawaran."
+          "description": "ID proforma."
         }
       ],
       "output": {
         "quotation": "object"
       },
-      "outputSummary": "Objek Quotation lengkap.",
+      "outputSummary": "Proforma lengkap (items, customer, quotation, salesOrder, salesInvoice, deposits) + payment {target, paid, remaining, paidPct} + displayStatus.",
       "handler": "GET /api/proforma-invoices/:id",
       "permAction": "view",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "errors": [
-        "404: proforma invoice tidak ditemukan."
+        "400: proforma invoice tidak ditemukan."
       ]
     },
     {
@@ -36600,13 +36434,13 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Cari nomor penawaran / nama pelanggan."
+          "description": "Cari nomor proforma / nama pelanggan."
         }
       ],
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: Quotation[], total, page, limit } — nomor QO, pelanggan, status, validUntil, grandTotal.",
+      "outputSummary": "{ data: proforma[] (proformaNumber, customer, status, displayStatus, payment, validUntil, grandTotal), total, page, limit }.",
       "handler": "GET /api/proforma-invoices",
       "permAction": "view",
       "enabled": true,
@@ -36621,7 +36455,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "proforma_invoice",
-      "desc": "Data prefill untuk membuat Sales Invoice dari proforma (hanya status Sent). Menyertakan DP yang sudah dibayar; DP TIDAK otomatis diterapkan, gunakan Terapkan Uang Muka setelah invoice terbit.",
+      "desc": "Data prefill untuk membuat Sales Invoice dari proforma (hanya status Sent). Menyertakan DP yang sudah dibayar; DP TIDAK otomatis diterapkan, pakai cdep_apply setelah Invoice terbit.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -36637,13 +36471,13 @@
           "in": "path",
           "type": "string",
           "required": true,
-          "description": "ID penawaran."
+          "description": "ID proforma."
         }
       ],
       "output": {
         "payload": "object"
       },
-      "outputSummary": "{ quotationId, quotationNumber, partyId, partyName, potongan, biayaLain, terms, notes, items[] } siap dipakai untuk si_create.",
+      "outputSummary": "{ proformaId, proformaNumber, partyId, partyName, customerRefNo, potongan, biayaLain, labelPotongan, labelBiaya, terms, notes, depositPaid, depositPaymentNumbers[], items[] } untuk mengisi si_create.",
       "handler": "GET /api/proforma-invoices/:id/convert-payload",
       "permAction": "view",
       "enabled": true,
@@ -36678,7 +36512,7 @@
           "in": "path",
           "type": "string",
           "required": true,
-          "description": "ID penawaran."
+          "description": "ID proforma."
         },
         {
           "name": "salesInvoiceId",
@@ -36691,7 +36525,7 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "Quotation dengan salesInvoice {id, invoiceNumber}.",
+      "outputSummary": "Proforma berstatus Converted dengan salesInvoice {id, invoiceNumber}.",
       "handler": "POST /api/proforma-invoices/:id/link",
       "permAction": "edit",
       "enabled": true,
@@ -36701,13 +36535,13 @@
       "postingEffect": "Tidak ada efek GL/stok baru (invoice sudah diposting oleh si_create). Hanya mengisi salesInvoiceId/convertedAt dan status Converted pada proforma.",
       "confirm_template": "Tautkan invoice {salesInvoiceId} ke proforma {id}?",
       "prerequisites": [
-        "Penawaran Accepted.",
-        "Invoice sudah dibuat (si_create)."
+        "Proforma berstatus Sent.",
+        "Invoice sudah dibuat (si_create) untuk pelanggan yang sama dan tidak dibatalkan."
       ],
       "errors": [
-        "400: hanya Accepted yang bisa di-link.",
-        "400: sudah ter-link ke invoice lain.",
-        "400: customer invoice tidak sama dengan penawaran."
+        "400: hanya proforma Sent yang bisa ditautkan.",
+        "400: proforma sudah tertaut ke invoice lain, atau invoice sudah tertaut ke proforma lain.",
+        "400: pelanggan invoice tidak sama dengan proforma."
       ]
     },
     {
@@ -38937,7 +38771,8 @@
       "desc": "Menetapkan atau membetulkan karyawan pada satu baris kasbon Buku Kas (uang_muka/terima_kasbon) yang SUDAH diposting, mis. kasbon lama dari sebelum karyawan wajib. Tidak mengubah jurnal maupun saldo akun, hanya siapa yang menanggung kasbon itu; tercatat di jejak audit. Baris yang belum diposting diubah lewat kas_draft_ubah_baris.",
       "risk": "critical",
       "roles": [
-        "Admin"
+        "Admin",
+        "Accountant"
       ],
       "input": {
         "id": "string",
@@ -38972,7 +38807,7 @@
       "draftCapable": false,
       "postingEffect": "Tidak ada efek GL/stok/saldo akun; sisa kasbon per karyawan berubah.",
       "confirm_template": "Tetapkan karyawan {employeeId} pada baris kasbon {id} yang sudah diposting?",
-      "accessNote": "Pemegang izin edit modul Jurnal dengan capability doc.cancel (default hanya Admin).",
+      "accessNote": "Pemegang izin edit modul Jurnal dengan capability doc.cancel (default Admin dan Accountant).",
       "prerequisites": [
         "Baris berjenis uang_muka atau terima_kasbon, sudah diposting, dan jurnalnya tidak dibatalkan.",
         "Tetapkan kasbonnya (uang_muka) dulu, baru pengembaliannya (terima_kasbon)."

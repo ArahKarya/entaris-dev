@@ -1,0 +1,78 @@
+// Tables and numbers in docs/ai-tools that are read from the code, so no guide can fall behind it. A
+// guide asks for one with {{NAME}}. The two hand-written pages keep the number of tools between marks
+// (<!--jumlah-tool-->538<!--/-->), which the generator rewrites in place.
+
+import { AIRA_SWITCHES } from '../../services/airaSwitches';
+import { GATED_DOCUMENT_TYPES, GATED_LABELS, type GatedDocumentType } from '../../services/approvalGate';
+import { BUILTIN_ROLES, CAPABILITIES, DEFAULT_CAPS } from '../../constants/modules';
+
+interface ApprovalFact {
+  /** Tools whose call makes such a request, and when. */
+  from: string;
+  /** What approving it does. */
+  effect: string;
+  /** Whether the requester can send it again after "minta revisi" (services/approvalResubmit.ts). */
+  resubmit: boolean;
+}
+
+/** A new gated type does not compile until it is described here. */
+const APPROVAL_FACTS: Record<'PurchaseOrder' | GatedDocumentType, ApprovalFact> = {
+  PurchaseOrder: {
+    from: '`po_create` atau `po_submit`, bila ada aturan approval aktif yang ambangnya terlewati (juga bagi pemegang `approval.bypass`)',
+    effect: 'Draf menjadi Submitted, tanpa GL', resubmit: false,
+  },
+  PurchaseInvoice: {
+    from: '`pi_create`',
+    effect: 'Invoice dibuat dan diposting seperti `pi_create`: baris STT membalik Hutang Belum Tagih, baris jasa/biaya ke akunnya sendiri, biaya perolehan disebar ke baris STT menurut DPP; stok tidak pernah masuk lewat Invoice',
+    resubmit: true,
+  },
+  ProductionRun: { from: '`prod_draft_post`', effect: 'Produksi diposting (stok bahan keluar, hasil masuk, nilai persediaan)', resubmit: true },
+  SalesReturn: { from: '`sret_create`', effect: 'Retur diposting (stok masuk, pembalikan penjualan dan HPP)', resubmit: false },
+  DeliveryOrder: {
+    from: '`do_create`, hanya bila meminta stok minus (`allowNegativeStock`) tanpa hak `inventory.negative_stock`',
+    effect: 'Surat Jalan dibuat (stok keluar)', resubmit: false,
+  },
+  PurchaseReturn: { from: '`pret_create`', effect: 'Retur diposting seperti `pret_create` (stok keluar, hutang turun); nilainya dihitung ulang saat disetujui', resubmit: true },
+  ProductionRunEdit: { from: '`prod_run_update`', effect: 'Efek lama dibalik, efek baru diposting', resubmit: false },
+  PurchaseInvoiceRevisePrice: { from: '`pi_revise_price`', effect: 'Harga direvisi dengan satu jurnal selisih', resubmit: false },
+  SalesInvoiceCloseRemainder: { from: '`si_close_remainder`', effect: 'Sisa tagihan ditutup sebesar yang disimpan saat diajukan', resubmit: false },
+};
+
+const table = (head: readonly string[], rows: readonly (readonly string[])[]): string =>
+  [head, head.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`).join('\n');
+
+const approvalTypes = (): string => table(
+  ['documentType', 'Dokumen', 'Diajukan oleh', 'Saat disetujui', 'Ajukan ulang (`appr_resubmit`)'],
+  (['PurchaseOrder', ...GATED_DOCUMENT_TYPES] as const).map((type) => {
+    const { from, effect, resubmit } = APPROVAL_FACTS[type];
+    return [`\`${type}\``, type === 'PurchaseOrder' ? 'Purchase Order' : GATED_LABELS[type], from, effect, resubmit ? 'bisa' : 'tidak'];
+  }),
+);
+
+const holders = (cap: string): string =>
+  BUILTIN_ROLES.filter((r) => r.isSuperAdmin || DEFAULT_CAPS[r.key]?.includes(cap)).map((r) => r.key).join(', ');
+
+const capabilityHolders = (): string =>
+  table(['Capability', 'Hak', 'Pemegang bawaan'], CAPABILITIES.map((c) => [`\`${c.key}\``, c.label, holders(c.key)]));
+
+const guardOptions = (): string =>
+  table(['Kunci', 'Nama di layar'], Object.entries(AIRA_SWITCHES).filter(([, s]) => s.kind === 'pengaman').map(([key, s]) => [`\`${key}\``, s.name]));
+
+const TABLES: Readonly<Record<string, () => string>> = {
+  APPROVAL_TYPES: approvalTypes, CAPABILITY_HOLDERS: capabilityHolders, GUARD_OPTIONS: guardOptions,
+};
+
+/** Fills the {{NAME}} places of a guide. An unknown name stops the generator instead of reaching a reader. */
+export function fillGuide(text: string, extra: Readonly<Record<string, string>>): string {
+  return text.replace(/\{\{([A-Z_]+)\}\}/g, (_m, name: string) => {
+    const value = extra[name] ?? TABLES[name]?.();
+    if (value === undefined) throw new Error(`docs generator: a guide asks for the unknown table ${name}`);
+    return value;
+  });
+}
+
+/** Hand-written pages in docs/ai-tools that quote the number of tools. */
+export const COUNTED_PAGES = ['ARSITEKTUR-MCP.md', 'PANDUAN-KLIEN-MCP.md'] as const;
+
+export const writeToolCount = (page: string, count: number): string =>
+  page.replace(/(<!--jumlah-tool-->).*?(<!--\/-->)/g, (_m, open: string, close: string) => `${open}${count}${close}`);

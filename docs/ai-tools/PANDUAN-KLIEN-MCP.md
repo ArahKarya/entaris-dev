@@ -52,7 +52,7 @@ curl -s ENTARIS_URL/mcp -H "Authorization: Bearer entmcp_..." \
 
 ### Mode ringkas (compact)
 
-`tools/list` penuh untuk Admin sekitar 445 KB (+-465 definisi), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool`, lalu memanggilnya lewat `panggil_tool`.
+`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->538<!--/--> definisi (ratusan KB), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool`, lalu memanggilnya lewat `panggil_tool`.
 
 ## 3. Actor assertion (spesifikasi v1)
 
@@ -224,8 +224,9 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 ## 6. Alur persetujuan (uji akhir)
 
 1. Pengguna level Standar meminta tindakan kritis lewat chat; hasil tool `pending_approval` + teks konfirmasi.
-2. Admin membuka *Persetujuan* di Entaris: baris **Permintaan AIRA** (teks konfirmasi, argumen, siapa/channel/token) -> **Setuju** menjalankan permintaan sebagai pengaju asli; **Tolak** tidak menjalankan apa pun.
-3. Jejak: *Pengaturan > AIRA (MCP) > Riwayat panggilan* (keputusan, link ke persetujuan) dan *Jejak Audit* (`via=mcp`, token, channel).
+2. Admin membuka *Persetujuan* di Entaris: baris **Permintaan AIRA** (teks konfirmasi, argumen, siapa/channel/token) -> **Setuju** menjalankan permintaan sebagai pengaju asli; **Tolak** tidak menjalankan apa pun. Bila eksekusinya terputus tanpa jawaban, permintaannya menjadi **Perlu Cek**: orang memeriksa datanya, lalu memilih "sudah tercatat" atau "belum tercatat". Agen tidak bisa memutuskannya.
+3. Pengguna level Langsung tidak melewati langkah 1 dan 2: panggilannya dijalankan saat itu juga.
+4. Jejak: *Pengaturan > AIRA (MCP) > Riwayat panggilan* (keputusan, link ke persetujuan) dan *Jejak Audit* (`via=mcp`, token, channel). Super-admin juga menerima ringkasan harian pukul 17.00 WIB.
 
 ## 7. Pemecahan masalah
 
@@ -241,6 +242,8 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `429 rate_limited` | lebih dari batas per menit (lihat `Retry-After`); naikkan batas token bila perlu |
 | `413 payload_too_large` | body > 256 KB; kecilkan argumen |
 | Tool tidak muncul di `tools/list` | level AIRA `Baca saja`, role tak punya izin modul/capability, tool dinonaktifkan di override, atau mode ringkas aktif (pakai `cari_tool`) |
+| Hasil `needs_check: true` (`OUTCOME_UNCERTAIN`) | jawaban rutenya tidak sampai; transaksinya mungkin sudah tercatat. Periksa dengan tool di `periksa_dengan`; bila belum ada, kirim panggilan yang sama dengan `sudahDicek: true` dan `idempotencyKey` baru. Kunci lama tidak pernah menjalankannya lagi |
+| Sebuah kolom tidak ikut kosong | `null` dan `''` dianggap tidak dikirim; pakai `kosongkan: ["dueDate"]`. Lihat `argumen_diabaikan` di jawabannya |
 | Hasil `isError` "Argumen tidak valid" | enum/wajib salah; baca `dokumen_tool` |
 | Hasil `pending_approval` padahal ingin langsung | level `Standar` (kritis dan tulis di luar draf dan langkah ringan selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
 | `IDEMPOTENCY_KEY_REQUIRED` | Admin menyalakan pengaman "Panggilan tulis wajib membawa kunci pengulangan"; kirim `idempotencyKey` baru per transaksi, sama persis saat mengulang |

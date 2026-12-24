@@ -2,11 +2,11 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/kas-bank` · 41 tool (read 17, write 14, critical 10)
+41 tool (read 17, write 14, critical 10)
 
 ## Tujuan
 
-Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entaris: transaksi pembayaran (terima/bayar/uang muka/refund), buku Transaksi Kas & Bank, uang jaminan proyek, rekonsiliasi bank, dan template transaksi berulang. Buku kas dari foto/nota ditangani lewat **Draft Buku Kas** (`kas_*`): engine mengusulkan baris, manusia meninjau dan memposting. Tool baca aman otomatis; tool yang memposting jurnal (`pay_record`, `pg_create`, `pg_settle`, `rec_execute`) dan semua pembatalan bertingkat kritis, sehingga membutuhkan persetujuan eksplisit.
+Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entaris: transaksi pembayaran (terima/bayar/uang muka/refund), buku Transaksi Kas & Bank, uang jaminan proyek, rekonsiliasi bank, dan template transaksi berulang. Buku kas dari foto/nota ditangani lewat **Draft Buku Kas** (`kas_*`): engine mengusulkan baris, manusia meninjau dan memposting. Tool baca aman otomatis; tool yang memposting jurnal (`pay_record`, `pg_create`, `pg_settle`, `rec_execute`) dan semua pembatalan bertingkat kritis: menunggu persetujuan di level Standar, langsung di level Langsung.
 
 ## ALUR BISNIS
 
@@ -49,7 +49,7 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 - Jatuh tempo = tanggal WIB `nextRunDate`; jurnal **bertanggal jatuh tempo**, bukan tanggal dijalankan, dan jadwal maju satu periode dari jatuh tempo itu. Bulanan/triwulan/tahunan memegang tanggal jangkar (`dayOfMonth`): 31 Jan, 28 Feb, 31 Mar.
 - Periode jatuh tempo dikunci atau tahun bukunya ditutup: jurnal bertanggal hari pertama periode terbuka, narasinya menyebut periode asal, dan Admin/Akuntan diberi tahu. `endDate` = tanggal akhir; sesudah jatuh tempo terakhirnya template nonaktif otomatis; `rec_update` dengan `kosongkan: ["endDate"]` menghapusnya.
 - Eksekusi otomatis dilakukan scheduler harian 02:00. Jatuh tempo yang terlewat disusulkan dari yang paling lama, paling banyak 7 (harian), 4 (mingguan), atau 3 (bulanan ke atas); lebih dari itu tidak ada yang diposting (`RECURRING_BACKLOG` di `lastError`) sampai Keuangan mengonfirmasi lewat tombol **Susulkan** di halaman Transaksi Berulang (bukan tool). Kegagalan menghentikan template itu di jatuh tempo yang gagal. `rec_execute` memposting jatuh tempo berjalan **satu** template sekarang: sebelum jatuh tempo ditolak (`RECURRING_NOT_DUE`), dan jatuh tempo yang sudah punya jurnal aktif tidak diposting lagi (`RECURRING_ALREADY_RAN`). `occurrenceDate` memposting satu jatuh tempo lampau yang jurnalnya dibatalkan (daftarnya `cancelledDueDays` di `rec_list`) atau dulu terlompat; bila ada jurnal lain kurang dari satu periode darinya (termasuk jurnal lama tanpa kunci sumber yang narasi atau akunnya sama), ditolak (`RECURRING_OCCURRENCE_DOUBTFUL`) sampai pengguna memeriksa jurnal yang disebut dan menegaskannya (`confirmDoubtful`). Endpoint massal `POST /api/recurring/run-due` sengaja **tidak** menjadi tool (lihat DENYLIST).
-- `rec_create`, `rec_update` dan `rec_delete` tidak draft-capable: selalu masuk antrean persetujuan.
+- `rec_create`, `rec_update` dan `rec_delete` tidak draft-capable: masuk antrean persetujuan di level Standar, langsung di level Langsung.
 - `rec_delete` hanyalah soft delete (`isActive=false`); aktifkan lagi lewat `rec_update`, dengan `nextRunDate` baru bila jatuh temponya sudah lewat.
 
 ### Buku kas dari nota (Draft Buku Kas)
@@ -102,7 +102,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - Modul kas-bank **tidak** melewati antrian `needsApproval`: `pay_record`, `pg_create`, `pg_settle`, dan `rec_execute` langsung memposting bagi pemanggil yang punya izin edit modulnya. Kontrol keamanannya berada di tier AIRA (kritis = wajib persetujuan) dan RBAC.
 - Draft Buku Kas memakai izin modul `journal` (lihat = view, ubah/posting = edit, sama dengan jurnal manual); posting tidak lewat `needsApproval` tetapi aktor AIRA level Standar selalu lewat antrian persetujuan.
 - Akun lawan Draft Buku Kas memakai aturan Buku Kas (bukan aturan jurnal manual): akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier) dan setiap akun di kelompok akun Persediaan (mis. 1.4.1, juga tanpa item) **selalu ditolak** `ACCOUNT_CONTROL`, juga bagi pemegang `journal.control`; begitu juga aset tetap dan akumulasi penyusutan (modul Aset Tetap), uang jaminan proyek (modul Uang Jaminan Proyek), uang muka karyawan (hanya lewat baris `uang_muka`/`terima_kasbon`), dan hutang reimburse karyawan (Pengajuan Dana). Hanya akun PPN Masukan/Keluaran yang butuh capability `journal.control` (default hanya Admin). Akun kontrol yang diusulkan engine dibuang saat draft dibuat (baris `needsReview` dengan alasan "akun kontrol, pakai modul Pembayaran"); mengubah baris ke akun kontrol ditolak; saat posting baris itu gagal `ACCOUNT_CONTROL` (dengan `partial=true` baris lain tetap diposting). Untuk membayar Supplier, menerima pelunasan Customer, uang muka, atau pembelian barang, selalu arahkan ke modul Pembayaran (`pay_record`), Uang Muka, atau Pembelian.
-- Pembatalan butuh capability `doc.cancel` (default hanya Admin): `pay_cancel`, `pg_cancel`, `pg_settlement_cancel`.
+- Pembatalan butuh capability `doc.cancel` (default Admin dan Accountant): `pay_cancel`, `pg_cancel`, `pg_settlement_cancel`.
 - Izin modul: `payment`, `reconciliation`, `recurring`, `project_guarantee` (Accountant edit; Viewer hanya `payment` dan `project_guarantee` lihat; StaffProduksi tidak punya akses default kecuali yang dikonfigurasi).
 
 ### Jebakan umum
@@ -110,12 +110,12 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Salah jenis pembayaran = jurnal terbalik.** Pastikan `Receive` (pelanggan membayar kita) vs `Pay` (kita membayar pemasok). Uang muka dan refund punya jenis sendiri.
 - `pay_cancel` untuk `Receive`/`Pay` dan refund (`VendorRefund`/`CustomerRefund`). Pembayaran yang dibuat Pengajuan Pembayaran ditolak `PAYMENT_OF_REQUEST`: batalkan lewat `payreq_cancel_payment`. `Receive`/`Pay` yang punya refund aktif ditolak `PAYMENT_HAS_ACTIVE_REFUND`: batalkan refund-nya dulu. Batal refund ditolak `REFUND_INVOICE_RESETTLED` bila Invoice yang dibukanya sudah dilunasi lagi, atau `REFUND_OPENING_CONSUMED` bila saldo awal yang dikembalikannya sudah dipakai pembayaran lain. Refund lama tanpa pembayaran asal ditolak `REFUND_UNSOURCED_MANUAL`: buat jurnal koreksi manual (toolset akuntansi). Uang muka dibatalkan lewat tool uang muka (`vdep_cancel` di toolset pembelian atau pembatalan uang muka pelanggan di penjualan).
 - Pembayaran yang dibatalkan harus dilakukan **sebelum** membatalkan invoice yang dibayarnya (invoice dengan alokasi pembayaran tidak bisa dibatalkan).
-- `splits` harus berjumlah sama persis (toleransi 0,01) dengan `amount`. Akun split dipilih lewat `coa_flat` `rule=payment_split` (Receive: `payment_split_receive`) dan boleh akun beban (mis. komisi); `accountId` tetap harus akun Kas & Bank dan, bila memakai splits, harus salah satu split (`PAYMENT_ACCOUNT_NOT_SPLIT`).
+- Jumlah `splits` harus sama dengan `amount`, sampai sennya. Akun split dipilih lewat `coa_flat` `rule=payment_split` (Receive: `payment_split_receive`) dan boleh akun beban (mis. komisi); `accountId` tetap harus akun Kas & Bank dan, bila memakai splits, harus salah satu split (`PAYMENT_ACCOUNT_NOT_SPLIT`).
 - `pay_list` hanya paging dasar; untuk laporan arus kas pakai `pay_ledger` + `pay_ledger_summary`. Perhatikan `pay_cash_journals` dibatasi 100 baris.
 - Uang jaminan: bagian hangus **harus** akun beban (EXPENSE); bagian dikembalikan **harus** akun kas/bank. Total return + hangus tidak boleh melebihi sisa jaminan, tanpa toleransi (`GUARANTEE_OVER_SETTLED`); jumlah paling banyak 2 angka desimal; tanggal settlement mundur ditolak `GUARANTEE_DATE_BEFORE_DEPOSIT` / `GUARANTEE_DATE_BEFORE_LAST`.
 - `rec_create` / `rec_update` template jurnal: divalidasi saat disimpan (seimbang persis, minimal 2 baris, maksimal 2 desimal, tanpa pihak, tanpa akun kontrol/pajak, tanpa aset tetap, akumulasi penyusutan, uang jaminan, uang muka karyawan, atau hutang reimburse karyawan (penyusutan bulanan lewat modul Aset Tetap, bukan template), `nextRunDate` tidak boleh sudah lewat atau sebelum eksekusi terakhir) dan lagi saat dieksekusi (manual maupun scheduler). Perubahan template lewat AIRA (`rec_create`, `rec_update`, `rec_delete`) menunggu persetujuan manusia, juga untuk aktor level Standar (aktor level direct dan alat yang dipin otomatis tetap dieksekusi langsung).
 - Rekonsiliasi `Completed` terkunci permanen; selesaikan hanya setelah semua item dicocokkan sesuai rekening koran.
-- **Draft Buku Kas**: jangan menebak kode akun, jangan mengisi `masuk` dan `keluar` sekaligus, jangan menganggap draft = sudah tercatat (belum ada jurnal sampai diposting), dan jangan menunggu `kas_draft_posting` langsung jalan (menunggu persetujuan). Jurnal dari draft yang salah dibatalkan lewat `je_cancel` (toolset akuntansi) pada nomor jurnal baris terkait. Kasbon yang pengembaliannya sudah diposting ditolak `CASH_BOOK_ADVANCE_EXCEEDED`: batalkan jurnal pengembaliannya dulu.
+- **Draft Buku Kas**: jangan menebak kode akun, jangan mengisi `masuk` dan `keluar` sekaligus, jangan menganggap draft = sudah tercatat (belum ada jurnal sampai diposting), dan di level Standar `kas_draft_posting` menunggu persetujuan. Jurnal dari draft yang salah dibatalkan lewat `je_cancel` (toolset akuntansi) pada nomor jurnal baris terkait. Kasbon yang pengembaliannya sudah diposting ditolak `CASH_BOOK_ADVANCE_EXCEEDED`: batalkan jurnal pengembaliannya dulu.
 - Format tanggal `YYYY-MM-DD`; jumlah dalam Rupiah (angka, tanpa pemisah ribuan).
 
 ### Peta istilah
@@ -192,10 +192,10 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Menetapkan atau membetulkan karyawan pada satu baris kasbon Buku Kas (uang_muka/terima_kasbon) yang SUDAH diposting, mis. kasbon lama dari sebelum karyawan wajib. Tidak mengubah jurnal maupun saldo akun, hanya siapa yang menanggung kasbon itu; tercatat di jejak audit. Baris yang belum diposting diubah lewat kas_draft_ubah_baris.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
-- **Roles & izin:** Admin (modul `journal` / `edit`, capability `doc.cancel`)
-- **Catatan akses:** Pemegang izin edit modul Jurnal dengan capability doc.cancel (default hanya Admin).
+- **Roles & izin:** Admin, Accountant (modul `journal` / `edit`, capability `doc.cancel`)
+- **Catatan akses:** Pemegang izin edit modul Jurnal dengan capability doc.cancel (default Admin dan Accountant).
 - **Handler:** `PATCH /api/cash-book-drafts/rows/:id/employee` (src/routes/cashBookDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -218,12 +218,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tetapkan karyawan <id> pada baris kasbon <id> yang sudah diposting?"
@@ -254,7 +253,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Membuat DRAFT Buku Kas dari baris yang dibaca engine dari foto/scan nota atau halaman buku kas (maks. 300 baris per draft, dalam satu panggilan). Server memvalidasi, menentukan arah DR/CR secara deterministik dari kolom masuk/keluar, mengoreksi jenis yang bertentangan, menerapkan pola terpelajari, dan menandai baris ragu/duplikat sebagai perlu ditinjau. Akun lawan usulan yang merupakan akun kontrol (Piutang, Hutang, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan termasuk seluruh kelompok akun Persediaan seperti 1.4.1) dibuang: baris perlu ditinjau dengan alasan "akun kontrol, pakai modul Pembayaran"; akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan juga dibuang, dengan alasan yang menyebut modulnya; pola terpelajari ke akun seperti itu diabaikan. TIDAK membuat jurnal: manusia meninjau dan memposting di Entaris (Kas & Bank > Draft Buku Kas). Dicatat createdVia=mcp, sumber AIRA, dan sourceRef dari actor assertion.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
 - **Catatan akses:** Pemegang izin edit modul Jurnal (sama dengan jurnal manual). Admin diberi notifikasi bila draft berasal dari AIRA.
@@ -308,10 +307,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buat draft buku kas tanggal 2026-01-31 dengan [...] baris (belum ada jurnal; ditinjau manusia sebelum posting)."
+  "status": 200,
+  "data": "<Draft baru (id, draftNumber DKB-YYYYMM-NNNN, status Draft) + rows + totals + needsReviewCo>"
 }
 ```
 
@@ -340,7 +337,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Katalog untuk klasifikasi buku kas: akun lawan yang boleh dipakai (id, kode, nama, tipe, penanda kas, peran sistem), akun kas/bank yang bisa dipilih sebagai kas draft (hanya akun yang dipetakan Kas & Bank / CASH, per id; penanda kas akun mengikuti aturan yang sama), aturan jenis transaksi -> jurnal DR/CR, batas baris, dan pola terpelajari (keterangan -> akun hasil koreksi manusia sebelumnya) sebagai petunjuk. WAJIB dipanggil sebelum kas_buat_draft_dari_baris; klasifikasikan HANYA dengan kode dari daftar ini.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/cash-book-drafts/accounts` (src/routes/cashBookDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -361,7 +358,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ accounts[], cashAccounts[], rules{advanceAccountId, defaultExpenseAccountId, defaultInco>"
 }
 ```
@@ -378,7 +375,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Daftar karyawan untuk baris kasbon Buku Kas (uang_muka/terima_kasbon): semua pengguna termasuk yang nonaktif, dengan sisa kasbon Buku Kas yang masih bisa dikembalikan dan pengajuan uang muka yang belum dipertanggungjawabkan. WAJIB dipakai untuk mengisi employeeId; bila ada beberapa nama yang mirip, tanyakan pengguna. Karyawan yang tidak ada di daftar dibuatkan pengguna (boleh nonaktif) oleh Admin.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/cash-book-drafts/employees` (src/routes/cashBookDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -409,7 +406,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data[{id, fullName, isActive, cashBookRemaining, openRequests[{id, number, settlementSta>"
 }
 ```
@@ -427,7 +424,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Membuang Draft Buku Kas (status Discarded). Hanya draft berstatus Draft; tidak ada jurnal yang terdampak.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
 - **Handler:** `POST /api/cash-book-drafts/:id/discard` (src/routes/cashBookDrafts.ts)
@@ -455,10 +452,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buang draft buku kas <id>?"
+  "status": 200,
+  "data": "<{ message }.>"
 }
 ```
 
@@ -527,7 +522,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Satu Draft Buku Kas lengkap: header, semua baris (jenis, akun, keyakinan, penanda perlu ditinjau + alasan, duplikat, cocok dengan buku besar (duplicateRef + konfirmasinya), skip, nomor jurnal bila sudah diposting), total masuk/keluar, jumlah perlu ditinjau dan cek saldo (saldo awal + masuk - keluar vs saldo akhir).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/cash-book-drafts/:id` (src/routes/cashBookDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -554,7 +549,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Draft + rows[] (termasuk duplicateRef, duplicateAckAt, duplicateAckByName, employeeId, emp>"
 }
 ```
@@ -571,7 +566,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Menegaskan bahwa satu baris Draft Buku Kas yang cocok dengan entri buku besar (duplicateRef: jurnal JV atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama) adalah transaksi lain, sehingga baris itu boleh diposting. Kecocokan dihitung ulang dulu dan harus sama dengan duplicateRef yang dikirim (nomor yang dilihat pengguna); konfirmasi hanya berlaku untuk nomor itu dan hilang bila tanggal, nominal, arah, atau akun kas berubah. Tanyakan pengguna dulu: bila transaksi itu memang sudah tercatat (mis. pembayaran yang sama), lewati barisnya (kas_draft_ubah_baris skip=true), jangan dikonfirmasi.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
 - **Catatan akses:** Pemegang izin edit modul Jurnal. Aktor AIRA level Standar lewat antrian persetujuan, karena konfirmasi ini membuka posting baris yang mungkin ganda.
@@ -599,12 +594,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Tegaskan baris <id> pada draft buku kas <id> BUKAN transaksi <duplicateRef> yang sudah tercatat di buku besar?"
@@ -632,7 +626,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Daftar Draft Buku Kas ber-paging dengan jumlah per status, total masuk/keluar, jumlah baris dan baris yang perlu ditinjau. Draft berstatus Discarded hanya muncul bila status=Discarded.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/cash-book-drafts` (src/routes/cashBookDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -665,7 +659,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: draft ringkas, total, page, limit, counts per status }.>"
 }
 ```
@@ -682,7 +676,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Memposting Draft Buku Kas: satu jurnal seimbang per baris non-skip pada tanggal barisnya (tahun buku harus terbuka), atas nama pengguna yang memposting. Default semua-atau-tidak-sama-sekali; partial=true memposting baris yang valid dan mencatat kesalahan per baris (status Sebagian Diposting). Pilihan akun manusia dipelajari. Tidak bisa dobel-posting.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
 - **Catatan akses:** Pemegang izin edit modul Jurnal (sama dengan membuat jurnal manual). Akun lawan tidak pernah boleh akun kontrol (Piutang Usaha, Hutang Usaha, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan) atau akun di kelompok Persediaan (mis. 1.4.1), walau punya journal.control; gunakan modul Pembayaran, Uang Muka, atau Pembelian. Akun PPN Masukan/Keluaran butuh capability journal.control (default hanya Admin). Akun beban boleh; Uang Muka Karyawan hanya lewat baris uang_muka/terima_kasbon. Untuk pengajuan yang disetujui, hak yang dipakai adalah hak pengaju. Aktor AIRA level Standar selalu lewat antrian persetujuan.
@@ -707,12 +701,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "POSTING draft buku kas <id> menjadi jurnal (satu jurnal per baris)? Saldo kas dan akun lawan akan berubah."
@@ -755,7 +748,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Menambah baris ke Draft Buku Kas yang belum diposting penuh (total maksimal 300 baris). Baris diklasifikasikan dengan aturan yang sama seperti saat pembuatan draft.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
 - **Handler:** `POST /api/cash-book-drafts/:id/rows` (src/routes/cashBookDrafts.ts)
@@ -801,10 +794,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Tambah [...] baris ke draft buku kas <id>."
+  "status": 200,
+  "data": "<{ added, needsReviewCount, draft } HTTP 201.>"
 }
 ```
 
@@ -826,7 +817,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Mengubah banyak baris Draft Buku Kas sekaligus: akun lawan, jenis transaksi, keterangan, nominal, tanggal, arah, skip (lewati), reviewed (tegaskan sudah ditinjau). Mengubah akun/jenis menandai baris sebagai pilihan manusia sehingga dipelajari saat posting. Jenis uang_muka/terima_kasbon otomatis memakai akun Uang Muka Karyawan dan wajib punya karyawan (employeeId dari kas_daftar_karyawan) sebelum diposting; mengganti jenisnya mengosongkan karyawan. Baris yang sudah punya jurnal tidak dapat diubah.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
 - **Handler:** `PUT /api/cash-book-drafts/:id/rows` (src/routes/cashBookDrafts.ts)
@@ -871,10 +862,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ubah [...] baris pada draft buku kas <id>."
+  "status": 200,
+  "data": "<{ updated, draft } (draft terbaru). Kesalahan memuat rowErrors dan tidak menyimpan apa pun>"
 }
 ```
 
@@ -900,7 +889,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Mengubah header Draft Buku Kas (judul, tanggal halaman, akun kas, saldo awal/akhir, catatan). Hanya selagi draft berstatus Draft atau Sebagian Diposting; akun kas tidak bisa diganti setelah sebagian baris diposting.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
 - **Handler:** `PUT /api/cash-book-drafts/:id` (src/routes/cashBookDrafts.ts)
@@ -936,10 +925,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Ubah header draft buku kas <id>."
+  "status": 200,
+  "data": "<Draft terbaru (seperti kas_draft_get).>"
 }
 ```
 
@@ -961,7 +948,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Daftar lengkap pola terpelajari (keterangan ternormalisasi + jenis -> akun, jumlah koreksi/hits) hingga 500 entri. Server memakainya otomatis saat membuat draft; engine boleh membacanya sebagai petunjuk tambahan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/cash-book-drafts/learned-maps` (src/routes/cashBookDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -982,7 +969,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: [{ pattern, txnType, accountId, accountCode, accountName, hits, updatedAt }] }.>"
 }
 ```
@@ -995,7 +982,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Semua Invoice terbuka satu mitra di satu sisi (side=sales: Invoice Penjualan Customer; side=purchase: Invoice Pembelian Supplier), tanpa batas halaman, urut tertua dulu (tanggal, jatuh tempo, nomor). Terbuka = status Submitted/PartiallyPaid/Overdue dengan outstanding > Rp 0,01, sama dengan yang dibaca alokasi pembayaran. Pakai sebelum pay_record untuk memilih Invoice yang dilunasi dan menghitung sisa saldo tanpa Invoice. Izin: lihat Invoice di sisi itu atau lihat Pembayaran.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
 - **Catatan akses:** Butuh izin lihat Invoice Penjualan (side=sales) atau Invoice Pembelian (side=purchase), atau izin lihat Pembayaran.
 - **Handler:** `GET /api/parties/:id/open-invoices` (src/routes/parties.ts)
@@ -1025,7 +1012,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data[] {id, invoiceNumber, date, dueDate, grandTotal, outstanding, status}, total } urut>"
 }
 ```
@@ -1044,7 +1031,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Membatalkan pembayaran Receive/Pay: alokasi dibalik (outstanding invoice dipulihkan, saldo awal pihak yang diambil sisa pembayaran dikembalikan ke sisinya) dan baris alokasinya ditandai batal (riwayat tetap tersimpan, tidak dihapus), jurnal pembayaran dibatalkan (void) dan saldo akun dibalik persis per baris jurnalnya; uang muka dari kelebihan bayarnya ikut dilepas (ditolak bila sudah dipakai di Invoice atau di-refund). Ditolak selama pembayaran itu punya refund aktif (batalkan refund-nya dulu). Refund (VendorRefund/CustomerRefund) juga dibatalkan di sini: jurnalnya di-void, Invoice yang dibukanya dilunasi lagi, dan saldo awal yang dikembalikannya diambil lagi. Uang muka dan refund uang muka tidak bisa dibatalkan di sini (lewat menu Uang Muka).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment` / `edit`, capability `doc.cancel`)
 - **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant).
@@ -1069,12 +1056,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan pembayaran <id>? Alokasi dan jurnal akan dibalik."
@@ -1117,7 +1103,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** 100 baris jurnal terakhir yang menyentuh akun kas/bank (akun yang dipetakan Kas & Bank / CASH, per id) yang bukan hasil pembayaran (nomor bukan JV-PAY): pindah buku, biaya, penerimaan lewat jurnal manual.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
 - **Handler:** `GET /api/payments/cash-journals` (src/routes/payments.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1138,7 +1124,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: [{ id, journalEntryId, date, entryNumber, narration, partyName, amount, isCredit, >"
 }
 ```
@@ -1151,7 +1137,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Detail satu pembayaran: pihak, akun kas/bank, split, alokasi ke invoice, dan jurnal (baris debit/kredit per akun).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
 - **Handler:** `GET /api/payments/:id` (src/routes/payments.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1178,7 +1164,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Payment lengkap + party, account, splits, allocations (invoiceType SalesInvoice/PurchaseIn>"
 }
 ```
@@ -1195,7 +1181,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Daftar Transaksi Kas & Bank gabungan: pembayaran dan baris jurnal pada akun kas/bank dalam satu daftar ber-paging. Filter tipe, arah masuk/keluar, status, pihak, rekening, tanggal, dan pencarian. Akun kas/bank = akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id; transfer antar dua akun CASH tampil sebagai Transfer di kedua sisi. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
 - **Handler:** `GET /api/payments/ledger` (src/routes/payments.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1233,7 +1219,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: baris kas/bank (sumber payment atau journal, arah, jumlah, pihak, rekening), total>"
 }
 ```
@@ -1250,7 +1236,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Ringkasan Transaksi Kas & Bank (jumlah transaksi, uang masuk, uang keluar, netto) untuk filter yang sama dengan pay_ledger. Akun kas/bank = akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id; transfer antar dua akun CASH tampil sebagai Transfer di kedua sisi. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
 - **Handler:** `GET /api/payments/ledger/summary` (src/routes/payments.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1285,7 +1271,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ count, moneyIn, moneyOut, net }.>"
 }
 ```
@@ -1298,7 +1284,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Daftar transaksi pembayaran (Payment: terima, bayar, uang muka, refund) tanpa filter, urut tanggal terbaru dan dipaging. Untuk filter lengkap (tipe, arah, rekening, tanggal) gunakan pay_ledger.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
 - **Handler:** `GET /api/payments` (src/routes/payments.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1327,7 +1313,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: Payment[] (+ party, splits), total, page, limit }.>"
 }
 ```
@@ -1340,7 +1326,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Mencatat transaksi kas/bank dan langsung memposting jurnal. Enam jenis (paymentType): Receive (terima dari pelanggan), Pay (bayar ke pemasok), VendorDeposit, CustomerDeposit, VendorRefund, CustomerRefund. Receive/Pay dialokasikan persis sesuai allocations bila dikirim (tanpa FIFO, termasuk daftar kosong); tanpa allocations otomatis ke Invoice terbuka terlama yang bertanggal sama atau sebelum tanggal pembayaran. Boleh multi-akun lewat splits.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment` / `edit`)
 - **Handler:** `POST /api/payments` (src/routes/payments.ts)
@@ -1386,12 +1372,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat Receive Rp 1 untuk pihak 00000000-0000-0000-0000-000000000000 tanggal 2026-01-31 lewat akun 00000000-0000-0000-0000-000000000000. Jurnal akan diposting. Setujui?"
@@ -1448,7 +1433,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Membatalkan setoran uang jaminan (hanya bila belum ada settlement aktif): jurnal setoran dibatalkan dan saldo akun dibalik.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `project_guarantee` / `edit`, capability `doc.cancel`)
 - **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant).
@@ -1473,12 +1458,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan uang jaminan <id>? Jurnal setoran (bila ada) akan dibalik."
@@ -1509,7 +1493,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Mencatat setoran uang jaminan proyek (penawaran/pelaksanaan/pemeliharaan) ke pemberi proyek dan langsung memposting jurnalnya. Dengan registerOnly: true mendaftarkan jaminan dari sebelum tanggal cut-over yang nilainya sudah ada di saldo awal akun 1.8, tanpa jurnal dan tanpa kas keluar.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `project_guarantee` / `edit`)
 - **Catatan akses:** registerOnly: true butuh capability journal.control (default hanya Admin).
@@ -1547,12 +1531,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Catat uang jaminan <guaranteeType> proyek <projectName> Rp 1, tanggal setor 2026-01-31 (akun kas/bank: {accountId}). Hanya didaftarkan karena sudah ada di buku besar, tanpa jurnal dan tanpa kas keluar: true. Bila false, jurnal akan diposting. Setujui?"
@@ -1589,7 +1572,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Detail satu uang jaminan proyek beserta riwayat settlement (pengembalian/hangus) dan akun yang memegang saldonya sekarang.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `project_guarantee` / `view`)
 - **Handler:** `GET /api/project-guarantees/:id` (src/routes/projectGuarantees.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1616,7 +1599,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Jaminan + settlements[], outstanding, guaranteeAccount (akun pemegang saldo sekarang, meng>"
 }
 ```
@@ -1633,7 +1616,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Daftar uang jaminan proyek. Tanpa page: semua jaminan + ringkasan (filter partyId, status, guaranteeType). Dengan page: paging, status (Disetor/Selesai/Dibatalkan), filter jatuh tempo (overdue/dueSoon), tanggal, pencarian, sort; baris memuat dueState. asOf (kedua mode): posisi register per akhir hari itu.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `project_guarantee` / `view`)
 - **Handler:** `GET /api/project-guarantees` (src/routes/projectGuarantees.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1671,7 +1654,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data, summary } (tanpa page) atau { data, total, page, limit } (dengan page). Baris memu>"
 }
 ```
@@ -1684,7 +1667,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Menyelesaikan uang jaminan: dikembalikan (kas masuk) dan/atau hangus (beban), parsial dan bisa berulang sampai sisa tepat 0. Tanggalnya tidak boleh sebelum tanggal setor atau settlement aktif terakhir, dan totalnya tidak boleh melebihi sisa (tanpa toleransi). Sisa paling banyak Rp 1 bisa dibulatkan dengan roundRemainder.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `project_guarantee` / `edit`)
 - **Handler:** `POST /api/project-guarantees/:id/settle` (src/routes/projectGuarantees.ts)
@@ -1718,12 +1701,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Selesaikan uang jaminan <id>: dikembalikan Rp 1, hangus Rp 1 tanggal 2026-01-31, bulatkan sisa (paling banyak Rp 1) ke akun Pembulatan dan tutup jaminan: true. Jurnal akan diposting. Setujui?"
@@ -1757,7 +1739,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Membatalkan satu settlement uang jaminan (pengembalian/hangus): jurnal settlement dibatalkan dan sisa jaminan dipulihkan.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `project_guarantee` / `edit`, capability `doc.cancel`)
 - **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant).
@@ -1782,12 +1764,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Batalkan settlement uang jaminan <id>? Jurnal akan dibalik."
@@ -1818,7 +1799,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Ringkasan KPI uang jaminan proyek (jumlah, total setoran, sisa outstanding, yang jatuh tempo) untuk filter yang sama dengan daftar ber-paging. Dengan asOf: posisi per tanggal, termasuk sisa per akun pemegang saldo (bandingkan dengan saldo akun 1.8).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `project_guarantee` / `view`)
 - **Handler:** `GET /api/project-guarantees/summary` (src/routes/projectGuarantees.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -1853,7 +1834,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Total jumlah, setoran, sisa, dan hitungan jatuh tempo; dengan asOf ditambah accounts[] (si>"
 }
 ```
@@ -1866,7 +1847,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Membuat template transaksi berulang. Jurnalnya bertanggal jatuh tempo (nextRunDate), lalu jadwal maju satu periode dari jatuh tempo itu; tanggal 29-31 jatuh di hari terakhir pada bulan yang lebih pendek (31 Jan, 28 Feb, 31 Mar). Hanya templateType journal yang dapat dieksekusi otomatis; tipe sales_invoice/purchase_invoice tersimpan tetapi eksekusinya belum didukung. templateData journal berisi narration dan items (accountId, debit, credit, partyId, description).
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `recurring` / `edit`)
 - **Handler:** `POST /api/recurring` (src/routes/recurring.ts)
@@ -1905,12 +1886,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Buat template berulang <name> (journal, daily) mulai 2026-01-31. Setujui?"
@@ -1938,7 +1918,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Menonaktifkan template transaksi berulang (soft delete: isActive=false). Data template dan jurnal yang sudah dibuat tidak dihapus.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `recurring` / `edit`)
 - **Handler:** `DELETE /api/recurring/:id` (src/routes/recurring.ts)
@@ -1961,12 +1941,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Nonaktifkan template berulang <id>? Setujui?"
@@ -1985,7 +1964,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Memposting jatuh tempo berjalan (nextRunDate) satu template berulang sekarang. Tipe journal diposting lewat jalur posting bersama sebagai Jurnal Umum bertanggal jatuh tempo itu (WIB), bukan tanggal dijalankan; bila periodenya dikunci atau tahun bukunya ditutup, bertanggal hari pertama periode terbuka dengan narasi menyebut periode asal dan notifikasi ke Admin/Akuntan; sumber RECURRING dengan kunci RECURRING:<id template>:<tanggal jatuh tempo>. Setelah berhasil, nextRunDate maju satu periode dari jatuh tempo itu, lastRunDate diisi waktu jalan, dan lastError dikosongkan. Satu jatuh tempo per eksekusi: yang paling lama dulu. occurrenceDate memposting satu jatuh tempo yang sudah terlewati tanpa jurnal aktif (jurnalnya dibatalkan, atau dulu terlompat); jadwal, status aktif, dan lastError tidak berubah. Sebelum jatuh tempo ditolak (RECURRING_NOT_DUE). Bila gagal, tidak ada jurnal, jadwal tidak maju, alasan disimpan di lastError template, dan Admin/Akuntan mendapat satu notifikasi per template per hari. Satu jatuh tempo hanya diposting sekali: selama jurnal aktifnya ada, eksekusi tidak memposting apa pun (RECURRING_ALREADY_RAN).
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `recurring` / `edit`)
 - **Handler:** `POST /api/recurring/:id/execute` (src/routes/recurring.ts)
@@ -2010,12 +1989,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Jalankan template berulang <id> sekarang? Jurnal bertanggal jatuh tempo berjalan (atau occurrenceDate bila diisi) akan langsung diposting."
@@ -2055,7 +2033,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Daftar semua template transaksi berulang (nama, tipe, frekuensi, jatuh tempo berikutnya nextRunDate, tanggal jangkar dayOfMonth, tanggal akhir endDate, status aktif, overdueCount, lastError). Template sudah jatuh tempo bila tanggal nextRunDate (WIB) hari ini atau sebelumnya; jurnalnya nanti bertanggal nextRunDate itu, atau hari pertama periode terbuka bila periodenya dikunci atau ditutup. overdueCount = jumlah jatuh tempo s.d. hari ini yang belum dilewati jadwal (template journal aktif). cancelledDueDays = jatuh tempo lampau yang jurnalnya dibatalkan dan belum diposting lagi (bisa diposting ulang lewat rec_execute dengan occurrenceDate, bila pengguna memintanya). lastError RECURRING_BACKLOG (jatuh tempo menunggu melebihi batas otomatis 7 harian / 4 mingguan / 3 bulanan ke atas) hanya bisa dikonfirmasi Keuangan lewat tombol Susulkan di halaman Transaksi Berulang.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `recurring` / `view`)
 - **Handler:** `GET /api/recurring` (src/routes/recurring.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2076,7 +2054,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: template[] (+ nama pembuat, overdueCount, cancelledDueDays) } urut terbaru.>"
 }
 ```
@@ -2089,7 +2067,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Mengubah template transaksi berulang (nama, tipe, frekuensi, tanggal berikutnya, tanggal akhir, data template) atau mengaktifkan/menonaktifkannya lewat isActive. Semua field opsional (parsial). Mengaktifkan lagi template yang nextRunDate-nya sudah lewat wajib menyertakan nextRunDate baru; periode selama nonaktif tidak disusulkan. Memindahkan nextRunDate mengosongkan lastError.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `recurring` / `edit`)
 - **Handler:** `PUT /api/recurring/:id` (src/routes/recurring.ts)
@@ -2128,12 +2106,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Ubah template berulang <id>. Setujui?"
@@ -2163,7 +2140,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Menambahkan baris mutasi rekening koran (statement item) ke sesi rekonsiliasi Draft.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `POST /api/reconciliation/:id/items` (src/routes/reconciliation.ts)
@@ -2200,10 +2177,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Tambahkan [...] baris mutasi statement ke rekonsiliasi <id>. Setujui?"
+  "status": 200,
+  "data": "<Item statement yang ditambahkan / sesi terbaru.>"
 }
 ```
 
@@ -2225,7 +2200,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Menyelesaikan (mengunci) sesi rekonsiliasi: status menjadi Completed dan tidak bisa diubah lagi (tidak ada endpoint membuka kembali). Wajib memiliki minimal satu item statement dan selisih tepat 0,00 (lihat recon_get difference); saldo buku per tanggal koran dibekukan saat itu.
 
-- **Risk / tier:** `critical` / Wajib-Approve
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `POST /api/reconciliation/:id/complete` (src/routes/reconciliation.ts)
@@ -2248,12 +2223,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Contoh hasil (dipersingkat)**
+**Contoh hasil di level Standar (dipersingkat)**
 
 ```json
 {
   "ok": true,
-  "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
   "confirm": "Selesaikan dan kunci rekonsiliasi <id>? Setelah selesai tidak bisa diubah. Setujui?"
@@ -2278,7 +2252,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Membuat sesi rekonsiliasi bank (Draft) untuk satu akun kas/bank pada tanggal statement tertentu. Saldo buku = saldo buku besar akun per akhir tanggal rekening koran (WIB), bukan saldo hari ini; selama Draft dihitung ulang tiap dibuka.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `POST /api/reconciliation` (src/routes/reconciliation.ts)
@@ -2311,10 +2285,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Buat sesi rekonsiliasi akun <id> tanggal statement 2026-01-31, saldo statement Rp 1. Setujui?"
+  "status": 200,
+  "data": "<Sesi rekonsiliasi Draft (id, saldo buku, saldo statement). HTTP 201.>"
 }
 ```
 
@@ -2336,7 +2308,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Menghapus sesi rekonsiliasi berstatus Draft (beserta item statement-nya). Sesi Completed tidak bisa dihapus.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `DELETE /api/reconciliation/:id` (src/routes/reconciliation.ts)
@@ -2364,10 +2336,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Hapus sesi rekonsiliasi Draft <id>? Tidak bisa dibatalkan."
+  "status": 200,
+  "data": "<{ message } konfirmasi penghapusan.>"
 }
 ```
 
@@ -2387,7 +2357,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Detail satu sesi rekonsiliasi bank per tanggal rekening koran: akun, saldo buku per akhir tanggal koran (Draft dihitung ulang dari buku besar; Completed angka tersimpan), saldo statement, item statement beserta status pencocokan, dan entri buku besar akun bertanggal s.d. tanggal koran yang belum dicocokkan di rekonsiliasi akun itu bertanggal koran s.d. tanggal ini (berhalaman; cocok di rekonsiliasi sesudahnya = masih beredar di sini). Untuk Draft juga selisih = saldo koran − (saldo buku + item koran belum cocok sesi ini + item koran belum cocok sesi sebelumnya yang terbawa − entri buku belum cocok); Selesai hanya bila selisih 0,00. Item yang dicocokkan ke entri yang sudah dibatalkan dihitung belum cocok dan ditandai matchedEntryCancelled. Rekonsiliasi pertama akun yang sudah punya riwayat: tambah satu item saldo awal koran (tidak dicocokkan), terbawa otomatis ke bulan berikutnya. Nominal: + uang masuk, − uang keluar (debit − kredit).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `view`)
 - **Handler:** `GET /api/reconciliation/:id` (src/routes/reconciliation.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2416,7 +2386,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Sesi + account, statementDay, bookBalance, items (statementAmount, isMatched, ledgerEntryI>"
 }
 ```
@@ -2433,7 +2403,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Daftar sesi rekonsiliasi bank dengan paging. Filter akun kas/bank, status (Draft/Completed), rentang tanggal statement, dan pencarian; tiap baris memuat jumlah item statement yang sudah dicocokkan.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `view`)
 - **Handler:** `GET /api/reconciliation` (src/routes/reconciliation.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -2468,7 +2438,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{ data: sesi rekonsiliasi (akun, saldo buku, saldo statement, status, statementDay, hitung>"
 }
 ```
@@ -2481,7 +2451,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Mencocokkan satu item statement dengan satu entri buku besar (ledger entry) akun yang sama pada sesi Draft. Wajib nominal sama persis: statementAmount = debit − kredit entri (+ masuk, − keluar); entri bertanggal s.d. tanggal rekening koran; satu entri hanya boleh cocok di satu rekonsiliasi.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `PATCH /api/reconciliation/:id/match` (src/routes/reconciliation.ts)
@@ -2513,10 +2483,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Cocokkan item statement <id> dengan ledger entry <id>. Setujui?"
+  "status": 200,
+  "data": "<Item statement yang sudah cocok.>"
 }
 ```
 
@@ -2541,7 +2509,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Ringkasan:** Membatalkan pencocokan satu item statement pada sesi rekonsiliasi Draft.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `PATCH /api/reconciliation/:id/unmatch` (src/routes/reconciliation.ts)
@@ -2571,10 +2539,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```json
 {
   "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Batalkan pencocokan item statement <id> pada rekonsiliasi <id>. Setujui?"
+  "status": 200,
+  "data": "<Item statement dengan isMatched=false.>"
 }
 ```
 

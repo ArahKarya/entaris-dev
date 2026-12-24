@@ -1,19 +1,23 @@
 // Generator dokumentasi katalog tool (deterministik, idempoten, tanpa timestamp).
 // Input: registry JSON + inventori route + panduan tulisan tangan (docs/ai-tools/_guides) + denylist.
-// Output: map path-relatif -> isi file (INDEX.md, <toolset>.md, DENYLIST.md, README.md, catalog.json).
+// Output: map path-relatif -> isi file (INDEX.md, <toolset>.md, DENYLIST.md, README.md, catalog.json),
+// plus the hand-written pages that quote the number of tools (generatedFacts.ts).
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildRouteInventory, normalizeHandlerPath, serverRoot, type RouteRecord } from './inventoryRoutes';
 import { DENY_RULES, type DenyRule } from './denylist';
+import { COUNTED_PAGES, fillGuide, writeToolCount } from './generatedFacts';
 import { clearableParams } from '../../mcp/args';
-import { riskToTier } from '../registry';
+import { toolClass } from '../../mcp/toolPolicy';
 import { TOOLSETS, type ToolDef, type ToolParam, type ToolRegistry, type Toolset } from '../types';
 
 export interface GeneratorInput {
   registry: ToolRegistry;
   inventory: RouteRecord[];
   guides: Record<string, string>;
+  /** Current text of COUNTED_PAGES. */
+  pages: Record<string, string>;
   denyRules: DenyRule[];
 }
 
@@ -46,7 +50,8 @@ export function loadGeneratorInput(): GeneratorInput {
   const gdir = path.join(repoRoot(), GUIDES_DIR);
   const guides: Record<string, string> = {};
   if (fs.existsSync(gdir)) for (const f of fs.readdirSync(gdir).sort()) if (f.endsWith('.md')) guides[f] = fs.readFileSync(path.join(gdir, f), 'utf8');
-  return { registry: reg, inventory: buildRouteInventory(), guides, denyRules: DENY_RULES };
+  const pages = Object.fromEntries(COUNTED_PAGES.map((f) => [f, fs.readFileSync(path.join(repoRoot(), OUT_DIR, f), 'utf8')]));
+  return { registry: reg, inventory: buildRouteInventory(), guides, pages, denyRules: DENY_RULES };
 }
 
 // Contoh nilai
@@ -80,11 +85,17 @@ function renderConfirm(tpl: string | undefined, args: Record<string, unknown>): 
   return (tpl ?? '').replace(/\{(\w+)\}/g, (_m, k: string) => (args[k] === undefined ? `{${k}}` : typeof args[k] === 'object' ? '[...]' : String(args[k])));
 }
 
+/** Whether a call waits for approval at level Standar while no tool setting or option says otherwise. */
+const waitsAtStandard = (t: ToolDef): boolean => t.risk !== 'read' && toolClass(t) !== 'bebas';
+
 function exampleResult(t: ToolDef, args: Record<string, unknown>): string {
-  if (t.risk === 'read') {
-    return JSON.stringify({ ok: true, kind: 'read', data: t.outputSummary ? `<${t.outputSummary.replace(/\s+/g, ' ').slice(0, 90)}>` : '<hasil>' }, null, 2);
-  }
-  return JSON.stringify({ ok: true, kind: 'action', status: 'pending_approval', approvalId: '<id>', confirm: renderConfirm(t.confirm_template, args) }, null, 2);
+  if (waitsAtStandard(t)) return JSON.stringify({ ok: true, status: 'pending_approval', approvalId: '<id>', confirm: renderConfirm(t.confirm_template, args) }, null, 2);
+  return JSON.stringify({ ok: true, status: 200, data: t.outputSummary ? `<${t.outputSummary.replace(/\s+/g, ' ').slice(0, 90)}>` : '<hasil>' }, null, 2);
+}
+
+function howItRuns(t: ToolDef): string {
+  if (t.risk === 'read') return 'dijalankan langsung';
+  return waitsAtStandard(t) ? 'di level Standar menunggu persetujuan, di level Langsung tidak' : 'tanpa menunggu persetujuan di level Standar dan Langsung';
 }
 
 const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
@@ -115,8 +126,7 @@ function renderTool(t: ToolDef, fileOf: Map<string, string>, byName: Map<string,
   const L: string[] = [];
   L.push(`### ${t.name}`, '');
   L.push(`**Ringkasan:** ${t.desc}`, '');
-  const tier = { auto: 'Auto', draft: 'Draft/Approve', must_approve: 'Wajib-Approve' }[riskToTier(t.risk)];
-  L.push(`- **Risk / tier:** \`${t.risk}\` / ${tier}${t.safeNonGet ? ' (POST murni baca)' : ''}`);
+  L.push(`- **Risk:** \`${t.risk}\`, ${howItRuns(t)}${t.safeNonGet ? ' (POST murni baca)' : ''}`);
   if (t.risk !== 'read') L.push(`- **Draft-capable:** ${t.draftCapable ? 'ya (hanya membuat draft / pengajuan pending)' : 'tidak (efek langsung)'}`);
   L.push(`- **Roles & izin:** ${roleLine(t)}`);
   if (t.accessNote) L.push(`- **Catatan akses:** ${t.accessNote}`);
@@ -128,7 +138,7 @@ function renderTool(t: ToolDef, fileOf: Map<string, string>, byName: Map<string,
   const clearable = clearableParams(t);
   if (clearable.length) L.push(`**Bisa dikosongkan** (argumen \`kosongkan\`, mis. \`["${clearable[0]}"]\`): ${clearable.map((n) => `\`${n}\``).join(', ')}`, '');
   L.push('**Contoh pemanggilan**', '', '```json', JSON.stringify({ tool: t.name, args }, null, 2), '```', '');
-  L.push('**Contoh hasil (dipersingkat)**', '', '```json', exampleResult(t, args), '```', '');
+  L.push(`**Contoh hasil${waitsAtStandard(t) ? ' di level Standar' : ''} (dipersingkat)**`, '', '```json', exampleResult(t, args), '```', '');
   if (t.outputSummary) L.push(`**Isi hasil:** ${t.outputSummary}`, '');
   if (t.risk !== 'read') {
     L.push(`**Efek pembukuan/stok:** ${t.postingEffect ?? '-'}`, '');
@@ -153,8 +163,11 @@ function splitGuide(guides: Record<string, string>, toolset: string): { purpose:
 const countBy = <T>(xs: T[], f: (x: T) => string) => xs.reduce<Record<string, number>>((m, x) => ({ ...m, [f(x)]: (m[f(x)] ?? 0) + 1 }), {});
 
 export function generateDocs(input: GeneratorInput): Record<string, string> {
-  const { registry, inventory, guides, denyRules } = input;
+  const { registry, inventory, denyRules } = input;
   const tools = [...registry.tools].sort((a, b) => a.name.localeCompare(b.name));
+  const rt = countBy(tools, (t) => t.risk);
+  const counts = `**${tools.length}** tool dalam **${TOOLSETS.length}** toolset (read ${rt.read ?? 0}, write ${rt.write ?? 0}, critical ${rt.critical ?? 0}); ${inventory.length} route API terinventaris.`;
+  const guides = Object.fromEntries(Object.entries(input.guides).map(([f, text]) => [f, fillGuide(text, { COUNTS: counts })]));
   const byName = new Map(tools.map((t) => [t.name, t]));
   const fileOf = new Map(inventory.map((r) => [`${r.method} ${r.path}`, r.file]));
   const out: Record<string, string> = {};
@@ -170,7 +183,7 @@ export function generateDocs(input: GeneratorInput): Record<string, string> {
       '',
       '> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.',
       '',
-      `Endpoint MCP target: \`/mcp/${ts}\` · ${list.length} tool (read ${rc.read ?? 0}, write ${rc.write ?? 0}, critical ${rc.critical ?? 0})`,
+      `${list.length} tool (read ${rc.read ?? 0}, write ${rc.write ?? 0}, critical ${rc.critical ?? 0})`,
       '',
       '## Tujuan',
       '',
@@ -194,7 +207,6 @@ export function generateDocs(input: GeneratorInput): Record<string, string> {
   }
 
   // Index page
-  const rt = countBy(tools, (t) => t.risk);
   const I = [
     '# Indeks Katalog Tool AIRA/MCP',
     '',
@@ -238,8 +250,9 @@ export function generateDocs(input: GeneratorInput): Record<string, string> {
   out['DENYLIST.md'] = `${D.join('\n')}\n`;
 
   // README page
-  const readme = guides['_README.md'] ?? '# Katalog Tool AIRA/MCP\n';
-  out['README.md'] = `${readme.replace('{{COUNTS}}', `**${tools.length}** tool dalam **${TOOLSETS.length}** toolset (read ${rt.read ?? 0}, write ${rt.write ?? 0}, critical ${rt.critical ?? 0}); ${inventory.length} route API terinventaris.`).trimEnd()}\n`;
+  out['README.md'] = `${(guides['_README.md'] ?? '# Katalog Tool AIRA/MCP\n').trimEnd()}\n`;
+
+  for (const [name, text] of Object.entries(input.pages)) out[name] = writeToolCount(text, tools.length);
 
   // catalog.json
   const catalog = {

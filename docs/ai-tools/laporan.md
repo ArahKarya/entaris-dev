@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/laporan` · 15 tool (read 15, write 0, critical 0)
+15 tool (read 15, write 0, critical 0)
 
 ## Tujuan
 
@@ -114,7 +114,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/payable-schedule` (src/routes/reports/operational.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -135,7 +135,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa j>"
 }
 ```
@@ -148,7 +148,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/receivable-schedule` (src/routes/reports/operational.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -169,7 +169,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa j>"
 }
 ```
@@ -182,7 +182,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Neraca saldo (trial balance) per akun dari buku besar (hanya baris tidak dibatalkan): saldo awal (sebelum startDate), mutasi debit/kredit periode, dan saldo akhir (per endDate), termasuk akun grup dan akun nonaktif yang punya posting (ditandai isGroup/isActive). Total kolom dan status seimbang dihitung server dari SEMUA akun. Filter periode opsional startDate/endDate. Tanpa startDate saldo awal = 0 dan mutasi mencakup semua transaksi sejak awal sampai endDate.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/trial-balance` (src/routes/reports.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -211,7 +211,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<Objek {rows, totals, balanced}. rows = akun {id, name, accountNumber, accountType, rootTyp>"
 }
 ```
@@ -230,9 +230,9 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 ### rpt_aging
 
-**Ringkasan:** Umur piutang (type=Customer, default) atau umur hutang (type=Supplier) per pihak (per partyId, bukan per nama) pada akhir tanggal asOf (default hari ini), direkonstruksi dari dokumen bertanggal (Invoice bukan Draft/Cancelled sekarang dikurangi pembayaran, uang muka, retur, tutup sisa, dan revisi harga sampai tanggal itu) plus saldo awal pihak, lalu diikat ke buku besar akun Piutang/Hutang: baris per pihak = ember umur + penyesuaian manual (jurnal manual/impor/berulang ber-pihak) + selisih terhadap GL, sehingga total = GL. Ember: current (belum JT), 1-30, 31-60, 61-90, >90 hari; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo. Baris partyId null = baris buku besar Piutang/Hutang tanpa pihak. Catatan: nama tool menyebut receivable tetapi juga melayani hutang lewat type=Supplier.
+**Ringkasan:** Umur piutang (type=Customer, default) atau umur hutang (type=Supplier) per pihak (per partyId, bukan per nama) pada akhir tanggal asOf (default hari ini), direkonstruksi dari dokumen bertanggal (Invoice bukan Draft/Cancelled sekarang dikurangi pembayaran, uang muka, retur, tutup sisa, dan revisi harga sampai tanggal itu) plus saldo awal pihak, lalu diikat ke buku besar akun Piutang/Hutang: baris per pihak = ember umur + penyesuaian manual (jurnal manual/impor/berulang ber-pihak) + selisih terhadap GL, sehingga total = GL. Ember: current (belum JT), 1-30, 31-60, 61-90, >90 hari; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo. Baris partyId null = baris buku besar Piutang/Hutang tanpa pihak.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/aging` (src/routes/reports.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -261,7 +261,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{type, asOf, parties[] {partyId|null, name, current, d1to30, d31to60, d61to90, over90, ope>"
 }
 ```
@@ -278,7 +278,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Neraca (balance sheet) per tanggal: aset, kewajiban, ekuitas berjenjang. Di dalam grup ekuitas, baris "Laba Tahun Berjalan" (id current-profit) = laba rugi sejak awal tahun buku yang memuat tanggal itu (tanpa jurnal tutup buku; tanggal tanpa tahun buku dihitung sejak 1 Januari), dan baris "Laba Ditahan" (id retained-earnings) = laba tahun-tahun sebelumnya dengan rincian (saldo akun Laba Ditahan, posting lain ke akun Laba Tahun Berjalan selain jurnal tutup buku, laba tahun lalu yang belum dipindahkan jurnal tutup buku). Saldo grup = jumlah baris di bawahnya. Pada tanggal akhir tahun buku yang sudah ditutup, Laba Tahun Berjalan tetap laba setahun penuh dan jurnal tutup buku tahun itu tidak ikut dalam rincian (penyajian sebelum penutupan). Saldo dihitung dari buku besar aktif (bukan saldo akun tersimpan). groups[] membagi aset menjadi Aset Lancar / Aset Tidak Lancar dan liabilitas menjadi Liabilitas Jangka Pendek / Jangka Panjang menurut kelompok laporan efektif akun (atribut COA, diwarisi dari induk), bukan nomor akun; akun tanpa kelompok, atau akun yang induknya berjenis lain (rootTypeMismatch), masuk grup Belum Diklasifikasi dan didaftar di meta.unclassified dengan reason: noGroup = atur kelompoknya di Daftar Akun, rootTypeMismatch = pindahkan akun ke induk berjenis sama. Jumlah total grup satu sisi = totalAssets / totalLiabilities. Field lama assets/liabilities/equity tetap ada (pohon akun tanpa pembagian lancar). Parameter date (default hari ini) = tanggal posisi.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/balance-sheet` (src/routes/reports.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -305,7 +305,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{assets[], liabilities[], equity[] (node {id, name, accountNumber, balance, children[], ki>"
 }
 ```
@@ -322,7 +322,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Laporan arus kas metode langsung dari buku besar (jurnal aktif yang menyentuh akun kas/bank = akun yang dipetakan ke peran CASH di Akun Sistem, per id), dikelompokkan operasi/investasi/pendanaan menurut kategori arus kas akun lawan (atribut COA, E2-R22), dengan saldo kas awal dan akhir. Jurnal saldo awal (sumber OPENING) bukan arus: kasnya masuk saldo kas awal. Transfer antarkas dan jurnal tutup buku tidak tampil. Seluruh kas jurnal yang memuat akun aset tetap (akun peran Aset Tetap atau Akumulasi Penyusutan di Akun Sistem, atau akun yang dipakai di daftar Aset Tetap) masuk investasi, termasuk laba/rugi pelepasan; akun investasi lain (mis. Piutang Owner, Uang Jaminan) hanya barisnya sendiri. Filter startDate/endDate; default awal tahun berjalan s.d. hari ini.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/cash-flow` (src/routes/reports.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -351,7 +351,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{startDate, endDate, operating, investing, financing, netChange, openingCash, openingBalan>"
 }
 ```
@@ -369,7 +369,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Laporan operasional harian: faktur penjualan & pembelian, produksi, pembayaran, jurnal manual, saldo kas, piutang/hutang dan uang muka per akhir tanggal laporan (dari jurnal, bukan saldo hari ini). Parameter date (default hari ini).
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/daily` (src/routes/reports/operational.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -396,7 +396,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{date, sales, purchases, production, finance, receivables, payables, vendorDeposits, custo>"
 }
 ```
@@ -411,7 +411,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai mutasi keluar Surat Jalan aktif yang ditagih baris itu (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. Invoice lama yang PPN header-nya dijurnal sebagai pendapatan hanya dihitung DPP-nya (meta.headerTaxInRevenue). glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama (termasuk jurnal HPP penjualan di akun yang memegang peran itu sebelum dipindah) per asal (SalesInvoice, SalesReturn, InventoryTrueUp, ProductionRun, tipe mutasi stok lain, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Default awal tahun s.d. hari ini.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/hpp` (src/routes/reports/operational.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -440,7 +440,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{period, items[] {itemId, itemCode, itemName, category, unit, totalQty (neto retur), soldQ>"
 }
 ```
@@ -453,7 +453,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Buku besar semua akun yang punya saldo awal atau mutasi di periode, TERMASUK akun grup (mis. HPP lama di grup 5) dan akun nonaktif bersaldo (penanda isGroup/isActive). Per akun: openingBalance (sebelum startDate), entries[] dengan runningBalance mulai dari saldo awal, totalDebit/totalCredit/closingBalance untuk SELURUH periode. Berhalaman: maks. accountLimit akun per halaman (default 50, maks. 200), urut nomor akun; truncated=true berarti masih ada akun, panggil lagi dengan accountCursor=nextAccountCursor. Per akun hanya lineLimit baris pertama (default 200, maks. 500); bila akun truncated, sisa baris lewat rpt_ledger_detail dengan cursor=nextCursor akun itu. Filter startDate/endDate opsional; tanpa startDate saldo awal 0.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/ledger-book` (src/routes/reports.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -485,7 +485,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{accounts[] {accountId, accountNumber, accountName, rootType, isGroup, isActive, openingBa>"
 }
 ```
@@ -502,7 +502,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Mutasi buku besar satu akun (wajib accountId; akun grup/nonaktif juga bisa) mulai dari saldo awal: openingBalance (sebelum startDate), entries[] dengan runningBalance yang dimulai dari saldo awal, closingBalance di endDate, totalDebit/totalCredit seluruh periode. Berhalaman: limit baris per halaman (default 500, maks. 5000), urut tanggal; truncated=true berarti masih ada baris, panggil lagi dengan cursor=nextCursor (pageOpeningBalance = saldo sebelum baris pertama halaman itu). Filter startDate/endDate opsional; tanpa startDate saldo awal 0.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/ledger-detail` (src/routes/reports.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -533,7 +533,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{accountId, accountName, accountNumber, rootType, isGroup, isActive, openingBalance, pageO>"
 }
 ```
@@ -551,7 +551,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** PO yang masih outstanding (status Submitted, belum ditutup) dengan qty dipesan vs diterima, sisa, nilai sisa, dan penanda overdue vs tanggal kirim. Filter partyId, warehouseId, startDate/endDate (tanggal PO), overdue=1 untuk hanya yang telat. Maks. 2000 PO.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/po-outstanding` (src/routes/reports/purchasing.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -583,7 +583,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{rows[] per baris PO {poNumber, supplier, itemName, unit, ordered, received, remaining, un>"
 }
 ```
@@ -600,7 +600,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Modal produksi per periode dari nilai yang diposting: per output utama x gudang, kg bahan (kg/ton/kuintal lewat satuan massa), nilai bahan keluar dan nilai kemasan keluar (input bukan satuan massa, mis. karung/pcs) terpisah, kg output utama, yield (kg output utama / kg bahan), nilai bahan keluar per kg (rawMaterialPerKg), kemasan per kg, HPP GL/kg, dan biaya konversi = kredit konversi di jurnal aktif run (akun peran PRODUCTION_CONVERSION sekarang atau baris kredit konversi yang diposting, tetap sesudah peran dipindah). Run tanpa output utama tampil di baris sendiri (withoutMainOutput) dan masuk jumlah total. Yield dan angka per kg (baris, grup, total) hanya dari run berbasis kg (bahan dan semua output utama dalam satuan massa); run lain masuk jumlah Rp/kg tetapi tidak ke yield dan per kg. Informasi saja, tidak membuat jurnal. Default bulan berjalan; filter opsional warehouseId.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/production-cost-summary` (src/routes/reports/operational.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -630,7 +630,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{period, summary[] per output+gudang {outputName, warehouseName, withoutMainOutput, runCou>"
 }
 ```
@@ -643,7 +643,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Laporan laba rugi bertingkat (SAK EP) dari buku besar: Pendapatan Usaha - Harga Pokok Penjualan = Laba Kotor; - Beban Usaha = Laba Usaha; + Pendapatan Lain-lain - Beban Lain-lain - Beban Keuangan = Laba Sebelum Pajak; - Beban Pajak Penghasilan = Laba Bersih. Seksi akun menurut kelompok laporan efektif akun (atribut COA, diwarisi dari induk), bukan nomor akun; akun pendapatan/beban tanpa kelompok masuk seksi Belum Diklasifikasi (tetap dihitung di laba) dan didaftar di meta.unclassified. Field lama revenue/expense/totalRevenue/totalExpense/netProfit tetap ada (netProfit = summary.netProfit). Filter periode opsional startDate/endDate. Tanpa startDate/endDate laporan mencakup SEMUA transaksi sejak awal.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/profit-loss` (src/routes/reports.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -672,7 +672,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{statement[] berurutan: {type:'section', key (REVENUE|COGS|OPERATING_EXPENSE|OTHER_INCOME|>"
 }
 ```
@@ -690,7 +690,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Profitabilitas per SKU dari nilai yang DIPOSTING (sama dengan rpt_hpp): loadedCogs/postedCogs = HPP diposting (mutasi keluar Surat Jalan/Invoice lama, neto retur periode), totalRevenue = DPP neto neto retur; materialCogs = qty neto x rata-rata biaya item SAAT INI, hanya pembanding. coveragePct = porsi baris Invoice yang mutasi keluarnya ditemukan (linesWithBatch/totalLines). glCheck seperti rpt_hpp. Default awal tahun s.d. hari ini.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/profitability-per-sku` (src/routes/reports/operational.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -719,7 +719,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{period, items[] {itemId, itemCode, itemName, unit, category, totalQty, totalRevenue, mate>"
 }
 ```
@@ -732,7 +732,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Ringkasan:** Kinerja pemasok dari PO Submitted: ketepatan kirim (STT terakhir/pertama vs expectedDeliveryDate), rata-rata lead time, fill rate qty, dan selisih harga faktur vs PO. Filter partyId dan startDate/endDate (tanggal PO). Maks. 5000 PO.
 
-- **Risk / tier:** `read` / Auto
+- **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/supplier-performance` (src/routes/reports/purchasing.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
@@ -762,7 +762,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ```json
 {
   "ok": true,
-  "kind": "read",
+  "status": 200,
   "data": "<{rows[] {supplierId, supplierName, poCount, evaluatedCount, onTimeRate %, firstOnTimeRate >"
 }
 ```
