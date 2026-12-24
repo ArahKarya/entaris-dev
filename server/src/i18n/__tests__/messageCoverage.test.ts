@@ -126,6 +126,8 @@ const IGNORED = new Set<string>([
   'DATABASE_URL is not set.',
   'Repair plan keys repeat or hold ":" or a space: {0}',
   'periodStatusNoLock: no dates to check',
+  // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
+  'sourceKey repair part "{0}" must match {1}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
