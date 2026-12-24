@@ -10,7 +10,7 @@ import {
 } from '../services/inventory/opnameDraft';
 import { handleRouteError } from '../utils/errors';
 import { firstString, parseListPaging } from '../utils/listQuery';
-import { CreateOpnameDraftSchema, UpdateOpnameDraftSchema } from '../utils/schemas';
+import { CreateOpnameDraftSchema, DiscardOpnameDraftSchema, UpdateOpnameDraftSchema } from '../utils/schemas';
 import { validateBody } from '../utils/validate';
 
 const router = Router();
@@ -30,11 +30,12 @@ router.get('/', async (req, res) => {
 });
 
 // GET /:id : the draft with its lines checked against today's system stock as of its date.
-// Query: page, limit (default 100, max 500) return one page of the lines; without `page`, all of them.
+// Query: page, limit (default and max 100, which an /mcp answer holds uncut) return one page of the lines;
+// without `page`, all of them.
 router.get('/:id', async (req, res) => {
   try {
     const query = req.query as Record<string, unknown>;
-    const page = query.page === undefined ? undefined : parseListPaging(query, { defaultLimit: 100, maxLimit: 500 });
+    const page = query.page === undefined ? undefined : parseListPaging(query, { defaultLimit: 100, maxLimit: 100 });
     return res.json(await opnameDraftView(prisma, req.params.id as string, page));
   } catch (error) {
     return handleRouteError(res, error, 'GET /stock-opname/drafts/:id', 'Gagal mengambil draf opname.');
@@ -51,7 +52,7 @@ router.post('/', async (req: AuthRequest, res) => {
   }
 });
 
-// PATCH /:id { versi, date?, notes?, items?, hapusItemIds?, bukaLagi? }
+// PATCH /:id { versi, date?, notes?, items?, hapusItemIds?, bukaLagi?, kembalikanVersi? } answers with the lines in `items` only.
 router.patch('/:id', async (req: AuthRequest, res) => {
   const body = validateBody(UpdateOpnameDraftSchema, req.body, res);
   if (!body) return;
@@ -62,10 +63,12 @@ router.patch('/:id', async (req: AuthRequest, res) => {
   }
 });
 
-// DELETE /:id discards the draft; PATCH with bukaLagi opens it again.
+// DELETE /:id?versi= discards the draft; PATCH with bukaLagi opens it again.
 router.delete('/:id', async (req: AuthRequest, res) => {
+  const query = validateBody(DiscardOpnameDraftSchema, req.query, res);
+  if (!query) return;
   try {
-    const { version, ...draft } = await prisma.$transaction((tx) => discardOpnameDraft(tx, req.params.id as string, req.user!.userId));
+    const { version, ...draft } = await prisma.$transaction((tx) => discardOpnameDraft(tx, req.params.id as string, query.versi, req.user!.userId));
     return res.json({ message: 'Draf opname dibuang. Hitungannya tetap tersimpan dan bisa dibuka lagi.', ...draft, versi: version });
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /stock-opname/drafts/:id', 'Gagal membuang draf opname.');

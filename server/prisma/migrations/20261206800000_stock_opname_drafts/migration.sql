@@ -2,7 +2,9 @@
 -- A draft moves no stock, posts no journal and takes no SO number.
 --   version         goes up with every change; a change names the version it was made on;
 --   Discarded       keeps its lines and can be opened again;
---   expected_system_stock  the system stock as of the count date when the line was counted.
+--   expected_system_stock  the system stock as of the count date when the line was counted;
+--   stock_opname_draft_item_history  the lines each change replaced or removed, as they were at `version`
+--                   (actual_stock NULL = the item had no line yet), so a count can be brought back.
 -- stock_opname_drafts_open_warehouse_key is a partial index Prisma cannot describe: do not let
 -- `migrate diff` drop it.
 
@@ -46,3 +48,24 @@ CREATE TABLE "stock_opname_draft_items" (
 
 CREATE UNIQUE INDEX "stock_opname_draft_items_draft_id_item_id_key" ON "stock_opname_draft_items"("draft_id", "item_id");
 CREATE INDEX "stock_opname_draft_items_item_id_idx" ON "stock_opname_draft_items"("item_id");
+
+CREATE TABLE "stock_opname_draft_item_history" (
+    "id" TEXT NOT NULL,
+    "draft_id" TEXT NOT NULL,
+    "item_id" TEXT NOT NULL,
+    "version" INTEGER NOT NULL,
+    "actual_stock" DECIMAL(15,3),
+    "expected_system_stock" DECIMAL(15,3),
+    "rechecked_at" TIMESTAMP(3),
+    "notes" TEXT,
+    "changed_by_id" TEXT NOT NULL,
+    "changed_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "stock_opname_draft_item_history_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "stock_opname_draft_item_history_line_check" CHECK (("actual_stock" IS NULL) = ("expected_system_stock" IS NULL)),
+    CONSTRAINT "stock_opname_draft_item_history_draft_id_fkey" FOREIGN KEY ("draft_id") REFERENCES "stock_opname_drafts"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "stock_opname_draft_item_history_item_id_fkey" FOREIGN KEY ("item_id") REFERENCES "inventory_items"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE UNIQUE INDEX "stock_opname_draft_item_history_draft_id_item_id_version_key" ON "stock_opname_draft_item_history"("draft_id", "item_id", "version");
+CREATE INDEX "stock_opname_draft_item_history_item_id_idx" ON "stock_opname_draft_item_history"("item_id");

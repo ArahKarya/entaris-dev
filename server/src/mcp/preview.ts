@@ -27,6 +27,14 @@ export const DRAFT_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'payreq_create', 'payreq_update', 'payreq_settlement_save', 'payreq_attachment_add',
 ]);
 
+/** Argument of a draft-only tool that deletes lines: such a call gets a card, like the tools that delete. */
+const DELETES_LINES: Readonly<Record<string, string>> = { opn_draft_update: 'hapusItemIds' };
+
+function deletesLines(tool: string, args: Record<string, unknown>): boolean {
+  const ids = args[DELETES_LINES[tool] ?? ''];
+  return Array.isArray(ids) && ids.length > 0;
+}
+
 export type PreviewAction = 'baca' | 'draft' | 'persetujuan' | 'langsung';
 
 export interface ToolPreview {
@@ -83,7 +91,7 @@ export async function buildPreview(tool: ToolDef, decision: Exclude<ToolDecision
     risk: tool.risk,
     tindakan,
     // Draft murni tidak berefek GL/stok dan ditinjau manusia saat diajukan: tanpa kartu.
-    perlu_konfirmasi: tindakan === 'persetujuan' || tindakan === 'langsung',
+    perlu_konfirmasi: tindakan === 'persetujuan' || tindakan === 'langsung' || deletesLines(tool.name, rawArgs),
     konfirmasi: renderConfirm(tool.confirm_template, args) || `Jalankan ${tool.name}?`,
     ...(tool.postingEffect ? { efek: tool.postingEffect } : {}),
     rincian: facts(tool.params, args),

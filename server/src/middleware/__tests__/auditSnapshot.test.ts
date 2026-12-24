@@ -95,11 +95,11 @@ describe('delivery note snapshot', () => {
 });
 
 describe('stock count draft snapshot', () => {
-  it('keeps the old lines, since a change replaces the ones it names', async () => {
-    const before = { id: ID, draftNumber: 'DSO-1', version: 2, items: [{ actualStock: '7' }] };
+  it('keeps the header only: a small change must not copy the whole draft, whose old lines the draft keeps', async () => {
+    const before = { id: ID, draftNumber: 'DSO-1', version: 2 };
     models.stockOpnameDraft.findUnique.mockResolvedValue(before);
     const res = await captureBeforeSnapshot('PATCH', `/api/stock-opname/drafts/${ID}`);
-    expect(models.stockOpnameDraft.findUnique).toHaveBeenCalledWith({ where: { id: ID }, include: { items: true } });
+    expect(models.stockOpnameDraft.findUnique).toHaveBeenCalledWith({ where: { id: ID } });
     expect(res?.snapshot).toEqual(before);
   });
 });

@@ -1110,9 +1110,18 @@ export const CreateStockOpnameSchema = z.object({
 const draftQuantity = (required: string) => z.union([z.number(), z.string().trim().min(1)], { message: required })
   .pipe(z.coerce.number<string | number>({ message: required }).min(-999_999_999_999, 'Jumlah stok terlalu besar.').max(999_999_999_999, 'Jumlah stok terlalu besar.'));
 
+// Caps per request: a draft keeps the lines of earlier changes, so the body limit alone does not bound it.
+// With line notes this short, a page of 100 lines fits the size limit of an /mcp answer.
+const OPNAME_DRAFT_NOTES = z.string().max(1000, 'Catatan draf opname maksimal 1000 karakter.').nullable().optional();
+const OPNAME_DRAFT_MAX_LINES = 1000;
+const OPNAME_DRAFT_TOO_MANY = 'Maksimal 1000 baris draf opname per permintaan.';
+const draftVersion = (message: string) => z.coerce.number({ message }).int(message).positive(message).max(2_147_483_647, message);
+const OpnameDraftVersion = draftVersion('Versi draf opname wajib dikirim.');
+
 const OpnameDraftItemSchema = StockOpnameItemSchema.extend({
   actualStock: draftQuantity('Stok aktual tiap baris wajib diisi angka.').refine((n) => n >= 0, 'Stok aktual tidak boleh negatif.'),
   expectedSystemStock: draftQuantity('Stok sistem yang ditampilkan form wajib dikirim.'),
+  notes: z.string().max(200, 'Catatan baris draf opname maksimal 200 karakter.').nullable().optional(),
 });
 // 2026-02-31 fits the pattern, but Date reads it as 3 March.
 const isCalendarDay = (day: string) => !Number.isNaN(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
@@ -1120,22 +1129,32 @@ const OpnameDraftDate = CreateStockOpnameSchema.shape.date.refine(isCalendarDay,
 
 export const CreateOpnameDraftSchema = CreateStockOpnameSchema.extend({
   date: OpnameDraftDate,
-  items: z.array(OpnameDraftItemSchema).min(1, 'Minimal satu item stok opname.').refine(oncePerItem, ONCE_PER_ITEM),
+  notes: OPNAME_DRAFT_NOTES,
+  items: z.array(OpnameDraftItemSchema).min(1, 'Minimal satu item stok opname.').max(OPNAME_DRAFT_MAX_LINES, OPNAME_DRAFT_TOO_MANY)
+    .refine(oncePerItem, ONCE_PER_ITEM),
 });
 
-// `versi` is the version the change was made on; `items` adds or replaces only the lines it names.
+// `versi` is the version the change was made on; `items` adds or replaces only the lines it names;
+// `kembalikanVersi` puts the lines back as they were at that earlier version.
 export const UpdateOpnameDraftSchema = z.object({
-  versi: z.coerce.number({ message: 'Versi draf opname wajib dikirim.' }).int('Versi draf opname wajib dikirim.').positive('Versi draf opname wajib dikirim.')
-    .max(2_147_483_647, 'Versi draf opname wajib dikirim.'),
+  versi: OpnameDraftVersion,
   date: OpnameDraftDate.optional(),
-  notes: z.string().nullable().optional(),
-  items: z.array(OpnameDraftItemSchema).refine(oncePerItem, ONCE_PER_ITEM).optional(),
-  hapusItemIds: z.array(z.string().uuid('Item ID harus UUID yang valid.')).optional(),
+  notes: OPNAME_DRAFT_NOTES,
+  items: z.array(OpnameDraftItemSchema).max(OPNAME_DRAFT_MAX_LINES, OPNAME_DRAFT_TOO_MANY).refine(oncePerItem, ONCE_PER_ITEM).optional(),
+  hapusItemIds: z.array(z.string().uuid('Item ID harus UUID yang valid.')).max(OPNAME_DRAFT_MAX_LINES, OPNAME_DRAFT_TOO_MANY).optional(),
   bukaLagi: z.boolean().optional(),
+  kembalikanVersi: draftVersion('Versi yang dikembalikan harus lebih kecil dari versi draf sekarang.').optional(),
 }).refine(
-  (b) => b.date !== undefined || b.notes !== undefined || !!b.items?.length || !!b.hapusItemIds?.length || b.bukaLagi === true,
+  (b) => b.date !== undefined || b.notes !== undefined || !!b.items?.length || !!b.hapusItemIds?.length || b.bukaLagi === true || b.kembalikanVersi !== undefined,
   { message: 'Isi minimal satu perubahan draf opname.' },
-);
+).refine((b) => b.kembalikanVersi === undefined || b.kembalikanVersi < b.versi, {
+  message: 'Versi yang dikembalikan harus lebih kecil dari versi draf sekarang.',
+}).refine((b) => b.kembalikanVersi === undefined || (!b.items?.length && !b.hapusItemIds?.length), {
+  message: 'Kembalikan versi lama dulu, lalu ubah atau hapus baris di permintaan berikutnya.',
+});
+
+/** Query of DELETE /stock-opname/drafts/:id: a discard names the version it was made on, like any change. */
+export const DiscardOpnameDraftSchema = z.object({ versi: OpnameDraftVersion });
 
 // Delivery Order (Surat Jalan)
 // Physical delivery document. Decrements stock without GL impact — multiple

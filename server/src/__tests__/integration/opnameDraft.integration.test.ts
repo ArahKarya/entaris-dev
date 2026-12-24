@@ -1,11 +1,12 @@
 /**
  * Stock count drafts (plan step 13 PR-13.B3a, fixture year 2626): a draft moves nothing and blocks no
- * other count, a change on an old version is refused, stock that moved since the count is marked, and a
- * discarded draft comes back whole.
+ * other count, a change on an old version is refused, stock that moved since the count is marked, and
+ * lines that were replaced, removed or discarded come back whole.
  *
  * Rollback transactions for all but the races, which commit their own rows on separate connections
  * and delete them.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
 import { callRoute, txOrRealPrisma, type Tx } from '../helpers/routeHarness';
@@ -16,6 +17,7 @@ vi.mock('../../lib/prisma', async () => {
   return { prisma: txOrRealPrisma(state) };
 });
 
+import fiscalYearsRouter from '../../routes/fiscalYears';
 import itemsRouter from '../../routes/inventory/items';
 import stockOpnameRouter from '../../routes/stockOpname';
 import draftsRouter from '../../routes/stockOpnameDrafts';
@@ -66,7 +68,7 @@ const line = (itemId: string, actualStock: unknown, expectedSystemStock: unknown
 type Who = { userId: string; role?: string };
 const save = (w: Who, warehouseId: string, items: Line[], on = day('03-31')) => callRoute(draftsRouter, 'post', '/', { ...pick(w), body: { date: on, warehouseId, items } });
 const edit = (w: Who, id: string, body: unknown) => callRoute(draftsRouter, 'patch', '/:id', { ...pick(w), params: { id }, body });
-const discard = (w: Who, id: string) => callRoute(draftsRouter, 'delete', '/:id', { ...pick(w), params: { id } });
+const discard = (w: Who, id: string, versi: number) => callRoute(draftsRouter, 'delete', '/:id', { ...pick(w), params: { id }, query: { versi: String(versi) } });
 const read = (id: string, query: Record<string, string> = {}) => callRoute(draftsRouter, 'get', '/:id', { params: { id }, query });
 const list = (query: Record<string, string> = {}) => callRoute(draftsRouter, 'get', '/', { query });
 const count = (w: Who, warehouseId: string, items: Line[]) => callRoute(stockOpnameRouter, 'post', '/', { ...pick(w), body: { date: day('03-31'), warehouseId, items } });
@@ -91,7 +93,7 @@ d('a count draft', () => {
       });
       expect((await edit(w, saved.body.id, { versi: 1, items: [line(w.others[0].id, 3)] })).status).toBe(200);
       expect((await list({ warehouseId: w.warehouseA.id })).body).toMatchObject({ total: 1, page: 1, data: [{ id: saved.body.id, versi: 2, jumlahBaris: 2 }] });
-      expect((await discard(w, saved.body.id)).status).toBe(200);
+      expect((await discard(w, saved.body.id, 2)).status).toBe(200);
       expect((await edit(w, saved.body.id, { versi: 3, bukaLagi: true })).status).toBe(200);
       expect(await effects()).toBe(before);
 
@@ -123,15 +125,16 @@ d('a count draft', () => {
 
       // Counted again against the new stock, or compared as of another day.
       const again = await edit(w, draft.id, { versi: 1, items: [line(w.item.id, 1_040, 1_050)] });
-      expect([again.body.versi, again.body.jumlahBerubah]).toEqual([2, 0]);
-      expect((await edit(w, draft.id, { versi: 2, date: day('04-01') })).body).toMatchObject({ jumlahBerubah: 1, items: [{ systemStock: 1_120, berubah: true }, {}, {}] });
+      expect([again.body.versi, again.body.items[0].berubah]).toEqual([2, false]);
+      expect((await edit(w, draft.id, { versi: 2, date: day('04-01') })).status).toBe(200);
+      expect((await read(draft.id)).body).toMatchObject({ jumlahBerubah: 1, items: [{ systemStock: 1_120, berubah: true }, {}, {}] });
 
       // A posted draft is not compared: its own adjustment is in the stock.
       await tx.stockOpnameDraft.update({ where: { id: draft.id }, data: { status: 'Posted' } });
       expect((await read(draft.id)).body).toMatchObject({ jumlahBerubah: 0, items: [{ systemStock: null }, { systemStock: null }, { systemStock: null }] });
       expect(refusal(await edit(w, draft.id, { versi: 3, notes: 'x' }))).toEqual([409, OPNAME_DRAFT_NOT_EDITABLE]);
       expect(refusal(await edit(w, draft.id, { versi: 3, bukaLagi: true }))).toEqual([409, OPNAME_DRAFT_NOT_EDITABLE]);
-      expect(refusal(await discard(w, draft.id))).toEqual([409, OPNAME_DRAFT_NOT_EDITABLE]);
+      expect(refusal(await discard(w, draft.id, 3))).toEqual([409, OPNAME_DRAFT_NOT_EDITABLE]);
     });
   }, TIMEOUT);
 
@@ -139,15 +142,20 @@ d('a count draft', () => {
     await inWorld(async (tx, w) => {
       const [a, b, c] = w.others;
       const { body: draft } = await save(w, w.warehouseA.id, [line(a.id, 1, 0, 'basah'), line(b.id, 2)]);
-      const changed = await edit(w, draft.id, { versi: 1, items: [line(a.id, 11), line(c.id, '3.5')], hapusItemIds: [b.id], notes: 'shift pagi' });
-      expect(changed.body).toMatchObject({ versi: 2, notes: 'shift pagi', updatedBy: expect.any(String) });
+      const { body: changed } = await edit(w, draft.id, { versi: 1, items: [line(a.id, 11), line(c.id, '3.5')], hapusItemIds: [b.id], notes: 'shift pagi' });
+      expect(changed).toMatchObject({ versi: 2, notes: 'shift pagi', updatedBy: expect.any(String), jumlahBaris: 2 });
       const expected = new Map([[a.id, [11, 0, 'basah']], [c.id, [3.5, 0, null]]]);
-      expect(quantities(changed.body)).toEqual(expected);
+      expect(quantities(changed)).toEqual(expected);
+      // The answer holds only the lines of the change, so what the audit trail keeps does not grow with the draft.
+      expect((await edit(w, draft.id, { versi: 2, notes: 'shift siang' })).body).toMatchObject({ versi: 3, jumlahBaris: 2, items: [] });
 
       const bad = [
-        { versi: 2, items: [line(a.id, null)] }, { versi: 2, items: [line(a.id, '')] }, { versi: 2, items: [line(a.id, -1)] }, { versi: 2, items: [{ itemId: a.id, actualStock: 1 }] },
-        { versi: 2, items: [line(a.id, 1), line(a.id, 2)] }, { versi: 2, items: [line('00000000-0000-4000-8000-000000000000', 1)] },
-        { versi: 2, date: day('02-31') }, { versi: 2 }, { items: [line(a.id, 1)] },
+        { versi: 3, items: [line(a.id, null)] }, { versi: 3, items: [line(a.id, '')] }, { versi: 3, items: [line(a.id, -1)] }, { versi: 3, items: [{ itemId: a.id, actualStock: 1 }] },
+        { versi: 3, items: [line(a.id, 1), line(a.id, 2)] }, { versi: 3, items: [line('00000000-0000-4000-8000-000000000000', 1)] },
+        { versi: 3, date: day('02-31') }, { versi: 3 }, { items: [line(a.id, 1)] },
+        { versi: 3, notes: 'x'.repeat(1_001) }, { versi: 3, items: [line(a.id, 1, 0, 'x'.repeat(201))] },
+        { versi: 3, items: Array.from({ length: 1_001 }, () => line(randomUUID(), 1)) }, { versi: 3, hapusItemIds: Array.from({ length: 1_001 }, () => randomUUID()) },
+        { versi: 3, kembalikanVersi: 3 }, { versi: 3, kembalikanVersi: 0 }, { versi: 3, kembalikanVersi: 1, hapusItemIds: [a.id] }, { versi: 3, kembalikanVersi: 1, items: [line(a.id, 1)] },
       ];
       for (const body of bad) expect((await edit(w, draft.id, body)).status, JSON.stringify(body)).toBe(400);
       expect((await save(w, w.warehouseB.id, [])).status).toBe(400);
@@ -156,11 +164,66 @@ d('a count draft', () => {
       expect((await read('tidak-ada')).status).toBe(404);
       expect((await list({ status: 'Selesai' })).status).toBe(400);
       const { body: after } = await read(draft.id);
-      expect([after.versi, quantities(after)]).toEqual([2, expected]);
+      expect([after.versi, quantities(after)]).toEqual([3, expected]);
 
       expect(refusal(await save(w, w.warehouseA.id, [line(a.id, 1)]))).toEqual([409, OPNAME_DRAFT_EXISTS]);
       expect((await save(w, w.warehouseB.id, [line(a.id, 1)])).status).toBe(201);
       expect(await tx.stockOpnameDraft.count({ where: { warehouseId: w.warehouseA.id } })).toBe(1);
+    });
+  }, TIMEOUT);
+
+  it('brings back lines that a change removed or overwrote', async () => {
+    await inWorld(async (tx, w) => {
+      const [a, b, c] = w.others;
+      const { body: draft } = await save(w, w.warehouseA.id, [line(w.item.id, 990, 1_000, 'rak 2'), line(a.id, 7)]);
+      const counted = quantities((await edit(w, draft.id, { versi: 1, items: [line(b.id, 8)] })).body);
+      const whole = new Map([[w.item.id, [990, 1_000, 'rak 2']], [a.id, [7, 0, null]], ...counted]);
+
+      expect((await edit(w, draft.id, { versi: 2, items: [line(w.item.id, 0, 1_000), line(c.id, 1)] })).body.versi).toBe(3);
+      expect((await edit(w, draft.id, { versi: 3, hapusItemIds: [w.item.id, a.id, b.id, c.id, randomUUID()] })).body).toMatchObject({ versi: 4, jumlahBaris: 0 });
+      const { body: emptied } = await read(draft.id);
+      expect(emptied).toMatchObject({ jumlahRiwayat: 2, riwayat: [{ versi: 3, barisBerubah: 4, oleh: expect.any(String) }, { versi: 2, barisBerubah: 1 }], items: [] });
+
+      expect((await edit(w, draft.id, { versi: 4, kembalikanVersi: 2 })).body).toMatchObject({ versi: 5, jumlahBaris: 3 });
+      expect(quantities((await read(draft.id)).body)).toEqual(whole);
+      // Bringing lines back is a change too: it can be undone, and works on opening a discarded draft.
+      expect((await discard(w, draft.id, 5)).status).toBe(200);
+      expect((await edit(w, draft.id, { versi: 6, bukaLagi: true, kembalikanVersi: 3 })).body).toMatchObject({ status: 'Draft', versi: 7, jumlahBaris: 4 });
+      expect(quantities((await read(draft.id)).body)).toEqual(new Map([...whole, [w.item.id, [0, 1_000, 'rak 2']], [c.id, [1, 0, null]]]));
+      expect((await edit(w, draft.id, { versi: 7, kembalikanVersi: 5 })).status).toBe(200);
+      expect(quantities((await read(draft.id)).body)).toEqual(whole);
+      expect((await edit(w, draft.id, { versi: 8, kembalikanVersi: 1 })).body.jumlahBaris).toBe(2);
+      expect(await tx.stockOpnameDraftItem.count({ where: { draftId: draft.id } })).toBe(2);
+    });
+  }, TIMEOUT);
+
+  it('is not discarded on a version the sender did not read', async () => {
+    await inWorld(async (tx, w) => {
+      const { body: draft } = await save(w, w.warehouseA.id, [line(w.item.id, 990, 1_000)]);
+      expect((await edit(w, draft.id, { versi: 1, items: [line(w.others[0].id, 3)] })).body.versi).toBe(2);
+      expect(refusal(await discard(w, draft.id, 1))).toEqual([409, OPNAME_DRAFT_CHANGED]);
+      expect((await callRoute(draftsRouter, 'delete', '/:id', { ...pick(w), params: { id: draft.id } })).status).toBe(400);
+      expect((await read(draft.id)).body).toMatchObject({ status: 'Draft', versi: 2, jumlahBaris: 2 });
+
+      // Opened again after the discard: a late repeat of it is refused as well.
+      expect((await discard(w, draft.id, 2)).status).toBe(200);
+      expect((await edit(w, draft.id, { versi: 3, bukaLagi: true })).status).toBe(200);
+      expect(refusal(await discard(w, draft.id, 2))).toEqual([409, OPNAME_DRAFT_CHANGED]);
+    });
+  }, TIMEOUT);
+
+  it('is named by the year-end close checks while it is open', async () => {
+    await inWorld(async (tx, w) => {
+      const admin = await airaAdmin(tx, 'direct');
+      const found = async () => {
+        const { body } = await callRoute(fiscalYearsRouter, 'get', '/:id/close-checklist', { ...admin, params: { id: w.fyId } });
+        return body.checks.find((c: { id: string }) => c.id === 'drafts-other').items.filter((i: { kind: string }) => i.kind === 'StockOpnameDraft');
+      };
+      expect(await found()).toEqual([]);
+      const { body: draft } = await save(w, w.warehouseA.id, [line(w.item.id, 990, 1_000)], day('12-31'));
+      expect(await found()).toMatchObject([{ label: draft.draftNumber, date: day('12-31') }]);
+      expect((await discard(w, draft.id, 1)).status).toBe(200);
+      expect(await found()).toEqual([]);
     });
   }, TIMEOUT);
 
@@ -169,7 +232,7 @@ d('a count draft', () => {
       const admin = await airaAdmin(tx, 'direct');
       const empty = await tx.warehouse.create({ data: { code: `W-${tag()}`, name: 'Gudang kosong' } });
       const { body: draft } = await save(w, empty.id, [line(w.others[0].id, 1)]);
-      expect((await discard(w, draft.id)).status).toBe(200);
+      expect((await discard(w, draft.id, 1)).status).toBe(200);
       const item = await callRoute(itemsRouter, 'delete', '/:id', { ...admin, params: { id: w.others[0].id } });
       expect([item.status, item.body.error]).toEqual([400, 'Item masih tercatat di draf opname. Nonaktifkan item jika tidak ingin dipakai lagi.']);
       const warehouse = await callRoute(warehousesRouter, 'delete', '/:id', { ...admin, params: { id: empty.id } });
@@ -196,27 +259,30 @@ d('agents over /mcp', () => {
       expect(await ran(first, 'opn_draft_update', { id, versi: 1, items: [line(a.id, 7)] })).toMatchObject({ versi: 2 });
       const stale = await mcp.call(second, 'opn_draft_update', { id, versi: 1, items: [line(b.id, 8)] });
       expect(stale.body).toMatchObject({ ok: false, status: 409, details: { code: OPNAME_DRAFT_CHANGED } });
-      const { versi, items } = await ran(second, 'opn_draft_update', { id, versi: 2, items: [line(b.id, 8)] });
-      expect([versi, items.length]).toEqual([3, 3]);
+      const { versi, jumlahBaris, items } = await ran(second, 'opn_draft_update', { id, versi: 2, items: [line(b.id, 8)] });
+      expect([versi, jumlahBaris, items.length]).toEqual([3, 3, 1]);
 
-      expect(await ran(second, 'opn_draft_discard', { id })).toMatchObject({ status: 'Discarded', versi: 4 });
+      // Lines wiped by an agent, without a button, are still there to bring back.
+      expect(await ran(first, 'opn_draft_update', { id, versi: 3, hapusItemIds: [w.item.id, a.id, b.id] })).toMatchObject({ versi: 4, jumlahBaris: 0 });
+      expect(await ran(second, 'opn_draft_update', { id, versi: 4, kembalikanVersi: 3 })).toMatchObject({ versi: 5, jumlahBaris: 3 });
+      expect((await mcp.call(second, 'opn_draft_discard', { id, versi: 3 })).body).toMatchObject({ ok: false, status: 409, details: { code: OPNAME_DRAFT_CHANGED } });
+      expect(await ran(second, 'opn_draft_discard', { id, versi: 5 })).toMatchObject({ status: 'Discarded', versi: 6 });
       expect(await ran(first, 'opn_draft_list', { warehouseId: w.warehouseA.id })).toMatchObject({ total: 0 });
-      expect(await ran(first, 'opn_draft_list', { warehouseId: w.warehouseA.id, status: 'Discarded' })).toMatchObject({ total: 1, data: [{ id, versi: 4, jumlahBaris: 3 }] });
-      expect((await mcp.call(first, 'opn_draft_update', { id, versi: 4, items: [line(a.id, 1)] })).body).toMatchObject({ status: 409, details: { code: OPNAME_DRAFT_NOT_EDITABLE } });
+      expect(await ran(first, 'opn_draft_list', { warehouseId: w.warehouseA.id, status: 'Discarded' })).toMatchObject({ total: 1, data: [{ id, versi: 6, jumlahBaris: 3 }] });
+      expect((await mcp.call(first, 'opn_draft_update', { id, versi: 6, items: [line(a.id, 1)] })).body).toMatchObject({ status: 409, details: { code: OPNAME_DRAFT_NOT_EDITABLE } });
 
       // While another draft of the warehouse is open the old one stays closed.
       const between = await ran(first, 'opn_draft_create', { date: day('03-31'), warehouseId: w.warehouseA.id, items: [line(a.id, 1)] });
-      expect((await mcp.call(first, 'opn_draft_update', { id, versi: 4, bukaLagi: true })).body).toMatchObject({ status: 409, details: { code: OPNAME_DRAFT_EXISTS } });
-      await ran(first, 'opn_draft_discard', { id: between.id });
-      const restored = await ran(first, 'opn_draft_update', { id, versi: 4, bukaLagi: true });
-      expect(restored).toMatchObject({ status: 'Draft', versi: 5, jumlahBaris: 3 });
-      expect(quantities(restored)).toEqual(new Map([[w.item.id, [990, 1_000, 'rak 2']], [a.id, [7, 0, null]], [b.id, [8, 0, null]]]));
+      expect((await mcp.call(first, 'opn_draft_update', { id, versi: 6, bukaLagi: true })).body).toMatchObject({ status: 409, details: { code: OPNAME_DRAFT_EXISTS } });
+      await ran(first, 'opn_draft_discard', { id: between.id, versi: 1 });
+      expect(await ran(first, 'opn_draft_update', { id, versi: 6, bukaLagi: true })).toMatchObject({ status: 'Draft', versi: 7, jumlahBaris: 3 });
+      expect(quantities(await ran(first, 'opn_draft_get', { id }))).toEqual(new Map([[w.item.id, [990, 1_000, 'rak 2']], [a.id, [7, 0, null]], [b.id, [8, 0, null]]]));
 
       expect(await tx.approvalRequest.count()).toBe(requests);
       expect(await tx.stockOpname.count({ where: { fiscalYearId: w.fyId } })).toBe(0);
       // The trail names the agent and what each change left (auditSnapshot.test.ts: what it replaced).
       const trail = await tx.auditLog.findMany({ where: { entityId: id, via: 'mcp', action: 'UPDATE' }, orderBy: { createdAt: 'asc' } });
-      expect(trail.map((t) => (t.newValues as { versi: number }).versi)).toEqual([2, 3, 5]);
+      expect(trail.map((t) => (t.newValues as { versi: number }).versi)).toEqual([2, 3, 4, 5, 7]);
     });
   }, TIMEOUT);
 
@@ -225,8 +291,24 @@ d('agents over /mcp', () => {
       const { body: draft } = await save(w, w.warehouseA.id, [line(w.item.id, 990, 1_000)]);
       const token = await mcpToken(await airaAccountant(tx, 'read'));
       expect((await mcp.call(token, 'opn_draft_get', { id: draft.id })).body).toMatchObject({ ok: true });
-      expect((await mcp.call(token, 'opn_draft_discard', { id: draft.id })).isError).toBe(true);
+      expect((await mcp.call(token, 'opn_draft_discard', { id: draft.id, versi: 1 })).isError).toBe(true);
       expect((await read(draft.id)).body).toMatchObject({ status: 'Draft', versi: 1 });
+    });
+  }, TIMEOUT);
+
+  it('reads a long draft page by page without losing a line', async () => {
+    await inWorld(async (tx, w) => {
+      const items = Array.from({ length: 250 }, (_, i) => ({ id: randomUUID(), code: `IT-13B3A-${tag()}-${i}`, name: `Barang uji hitungan panjang ${i}`, unit: 'kg' }));
+      await tx.inventoryItem.createMany({ data: items });
+      const { body: draft } = await save(w, w.warehouseA.id, items.map((i) => line(i.id, 1, 0, 'n'.repeat(200))));
+      const token = await mcpToken(await airaAccountant(tx, 'read'));
+      const seen: string[] = [];
+      for (const page of [1, 2, 3]) {
+        const { body } = await mcp.call(token, 'opn_draft_get', { id: draft.id, page, limit: 500 });
+        expect([body.truncated, body.pagination.totalPages, body.data.jumlahBaris]).toEqual([undefined, 3, 250]);
+        seen.push(...body.data.items.map((i: { itemId: string }) => i.itemId));
+      }
+      expect(new Set(seen)).toEqual(new Set(items.map((i) => i.id)));
     });
   }, TIMEOUT);
 });

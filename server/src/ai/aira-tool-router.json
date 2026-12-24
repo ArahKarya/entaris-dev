@@ -13195,7 +13195,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
-      "desc": "Isi satu draf Stok Opname. Stok sistem per tanggal opname dihitung ulang tiap kali dibaca: baris yang stoknya berubah sejak dihitung ditandai `berubah`, dengan nilai lama (expectedSystemStock) dan baru (systemStock). Hitungan fisiknya tidak diubah.",
+      "desc": "Isi satu draf Stok Opname. Stok sistem per tanggal opname dihitung ulang tiap kali dibaca: baris yang stoknya berubah sejak dihitung ditandai `berubah`, dengan nilai lama (expectedSystemStock) dan baru (systemStock). Hitungan fisiknya tidak diubah. `riwayat` menyebut versi yang masih memuat baris yang kemudian diganti atau dihapus.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -13219,20 +13219,20 @@
           "in": "query",
           "type": "number",
           "required": false,
-          "description": "Halaman baris. Kosong = semua baris."
+          "description": "Halaman baris. Kosong = semua baris; untuk draf lebih dari 100 baris selalu kirim page."
         },
         {
           "name": "limit",
           "in": "query",
           "type": "number",
           "required": false,
-          "description": "Baris per halaman bila page dikirim (default 100, maks 500)."
+          "description": "Baris per halaman bila page dikirim (default dan maks 100)."
         }
       ],
       "output": {
         "items": "array"
       },
-      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes}]}. Baris `berubah` tampil paling atas. Draf yang sudah diposting tidak dibandingkan (systemStock null).",
+      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes}], jumlahRiwayat, riwayat:[{versi, barisBerubah, oleh, pada}]}. `riwayat`: 20 perubahan terakhir yang mengganti atau menghapus baris; `versi` di situ bisa dikirim sebagai kembalikanVersi. Baris `berubah` tampil paling atas. Draf yang sudah diposting tidak dibandingkan (systemStock null).",
       "handler": "GET /api/stock-opname/drafts/:id",
       "permAction": "view",
       "enabled": true,
@@ -18509,7 +18509,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "settings",
-      "desc": "Daftar cek tutup buku satu tahun buku (pratinjau, tidak mengubah data): butir yang memblokir tutup buku (block) dan yang hanya peringatan (warn), per pemeriksaan. Pemeriksaan bawaan: prev-year-open (tahun buku sebelumnya masih terbuka, block), drafts-ledger (jurnal/invoice/pembayaran Draft bertanggal di tahun ini, block), drafts-other (draft buku kas, draft produksi, transfer stok, dan stok opname Draft, warn), depreciation-unposted (penyusutan aset aktif bulan-bulan tahun ini belum diposting, block), ledger-balanced (baris ledger aktif per dokumen tidak seimbang, block), ale-vs-journal (baris ledger tidak sama dengan baris jurnal per jurnal dan akun, block), non-journal-ale-duplicate (dokumen yang punya baris ledger sendiri di samping jurnalnya sendiri di tahun buku yang sama (JV-<nomor> atau jurnal pembayarannya) sehingga laba tahun itu terhitung dua kali, butir berkunci <tipe>:<id>@<id tahun buku>, block; baris yang hanya mirip baris jurnal lain dengan nominal sama hanya dilaporkan di Pemeriksaan Sistem dan audit ledger), legacy-stt-cancel (STT yang dibatalkan dengan cara lama: jurnal asli Cancelled di samping JV-<STT>-CXL dan belum dipasangkan, kelas A/B/C/REVIEW, butir berkunci GoodsReceipt:<id>, warn; dibereskan dengan skrip e1-stt-cancel-model atas persetujuan akuntan), system-accounts (Laba Tahun Berjalan / Laba Ditahan belum dipetakan, block), do-uninvoiced (surat jalan Submitted s.d. akhir tahun yang belum ditagih, warn). Pemeriksaan tambahan: ar-subledger (Piutang di Buku Besar vs sisa tagihan invoice + saldo awal piutang per Customer, block), customer-deposit-subledger (Uang Muka Customer di Buku Besar vs sisa uang muka per Customer, block), dan ap-subledger (Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier, block); ketiganya memakai saldo hari ini, hanya untuk mitra yang punya baris ledger atau dokumen (invoice, uang muka, pemakaian uang muka) di tahun itu, butir berkunci Party:<id> atau Party:none:<id tahun buku> (baris tanpa party bertanggal di tahun itu). Lalu inventory-vs-gl (saldo akun persediaan di Buku Besar per akhir tahun vs nilai buku persediaan, Surat Jalan yang belum ditagih per akhir tahun diperhitungkan, butir berkunci Account:<id akun>, block; bila akun persediaan dipindah (remap INVENTORY atau ganti akun item) sesudah akhir tahun, yang memblokir hanya butir Total:<id tahun buku>) dan inventory-vs-gl-notes (warn: angka per akun yang tidak tepat karena pemindahan akun itu, atau akun yang nilai persediaannya tidak tersedia sebelum tanggal nilai awal buku nilai, tanpa nominal). Lalu tiga cek register per hari terakhir tahun itu, sehingga transaksi tahun berikutnya yang sudah diposting tidak dihitung, block, butir berkunci Account:<id akun>: fixed-asset-register (akun aset tetap dan akumulasi penyusutan di Buku Besar vs register aset), guarantee-register (uang jaminan vs jaminan yang belum kembali), employee-advance-register (uang muka karyawan vs uang muka per karyawan); rinciannya lewat hc_run (saldo hari ini), pg_summary dan payreq_advances_ledger dengan asOf akhir tahun. Dua peringatan (warn): recurring-backlog (jatuh tempo template jurnal berulang aktif di tahun itu yang belum punya jurnal) dan expense-cutoff (reimbursement atau pertanggungjawaban uang muka bertanggal belanja di tahun itu yang dibebankan di tahun lain atau belum dibebankan; amount = bagian itu, butir berkunci PaymentRequest:<id>). Selisih ledger lama yang tercatat di baseline dengan nominal yang sama ditandai baselined dan tidak memblokir; untuk ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl, dan ketiga cek register selisih bertanda sama yang tidak lebih besar dari baseline juga baselined (Total: terhadap jumlah baseline per akun).",
+      "desc": "Daftar cek tutup buku satu tahun buku (pratinjau, tidak mengubah data): butir yang memblokir tutup buku (block) dan yang hanya peringatan (warn), per pemeriksaan. Pemeriksaan bawaan: prev-year-open (tahun buku sebelumnya masih terbuka, block), drafts-ledger (jurnal/invoice/pembayaran Draft bertanggal di tahun ini, block), drafts-other (draft buku kas, draft produksi, transfer stok, stok opname Draft, dan draf hitungan opname DSO yang terbuka, warn), depreciation-unposted (penyusutan aset aktif bulan-bulan tahun ini belum diposting, block), ledger-balanced (baris ledger aktif per dokumen tidak seimbang, block), ale-vs-journal (baris ledger tidak sama dengan baris jurnal per jurnal dan akun, block), non-journal-ale-duplicate (dokumen yang punya baris ledger sendiri di samping jurnalnya sendiri di tahun buku yang sama (JV-<nomor> atau jurnal pembayarannya) sehingga laba tahun itu terhitung dua kali, butir berkunci <tipe>:<id>@<id tahun buku>, block; baris yang hanya mirip baris jurnal lain dengan nominal sama hanya dilaporkan di Pemeriksaan Sistem dan audit ledger), legacy-stt-cancel (STT yang dibatalkan dengan cara lama: jurnal asli Cancelled di samping JV-<STT>-CXL dan belum dipasangkan, kelas A/B/C/REVIEW, butir berkunci GoodsReceipt:<id>, warn; dibereskan dengan skrip e1-stt-cancel-model atas persetujuan akuntan), system-accounts (Laba Tahun Berjalan / Laba Ditahan belum dipetakan, block), do-uninvoiced (surat jalan Submitted s.d. akhir tahun yang belum ditagih, warn). Pemeriksaan tambahan: ar-subledger (Piutang di Buku Besar vs sisa tagihan invoice + saldo awal piutang per Customer, block), customer-deposit-subledger (Uang Muka Customer di Buku Besar vs sisa uang muka per Customer, block), dan ap-subledger (Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier, block); ketiganya memakai saldo hari ini, hanya untuk mitra yang punya baris ledger atau dokumen (invoice, uang muka, pemakaian uang muka) di tahun itu, butir berkunci Party:<id> atau Party:none:<id tahun buku> (baris tanpa party bertanggal di tahun itu). Lalu inventory-vs-gl (saldo akun persediaan di Buku Besar per akhir tahun vs nilai buku persediaan, Surat Jalan yang belum ditagih per akhir tahun diperhitungkan, butir berkunci Account:<id akun>, block; bila akun persediaan dipindah (remap INVENTORY atau ganti akun item) sesudah akhir tahun, yang memblokir hanya butir Total:<id tahun buku>) dan inventory-vs-gl-notes (warn: angka per akun yang tidak tepat karena pemindahan akun itu, atau akun yang nilai persediaannya tidak tersedia sebelum tanggal nilai awal buku nilai, tanpa nominal). Lalu tiga cek register per hari terakhir tahun itu, sehingga transaksi tahun berikutnya yang sudah diposting tidak dihitung, block, butir berkunci Account:<id akun>: fixed-asset-register (akun aset tetap dan akumulasi penyusutan di Buku Besar vs register aset), guarantee-register (uang jaminan vs jaminan yang belum kembali), employee-advance-register (uang muka karyawan vs uang muka per karyawan); rinciannya lewat hc_run (saldo hari ini), pg_summary dan payreq_advances_ledger dengan asOf akhir tahun. Dua peringatan (warn): recurring-backlog (jatuh tempo template jurnal berulang aktif di tahun itu yang belum punya jurnal) dan expense-cutoff (reimbursement atau pertanggungjawaban uang muka bertanggal belanja di tahun itu yang dibebankan di tahun lain atau belum dibebankan; amount = bagian itu, butir berkunci PaymentRequest:<id>). Selisih ledger lama yang tercatat di baseline dengan nominal yang sama ditandai baselined dan tidak memblokir; untuk ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl, dan ketiga cek register selisih bertanda sama yang tidak lebih besar dari baseline juga baselined (Total: terhadap jumlah baseline per akun).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -29599,7 +29599,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Catatan bebas."
+          "description": "Catatan bebas (maks 1000 karakter)."
         },
         {
           "name": "items",
@@ -29633,10 +29633,10 @@
               "in": "body",
               "type": "string",
               "required": false,
-              "description": "Catatan baris. Tidak dikirim = catatan lama tetap."
+              "description": "Catatan baris (maks 200 karakter)."
             }
           ],
-          "description": "Baris yang sudah dihitung, minimal satu; satu item sekali."
+          "description": "Baris yang sudah dihitung, minimal satu dan maksimal 1000 per permintaan; satu item sekali. Sisanya ditambahkan lewat opn_draft_update."
         }
       ],
       "output": {
@@ -29669,7 +29669,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
-      "desc": "Mengubah draf Stok Opname: menambah atau mengganti baris, menghapus baris, mengganti tanggal atau catatan, atau membuka lagi draf yang dibuang. Hanya baris yang dikirim yang berubah; baris lain tetap. Tiap perubahan menaikkan versi.",
+      "desc": "Mengubah draf Stok Opname: menambah atau mengganti baris, menghapus baris, mengganti tanggal atau catatan, membuka lagi draf yang dibuang, atau mengembalikan baris yang terlanjur diganti atau dihapus (kembalikanVersi). Hanya baris yang dikirim yang berubah; baris lain tetap. Tiap perubahan menaikkan versi.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -29682,7 +29682,8 @@
         "notes": "string",
         "items": "array<object>",
         "hapusItemIds": "array<uuid>",
-        "bukaLagi": "boolean"
+        "bukaLagi": "boolean",
+        "kembalikanVersi": "number"
       },
       "params": [
         {
@@ -29711,7 +29712,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Catatan draf."
+          "description": "Catatan draf (maks 1000 karakter)."
         },
         {
           "name": "items",
@@ -29745,17 +29746,17 @@
               "in": "body",
               "type": "string",
               "required": false,
-              "description": "Catatan baris. Tidak dikirim = catatan lama tetap."
+              "description": "Catatan baris (maks 200 karakter). Tidak dikirim = catatan lama tetap."
             }
           ],
-          "description": "Baris yang ditambah atau diganti."
+          "description": "Baris yang ditambah atau diganti (maks 1000 per permintaan)."
         },
         {
           "name": "hapusItemIds",
           "in": "body",
           "type": "array<uuid>",
           "required": false,
-          "description": "UUID item yang barisnya dihapus dari draf."
+          "description": "UUID item yang barisnya dihapus dari draf (maks 1000 per permintaan)."
         },
         {
           "name": "bukaLagi",
@@ -29763,20 +29764,27 @@
           "type": "boolean",
           "required": false,
           "description": "true = membuka lagi draf yang dibuang, dengan semua hitungannya."
+        },
+        {
+          "name": "kembalikanVersi",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "Mengembalikan semua baris ke isi draf pada versi itu (lebih kecil dari versi sekarang; lihat `riwayat` di opn_draft_get). Tidak bisa bersama items atau hapusItemIds."
         }
       ],
       "output": {
         "id": "string",
         "versi": "number"
       },
-      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes}]}. Baris `berubah` tampil paling atas.",
+      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes}]}. `items` hanya memuat baris yang dikirim di permintaan ini; sesudah mengganti tanggal, membuka lagi, atau mengembalikan versi, baca isinya lewat opn_draft_get.",
       "handler": "PATCH /api/stock-opname/drafts/:id",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Tidak ada efek GL/stok (hanya isi draf).",
+      "postingEffect": "Tidak ada efek GL/stok (hanya isi draf; baris lama tersimpan di riwayat draf).",
       "confirm_template": "Ubah draf stok opname {id}?",
       "errors": [
         "409 OPNAME_DRAFT_CHANGED: draf sudah diubah sejak versi itu; baca ulang lewat opn_draft_get, lalu ulangi hanya perubahan Anda",
@@ -29784,6 +29792,7 @@
         "409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting atau dibuang",
         "409 OPNAME_DRAFT_EXISTS: saat bukaLagi, gudang itu sudah punya draf terbuka lain",
         "400: tidak ada perubahan yang dikirim",
+        "400: kembalikanVersi tidak lebih kecil dari versi, atau dikirim bersama items/hapusItemIds",
         "400: item tidak ditemukan / muncul dua kali"
       ],
       "related": [
@@ -29803,7 +29812,8 @@
         "Accountant"
       ],
       "input": {
-        "id": "uuid"
+        "id": "uuid",
+        "versi": "number"
       },
       "params": [
         {
@@ -29812,6 +29822,13 @@
           "type": "uuid",
           "required": true,
           "description": "UUID draf opname."
+        },
+        {
+          "name": "versi",
+          "in": "query",
+          "type": "number",
+          "required": true,
+          "description": "Versi draf yang Anda baca terakhir, atau yang barisnya sudah Anda kirim lewat opn_create. Bila draf sudah diubah sesudah itu, permintaan ditolak."
         }
       ],
       "output": {
@@ -29828,6 +29845,7 @@
       "postingEffect": "Tidak ada efek GL/stok (draf ditandai Discarded).",
       "confirm_template": "Buang draf stok opname {id}? Hitungannya tetap tersimpan dan bisa dibuka lagi.",
       "errors": [
+        "409 OPNAME_DRAFT_CHANGED: draf berubah sejak versi itu; baca ulang, jangan membuang hitungan yang belum Anda lihat",
         "404: draf opname tidak ditemukan",
         "409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting atau dibuang"
       ],

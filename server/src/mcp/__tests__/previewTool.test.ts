@@ -79,6 +79,13 @@ describe('pratinjau_tool', () => {
     expect(sc(post)).toMatchObject({ perlu_konfirmasi: true });
   });
 
+  it('a count draft change needs a card only when it removes lines', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const preview = async (args: Record<string, unknown>) => sc(await handleToolCall(ctx(), 'pratinjau_tool', { tool: 'opn_draft_update', args: { id, versi: 2, ...args } }));
+    expect(await preview({ hapusItemIds: [id] })).toMatchObject({ tindakan: 'draft', perlu_konfirmasi: true });
+    expect(await preview({ hapusItemIds: [], notes: 'x' })).toMatchObject({ tindakan: 'draft', perlu_konfirmasi: false });
+  });
+
   it('a group chat lowers direct to the approval queue', async () => {
     const group = { ...ctx('direct'), actor: { ...ctx('direct').actor, groupFloor: true } } as CallContext;
     const r = await handleToolCall(group, 'pratinjau_tool', { tool: 'kas_draft_posting', args: { id: '11111111-1111-4111-8111-111111111111' } });

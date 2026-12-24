@@ -67,7 +67,7 @@ const draftsLedger: CloseCheck = {
   },
 };
 
-/** Other open drafts dated in the year (cash book, production, stock transfer, stock opname): a warning. */
+/** Other open drafts dated in the year (cash book, production, stock transfer, stock opname and its count drafts): a warning. */
 const draftsOther: CloseCheck = {
   id: 'drafts-other',
   severity: 'warn',
@@ -78,7 +78,7 @@ const draftsOther: CloseCheck = {
     const prodWhere = { status: { in: ['Draft', 'PendingApproval'] }, date: range };
     const transferWhere = { status: 'Draft' as const, date: range };
     const opnameWhere = { status: 'Draft' as const, date: range };
-    const [cash, nCash, prod, nProd, transfers, nTransfers, opnames, nOpnames] = await Promise.all([
+    const [cash, nCash, prod, nProd, transfers, nTransfers, opnames, nOpnames, counts, nCounts] = await Promise.all([
       tx.cashBookDraft.findMany({ where: cashWhere, orderBy: { entryDate: 'asc' }, take, select: { id: true, draftNumber: true, entryDate: true } }),
       tx.cashBookDraft.count({ where: cashWhere }),
       tx.productionRunDraft.findMany({ where: prodWhere, orderBy: { date: 'asc' }, take, select: { id: true, draftNumber: true, date: true } }),
@@ -87,12 +87,15 @@ const draftsOther: CloseCheck = {
       tx.stockTransfer.count({ where: transferWhere }),
       tx.stockOpname.findMany({ where: opnameWhere, orderBy: { date: 'asc' }, take, select: { id: true, opnameNumber: true, date: true } }),
       tx.stockOpname.count({ where: opnameWhere }),
+      tx.stockOpnameDraft.findMany({ where: opnameWhere, orderBy: { date: 'asc' }, take, select: { id: true, draftNumber: true, date: true } }),
+      tx.stockOpnameDraft.count({ where: opnameWhere }),
     ]);
     return merge([
       [nCash, cash.map((r) => ({ key: `CashBookDraft:${r.id}`, kind: 'CashBookDraft', label: r.draftNumber, date: day(r.entryDate) }))],
       [nProd, prod.map((r) => ({ key: `ProductionRunDraft:${r.id}`, kind: 'ProductionRunDraft', label: r.draftNumber, date: day(r.date) }))],
       [nTransfers, transfers.map((r) => ({ key: `StockTransfer:${r.id}`, kind: 'StockTransfer', label: r.transferNumber, date: day(r.date) }))],
       [nOpnames, opnames.map((r) => ({ key: `StockOpname:${r.id}`, kind: 'StockOpname', label: r.opnameNumber, date: day(r.date) }))],
+      [nCounts, counts.map((r) => ({ key: `StockOpnameDraft:${r.id}`, kind: 'StockOpnameDraft', label: r.draftNumber, date: day(r.date) }))],
     ]);
   },
 };
