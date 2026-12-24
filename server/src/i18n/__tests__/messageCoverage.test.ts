@@ -196,6 +196,12 @@ const IGNORED = new Set<string>([
   'Refused: with these decisions other keys are judged differently and would not be posted: {0}. Decide skip for them, or write skip for the keys left out into the corrections CSV and start again',
   '{0} already has repair journal {1}',
   'More was moved than the party had too much, the batch was rolled back: {0}',
+  // Answers file and safety stops of e11-employee-advance (services/repair/employeeAdvance*.ts), CLI only.
+  'The answers file names users that do not exist: {0}',
+  '{0} is no longer a paid request without a settlement',
+  '{0} is named as the closing journal of {1} and {2}; it can settle only one request',
+  '{0} depends on rows that are not written: {1}; skip it as well, or approve them',
+  '{0}: linking {1} changes this rest; link it first and decide the rest in the next dry run',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */

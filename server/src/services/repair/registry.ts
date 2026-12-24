@@ -104,6 +104,10 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     decisionKey: 'GL-<accountId>', undo: 'full', undoBlockedBy: [],
   },
   {
+    script: 'e11-employee-advance', runbook: [{ stage: 'R8', order: 4 }], lockSteps: [3, 4],
+    detection: ['Employee Advances vs GL', 'advances'], decisionKey: 'PR-<paymentRequestId>|REST-<accountId>[-closed]', undo: 'full', undoBlockedBy: [],
+  },
+  {
     // The prune mode (--prune); the capture of the same file is older and not a run.
     script: 'e1-close-baseline', runbook: [{ stage: 'R9', order: 1 }], lockSteps: [], detection: ['Year-close checklist: items covered by the baseline'],
     decisionKey: '<check-id>/<item-key-url-encoded>', undo: 'full', undoBlockedBy: [],
