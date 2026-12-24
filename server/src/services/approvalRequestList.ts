@@ -19,8 +19,8 @@ const INCLUDE = {
   approver: { select: { fullName: true } },
   rejecter: { select: { fullName: true } },
 } satisfies Prisma.ApprovalRequestInclude;
-/** A hundred rows only just fit the answer an agent gets (MAX_RESULT_CHARS), and nobody reads this id in a list. */
-const OMIT = { scheduledBy: true } satisfies Prisma.ApprovalRequestOmit;
+/** A hundred rows only just fit the answer an agent gets (MAX_RESULT_CHARS), and nobody reads these in a list. */
+const OMIT = { scheduledBy: true, contentHash: true } satisfies Prisma.ApprovalRequestOmit;
 const NEWEST_FIRST = [{ createdAt: 'desc' }, { id: 'desc' }] satisfies Prisma.ApprovalRequestOrderByWithRelationInput[];
 
 export type ApprovalRequestQuery =
@@ -45,6 +45,9 @@ export function parseApprovalRequestQuery(query: Record<string, unknown>, viewer
   };
 }
 
+/** Only AIRA requests have it, and its name alone on every other row would push a hundred rows over that limit. */
+const withoutEmptyState = <R extends { amountState: string | null }>({ amountState, ...row }: R) => ({ ...row, ...(amountState === null ? {} : { amountState }) });
+
 /** One page of requests, waiting ones first. */
 export async function listApprovalRequests(db: Db, where: Prisma.ApprovalRequestWhereInput, { skip, limit }: ListPaging) {
   const waiting: Prisma.ApprovalRequestWhereInput = { AND: [where, { status: { in: WAITING } }] };
@@ -54,7 +57,7 @@ export async function listApprovalRequests(db: Db, where: Prisma.ApprovalRequest
     ? await db.approvalRequest.findMany({ where: waiting, include: INCLUDE, omit: OMIT, orderBy: NEWEST_FIRST, skip, take: limit })
     : [];
   const room = limit - first.length;
-  if (room === 0) return first;
+  if (room === 0) return first.map(withoutEmptyState);
   const rest = await db.approvalRequest.findMany({ where: settled, include: INCLUDE, omit: OMIT, orderBy: NEWEST_FIRST, skip: Math.max(0, skip - waitingCount), take: room });
-  return [...first, ...rest];
+  return [...first, ...rest].map(withoutEmptyState);
 }
