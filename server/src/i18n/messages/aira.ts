@@ -143,8 +143,10 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Gagal menolak.": "Could not reject.",
   "Alasan paling panjang 500 karakter.": "The reason can be at most 500 characters.",
   "Gagal menarik pengajuan.": "Could not withdraw the request.",
-  "Tidak dijalankan: permintaan itu sudah digantikan permintaan lain. Cari penggantinya di antara permintaan Anda, lalu ganti yang itu.": "Not run: another request already replaced that one. Find the replacement among your requests and replace that one.",
+  "Tidak dijalankan: permintaan itu sudah digantikan yang lain. Cek dulu penggantinya: bila masih menunggu, ganti yang itu; bila ternyata tidak tercatat, kirim panggilan ini tanpa menggantikan.": "Not run: another request already took the place of that one. Check the replacement first: if it is still waiting, replace that one; if it turns out not to be recorded, send this call without menggantikan.",
   "Tidak dijalankan: permintaan yang akan digantikan sudah disetujui atau sedang dijalankan. Cek hasilnya dulu.": "Not run: the request to be replaced was already approved or is running. Check its result first.",
+  "Tidak ada yang digantikan: idempotencyKey ini sudah dipakai, dan panggilan pertamanya tidak bisa menjadi pengganti permintaan itu. Untuk menggantinya, kirim panggilan yang benar dengan idempotencyKey baru.": "Nothing was replaced: this idempotencyKey was already used, and its first call cannot take the place of that request. To replace it, send the right call with a new idempotencyKey.",
+  "Permintaan AIRA ini tidak diputus dalam {0} hari, jadi sudah kedaluwarsa dan ditutup tanpa dijalankan. Minta pengajunya mengajukan lagi bila masih diperlukan.": "This AIRA request was not decided within {0} days, so it expired and was closed without running. Ask the requester to submit it again if it is still needed.",
   "Ini dibuat jadwal milik orang lain, jadi hanya jadwal buatan orang itu yang bisa mengubah atau mengajukannya. Jangan membuat salinannya; beri tahu pembuat jadwalnya.": "This was made by a schedule of somebody else, so only a schedule made by that person can change or submit it. Do not make a copy; tell the person who made the schedule.",
   // token limits (13.T1)
   "Token satu orang harus menunjuk tepat satu pengguna.": "A one-person token must name exactly one user.",

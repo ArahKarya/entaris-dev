@@ -57,8 +57,8 @@ export async function withdrawOwnRequestInTx(tx: Tx, session: RequestSession, id
   await closeInTx(tx, request, session, note.trim());
 }
 
-const notReplaceable = (message: string) => new BusinessError(`Tidak dijalankan: ${message}`, APPROVAL_NOT_REPLACEABLE, 409);
-const alreadyReplaced = () => notReplaceable('permintaan itu sudah digantikan yang lain. Cek dulu penggantinya: bila masih menunggu, ganti yang itu; bila ternyata tidak tercatat, kirim panggilan ini tanpa menggantikan.');
+const notReplaceable = () => new BusinessError('Tidak dijalankan: permintaan yang akan digantikan sudah disetujui atau sedang dijalankan. Cek hasilnya dulu.', APPROVAL_NOT_REPLACEABLE, 409);
+const alreadyReplaced = () => new BusinessError('Tidak dijalankan: permintaan itu sudah digantikan yang lain. Cek dulu penggantinya: bila masih menunggu, ganti yang itu; bila ternyata tidak tercatat, kirim panggilan ini tanpa menggantikan.', APPROVAL_NOT_REPLACEABLE, 409);
 
 /**
  * Closes the request a new request or call takes the place of; true when it did. One that was closed
@@ -78,7 +78,7 @@ export async function closeReplacedInTx(tx: Tx, session: RequestSession, id: str
     return true;
   }
   if (CLOSED.includes(request.status)) return false;
-  if (!OPEN.includes(request.status)) throw notReplaceable('permintaan yang akan digantikan sudah disetujui atau sedang dijalankan. Cek hasilnya dulu.');
+  if (!OPEN.includes(request.status)) throw notReplaceable();
   await closeInTx(tx, request, session, REPLACED_NOTE);
   return true;
 }
