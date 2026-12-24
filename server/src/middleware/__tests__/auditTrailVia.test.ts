@@ -24,6 +24,11 @@ describe('auditTrail via=mcp marker', () => {
     });
   });
 
+  it('keeps the call history row of a direct call', async () => {
+    await run({ userId: 'u1', role: 'Accountant', via: 'mcp', mcpToken: 't', mcpTool: 'party_create', mcpCallId: 'call-1' }, { id: 'p1' });
+    expect(m.create.mock.calls[0][0].data.viaMeta).toEqual({ token: 't', channel: null, tool: 'party_create', approvalId: null, callId: 'call-1' });
+  });
+
   it('leaves normal user mutations untouched (no via)', async () => {
     await run({ userId: 'u1', role: 'Accountant' }, { id: 'p1' });
     const data = m.create.mock.calls[0][0].data;

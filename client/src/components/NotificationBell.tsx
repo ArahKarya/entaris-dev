@@ -3,6 +3,7 @@ import * as PopoverPrimitive from '@radix-ui/react-popover';
 import {
   Ban,
   Bell,
+  Bot,
   CheckCheck,
   ClipboardCheck,
   CreditCard,
@@ -20,7 +21,7 @@ import i18n from '@/i18n';
 import api from '../lib/api';
 import { cn } from '../lib/utils';
 import { LOCALE, formatDateTime } from '../lib/format';
-import { notificationLink, currentUserRole } from '../lib/notificationNav';
+import { bellLink, currentUserRole } from '../lib/notificationNav';
 
 interface Notification {
   id: string;
@@ -65,6 +66,7 @@ const TYPE_META: Record<string, { icon: LucideIcon; tone: Tone }> = {
   approval_approved: { icon: CheckCheck, tone: 'success' },
   approval_rejected: { icon: Ban, tone: 'danger' },
   approval_revision: { icon: FileWarning, tone: 'warning' },
+  aira_daily_summary: { icon: Bot, tone: 'info' },
 };
 
 const FALLBACK_META = { icon: Info, tone: 'info' as Tone };
@@ -156,7 +158,7 @@ export const NotificationBell = () => {
 
   const openNotification = (notif: Notification) => {
     if (!notif.isRead) markReadMutation.mutate(notif.id);
-    const to = notificationLink(notif, currentUserRole());
+    const to = bellLink(notif, currentUserRole());
     if (to) {
       setIsOpen(false);
       navigate(to);

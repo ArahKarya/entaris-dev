@@ -31,12 +31,14 @@ import journalsRouter from '../../routes/journals';
 import aiConfigRouter from '../../routes/ai/config';
 import mcpAdminRouter from '../../routes/ai/mcp';
 import partiesRouter from '../../routes/parties';
+import notificationsRouter from '../../routes/notifications';
 import paymentRequestsRouter from '../../routes/paymentRequests';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import purchaseRouter from '../../routes/purchase';
 import purchaseOrdersRouter from '../../routes/purchaseOrders';
 import purchaseReturnsRouter from '../../routes/purchaseReturns';
+import quotationsRouter from '../../routes/quotations';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
@@ -71,6 +73,7 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/purchase/returns', requirePerm('purchase_return'), purchaseReturnsRouter],
   ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
   ['/payments', requirePerm('payment'), paymentsRouter],
+  ['/payment-requests', open, paymentRequestsRouter],
   ['/recurring', requirePerm('recurring'), recurringRouter],
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],
@@ -80,15 +83,13 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],
   ['/system-accounts', requireWrite('settings'), systemAccountsRouter],
   ['/settings', open, settingsRouter],
-  ['/payment-requests', open, paymentRequestsRouter],
   ['/sales-orders', requirePerm('sales_order'), salesOrdersRouter],
-  ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
-  ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
-  ['/inventory', open, inventoryRouter],
   ['/ga/material-requests', requirePerm('ga_material_request'), materialRequestRouter],
   ['/ga/vehicle', requirePerm('ga_vehicle'), vehicleRouter],
   ['/ai/config', requirePerm('settings'), aiConfigRouter],
   ['/ai/mcp', requirePerm('settings'), mcpAdminRouter],
+  ['/notifications', open, notificationsRouter],
+  ['/quotations', requirePerm('quotation'), quotationsRouter],
 ];
 
 export class McpHarness {
@@ -181,7 +182,8 @@ export class McpHarness {
       headers: { authorization: `Bearer ${generateToken({ ...person, ...extra })}`, 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    return { status: res.status, body: await res.json().catch(() => null) };
+    const text = await res.text();
+    return { status: res.status, body: /json/.test(res.headers.get('content-type') ?? '') ? JSON.parse(text) : text };
   }
 }
 

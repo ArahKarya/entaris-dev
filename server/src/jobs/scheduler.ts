@@ -10,6 +10,7 @@ import { purgeExpiredNonces } from '../mcp/tokenService';
 import { purgeArchivedChatSessions } from '../services/chat/retention';
 import { runCrmMorningReminder } from '../services/crm/morningReminder';
 import { purgeExpiredIdempotencyKeys } from '../middleware/idempotency';
+import { runAiraDailySummary } from '../services/airaDailySummary';
 
 /**
  * Postgres advisory lock with a stable bigint key per job, so two instances never run
@@ -30,6 +31,20 @@ async function withAdvisoryLock<T>(
     }
     return await job();
   }, { timeout: 5 * 60 * 1000 }); // 5 min — recurring runs can have many templates
+}
+
+/** Daily summary of what agents did, once for all instances (lock 008). A failure is made up for by the next one. */
+export async function runAiraSummaryJob(now: Date = new Date()): Promise<number | null> {
+  return withAdvisoryLock(BigInt('123456789008'), async () => {
+    try {
+      const sent = await runAiraDailySummary(now);
+      if (sent > 0) logger.info({ sent }, 'AIRA daily summary sent');
+      return sent;
+    } catch (err) {
+      logger.error({ err }, 'AIRA daily summary failed');
+      return 0;
+    }
+  });
 }
 
 const tasks: ScheduledTask[] = [];
@@ -160,6 +175,11 @@ export function startScheduler(): void {
         }
       });
     }, { timezone: 'Asia/Jakarta' }),
+  );
+
+  // Daily 17:00:30 Asia/Jakarta: the half minute lets calls that ended by 17:00 reach the call history.
+  tasks.push(
+    cron.schedule('30 0 17 * * *', () => { void runAiraSummaryJob(); }, { timezone: 'Asia/Jakarta' }),
   );
 
   // Run quotation sweeper once at startup to catch anything missed during downtime.

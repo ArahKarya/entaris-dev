@@ -63,6 +63,14 @@ export function notificationLink(n: NotifItem, role: string | undefined): string
   }
 }
 
+/** Many lines: read in full on the notifications page, which then links to the call history. */
+export const AIRA_SUMMARY_TYPE = 'aira_daily_summary';
+
+/** The bell shows two lines of a message, so the daily summary opens its full text first. */
+export function bellLink(n: NotifItem, role: string | undefined): string | null {
+  return n.type === AIRA_SUMMARY_TYPE ? `/notifications?type=${AIRA_SUMMARY_TYPE}` : notificationLink(n, role);
+}
+
 export function currentUserRole(): string | undefined {
   try { return JSON.parse(localStorage.getItem('user') || 'null')?.role; } catch { return undefined; }
 }

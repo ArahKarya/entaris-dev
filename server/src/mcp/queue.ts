@@ -16,6 +16,7 @@ import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
+import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, CONFIRM_SELF, CONFIRM_SELF_HOURS, isAiToolDocumentType } from './constants';
 
 export { AI_TOOL_DOC_PREFIX, isAiToolDocumentType };
@@ -33,7 +34,7 @@ export interface QueuedToolPayload {
   ref?: string;
   idempotencyKey?: string;
   /** `approvalId`: the route made a request for the document instead of the document. */
-  result?: { status: number; at: string; summary: unknown; approvalId?: string };
+  result?: { status: number; at: string; summary: unknown; approvalId?: string; facts?: PostedFacts };
   /** The guard option this request comes from: only a person decides it (approvalAuthority.assertPersonDecides). */
   [HUMAN_ONLY_FIELD]?: AiraSwitchKey;
 }
@@ -235,7 +236,7 @@ export function findAuditedAnswer(userId: string, by: 'approvalId' | 'callId', i
  * pengajuan ke Pending agar approver bisa menolak / mencoba lagi. Gagal tidak pasti (timeout,
  * abort, jaringan, 5xx, 409 IDEMPOTENCY_NEEDS_CHECK/IN_FLIGHT) → {ok:false, uncertain:true}: NeedsCheck.
  */
-export async function executeApprovedToolCall(request: ApprovalRequest, deps: { call?: typeof callHandler } = {}): Promise<ApprovedExecution & { payload?: QueuedToolPayload; documentId?: string }> {
+export async function executeApprovedToolCall(request: ApprovalRequest, deps: { call?: typeof callHandler } = {}): Promise<ApprovedExecution & { payload?: QueuedToolPayload; documentId?: string; answer?: unknown }> {
   const payload = request.payload as unknown as QueuedToolPayload | null;
   if (!payload?.tool) return { ok: false, error: 'Payload pengajuan AIRA tidak valid.' };
   const tool = getTool(payload.tool);
@@ -283,5 +284,5 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
     ...payload,
     result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data), ...(forwardedTo ? { approvalId: forwardedTo } : {}) },
   };
-  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, forwardedTo, payload: next };
+  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, forwardedTo, payload: next, answer };
 }

@@ -10,32 +10,34 @@ import { APPROVAL_NOT_PERMITTED, canDecideApprovals } from '../services/approval
 import { businessMinuteOfDay } from '../utils/businessDate';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
-import { CLOSED_AS_RECORDED, finishClaimed, routeKeyOf, type EarlierCalls } from './callLog';
+import { CLOSED_AS_RECORDED, finishClaimed, recordFacts, routeKeyOf, type EarlierCalls } from './callLog';
 import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIdempotencyKey, OUTCOME_UNCERTAIN } from './constants';
 import { AIRA_EXECUTION_IN_FLIGHT, type ResolveCheckOutcome } from './needsCheck';
+import { postedFacts, type PostedFacts } from './postedFacts';
 import { findAuditedAnswer, pendingApproval, pickRef, type QueuedToolPayload } from './queue';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 
 export type CallFate =
-  | { kind: 'recorded'; decision: 'allowed' | 'queued'; httpStatus?: number; approvalId?: string; result: AgentResult }
+  | { kind: 'recorded'; decision: 'allowed' | 'queued'; httpStatus?: number; approvalId?: string; result: AgentResult; facts?: PostedFacts }
   | { kind: 'running' }
   | { kind: 'unknown' };
 
-const recorded = (status: number, data: unknown): CallFate => ({
+const recorded = (tool: string, args: Record<string, unknown> | null, status: number, data: unknown): CallFate => ({
   kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
+  facts: postedFacts(tool, args, status, data),
 });
 
 /** What the claim of a route's Idempotency-Key says; null when it says nothing. */
-async function claimFate(userId: string, key: string): Promise<CallFate | null> {
+async function claimFate(userId: string, key: string, tool: string, args: Record<string, unknown> | null): Promise<CallFate | null> {
   const run = await prisma.idempotencyKey.findUnique({ where: { userId_key: { userId, key } } });
-  if (run?.status === 'done') return recorded(run.responseStatus ?? 200, run.responseBody);
+  if (run?.status === 'done') return recorded(tool, args, run.responseStatus ?? 200, run.responseBody);
   return run?.status === 'inflight' ? { kind: 'running' } : null;
 }
 
-/** What became of a call: its route's Idempotency-Key, the request it queued, or the audit row of a hotfix version (4.2.6). */
-export async function fateOf(row: McpCallLog): Promise<CallFate> {
+/** What became of a call: its route's Idempotency-Key, the request it queued, or the audit row of a hotfix version (4.2.6). `args` = its arguments, when the caller has them: the history keeps only their hash. */
+export async function fateOf(row: McpCallLog, args: Record<string, unknown> | null = null): Promise<CallFate> {
   if (!row.actorUserId) return { kind: 'unknown' };
-  const claim = await claimFate(row.actorUserId, routeKeyOf(row));
+  const claim = await claimFate(row.actorUserId, routeKeyOf(row), row.tool, args);
   if (claim) return claim;
   if (!row.idempotencyKey) return { kind: 'unknown' };
   const agentKey = row.idempotencyKey.replace(`${row.actorUserId}:`, '');
@@ -52,7 +54,7 @@ export async function fateOf(row: McpCallLog): Promise<CallFate> {
     return { kind: 'recorded', decision: 'queued', approvalId: queued.id, result };
   }
   const audited = await findAuditedAnswer(row.actorUserId, 'callId', row.id);
-  return audited ? recorded(200, audited.newValues) : { kind: 'unknown' };
+  return audited ? recorded(row.tool, args, 200, audited.newValues) : { kind: 'unknown' };
 }
 
 /** What the person's own press on Jalankan came to (mcp/ownConfirm.ts); null for any other request, and before the press. */
@@ -61,22 +63,24 @@ async function pressFate(approvalId: string | null | undefined): Promise<CallFat
   if (!request?.confirmMode) return null;
   const closed = request.status === 'Approved';
   if (!closed && request.status !== AI_TOOL_NEEDS_CHECK) return null;
-  const claim = await claimFate(request.requestedBy, approvalIdempotencyKey(request.id));
-  return claim ?? (closed ? recorded(200, { id: request.documentId, documentNumber: request.documentNumber }) : { kind: 'unknown' });
+  const { tool, args } = request.payload as unknown as QueuedToolPayload;
+  const claim = await claimFate(request.requestedBy, approvalIdempotencyKey(request.id), tool, args);
+  return claim ?? (closed ? recorded(tool, args, 200, { id: request.documentId, documentNumber: request.documentNumber }) : { kind: 'unknown' });
 }
 
 /** `call`: fateOf, unknown when the row itself says all there is; `press`: what the person's own press on its request came to. */
-async function fatesOf(row: McpCallLog): Promise<{ call: CallFate; press: CallFate | null }> {
-  const call: CallFate = row.error === CLOSED_AS_RECORDED || row.decision === 'queued' ? { kind: 'unknown' } : await fateOf(row);
+async function fatesOf(row: McpCallLog, args: Record<string, unknown> | null = null): Promise<{ call: CallFate; press: CallFate | null }> {
+  const call: CallFate = row.error === CLOSED_AS_RECORDED || row.decision === 'queued' ? { kind: 'unknown' } : await fateOf(row, args);
   return { call, press: await pressFate(row.approvalId ?? (call.kind === 'recorded' ? call.approvalId : null)) };
 }
 
 /** Stores the answer that was lost, so the row says what happened. */
-export function settleRecorded(row: McpCallLog, fate: Extract<CallFate, { kind: 'recorded' }>, note?: string): Promise<void> {
-  return finishClaimed(row.id, {
+export async function settleRecorded(row: McpCallLog, fate: Extract<CallFate, { kind: 'recorded' }>, note?: string): Promise<void> {
+  await finishClaimed(row.id, {
     decision: fate.decision, httpStatus: fate.httpStatus, approvalId: fate.approvalId, durationMs: row.durationMs, error: note,
     resultJson: fate.result.structured as Prisma.InputJsonValue,
   });
+  if (fate.facts) await recordFacts({ id: row.id }, fate.facts);
 }
 
 /** The read tool that lists what `tool` writes: its namesake (`je_create` -> `je_list`), else the nearest GET above its route. */
@@ -93,7 +97,7 @@ export function readToolFor(tool: Pick<ToolDef, 'name' | 'handler'>): string {
   return 'cari_tool';
 }
 
-const clock = (at: Date): string => {
+export const clock = (at: Date): string => {
   const minutes = businessMinuteOfDay(at);
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}.${String(minutes % 60).padStart(2, '0')} WIB`;
 };
@@ -148,10 +152,10 @@ function leftBy(result: Record<string, unknown> | null): Left {
 
 const describeLeft = ({ status, nomor }: Left): string => (status === 'diajukan' ? 'sudah diajukan untuk persetujuan' : `sudah tercatat${nomor ? ` (${nomor})` : ''}`);
 
-/** An identical call came after `row`, whose outcome the agent does not know: it is not run until `sudahDicek`. */
-export async function heldResult(row: McpCallLog, readTool: string, keyed: boolean, now: Date = new Date()): Promise<AgentResult> {
+/** An identical call (`args`) came after `row`, whose outcome the agent does not know: it is not run until `sudahDicek`. */
+export async function heldResult(row: McpCallLog, args: Record<string, unknown>, readTool: string, keyed: boolean, now: Date = new Date()): Promise<AgentResult> {
   const waktu = row.createdAt.toISOString();
-  const { call, press } = await fatesOf(row);
+  const { call, press } = await fatesOf(row, args);
   if (call.kind === 'recorded') await settleRecorded(row, call, CLOSED_AS_RECORDED);
   const fate = press ?? call;
   if (fate.kind === 'recorded' || (!press && row.error === CLOSED_AS_RECORDED)) {
@@ -243,5 +247,6 @@ export async function resolveUncertainCall(input: { callId: string; outcome: Res
       data: { userId: input.userId, action: CALL_RESOLVE_AUDIT_ACTION, entityType: 'mcp_calls', entityId: row.id, newValues: { outcome: input.outcome, tool: row.tool, note: input.note?.trim() || null } },
     });
   });
+  if (done && fate.kind === 'recorded' && fate.facts) await recordFacts({ id: row.id }, fate.facts);
   return { decision: done ? 'allowed' : 'error' };
 }

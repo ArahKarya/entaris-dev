@@ -222,12 +222,13 @@
     },
     "calls": {
       "title": "Call history",
-      "description": "Every tool call from the AIRA engine: who, through which channel, the decision, and a link to the approval. Arguments are not stored.",
+      "description": "Every tool call from the AIRA engine: who, through which channel, the decision, the document and its value, and a link to the approval. Calls without a certain outcome come first. Arguments are not stored.",
       "columns": {
         "time": "Time",
         "token": "Token",
         "actor": "Actor",
         "tool": "Tool",
+        "document": "Document",
         "risk": "Risk",
         "decision": "Decision",
         "duration": "Duration",
@@ -241,6 +242,15 @@
       "closeFailed": "Failed to close the call.",
       "via": "via {{channel}}",
       "open": "Open",
+      "mode": {
+        "langsung": "direct",
+        "persetujuan": "through approval"
+      },
+      "amountUnknown": "value not known",
+      "postedOnly": "Postings only",
+      "summaryOnly": "Daily summary contents",
+      "download": "Download CSV",
+      "downloadFailed": "Failed to download the call history.",
       "searchLabel": "Search tools",
       "searchPlaceholder": "Search tool name",
       "decisionFilter": "Decision",

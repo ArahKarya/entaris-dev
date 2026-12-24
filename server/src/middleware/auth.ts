@@ -15,6 +15,7 @@ export interface AuthRequest extends Request {
     mcpChannel?: string;
     mcpTool?: string;
     mcpApprovalId?: string;
+    mcpCallId?: string;
     mcpRef?: string;
   };
 }

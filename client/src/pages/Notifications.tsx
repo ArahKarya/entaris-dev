@@ -5,6 +5,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import type { ColumnDef } from '@tanstack/react-table';
 import {
   Ban,
+  Bot,
   CalendarClock,
   CheckCheck,
   ClipboardCheck,
@@ -27,7 +28,7 @@ import api from '@/lib/api';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import type { StatusTone } from '@/lib/status';
 import { cn } from '@/lib/utils';
-import { notificationLink, currentUserRole } from '@/lib/notificationNav';
+import { AIRA_SUMMARY_TYPE, notificationLink, currentUserRole } from '@/lib/notificationNav';
 import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
@@ -100,6 +101,7 @@ const TYPE_META: Record<string, { key: TypeKey; tone: StatusTone; icon: LucideIc
   calibration_due: { key: 'calibration_due', tone: 'warning', icon: CalendarClock },
   document_expiring: { key: 'document_expiring', tone: 'warning', icon: CalendarClock },
   rental_expiring: { key: 'rental_expiring', tone: 'warning', icon: CalendarClock },
+  aira_daily_summary: { key: 'aira_daily_summary', tone: 'info', icon: Bot },
   system: { key: 'system', tone: 'neutral', icon: Info },
 };
 
@@ -205,7 +207,9 @@ export const Notifications = () => {
                   )}
                   {n.title}
                 </p>
-                <p className="line-clamp-2 text-sm break-words text-muted-foreground group-data-[density=compact]/table:line-clamp-1">
+                <p className={cn('text-sm break-words text-muted-foreground', n.type === AIRA_SUMMARY_TYPE
+                  ? 'whitespace-pre-line'
+                  : 'line-clamp-2 group-data-[density=compact]/table:line-clamp-1')}>
                   {n.message}
                 </p>
                 {/* Mobile: type and time stacked here because their columns are hidden. */}
