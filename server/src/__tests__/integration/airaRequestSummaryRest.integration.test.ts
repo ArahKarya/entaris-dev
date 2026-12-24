@@ -29,7 +29,7 @@ import { createPurchaseFlowWorld, invoiceReceipt, orderPurchase, receiveGoods } 
 import { assertRegistersMatchGl, createRegisterWorld, journalTemplate, mapRegisterRole, paidAdvance, registerAsset, registerDifferences } from '../helpers/registerFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, bankStatement, leaf, postReportJournal, setCutoverDay } from '../helpers/reportFixture';
-import { createSalesFlowWorld, deliver, invoiceDelivery, receiveStock } from '../helpers/salesFlowFixture';
+import { addItem, createSalesFlowWorld, deliver, invoiceDelivery, receiveStock } from '../helpers/salesFlowFixture';
 
 const d = process.env.DATABASE_URL ? describe : describe.skip;
 const Y = 2621;
@@ -90,6 +90,12 @@ async function refusedAsChanged(c: World, { id }: Asked): Promise<void> {
 }
 const total = (rows: readonly { debit: { toString(): string } }[]) => rows.reduce((s, r) => s.plus(r.debit.toString()), new Decimal(0));
 
+/** Nothing of a record that is not the tool's own is told: no value, party or line. */
+function expectNothingTold(r: Asked): void {
+  expect(r, r.documentType).toMatchObject({ amountState: 'tidak_diketahui', amount: null, message: { withApprovalButtons: false }, summary: { baris: [], peringatan: [{ code: 'nilai_tidak_diketahui' }, { code: 'tidak_lolos' }] } });
+  expect([r.summary.pihak, r.summary.tanggal, r.summary.rujukan], r.documentType).toEqual([undefined, undefined, undefined]);
+}
+
 /** The value is stated the same for the request, the approver and the button. */
 function expectValue(r: Asked, value: Decimal.Value): void {
   const fixed = new Decimal(value).toFixed(2);
@@ -146,6 +152,10 @@ d('Deposits, guarantees and assets', () => {
     await posts(c, refund);
 
     const other = await purchaseInvoice(c.tx, w, { day: day('03-01'), amount: 70_000 });
+    // A tool that cancels something else is not told what this deposit or that journal is.
+    for (const tool of ['cdep_cancel', 'pay_cancel', 'cdep_refund_payment_cancel', 'vdep_refund_payment_cancel']) expectNothingTold(await ask(c, tool, { id: payment.id }));
+    const foreign = await c.tx.journalEntry.findFirstOrThrow({ where: { status: { not: 'Cancelled' }, items: { some: { partyId: w.supplierA.id, credit: 70_000 } } } });
+    expectNothingTold(await ask(c, 'vdep_refund_cancel', { id: payment.id, journalId: foreign.id }));
     const gone = await ask(c, 'pi_cancel', { id: other.id });
     expect(gone.summary).toMatchObject({ pihak: w.supplierA.name, tanggal: day('03-01') });
     const lines = await c.tx.purchaseInvoiceItem.findMany({ where: { purchaseInvoiceId: other.id } });
@@ -269,6 +279,70 @@ d('Stock, returns and production', () => {
     await reports(c.tx, [w.customer.id]);
   }), 170_000);
 
+  it('goods to cancel: a typed unit is no fact, and not after their item, warehouse or Customer changed', withWorld(async (c) => {
+    const w = await createSalesFlowWorld(c.tx, Y);
+    const rice = await addItem(c.tx, 'KETAN', w.accounts.inventory.id);
+    const second = await c.tx.party.create({ data: { name: 'IT-13A1b Customer B', partyType: 'Customer', isActive: true } });
+    await receiveStock(c.tx, w, { warehouseId: w.warehouseA.id, qty: 100, avg: 5_000, day: day('02-01') });
+    await receiveStock(c.tx, { ...w, item: rice }, { warehouseId: w.warehouseB.id, qty: 100, avg: 50_000, day: day('02-01') });
+    const unit = `kg ${CLAIM}`;
+    const send = async (method: string, path: string, body: Args) => {
+      const answer = await mcp.api(c.approver, method, path, body);
+      expect(answer.status, `${path} ${JSON.stringify(answer.body)}`).toBeLessThan(300);
+      return answer.body;
+    };
+    const line = (itemId: string, warehouseId: string) => [{ inventoryItemId: itemId, warehouseId, itemName: CLAIM, quantity: 10, unit }];
+    const note = { date: day('02-03'), partyId: w.customer.id, items: line(w.item.id, w.warehouseA.id) };
+    const goods = { nama: w.item.name, satuan: 'kg', qty: '10', teks: `${CLAIM} · ${unit}` };
+    const typed = { baris: [goods], peringatan: [{ code: 'satuan_beda' }] };
+
+    const { id } = await send('POST', '/delivery-orders', note);
+    for (const other of [{ ...note, items: line(rice.id, w.warehouseA.id) }, { ...note, items: line(w.item.id, w.warehouseB.id) }]) {
+      await receiveStock(c.tx, { ...w, item: other.items[0].inventoryItemId === rice.id ? rice : w.item }, { warehouseId: other.items[0].warehouseId, qty: 50, avg: 5_000, day: day('02-02') });
+      const seen = await ask(c, 'do_cancel', { id });
+      expect(seen.summary).toMatchObject(typed);
+      await send('PUT', `/delivery-orders/${id}`, other);
+      await refusedAsChanged(c, seen);
+      await send('PUT', `/delivery-orders/${id}`, note);
+    }
+    const buyer = await ask(c, 'do_cancel', { id });
+    await send('PUT', `/delivery-orders/${id}`, { ...note, partyId: second.id });
+    await refusedAsChanged(c, buyer);
+    expect(await c.tx.deliveryOrder.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'Submitted' });
+    // A corrected name is still the same Customer.
+    const last = await ask(c, 'do_cancel', { id });
+    await c.tx.party.update({ where: { id: second.id }, data: { name: 'IT-13A1b Customer B baru' } });
+    await approved(c, last);
+
+    const loose = { ...note, items: note.items.map((l) => ({ ...l, unit: `kg ${CLAIM}`.slice(0, 30) })) };
+    const temporary = await send('POST', '/temporary-delivery-notes', loose);
+    const waiting = await ask(c, 'tdn_cancel', { id: temporary.id });
+    expect(waiting.summary).toMatchObject({ baris: [{ nama: w.item.name, satuan: 'kg', qty: '10' }], peringatan: [{ code: 'satuan_beda' }] });
+    await send('PUT', `/temporary-delivery-notes/${temporary.id}`, { ...loose, items: [{ ...loose.items[0], inventoryItemId: rice.id }] });
+    await refusedAsChanged(c, waiting);
+
+    const stt = await send('POST', '/goods-receipts', { date: day('02-04'), partyId: w.supplier.id, items: [{ ...note.items[0], lockedUnitCost: 5_000 }] });
+    expect((await ask(c, 'gr_cancel', { id: stt.id })).summary).toMatchObject(typed);
+    const [received] = await c.tx.goodsReceiptItem.findMany({ where: { goodsReceiptId: stt.id } });
+    const back = await send('POST', '/purchase/returns', { date: day('02-05'), goodsReceiptId: stt.id, items: [{ goodsReceiptItemId: received.id, quantity: 10 }], reason: CLAIM });
+    expect((await ask(c, 'pret_cancel', { id: back.id })).summary).toMatchObject(typed);
+    await assertLedgerInvariant(c.tx, [w.item.id, rice.id]);
+    await reports(c.tx, [w.supplier.id]);
+  }), 170_000);
+
+  it('a sales order to cancel: not after its item changed at the same total', withWorld(async (c) => {
+    const w = await createSalesFlowWorld(c.tx, Y);
+    const rice = await addItem(c.tx, 'KETAN', w.accounts.inventory.id);
+    const body = (itemId: string) => ({ date: day('02-01'), partyId: w.customer.id, items: [{ inventoryItemId: itemId, itemName: 'IT-13A1b', quantity: 10, unit: 'kg', rate: 1_000 }] });
+    const created = await mcp.api(c.approver, 'POST', '/sales-orders', body(w.item.id));
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const { id } = created.body;
+    const waiting = await ask(c, 'so_cancel', { id });
+    expect((await mcp.api(c.approver, 'PUT', `/sales-orders/${id}`, body(rice.id))).status).toBe(200);
+    await refusedAsChanged(c, waiting);
+    await approved(c, await ask(c, 'so_cancel', { id }));
+  }), 120_000);
+
   it('a purchase return follows the invoice price; cancelling a Purchase Order and an STT', withWorld(async (c) => {
     const admin = await asAdmin(c, 'standard');
     const w = await createPurchaseFlowWorld(c.tx, Y);
@@ -304,8 +378,16 @@ d('Stock, returns and production', () => {
     const admin = await asAdmin(c, 'standard');
     const body = { date: worldDate(w), warehouseId: w.warehouseA.id, notes: CLAIM, inputs: [{ itemId: w.items.gkp.id, quantity: 1_000 }], outputs: [{ itemId: w.items.beras.id, quantity: 650 }], costs: [w.standards.konversi] };
     const { id } = (await mcp.call(admin.token, 'prod_draft_create', body)).body.data.draft;
+    // The rate comes from the standard and the materials from the stock average, not from the draft.
+    const cheap = await ask(admin, 'prod_draft_post', { id });
+    await c.tx.productionCostStandard.update({ where: { id: w.standards.konversi.standardId }, data: { defaultRate: 600 } });
+    await refusedAsChanged(admin, cheap);
+    const before = await ask(admin, 'prod_draft_post', { id });
+    await seedWorldStock(c.tx, w, 'gkp', 2_000, 9_000);
+    await refusedAsChanged(admin, before);
+    expect(await c.tx.productionRun.count({ where: { notes: CLAIM } })).toBe(0);
     const draft = await ask(admin, 'prod_draft_post', { id });
-    expect(draft.summary).toMatchObject({ tanggal: worldDate(w), baris: [{ arah: 'keluar', qty: '1000' }, { arah: 'masuk', qty: '650' }], peringatan: [{ code: 'rata_rata_bergerak' }] });
+    expect(draft.summary).toMatchObject({ tanggal: worldDate(w), baris: [{ arah: 'keluar', qty: '1000' }, { arah: 'masuk', qty: '650' }], peringatan: [{ code: 'nilai_perkiraan' }] });
     await posts(admin, draft);
     const run = await c.tx.productionRun.findFirstOrThrow({ where: { notes: CLAIM } });
     const edit = await ask(admin, 'prod_run_update', { id: run.id, ...body, outputs: [{ itemId: w.items.beras.id, quantity: 700 }] });
@@ -377,6 +459,40 @@ d('What a request only points at', () => {
     await approved(c, create);
     expect(await ask(c, 'rec_delete', { id })).toMatchObject({ amountState: 'tanpa_nilai', message: { withApprovalButtons: true } });
     await reports(c.tx);
+  }), 170_000);
+
+  it('a recurring journal: not after it was switched off or its schedule changed, and a broken one can be switched off', withWorld(async (c) => {
+    const w = await createRegisterWorld(c.tx, Y);
+    const { id, templateData } = await journalTemplate(w, { nextRunDay: day('06-30'), amount: 12_000, frequency: 'yearly' });
+    const template = () => c.tx.recurringTemplate.findUniqueOrThrow({ where: { id } });
+    const run = await ask(c, 'rec_execute', { id });
+    expect((await mcp.api(c.approver, 'DELETE', `/recurring/${id}`)).status).toBe(200);
+    await refusedAsChanged(c, run);
+    expect(await c.tx.journalEntry.count({ where: { sourceType: 'RECURRING', sourceKey: { contains: id } } })).toBe(0);
+    expect((await ask(c, 'rec_execute', { id })).summary.peringatan).toMatchObject([{ code: 'templat_nonaktif' }]);
+
+    const change = async (body: Args) => expect((await mcp.api(c.approver, 'PUT', `/recurring/${id}`, body)).status).toBe(200);
+    await change({ isActive: true });
+    const update = await ask(c, 'rec_update', { id, templateData });
+    expect(update.summary).toMatchObject({ rujukan: [{ jenis: 'Frekuensi', nomor: 'tahunan' }], peringatan: [{ code: 'posting_berkala' }] });
+    await change({ frequency: 'daily' });
+    await refusedAsChanged(c, update);
+    const daily = await ask(c, 'rec_update', { id, templateData, endDate: day('12-31') });
+    expect(daily.summary.rujukan).toEqual([{ jenis: 'Frekuensi', nomor: 'harian' }, { jenis: 'Jatuh tempo terakhir', nomor: day('12-31') }]);
+
+    // Stored before today's rules: every run fails, and switching it off is what is asked for.
+    await c.tx.recurringTemplate.update({ where: { id }, data: { templateData: { items: 'lama' } } });
+    const renamed = await ask(c, 'rec_update', { id, name: 'IT-13A1b' });
+    expect(renamed).toMatchObject({ amountState: 'tidak_diketahui', summary: { peringatan: [{ code: 'nilai_tidak_diketahui' }] } });
+    expect(renamed.summary.peringatan).toHaveLength(1);
+    expect((await ask(c, 'rec_update', { id, isActive: true })).summary.peringatan).toMatchObject([{ code: 'nilai_tidak_diketahui' }, { code: 'tidak_lolos' }]);
+    for (const [tool, args] of [['rec_update', { id, isActive: false }], ['rec_delete', { id }]] as const) {
+      const off = await ask(c, tool, args);
+      expect(off, tool).toMatchObject({ amountState: 'tanpa_nilai', message: { withApprovalButtons: true }, summary: { peringatan: [] } });
+      await approved(c, off);
+      expect(await template()).toMatchObject({ isActive: false });
+      await c.tx.recurringTemplate.update({ where: { id }, data: { isActive: true } });
+    }
   }), 170_000);
 
   it('a payment request: cancelled at its value, and nothing of it is told to a requester who may not open it', withWorld(async (c) => {

@@ -7,7 +7,7 @@ import { BusinessError } from '../utils/errors';
 import { hashArgs } from './callLog';
 import { ArgsError } from './execute';
 import { CANCEL_FAMILIES } from './requestCancels';
-import { DAILY_FAMILIES, DAILY_READERS, money, type CallInput, type ContentReader, type Family, type FamilyInput, type FamilySummary } from './requestFamilies';
+import { DAILY_FAMILIES, DAILY_READERS, money, type ContentReader, type Family, type FamilyInput, type FamilySummary, type ReaderInput } from './requestFamilies';
 import { FINANCE_FAMILIES } from './requestFinance';
 import { STOCK_FAMILIES } from './requestStock';
 
@@ -19,7 +19,7 @@ export interface BoundSummary extends FamilySummary {
 }
 
 export interface BoundFamily {
-  read: (input: CallInput) => Promise<BoundSummary>;
+  read: (input: ReaderInput) => Promise<BoundSummary>;
   /** Refuses a requester whom the route would not show the document. */
   mayRead?: (input: FamilyInput) => Promise<void>;
   /** Its value follows the stock average, which every posting of the item rounds. */
@@ -31,7 +31,7 @@ const BOUND: Readonly<Record<string, BoundFamily>> = { ...STOCK_FAMILIES, ...FIN
 interface Figures { rest: unknown; values: (string | null)[] }
 interface BoundContent { summary: FamilySummary; figures: Figures; slack: Decimal[]; refused: boolean }
 
-/** The summary without names, which may be corrected while the request waits; as JSON, because it is stored with the request. */
+/** The summary without names, which may be corrected while the request waits (a family puts the ids behind them in `fixed`); as JSON, because it is stored with the request. */
 function figuresOf({ state, tanggal, rujukan = [], lines = [], total, fixed }: BoundSummary): Figures {
   const figures: Figures = {
     // Lines with a value add up to the total, and are compared one by one.

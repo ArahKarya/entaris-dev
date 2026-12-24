@@ -5,13 +5,17 @@ import { resolveWarehouseId } from '../../utils/warehouseStock';
 import { estimateStockOut } from '../inventory/stockOutEstimate';
 import type { SubmitProductionRunInput } from '../productionRunSubmit';
 import { assertManualHppAllowed, loadProductionCostContext, resolveRunConversionCosts } from './productionCostContext';
-import { computeProductionCosting, type ProductionCosting } from './productionCosting';
+import { computeProductionCosting, type CostingCostLine, type ProductionCosting } from './productionCosting';
 
 type Tx = Prisma.TransactionClient;
 
 export interface ProductionEstimate {
   warehouseId: string;
   costing: ProductionCosting;
+  /** Conversion costs at the rate, side and basis they are posted with. */
+  costs: CostingCostLine[];
+  /** Per input, how far rounding alone may move its value. */
+  slack: Decimal[];
   /** One side of the journal: the materials and the conversion cost. */
   total: Decimal;
 }
@@ -35,5 +39,5 @@ export async function estimateProductionRun(db: Tx, body: SubmitProductionRunInp
     hppOverride: body.hppOverride,
   });
   const { inputCredits, toConversion, toCogs } = costing.journalPlan;
-  return { warehouseId, costing, total: inputCredits.reduce((sum, l) => sum.plus(l.amount), new Decimal(toConversion).plus(toCogs)) };
+  return { warehouseId, costing, costs: conversion.costs, slack: consumed.map((c) => c.slack), total: inputCredits.reduce((sum, l) => sum.plus(l.amount), new Decimal(toConversion).plus(toCogs)) };
 }

@@ -1,11 +1,15 @@
-// Summaries of the stock families: count, transfer, manual movement, returns and the edit of a production
-// run (requestFamilyTable.ts). What they value at the stock average uses the ledger's own rule.
+// Summaries of the stock families: count, transfer, manual movement, returns and posting or editing
+// production (requestFamilyTable.ts). What they value at the stock average uses the ledger's own rule.
 
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
 import { isInbound, manualMovementValue } from '../services/inventory/manualMovement';
 import { qtyAsOf } from '../services/inventory/stockAsOf';
 import { estimateStockOut, type EstimatedStockValue } from '../services/inventory/stockOutEstimate';
+import type { ProductionCosting } from '../services/production/productionCosting';
+import { estimateProductionRun } from '../services/production/productionEstimate';
+import { parseDraftPayload } from '../services/productionRunDraft';
+import type { SubmitProductionRunInput } from '../services/productionRunSubmit';
 import { previewPurchaseReturnInTx } from '../services/purchaseReturnSubmit';
 import { planSalesReturnInTx } from '../services/salesReturnPlan';
 import { CreateStockTransferSchema } from '../services/stockTransfer';
@@ -13,8 +17,9 @@ import {
   CreatePurchaseReturnSchema, CreateSalesReturnSchema, CreateStockMovementSchema, CreateStockOpnameSchema, UpdateProductionRunSchema, UpdateStockMovementSchema,
 } from '../utils/schemas';
 import { resolveWarehouseId } from '../utils/warehouseStock';
-import { dated, goodsLine, ids, money, namesOf, parseBody, productionLines, qtyText, refused, sum, text, warehouseNames, type CallInput, type Names } from './requestFamilies';
+import { dated, goodsLine, ids, money, namesOf, parseBody, postingDay, qtyText, refused, sum, text, warehouseNames, type CallInput, type Names, type ReaderInput } from './requestFamilies';
 import type { BoundFamily, BoundSummary } from './requestFamilyTable';
+import type { SummaryLine } from './requestSummary';
 
 const ZERO = new Decimal(0);
 
@@ -139,6 +144,30 @@ async function purchaseReturn(input: CallInput): Promise<BoundSummary> {
   };
 }
 
+/** Lines of a production run: the materials out and the results in, with their value when it is known. */
+async function productionLines(body: Pick<SubmitProductionRunInput, 'inputs' | 'outputs'>, warehouseId: string | null, costing?: ProductionCosting): Promise<SummaryLine[]> {
+  const [names, warehouses] = await Promise.all([namesOf(null, ids([...body.inputs, ...body.outputs].map((l) => l.itemId)), []), warehouseNames(ids([warehouseId]))]);
+  const lineOf = (arah: 'keluar' | 'masuk', costs?: readonly { totalValue: number }[]) => (l: { itemId: string; quantity: number }, i: number): SummaryLine => ({
+    ...names.item(l.itemId), arah, qty: qtyText(l.quantity), gudang: warehouses.get(warehouseId ?? ''), ...(costs ? { jumlah: money(costs[i].totalValue) } : {}),
+  });
+  return [...body.inputs.map(lineOf('keluar', costing?.inputLines)), ...body.outputs.map(lineOf('masuk', costing?.outputLines))];
+}
+
+/** The draft holds neither the rate of a cost standard nor the default warehouse: both are read again when it is posted. */
+async function productionDraft({ args, requesterId }: ReaderInput): Promise<BoundSummary> {
+  const draft = await prisma.productionRunDraft.findUnique({ where: { id: String(args.id) }, select: { payload: true } });
+  if (!draft) throw refused();
+  const body = parseDraftPayload(draft.payload);
+  const { warehouseId, costing, costs, slack, total } = await estimateProductionRun(prisma, body, requesterId);
+  return {
+    state: 'rupiah', total, tanggal: postingDay(body.date), lines: await productionLines(body, warehouseId, costing),
+    // The results carry the value of all materials together.
+    slack: [...slack, ...body.outputs.map(() => sum(slack))],
+    warnings: ['nilai_perkiraan', ...(body.allowNegativeStock ? ['stok_minus' as const] : [])],
+    fixed: { payload: draft.payload, warehouseId, costs: costs.map((c) => [c.costSide, c.basis, c.rate]) },
+  };
+}
+
 /** The new lines. Their value depends on the stock after the old run was taken back, so it is not known before. */
 async function productionEdit(input: CallInput): Promise<BoundSummary> {
   const body = parseBody(UpdateProductionRunSchema, input);
@@ -157,5 +186,6 @@ export const STOCK_FAMILIES: Readonly<Record<string, BoundFamily>> = {
   inv_mov_update: { read: dated(movementEdit) },
   sret_create: { read: dated(salesReturn) },
   pret_create: { read: purchaseReturn },
+  prod_draft_post: { read: productionDraft, rounded: true },
   prod_run_update: { read: dated(productionEdit) },
 };

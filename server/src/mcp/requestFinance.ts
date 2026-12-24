@@ -212,13 +212,20 @@ async function templateOf({ args }: CallInput) {
   return template;
 }
 
+const endDayOf = ({ endDate }: { endDate: Date | null }): string | null => endDate && businessDayOf(endDate);
+
 async function templateRun(input: CallInput): Promise<BoundSummary> {
   const [body, template] = [parseBody(ExecuteRecurringSchema, input), await templateOf(input)];
   const dueDay = body.occurrenceDate ?? businessDayOf(template.nextRunDate);
   const ran = await prisma.journalEntry.findFirst({ where: { sourceKey: sourceKeys.recurring(template.id, dueDay), status: { not: 'Cancelled' } }, select: { id: true } });
   if (ran || template.templateType !== 'journal') throw refused();
   const [summary, posting] = [await templateSummary(template.templateType, template.templateData), await postingDayFor(prisma, dueDay, { now: new Date() })];
-  return { ...summary, tanggal: posting.day, rujukan: [{ jenis: 'Jatuh tempo', nomor: dueDay }], states: ['occurrenceDate'] };
+  return {
+    ...summary, tanggal: posting.day, rujukan: [{ jenis: 'Jatuh tempo', nomor: dueDay }], states: ['occurrenceDate'],
+    // The route also runs a template that was switched off.
+    warnings: [...(template.isActive ? [] : ['templat_nonaktif' as const]), ...(summary.warnings ?? [])],
+    fixed: [summary.fixed, template.isActive, endDayOf(template)],
+  };
 }
 
 /** The scheduler posts a journal again on every due day, without another approval. */
@@ -229,17 +236,32 @@ async function templateCreate(input: CallInput): Promise<BoundSummary> {
   return repeated({ ...(await templateSummary(body.templateType, body.templateData)), tanggal: body.nextRunDate, states: ['nextRunDate'] });
 }
 
+const FREQUENCIES: Readonly<Record<string, string>> = { daily: 'harian', weekly: 'mingguan', monthly: 'bulanan', quarterly: 'triwulanan', yearly: 'tahunan' };
+
+/** The template as it will be. Its data may predate today's rules, and the route reads that again only for a new type, new data or a switch on. */
 async function templateUpdate(input: CallInput): Promise<BoundSummary> {
   const [body, template] = [parseBody(UpdateRecurringSchema, input), await templateOf(input)];
-  const summary = await templateSummary(body.templateType ?? template.templateType, body.templateData ?? template.templateData);
-  const after = { ...summary, tanggal: body.nextRunDate ?? businessDayOf(template.nextRunDate), states: ['nextRunDate'] };
-  return body.isActive ?? template.isActive ? repeated(after) : after;
+  const [type, data] = [body.templateType ?? template.templateType, body.templateData ?? template.templateData];
+  const isActive = body.isActive ?? template.isActive;
+  const checked = body.templateType !== undefined || body.templateData !== undefined || body.isActive === true;
+  const unread: BoundSummary = { state: isActive ? 'tidak_diketahui' : 'tanpa_nilai', fixed: data };
+  const summary = checked || parseTemplateData(type as RecurringTemplateType, data).success ? await templateSummary(type, data) : unread;
+  const frequency = body.frequency ?? template.frequency;
+  const endDay = body.endDate === undefined ? endDayOf(template) : body.endDate;
+  const after: BoundSummary = {
+    ...summary, tanggal: body.nextRunDate ?? businessDayOf(template.nextRunDate),
+    rujukan: [{ jenis: 'Frekuensi', nomor: FREQUENCIES[frequency] ?? '-' }, ...(endDay ? [{ jenis: 'Jatuh tempo terakhir', nomor: endDay }] : [])],
+    states: ['nextRunDate', 'frequency', ...(endDay ? ['endDate'] : [])],
+    fixed: [summary.fixed, type, frequency, body.dayOfMonth === undefined ? template.dayOfMonth : body.dayOfMonth, endDay, isActive],
+  };
+  return isActive ? repeated(after) : after;
 }
 
+/** Switching off reads no data, so a template that can no longer post is switched off too. */
 async function templateDelete(input: CallInput): Promise<BoundSummary> {
-  const template = await templateOf(input);
-  const { lines, fixed } = await templateSummary(template.templateType, template.templateData);
-  return { state: 'tanpa_nilai', lines, fixed };
+  const { templateType, templateData } = await templateOf(input);
+  const readable = parseTemplateData(templateType as RecurringTemplateType, templateData).success;
+  return { state: 'tanpa_nilai', lines: readable ? (await templateSummary(templateType, templateData)).lines : [], fixed: templateData };
 }
 
 export const FINANCE_FAMILIES: Readonly<Record<string, BoundFamily>> = {

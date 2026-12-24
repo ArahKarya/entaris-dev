@@ -1,5 +1,5 @@
 // The daily families of requestSummary.ts: payment, goods receipt, sales invoice, delivery note, journal,
-// cash book, paying a payment request and posting a production draft. Every figure comes from the formula
+// cash book and paying a payment request. Every figure comes from the formula
 // the tool's route posts with, and every name from the database. The other families are in requestStock.ts,
 // requestFinance.ts and requestCancels.ts; requestFamilyTable.ts lists them all.
 
@@ -15,10 +15,6 @@ import { unconfirmedVendorBills } from '../services/paymentRequest/vendorBillDup
 import { canViewRequest } from '../services/paymentRequestRules';
 import { paymentRequestViewer } from '../services/paymentRequestViewer';
 import { isOpeningDeposit } from '../services/paymentSubmit';
-import type { ProductionCosting } from '../services/production/productionCosting';
-import { estimateProductionRun } from '../services/production/productionEstimate';
-import { parseDraftPayload } from '../services/productionRunDraft';
-import type { SubmitProductionRunInput } from '../services/productionRunSubmit';
 import { sameUnit } from '../services/purchasing/poPricing';
 import { lineAmount, salesDocTotals } from '../services/salesDocTotals';
 import { ownRevenueAccountId } from '../services/salesInvoiceSubmit';
@@ -44,6 +40,11 @@ export interface FamilySummary extends Partial<Omit<RequestSummary, 'judul' | 'b
 export interface CallInput {
   tool: Pick<ToolDef, 'handler' | 'params'>;
   args: Record<string, unknown>;
+}
+
+/** Who asked is also who runs it once it is approved. */
+export interface ReaderInput extends CallInput {
+  requesterId: string;
 }
 
 export interface FamilyInput extends CallInput {
@@ -425,34 +426,8 @@ async function payRequest(input: FamilyInput): Promise<FamilySummary> {
   };
 }
 
-/** The content of a production draft is its whole body. */
-async function productionDraftContent(id: string) {
-  const draft = await prisma.productionRunDraft.findUnique({ where: { id }, select: { payload: true } });
-  return draft && { payload: draft.payload };
-}
-
-/** Lines of a production run: the materials out and the results in, with their value when it is known. */
-export async function productionLines(body: Pick<SubmitProductionRunInput, 'inputs' | 'outputs'>, warehouseId: string | null, costing?: ProductionCosting): Promise<SummaryLine[]> {
-  const [names, warehouses] = await Promise.all([namesOf(null, ids([...body.inputs, ...body.outputs].map((l) => l.itemId)), []), warehouseNames(ids([warehouseId]))]);
-  const lineOf = (arah: 'keluar' | 'masuk', costs?: readonly { totalValue: number }[]) => (l: { itemId: string; quantity: number }, i: number): SummaryLine => ({
-    ...names.item(l.itemId), arah, qty: qtyText(l.quantity), gudang: warehouses.get(warehouseId ?? ''), ...(costs ? { jumlah: money(costs[i].totalValue) } : {}),
-  });
-  return [...body.inputs.map(lineOf('keluar', costing?.inputLines)), ...body.outputs.map(lineOf('masuk', costing?.outputLines))];
-}
-
-async function productionDraft({ content, requester }: FamilyInput): Promise<FamilySummary> {
-  const draft = content as Awaited<ReturnType<typeof productionDraftContent>>;
-  if (!draft) throw new BusinessError('Draft produksi tidak ditemukan.');
-  const body = parseDraftPayload(draft.payload);
-  const { warehouseId, costing, total } = await estimateProductionRun(prisma, body, requester.id);
-  return {
-    state: 'rupiah', total, tanggal: postingDay(body.date), lines: await productionLines(body, warehouseId, costing),
-    warnings: ['rata_rata_bergerak', ...(body.allowNegativeStock ? ['stok_minus' as const] : [])],
-  };
-}
-
 export interface ContentReader {
-  read: (input: CallInput) => Promise<unknown>;
+  read: (input: ReaderInput) => Promise<unknown>;
   /** What must still be the same at the approval; null when nothing has to. */
   fixed: (content: unknown) => unknown;
   /** Whether content that is no longer what was `fixed` differs by rounding only. */
@@ -465,7 +440,6 @@ export const DAILY_READERS: Readonly<Record<string, ContentReader>> = {
   gr_create: { read: goodsReceiptContent, fixed: (content) => borrowedValues(content as GoodsReceiptContent), sameButRounding },
   kas_draft_posting: byId(cashBookContent),
   payreq_pay: byId(paymentRequestContent),
-  prod_draft_post: byId(productionDraftContent),
 };
 
 export const DAILY_FAMILIES: Readonly<Record<string, Family>> = {
@@ -476,7 +450,6 @@ export const DAILY_FAMILIES: Readonly<Record<string, Family>> = {
   je_create: journal,
   kas_draft_posting: cashBook,
   payreq_pay: payRequest,
-  prod_draft_post: productionDraft,
 };
 
 /**

@@ -65,7 +65,7 @@ describe('which tools state a value', () => {
     const all = [...Object.keys(FAMILIES), ...MASTER_DATA_TOOLS, ...Object.values(WITHOUT_SUMMARY).flat()];
     expect(all.filter((n) => !writes.some((t) => t.name === n))).toEqual([]);
     expect(all.length).toBe(new Set(all).size);
-    expect(Object.keys(DAILY_READERS).sort()).toEqual(['gr_create', 'kas_draft_posting', 'payreq_pay', 'prod_draft_post']);
+    expect(Object.keys(DAILY_READERS).sort()).toEqual(['gr_create', 'kas_draft_posting', 'payreq_pay']);
   });
 });
 
