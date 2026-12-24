@@ -54,6 +54,7 @@ let seq = 0;
 /** Class and choices of the toy script's rows, by the letter that ends the account number. */
 const ROWS: Record<string, { cls: RepairClass; choices?: string[] }> = {
   A: { cls: 'repair' }, B: { cls: 'repair' }, C: { cls: 'review', choices: ['skip', 'apply'] }, X: { cls: 'irreversible' },
+  P: { cls: 'repair' }, // stays in the plan once it is renamed
   L: { cls: 'repair', choices: ['reclass', 'leave'] }, V: { cls: 'irreversible', choices: ['void-split', 'void-only', 'skip'] },
 };
 /** Difference a row L takes away unless it is decided 'leave'. */
@@ -63,10 +64,11 @@ const DIFFERENCE = { scope: 'party' as const, role: 'AR', key: 'p1', label: 'PT 
 function toyScript(prefix: string, during?: (item: ApprovedRow) => Promise<void>): RepairScript {
   const read = async (db: Tx): Promise<RepairPlanRow[]> => {
     const found = await db.account.findMany({
-      where: { accountNumber: { startsWith: `${prefix}-` }, name: { not: FIXED } }, select: { accountNumber: true, name: true },
+      where: { accountNumber: { startsWith: `${prefix}-` }, OR: [{ name: { not: FIXED } }, { accountNumber: { endsWith: '-P' } }] }, select: { accountNumber: true, name: true },
     });
     return found.map((a) => {
-      const { cls, choices } = a.name === CLOSED ? { cls: 'closed-year' as const } : { choices: undefined, ...ROWS[a.accountNumber.slice(-1)] };
+      const settled = a.name === CLOSED ? 'closed-year' as const : a.name === FIXED ? 'handled-elsewhere' as const : null;
+      const { cls, choices } = settled ? { cls: settled } : { choices: undefined, ...ROWS[a.accountNumber.slice(-1)] };
       return {
         key: a.accountNumber, cls, choices, action: 'rename', fingerprint: rowFingerprint(cls, 'rename', a), fiscalYear: null, yearClosed: false,
         originFiscalYear: null, originClosed: false, amount: null, detail: { document: a.accountNumber },
@@ -532,19 +534,19 @@ d('command line', () => {
     expect(await findApprovedRuns(prisma, approvalHash)).toEqual([{ runId, script: SCRIPT, ended: true }]);
   });
 
-  it('a resumed run with nothing left to write is still ended', async () => {
-    const prefix = await accounts('A');
+  it.each([['A', 'gone from the plan', 0], ['P', 'listed as handled elsewhere', 1]])('a resumed run with nothing left to write is still ended (row %s, %s)', async (letter, _state, code) => {
+    const prefix = await accounts(letter);
     const toy = toyScript(prefix);
-    await cli(toy, ['--out', file('8.csv')]);
-    const approvalHash = manifestOf('8.manifest.json').approvalHash ?? '';
-    const runId = `${TAG}-tanpa-akhir`;
+    await cli(toy, ['--out', file(`8${letter}.csv`)]);
+    const approvalHash = manifestOf(`8${letter}.manifest.json`).approvalHash ?? '';
+    const runId = `${TAG}-tanpa-akhir-${letter}`;
     await auditRow(REPAIR_RUN, runId, approvalHash);
-    await prisma.account.update({ where: { accountNumber: `${prefix}-A` }, data: { name: FIXED } });
-    const resumed = await cli(toy, [...memo('8.manifest.json', approvalHash.slice(0, 12)), '--resume', runId, '--out', file('8a.csv')], { audit });
-    expect(resumed.code, resumed.text).toBe(0);
-    expect(resumed.text).toContain(`changed since (1): ${prefix}-A`);
+    await prisma.account.update({ where: { accountNumber: `${prefix}-${letter}` }, data: { name: FIXED } });
+    const resumed = await cli(toy, [...memo(`8${letter}.manifest.json`, approvalHash.slice(0, 12)), '--resume', runId, '--out', file(`8${letter}-a.csv`)], { audit });
+    expect(resumed.code, resumed.text).toBe(code);
+    expect(resumed.text).toContain(`changed since (1): ${prefix}-${letter}`);
     expect(await findApprovedRuns(prisma, approvalHash)).toEqual([{ runId, script: SCRIPT, ended: true }]);
-    expect(readCsv(readFileSync(file('8a.csv'), 'utf8'))).toEqual([expect.objectContaining({ key: `${prefix}-A`, applied: 'left-the-plan', run_id: runId })]);
+    expect(readCsv(readFileSync(file(`8${letter}-a.csv`), 'utf8'))).toEqual([expect.objectContaining({ key: `${prefix}-${letter}`, applied: 'left-the-plan', run_id: runId })]);
   });
 
   it('ends the run even when its result file cannot be written', async () => {

@@ -72,6 +72,12 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     decisionKey: '<accountId>-<cause>-<side>-<fiscalYearId>', undo: 'full', undoBlockedBy: [],
   },
   {
+    // --phase party in R6a, --phase rest in R7 and R8.
+    script: 'e11-correction-journals', runbook: [{ stage: 'R6a', order: 2 }, { stage: 'R7', order: 1 }, { stage: 'R8', order: 5 }], lockSteps: [1, 3, 4],
+    detection: ['AR vs Subledger', 'AP vs Subledger', 'Customer Deposit vs Subledger', 'the source named in the finding column'],
+    decisionKey: '<key-of-corrections.csv>', undo: 'full', undoBlockedBy: [],
+  },
+  {
     script: 'e11-fixed-asset-register', runbook: [{ stage: 'R8', order: 2 }], lockSteps: [3, 4],
     detection: ['Fixed Assets vs GL', 'Depreciation Journals', 'asset-gl', 'depreciation-orphans'],
     // A voided depreciation, and a catch-up that posts depreciation along, cannot be taken back.

@@ -247,12 +247,19 @@ async function heldOn(tx: Tx, day: string, accountId: string, facts: AccountFact
   return facts.rootType === 'ASSET' || facts.rootType === 'EXPENSE' ? held : held.neg();
 }
 
+/** What is left of a balance once the `pending` lines on it are posted; lines that would add to it do not count. */
+function heldAfter(held: Decimal, pending: readonly RepairJournalLine[], accountId: string, party: string | null | undefined): Decimal {
+  const own = pending.filter((l) => l.accountId === accountId && (party === undefined || (l.partyId ?? null) === party));
+  const taken = own.reduce((sum, l) => sum.add((held.isNeg() ? l.debit : l.credit) ?? 0), new Decimal(0));
+  return held.isNeg() ? Decimal.min(held.add(taken), 0) : Decimal.max(held.minus(taken), 0);
+}
+
 /**
  * The `from` lines may only bring what the account holds closer to zero, on the day of the journal and
  * today. Lines on the same balance count together. A posting holds the account rows.
  */
 async function assertFromBalances(
-  tx: Tx, input: Pick<RepairJournalInput, 'date' | 'now'>, { lines, accounts, roles }: PreparedJournal,
+  tx: Tx, input: Pick<RepairJournalInput, 'date' | 'now'>, { lines, accounts, roles }: PreparedJournal, pending: readonly RepairJournalLine[] = [],
 ): Promise<void> {
   const days = new Set([businessDay(repairDate(input)), businessToday(input.now)]);
   const taken = new Map<string, { accountId: string; party: string | null | undefined; debit: Decimal; credit: Decimal }>();
@@ -266,7 +273,7 @@ async function assertFromBalances(
     const facts = accounts.get(accountId);
     if (!facts) continue;
     for (const day of days) {
-      const held = await heldOn(tx, day, accountId, facts, party);
+      const held = heldAfter(await heldOn(tx, day, accountId, facts, party), pending, accountId, party);
       if (credit.lte(Decimal.max(held, 0)) && debit.lte(Decimal.max(held.neg(), 0))) continue;
       throw new BusinessError(
         `Akun ${facts.accountNumber} ${facts.name} hanya memegang ${held.toFixed(2)} (debit - kredit) per ${day}; baris asal tidak boleh mengambil debit ${debit.toFixed(2)} dan kredit ${credit.toFixed(2)}.`,
@@ -288,14 +295,17 @@ async function numberUnderAccountLocks(tx: Tx, date: Date, accountIds: readonly 
 /**
  * Why postRepairJournal would refuse these lines now, or null: the dry-run's side of the same checks.
  * It takes no lock, so it runs in a READ ONLY transaction, and leaves out the period, which a dry-run
- * reads without locks as well.
+ * reads without locks as well. `pending`: lines of the journals the same run posts before this one, so
+ * that two of them do not take the same balance.
  */
-export async function checkRepairJournal(tx: Tx, input: RepairJournalShape): Promise<BusinessError | null> {
+export async function checkRepairJournal(
+  tx: Tx, input: RepairJournalShape & { pending?: readonly RepairJournalLine[] },
+): Promise<BusinessError | null> {
   try {
     const prepared = await prepareJournal(tx, input);
     await assertPostableAccounts(tx, prepared.ids, DOCUMENT_RULE, { lineRules: prepared.lineRules });
     await assertRepairParties(tx, prepared.lines, prepared.roles);
-    await assertFromBalances(tx, input, prepared);
+    await assertFromBalances(tx, input, prepared, input.pending);
     return null;
   } catch (err) {
     if (err instanceof BusinessError) return err;

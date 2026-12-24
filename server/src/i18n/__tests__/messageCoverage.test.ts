@@ -187,6 +187,13 @@ const IGNORED = new Set<string>([
   'Journal {0} changed under the lock: {1} journal and {2} of {3} ledger rows left to move',
   'No fiscal year holds the date of journal {0}',
   'The audit row of {0} names no fiscal year to restore',
+  // scripts/repair/e11-correction-journals.ts (services/repair/correctionJournals.ts, correctionGroups.ts), CLI only.
+  'Refused: the corrections CSV has no line',
+  'Refused: the corrections CSV cannot be posted, nothing was: {0}',
+  'Not a row of {0}: {1}',
+  '{0} has no journal to post',
+  '{0} was posted by another run meanwhile',
+  'Refused: with these decisions other keys are judged differently and would not be posted: {0}. Decide skip for them, or write skip for the keys left out into the corrections CSV and start again',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
