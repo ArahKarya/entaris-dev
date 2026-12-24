@@ -22,7 +22,8 @@ export const APPROVAL_BUSY = 'APPROVAL_BUSY';
 export const APPROVAL_BUSY_MESSAGE = 'Pengajuan sedang diproses, coba lagi.';
 
 export interface ApprovalDecisionClaim {
-  status: 'Approved' | 'Rejected' | 'NeedsRevision';
+  /** Withdrawn, Expired: closed without a decision (approvalWithdraw.ts, mcp/requestExpiry.ts). */
+  status: 'Approved' | 'Rejected' | 'NeedsRevision' | 'Withdrawn' | 'Expired';
   approvedBy?: string;
   rejectedBy?: string;
   notes?: string;

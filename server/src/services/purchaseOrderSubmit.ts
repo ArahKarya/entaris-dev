@@ -207,11 +207,11 @@ export async function submitPurchaseOrderDraftInTx(tx: Tx, poId: string, userId:
   return { po: updated, approvalRequest: request };
 }
 
-/** Approval decided (from approvalDecision): approve → Submitted, else back to Draft. */
+/** Approval decided (from approvalDecision): approve → Submitted, else back to Draft; withdrawn by its requester → a Draft like before it was submitted. */
 export async function applyPurchaseOrderApprovalDecisionInTx(
   tx: Tx,
   poId: string,
-  decision: 'approve' | 'reject' | 'revise',
+  decision: 'approve' | 'reject' | 'revise' | 'withdraw',
   note?: string,
 ) {
   const po = await tx.purchaseOrder.findUnique({ where: { id: poId } });
@@ -227,7 +227,7 @@ export async function applyPurchaseOrderApprovalDecisionInTx(
   }
   return tx.purchaseOrder.update({
     where: { id: poId },
-    data: { approvalStatus: PO_APPROVAL_REJECTED, approvalNote: note || null },
+    data: decision === 'withdraw' ? { approvalStatus: null, approvalNote: null } : { approvalStatus: PO_APPROVAL_REJECTED, approvalNote: note || null },
   });
 }
 

@@ -111,7 +111,7 @@ d.each([['guard options never set', false], ['P12: every guard option on, then o
         }
       }
       expect(wrong).toEqual([]);
-      expect(checked).toBe(538 * 3 * 3 * 2 * 2);
+      expect(checked).toBe(539 * 3 * 3 * 2 * 2);
     });
   }, 120_000);
 

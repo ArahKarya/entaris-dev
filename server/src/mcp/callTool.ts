@@ -4,6 +4,7 @@
 
 import type { McpToken, Prisma } from '@prisma/client';
 import { logger } from '../lib/logger';
+import { prisma } from '../lib/prisma';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { emitCall } from './callBus';
 import { buildCard, type CardHint } from './cards';
@@ -14,7 +15,7 @@ import {
 } from './callLog';
 import type { ActorContext } from './context';
 import { callHandler, ArgsError, missingRequired, validateArgs } from './execute';
-import { findBadIds, formatBadIds } from './idShape';
+import { findBadIds, formatBadIds, isEntityId } from './idShape';
 import { findMissingIds, formatMissingIds } from './idExists';
 import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './meta';
 import { nextStepsFor } from './nextSteps';
@@ -23,11 +24,12 @@ import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
-import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
+import { APPROVAL_LIST_TOOL, approvedTwinWarning, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, sameRequestMessage, settleRecorded, warningFor } from './retry';
 import { allowedToolsFor, asksDocumentApproval, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
 import { entarisLink } from '../services/approvalGate';
+import { closeReplacedInTx } from '../services/approvalWithdraw';
 import { BusinessError } from '../utils/errors';
 import { HUMAN_ONLY } from './constants';
 
@@ -44,6 +46,8 @@ interface Outcome {
   approvalId?: string;
   error?: string;
   card?: CardHint;
+  /** For `peringatan`. */
+  warning?: string;
   /** id baris mcp_call_logs bila sudah ditulis runDomainTool. */
   logId?: string;
 }
@@ -61,12 +65,13 @@ function toCallToolResult(r: AgentResult): CallToolResult {
 const isUsableKey = (v: unknown): v is string => typeof v === 'string' && v.length >= 1 && v.length <= 100;
 
 /**
- * Arguments of a tool in panggil_tool; the two retry arguments also count beside `args`. A key there
+ * Arguments of a tool in panggil_tool; those about the call itself also count beside `args`. A key there
  * that cannot be used is ignored, as before it counted: some engines fill unused fields with null.
  */
 function innerArgs(outer: Record<string, unknown>): Record<string, unknown> {
-  const { idempotencyKey, sudahDicek } = outer;
-  return { ...(isUsableKey(idempotencyKey) ? { idempotencyKey } : {}), ...(sudahDicek === undefined ? {} : { sudahDicek }), ...(isPlainObject(outer.args) ? outer.args : {}) };
+  const { idempotencyKey, sudahDicek, menggantikan, memangKembar } = outer;
+  const aboutCall = Object.fromEntries(Object.entries({ sudahDicek, menggantikan, memangKembar }).filter(([, v]) => v !== undefined));
+  return { ...(isUsableKey(idempotencyKey) ? { idempotencyKey } : {}), ...aboutCall, ...(isPlainObject(outer.args) ? outer.args : {}) };
 }
 
 const fromMeta = (m: MetaResult): AgentResult => ({ isError: m.isError, structured: m.structured, text: JSON.stringify(m.structured) });
@@ -154,6 +159,10 @@ interface CheckedCall {
   idempotencyKey?: string;
   /** The agent says it checked the data of an earlier uncertain call. */
   checked: boolean;
+  /** `menggantikan`: the person's own request this call takes the place of. */
+  replaces?: string;
+  /** `memangKembar`: an identical request on purpose. */
+  intendedTwin: boolean;
 }
 
 /** Refusal of something an option of the Admin leaves to people, with the screen where they do it. */
@@ -194,9 +203,13 @@ async function checkDomainCall(
     return { ok: false, risk: tool.risk, outcome: { result: errorResult('Tidak dijalankan: pilihan pengaman AIRA sedang tidak terbaca. Coba lagi sebentar; bila berulang hubungi admin.'), decision: 'error', httpStatus: 503, error: 'guards_unreadable' } };
   }
 
-  const { idempotencyKey, sudahDicek, ...args } = rawArgs;
+  const { idempotencyKey, sudahDicek, menggantikan, memangKembar, ...args } = rawArgs;
   if (idempotencyKey !== undefined && !isUsableKey(idempotencyKey)) {
     return { ok: false, risk: tool.risk, outcome: { result: errorResult('idempotencyKey harus teks 1-100 karakter.'), decision: 'error', httpStatus: 400, error: 'bad_idempotency_key' } };
+  }
+  const replaces = tool.risk === 'read' || menggantikan === null || menggantikan === '' ? undefined : menggantikan;
+  if (replaces !== undefined && !(typeof replaces === 'string' && isEntityId(replaces))) {
+    return { ok: false, risk: tool.risk, outcome: { result: errorResult('menggantikan harus approvalId permintaan Anda sendiri (lihat appr_requests_list dengan mine: true).'), decision: 'error', httpStatus: 400, error: 'bad_replaced_id' } };
   }
   const missing = missingRequired(tool, args);
   if (missing.length) {
@@ -213,7 +226,13 @@ async function checkDomainCall(
   if (badIds.length) {
     return { ok: false, risk: tool.risk, outcome: { result: errorResult(`Argumen tidak valid: ${formatBadIds(badIds)}.`), decision: 'error', httpStatus: 400, error: 'invalid_id' } };
   }
-  return { ok: true, call: { entry, verdict, args, idempotencyKey: tool.risk === 'read' ? undefined : idempotencyKey, checked: String(sudahDicek) === 'true' } };
+  return {
+    ok: true,
+    call: {
+      entry, verdict, args, idempotencyKey: tool.risk === 'read' ? undefined : idempotencyKey, checked: String(sudahDicek) === 'true',
+      replaces, intendedTwin: String(memangKembar) === 'true',
+    },
+  };
 }
 
 /** Separate from checkDomainCall: a repeated delete gets its first answer, not "ID not found". */
@@ -320,7 +339,8 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
     ref: ctx.actor.ref ?? null,
   };
   // What such a route records first is a request for approval, not the document.
-  const readTool = (await asksDocumentApproval(ctx.actor.role, name)) ? APPROVAL_LIST_TOOL : readToolFor(tool);
+  const documentRequest = await asksDocumentApproval(ctx.actor.role, name);
+  const readTool = documentRequest ? APPROVAL_LIST_TOOL : readToolFor(tool);
   let rowId: string | undefined;
   if (idempotencyKey) {
     const claim = await claimIdempotency({ ...log, decision: 'inflight', idempotencyKey });
@@ -360,8 +380,8 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
 
   if (!rowId && checked.call.verdict.decision === 'execute') rowId = await openCall({ ...log, decision: 'inflight' });
   const routeKey = rowId && routeKeyOf({ id: rowId, actorUserId: ctx.actor.id, idempotencyKey: idempotencyKey ?? null });
-  const outcome = await execute(ctx, checked.call, { routeKey, readTool });
-  const peringatan = outcome.result.isError ? undefined : [past.afterCheck, warningFor(past.earlier, readTool)].filter(Boolean).join(' ');
+  const outcome = await execute(ctx, checked.call, { routeKey, readTool, documentRequest });
+  const peringatan = outcome.result.isError ? undefined : [past.afterCheck, warningFor(past.earlier, readTool), outcome.warning].filter(Boolean).join(' ');
   return finish(peringatan ? { ...outcome, result: withFields(outcome.result, { peringatan }) } : outcome);
 }
 
@@ -375,8 +395,29 @@ async function withExtras(ctx: CallContext, name: string, args: Record<string, u
   return { ...o, ...(card ? { card } : {}), result: withFields(o.result, fields) };
 }
 
+type Session = Parameters<typeof closeReplacedInTx>[1];
+
+/**
+ * Before a call that runs at once: its route cannot close the old request in its own transaction, and
+ * the other way round both could be recorded. When the route then refuses the call, the answer says
+ * that the old request is closed.
+ */
+async function closeBeforeRun(ctx: CallContext, tool: string, replaces: string): Promise<void> {
+  const session: Session = { userId: ctx.actor.id, role: ctx.actor.role, via: 'mcp', mcpTokenId: ctx.token.id, mcpTool: tool };
+  await prisma.$transaction((tx) => closeReplacedInTx(tx, session, replaces, { runsAtOnce: true }));
+}
+
+const CLOSED_ALREADY = 'Permintaan lama yang digantikan sudah ditarik. Perbaiki panggilan ini lalu kirim lagi.';
+
+interface RunOptions {
+  routeKey?: string;
+  readTool?: string;
+  /** The route makes a request for the document, and closes the replaced one in the same transaction. */
+  documentRequest?: boolean;
+}
+
 /** Queues the call or runs its route. Never throws; an outcome nobody knows is `uncertain`. */
-async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idempotencyKey }: CheckedCall, { routeKey, readTool }: { routeKey?: string; readTool?: string } = {}): Promise<Outcome> {
+async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idempotencyKey, replaces, intendedTwin }: CheckedCall, { routeKey, readTool, documentRequest }: RunOptions = {}): Promise<Outcome> {
   const queued = verdict.decision === 'queue';
   const uncertain = (error: string, res?: { status: number; structured: Record<string, unknown> }): Outcome => ({
     result: needsCheckResult({
@@ -393,16 +434,30 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
         tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, ref: ctx.actor.ref,
         ...(idempotencyKey ? { idempotencyKey } : {}),
         ...(verdict.heldBy ? { heldBy: verdict.heldBy } : {}),
+        ...(replaces ? { replaces } : {}),
+        ...(intendedTwin ? { intendedTwin } : {}),
       });
-      return { result: pendingApproval(q.approvalId, q.confirm, verdict.heldBy), decision: 'queued', approvalId: q.approvalId };
+      const result = withFields(pendingApproval(q.approvalId, q.confirm, q.heldBy), {
+        ...(q.expiresAt ? { berlaku_sampai: q.expiresAt } : {}),
+        ...(replaces ? { menggantikan: replaces } : {}),
+        ...(q.sameAs ? { sudah_diajukan: true, message: sameRequestMessage(q.sameAs) } : {}),
+      });
+      return { result, decision: 'queued', approvalId: q.approvalId, ...(q.approvedTwin ? { warning: approvedTwinWarning(q.approvedTwin) } : {}) };
     }
+
+    const closedBefore = !!replaces && !documentRequest;
+    if (closedBefore) await closeBeforeRun(ctx, tool.name, replaces);
 
     const res = await callHandler({
       tool, args,
       actor: { id: ctx.actor.id, role: ctx.actor.role },
       tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, idempotencyKey: routeKey,
+      replaces: documentRequest ? replaces : undefined,
     });
-    const formatted = formatHandlerResult(res);
+    const answer = formatHandlerResult(res);
+    const formatted = !replaces ? answer
+      : res.ok ? withFields(answer, { menggantikan: replaces })
+        : closedBefore ? { ...answer, structured: { ...answer.structured, menggantikan: replaces, petunjuk: CLOSED_ALREADY }, text: `${answer.text} ${CLOSED_ALREADY}` } : answer;
     const error = res.ok ? undefined : String(formatted.structured.error ?? '');
     const code = res.body.kind === 'json' && isPlainObject(res.body.data) ? res.body.data.code : undefined;
     if (tool.risk !== 'read' && !res.ok && isUncertainFailure(res.status, typeof code === 'string' ? code : undefined)) {
@@ -415,7 +470,7 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
     if (err instanceof ArgsError) {
       return { result: errorResult(err.message), decision: 'error', httpStatus: 400, error: err.message };
     }
-    // Only queueToolCall throws one: the request was refused and nothing was recorded.
+    // From making a request or closing the replaced one: refused, and nothing was recorded or run.
     if (err instanceof BusinessError) {
       return { result: errorResult(err.message, { code: err.code }), decision: 'denied', httpStatus: err.status, error: err.code ?? err.message };
     }

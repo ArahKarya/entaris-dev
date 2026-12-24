@@ -11,6 +11,7 @@ import { documentNumberOf } from './docLabels';
 import { explainExecutionError } from './idShape';
 import { approvalSnapshotWhere } from '../services/approvalClaim';
 import { AI_TOOL_EXECUTING } from './constants';
+import { waitsAgain } from './requestAge';
 import { AIRA_NEEDS_CHECK, NEEDS_CHECK_MESSAGE, markNeedsCheck } from './needsCheck';
 
 export interface AiToolApprovalOutcome {
@@ -26,7 +27,7 @@ export interface AiToolApprovalOutcome {
 }
 
 /** The request in the server's own words: `confirm` also holds what the agent wrote in the arguments. */
-async function requestSubject(payload: QueuedToolPayload | null): Promise<string> {
+export async function requestSubject(payload: QueuedToolPayload | null): Promise<string> {
   if (!payload?.tool) return 'Permintaan AIRA';
   const number = await documentNumberOf(payload.handler, payload.args ?? {});
   return `Permintaan AIRA (${payload.tool}${number ? ` ${number}` : ''})`;
@@ -62,7 +63,7 @@ export async function approveQueuedToolCall(
   if (!exec.ok) {
     // Tak ada efek (handler menolak / aktor tak valid) → kembali Pending; approver boleh menolak.
     const reason = explainExecutionError(exec.error ?? 'Eksekusi gagal.');
-    const failed = { ...(original ?? {}), lastError: reason, lastErrorAt: new Date().toISOString() };
+    const failed = { ...(original ?? {}), ...waitsAgain(original), lastError: reason, lastErrorAt: new Date().toISOString() };
     await prisma.approvalRequest.update({
       where: { id: request.id },
       data: { status: 'Pending', payload: failed as unknown as Prisma.InputJsonValue },

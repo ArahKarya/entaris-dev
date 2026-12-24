@@ -74,11 +74,17 @@ export interface OpnameStockChange {
   systemStock: string;
 }
 
+const NAMED_LINES = 5;
+/** Each line with the stock it was counted against and the stock of now: whoever only reads the message (an approver, an agent) knows what to count again. */
+const changedLines = (items: OpnameStockChange[]): string =>
+  items.slice(0, NAMED_LINES).map((i) => `${i.itemName}: ${i.expectedSystemStock} menjadi ${i.systemStock}`).join(', ')
+  + (items.length > NAMED_LINES ? `, dan ${items.length - NAMED_LINES} lainnya` : '');
+
 /** OPNAME_STOCK_CHANGED with the changed lines, so the form can mark and refresh them. */
 export class OpnameStockChangedError extends BusinessError {
   constructor(readonly items: OpnameStockChange[]) {
     super(
-      `Stok sistem ${items.length} item berubah sejak form dibuka (${items.map((i) => i.itemName).join(', ')}). Muat ulang stok sistem lalu periksa lagi barisnya.`,
+      `Stok sistem ${items.length} item berubah sejak form dibuka (${changedLines(items)}). Muat ulang stok sistem lalu periksa lagi barisnya.`,
       OPNAME_STOCK_CHANGED,
       409,
     );

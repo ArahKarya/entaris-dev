@@ -164,6 +164,13 @@ export async function checkedWarning(rows: readonly McpCallLog[], readTool: stri
   return parts.length ? `${parts.join(' ')} Periksa dengan ${readTool} dan beri tahu pengguna.` : undefined;
 }
 
+/** `message` when an identical request answers for the call. */
+export const sameRequestMessage = (at: Date): string => `Tidak diajukan lagi: permintaan yang sama persis sudah diajukan pukul ${clock(at)} dan belum selesai. Beri tahu pengguna bahwa permintaan itu masih diproses. `
+  + 'Hanya bila pengguna memang menginginkan transaksi kedua yang sama, kirim lagi dengan memangKembar: true dan idempotencyKey baru.';
+
+/** Warning on a request identical to one that was approved a moment ago. */
+export const approvedTwinWarning = (at: Date): string => `Sama persis dengan permintaan pukul ${clock(at)} yang sudah disetujui. Bila ini pengulangan, tarik yang baru ini dengan appr_withdraw, dan beri tahu pengguna.`;
+
 /** Warning on a call that runs although an earlier one deserves a look. */
 export function warningFor({ otherUnknown, twin }: EarlierCalls, readTool: string): string | undefined {
   const parts = [

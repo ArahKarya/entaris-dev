@@ -136,7 +136,7 @@ function afterRequest(r: Rec, actorId: string, resent?: Resent): NextStep[] {
   switch (r.status) {
     case 'Pending':
       return lookAt(id, fromAgent && payload.lastError
-        ? 'Sudah disetujui tetapi gagal dijalankan (payload.lastError), dan masih menunggu. Sampaikan sebabnya; sesudah sebabnya beres, pemutus bisa menyetujuinya lagi. Jangan mengirim ulang panggilannya.'
+        ? 'Sudah disetujui tetapi gagal dijalankan (payload.lastError), dan masih menunggu. Sampaikan sebabnya; sesudah sebabnya beres, pemutus bisa menyetujuinya lagi. Jangan mengirim ulang panggilannya. Bila isinya yang harus berubah, kirim panggilan yang benar dengan menggantikan: id ini.'
         : fromAgent ? CALL_WAITS : DOCUMENT_WAITS);
     case AI_TOOL_EXECUTING:
       return lookAt(id, 'Sedang dijalankan. Cek lagi sebentar.');

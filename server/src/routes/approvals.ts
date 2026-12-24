@@ -23,6 +23,7 @@ import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, AP
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
 import { assertSameScheduleMaker, requestOriginInTx } from '../services/approvalOrigin';
+import { WITHDRAWN, withdrawOwnRequestInTx } from '../services/approvalWithdraw';
 import { listApprovalRequests, parseApprovalRequestQuery } from '../services/approvalRequestList';
 import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from '../services/approvalRequestDocument';
 import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
@@ -434,6 +435,23 @@ router.post('/requests/:id/resolve-check', requireCap('approval.decide'), async 
     }
     logger.error({ err: error, requestId: req.params.id }, 'resolve-check failed');
     res.status(500).json({ error: 'Gagal memproses Perlu Cek.' });
+  }
+});
+
+const WithdrawSchema = z.object({ notes: z.string().trim().max(500, 'Alasan paling panjang 500 karakter.').nullish() });
+
+// POST /requests/:id/withdraw: the requester takes back a request nobody has approved, of any type.
+// Needs no approval.decide: nothing is decided, and nothing was carried out.
+router.post('/requests/:id/withdraw', async (req: AuthRequest, res) => {
+  const parsed = WithdrawSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
+  const id = req.params.id as string;
+  try {
+    await prisma.$transaction((tx) => withdrawOwnRequestInTx(tx, req.user!, id, parsed.data.notes ?? ''));
+    logger.info({ requestId: id, by: req.user!.userId }, 'Approval request withdrawn by its requester');
+    res.json({ ok: true, id, status: WITHDRAWN });
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /approvals/requests/:id/withdraw', 'Gagal menarik pengajuan.');
   }
 });
 

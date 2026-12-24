@@ -139,6 +139,12 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Ada pengajuan orang lain yang menunggu keputusan. Peran Anda boleh memutusnya, tetapi belum boleh membukanya. Minta Admin menambahkan hak \"Lihat semua pengajuan\" ke peran Anda.": "A request of somebody else is waiting for a decision. Your role may decide it, but may not open it yet. Ask an Admin to add the right \"Lihat semua pengajuan\" (see all requests) to your role.",
   "🔔 Persetujuan: permintaan jadwal Anda belum ada pemutusnya": "🔔 Approvals: nobody can decide a request of your schedule",
   "Ada permintaan dari jadwal yang Anda buat yang menunggu keputusan, tetapi belum ada orang yang bisa membuka dan memutusnya. Anda sendiri tidak lagi punya hak \"Lihat semua pengajuan\". Beri tahu Admin.": "A request of a schedule you made is waiting for a decision, but nobody can open and decide it yet. You no longer have the right \"Lihat semua pengajuan\" (see all requests) yourself. Tell an Admin.",
+  "{0} tidak diputus dalam {1} hari, jadi ditutup tanpa dijalankan. Ajukan lagi bila masih diperlukan.": "{0} was not decided within {1} days, so it was closed without running. Submit it again if it is still needed.",
+  "Gagal menolak.": "Could not reject.",
+  "Alasan paling panjang 500 karakter.": "The reason can be at most 500 characters.",
+  "Gagal menarik pengajuan.": "Could not withdraw the request.",
+  "Tidak dijalankan: permintaan itu sudah digantikan permintaan lain. Cari penggantinya di antara permintaan Anda, lalu ganti yang itu.": "Not run: another request already replaced that one. Find the replacement among your requests and replace that one.",
+  "Tidak dijalankan: permintaan yang akan digantikan sudah disetujui atau sedang dijalankan. Cek hasilnya dulu.": "Not run: the request to be replaced was already approved or is running. Check its result first.",
   "Ini dibuat jadwal milik orang lain, jadi hanya jadwal buatan orang itu yang bisa mengubah atau mengajukannya. Jangan membuat salinannya; beri tahu pembuat jadwalnya.": "This was made by a schedule of somebody else, so only a schedule made by that person can change or submit it. Do not make a copy; tell the person who made the schedule.",
   // token limits (13.T1)
   "Token satu orang harus menunjuk tepat satu pengguna.": "A one-person token must name exactly one user.",

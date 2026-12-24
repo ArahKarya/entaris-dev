@@ -14,6 +14,7 @@ import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from '../services/approva
 import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere, claimApprovalDecision } from '../services/approvalClaim';
 import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIdempotencyKey, isAiToolDocumentType } from './constants';
 import { pickRef, type QueuedToolPayload } from './queue';
+import { waitsAgain } from './requestAge';
 import { documentRequestOf } from './resultFormat';
 
 /** Approve answered with an uncertain execution: the request is now NeedsCheck. */
@@ -138,7 +139,11 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
         ...(result ? { payload: { ...(request.payload as StoredPayload | null), result } as unknown as Prisma.InputJsonValue } : {}),
       }, AI_TOOL_NEEDS_CHECK);
     } else {
-      const moved = await tx.approvalRequest.updateMany({ where: approvalSnapshotWhere(request, AI_TOOL_NEEDS_CHECK), data: { status: 'Pending' } });
+      const payload = request.payload as StoredPayload | null;
+      const moved = await tx.approvalRequest.updateMany({
+        where: approvalSnapshotWhere(request, AI_TOOL_NEEDS_CHECK),
+        data: { status: 'Pending', ...(payload?.expiresAt ? { payload: { ...payload, ...waitsAgain(payload) } as unknown as Prisma.InputJsonValue } : {}) },
+      });
       if (moved.count !== 1) throw new BusinessError(APPROVAL_ALREADY_DECIDED, STALE_STATUS, 409);
       await tx.idempotencyKey.deleteMany({
         where: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id), status: 'abandoned' },

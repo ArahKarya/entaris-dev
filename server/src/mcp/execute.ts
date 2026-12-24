@@ -112,6 +112,8 @@ export interface HandlerCallInput {
   tokenId?: string;
   channel?: string | null;
   approvalId?: string;
+  /** Own approval request that the one this route makes takes the place of. */
+  replaces?: string;
   /** Idempotency-Key of a direct write (callLog.routeKeyOf); an approved request has its own. */
   idempotencyKey?: string;
   clientIp?: string;
@@ -139,6 +141,7 @@ export async function callHandler(input: HandlerCallInput): Promise<HandlerResul
       mcpChannel: input.channel ?? undefined,
       mcpTool: input.tool.name,
       mcpApprovalId: input.approvalId,
+      mcpReplaces: input.replaces,
       ...(input.ref ? { mcpRef: input.ref.slice(0, 200) } : {}),
     },
     INTERNAL_JWT_TTL_SEC,

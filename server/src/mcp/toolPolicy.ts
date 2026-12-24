@@ -71,7 +71,10 @@ export const DOCUMENT_APPROVAL_TOOLS: ReadonlySet<string> = new Set(names(`
   pi_create pi_revise_price pret_create prod_draft_post prod_run_update si_close_remainder sret_create
 `));
 
-const FREE_TOOLS: ReadonlySet<string> = new Set([...DRAFT_TOOLS, ...LIGHT_STEPS]);
+/** The person's own request, taken back before anybody approved it. Waiting for approval of that would be absurd, in a group chat too. */
+const OWN_REQUEST_TOOLS = names('appr_withdraw');
+
+const FREE_TOOLS: ReadonlySet<string> = new Set([...DRAFT_TOOLS, ...LIGHT_STEPS, ...OWN_REQUEST_TOOLS]);
 
 const PLAIN_TOOLS: ReadonlySet<string> = new Set(names(`
   crm_activity_delete crm_contact_delete crm_party_bulk_owner do_patch fa_update

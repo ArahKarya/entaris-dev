@@ -4,7 +4,8 @@ const m = vi.hoisted(() => {
   process.env.JWT_SECRET = 'unit-test-jwt-secret-value-0123456789';
   return {
     db: {
-      approvalRequest: { updateMany: vi.fn(), update: vi.fn().mockResolvedValue({}), create: vi.fn(), findUnique: vi.fn() },
+      approvalRequest: { updateMany: vi.fn(), update: vi.fn().mockResolvedValue({}), create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+      $executeRaw: vi.fn().mockResolvedValue(0),
       user: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([{ id: 'u1', airaEnabled: true, airaTier: 'standard' }]) },
       purchaseOrder: { findUnique: vi.fn() },
       airaSwitch: { findMany: vi.fn().mockResolvedValue([]) },
@@ -59,7 +60,7 @@ describe('queueToolCall', () => {
       actor: { id: 'u1', fullName: 'Budi', role: 'Accountant', airaJabatan: 'Kasir' },
       tokenName: 'aira-dev', channel: 'whatsapp', ref: 'wa:1', idempotencyKey: 'k',
     });
-    expect(r).toEqual({ approvalId: 'apr-9', confirm: 'Bayar pengajuan pr-1 senilai 150000?' });
+    expect(r).toEqual({ approvalId: 'apr-9', confirm: 'Bayar pengajuan pr-1 senilai 150000?', expiresAt: expect.any(String) });
     const data = m.db.approvalRequest.create.mock.calls[0][0].data;
     expect(data).toMatchObject({ documentType: 'ai_tool:payreq_pay', status: 'Pending', requestedBy: 'u1', amount: 150000 });
     expect(data.payload).toMatchObject({ tool: 'payreq_pay', handler: 'POST /api/payment-requests/:id/pay', via: 'mcp', tokenName: 'aira-dev', channel: 'whatsapp', actor: { userId: 'u1' }, args: { id: 'pr-1' } });

@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **538** tool (read 249 · write 165 · critical 124); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **539** tool (read 249 · write 166 · critical 124); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
@@ -16,7 +16,7 @@ Total **538** tool (read 249 · write 165 · critical 124); semuanya aktif secar
 | [Kas & Bank](kas-bank.md) | 41 | 17 | 14 | 10 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
 | [Aset & Umum (EAM)](aset-umum.md) | 141 | 49 | 68 | 24 | Aset, kendaraan, gedung, equipment, maintenance, dokumen legal, inventaris umum, MR. |
 | [Pengajuan Pembayaran](pengajuan-pembayaran.md) | 33 | 10 | 11 | 12 | Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM. |
-| [Persetujuan](persetujuan.md) | 14 | 6 | 2 | 6 | Antrian approval, keputusan setuju/tolak/revisi, aturan approval. |
+| [Persetujuan](persetujuan.md) | 15 | 6 | 3 | 6 | Antrian approval, keputusan setuju/tolak/revisi, aturan approval. |
 | [Laporan](laporan.md) | 15 | 15 | 0 | 0 | Laporan keuangan, operasional dan pembelian. |
 | [Dashboard](dashboard.md) | 17 | 17 | 0 | 0 | Ringkasan dan indikator dashboard. |
 | [Master Data](master-data.md) | 12 | 6 | 5 | 1 | Pelanggan & vendor (Party). |
@@ -41,6 +41,7 @@ Total **538** tool (read 249 · write 165 · critical 124); semuanya aktif secar
 | [`appr_rule_delete`](persetujuan.md#appr_rule_delete) | persetujuan | critical | tidak | Admin | `DELETE /api/approvals/rules/:id` |
 | [`appr_rule_update`](persetujuan.md#appr_rule_update) | persetujuan | critical | tidak | Admin | `PUT /api/approvals/rules/:id` |
 | [`appr_rules_list`](persetujuan.md#appr_rules_list) | persetujuan | read | - | Admin | `GET /api/approvals/rules` |
+| [`appr_withdraw`](persetujuan.md#appr_withdraw) | persetujuan | write | ya | Admin, Accountant, StaffProduksi | `POST /api/approvals/requests/:id/withdraw` |
 | [`att_counts`](sistem.md#att_counts) | sistem | read | - | Admin, Accountant, StaffProduksi, Viewer | `POST /api/attachments/counts` |
 | [`att_download_link`](sistem.md#att_download_link) | sistem | read | - | Admin, Accountant, StaffProduksi, Viewer | `POST /api/attachments/download-link` |
 | [`att_invoice_related`](sistem.md#att_invoice_related) | sistem | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/attachments/invoice/:type/:id/related` |

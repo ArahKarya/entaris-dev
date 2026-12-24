@@ -6,6 +6,7 @@ import { runDueRecurringTemplates } from '../services/recurringRunner';
 import { runNotificationChecks } from '../services/notificationService';
 import { runSettlementReminders } from '../services/paymentRequestNotify';
 import { pollTelegramUpdates } from '../services/telegramService';
+import { expireWaitingRequests } from '../mcp/requestExpiry';
 import { purgeExpiredNonces } from '../mcp/tokenService';
 import { purgeArchivedChatSessions } from '../services/chat/retention';
 import { runCrmMorningReminder } from '../services/crm/morningReminder';
@@ -160,6 +161,20 @@ export function startScheduler(): void {
         }
       });
     }, { timezone: 'Asia/Jakarta' }),
+  );
+
+  // Hourly: AIRA requests nobody decided within 7 days are closed and their requesters told.
+  tasks.push(
+    cron.schedule('25 * * * *', () => {
+      void withAdvisoryLock(BigInt('123456789011'), async () => {
+        try {
+          const expired = await expireWaitingRequests();
+          if (expired > 0) logger.info({ expired }, 'AIRA requests expired');
+        } catch (err) {
+          logger.error({ err }, 'AIRA request expiry failed');
+        }
+      });
+    }),
   );
 
   // Run quotation sweeper once at startup to catch anything missed during downtime.

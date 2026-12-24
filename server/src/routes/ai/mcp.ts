@@ -22,6 +22,7 @@ import {
   updateMcpToken,
   type PublicMcpToken,
 } from '../../mcp/tokenService';
+import { rejectRequestsOfToken, waitingRequestsByToken } from '../../mcp/tokenRequests';
 import { listTokenPeople, reachesSuperAdmin, superAdminsAmong, unconfirmedSuperAdmins } from '../../mcp/tokenLimits';
 import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
 import { resolveUncertainCall } from '../../mcp/retry';
@@ -162,7 +163,8 @@ router.get('/token-people', async (req: AuthRequest, res) => {
 router.get('/tokens', async (_req, res) => {
   try {
     const rows = await prisma.mcpToken.findMany({ orderBy: { createdAt: 'desc' } });
-    return res.json(await withNames(rows.map(toPublicToken)));
+    const waiting = await waitingRequestsByToken(rows.map((r) => r.id));
+    return res.json((await withNames(rows.map(toPublicToken))).map((r) => ({ ...r, waitingRequests: waiting.get(r.id) ?? 0 })));
   } catch (error) {
     return handleRouteError(res, error, 'GET /ai/mcp/tokens', 'Gagal mengambil daftar token.');
   }
@@ -190,9 +192,16 @@ router.patch('/tokens/:id', async (req: AuthRequest, res) => {
   }
 });
 
+const RevokeSchema = z.object({ rejectRequests: z.boolean().optional() });
+
+// With `rejectRequests`, also rejects what the token asked for and still waits. The token is revoked
+// first, and stays so whatever becomes of the requests: `requests.failed` names those left.
 const revoke = async (req: AuthRequest, res: import('express').Response) => {
+  const body = validateBody(RevokeSchema, req.body ?? {}, res);
+  if (!body) return;
   try {
-    return res.json(await revokeMcpToken(req.params.id as string));
+    const token = await revokeMcpToken(req.params.id as string);
+    return res.json(body.rejectRequests ? { ...token, requests: await rejectRequestsOfToken(token, req.user!) } : token);
   } catch (error) {
     return handleRouteError(res, error, 'revoke /ai/mcp/tokens/:id', 'Gagal mencabut token MCP.');
   }
