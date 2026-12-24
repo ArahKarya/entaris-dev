@@ -2339,6 +2339,10 @@ model ApprovalRequest {
   mcpTool        String?   @map("mcp_tool")
   channel        String?
   ref            String?
+  /// AIRA requests only (PR-13.A1a, mcp/requestSummary.ts): rupiah | tanpa_nilai | tidak_diketahui (CHECK
+  /// in SQL only), and a fingerprint of the draft or payment request it points at. NULL on older rows.
+  amountState    String?   @map("amount_state")
+  contentHash    String?   @map("content_hash")
 
   @@index([documentType, documentId])
   @@index([status])
