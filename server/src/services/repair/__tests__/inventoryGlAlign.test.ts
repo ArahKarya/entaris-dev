@@ -21,9 +21,9 @@ describe('splitAccount', () => {
   const diff = (difference: number, over = {}) => ({ difference: D(difference), nonJournalOther: D(0), docTypedDuplicate: D(0), ...over });
   const gapOf = (today: object, atBaseline: object | null): InventoryAccountGap => ({ accountId: 'acc', baselineDay: atBaseline && '2511-01-01', today, atBaseline } as unknown as InventoryAccountGap);
   const note = (day: string, amount: number): AlignPart => ({ accountId: 'acc', cause: 'accepted-note', reference: `SJ-${day}`, date: new Date(day), originDate: new Date(day), amount: D(amount) });
-  const facts = (over: { parts?: AlignPart[]; posted?: [string, number][]; before?: number } = {}): AlignFacts => ({
+  const facts = (over: { parts?: AlignPart[]; posted?: [string, number, open?: boolean][]; before?: number } = {}): AlignFacts => ({
     gaps: [], findings: [], blockers: [], yearOf: () => year, parts: over.parts ?? [],
-    effects: { posted: (over.posted ?? []).map(([id, amount]) => ({ id, accountId: 'acc', amount: D(amount) })), before: new Map([['acc', D(over.before ?? 0)]]) },
+    effects: { posted: (over.posted ?? []).map(([id, amount, open = false]) => ({ id, accountId: 'acc', amount: D(amount), open })), before: new Map([['acc', D(over.before ?? 0)]]) },
   });
   const split = (gap: InventoryAccountGap, f: AlignFacts) => splitAccount(gap, f).components.map((c) => [c.key, Number(c.amount)]);
 
@@ -50,8 +50,19 @@ describe('splitAccount', () => {
     expect(split(gapOf(diff(50), null), facts())).toEqual([['acc-unexplained-after', 50]]);
   });
 
-  it('a journal against ledger rows without one does not open the gap again', () => {
-    expect(split(gapOf(diff(-250, { nonJournalOther: D(250) }), diff(0)), facts({ posted: [['acc-document-rows', -250]] }))).toEqual([]);
+  it('a settlement journal takes only what is left in its direction, any other document its full amount', () => {
+    const settled: AlignPart = { ...note('2510-12-01', -500), cause: 'cogs-journal' };
+    expect(split(gapOf(diff(100), diff(100)), facts({ parts: [note('2510-12-01', 300), settled] }))).toEqual([['acc-accepted-note-before-fy', 300], ['acc-cogs-journal-before-fy', -200]]);
+    expect(split(gapOf(diff(100), diff(100)), facts({ parts: [note('2510-12-01', 300)] }))).toEqual([['acc-accepted-note-before-fy', 300], ['acc-unexplained-before', -200]]);
+    expect(split(gapOf(diff(100), diff(100)), facts({ parts: [settled] }))).toEqual([['acc-cogs-journal-before-fy', 0], ['acc-unexplained-before', 100]]);
+  });
+
+  it('keeps the rows of a run that has not ended when what it wrote brought the account to 0', () => {
+    const of = (open: boolean) => split(gapOf(diff(0), diff(150)), facts({
+      parts: [note('2510-12-01', 100), note('2511-02-01', -50)], posted: [['acc-accepted-note-before-fy', -100, open]], before: -100,
+    }));
+    expect(of(true)).toEqual([['acc-unexplained-before', 50], ['acc-accepted-note-after-fy', -50]]);
+    expect(of(false)).toEqual([]);
   });
 });
 
@@ -72,6 +83,9 @@ describe('classifyComponent', () => {
     [{ cause: 'document-rows', side: null, outsideRows: true }, 'review skip|counter:'],
     [{ outsideRows: true }, 'review'],
     [{ worse: true, opposite: true }, 'review'],
+    [{ cause: 'document-rows', side: null, outsideRows: true, worse: true }, 'review'],
+    [{ cause: 'cogs-journal' }, 'repair apply|skip|counter:'],
+    [{ cause: 'cogs-journal', side: 'after' }, 'review skip|apply|counter:'],
     [{ opposite: true }, 'review skip|apply|counter:'],
     [{ cause: 'service-line', refusal: 'no account' }, 'review skip|counter:'],
   ])('%o -> %s', (over, expected) => {

@@ -1,7 +1,8 @@
 // Why inventory value and the General Ledger differ, per finding, for the accountant (E3-R15,
 // PR-6.13a; run by scripts/repair/e3-inventory-gl-audit.ts). Read only. The account set, the
 // totals and the invariant come from inventoryGlCheck.ts; this module only classifies:
-//   A  document-typed ledger rows on an inventory account (step 5: counted twice or outside a journal);
+//   A  document-typed ledger rows on an inventory account (step 5: counted twice or outside a journal),
+//      and the journals that took them off (inventoryGlCheck.outsideRowsSql);
 //   B  journals vs movements per document: a valued movement without an inventory journal, an
 //      inventory journal without a movement, both with different amounts, a legacy STT cancelled
 //      with a -CXL journal (form B), and an STT whose purchase invoice price delta went into the
@@ -16,7 +17,7 @@ import Decimal from 'decimal.js';
 import { legacyCxlPairSql } from '../ledger/legacyCxlPair';
 import { purchaseRevisionPrefix } from '../ledger/journalSource';
 import { findNonJournalAle } from '../ledger/nonJournalAle';
-import { findStockValueInvariantBreaks, inventoryAccountSet } from './inventoryGlCheck';
+import { findStockValueInvariantBreaks, inventoryAccountSet, outsideRowsSql } from './inventoryGlCheck';
 import { inventoryAccountFor } from './itemMasterGuard';
 
 type Tx = Prisma.TransactionClient;
@@ -121,7 +122,7 @@ async function documentRows(db: Db, ids: readonly string[], role: string | null)
       SELECT DISTINCT journal_entry_id AS id FROM stock_movements WHERE journal_entry_id IS NOT NULL AND is_cancelled = false
     ), jv AS (
       SELECT je.id, je.entry_number, je.date, je.is_dummy, ale.account_id,
-             SUM(ale.debit - ale.credit) AS amount,
+             SUM(ale.debit - ale.credit) AS amount, ${outsideRowsSql('je')} AS outside,
              CASE
                WHEN je.id IN (SELECT id FROM linked) THEN 'je:' || je.id
                WHEN starts_with(COALESCE(je.source_key, ''), ${REVISION_KEY_PREFIX}) THEN 'rev:' || split_part(je.source_key, ':', 2)
@@ -149,7 +150,7 @@ async function documentRows(db: Db, ids: readonly string[], role: string | null)
          AND NOT COALESCE(m.reference_type = 'DeliveryOrder' AND m.journal_entry_id IS NULL AND dn.status = 'Submitted' AND dn.invoice_id IS NULL, false)
     ), j_doc AS (
       SELECT doc_key, account_id, SUM(amount) AS amount, MIN(date) AS date, bool_or(is_dummy) AS is_dummy,
-             string_agg(entry_number, ' ' ORDER BY entry_number) AS refs,
+             string_agg(entry_number, ' ' ORDER BY entry_number) AS refs, MAX(outside) AS outside,
              bool_and(entry_number LIKE '%-CXL' AND EXISTS (
                SELECT 1 FROM journal_entries orig WHERE orig.entry_number = left(jv.entry_number, -4) AND ${legacyCxlPairSql('orig')}
              )) AS legacy_cxl
@@ -160,6 +161,8 @@ async function documentRows(db: Db, ids: readonly string[], role: string | null)
         FROM mv WHERE account_id IN (${Prisma.join([...ids])}) GROUP BY doc_key, account_id
     )
     SELECT CASE
+             WHEN j.outside = 'document-rows' THEN 'non-journal-row'
+             WHEN j.outside = 'document-duplicates' THEN 'doc-typed-duplicate'
              WHEN m.doc_key IS NULL AND j.legacy_cxl THEN 'legacy-stt-cancel'
              WHEN m.doc_key IS NULL THEN 'journal-without-movement'
              WHEN j.doc_key IS NULL THEN 'movement-without-journal'

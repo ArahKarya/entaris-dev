@@ -20,8 +20,11 @@ import { cogsQueueLegacyScript } from '../../scripts/repair/e11-cogs-queue-legac
 import { deliveryOrderSplitScript } from '../../scripts/repair/e11-delivery-order-split';
 import { inventoryGlAlignScript } from '../../scripts/repair/e11-inventory-gl-align';
 import type { RepairScript } from '../../scripts/repair/lib/repairCli';
+import { inventoryCloseCheckItems } from '../../services/inventory/inventoryCloseCheck';
+import { findInventoryGlAuditRows } from '../../services/inventory/inventoryGlAudit';
 import { findInventoryGlDiffs } from '../../services/inventory/inventoryGlCheck';
 import { REPAIR_CASH_ACCOUNT, REPAIR_INVENTORY_ACCOUNT } from '../../services/repair/repairJournal';
+import { approvalRows } from '../../services/repair/repairPlan';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
@@ -135,9 +138,14 @@ const align = (w: World) => inventoryGlAlignScript({ accountIds: [w.accounts.inv
 const queue = (w: World) => cogsQueueLegacyScript({ itemIds: [w.item.id] });
 const split = (note: { deliveryOrderId: string }) => deliveryOrderSplitScript({ deliveryOrderIds: [note.deliveryOrderId] });
 const dryRun = (tx: Tx, w: World, decisions: Decisions = {}, now = NOW) => runRepairInTx(align(w), { mode: 'dry-run', now, decisions }, tx);
-async function run(tx: Tx, script: RepairScript, decisions: Decisions = {}) {
+async function run(tx: Tx, script: RepairScript, decisions: Decisions = {}, batchSize?: number) {
   const approved = await runRepairInTx(script, { mode: 'dry-run', now: NOW, decisions }, tx);
-  return { approved, ...(await runRepairInTx(script, { mode: 'apply', now: NOW, approved }, tx)) };
+  return { approved, ...(await runRepairInTx(script, { mode: 'apply', now: NOW, approved, batchSize }, tx)) };
+}
+/** The script with something that happens after its plan was read, just before each batch takes its locks. */
+function racing(w: World, before: (tx: Tx, plain: RepairScript) => Promise<unknown>): RepairScript {
+  const plain = align(w);
+  return { ...plain, step: { ...plain.step, lock: async (tx, items) => { await before(tx, plain); await plain.step.lock(tx, items); } } };
 }
 
 const key = (w: World, component: string) => `${w.accounts.inventory.id}-${component}`;
@@ -157,6 +165,7 @@ const alignments = async (tx: Tx) => (await tx.journalEntry.findMany({ where: { 
   .map((j) => Object.fromEntries(j.items.map((i) => [i.accountId, i.debit.minus(i.credit).toNumber()])));
 
 const APPLY = 'repair apply|skip|counter:';
+const ASK = 'review skip|apply|counter:';
 
 d('e11-inventory-gl-align', () => {
   it('(b)(c)(g)(i) a surplus from before the baseline goes to retained earnings (E3-R15), goods delivered and not invoiced are left out', () => inWorld(async (tx, w) => {
@@ -220,6 +229,45 @@ d('e11-inventory-gl-align', () => {
     expect(await plannedRows(tx, w)).toEqual({ 'unexplained-before': 'review 1000000', 'unexplained-after': 'review -600000' });
   }), 180_000);
 
+  it('(d) a part approved against an opposite one is not written once it would take the account further off', () => inWorld(async (tx, w) => {
+    await ledgerOnly(tx, w, OLD, JT);
+    await ledgerOnly(tx, w, NEW, -400_000);
+    // 600.000 off at the dry run, 100.000 when the batch starts: the old part alone would make it -900.000.
+    const { outcomes } = await run(tx, racing(w, (t) => ledgerOnly(t, w, NEW, -500_000)), { [key(w, 'unexplained-before')]: 'apply' });
+    expect([outcomes.map((o) => o.status), await alignments(tx)]).toEqual([['changed-since-plan'], []]);
+  }), 180_000);
+
+  it('(i) opposite parts, each larger than the gap: both together close it, one alone is refused, and a batch each does not matter', () => inWorld(async (tx, w) => {
+    await ledgerOnly(tx, w, OLD, -60_000);
+    const note = await oldNote(tx, w);
+    await run(tx, split(note), { [`DO-${note.deliveryOrderId}`]: 'accept' });
+    expect(await plannedRows(tx, w)).toEqual({ 'unexplained-before': `${ASK} -60000`, 'accepted-note-after': `${ASK} 50000` });
+    const [old, accepted] = [key(w, 'unexplained-before'), key(w, `accepted-note-after-${w.fyId}`)];
+    await expect(dryRun(tx, w, { [old]: 'apply' })).rejects.toThrow('further from its value book');
+    await expect(dryRun(tx, w, { [old]: 'skip', [accepted]: 'apply' })).rejects.toThrow('further from its value book');
+
+    // Before the second batch the plan is what it was approved as, so a run that stops there can be resumed.
+    const seen: Record<string, string>[] = [];
+    const watched = racing(w, async (t, plain) => { seen.push(approvalRows({ rows: await plain.plan(t, { now: NOW, options: {} }) })); });
+    const { approved, outcomes } = await run(tx, watched, { [old]: 'apply', [accepted]: 'apply' }, 1);
+    expect(outcomes.map((o) => o.status)).toEqual(['applied', 'applied']);
+    expect(seen[0]).toEqual(approved.manifest.rows);
+    const second = outcomes[1].key;
+    expect(seen[1]).toEqual({ [second]: approved.manifest.rows[second] });
+    expect(approved.effective.map((e) => e.impact?.map((i) => i.after.toNumber()))).toEqual([[-60_000], [0]]);
+    expect([await gap(tx, w), await plannedRows(tx, w)]).toEqual([0, {}]);
+  }), 180_000);
+
+  it('(i) the later of two opposite parts alone is refused when it takes the account further off', () => inWorld(async (tx, w) => {
+    await ledgerOnly(tx, w, OLD, 60_000);
+    await oldSettlement(tx, w, NEW, 30_000);
+    await run(tx, queue(w));
+    expect(await plannedRows(tx, w)).toEqual({ 'unexplained-before': `${ASK} 60000`, 'cogs-journal-after': `${ASK} -30000` });
+    const settled = key(w, `cogs-journal-after-${w.fyId}`);
+    await expect(dryRun(tx, w, { [settled]: 'apply' })).rejects.toThrow('30000.00 -> 60000.00');
+    expect((await dryRun(tx, w, { [settled]: 'apply', [key(w, 'unexplained-before')]: 'apply' })).effective).toHaveLength(2);
+  }), 180_000);
+
   it('ledger rows without a journal: the whole account waits, and counter: takes them off the balance sheet first', () => inWorld(async (tx, w) => {
     await ledgerOnly(tx, w, OLD, JT);
     await typedRows(tx, w, OLD, 250_000);
@@ -228,6 +276,22 @@ d('e11-inventory-gl-align', () => {
     expect([await balanceSheetGap(tx, w), await plannedRows(tx, w)]).toEqual([JT, { 'unexplained-before': `${APPLY} 1000000` }]);
     await run(tx, align(w));
     expect([await balanceSheetGap(tx, w), await plannedRows(tx, w)]).toEqual([0, {}]);
+  }), 180_000);
+
+  it('counter: on ledger rows without a journal leaves Inventory vs GL and the year close as they were; the undo too', () => inWorld(async (tx, w) => {
+    await typedRows(tx, w, OLD, 250_000);
+    const checks = async () => {
+      const { block } = await inventoryCloseCheckItems(tx, { id: w.fyId, lt: new Date(`${Y + 1}-01-01T00:00:00+07:00`), endDay: `${Y}-12-31` } as Parameters<typeof inventoryCloseCheckItems>[1]);
+      return [(await checkInventoryVsGl()).status, block.filter((i) => i.key.endsWith(w.accounts.inventory.id)), await gap(tx, w)];
+    };
+    const { accountNumber } = await tx.account.findUniqueOrThrow({ where: { id: w.accounts.inventory.id } });
+    const audited = async () => (await findInventoryGlAuditRows(tx)).filter((r) => r.kind === 'non-journal-row' && r.accountNumber === accountNumber).map((r) => r.amount.toNumber());
+    expect([await checks(), await audited()]).toEqual([['warning', [], 0], [250_000]]);
+    const { runId } = await run(tx, align(w), { [key(w, 'document-rows')]: 'counter:3.2' });
+    expect([await checks(), await balanceSheetGap(tx, w), await plannedRows(tx, w)]).toEqual([['ok', [], 0], 0, {}]);
+    expect((await audited()).sort()).toEqual([-250_000, 250_000]);
+    await runRepairInTx(align(w), { mode: 'undo', now: NOW, runId }, tx);
+    expect([await checks(), await plannedRows(tx, w)]).toEqual([['warning', [], 0], { 'document-rows': 'review skip|counter: 250000' }]);
   }), 180_000);
 
   it.each([[JT, {}], [600_000, { 'unexplained-before': `${APPLY} -400000` }]])(
@@ -243,18 +307,37 @@ d('e11-inventory-gl-align', () => {
       expect([await gap(tx, w), await plannedRows(tx, w)]).toEqual([0, {}]);
     }), 180_000);
 
-  it('an accepted settlement journal goes to COGS as far as the gap goes; without a gap nothing is posted', () => inWorld(async (tx, w) => {
+  it('an accepted settlement journal of after the baseline never takes an unknown difference by default; without a gap nothing is posted', () => inWorld(async (tx, w) => {
     await oldSettlement(tx, w, NEW, 500_000);
     await ledgerOnly(tx, w, NEW, 500_000);
     await run(tx, queue(w));
     expect([await gap(tx, w), await plannedRows(tx, w)]).toEqual([0, {}]);
     await ledgerOnly(tx, w, NEW, -200_000);
-    const { plan } = await dryRun(tx, w);
-    // The books agree on 300.000 of it.
-    expect(plan.rows.map((r) => [r.cause, r.amount?.toNumber(), r.detail.also_in_value_book])).toEqual([['cogs-journal-after', -200_000, '-300000.00']]);
+    const { approved: { plan }, outcomes } = await run(tx, align(w));
+    // The books agree on at least 300.000 of it; whether the rest is this journal is for the accountant.
+    expect(plan.rows.map((r) => [r.cause, r.cls, r.choices?.[0], r.amount?.toNumber(), r.detail.also_in_value_book])).toEqual([['cogs-journal-after', 'review', 'skip', -200_000, '-300000.00']]);
+    expect([outcomes, await gap(tx, w)]).toEqual([[], -200_000]);
     const cogs = await gl(tx, w.accounts.cogs.id);
-    await run(tx, align(w));
+    await run(tx, align(w), { [plan.rows[0].key]: 'apply' });
     expect([await gl(tx, w.accounts.cogs.id) - cogs, await gap(tx, w)]).toEqual([-200_000, 0]);
+  }), 180_000);
+
+  it('an accepted settlement journal from before the baseline goes to COGS as far as the gap goes', () => inWorld(async (tx, w) => {
+    await oldSettlement(tx, w, OLD, 500_000);
+    await ledgerOnly(tx, w, OLD, 300_000);
+    await run(tx, queue(w));
+    const { plan } = await dryRun(tx, w);
+    expect(plan.rows.map((r) => [r.cause, r.cls, r.amount?.toNumber(), r.detail.also_in_value_book])).toEqual([['cogs-journal-before', 'repair', -200_000, '-300000.00']]);
+  }), 180_000);
+
+  it('an accepted Surat Jalan is due in full, and an opposite difference beside it is shown, not netted', () => inWorld(async (tx, w) => {
+    const note = await oldNote(tx, w);
+    await ledgerOnly(tx, w, NEW, -20_000);
+    await run(tx, split(note), { [`DO-${note.deliveryOrderId}`]: 'accept' });
+    expect(await plannedRows(tx, w)).toEqual({ 'accepted-note-after': `${ASK} 50000`, 'unexplained-after': 'review -20000' });
+    const cogs = await gl(tx, w.accounts.cogs.id);
+    await run(tx, align(w), { [key(w, `accepted-note-after-${w.fyId}`)]: 'apply' });
+    expect([await gl(tx, w.accounts.cogs.id) - cogs, await plannedRows(tx, w)]).toEqual([50_000, { 'unexplained-after': 'review -20000' }]);
   }), 180_000);
 
   it('the cost of an accepted Surat Jalan goes to COGS in an open year and to retained earnings in a closed one', () => inWorld(async (tx, w) => {
@@ -316,10 +399,7 @@ d('e11-inventory-gl-align', () => {
 
   it('the blockers are asked again under the locks', () => inWorld(async (tx, w) => {
     await ledgerOnly(tx, w, OLD, JT);
-    const plain = align(w);
-    const racing = { ...plain, step: { ...plain.step, lock: async (t: Tx, items: Parameters<typeof plain.step.lock>[1]) => { await oldNote(t, w); await plain.step.lock(t, items); } } };
-    const approved = await runRepairInTx(racing, { mode: 'dry-run', now: NOW, decisions: {} }, tx);
-    await expect(runRepairInTx(racing, { mode: 'apply', now: NOW, approved }, tx)).rejects.toThrow('cannot be aligned yet');
+    await expect(run(tx, racing(w, (t) => oldNote(t, w)))).rejects.toThrow('cannot be aligned yet');
     expect(await alignments(tx)).toEqual([]);
   }), 180_000);
 
@@ -352,15 +432,23 @@ d('e11-inventory-gl-align', () => {
     expect([await alignments(tx), await gap(tx, w)]).toEqual([[{ [w.accounts.inventory.id]: 50_000, [(await mappedAccount(tx, role)).id]: -50_000 }], 0]);
   }), 180_000);
 
+  // The baseline is dated 1 July, the value ledger was deployed on 1 August: what happened between them is in the baseline.
+  it.each([['batch-cost-run', -50_000, batchCostedRun], ['run-cancelled', -500_000, cancelledRun]] as const)(
+    'a %s dated after the baseline but posted before its row was written is in the gap of before it, and against its own year', (cause, amount, oldRun) => inWorld(async (tx, w) => {
+      await oldRun(tx, w, `${Y}-07-20`, `${Y}-08-01`);
+      expect([await gap(tx, w), await plannedRows(tx, w)]).toEqual([amount, { [`${cause}-before`]: `${APPLY} ${amount}` }]);
+      await run(tx, align(w));
+      expect([await alignments(tx), await gap(tx, w), await plannedRows(tx, w)])
+        .toEqual([[{ [w.accounts.inventory.id]: -amount, [(await mappedAccount(tx, 'PRODUCTION_CONVERSION')).id]: amount }], 0, {}]);
+    }), 180_000);
+
   it('(d) an account that changed after the dry run is skipped, also when it changes just before its lock', () => inWorld(async (tx, w) => {
     await ledgerOnly(tx, w, OLD, JT);
     const approved = await dryRun(tx, w);
-    const plain = align(w);
-    const racing = { ...plain, step: { ...plain.step, lock: async (t: Tx, items: Parameters<typeof plain.step.lock>[1]) => { await ledgerOnly(t, w, OLD, 5_000); await plain.step.lock(t, items); } } };
-    expect((await runRepairInTx(racing, { mode: 'apply', now: NOW, approved }, tx)).outcomes).toEqual([{ key: key(w, 'unexplained-before'), status: 'changed-since-plan' }]);
+    expect((await runRepairInTx(racing(w, (t) => ledgerOnly(t, w, OLD, 5_000)), { mode: 'apply', now: NOW, approved }, tx)).outcomes).toEqual([{ key: key(w, 'unexplained-before'), status: 'changed-since-plan' }]);
     const again = await dryRun(tx, w);
     await ledgerOnly(tx, w, OLD, 5_000);
-    const { matches, outcomes } = await runRepairInTx(plain, { mode: 'apply', now: NOW, approved: again }, tx);
+    const { matches, outcomes } = await runRepairInTx(align(w), { mode: 'apply', now: NOW, approved: again }, tx);
     expect([matches.map((m) => m.status), outcomes, await alignments(tx)]).toEqual([['changed-since-plan'], [], []]);
   }), 180_000);
 
@@ -428,22 +516,45 @@ d('e11-inventory-gl-align', () => {
   }), 180_000);
 });
 
-/** 100 kg at Rp 6.000, 50 kg used by a run at Rp 7.000; the baseline took the Rp 50.000 between them into the value. */
-async function batchCostedRun(tx: Tx, w: World): Promise<void> {
+type OldRun = Awaited<ReturnType<typeof oldRunOn>>;
+/** A run of `day` on a new item with 100 or 1.000 kg from before the baseline, and movements as the old code left them. */
+async function oldRunOn(tx: Tx, w: World, day: string, isCancelled: boolean) {
   const item = await addItem(tx, 'GKP', w.accounts.inventory.id);
-  const run = await tx.productionRun.create({ data: { runNumber: `PR-LAMA-${item.id.slice(0, 8)}`, date: new Date(OLD), fiscalYearId: w.oldBook.fyId, createdById: w.userId } });
-  const movement = (n: number, values: Parameters<typeof insertRow>[2]) => insertRow(tx, 'stock_movements', {
-    movement_number: `SM-LAMA-${n}-${item.id.slice(0, 8)}`, date: OLD, created_at: `${OLD}T0${n}:00:00Z`, item_id: item.id, warehouse_id: w.warehouseA.id, fiscal_year_id: w.oldBook.fyId,
+  const { fyId } = bookOf(w, day);
+  const { id, runNumber } = await tx.productionRun.create({ data: { runNumber: `PR-LAMA-${item.id.slice(0, 8)}`, date: new Date(day), isCancelled, fiscalYearId: fyId, createdById: w.userId } });
+  const movement = (n: number, on: string, values: Parameters<typeof insertRow>[2]) => insertRow(tx, 'stock_movements', {
+    movement_number: `SM-LAMA-${n}-${item.id.slice(0, 8)}`, date: on, created_at: `${on}T0${n}:00:00Z`, item_id: item.id, warehouse_id: w.warehouseA.id, fiscal_year_id: bookOf(w, on).fyId,
     created_by_id: w.userId, updated_at: 'now', ...values,
   });
-  const batch = await movement(1, { movement_type: 'In', quantity: 100, unit_cost: 6_000, total_value: 600_000, value_delta: 600_000 });
-  await movement(2, {
-    movement_type: 'Out', quantity: 50, unit_cost: 7_000, total_value: 350_000, value_delta: -350_000, source_movement_id: batch, reference_type: 'ProductionRun', reference_id: run.id, reference_number: run.runNumber,
-  });
-  await movement(3, { movement_type: 'Revaluation', quantity: 0, warehouse_id: null, value_delta: 50_000, total_value: 50_000, reference_type: 'ValuationBaseline', date: BASELINE, created_at: BASELINE, fiscal_year_id: w.fyId });
-  await tx.inventoryItem.update({ where: { id: item.id }, data: { currentStock: 50, stockValue: 300_000, averageCost: 6_000 } });
-  await tx.inventoryStock.create({ data: { itemId: item.id, warehouseId: w.warehouseA.id, currentStock: 50 } });
-  await ledgerOnly(tx, w, OLD, 250_000);
+  return { item, movement, ofRun: { reference_type: 'ProductionRun', reference_id: id, reference_number: runNumber } };
+}
+
+/** The baseline row, dated BASELINE and written at `writtenAt`, and the stock that is left. */
+async function valuedBy(tx: Tx, w: World, { item, movement }: OldRun, writtenAt: string, delta: number, stock: { qty: number; avg: number }): Promise<void> {
+  await movement(9, BASELINE, { movement_type: 'Revaluation', quantity: 0, warehouse_id: null, value_delta: delta, total_value: delta, reference_type: 'ValuationBaseline', created_at: writtenAt });
+  await tx.inventoryItem.update({ where: { id: item.id }, data: { currentStock: stock.qty, stockValue: stock.qty * stock.avg, averageCost: stock.avg } });
+  await tx.inventoryStock.create({ data: { itemId: item.id, warehouseId: w.warehouseA.id, currentStock: stock.qty } });
+}
+
+/** 100 kg at Rp 6.000, 50 kg used by a run at Rp 7.000; the baseline took the Rp 50.000 between them into the value. */
+async function batchCostedRun(tx: Tx, w: World, day = OLD, writtenAt = BASELINE): Promise<void> {
+  const old = await oldRunOn(tx, w, day, false);
+  const batch = await old.movement(1, OLD, { movement_type: 'In', quantity: 100, unit_cost: 6_000, total_value: 600_000, value_delta: 600_000 });
+  await old.movement(2, day, { movement_type: 'Out', quantity: 50, unit_cost: 7_000, total_value: 350_000, value_delta: -350_000, source_movement_id: batch, ...old.ofRun });
+  await valuedBy(tx, w, old, writtenAt, 50_000, { qty: 50, avg: 6_000 });
+  await ledgerOnly(tx, w, OLD, 600_000);
+  await ledgerOnly(tx, w, day, -350_000);
+}
+
+/** 1.000 kg at Rp 10.000; 500 kg sold at Rp 11.000 while a run had 1.000 kg at Rp 12.000 in stock, taken back since (E6-R10). */
+async function cancelledRun(tx: Tx, w: World, day: string, writtenAt: string): Promise<void> {
+  const old = await oldRunOn(tx, w, day, true);
+  await old.movement(1, OLD, { movement_type: 'In', quantity: 1_000, unit_cost: 10_000, total_value: 10 * JT, value_delta: 10 * JT });
+  await old.movement(2, day, { movement_type: 'In', quantity: 1_000, unit_cost: 12_000, total_value: 12 * JT, value_delta: 12 * JT, is_cancelled: true, updated_at: `${day}T08:00:00Z`, ...old.ofRun });
+  await old.movement(3, day, { movement_type: 'Out', quantity: 500, unit_cost: 11_000, total_value: 5.5 * JT, value_delta: -5.5 * JT });
+  await valuedBy(tx, w, old, writtenAt, 500_000, { qty: 500, avg: 10_000 });
+  await ledgerOnly(tx, w, OLD, 10 * JT);
+  await ledgerOnly(tx, w, day, -5.5 * JT);
 }
 
 /** Rp 500.000 more on the receipt, on an invoice cancelled since; the average holds it. */

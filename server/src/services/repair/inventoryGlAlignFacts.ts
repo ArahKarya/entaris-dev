@@ -20,6 +20,8 @@ import { planCogsQueueLegacy } from './cogsQueueLegacy';
 import { itemAccounts, loadNotes, unbilledLines, unpostedCost } from './deliveryOrderFacts';
 import { DELIVERY_ORDER_SPLIT_SCRIPT, deliveryOrderKey, planDeliveryOrderSplit, type SplitScope } from './deliveryOrderSplit';
 import { INVENTORY_ALIGN_SCRIPT } from './registry';
+import { findUnfinishedRuns } from './repairApproval';
+import { loadRun, loadRunItems } from './repairAudit';
 import { loadRepairDecisions, type LoadedRepairDecision } from './repairDecisions';
 import { needsApproval, type RepairPlanRow, type Tx } from './repairPlan';
 import { REPAIR_REVALUATION_REFERENCE } from './repairRevaluation';
@@ -29,12 +31,14 @@ export const ALIGN_KIND = 'inv-align';
 /** Side of the account's valuation baseline a difference arose on; 'after' when the book has no baseline. */
 export type Side = 'before' | 'after';
 
-/** Documents that explain a part of the gap, in the order they draw on it. */
+/** Documents that explain a part of the gap, in the order they are written. */
 export const EXPLAINED = [
   'partly-billed-note', 'skipped-cogs-journal', 'legacy-stt-cancel', // left to the script that owns them
   'accepted-note', 'cogs-journal', 'service-line', 'batch-cost-run', 'run-cancelled',
 ] as const;
 export type ExplainedCause = (typeof EXPLAINED)[number];
+/** Settlement journals: the value book may hold their amount too, so only the gap shows what is due. All others are in the gap in full. */
+export const MAY_BE_IN_BOOK: readonly ExplainedCause[] = ['skipped-cogs-journal', 'cogs-journal'];
 
 export interface AlignPart {
   accountId: string;
@@ -72,7 +76,13 @@ export const sideOf = (date: Date, baselineDay: string | null): Side => (baselin
 // ---- effect of the repair runs ----
 
 /** An active alignment journal of this script: what it moved the account by, under the id of its sourceKey. */
-export interface AlignmentPosted { id: string; accountId: string; amount: Decimal }
+export interface AlignmentPosted {
+  id: string;
+  accountId: string;
+  amount: Decimal;
+  /** Its run has not ended: rows approved with it may still wait for their batch. */
+  open: boolean;
+}
 
 export interface RepairEffects {
   posted: AlignmentPosted[];
@@ -90,6 +100,16 @@ async function correctedByMovement(tx: Tx, movementIds: readonly string[]): Prom
     const key = (viaMeta as { rowKey?: string } | null)?.rowKey;
     return key?.startsWith(prefix) ? [[entityId, key.slice(prefix.length)] as const] : [];
   }));
+}
+
+/** Journals of runs of this script without an end: the one that is running, or one that stopped and may be resumed. */
+async function openRunJournals(tx: Tx): Promise<ReadonlySet<string>> {
+  const ids: string[] = [];
+  for (const runId of await findUnfinishedRuns(tx, INVENTORY_ALIGN_SCRIPT)) {
+    const run = await loadRun(tx, runId);
+    if (run) ids.push(...(await loadRunItems(tx, run)).map((i) => i.entityId));
+  }
+  return new Set(ids);
 }
 
 /**
@@ -111,6 +131,7 @@ export async function repairEffects(tx: Tx, gaps: readonly InventoryAccountGap[]
   });
   const role = await inventoryAccountFor(tx, { accountId: null });
   const byMovement = await correctedByMovement(tx, moves.map((m) => m.id));
+  const openRuns = await openRunJournals(tx);
   const segments = new Map(journals.map((j) => [j.id, { date: j.date, parts: j.sourceKey!.split(':') }]));
   const correctedIds = [...byMovement.values(), ...[...segments.values()].map(({ parts }) => parts[3])];
   const corrected = new Map((await tx.journalEntry.findMany({ where: { id: { in: correctedIds } }, select: { id: true, date: true } })).map((j) => [j.id, j.date]));
@@ -118,7 +139,7 @@ export async function repairEffects(tx: Tx, gaps: readonly InventoryAccountGap[]
   const journalLines = ledger.map((l) => {
     const { date, parts: [, script, kind, id] } = segments.get(l.referenceId)!;
     const own = script === INVENTORY_ALIGN_SCRIPT && kind === ALIGN_KIND;
-    return { id, own, accountId: l.accountId, date, amount: dec(l.debit).minus(l.credit.toString()), side: own ? alignIdSide(id, l.accountId) : null, origin: corrected.get(id) };
+    return { id, own, open: openRuns.has(l.referenceId), accountId: l.accountId, date, amount: dec(l.debit).minus(l.credit.toString()), side: own ? alignIdSide(id, l.accountId) : null, origin: corrected.get(id) };
   });
   const values = moves.map((m) => ({ accountId: m.item.accountId ?? role, date: m.date, amount: dec(m.valueDelta).negated(), side: null, origin: corrected.get(byMovement.get(m.id) ?? '') }));
   const before = [...journalLines, ...values].reduce((all, { accountId, date, amount, side, origin }) => {
@@ -127,7 +148,7 @@ export async function repairEffects(tx: Tx, gaps: readonly InventoryAccountGap[]
     if (!accountId || !baselineDay || sideOf(date, baselineDay) === 'before') return all;
     return (side ?? (origin ? sideOf(origin, baselineDay) : 'before')) === 'after' ? all : new Map([...all, [accountId, (all.get(accountId) ?? ZERO).plus(amount)]]);
   }, new Map<string, Decimal>());
-  return { posted: journalLines.filter((l) => l.own).map(({ id, accountId, amount }) => ({ id, accountId, amount })), before };
+  return { posted: journalLines.filter((l) => l.own).map(({ id, accountId, amount, open }) => ({ id, accountId, amount, open })), before };
 }
 
 // ---- the documents ----
@@ -165,10 +186,16 @@ const AUDITED: Partial<Record<InventoryComponentCause, ExplainedCause>> = {
   'cause-batch-cost-run': 'batch-cost-run', 'cause-run-cancelled-or-edited': 'run-cancelled',
 };
 
-const auditedParts = (findings: readonly InventoryComponent[]): AlignPart[] => findings.flatMap(({ accountId, cause, reference, date, amount }) => {
-  const own = AUDITED[cause];
-  return own && accountId && date && amount ? [{ accountId, cause: own, reference, date, originDate: date, amount }] : [];
-});
+/** What the baseline took in parted on the baseline day; the year it belongs to stays that of its own date. */
+function auditedParts(findings: readonly InventoryComponent[], gaps: readonly InventoryAccountGap[]): AlignPart[] {
+  const baselineOf = new Map(gaps.map((g) => [g.accountId, g.baselineDay]));
+  return findings.flatMap(({ accountId, cause, reference, date, amount, inBaseline }) => {
+    const own = AUDITED[cause];
+    if (!own || !accountId || !date || !amount) return [];
+    const baselineDay = inBaseline ? baselineOf.get(accountId) : null;
+    return [{ accountId, cause: own, reference, date: baselineDay ? new Date(baselineDay) : date, originDate: date, amount }];
+  });
+}
 
 // ---- what stops an alignment ----
 
@@ -228,7 +255,7 @@ export async function loadAlignFacts(tx: Tx, now: Date, { accountIds }: AlignSco
   return {
     gaps, findings, effects: await repairEffects(tx, gaps),
     parts: [
-      ...(await noteParts(tx, notes.rows, notes.decisions)), ...cogsJournalParts(cogs.rows, cogs.decisions, new Map(accounts.map((a) => [a.accountNumber, a.id]))), ...auditedParts(findings),
+      ...(await noteParts(tx, notes.rows, notes.decisions)), ...cogsJournalParts(cogs.rows, cogs.decisions, new Map(accounts.map((a) => [a.accountNumber, a.id]))), ...auditedParts(findings, gaps),
     ].filter((p) => inScope(p.accountId) && !p.amount.isZero()),
     yearOf: (date) => {
       const day = businessDay(date);

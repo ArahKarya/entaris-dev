@@ -3,9 +3,13 @@
 //
 // Target: what the balance sheet shows on an inventory account = value of its items + goods delivered and
 // not invoiced yet. The gap splits at the account's valuation baseline. On each side the documents that
-// explain it draw on it first, each only as far as the gap goes their way: what they hold beyond it is in
-// the value book as well. What is left before the baseline goes to Retained Earnings, what is left after it
-// has a cause that is still at work and is only reported (open question #6). The stock is never touched.
+// explain it come off with their full amount, old settlement journals only as far as what is left goes their
+// way: beyond that the value book holds them as well. What remains before the baseline goes to Retained
+// Earnings, what remains after it has a cause that is still at work and is only reported (open question #6).
+// The stock is never touched.
+//
+// Components that go opposite ways are written only on a decision of their own, and a set of decisions that
+// takes the account further from its value book is refused (impactTogether).
 
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -13,11 +17,11 @@ import { cancelTrail } from '../../utils/cancelClaim';
 import { BusinessError } from '../../utils/errors';
 import type { SystemAccountRole } from '../../types/systemAccounts';
 import type { InventoryAccountGap } from '../audit/legacyInventoryComponents';
-import { INVENTORY_GL_TOLERANCE } from '../inventory/inventoryGlCheck';
+import { INVENTORY_GL_TOLERANCE, type OutsideRows } from '../inventory/inventoryGlCheck';
 import { lockInventoryRows } from '../inventory/stockLocks';
 import { postableMappedAccount } from '../ledger/systemRoleAccounts';
 import {
-  ALIGN_KIND, EXPLAINED, itemsOn, loadAlignFacts, sideOf, type AlignFacts, type AlignPart, type AlignScope, type AlignmentPosted, type ExplainedCause, type Side,
+  ALIGN_KIND, EXPLAINED, MAY_BE_IN_BOOK, itemsOn, loadAlignFacts, sideOf, type AlignFacts, type AlignPart, type AlignScope, type AlignmentPosted, type ExplainedCause, type Side,
 } from './inventoryGlAlignFacts';
 import { INVENTORY_ALIGN_SCRIPT } from './registry';
 import type { ApprovedRow } from './repairApproval';
@@ -26,10 +30,10 @@ import type { RepairRunContext, RepairStep, StepResult } from './repairBatch';
 import { worsens } from './repairImpact';
 import { checkRepairJournal, inventoryAccountsAmong, inventoryRefusal, postRepairJournal, repairDate, voidRepairJournal, type RepairJournalShape } from './repairJournal';
 import type { EffectiveLine } from './repairManifest';
-import { periodStatusNoLock, rowFingerprint, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx } from './repairPlan';
+import { periodStatusNoLock, rowFingerprint, type ImpactRow, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx } from './repairPlan';
 import type { UndoHandlers } from './repairUndo';
 
-type AlignCause = ExplainedCause | 'unexplained' | 'document-rows' | 'document-duplicates';
+type AlignCause = ExplainedCause | 'unexplained' | OutsideRows;
 
 const COUNTER = 'counter:';
 const ZERO = new Decimal(0);
@@ -40,7 +44,7 @@ const money = (v: Decimal): Prisma.Decimal => new Prisma.Decimal(v.toFixed(2));
 /** Whose repair a component is; this script never posts it. */
 const OWNER: Partial<Record<AlignCause, string>> = {
   'partly-billed-note': 'skipped or undecided in e11-delivery-order-split, so its cost stays where it is',
-  'skipped-cogs-journal': 'skipped in e11-cogs-queue-legacy; undo that run to decide it again',
+  'skipped-cogs-journal': 'skipped in e11-cogs-queue-legacy, undo that run to decide it again; an unknown difference of the same direction may be in the amount',
   'legacy-stt-cancel': 'an old STT cancel with its -CXL journal: e1-stt-cancel-model',
 };
 /** Account a component of an open year goes to; one of a closed year or of no known year takes Retained Earnings (#17). */
@@ -69,6 +73,9 @@ const names = (references: readonly string[]): string => {
   const all = [...new Set(references)];
   return all.slice(0, 5).join(', ') + (all.length > 5 ? `, ... (${all.length})` : '');
 };
+
+/** Causes no run of this script writes. */
+const onlyReported = (cause: AlignCause, side: Side | null): boolean => OWNER[cause] !== undefined || (cause === 'unexplained' && side === 'after');
 
 /** Lets each found amount draw on the gap in turn, as far as the gap goes in its direction. */
 export function drawOn(gap: Decimal, found: readonly Decimal[]): { taken: Decimal[]; left: Decimal } {
@@ -109,32 +116,30 @@ export interface AccountSplit {
   sides: Record<Side, Decimal>;
   repaired: Decimal;
   components: Component[];
+  /** Amounts a run without an end has written: its other rows are judged as if these were still there. */
+  written: Decimal[];
 }
 
 /** The gap of one account in components that add up to it, in the order they are written. */
 export function splitAccount(gap: InventoryAccountGap, facts: AlignFacts): AccountSplit {
   const { accountId, today, atBaseline } = gap;
-  const documentRows = (cause: 'document-rows' | 'document-duplicates', rows: Decimal) => {
-    const key = `${accountId}-${cause}`;
-    const posted = sum(facts.effects.posted.filter((p) => isJournalOf(key, p)).map((p) => p.amount));
-    return { posted, component: { key, cause, side: null, origin: null, found: rows.plus(posted), amount: rows.plus(posted), documents: '' } satisfies Component };
-  };
-  const outside = [documentRows('document-rows', today.nonJournalOther), documentRows('document-duplicates', today.docTypedDuplicate)];
-  // A journal against document-typed rows opens the difference of the journals by what those rows hold.
-  const difference = today.difference.minus(sum(outside.map((o) => o.posted)));
+  const documentRows = (cause: OutsideRows, amount: Decimal): Component => ({ key: `${accountId}-${cause}`, cause, side: null, origin: null, found: amount, amount, documents: '' });
+  const outside = [documentRows('document-rows', today.nonJournalOther), documentRows('document-duplicates', today.docTypedDuplicate)].filter((c) => !isNone(c.amount));
+  const written = facts.effects.posted.filter((p) => p.open && p.accountId === accountId).map((p) => p.amount.negated());
   const repaired = facts.effects.before.get(accountId) ?? ZERO;
   const before = atBaseline ? atBaseline.difference.plus(repaired) : ZERO;
-  const sides = { before, after: difference.minus(before) };
+  const sides = { before, after: today.difference.minus(before) };
 
   const ofSide = (side: Side): Component[] => {
     const explained = explainedOn(gap, side, facts).filter((c) => !isNone(c.found));
-    const { taken, left } = drawOn(sides[side], explained.map((c) => c.found));
+    const capped = explained.map((c) => MAY_BE_IN_BOOK.some((cause) => cause === c.cause));
+    const { taken, left } = drawOn(sides[side].minus(sum(explained.filter((_, i) => !capped[i]).map((c) => c.found))), explained.map((c, i) => (capped[i] ? c.found : ZERO)));
     const rest: Component = { key: `${accountId}-unexplained-${side}`, cause: 'unexplained', side, origin: null, found: left, amount: left, documents: findingsOn(gap, side, facts) };
-    return [...explained.map((c, i) => ({ ...c, amount: taken[i] })), ...(isNone(left) ? [] : [rest])];
+    return [...explained.map((c, i) => ({ ...c, amount: capped[i] ? taken[i] : c.found })), ...(isNone(left) ? [] : [rest])];
   };
   return {
-    gap, sides, repaired, total: difference.plus(sum(outside.map((o) => o.component.amount))),
-    components: [...(isNone(difference) ? [] : [...ofSide('before'), ...ofSide('after')]), ...outside.map((o) => o.component).filter((c) => !isNone(c.amount))],
+    gap, sides, repaired, written, total: today.difference.plus(sum(outside.map((c) => c.amount))),
+    components: [...(isNone(today.difference) && written.length === 0 ? [] : [...ofSide('before'), ...ofSide('after')]), ...outside],
   };
 }
 
@@ -149,9 +154,9 @@ export function classifyComponent(f: {
   today: PeriodStatus['cls'];
   /** Document-typed ledger rows on the account wait for a decision. */
   outsideRows: boolean;
-  /** With the components before it, the account would end further from its value book. */
+  /** The account would end further from its value book, by this component alone and by all it may write together. */
   worse: boolean;
-  /** The other side of the baseline goes the other way. */
+  /** Another component of the account goes the other way. */
   opposite: boolean;
   /** Why the default counter account cannot be used. */
   refusal: string | null;
@@ -160,13 +165,15 @@ export function classifyComponent(f: {
   const named = ['skip', COUNTER];
   if (owner) return { cls: 'handled-elsewhere', note: owner };
   if (f.amount.isZero()) return { cls: 'review', note: 'nothing to post: the value book holds this amount as well' };
-  if (f.cause === 'unexplained' && f.side === 'after') return { cls: 'review', note: 'arose after the baseline without a known cause: investigate, it is not swept away' };
+  if (onlyReported(f.cause, f.side)) return { cls: 'review', note: 'arose after the baseline without a known cause: investigate, it is not swept away' };
   if (f.today) return { cls: f.today, note: 'today is in no open period: open one and run again' };
+  if (f.outsideRows && f.side !== null) return { cls: 'review', note: 'ledger rows outside a journal are on the account: decide those first, then run again' };
+  if (f.worse) return { cls: 'review', note: 'it would take the account further from its value book, also with the others that may be written: clear what arose after the baseline or outside a journal first' };
   if (f.side === null) return { cls: 'review', choices: named, note: `ledger rows outside a journal: clean them up separately, or ${COUNTER}<account number> takes them off the balance sheet. The other components of the account wait` };
-  if (f.outsideRows) return { cls: 'review', note: 'ledger rows outside a journal are on the account: decide those first, then run again' };
-  if (f.worse) return { cls: 'review', note: 'on its own it would take the account further from its value book: clear what arose after the baseline first' };
   if (f.refusal) return { cls: 'review', choices: named, note: `no default counter account (${f.refusal}): name one with ${COUNTER}<account number>` };
-  if (f.opposite) return { cls: 'review', choices: ['skip', 'apply', COUNTER], note: 'the gap after the baseline goes the other way and may be the same documents, dated after the baseline but already in its value: compare the two first' };
+  const asked = ['skip', 'apply', COUNTER];
+  if (f.opposite) return { cls: 'review', choices: asked, note: 'another component of the account goes the other way and may be the same documents, e.g. dated after the baseline but already in its value: compare them first. Decisions that together take the account further from its value book are refused' };
+  if (f.cause === 'cogs-journal' && f.side === 'after') return { cls: 'review', choices: asked, note: 'a difference after the baseline, which this journal explains only if the value book does not hold it: investigate, then apply' };
   return { cls: 'repair', choices: ['apply', 'skip', COUNTER], note: `apply, or ${COUNTER}<account number> for another counter account` };
 }
 
@@ -198,25 +205,28 @@ function journalOf(accountId: string, amount: Decimal, counterId: string, origin
 }
 
 async function accountRows(tx: Tx, split: AccountSplit, today: PeriodStatus, now: Date, counterOf: ReturnType<typeof defaultCounters>): Promise<RepairPlanRow[]> {
-  const { gap: { accountId, accountNumber, name, baselineDay, today: figures }, total, sides, repaired, components } = split;
+  const { gap: { accountId, accountNumber, name, baselineDay, today: figures }, total, sides, repaired, components, written } = split;
   const outsideRows = components.some((c) => c.side === null);
-  const opposite = sides.before.times(sides.after).isNegative() && !isNone(sides.before) && !isNone(sides.after);
-  const impactOf = (amount: Decimal) => [{ scope: 'register' as const, role: 'Inventory on the balance sheet', key: accountId, label: accountNumber, before: money(total), after: money(total.minus(amount)) }];
+  const impactOf = (amount: Decimal, from = total): ImpactRow[] => [{ scope: 'register', role: 'Inventory on the balance sheet', key: accountId, label: accountNumber, before: money(from), after: money(from.minus(amount)) }];
+  // The gap as the run found it: writing one row leaves the class, the choices and the fingerprint of the others as approved.
+  const amounts = [...written, ...components.map((c) => c.amount)].map((a) => a.toDecimalPlaces(2)).filter((a) => !a.isZero());
+  const found = sum(amounts);
+  const opposite = amounts.some((a) => a.isPositive()) && amounts.some((a) => a.isNegative());
+  const furtherOff = (amount: Decimal): boolean => worsens(impactOf(amount, found));
+  const togetherWorse = furtherOff(sum([...written, ...components.filter((c) => (outsideRows ? c.side === null : !onlyReported(c.cause, c.side))).map((c) => c.amount)]));
   const rows: RepairPlanRow[] = [];
-  let written = ZERO;
   for (const c of components) {
     const amount = c.amount.toDecimalPlaces(2);
     const counter = await counterOf(c);
     const refused = typeof counter === 'string' || amount.isZero() ? null : await checkRepairJournal(tx, { ...journalOf(accountId, amount, counter.id, c.origin, false), now });
     const verdict = classifyComponent({
-      cause: c.cause, side: c.side, amount, today: today.cls, outsideRows, opposite, worse: c.side !== null && worsens(impactOf(written.plus(amount))),
+      cause: c.cause, side: c.side, amount, today: today.cls, outsideRows, opposite, worse: togetherWorse && furtherOff(amount),
       refusal: typeof counter === 'string' ? counter : refused && (refused.code ?? refused.message),
     });
-    if (verdict.choices?.includes('apply')) written = written.plus(amount);
     const counterId = typeof counter === 'string' ? null : counter.id;
     rows.push({
       key: c.key, cls: verdict.cls, action: 'align-account', cause: c.side ? `${c.cause}-${c.side}` : c.cause, choices: verdict.choices, amount: money(amount),
-      fingerprint: rowFingerprint(verdict.cls, 'align-account', [c.key, amount.toFixed(2), counterId, c.origin?.closed ?? null]),
+      fingerprint: rowFingerprint(verdict.cls, 'align-account', [c.key, amount.toFixed(2), counterId, c.origin?.closed ?? null, verdict.choices ?? [], amounts.map((a) => a.toFixed(2)).sort()]),
       fiscalYear: today.fiscalYear, yearClosed: today.yearClosed, originFiscalYear: c.origin?.name ?? null, originClosed: c.origin?.closed ?? false,
       ...(verdict.choices ? { impact: impactOf(amount) } : {}),
       detail: {
@@ -254,6 +264,24 @@ async function decidedJournal(tx: Tx, { row, decision, counter }: ApprovedRow): 
   if (named && (await inventoryAccountsAmong(tx, [named.id])).size > 0) throw inventoryRefusal(`${accountNumber} ${named.name}`);
   const origin = originId === null ? null : { fiscalYearId: String(originId), closed: row.originClosed };
   return journalOf(String(accountId), new Decimal(row.amount!.toFixed(2)), named?.id ?? String(byDefault), origin, named !== null);
+}
+
+/**
+ * key -> impact of every row to write, each from where the rows before it leave its account. Refuses decisions
+ * that take an account further from its value book. The apply needs no second look: the fingerprint of a row
+ * holds the amounts of all components of its account.
+ */
+export async function impactTogether(_tx: Tx, items: readonly ApprovedRow[]): Promise<ReadonlyMap<string, readonly ImpactRow[]>> {
+  const start = { now: new Map<string, ImpactRow>(), rows: new Map<string, readonly ImpactRow[]>() };
+  const { now, rows } = items.reduce(({ now: ends, rows: done }, { row }) => {
+    const [own] = row.impact ?? [];
+    const from = ends.get(own.key);
+    const step = { ...own, before: from?.after ?? own.before, after: (from?.after ?? own.before).minus(row.amount!) };
+    return { now: new Map([...ends, [own.key, { ...step, before: from?.before ?? own.before }]]), rows: new Map([...done, [row.key, [step]]]) };
+  }, start);
+  const off = [...now.values()].filter((i) => worsens([i]));
+  if (off.length > 0) throw new Error(`These decisions take an account further from its value book, decide its other rows as well or skip more of them: ${off.map((i) => `${i.label} ${i.before.toFixed(2)} -> ${i.after.toFixed(2)}`).join(', ')}`);
+  return rows;
 }
 
 async function preview(tx: Tx, item: ApprovedRow, { now }: { now: Date }): Promise<EffectiveLine[]> {
@@ -313,8 +341,6 @@ export function inventoryGlAlignRepair(scope: AlignScope = {}) {
   return {
     plan: (tx: Tx, { now }: { now: Date }) => planInventoryGlAlign(tx, now, scope),
     blockers: async (tx: Tx, { now }: { now: Date }) => (await loadAlignFacts(tx, now, scope)).blockers,
-    // Whatever the counter account, the row takes the same amount off the account.
-    impact: async (_tx: Tx, { row }: ApprovedRow) => row.impact ?? [],
-    preview, step, undo,
+    impactTogether, preview, step, undo,
   };
 }

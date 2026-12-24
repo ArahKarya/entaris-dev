@@ -51,6 +51,8 @@ export interface InventoryComponent extends OriginYear {
   date: Date | null;
   /** Effect on ledger - value book; null when it cannot be valued. */
   amount: Decimal | null;
+  /** The item's ValuationBaseline row was written after it and took its difference in: before the baseline, whatever its date. */
+  inBaseline?: boolean;
 }
 
 const baselineWhere = { referenceType: VALUATION_BASELINE_REFERENCE, isCancelled: false } satisfies Prisma.StockMovementWhereInput;
@@ -96,39 +98,39 @@ async function classParts(tx: Tx, idByNumber: ReadonlyMap<string, string>): Prom
   }));
 }
 
-/**
- * Runs costed at the batch before the value ledger: posted before the item's ValuationBaseline row, which took
- * their difference in. A later input went out at the book average, whatever the replay says. An item without
- * that row needs no other cut: the release wrote one wherever the movements did not explain the value.
- */
-async function oldBatchCostRuns(tx: Tx) {
-  const runs = (await findBatchCostRuns(tx)).filter((r) => !new Decimal(r.difference).isZero());
+/** Whether something of an item happened before its ValuationBaseline row was written, which took the difference in. */
+async function writtenBeforeBaseline(tx: Tx, itemIds: readonly string[]): Promise<(itemId: string, at: Date) => boolean> {
   const baselines = await tx.stockMovement.groupBy({
-    by: ['itemId'], where: { ...baselineWhere, itemId: { in: [...new Set(runs.map((r) => r.itemId))] } }, _max: { createdAt: true },
+    by: ['itemId'], where: { ...baselineWhere, itemId: { in: [...new Set(itemIds)] } }, _max: { createdAt: true },
   });
   const baselineAt = new Map(baselines.map((b) => [b.itemId, b._max.createdAt]));
-  return runs.filter((r) => {
-    const at = baselineAt.get(r.itemId);
-    return at ? r.postedAt < at : false;
-  });
+  return (itemId, at) => {
+    const written = baselineAt.get(itemId);
+    return written ? at < written : false;
+  };
 }
 
 /** Production runs costed at the batch (E6-R3), and those cancelled or edited after their output went out (E6-R10). */
 async function productionParts(tx: Tx): Promise<Part[]> {
-  const batch = await oldBatchCostRuns(tx);
+  const runs = (await findBatchCostRuns(tx)).filter((r) => !new Decimal(r.difference).isZero());
   const used = (await findProductionOutputUsed(tx)).findings.filter((f) => f.estimatedTrueUp === null || !new Decimal(f.estimatedTrueUp).isZero());
   const items = await tx.inventoryItem.findMany({ where: { id: { in: used.map((f) => f.itemId) } }, select: { id: true, accountId: true } });
   const role = await inventoryAccountFor(tx, { accountId: null });
   const accountOf = new Map(items.map((i) => [i.id, i.accountId ?? role]));
+  const inBaseline = await writtenBeforeBaseline(tx, [...runs, ...used].map((r) => r.itemId));
+  // Costed at the batch before the value ledger only. A later input went out at the book average, whatever the
+  // replay says. An item without a baseline row needs no other cut: the release wrote one wherever the
+  // movements did not explain the value.
+  const batch = runs.filter((r) => inBaseline(r.itemId, r.postedAt));
   return [
     // Crediting the ledger above the average leaves it short by the same amount. No average to compare with: not valued.
     ...batch.map((r): Part => ({
-      accountId: r.accountId, cause: 'cause-batch-cost-run', reference: r.runNumber, date: r.date,
+      accountId: r.accountId, cause: 'cause-batch-cost-run', reference: r.runNumber, date: r.date, inBaseline: true,
       amount: new Decimal(r.replayedAverage).isZero() ? null : new Decimal(r.difference).negated(),
     })),
     // The true-up the cancel missed would have debited the ledger. The gap arose at the cancel, not at the run.
     ...used.map((f): Part => ({
-      accountId: accountOf.get(f.itemId) ?? null, cause: 'cause-run-cancelled-or-edited', reference: f.runNumber, date: f.cancelledAt,
+      accountId: accountOf.get(f.itemId) ?? null, cause: 'cause-run-cancelled-or-edited', reference: f.runNumber, date: f.cancelledAt, inBaseline: inBaseline(f.itemId, f.cancelledAt),
       amount: f.estimatedTrueUp === null ? null : new Decimal(f.estimatedTrueUp).negated(),
     })),
   ];
@@ -205,7 +207,7 @@ function componentRows(parts: readonly InventoryComponent[], gaps: readonly Inve
   for (const p of parts) {
     const baseline = gapOf.get(p.accountId ?? '')?.baselineDay;
     const day = p.date && businessDay(p.date);
-    const side = !day ? 'undated' : !baseline ? 'no-baseline' : day > baseline ? 'after-baseline' : 'before-baseline';
+    const side = !day ? 'undated' : !baseline ? 'no-baseline' : day > baseline && !p.inBaseline ? 'after-baseline' : 'before-baseline';
     const key = [p.accountId ?? 'no-account', p.cause, p.fiscalYear ?? 'no-year', side].join(':');
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
