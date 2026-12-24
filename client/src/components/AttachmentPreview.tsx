@@ -7,7 +7,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 
 interface AttachmentPreviewProps {
-  referenceType: 'payment' | 'journal' | 'purchase_invoice' | 'sales_invoice' | 'sales_order' | 'delivery_order' | 'goods_receipt' | 'approval_request';
+  referenceType: 'payment' | 'journal' | 'purchase_invoice' | 'sales_invoice' | 'sales_order' | 'delivery_order' | 'goods_receipt' | 'cash_book_draft_row' | 'approval_request';
   referenceId: string;
   canDelete?: boolean;
 }

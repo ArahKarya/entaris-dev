@@ -125,7 +125,7 @@ const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
                         <li key={a.id} className="flex items-center gap-2 rounded-lg border border-border p-2">
                           <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-medium text-foreground">{a.originalName}</p>
+                            <p className="truncate text-xs font-medium text-foreground">{a.fileName}</p>
                             <p className="text-xs text-muted-foreground">{(a.fileSize / 1024).toFixed(0)} KB</p>
                           </div>
                           <Button asChild variant="ghost" size="icon-touch" className="md:size-9">
@@ -133,7 +133,7 @@ const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
                               href={`/api/attachments/file/${a.id}`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              aria-label={t('journalDetailDrawer.download', { name: a.originalName })}
+                              aria-label={t('journalDetailDrawer.download', { name: a.fileName })}
                             >
                               <Download aria-hidden />
                             </a>

@@ -673,6 +673,13 @@ function DetailContent({
             </div>
           </>
         )}
+        {/* An AIRA request and a purchase invoice list theirs above. */}
+        {!isAi && detailReq.documentType !== 'PurchaseInvoice' && detailCtx?.requestAttachments?.length > 0 && (
+          <div>
+            <p className="mb-1.5 text-xs font-semibold text-foreground">{t('aiTool.attachments')}</p>
+            <AttachmentPreview referenceType="approval_request" referenceId={detailReq.id} canDelete={false} />
+          </div>
+        )}
         {selfDecision && !noteRequired && (
           <div className="space-y-2 rounded-lg border border-warning/30 bg-warning-subtle p-3 text-xs text-warning-text">
             <p className="font-medium">{t('detail.selfDecision.title')}</p>

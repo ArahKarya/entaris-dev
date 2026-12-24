@@ -18,8 +18,8 @@ const journal = (reversedBy: { id: string; entryNumber: string } | null) => ({
   reversedBy,
 });
 
-function renderDrawer(body: unknown) {
-  get.mockImplementation(async (url?: string) => ({ data: String(url).startsWith('/attachments') ? [] : body }));
+function renderDrawer(body: unknown, attachments: object[] = []) {
+  get.mockImplementation(async (url?: string) => ({ data: String(url).startsWith('/attachments') ? attachments : body }));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -40,5 +40,11 @@ describe('JournalDetailDrawer', () => {
     renderDrawer(journal(null));
     expect(await screen.findByText('STT')).toBeInTheDocument();
     expect(screen.queryByText(/Dibalik oleh|Reversed by/)).toBeNull();
+  });
+
+  it('names its attachments', async () => {
+    renderDrawer(journal(null), [{ id: 'f-1', fileName: 'nota bensin.jpg', mimeType: 'image/webp', fileSize: 2048 }]);
+    expect(await screen.findByText('nota bensin.jpg')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /nota bensin\.jpg/ })).toHaveAttribute('href', '/api/attachments/file/f-1');
   });
 });
