@@ -37,4 +37,15 @@ describe('redactSecrets', () => {
     const dec = { s: 1, e: 0, d: [1, 5000000], constructor: function Decimal() {}, toJSON: () => '1.5' };
     expect(redactSecrets({ amount: dec, list: [{ qty: dec }] })).toEqual({ amount: '1.5', list: [{ qty: '1.5' }] });
   });
+
+  it('masks OAuth codes and tokens by key and by value, and leaves an ordinary code readable', () => {
+    const secret = `entoac_${'x1'.repeat(16)}`;
+    expect(redactSecrets({
+      redirectTo: 'https://a.test/cb', code_verifier: 'v', access_token: 'a', refresh_token: 'r', code: secret, note: `https://a.test/cb?code=${secret}&state=1`,
+      account: { code: '1-1000' }, warehouse: { code: 'GDG-01' }, error: { code: 'PERIOD_LOCKED' }, list: [secret],
+    })).toEqual({
+      redirectTo: REDACTED, code_verifier: REDACTED, access_token: REDACTED, refresh_token: REDACTED, code: REDACTED, note: REDACTED,
+      account: { code: '1-1000' }, warehouse: { code: 'GDG-01' }, error: { code: 'PERIOD_LOCKED' }, list: [REDACTED],
+    });
+  });
 });
