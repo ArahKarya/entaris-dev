@@ -229,14 +229,20 @@ Body `/mcp` dibatasi 256 KB, jadi berkas di atas ±180 KB dikirim lewat tautan:
 curl -T nota.jpg "$URL_UNGGAH"
 ```
 
-3. `201` = terlampir (jawaban memuat `id` lampiran). Selain itu tidak ada yang tersimpan:
+3. `201` = terlampir (jawaban memuat `id` lampiran). Bila jawabannya tidak sampai (koneksi putus, waktu habis), berkasnya mungkin sudah terlampir: periksa dengan `att_list` (pengajuan pembayaran: `payreq_get`) sebelum mengirim lagi atau meminta tautan baru. Hal yang sama berlaku untuk dua jawaban ini:
 
 | Jawaban | Arti |
 |---|---|
-| `400 UPLOAD_TYPE_MISMATCH` | isi berkas bukan `mimeType` yang diminta; minta tautan baru |
+| `410 UPLOAD_LINK_USED` | tautan sudah menerima berkas, atau unggahan lain ke tautan ini masih berjalan |
+| `503 UPLOAD_UNCERTAIN` | database terputus saat menyimpan; hasilnya belum pasti |
+
+Jawaban lain berarti berkas itu tidak tersimpan:
+
+| Jawaban | Arti |
+|---|---|
+| `400 UPLOAD_TYPE_MISMATCH` | isi berkas bukan `mimeType` yang diminta (minta tautan baru), atau gambarnya rusak atau terpotong |
 | `401 UPLOAD_LINK_INVALID` | tautan salah atau lewat 5 menit; minta tautan baru |
-| `403 UPLOAD_NOT_ALLOWED` | token dicabut, Akses AIRA atau levelnya berubah sejak tautan dibuat |
-| `410 UPLOAD_LINK_USED` | tautan sudah dipakai, atau unggahan lain ke tautan ini masih berjalan |
+| `403 UPLOAD_NOT_ALLOWED` | token dicabut, Akses AIRA atau levelnya berubah sejak tautan dibuat; atau Admin mematikan atau mewajibkan persetujuan untuk tool ini, `att_upload`, atau `payreq_attachment_add` |
 | `413 UPLOAD_TOO_LARGE` | lebih besar dari `maxBytes` (paling besar 5 MB); kecilkan berkasnya |
 | `415 UPLOAD_NOT_RAW` | dikirim sebagai formulir atau JSON |
 | `503 UPLOAD_NOT_ALLOWED` | AIRA sedang dimatikan Admin, atau pilihan pengamannya sedang tidak terbaca |
