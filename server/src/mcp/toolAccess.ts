@@ -47,14 +47,12 @@ export async function roleMayCall(role: string, tool: EffectiveTool): Promise<bo
 
 export interface AllowedTool extends ToolEntry {
   decision: 'execute' | 'queue';
-  /** Only the short answer of a group chat (option grup_ringkas). */
-  brief?: true;
 }
 
 export type CallVerdict =
   | Extract<PolicyVerdict, { decision: 'deny' }>
   | { decision: 'deny'; reason: 'rbac' }
-  /** The options cannot be read: nothing runs, so a guard that is on is never skipped. */
+  /** The options cannot be read: no write runs, so a guard that is on is never skipped. */
   | { decision: 'retry' }
   /** `heldBy`: the option that holds the call, also one that would wait anyway; only a person decides that request. */
   | { decision: 'execute' | 'queue'; brief?: true; heldBy?: AiraSwitchKey; keyRequired: boolean };
@@ -72,8 +70,8 @@ export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id:
   const own = decideTool({ tool, pinned, ...levelOf(actor), guards: on, args });
   if (own.decision === 'deny') return own;
   if (!(await roleMayCall(actor.role, tool))) return { decision: 'deny', reason: 'rbac' };
-  if (!readable) return { decision: 'retry' };
   if (tool.risk === 'read') return { ...own, keyRequired: false };
+  if (!readable) return { decision: 'retry' };
   const keyRequired = on.has('wajib_kunci');
   // Whatever the level or tool setting makes of it: an unmarked request could be approved by an agent.
   const held = on.has('tahan_sesudah_tak_pasti') && touchesBooks(tool) && (await hasUncertainCall(actor.id, tool.name));
@@ -90,7 +88,12 @@ export async function allowedToolsFor(actor: ActorForAccess, entries?: ToolEntry
     const own = decideTool({ ...e, ...levelOf(actor), guards: on });
     if (own.decision === 'deny') continue;
     if (!(await roleMayCall(actor.role, e.tool))) continue;
-    out.push({ ...e, decision: own.decision, ...(own.brief ? { brief: own.brief } : {}) });
+    out.push({ ...e, decision: own.decision });
   }
   return out;
+}
+
+/** Whether the option grup_ringkas limits what this actor gets, also when none of its tools are left to them. */
+export async function isGroupLimited({ groupFloor }: Pick<ActorForAccess, 'groupFloor'>): Promise<boolean> {
+  return groupFloor && (await readAiraSwitches(prisma)).on.has('grup_ringkas');
 }

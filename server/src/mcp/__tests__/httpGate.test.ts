@@ -29,7 +29,7 @@ vi.mock('../../services/permissionService', () => ({ can: vi.fn().mockResolvedVa
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import router, { ARG_ACTOR_KEY, ARG_ACTOR_SIG_KEY, namesTwoPeople } from '../router';
+import router, { ARG_ACTOR_KEY, ARG_ACTOR_SIG_KEY, mixesGroupMarks, namesTwoPeople } from '../router';
 import { wellKnownNotFound } from '../wellKnown';
 import { WRONG_TOKEN_LIMIT_PER_MIN } from '../constants';
 import { encryptSecret, generateMcpToken, sha256Hex } from '../crypto';
@@ -185,6 +185,19 @@ describe('whose calls are in one request', () => {
   it('an identity that cannot be read names nobody', () => {
     const odd = (v: unknown) => ({ method: 'tools/call', params: { arguments: { [ARG_ACTOR_KEY]: v } } });
     expect(namesTwoPeople([call('a'), odd('%%%'), odd(5), odd('x'.repeat(3000)), odd(Buffer.from('null').toString('base64url')), null], undefined)).toBe(false);
+  });
+
+  it.each([
+    ['nothing signed', [], undefined, false],
+    ['private only', [false, false], 0, false],
+    ['group only', [true, true], 0, false],
+    ['private, then group', [false, true], 0, true],
+    ['group, then private', [true, false], 0, true],
+    ['group that is not what the request runs under', [true], undefined, true],
+  ])('group marks: %s', (_name, marks, used, expected) => {
+    const payloads = marks.map((gf) => signActor(SECRET, { uid: 'a', ch: 'whatsapp', gf })['X-Entaris-Actor']);
+    expect(mixesGroupMarks(payloads, used === undefined ? undefined : payloads[used])).toBe(expected);
+    expect(mixesGroupMarks(['%%%', ...payloads], used === undefined ? undefined : payloads[used])).toBe(expected);
   });
 
   it('is refused before the assertions are spent', async () => {

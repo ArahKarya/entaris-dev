@@ -14,8 +14,9 @@ vi.mock('../../lib/prisma', async () => {
 });
 
 import { effectiveTools } from '../../ai/registry';
+import { ARG_ACTOR_KEY, ARG_ACTOR_SIG_KEY } from '../../mcp/router';
 import { decideCall } from '../../mcp/toolAccess';
-import type { ActorClaims } from '../helpers/actorSigner';
+import { signActor, type ActorClaims } from '../helpers/actorSigner';
 import { PARITY_TOOLS } from '../helpers/airaParityMatrix';
 import { seedStock } from '../helpers/inventoryFixture';
 import { McpHarness, airaAdmin, answerOf, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
@@ -76,6 +77,11 @@ async function turn(admin: Person, key: string, enabled: boolean) {
 }
 const batch = (...calls: [name: string, args: Record<string, unknown>][]) =>
   calls.map(([name, args], i) => ({ jsonrpc: '2.0', id: i + 1, method: 'tools/call', params: { name, arguments: args } }));
+/** A call that carries its own signed identity, for a client whose headers are static. */
+const signedCall = ({ admin, token }: World, gf: boolean, name: string, args: Record<string, unknown> = {}): [string, Record<string, unknown>] => {
+  const h = signActor(token.signingSecret, { uid: admin.userId, ch: 'telegram', gf });
+  return [name, { ...args, [ARG_ACTOR_KEY]: h['X-Entaris-Actor'], [ARG_ACTOR_SIG_KEY]: h['X-Entaris-Actor-Sig'] }];
+};
 const leaks = (text: string) => Object.entries(MONEY).filter(([, value]) => text.includes(String(value))).map(([key]) => key);
 
 d('Group chat and several calls in one request while the options are off (P5, P6)', () => {
@@ -95,6 +101,10 @@ d('Group chat and several calls in one request while the options are off (P5, P6
     expect(status).toBe(200);
     expect(body.map((r: { result: unknown }) => answerOf(r.result).isError)).toEqual([false, false, false]);
     expect(await tx.party.count({ where: { name: { in: ['IT-13T2 satu', 'IT-13T2 dua'] } } })).toBe(2);
+
+    // A private and a group call of one person in one request: both run under the first identity.
+    const mixed = await mcp.rpc(token, batch(signedCall(w, false, 'whoami'), signedCall(w, true, 'so_get', args.so_get)));
+    expect(answerOf(mixed.body[1].result).body).toMatchObject({ ok: true, data: { grandTotal: String(MONEY.grandTotal) } });
   }), 90_000);
 });
 
@@ -181,15 +191,64 @@ d('grup_ringkas: a group chat gets stock and the status of documents', () => {
     expect((await mcp.call(token, 'so_get', args.so_get, group)).body.data).toEqual(so.data);
   }), 120_000);
 
-  it('options that cannot be read: a group read answers "try again", a private one runs', withDocs(async (w) => {
-    const { admin, token } = w;
+  it('a call from a group never runs as a private one because of what is sent beside it', withDocs(async (w) => {
+    const { tx, admin, token } = w;
     await turn(admin, 'grup_ringkas', true);
     const { so_get: args } = argsOf(w);
+    const party = { name: 'IT-13T2 campur', partyType: 'Customer' };
+    const alone = { uid: admin.userId, ch: 'telegram' as const };
+    const nonces = await tx.mcpNonce.count();
+    const { [ARG_ACTOR_SIG_KEY]: _sig, ...half } = signedCall(w, true, 'so_get', args)[1];
+    const requests: [string, [string, Record<string, unknown>][], ActorClaims?][] = [
+      ['private first', [signedCall(w, false, 'whoami'), signedCall(w, true, 'so_get', args)]],
+      ['group first', [signedCall(w, true, 'so_get', args), signedCall(w, false, 'party_create', party)]],
+      ['private header', [['whoami', {}], signedCall(w, true, 'so_get', args)], alone],
+      ['private header, one call', [signedCall(w, true, 'so_get', args)], alone],
+      ['group identity without its signature', [['so_get', half]]],
+    ];
+    for (const [name, calls, header] of requests) {
+      const { status, body } = await mcp.rpc(token, batch(...calls), header);
+      expect(leaks(JSON.stringify(body)), name).toEqual([]);
+      expect(status, name).toBe(400);
+      expect(body.error, name).toMatchObject({ message: expect.stringContaining('terpisah'), data: { code: 'group_mixed' } });
+    }
+    expect([await tx.party.count({ where: { name: party.name } }), await tx.mcpNonce.count()]).toEqual([0, nonces]);
+    expect(await tx.mcpCallLog.findMany({ where: { tokenId: token.id } })).toMatchObject(requests.map(() => ({ tool: '(gate)', decision: 'denied', error: 'group_mixed', httpStatus: 400 })));
+
+    // Calls of one kind still travel together, and one without an identity follows the request's.
+    const answers = async (...calls: [string, Record<string, unknown>][]) => (await mcp.rpc(token, batch(...calls))).body.map((r: { result: unknown }) => answerOf(r.result).body);
+    const short = { ok: true, ringkasan_grup: expect.any(String) };
+    const group = await answers(['so_get', args], signedCall(w, true, 'so_get', args), signedCall(w, true, 'party_create', party));
+    expect(group).toMatchObject([short, short, { ok: false, code: 'GROUP_LIMITED' }]);
+    expect(leaks(JSON.stringify(group))).toEqual([]);
+    expect(await answers(signedCall(w, false, 'so_get', args), signedCall(w, false, 'party_create', party)))
+      .toMatchObject([{ ok: true, data: { grandTotal: String(MONEY.grandTotal) } }, { ok: true, status: 201 }]);
+  }), 90_000);
+
+  it('whoami names the limit also when the token reaches none of the seven tools', withDocs(async (w) => {
+    const { tx, admin, token } = w;
+    await tx.mcpToken.update({ where: { id: token.id }, data: { allowedToolsets: ['akuntansi'] } });
+    const said = async (as: ActorClaims) => {
+      const { aira, identity_prompt } = (await mcp.call(token, 'whoami', {}, as)).body;
+      return [aira.arti, identity_prompt].map((text: string) => text.includes('hanya stok dan status dokumen'));
+    };
+    expect(await said(inGroup(w))).toEqual([false, false]);
+    await turn(admin, 'grup_ringkas', true);
+    expect((await mcp.call(token, 'whoami', {}, inGroup(w))).body).toMatchObject({ total_tool: 0 });
+    expect(await said(inGroup(w))).toEqual([true, true]);
+    expect(await said({ uid: admin.userId, ch: 'telegram' })).toEqual([false, false]);
+  }), 90_000);
+
+  it('options that cannot be read: a read runs, also in a group; a write there answers "try again"', withDocs(async (w) => {
+    const { tx, token } = w;
+    const { so_get: args } = argsOf(w);
     state.block = 'airaSwitch';
-    const { body, text } = await mcp.call(token, 'so_get', args, inGroup(w));
-    expect(body).toMatchObject({ ok: false, error: expect.stringContaining('Coba lagi') });
-    expect(leaks(text)).toEqual([]);
-    expect((await mcp.call(token, 'so_get', args)).body).toMatchObject({ ok: true, status: 200 });
+    for (const as of [inGroup(w), undefined]) {
+      expect((await mcp.call(token, 'so_get', args, as)).body).toMatchObject({ ok: true, status: 200, data: { grandTotal: String(MONEY.grandTotal) } });
+    }
+    const requests = await tx.approvalRequest.count();
+    expect((await mcp.call(token, 'party_create', { name: 'IT-13T2 grup', partyType: 'Customer' }, inGroup(w))).body).toMatchObject({ ok: false, error: expect.stringContaining('Coba lagi') });
+    expect([await tx.approvalRequest.count(), await tx.party.count({ where: { name: 'IT-13T2 grup' } })]).toEqual([requests, 0]);
   }), 90_000);
 });
 

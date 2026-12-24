@@ -200,7 +200,7 @@
         },
         "grup_ringkas": {
           "name": "Chat grup hanya stok dan status dokumen",
-          "effect": "Di chat grup agen hanya membaca stok serta Sales Order, Purchase Order, dan Surat Jalan: nomor, tanggal, status, barang, dan jumlah, tanpa harga, HPP, total, atau nama Customer dan Supplier. Tool lain dan semua pencatatan ditolak di sana, di semua level; chat pribadi tidak terpengaruh. Yang memberi tahu bahwa sebuah chat adalah grup hanya engine AIRA, dan Entaris tidak bisa memeriksa siapa yang membacanya."
+          "effect": "Di chat grup agen hanya membaca stok serta Sales Order, Purchase Order, dan Surat Jalan: nomor, tanggal, status, barang, dan jumlah, tanpa harga, HPP, total, atau nama Customer dan Supplier. Tool lain dan semua pencatatan ditolak di sana, di semua level; chat pribadi tidak terpengaruh. Kiriman yang mencampur panggilan dari chat grup dan chat pribadi ditolak seluruhnya. Yang memberi tahu bahwa sebuah chat adalah grup hanya engine AIRA, dan Entaris tidak bisa memeriksa siapa yang membacanya."
         },
         "satu_panggilan": {
           "name": "Satu panggilan tool per kiriman",

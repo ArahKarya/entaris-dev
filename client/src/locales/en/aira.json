@@ -200,7 +200,7 @@
         },
         "grup_ringkas": {
           "name": "Group chats only get stock and document status",
-          "effect": "In a group chat agents only read stock and Sales Orders, Purchase Orders and Delivery Orders: number, date, status, item and quantity, without prices, COGS, totals or the names of Customers and Suppliers. Other tools and everything that records are refused there, on every level; private chats are not affected. Only the AIRA engine says that a chat is a group, and Entaris cannot check who reads it."
+          "effect": "In a group chat agents only read stock and Sales Orders, Purchase Orders and Delivery Orders: number, date, status, item and quantity, without prices, COGS, totals or the names of Customers and Suppliers. Other tools and everything that records are refused there, on every level; private chats are not affected. A request that mixes calls from a group chat and a private chat is refused as a whole. Only the AIRA engine says that a chat is a group, and Entaris cannot check who reads it."
         },
         "satu_panggilan": {
           "name": "One tool call per request",

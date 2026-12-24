@@ -237,6 +237,7 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `503 agentic_disabled` | kill switch mati; nyalakan di Pengaturan > AIRA (MCP) |
 | `400 actor_mixed` | satu kiriman memuat panggilan dari lebih dari satu orang; tidak ada yang dijalankan. Kirim panggilan tiap orang dalam permintaan terpisah |
 | `400 one_call_only` | Admin menyalakan pengaman "Satu panggilan tool per kiriman"; tidak ada yang dijalankan. Kirim tiap `tools/call` dalam permintaan terpisah |
+| `400 group_mixed` | Admin menyalakan pengaman "Chat grup hanya stok dan status dokumen", dan satu kiriman memuat identitas chat grup (`gf: true`) bersama identitas chat pribadi atau identitas yang tidak lengkap; tidak ada yang dijalankan. Kirim panggilan grup dan pribadi dalam permintaan terpisah |
 | `429 token_attempts_limited` | terlalu banyak token tak dikenal dari alamat ini; periksa token di konfigurasi klien. Token yang benar tetap diterima |
 | `429 rate_limited` | lebih dari batas per menit (lihat `Retry-After`); naikkan batas token bila perlu |
 | `413 payload_too_large` | body > 256 KB; kecilkan argumen |

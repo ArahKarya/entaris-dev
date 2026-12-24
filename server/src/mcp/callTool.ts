@@ -23,7 +23,7 @@ import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
-import { allowedToolsFor, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
+import { allowedToolsFor, decideCall, isGroupLimited, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
 import { entarisLink } from '../services/approvalGate';
@@ -142,7 +142,7 @@ async function runMeta(ctx: CallContext, name: string, args: Record<string, unkn
   const channel: IdentityChannel = ctx.actor.channel ?? 'cli';
   const { groupFloor, maxTier, toolsets } = ctx.actor;
   const identity = await buildIdentityBlock(ctx.actor.id, { channel, groupFloor, maxTier, toolsets }).catch(() => null);
-  return fromMeta(whoami(ctx.actor, ctx.token.name, allowed, identity?.text));
+  return fromMeta(whoami(ctx.actor, ctx.token.name, allowed, identity?.text, await isGroupLimited(ctx.actor)));
 }
 
 interface CheckedCall {

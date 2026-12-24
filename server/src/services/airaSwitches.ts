@@ -4,8 +4,8 @@
 // migration, seed, boot code, environment variable or other settings route; airaSwitches.test.ts scans).
 //
 // Readers fail to the safe side: a feature that cannot be read is off, and while the guards cannot be
-// read a write call of an agent, and a read in a group chat, answers "try again" without running
-// (mcp/toolAccess.decideCall).
+// read a write call of an agent answers "try again" without running (mcp/toolAccess.decideCall). Reads
+// go on, so a group chat gets full answers for as long as that lasts.
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';

@@ -31,16 +31,17 @@ export type AssertionResult =
 const fail = (code: AssertionErrorCode, message: string): AssertionResult => ({ ok: false, code, message });
 
 /**
- * The person an assertion NAMES, read without checking its signature. Only for refusing a request
- * that names two people; never use it to decide who acts (that is verifyAssertion).
+ * The person and the group mark an assertion NAMES, read without checking its signature. Only for
+ * refusing a request whose identities do not go together; never use it to decide who acts (that is
+ * verifyAssertion).
  */
-export function claimedUid(payloadB64: string): string | null {
-  if (payloadB64.length > 2048) return null;
+export function claimsOf(payloadB64: string): { uid?: string; gf?: boolean } {
+  if (payloadB64.length > 2048) return {};
   try {
-    const uid = (JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as { uid?: unknown } | null)?.uid;
-    return typeof uid === 'string' ? uid : null;
+    const { uid, gf } = (JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) ?? {}) as { uid?: unknown; gf?: unknown };
+    return { ...(typeof uid === 'string' ? { uid } : {}), ...(typeof gf === 'boolean' ? { gf } : {}) };
   } catch {
-    return null;
+    return {};
   }
 }
 
