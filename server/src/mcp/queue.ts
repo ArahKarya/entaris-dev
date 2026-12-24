@@ -9,7 +9,7 @@ import { getTool } from '../ai/registry';
 import type { ToolDef } from '../ai/types';
 import { approvalsLink, entarisLink } from '../services/approvalGate';
 import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
-import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { canRunOwnRequests, HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
 import { notifyAdmins, notifyUsers } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
@@ -19,7 +19,9 @@ import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/id
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType, approvalIdempotencyKey, CONFIRM_SELF, CONFIRM_SELF_HOURS } from './constants';
-import { contentChanged, describeRequest, messageLines, REQUEST_CONTENT_CHANGED, REQUEST_CONTENT_CHANGED_MESSAGE, type RequestSummary } from './requestSummary';
+import {
+  contentChanged, describeRequest, messageLines, OWN_REQUEST_CONTENT_CHANGED_MESSAGE, REQUEST_CONTENT_CHANGED, REQUEST_CONTENT_CHANGED_MESSAGE, type RequestDigest, type RequestSummary,
+} from './requestSummary';
 
 export { AI_TOOL_DOC_PREFIX, isAiToolDocumentType };
 
@@ -77,6 +79,21 @@ export interface QueueInput {
 /** First lines of the notification about a request held after an uncertain call: the approver may decide in Telegram, without the details page. */
 const HELD_NOTICE = 'Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.\n\n';
 
+/**
+ * What the private Telegram chat of the person gets about a request that waits for their own press: what
+ * it does, and the Jalankan button. Without the button when the value is unknown (read it on the screen
+ * first) or their role cannot press.
+ */
+async function ownRunMessage(requestId: string, digest: RequestDigest, role: string, link: string | null): Promise<{ message: string; runRequestId?: string }> {
+  const button = digest.amountState !== 'tidak_diketahui' && (await canRunOwnRequests(role));
+  const press = button ? 'Tekan Jalankan di bawah ini, atau' : 'Tekan Jalankan';
+  const footer = `\nBelum ada yang tercatat. ${press} di menu Persetujuan, dalam ${CONFIRM_SELF_HOURS} jam.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`;
+  return {
+    message: [`AIRA menyiapkan: ${digest.summary.judul}`, messageLines(digest, { withParts: true }), footer].filter(Boolean).join('\n'),
+    ...(button ? { runRequestId: requestId } : {}),
+  };
+}
+
 export interface QueuedCall {
   approvalId: string;
   confirm: string;
@@ -128,13 +145,14 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
   }));
   const link = approvalsLink(req.id);
   if (expiresAt) {
-    // The tool's name only: what the agent wrote is read on the screen. A type of its own, so Telegram adds no Setuju button.
+    // A type of its own, so Telegram adds no Setuju button.
     await notifyUsers(prisma, {
       userIds: [input.actor.id],
       type: 'approval_confirm',
       title: 'Permintaan AIRA menunggu Anda',
       message: `AIRA menyiapkan ${input.tool.name}. Tekan Jalankan di menu Persetujuan dalam ${CONFIRM_SELF_HOURS} jam; belum ada yang tercatat.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
       metadata: { kind: 'approval', requestId: req.id, documentType },
+      privateChat: await ownRunMessage(req.id, digest, input.actor.role, link),
     });
     return { approvalId: req.id, confirm, expiresAt };
   }
@@ -232,6 +250,17 @@ export function pickRef(data: unknown): { id?: string; number?: string } {
 }
 
 /**
+ * The document number to tell whoever pressed Jalankan: also those pickRef does not read. Kept apart
+ * because pickRef writes the notification about a request somebody else approved, which stays as it was.
+ */
+function ownRunNumber(data: unknown): string | undefined {
+  const { number } = pickRef(data);
+  if (number || !data || typeof data !== 'object' || documentRequestOf(data)) return number;
+  const o = data as Record<string, unknown>;
+  return [o.paymentNumber, o.sttNumber, o.entryNumber, o.returnNumber, o.transferNumber].find((x) => typeof x === 'string') as string | undefined;
+}
+
+/**
  * The audit row of an agent call that versions 4.2.x carried out for this approval request or call log
  * row. Those versions audit refused answers too, so only a stored 2xx status proves that it ran; rows
  * without a status prove nothing.
@@ -296,7 +325,7 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
       return { ok: false, code: AIRA_TOOL_CHANGED, error: `Tool '${tool.name}' sudah berubah sejak permintaan ini dibuat, jadi tidak dijalankan. Tolak permintaan ini dan minta pengaju mengajukan ulang.` };
     }
     if (!before && !run && await contentChanged(request, tool, payload.args ?? {})) {
-      return { ok: false, status: 409, code: REQUEST_CONTENT_CHANGED, error: REQUEST_CONTENT_CHANGED_MESSAGE };
+      return { ok: false, status: 409, code: REQUEST_CONTENT_CHANGED, error: request.confirmMode ? OWN_REQUEST_CONTENT_CHANGED_MESSAGE : REQUEST_CONTENT_CHANGED_MESSAGE };
     }
     prior = run;
   } catch (err) {
@@ -343,7 +372,7 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
     result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data), ...(forwardedTo ? { approvalId: forwardedTo } : {}) },
   };
   return {
-    ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, forwardedTo, payload: next, answer,
+    ok: true, status: res.status, docNumber: request.confirmMode ? ownRunNumber(answer) : ref.number, documentId: ref.id, forwardedTo, payload: next, answer,
     ...(untoldClear && !replayed ? { notice: END_DATE_KEPT } : {}),
   };
 }

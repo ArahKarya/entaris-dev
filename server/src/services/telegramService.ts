@@ -4,6 +4,7 @@
 // never-throw + fire-and-forget (dipanggil dgn `void`). Konfigurasi diisi lewat
 // UI Settings (tabel telegram_config); bot token = secret, tak pernah di-log.
 
+import type { ApprovalRequest } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { canDecideApprovals } from './approvalAuthority';
@@ -70,7 +71,7 @@ function typeEnabled(cfg: TelegramConfigCache, type: string): boolean {
   }
 }
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
@@ -110,7 +111,7 @@ export async function sendTelegramRaw(
 }
 
 /** Jawab callback_query (hilangkan loading di tombol + tampilkan toast). Best-effort. */
-async function answerCallbackQuery(botToken: string, callbackQueryId: string, text?: string): Promise<void> {
+export async function answerCallbackQuery(botToken: string, callbackQueryId: string, text?: string): Promise<void> {
   try {
     await fetch(`${TELEGRAM_API}/bot${botToken}/answerCallbackQuery`, {
       method: 'POST',
@@ -122,7 +123,7 @@ async function answerCallbackQuery(botToken: string, callbackQueryId: string, te
 }
 
 /** Edit teks pesan (mis. hapus tombol setelah diputuskan; `replyMarkup` = tombol baru). Best-effort. */
-async function editMessageText(botToken: string, chatId: string | number, messageId: number, text: string, replyMarkup?: unknown): Promise<void> {
+export async function editMessageText(botToken: string, chatId: string | number, messageId: number, text: string, replyMarkup?: unknown): Promise<void> {
   try {
     await fetch(`${TELEGRAM_API}/bot${botToken}/editMessageText`, {
       method: 'POST',
@@ -136,6 +137,8 @@ async function editMessageText(botToken: string, chatId: string | number, messag
 /** Approves although the message shows warnings; the first press of 'approve' only shows them. */
 const APPROVE_ANYWAY = 'approve2';
 
+const DECISIONS: ReadonlySet<string> = new Set(['approve', APPROVE_ANYWAY, 'reject', 'revise']);
+
 /** Inline keyboard for approval_pending DMs to users with capability approval.decide. */
 function approvalKeyboard(requestId: string, warned = false): unknown {
   const approve = warned ? { text: '✅ Tetap setujui', action: APPROVE_ANYWAY } : { text: '✅ Setuju', action: 'approve' };
@@ -148,6 +151,17 @@ function approvalKeyboard(requestId: string, warned = false): unknown {
       [{ text: '✍️ Minta Revisi', callback_data: `apv:revise:${requestId}` }],
     ],
   };
+}
+
+const RUN = 'run';
+/** The same as APPROVE_ANYWAY, for Jalankan. */
+export const RUN_ANYWAY = 'run2';
+export type RunAction = typeof RUN | typeof RUN_ANYWAY;
+const isRunAction = (action: string): action is RunAction => action === RUN || action === RUN_ANYWAY;
+
+/** The button of a request its requester runs (handled in telegramRunButton.ts). */
+export function runKeyboard(requestId: string, warned = false): unknown {
+  return { inline_keyboard: [[{ text: warned ? '▶️ Tetap jalankan' : '▶️ Jalankan', callback_data: `apv:${warned ? RUN_ANYWAY : RUN}:${requestId}` }]] };
 }
 
 /**
@@ -182,6 +196,8 @@ export async function pushTelegramToUser(input: {
   requestId?: string;
   // Caller sets this only for users with capability approval.decide.
   withApprovalButtons?: boolean;
+  // The request this person runs themselves: the message carries Jalankan.
+  runRequestId?: string;
 }): Promise<void> {
   try {
     const cfg = await getConfig();
@@ -191,7 +207,7 @@ export async function pushTelegramToUser(input: {
     const replyMarkup =
       input.type === 'approval_pending' && input.requestId && input.withApprovalButtons
         ? approvalKeyboard(input.requestId)
-        : undefined;
+        : input.runRequestId ? runKeyboard(input.runRequestId) : undefined;
     const result = await sendTelegramRaw(cfg.botToken, input.chatId, text, replyMarkup);
     if (!result.ok) {
       logger.warn({ type: input.type, error: result.error }, 'pushTelegramToUser gagal (diabaikan)');
@@ -238,16 +254,19 @@ export async function getBotUsername(): Promise<string | null> {
 /** What changed since an agent submitted this request (mcp/originState.ts); empty when an option holds it: the decision then says so. */
 async function warningsToShowFirst(requestId: string): Promise<string[]> {
   const request = await prisma.approvalRequest.findUnique({ where: { id: requestId } });
-  if (!request) return [];
+  return request ? originWarningsOf(request) : [];
+}
+
+export async function originWarningsOf(request: ApprovalRequest): Promise<string[]> {
   const { readOriginStates } = await import('../mcp/originState');
-  const { originWarnings, originHeld } = (await readOriginStates([request]))(requestId);
+  const { originWarnings, originHeld } = (await readOriginStates([request]))(request.id);
   return originHeld ? [] : originWarnings.map((o) => o.message);
 }
 
-const warningLines = (messages: readonly string[]): string => messages.map((m) => `\n⚠️ ${escapeHtml(m)}`).join('');
+export const warningLines = (messages: readonly string[]): string => messages.map((m) => `\n⚠️ ${escapeHtml(m)}`).join('');
 
 /**
- * Tangani penekanan tombol approval (apv:<action>:<reqId>).
+ * Tangani penekanan tombol approval (apv:<action>:<reqId>). Jalankan (apv:run) is handled in telegramRunButton.ts.
  * Security: the presser must be an active linked user (telegramChatId = from.id) with the
  * approvals module edit right and capability approval.decide; decideApproval then applies the same
  * authority check as the web (E7-R2). Never throws. Exported for tests.
@@ -263,6 +282,15 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
 
     const parts = data.split(':');
     if (parts[0] !== 'apv' || parts.length < 3) {
+      void answerCallbackQuery(botToken, cbId);
+      return;
+    }
+    if (isRunAction(parts[1])) {
+      const { handleRunCallback } = await import('./telegramRunButton');
+      await handleRunCallback(botToken, cb, parts[1], parts.slice(2).join(':'));
+      return;
+    }
+    if (!DECISIONS.has(parts[1])) {
       void answerCallbackQuery(botToken, cbId);
       return;
     }

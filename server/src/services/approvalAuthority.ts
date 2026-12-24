@@ -82,6 +82,9 @@ export const requiredRoleOf = async (db: Db, request: Pick<ApprovalRequest, 'doc
   request.requiredRole ?? matchingRuleRole(db, request.documentType, request.amount);
 export const requiredRoleMessage = (role: string): string => `Pengajuan ini harus diputus oleh peran ${role}.`;
 
+/** Holds the approvals module edit right: needed to press Jalankan on one's own request, on the screen, in the chat panel and on Telegram. */
+export const canRunOwnRequests = (role: string): Promise<boolean> => can(role, 'approvals', 'edit');
+
 /** Holds the approvals module edit right and approval.decide (super-admin always). */
 export async function canDecideApprovals(role: string): Promise<boolean> {
   return (await can(role, 'approvals', 'edit')) && (await hasCap(role, 'approval.decide'));

@@ -25,6 +25,10 @@ describe('parseConfirm', () => {
     expect(card).toMatchObject({ id: ID, konfirmasi: 'Ajukan PO-1?', rincian: [{ label: 'id', value: 'PO-1' }], expiresAt: '2026-10-14T05:15:00.000Z' });
   });
 
+  it('keeps the whole name of every action', () => {
+    expect(parseConfirm(JSON.stringify({ ...event, tindakan: 'konfirmasi_sendiri' }))).toMatchObject({ tindakan: 'konfirmasi_sendiri' });
+  });
+
   it('rejects malformed events', () => {
     expect(parseConfirm('not json')).toBeNull();
     expect(parseConfirm(JSON.stringify({ ...event, id: "x' OR 1=1" }))).toBeNull();

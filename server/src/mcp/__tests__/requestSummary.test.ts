@@ -1,5 +1,7 @@
 // The registry against the request summaries (PR-13.A1a): which tools state a value, and that no title
 // repeats a word of the agent or a bare id. What the figures are is in airaRequestSummary.integration.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => { process.env.JWT_SECRET = 'unit-test-jwt-secret-value-0123456789'; });
@@ -64,6 +66,21 @@ describe('which tools state a value', () => {
     expect(all.filter((n) => !writes.some((t) => t.name === n))).toEqual([]);
     expect(all.length).toBe(new Set(all).size);
     expect(Object.keys(CONTENT_READERS).sort()).toEqual(['gr_create', 'kas_draft_posting', 'payreq_pay', 'prod_draft_post']);
+  });
+});
+
+describe('the Jalankan card of the chat panel', () => {
+  // Somebody runs the request from that card alone. RunCard.test.tsx checks that every field of its type is shown.
+  it('knows every field of the summary', () => {
+    const read = (path: string) => readFileSync(join(__dirname, path), 'utf8');
+    const [server, client] = [read('../requestSummary.ts'), read('../../../../client/src/components/aira/types.ts')];
+    const body = (source: string, name: string) => source.split(`export interface ${name} {\n`)[1].split('\n}')[0];
+    const fields = (source: string, name: string) => [...body(source, name).matchAll(/^ {2}(\w+)\??:/gm)].map((m) => m[1]).sort();
+    const codes = (source: string, name: string) => [.../kode: ([^;]+);/.exec(body(source, name))![1].matchAll(/\w+/g)].map((m) => m[0]).sort();
+    expect(fields(server, 'SummaryLine')).toContain('nama');
+    expect(fields(client, 'RunSummaryLine')).toEqual(fields(server, 'SummaryLine'));
+    expect(fields(client, 'RunSummaryDto')).toEqual(fields(server, 'RequestSummary').filter((f) => f !== 'judul')); // judul is the title of the card
+    expect(codes(client, 'RunSummaryPart')).toEqual(codes(server, 'RequestSummary'));
   });
 });
 

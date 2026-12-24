@@ -6,7 +6,7 @@
 import type { ApprovalRequest } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES } from '../services/airaSwitches';
-import { APPROVAL_ROLE_REQUIRED, requiredRoleOf, requiredRoleMessage } from '../services/approvalAuthority';
+import { APPROVAL_ROLE_REQUIRED, canRunOwnRequests, requiredRoleOf, requiredRoleMessage } from '../services/approvalAuthority';
 import { BusinessError } from '../utils/errors';
 import { CONFIRM_SELF } from './constants';
 import type { QueuedToolPayload } from './queue';
@@ -23,11 +23,14 @@ const CHANGED = 'Tidak bisa Anda jalankan sendiri lagi: level AIRA, hak, atau pe
 const CHANGED_AFTER_TRY = 'Tidak bisa Anda jalankan sendiri lagi: level AIRA, hak, atau pengaturan Anda berubah sejak permintaan ini dibuat. Percobaan sebelumnya gagal atau terputus: pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.';
 const HELD = `Admin menyalakan pengaman "${AIRA_SWITCHES.tahan_sesudah_tak_pasti.name}", dan hasil panggilan AIRA Anda sebelumnya ke tool ini belum pasti. Minta pemutus persetujuan menutupnya (Perlu Cek, atau Belum pasti di riwayat panggilan), lalu tekan Jalankan lagi.`;
 
+const NO_RIGHT = 'Peran Anda tidak punya hak ubah Approval, jadi tidak bisa menekan Jalankan. Minta administrator menambahkannya.';
+
 const refuse = (message: string): BusinessError => new BusinessError(message, AIRA_CONFIRM_NOT_ALLOWED, 403);
 
 /**
  * Throws unless `actorUserId` may run `request` with their own press at `now`: it is theirs, not
- * expired, not reserved for another role, they are active with AIRA access, and a call with the same
+ * expired, not reserved for another role, they are active with AIRA access and the approvals edit right
+ * (the same wherever the button is: screen, chat panel, Telegram), and a call with the same
  * arguments would still run or wait for this same press. Whether the option is still on does not
  * matter. AIRA, the token or the tool being switched off is only warned about (mcp/originState.ts).
  */
@@ -39,6 +42,7 @@ export async function assertMayConfirm(request: ApprovalRequest, actorUserId: st
   if (!request.expiresAt || request.expiresAt <= now) throw new BusinessError(tried ? EXPIRED_AFTER_TRY : EXPIRED, AIRA_CONFIRM_EXPIRED, 409);
   const actor = await prisma.user.findUnique({ where: { id: actorUserId }, select: { id: true, role: true, isActive: true, airaEnabled: true, airaTier: true } });
   if (!actor?.isActive || !actor.airaEnabled) throw refuse('Akun Anda tidak aktif atau Akses AIRA Anda sudah dicabut.');
+  if (!(await canRunOwnRequests(actor.role))) throw refuse(NO_RIGHT);
   const requiredRole = await requiredRoleOf(prisma, request);
   if (requiredRole && requiredRole !== actor.role) throw new BusinessError(requiredRoleMessage(requiredRole), APPROVAL_ROLE_REQUIRED, 403);
 

@@ -29,6 +29,16 @@ describe('buildCard', () => {
     expect(c).toMatchObject({ kind: 'approval', href: '/approvals', entityId: 'a1', summary: 'Posting draft DKB-1?' });
   });
 
+  it('a request its requester runs → a card with Jalankan, on that request; `run` never comes from anything else', () => {
+    const own = { ok: true, status: 'pending_approval', approvalId: 'a1', confirm: 'Catat pembayaran?', konfirmasi_sendiri: true };
+    expect(buildCard('pay_record', own)).toEqual({
+      kind: 'approval', title: 'Menunggu Anda menekan Jalankan', summary: 'Catat pembayaran?', href: '/approvals?request=a1', status: 'Pending', entityId: 'a1', run: true,
+    });
+    expect(buildCard('pay_record', { ...own, konfirmasi_sendiri: undefined })).not.toHaveProperty('run');
+    expect(buildCard('pay_record', { ...own, approvalId: undefined })).not.toHaveProperty('run');
+    expect(buildCard('po_create', ok({ id: 'o1', poNumber: 'PO-1', approvalRequestId: 'ar9', konfirmasi_sendiri: true }))).not.toHaveProperty('run');
+  });
+
   it('handler that queued internally (approvalRequestId) → approval card', () => {
     expect(buildCard('po_create', ok({ id: 'o1', poNumber: 'PO-1', approvalRequestId: 'ar9' }))?.kind).toBe('approval');
     // A posted production draft keeps the id of its request.

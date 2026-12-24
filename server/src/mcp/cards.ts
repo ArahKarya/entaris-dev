@@ -24,6 +24,8 @@ export interface CardHint {
   status?: string;
   entityId?: string;
   facts?: Array<{ label: string; value: string }>;
+  /** Permintaan `entityId` menunggu orangnya sendiri menekan Jalankan: panel menampilkan tombolnya (services/chat/runCard.ts). */
+  run?: true;
 }
 
 type Rec = Record<string, unknown>;
@@ -126,12 +128,20 @@ export function approvalCard(approvalId: string | undefined, confirm: string | u
   };
 }
 
+/** Kartu permintaan yang dijalankan orangnya sendiri (option konfirmasi_sendiri). */
+function ownRunCard(approvalId: string, confirm: string | undefined): CardHint {
+  return { ...approvalCard(approvalId, confirm), title: 'Menunggu Anda menekan Jalankan', href: `/approvals?request=${approvalId}`, run: true };
+}
+
 /**
  * Turunkan kartu dari hasil tool. `structured` = structuredContent hasil MCP
  * (`{ok, data}` untuk eksekusi langsung, `{status:'pending_approval', ...}` untuk antrian).
  */
 export function buildCard(toolName: string, structured: Rec): CardHint | undefined {
-  if (structured.status === 'pending_approval') return approvalCard(str(structured.approvalId), str(structured.confirm));
+  if (structured.status === 'pending_approval') {
+    const [approvalId, confirm] = [str(structured.approvalId), str(structured.confirm)];
+    return structured.konfirmasi_sendiri === true && approvalId ? ownRunCard(approvalId, confirm) : approvalCard(approvalId, confirm);
+  }
   if (structured.ok !== true) return undefined;
   const data = isRec(structured.data) ? structured.data : undefined;
   // `data` yang terlalu panjang sudah dipotong menjadi teks; approvalId di sampingnya tetap utuh.

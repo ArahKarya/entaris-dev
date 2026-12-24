@@ -34,6 +34,7 @@ import vehicleRouter from '../../routes/ga/vehicle';
 import goodsReceiptsRouter from '../../routes/goodsReceipts';
 import inventoryRouter from '../../routes/inventory';
 import journalsRouter from '../../routes/journals';
+import aiChatRouter from '../../routes/ai/chat';
 import aiConfigRouter from '../../routes/ai/config';
 import mcpAdminRouter from '../../routes/ai/mcp';
 import oauthConsentRouter from '../../routes/oauthConsent';
@@ -116,6 +117,7 @@ const ROUTES: readonly ApiMount[] = [
   ['/settings', anyone, settingsRouter],
   ['/oauth', open, oauthConsentRouter],
   ['/users', open, usersRouter],
+  ['/ai/chat', open, aiChatRouter],
 ];
 
 export class McpHarness {

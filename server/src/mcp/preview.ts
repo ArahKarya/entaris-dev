@@ -35,14 +35,15 @@ function deletesLines(tool: string, args: Record<string, unknown>): boolean {
   return Array.isArray(ids) && ids.length > 0;
 }
 
-export type PreviewAction = 'baca' | 'draft' | 'persetujuan' | 'langsung';
+export type PreviewAction = 'baca' | 'draft' | 'persetujuan' | 'langsung' | 'konfirmasi_sendiri';
 
 export interface ToolPreview {
   ok: true;
   tool: string;
   judul: string;
   risk: ToolDef['risk'];
-  /** apa yang terjadi bila dipanggil: baca, membuat draft, masuk antrian persetujuan, atau langsung dieksekusi */
+  /** apa yang terjadi bila dipanggil: baca, membuat draft, masuk antrian persetujuan, langsung dieksekusi, atau
+   *  menunggu pengguna itu sendiri menekan Jalankan di Entaris (hanya selama pilihan konfirmasi_sendiri menyala) */
   tindakan: PreviewAction;
   /** true = agen wajib meminta konfirmasi pengguna sebelum memanggil */
   perlu_konfirmasi: boolean;
@@ -80,9 +81,14 @@ function facts(params: ToolParam[] | undefined, args: Record<string, unknown>): 
   return out;
 }
 
-/** `brief`: for a group chat under `grup_ringkas`; ids stay as they were sent, because a label can be the name of a Customer or Supplier. */
-export async function buildPreview(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>, rawArgs: Record<string, unknown>, brief = false): Promise<ToolPreview> {
-  const tindakan = action(tool, decision);
+/**
+ * `confirmSelf`: the call would wait for the person's own press. `brief`: for a group chat under `grup_ringkas`;
+ * ids stay as they were sent, because a label can be the name of a Customer or Supplier.
+ */
+export async function buildPreview(
+  tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>, rawArgs: Record<string, unknown>, { confirmSelf, brief }: { confirmSelf?: boolean; brief?: boolean } = {},
+): Promise<ToolPreview> {
+  const tindakan = confirmSelf ? 'konfirmasi_sendiri' : action(tool, decision);
   // Kartu menyebut nomor dokumen / nama, bukan UUID; argumen asli tidak diubah.
   const args = brief ? rawArgs : await displayArgs(tool.handler, rawArgs);
   return {
@@ -91,7 +97,8 @@ export async function buildPreview(tool: ToolDef, decision: Exclude<ToolDecision
     judul: tool.desc,
     risk: tool.risk,
     tindakan,
-    // Draft murni tidak berefek GL/stok dan ditinjau manusia saat diajukan: tanpa kartu.
+    // Draft murni tidak berefek GL/stok dan ditinjau manusia saat diajukan: tanpa kartu. Konfirmasi sendiri
+    // juga: tombol Jalankan sudah konfirmasinya, kartu Ya/Batal di depannya menjadi tekan kedua.
     perlu_konfirmasi: tindakan === 'persetujuan' || tindakan === 'langsung' || deletesLines(tool.name, rawArgs),
     konfirmasi: (renderConfirm(tool.confirm_template, args) || `Jalankan ${tool.name}?`) + clearedText(tool, args),
     ...(tool.postingEffect ? { efek: tool.postingEffect } : {}),

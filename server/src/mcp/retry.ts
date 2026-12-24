@@ -64,8 +64,9 @@ async function pressFate(approvalId: string | null | undefined): Promise<CallFat
   if (!request?.confirmMode) return null;
   const closed = request.status === 'Approved';
   if (!closed && request.status !== AI_TOOL_NEEDS_CHECK) return null;
-  const claim = await claimFate(request.requestedBy, approvalIdempotencyKey(request.id));
-  return claim ?? (closed ? recorded(200, { id: request.documentId, documentNumber: request.documentNumber }) : { kind: 'unknown' });
+  const tool = getTool(request.documentType.slice(AI_TOOL_DOC_PREFIX.length));
+  const claim = await claimFate(tool, request.requestedBy, approvalIdempotencyKey(request.id));
+  return claim ?? (closed ? recorded(tool, 200, { id: request.documentId, documentNumber: request.documentNumber }) : { kind: 'unknown' });
 }
 
 /** `call`: fateOf, unknown when the row itself says all there is; `press`: what the person's own press on its request came to. */

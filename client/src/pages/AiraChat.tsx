@@ -215,6 +215,7 @@ export function AiraChat() {
             <MessageItem
               key={m.id}
               message={m}
+              sessionId={conv.sessionId}
               canRetry={i === lastAssistant && !conv.busy}
               retryTargetId={m.role === 'assistant' ? retryTarget(conv.messages, i) : undefined}
               onRetry={(id) => void retry(id)}
