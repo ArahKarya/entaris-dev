@@ -60,6 +60,10 @@ export interface CallLogEntry {
   ref?: string | null;
   /** petunjuk kartu hasil (bukan hasil mentah). */
   card?: Prisma.InputJsonValue | null;
+  /** Address of the MCP client. */
+  clientIp?: string | null;
+  /** Rows a read tool handed to the agent. */
+  rowCount?: number | null;
 }
 
 function toData(e: CallLogEntry): Prisma.McpCallLogUncheckedCreateInput {
@@ -79,6 +83,8 @@ function toData(e: CallLogEntry): Prisma.McpCallLogUncheckedCreateInput {
     resultJson: e.resultJson ?? undefined,
     ref: e.ref ? e.ref.slice(0, 200) : null,
     card: e.card ?? undefined,
+    clientIp: e.clientIp ? e.clientIp.slice(0, 64) : null,
+    rowCount: e.rowCount ?? null,
   };
 }
 

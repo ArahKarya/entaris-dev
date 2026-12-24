@@ -2,7 +2,7 @@
 // eksekusi langsung / antrian approval) → catat riwayat. Selalu mengembalikan CallToolResult
 // (kegagalan = isError dengan teks Indonesia), tidak pernah melempar ke transport.
 
-import type { McpToken, Prisma } from '@prisma/client';
+import type { McpCallLog, McpToken, Prisma } from '@prisma/client';
 import { logger } from '../lib/logger';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { emitCall } from './callBus';
@@ -23,12 +23,14 @@ import { effectiveUserTier } from './policy';
 import { postedFacts, type PostedFacts } from './postedFacts';
 import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
-import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { formatHandlerResult, rowsIn, type AgentResult } from './resultFormat';
+import { RESULT_KEPT_DAYS } from './callRetention';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
 import { allowedToolsFor, asksDocumentApproval, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
 import { entarisLink } from '../services/approvalGate';
+import { businessDayOf } from '../utils/businessDate';
 import { BusinessError } from '../utils/errors';
 import { HUMAN_ONLY } from './constants';
 
@@ -47,6 +49,8 @@ interface Outcome {
   card?: CardHint;
   /** Document a successful write recorded (call history, daily summary). */
   facts?: PostedFacts;
+  /** Rows a read tool handed to the agent. */
+  rowCount?: number;
   /** id baris mcp_call_logs bila sudah ditulis runDomainTool. */
   logId?: string;
 }
@@ -129,6 +133,8 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
       error: out.error,
       ref,
       card: out.card as unknown as Prisma.InputJsonValue | undefined,
+      clientIp: ctx.clientIp,
+      rowCount: out.rowCount,
     });
   }
   if (callId && out.facts) await recordFacts({ id: callId }, out.facts);
@@ -241,6 +247,18 @@ function withFields(result: AgentResult, fields: Record<string, unknown>): Agent
   return { ...result, structured, text: JSON.stringify(structured) };
 }
 
+/** What the history still knows of an answer whose text was removed (mcp/callRetention.ts), so the agent does not take the repeat for a new call. */
+function forgottenAnswer(row: McpCallLog): Record<string, unknown> {
+  const queued = row.decision === 'queued' && row.httpStatus === null; // a status = approved and carried out since
+  return {
+    ok: true,
+    status: row.httpStatus ?? (queued ? 'pending_approval' : 200),
+    data: row.docId || row.docNumber ? { id: row.docId, nomor: row.docNumber } : null,
+    ...(row.approvalId ? { approvalId: row.approvalId } : {}),
+    keterangan: `Panggilan ini sudah ${queued ? 'diajukan untuk disetujui' : 'dijalankan'} pada ${businessDayOf(row.createdAt)} dan tidak dijalankan lagi. Isi jawabannya hanya disimpan ${RESULT_KEPT_DAYS} hari; baca datanya dengan tool baca. Untuk transaksi baru pakai idempotencyKey baru.`,
+  };
+}
+
 /** Answer to a key that was used before. Nothing runs. */
 async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, { kind: 'claimed' }>, { name, args, readTool }: { name: string; args: Record<string, unknown>; readTool: string }): Promise<Outcome> {
   if (claim.kind === 'reused') {
@@ -264,7 +282,7 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
     await settleRecorded(claim.row, { ...fate, result });
     stored = result.structured;
   }
-  const body = { ...(stored ?? { ok: true }), replayed: true };
+  const body = { ...(stored ?? forgottenAnswer(claim.row)), replayed: true };
   return { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: IDEMPOTENT_REPLAY };
 }
 
@@ -317,6 +335,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
     argsHash: hashArgs(args),
     durationMs: 0,
     ref: ctx.actor.ref ?? null,
+    clientIp: ctx.clientIp,
   };
   // What such a route records first is a request for approval, not the document.
   const readTool = (await asksDocumentApproval(ctx.actor.role, name)) ? APPROVAL_LIST_TOOL : readToolFor(tool);
@@ -409,10 +428,12 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
     }
     const decision: CallDecision = res.status === 401 || res.status === 403 ? 'denied' : res.status >= 500 ? 'error' : 'allowed';
     const { approvalId } = formatted.structured;
+    const rowCount = tool.risk === 'read' && res.ok ? rowsIn(formatted.structured.data) : undefined;
     const facts = tool.risk === 'read' ? {} : postedFacts(tool.name, args, res.status, res.body.kind === 'json' ? res.body.data : null);
     return {
       result: formatted, decision, httpStatus: res.status, error,
       ...(typeof approvalId === 'string' ? { approvalId } : {}), ...(Object.keys(facts).length ? { facts } : {}),
+      ...(rowCount === undefined ? {} : { rowCount }),
     };
   } catch (err) {
     if (err instanceof ArgsError) {

@@ -44,7 +44,7 @@ Simpan token dan signing secret di variabel lingkungan/pengelola rahasia, bukan 
 Uji jangkauan:
 
 ```bash
-curl -s ENTARIS_URL/mcp/health        # -> {"status":"ok",...}
+curl -s ENTARIS_URL/mcp/health        # -> {"status":"ok",...}; 503 "unavailable" = Entaris belum siap, sebabnya di Pengaturan > AIRA
 curl -s ENTARIS_URL/mcp -H "Authorization: Bearer entmcp_..." \
   -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'

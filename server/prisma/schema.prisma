@@ -4258,7 +4258,7 @@ model McpCallLog {
   approvalId     String?  @map("approval_id")
   error          String?
   idempotencyKey String?  @map("idempotency_key")
-  /// hasil pertama (untuk replay idempotency); diisi bila idempotencyKey ada, atau bila jawaban yang hilang ditemukan lagi
+  /// hasil pertama (untuk replay idempotency); diisi bila idempotencyKey ada, atau bila jawaban yang hilang ditemukan lagi; dikosongkan sesudah 7 hari (mcp/callRetention.ts)
   resultJson     Json?    @map("result_json")
   /// `ref` dari actor assertion (panel chat: `<sessionId>:<turnId>`), untuk korelasi panggilan per giliran
   ref            String?
@@ -4268,6 +4268,10 @@ model McpCallLog {
   docId          String?  @map("doc_id")
   docNumber      String?  @map("doc_number")
   amount         Decimal? @db.Decimal(20, 2)
+  /// Address of the MCP client
+  clientIp       String?  @map("client_ip")
+  /// Rows a read tool handed to the agent; NULL = its answer was not a list
+  rowCount       Int?     @map("row_count")
   createdAt      DateTime @default(now()) @map("created_at")
 
   @@unique([tokenId, idempotencyKey])
