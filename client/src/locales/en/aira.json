@@ -210,7 +210,7 @@
     },
     "calls": {
       "title": "Call history",
-      "description": "Every tool call from the AIRA engine: who, through which channel, the decision, the document and its value, and a link to the approval. Calls without a certain outcome come first. Arguments are not stored.",
+      "description": "Every tool call from the AIRA engine: who, through which channel, the decision, the document and its value, and a link to the approval. Calls without a certain outcome come first. Arguments are not stored; the text of an answer is removed after 7 days and its row after 12 months.",
       "columns": {
         "time": "Time",
         "token": "Token",
@@ -229,6 +229,9 @@
       "closed": "Call closed.",
       "closeFailed": "Failed to close the call.",
       "via": "via {{channel}}",
+      "from": "from {{ip}}",
+      "rows_one": "{{total}} row",
+      "rows_other": "{{total}} rows",
       "open": "Open",
       "mode": {
         "langsung": "direct",
@@ -250,6 +253,34 @@
       "itemLabel": "calls",
       "emptyTitle": "No calls yet",
       "emptyDescription": "Calls from the AIRA engine will appear here."
+    },
+    "monitor": {
+      "title": "AIRA monitoring",
+      "description": "What an Admin needs to know. This card only informs; no agent call is stopped.",
+      "loading": "Loading the AIRA monitoring…",
+      "loadFailed": "Failed to load the AIRA monitoring. It is tried again every minute.",
+      "items": {
+        "registry": "Tool list",
+        "pending": "Requests waiting for approval",
+        "needsCheck": "Requests that need a check",
+        "uncertain": "Calls without a certain outcome",
+        "surge": "Direct postings today",
+        "tokens": "Tokens about to expire",
+        "pdf": "Document PDFs for agents"
+      },
+      "registryLoaded": "{{total}} tools",
+      "registryEmpty": "Not readable",
+      "registrySkipped": "{{total}} tools skipped because their entry on the server is wrong: {{names}}",
+      "oldest": "Oldest: {{at}}",
+      "openApprovals": "Open Approvals",
+      "uncertainHint": "They are at the top of the call history. Check the data, then close them.",
+      "average": "Usually {{average}} a day.",
+      "surgeHigh": "More than 3 times the usual ({{average}} a day). Check the call history if you did not expect this.",
+      "noAverage": "Not enough history to compare with.",
+      "tokenUntil": "{{name}} until {{date}}",
+      "pdfYes": "Available",
+      "pdfNo": "Not available",
+      "pdfHint": "The PDF bundle is missing on the server, so agents cannot send PDFs. Install again with the build:pdf step."
     },
     "status": {
       "enabled": "AIRA (MCP) enabled.",

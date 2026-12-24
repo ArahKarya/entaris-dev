@@ -248,6 +248,7 @@
       "document_expiring": "Document expiring",
       "rental_expiring": "Lease ending",
       "aira_daily_summary": "AIRA Daily Summary",
+      "aira_monitor": "AIRA Monitoring",
       "system": "System"
     }
   },
