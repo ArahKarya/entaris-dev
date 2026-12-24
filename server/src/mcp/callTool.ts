@@ -7,7 +7,7 @@ import { logger } from '../lib/logger';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { emitCall } from './callBus';
 import { buildCard, type CardHint } from './cards';
-import { buildIdentityBlock, type IdentityChannel } from '../ai/identityBlock';
+import { buildIdentityBlock, neutralizeUserText, type IdentityChannel } from '../ai/identityBlock';
 import {
   claimIdempotency, findEarlierCalls, finishClaimed, hashArgs, markChecked, openCall, PROCESS_LOST, recordCall, releaseClaim, routeKeyOf,
   type CallDecision, type EarlierCalls, type IdempotencyClaim,
@@ -21,6 +21,7 @@ import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { neutralizeDeep } from './resultSource';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
 import { allowedToolsFor, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 import type { HumanOnlyLock } from './toolPolicy';
@@ -64,6 +65,12 @@ const isUsableKey = (v: unknown): v is string => typeof v === 'string' && v.leng
 function innerArgs(outer: Record<string, unknown>): Record<string, unknown> {
   const { idempotencyKey, sudahDicek } = outer;
   return { ...(isUsableKey(idempotencyKey) ? { idempotencyKey } : {}), ...(sudahDicek === undefined ? {} : { sudahDicek }), ...(isPlainObject(outer.args) ? outer.args : {}) };
+}
+
+/** The result as the agent may read it: text from the data cannot pose as an identity block or turn marker. */
+function neutralized(r: AgentResult): AgentResult {
+  const structured = neutralizeDeep(r.structured) as Record<string, unknown>;
+  return { isError: r.isError, structured, text: r.isError ? neutralizeUserText(r.text) : JSON.stringify(structured) };
 }
 
 const fromMeta = (m: MetaResult): AgentResult => ({ isError: m.isError, structured: m.structured, text: JSON.stringify(m.structured) });
@@ -231,7 +238,7 @@ async function previewDomainTool(ctx: CallContext, rawArgs: Record<string, unkno
   const missing = await missingIdOutcome(entry, args);
   if (missing) return missing;
   const structured = (await buildPreview(entry.tool, verdict.decision, args)) as unknown as Record<string, unknown>;
-  return { result: { isError: false, structured, text: JSON.stringify(structured) }, decision: 'allowed' };
+  return { result: neutralized({ isError: false, structured, text: '' }), decision: 'allowed' };
 }
 
 function withFields(result: AgentResult, fields: Record<string, unknown>): AgentResult {
@@ -258,13 +265,12 @@ async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' 
       if (claim.row.decision === 'inflight') await finishClaimed(claim.row.id, { decision: 'uncertain', durationMs: claim.row.durationMs, error: PROCESS_LOST });
       return { result: needsCheckResult({ error: 'Hasil panggilan ini belum pasti; tidak dijalankan lagi.', readTool, keyed: true }), decision: 'error', httpStatus: 409, error: 'needs_check' };
     }
-    const card = buildCard(name, fate.result.structured);
-    const result = card ? withFields(fate.result, { card }) : fate.result;
+    const { result } = withCard(name, { result: fate.result, decision: fate.decision });
     await settleRecorded(claim.row, { ...fate, result });
     stored = result.structured;
   }
   const body = { ...(stored ?? { ok: true }), replayed: true };
-  return { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: 'idempotent_replay' };
+  return { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: 'idempotent_replay' };
 }
 
 interface LookBack {
@@ -362,9 +368,11 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
   return finish(peringatan ? { ...outcome, result: withFields(outcome.result, { peringatan }) } : outcome);
 }
 
+/** The outcome as the agent may read it, with its card. */
 function withCard(name: string, o: Outcome): Outcome {
-  const card = o.result.isError ? null : buildCard(name, o.result.structured);
-  return card ? { ...o, card, result: withFields(o.result, { card }) } : o;
+  const result = neutralized(o.result);
+  const card = result.isError ? null : buildCard(name, result.structured);
+  return card ? { ...o, card, result: withFields(result, { card }) } : { ...o, result };
 }
 
 /** Queues the call or runs its route. Never throws; an outcome nobody knows is `uncertain`. */
@@ -394,7 +402,7 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
       actor: { id: ctx.actor.id, role: ctx.actor.role },
       tokenName: ctx.token.name, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, idempotencyKey: routeKey,
     });
-    const formatted = formatHandlerResult(res);
+    const formatted = formatHandlerResult(res, undefined, { tool, args });
     const error = res.ok ? undefined : String(formatted.structured.error ?? '');
     const code = res.body.kind === 'json' && isPlainObject(res.body.data) ? res.body.data.code : undefined;
     if (tool.risk !== 'read' && !res.ok && isUncertainFailure(res.status, typeof code === 'string' ? code : undefined)) {
