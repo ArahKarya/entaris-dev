@@ -55,7 +55,10 @@ export const APPROVAL_SELF_DECISION_MESSAGE = 'Pengajuan Anda sendiri harus dipu
 /** Document type of the rules about requests of AIRA. Only a rule carries it: such a request is `ai_tool:<tool>`. */
 export const AIRA_RULE_TYPE = 'AiraRequest';
 
-/** The type of the rules that a request of `documentType` follows. */
+/**
+ * The type of the rules that a request of `documentType` follows. Up to 4.2.x a rule could also name one
+ * `ai_tool:<tool>`; one that is still active goes first (matchingRuleRole).
+ */
 export const ruleDocumentType = (documentType: string): string => (isAiToolDocumentType(documentType) ? AIRA_RULE_TYPE : documentType);
 
 type Amount = Prisma.Decimal | number | null | undefined;
@@ -74,17 +77,20 @@ function ruleValue(documentType: string, amount: Amount, amountState: string | n
 /**
  * The role an approval request of `documentType` worth `amount` needs: the active rule of its type
  * (ruleDocumentType) with the highest minimum amount at or below its value, or simply the highest one
- * when the value is not known. null when none matches. The migration
+ * when the value is not known. null when none matches. For a request of AIRA, a rule for its own
+ * `ai_tool:<tool>` goes before the rules for AIRA. The migration
  * 20261201500000_approval_request_required_role fills open requests the same way; the read-only audit
  * repeats it in SQL (audit/controlsAuditSql.ts).
  */
 async function matchingRuleRole(db: Db, documentType: string, amount: Amount, amountState: string | null | undefined): Promise<string | null> {
   const value = ruleValue(documentType, amount, amountState);
-  const rule = await db.approvalRule.findFirst({
-    where: { documentType: ruleDocumentType(documentType), isActive: true, ...(value === null ? {} : { minAmount: { lte: value } }) },
+  const ruleOf = (type: string) => db.approvalRule.findFirst({
+    where: { documentType: type, isActive: true, ...(value === null ? {} : { minAmount: { lte: value } }) },
     orderBy: [{ minAmount: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
     select: { requiredRole: true },
   });
+  const general = ruleDocumentType(documentType);
+  const rule = await ruleOf(documentType) ?? (general === documentType ? null : await ruleOf(general));
   return rule?.requiredRole ?? null;
 }
 

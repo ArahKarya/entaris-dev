@@ -128,6 +128,18 @@ describe('snapshotRequiredRoleInTx', () => {
     }));
   });
 
+  it('a rule for the tool itself, kept from 4.2.x, goes before the rules for AIRA', async () => {
+    const ask = () => snapshotRequiredRoleInTx(db, 'ai_tool:pay_record', 5_000, 'rupiah');
+    const typesRead = () => findFirst.mock.calls.map(([{ where }]) => where.documentType);
+    findFirst.mockResolvedValueOnce({ requiredRole: 'Direktur' });
+    expect(await ask()).toBe('Direktur');
+    expect(typesRead()).toEqual(['ai_tool:pay_record']);
+    findFirst.mockReset();
+    findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ requiredRole: 'Accountant' });
+    expect(await ask()).toBe('Accountant');
+    expect(typesRead()).toEqual(['ai_tool:pay_record', 'AiraRequest']);
+  });
+
   it('maps only ai_tool:* to the type of the rules for AIRA', () => {
     expect(['ai_tool:pi_create', 'PurchaseInvoice', 'AiraRequest', 'ai_toolx'].map(ruleDocumentType)).toEqual(['AiraRequest', 'PurchaseInvoice', 'AiraRequest', 'ai_toolx']);
   });

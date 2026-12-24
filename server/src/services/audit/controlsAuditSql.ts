@@ -8,8 +8,8 @@
 // right and, when the request has a required role, is that role. The required role is the snapshot
 // 8.C1 stores on the request, or else the active rule of the document type with the highest
 // minimum at or below the amount (the director rule of payment requests, paymentRequestRules.ts).
-// Requests of AIRA follow the AiraRequest rules, the highest one when their value is not known
-// (13.W1a, approvalAuthority.ts).
+// Requests of AIRA follow the AiraRequest rules, the highest one when their value is not known, after
+// a rule of an earlier version for their own ai_tool:<tool> (13.W1a, approvalAuthority.ts).
 
 import { Prisma } from '@prisma/client';
 import { AIRA_RULE_TYPE } from '../approvalAuthority';
@@ -24,8 +24,8 @@ const AI_TOOL_TYPES = 'ai_tool:%';
 /** Document types whose rules take effect today: the PO (whether it needs approval), the payment request director step and requests of AIRA. */
 export const RULE_TYPES_IN_EFFECT = ['PurchaseOrder', PR_APPROVAL_DOC_TYPE, AIRA_RULE_TYPE] as const;
 
-/** Type of the rules a request follows (approvalAuthority.ruleDocumentType). */
-const ruleTypeOf = Prisma.sql`(CASE WHEN ar.document_type LIKE ${AI_TOOL_TYPES} THEN ${AIRA_RULE_TYPE} ELSE ar.document_type END)`;
+/** Rule `ru` is of a type the request follows: its own, or that of the rules for AIRA (approvalAuthority.ruleDocumentType). */
+const ruleApplies = Prisma.sql`(ru.document_type = ar.document_type OR (ru.document_type = ${AIRA_RULE_TYPE} AND ar.document_type LIKE ${AI_TOOL_TYPES}))`;
 /** A request of AIRA whose value nobody knows (approvalAuthority.ruleValue). */
 const unknownValue = (amountState: boolean) => (amountState
   ? Prisma.sql`(ar.document_type LIKE ${AI_TOOL_TYPES} AND ar.amount_state IS DISTINCT FROM 'tanpa_nilai' AND (ar.amount_state IS DISTINCT FROM 'rupiah' OR ar.amount IS NULL OR ar.amount < 0))`
@@ -43,8 +43,8 @@ const decides = (role: string, requiredRole: Prisma.Sql) => Prisma.sql`${Prisma.
 /** Role a request needs: the 8.C1 snapshot when the column exists and is set, else the matching active rule. */
 const requiredRoleOf = ({ snapshot, amountState }: { snapshot: boolean; amountState: boolean }) => {
   const lookup = Prisma.sql`(SELECT ru.required_role FROM approval_rules ru
-     WHERE ru.document_type = ${ruleTypeOf} AND ru.is_active AND (${unknownValue(amountState)} OR ru.min_amount <= COALESCE(ar.amount, 0))
-     ORDER BY ru.min_amount DESC, ru.created_at, ru.id LIMIT 1)`;
+     WHERE ${ruleApplies} AND ru.is_active AND (${unknownValue(amountState)} OR ru.min_amount <= COALESCE(ar.amount, 0))
+     ORDER BY (ru.document_type = ar.document_type) DESC, ru.min_amount DESC, ru.created_at, ru.id LIMIT 1)`;
   return snapshot ? Prisma.sql`COALESCE(ar.required_role, ${lookup})` : lookup;
 };
 
@@ -128,10 +128,10 @@ export function approvalRulesSql(): Prisma.Sql {
            format('%s rule from %s needs role %s%s; %s open request(s) of this type', CASE WHEN ru.is_active THEN 'active' ELSE 'inactive' END,
                   ru.min_amount, ru.required_role,
                   CASE WHEN ru.document_type = 'PurchaseOrder' THEN ' (today it only decides whether the PO needs approval, not who decides)' ELSE '' END,
-                  (SELECT count(*) FROM approval_requests ar WHERE ${ruleTypeOf} = ru.document_type AND ar.status IN (${openStatuses}))) AS detail
+                  (SELECT count(*) FROM approval_requests ar WHERE ${ruleApplies} AND ar.status IN (${openStatuses}))) AS detail
       FROM approval_rules ru
       CROSS JOIN LATERAL (VALUES
-        (CASE WHEN NOT ru.is_active THEN 'rule-inactive' WHEN ru.document_type IN (${inEffect}) THEN 'rule-in-effect' ELSE 'rule-without-effect' END),
+        (CASE WHEN NOT ru.is_active THEN 'rule-inactive' WHEN ru.document_type IN (${inEffect}) OR ru.document_type LIKE ${AI_TOOL_TYPES} THEN 'rule-in-effect' ELSE 'rule-without-effect' END),
         (CASE WHEN ru.is_active AND NOT EXISTS (SELECT 1 FROM roles r WHERE r.key = ru.required_role AND r.is_active) THEN 'rule-unknown-role' END)
       ) AS c(cause)
      WHERE c.cause IS NOT NULL`]);

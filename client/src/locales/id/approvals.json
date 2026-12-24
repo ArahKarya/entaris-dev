@@ -269,7 +269,7 @@
     "expiredAfterTry": "Kedaluwarsa {{until}}: tidak bisa dijalankan lagi. Percobaan sebelumnya gagal atau terputus, jadi pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.",
     "byOther": "Menunggu {{name}} menekan Jalankan sendiri. Berlaku sampai {{until}}.",
     "byOtherExpired": "Kedaluwarsa {{until}}: {{name}} tidak bisa menjalankannya lagi.",
-    "sameWaiting": "Ada permintaan lain yang sama persis, dibuat {{at}}, yang juga menunggu Anda. Jalankan keduanya hanya bila memang ada dua transaksi.",
+    "sameWaiting": "Ada permintaan lain yang sama persis, dibuat {{at}}, yang juga masih menunggu. Jalankan yang ini hanya bila memang ada dua transaksi.",
     "sameRan": "Permintaan yang sama persis sudah dijalankan {{at}}{{number}}. Jalankan yang ini hanya bila memang transaksi kedua.",
     "sameUnsure": "Permintaan yang sama persis dari {{at}} belum pasti hasilnya dan mungkin sudah tercatat. Periksa datanya sebelum menekan Jalankan."
   },
@@ -383,7 +383,7 @@
       "title": "Tambah Aturan Approval",
       "description": "Pengajuan dengan nominal sama atau di atas batas ini hanya bisa diputus oleh role yang dipilih. Purchase Order dengan nominal itu juga wajib disetujui sebelum diproses.",
       "documentType": "Tipe Dokumen",
-      "airaHint": "Untuk semua permintaan AIRA yang menunggu persetujuan, apa pun dokumennya. Panggilan yang berjalan langsung, seperti pada level Langsung, tidak menunggu dan tidak terkena aturan ini. Bila nilainya tidak diketahui, dipakai aturan dengan batas tertinggi; permintaan tanpa nilai (mis. Surat Jalan atau data master) memakai aturan dengan batas 0.",
+      "airaHint": "Untuk semua permintaan AIRA yang menunggu persetujuan, apa pun dokumennya. Panggilan yang berjalan langsung, seperti pada level Langsung, tidak menunggu dan tidak terkena aturan ini. Bila nilainya tidak diketahui, dipakai aturan dengan batas tertinggi; permintaan tanpa nilai (mis. Surat Jalan atau data master) memakai aturan dengan batas 0. Yang dibandingkan adalah total di permintaannya: Invoice Penjualan sesudah potongan, penerimaan barang dengan harga yang ditulis di sana. Nilai stok barangnya bisa jauh lebih besar.",
       "minAmount": "Min. Nominal (Rp)",
       "minAmountPlaceholder": "Mis: 10000000",
       "minAmountError": "Isi nominal minimal (0 atau lebih).",

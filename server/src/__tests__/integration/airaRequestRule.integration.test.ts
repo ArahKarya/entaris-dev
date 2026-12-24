@@ -13,6 +13,7 @@ vi.mock('../../lib/prisma', async () => {
   return { prisma: txOrRealPrisma(state) };
 });
 
+import { approveQueuedToolCall } from '../../mcp/approve';
 import { runControlsAudit } from '../../services/audit/controlsAudit';
 import { handleApprovalCallback } from '../../services/telegramService';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
@@ -47,7 +48,8 @@ interface World {
   /** A call that waits for a decision; its request id. */
   ask: (tool: string, args: Args, as?: Person) => Promise<string>;
   decide: (as: Person, id: string, action?: Decision, via?: 'mcp') => ReturnType<McpHarness['api']>;
-  rule: (minAmount: number, role: string, documentType?: string) => Promise<unknown>;
+  /** Its id. */
+  rule: (minAmount: number, role: string, documentType?: string) => Promise<string>;
   row: (id: string) => ReturnType<Tx['approvalRequest']['findUniqueOrThrow']>;
   journals: () => Promise<number>;
 }
@@ -72,6 +74,7 @@ const withWorld = (fn: (c: World) => Promise<void>) => () => inRollback(state, a
     rule: async (minAmount, requiredRole, documentType = 'AiraRequest') => {
       const made = await mcp.api(admin, 'POST', '/approvals/rules', { documentType, minAmount, requiredRole });
       expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return made.body.id;
     },
     row: (id) => tx.approvalRequest.findUniqueOrThrow({ where: { id } }),
     journals: () => tx.journalEntry.count({ where: { narration: NOTE } }),
@@ -186,6 +189,34 @@ d('What the rules leave alone', () => {
     await reportsAgree(c);
   }), 120_000);
 
+  // Up to 4.2.x the rules route stored any type, and the role of such a rule was enforced.
+  it('a rule of an earlier version for one tool still names its decider, before the rules for AIRA', withWorld(async (c) => {
+    const old = (tool: string, minAmount: number) => c.tx.approvalRule.create({ data: { documentType: `ai_tool:${tool}`, minAmount, requiredRole: c.director.role } });
+    const early = await c.ask('je_create', c.journal(LIMIT));
+    const [forJournals] = [await old('je_create', 10_000), await old('party_update', 1)];
+    const phone = (n: number) => c.ask('party_update', { id: c.w.customerA.id, phone: `08${n}` });
+    const [small, large, master] = [await c.ask('je_create', c.journal(9_999)), await c.ask('je_create', c.journal(10_000)), await phone(1)];
+    expect(await Promise.all([early, small, large, master].map(async (id) => (await c.row(id)).requiredRole))).toEqual([null, null, c.director.role, null]);
+    for (const id of [early, large]) expect(await c.decide(c.accountant, id)).toMatchObject(ROLE_REQUIRED);
+
+    // The read-only audit says so as well.
+    await c.tx.user.updateMany({ where: { role: { not: c.accountant.role } }, data: { isActive: false } });
+    const [queue, rules] = await runControlsAudit(c.tx, { only: ['approval-queue', 'approval-rules'] });
+    expect(queue!.rows.map((r) => r.key).filter((key) => [early, small, large, master].includes(key)).sort()).toEqual([early, large].sort());
+    expect(rules!.rows.filter((r) => r.key === forJournals.id)).toMatchObject([{ cause: 'rule-in-effect', detail: expect.stringContaining(' open request(s)') }]);
+    expect(rules!.rows.find((r) => r.key === forJournals.id)!.detail).not.toContain(' 0 open request(s)');
+    await c.tx.user.updateMany({ where: { id: { in: [c.staff.userId, c.director.userId, c.admin.userId] } }, data: { isActive: true } });
+
+    // Below its threshold, and for every other tool, the rules for AIRA hold.
+    await c.rule(0, c.accountant.role);
+    expect((await c.row(await c.ask('je_create', c.journal(10_001)))).requiredRole).toBe(c.director.role);
+    expect((await c.row(await phone(2))).requiredRole).toBe(c.accountant.role);
+    expect(await c.decide(c.director, small)).toMatchObject(ROLE_REQUIRED);
+    expect((await c.decide(c.accountant, small)).body).toMatchObject({ ok: true, status: 'Approved' });
+    expect((await c.decide(c.director, large)).body).toMatchObject({ ok: true, status: 'Approved' });
+    await reportsAgree(c);
+  }), 120_000);
+
   it('nobody can make a request of that type by hand, an agent least of all', withWorld(async (c) => {
     await twoRules(c);
     const fake = { documentType: 'AiraRequest', documentNumber: 'JV-PALSU', amount: 1 };
@@ -201,15 +232,25 @@ d('What the rules leave alone', () => {
 });
 
 d('With the option konfirmasi_sendiri: the press of the person whose agent asks', () => {
+  /** The staff member on level Langsung with the option on: their press, and the row their screen shows. */
+  async function ownPress(c: World) {
+    await c.tx.user.update({ where: { id: c.staff.userId }, data: { airaTier: 'direct' } });
+    await c.tx.airaSwitch.create({ data: { key: 'konfirmasi_sendiri', kind: 'pengaman', enabled: true } });
+    return {
+      press: (id: string) => mcp.api(c.staff, 'POST', `/approvals/requests/${id}/confirm`, {}),
+      shown: async (id: string) => (await mcp.api(c.staff, 'GET', `/approvals/requests/${id}`)).body,
+      drop: async (rule: string) => expect((await mcp.api(c.admin, 'DELETE', `/approvals/rules/${rule}`, {})).status).toBe(200),
+    };
+  }
+  const OVER = { status: 409, body: { code: 'AIRA_CONFIRM_EXPIRED' } };
+
   it('is refused when a rule asks for another role; the next call goes to that role, decided by a person', withWorld(async (c) => {
-    const { tx, staff, director } = c;
-    await tx.user.update({ where: { id: staff.userId }, data: { airaTier: 'direct' } });
-    await tx.airaSwitch.create({ data: { key: 'konfirmasi_sendiri', kind: 'pengaman', enabled: true } });
-    const press = (id: string) => mcp.api(staff, 'POST', `/approvals/requests/${id}/confirm`, {});
+    const { director } = c;
+    const { press, drop } = await ownPress(c);
 
     const first = { ...c.journal(LIMIT), idempotencyKey: 'jurnal-1' };
     const early = await c.ask('je_create', first);
-    await c.rule(LIMIT, director.role);
+    const rule = await c.rule(LIMIT, director.role);
     expect((await c.row(early)).confirmMode).toBe('self');
     const refused = await press(early);
     expect(refused).toMatchObject(ROLE_REQUIRED);
@@ -227,18 +268,51 @@ d('With the option konfirmasi_sendiri: the press of the person whose agent asks'
     expect((await press(body.approvalId)).status).toBe(403);
     expect(await c.decide(director, body.approvalId, 'approve', 'mcp')).toMatchObject({ status: 403, body: { code: 'APPROVAL_HUMAN_ONLY' } });
     expect((await c.decide(director, body.approvalId)).body).toMatchObject({ ok: true, status: 'Approved' });
+
+    // Told to submit it again, so the first one stays over, also without the rule.
+    await drop(rule);
+    expect(await press(early)).toMatchObject(OVER);
     expect(await c.journals()).toBe(1);
     await reportsAgree(c);
   }), 120_000);
 
+  it('the answer other_role alone ends the first request, also for a press that was checked just before', withWorld(async (c) => {
+    const { press, drop } = await ownPress(c);
+    const call = { ...c.journal(LIMIT), idempotencyKey: 'jurnal-3' };
+    const early = await c.ask('je_create', call);
+    const checked = await c.row(early);
+    const rule = await c.rule(LIMIT, c.director.role);
+    for (let i = 0; i < 2; i++) expect((await mcp.call(c.token, 'je_create', call)).body).toMatchObject({ ok: false, status: 'other_role', approvalId: early });
+    await drop(rule);
+    expect(await press(early)).toMatchObject(OVER);
+    expect(await approveQueuedToolCall(checked, c.staff.userId, '')).toMatchObject({ ok: false });
+    expect([(await c.row(early)).status, await c.journals()]).toEqual(['Pending', 0]);
+  }), 120_000);
+
+  it('a request that can still be pressed shows the same call that went to the other role', withWorld(async (c) => {
+    const { press, shown, drop } = await ownPress(c);
+    const early = await c.ask('je_create', c.journal(LIMIT));
+    const rule = await c.rule(LIMIT, c.director.role);
+    // Sent once more under a new key, without having heard that the first one can no longer be pressed.
+    const other = await c.ask('je_create', { ...c.journal(LIMIT), idempotencyKey: 'jurnal-4' });
+    expect((await c.row(other)).confirmMode).toBeNull();
+    expect((await shown(early)).sameRequest).toMatchObject({ id: other, status: 'Pending' });
+    expect(await shown(other)).not.toHaveProperty('sameRequest');
+    expect((await c.decide(c.director, other)).body).toMatchObject({ ok: true, status: 'Approved' });
+    await drop(rule);
+    expect((await shown(early)).sameRequest).toMatchObject({ id: other, status: 'Approved' });
+    // Shown, not refused: it can be meant twice.
+    expect((await press(early)).body).toMatchObject({ ok: true, status: 'Approved' });
+    expect(await c.journals()).toBe(2);
+  }), 120_000);
+
   it('runs it when the rule names their own role, or no rule reaches its value', withWorld(async (c) => {
-    await c.tx.user.update({ where: { id: c.staff.userId }, data: { airaTier: 'direct' } });
-    await c.tx.airaSwitch.create({ data: { key: 'konfirmasi_sendiri', kind: 'pengaman', enabled: true } });
+    const { press } = await ownPress(c);
     await c.rule(1_000, c.staff.role);
     await c.rule(LIMIT, c.director.role);
     for (const [i, amount] of [999, LIMIT - 1].entries()) {
       const id = await c.ask('je_create', c.journal(amount));
-      expect((await mcp.api(c.staff, 'POST', `/approvals/requests/${id}/confirm`, {})).body).toMatchObject({ ok: true, status: 'Approved' });
+      expect((await press(id)).body).toMatchObject({ ok: true, status: 'Approved' });
       expect(await c.journals()).toBe(i + 1);
     }
   }), 120_000);

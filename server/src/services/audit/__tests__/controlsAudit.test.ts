@@ -56,7 +56,7 @@ describe('query builders', () => {
   it('approval-queue uses the 8.C1 role snapshot when present, else the matching active rule; super-admins always decide', () => {
     const before = sqlOf(approvalQueueSql({ snapshot: false, ownConfirm: false, amountState: false }));
     expect(before).not.toContain('ar.required_role');
-    expect(before).toContain('ru.min_amount <= COALESCE(ar.amount, 0)) ORDER BY ru.min_amount DESC');
+    expect(before).toContain('ru.min_amount <= COALESCE(ar.amount, 0)) ORDER BY (ru.document_type = ar.document_type) DESC, ru.min_amount DESC');
     expect(sqlOf(approvalQueueSql({ snapshot: true, ownConfirm: true, amountState: true }))).toContain('COALESCE(ar.required_role, (SELECT ru.required_role');
     expect(before).toContain('d.id <> q.requested_by');
     expect(before).toContain('r.is_super_admin OR');

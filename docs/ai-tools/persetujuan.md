@@ -47,11 +47,13 @@ Jangan mencoba memutus pengajuan milik pengguna yang sedang dilayani; beri tahu 
 
 | `amountState` | Aturan yang dipakai |
 |---|---|
-| `rupiah` | `minAmount` tertinggi yang ≤ `amount` |
+| `rupiah` | `minAmount` tertinggi yang ≤ `amount`, yaitu total di permintaannya |
 | `tanpa_nilai` | aturan dengan `minAmount` 0; bila tidak ada, siapa pun yang berhak memutus |
 | `tidak_diketahui`, atau kosong pada permintaan lama | aturan dengan `minAmount` tertinggi yang aktif: nilai yang tidak diketahui bukan Rp 0 |
 
-Permintaan yang sudah menunggu saat aturannya dibuat ikut aturan itu ketika diputus, juga di Telegram.
+Total itu bukan nilai barangnya: Invoice Penjualan dihitung sesudah `potongan`, penerimaan barang dengan `lockedUnitCost` yang ditulis di permintaan. Total yang kecil bisa menyangkut stok yang bernilai besar, jadi batas nominal tidak menjaga nilai barang; bila itu yang ingin dijaga, pakai satu aturan dengan `minAmount` 0.
+
+Permintaan yang sudah menunggu saat aturannya dibuat ikut aturan itu ketika diputus, juga di Telegram. Aturan lama berjenis `ai_tool:<nama>` (versi 4.2.x masih menerimanya) tetap berlaku untuk tool itu dan didahulukan; aturan seperti itu tidak bisa dibuat lagi, hanya dinonaktifkan atau dihapus.
 
 **Penanda status dokumen.** `appr_pending` (documentType edit + documentId) menjawab apakah dokumen punya pengajuan edit Pending, dipakai untuk badge dan mengunci tombol edit. Hanya satu pengajuan Pending per target (409 bila ganda).
 
@@ -78,7 +80,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 - `originWarnings` pada pengajuan yang menunggu menyebut apa yang berubah sejak diajukan lewat AIRA: `aira_mati`, `token_dicabut`, `tool_mati`, `pengaju_nonaktif`, `akses_dicabut`, `baca_saja`. Pengajuan tetap bisa disetujui, kecuali `originHeld` true (pengaman Admin menyala): `appr_approve` dijawab 409 `AIRA_REQUEST_HELD`, `appr_reject` tetap bisa.
 - Untuk peran tanpa `approval.bypass`, `pi_create`, `pi_revise_price`, `sret_create`, `pret_create`, `prod_draft_post`, `prod_run_update`, dan `si_close_remainder` tidak membuat `ai_tool:*`: panggilannya langsung mengajukan persetujuan dokumennya, satu kali. Jawabannya `status: 202` dengan `diteruskan_ke_persetujuan: true` dan `approvalId`; dokumennya belum ada sampai permintaan itu disetujui (`appr_request_get` untuk melihat hasilnya). `ai_tool:do_create` stok minus yang disetujui juga diteruskan ke persetujuan Surat Jalan: `payload.result.approvalId` menunjuk permintaannya.
 - 409 `AIRA_PENDING_LIMIT` (hanya bila Admin menyalakan pengamannya): orang ini sudah punya 20 permintaan lewat AIRA yang menunggu. Tidak ada yang diajukan; tunggu sampai ada yang diputus.
-- `confirmMode: "self"` pada pengajuan `ai_tool:*` (hanya bila Admin menyalakan pengamannya): pengajunya sendiri yang menjalankannya, dengan tombol Jalankan di Entaris, sampai `expiresAt`. Tidak bisa diputus lewat tool mana pun (403 `APPROVAL_HUMAN_ONLY`). Lewat `expiresAt` statusnya tetap `Pending` tetapi tidak bisa dijalankan lagi: ajukan ulang bila masih diperlukan, sesudah memeriksa statusnya memang belum `Approved` atau `NeedsCheck` dan, bila ada `payload.lastError`, datanya memang belum tercatat. Bila aturan `AiraRequest` meminta peran lain, permintaannya sejak awal menjadi permintaan biasa yang diputus peran itu di Entaris (`ditahan_oleh: "konfirmasi_sendiri"`); bila aturannya baru dibuat sesudah permintaan, tombolnya menjawab 403 `APPROVAL_ROLE_REQUIRED` dan panggilannya diajukan lagi dengan `idempotencyKey` baru.
+- `confirmMode: "self"` pada pengajuan `ai_tool:*` (hanya bila Admin menyalakan pengamannya): pengajunya sendiri yang menjalankannya, dengan tombol Jalankan di Entaris, sampai `expiresAt`. Tidak bisa diputus lewat tool mana pun (403 `APPROVAL_HUMAN_ONLY`). Lewat `expiresAt` statusnya tetap `Pending` tetapi tidak bisa dijalankan lagi: ajukan ulang bila masih diperlukan, sesudah memeriksa statusnya memang belum `Approved` atau `NeedsCheck` dan, bila ada `payload.lastError`, datanya memang belum tercatat. Bila aturan `AiraRequest` meminta peran lain, permintaannya sejak awal menjadi permintaan biasa yang diputus peran itu di Entaris (`ditahan_oleh: "konfirmasi_sendiri"`); bila aturannya baru dibuat sesudah permintaan, tombolnya menjawab 403 `APPROVAL_ROLE_REQUIRED`, permintaan itu berakhir saat itu juga (`expiresAt`), dan panggilannya diajukan lagi dengan `idempotencyKey` baru.
 
 ### Jebakan umum
 

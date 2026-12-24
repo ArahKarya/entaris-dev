@@ -5,6 +5,7 @@
 import { prisma } from '../lib/prisma';
 import { otherRequiredRole } from '../services/approvalAuthority';
 import { AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK } from './constants';
+import { endOwnConfirm } from './ownConfirm';
 import { pendingApproval, type QueuedToolPayload } from './queue';
 import type { AgentResult } from './resultFormat';
 import { needsCheckResult } from './retry';
@@ -42,12 +43,15 @@ export async function ownPressAnswer(approvalId: string, readTool: string, now: 
         advice: 'Jangan mengajukannya lagi. Data mungkin sudah tercatat; orang yang memutus persetujuan memeriksanya di Entaris (Persetujuan > Perlu Cek). Beri tahu pengguna.',
       });
     case 'Pending': {
-      if (request.expiresAt > now) {
-        const role = await otherRequiredRole(prisma, request, request.requester.role);
-        if (!role) return done(pendingApproval({ approvalId, confirm: payload.confirm ?? '', expiresAt: request.expiresAt }).structured);
+      const waits = request.expiresAt > now;
+      const role = await otherRequiredRole(prisma, request, request.requester.role);
+      if (role) {
+        // Pressed or decided meanwhile: the answer is what became of it.
+        if (waits && !(await endOwnConfirm(approvalId, now))) return ownPressAnswer(approvalId, readTool, now);
         const checkFirst = payload.lastErrorAt ? `Percobaan menjalankannya gagal atau terputus: periksa dulu dengan ${readTool} apakah datanya sudah tercatat. Bila belum dan` : 'Bila';
         return ended('other_role', `Belum dijalankan, dan pengguna tidak bisa lagi menjalankannya sendiri: aturan persetujuan sekarang meminta peran ${role}. ${checkFirst} pengguna masih menginginkannya, kirim lagi dengan idempotencyKey baru; peran itu yang memutus.`);
       }
+      if (waits) return done(pendingApproval({ approvalId, confirm: payload.confirm ?? '', expiresAt: request.expiresAt }).structured);
       if (!payload.lastErrorAt) return ended('expired', 'Permintaan ini kedaluwarsa dan tidak dijalankan. Bila pengguna masih menginginkannya, kirim lagi dengan idempotencyKey baru.');
       return ended('expired', `Permintaan ini kedaluwarsa, dan percobaan menjalankannya gagal atau terputus. Periksa dulu dengan ${readTool} apakah datanya sudah tercatat. Bila belum dan pengguna masih menginginkannya, kirim lagi dengan idempotencyKey baru.`);
     }

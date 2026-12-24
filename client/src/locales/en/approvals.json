@@ -269,7 +269,7 @@
     "expiredAfterTry": "Expired {{until}}: it can no longer be run. An earlier attempt failed or was cut off, so make sure the data is not recorded yet before asking AIRA to submit it again.",
     "byOther": "Waiting for {{name}} to press Run. Valid until {{until}}.",
     "byOtherExpired": "Expired {{until}}: {{name}} can no longer run it.",
-    "sameWaiting": "Another identical request, made {{at}}, is also waiting for you. Run both only if there really are two transactions.",
+    "sameWaiting": "Another identical request, made {{at}}, is also still waiting. Run this one only if there really are two transactions.",
     "sameRan": "An identical request already ran {{at}}{{number}}. Run this one only if it really is a second transaction.",
     "sameUnsure": "The outcome of an identical request from {{at}} is uncertain, and it may be recorded. Check the data before you press Run."
   },
@@ -383,7 +383,7 @@
       "title": "Add approval rule",
       "description": "Requests with an amount at or above this threshold can only be decided by the chosen role. Purchase Orders with that amount must also be approved before they are processed.",
       "documentType": "Document type",
-      "airaHint": "For every AIRA request that waits for approval, whatever its document. Calls that run directly, as on the Direct level, do not wait and are not affected. When the amount is not known, the rule with the highest threshold applies; a request without an amount (e.g. a Delivery Order or master data) follows the rule at 0.",
+      "airaHint": "For every AIRA request that waits for approval, whatever its document. Calls that run directly, as on the Direct level, do not wait and are not affected. When the amount is not known, the rule with the highest threshold applies; a request without an amount (e.g. a Delivery Order or master data) follows the rule at 0. The rule compares the total on the request: a Sales Invoice after discounts, a goods receipt at the price written there. The stock value of the goods can be much higher.",
       "minAmount": "Min. amount (Rp)",
       "minAmountPlaceholder": "e.g. 10000000",
       "minAmountError": "Enter a minimum amount (0 or more).",

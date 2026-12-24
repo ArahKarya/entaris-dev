@@ -7,6 +7,8 @@ import type { ApprovalRequest } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES } from '../services/airaSwitches';
 import { APPROVAL_ROLE_REQUIRED, otherRequiredRole, requiredRoleMessage } from '../services/approvalAuthority';
+import { APPROVAL_ALREADY_DECIDED } from '../services/approvalClaim';
+import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
 import { CONFIRM_SELF } from './constants';
 import type { QueuedToolPayload } from './queue';
@@ -28,10 +30,23 @@ const HELD = `Admin menyalakan pengaman "${AIRA_SWITCHES.tahan_sesudah_tak_pasti
 const refuse = (message: string): BusinessError => new BusinessError(message, AIRA_CONFIRM_NOT_ALLOWED, 403);
 
 /**
+ * Ends the time to press at `now`. Called before anybody is told to submit the call again because a rule
+ * leaves it to another role: once that rule is gone, the first request would run next to the second.
+ * False when it was pressed, decided or over already.
+ */
+export async function endOwnConfirm(id: string, now: Date): Promise<boolean> {
+  const { count } = await prisma.approvalRequest.updateMany({
+    where: { id, status: 'Pending', confirmMode: CONFIRM_SELF, expiresAt: { gt: now } }, data: { expiresAt: now },
+  });
+  return count > 0;
+}
+
+/**
  * Throws unless `actorUserId` may run `request` with their own press at `now`: it is theirs, not
  * expired, not reserved for another role, they are active with AIRA access, and a call with the same
  * arguments would still run or wait for this same press. Whether the option is still on does not
  * matter. AIRA, the token or the tool being switched off is only warned about (mcp/originState.ts).
+ * A request reserved for another role is over from then on.
  */
 export async function assertMayConfirm(request: ApprovalRequest, actorUserId: string, now: Date): Promise<void> {
   if (request.confirmMode !== CONFIRM_SELF) throw refuse('Permintaan ini diputus orang lain, bukan dijalankan sendiri oleh pengajunya.');
@@ -43,6 +58,7 @@ export async function assertMayConfirm(request: ApprovalRequest, actorUserId: st
   if (!actor?.isActive || !actor.airaEnabled) throw refuse('Akun Anda tidak aktif atau Akses AIRA Anda sudah dicabut.');
   // A rule or role changed since then (mcp/queue.ts): submitted again, the required role decides it.
   const requiredRole = await otherRequiredRole(prisma, request, actor.role);
+  if (requiredRole && !(await endOwnConfirm(request.id, now))) throw new BusinessError(APPROVAL_ALREADY_DECIDED, STALE_STATUS, 409);
   if (requiredRole) throw new BusinessError((tried ? OTHER_ROLE_AFTER_TRY : OTHER_ROLE)(requiredRole), APPROVAL_ROLE_REQUIRED, 403);
 
   const entry = (await loadTools()).find((e) => e.tool.name === payload?.tool);
