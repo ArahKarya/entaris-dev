@@ -4227,7 +4227,7 @@ model McpToken {
   createdById        String       @map("created_by_id")
   createdAt          DateTime     @default(now()) @map("created_at")
   rateLimitPerMin    Int          @default(120) @map("rate_limit_per_min")
-  /// banyak_orang | satu_orang | jadwal; null = made before the limits below (mcp/tokenLimits.ts)
+  /// banyak_orang | satu_orang | jadwal | oauth; null = made before the limits below (mcp/tokenLimits.ts)
   tokenKind          String?      @map("token_kind")
   allUsers           Boolean      @default(true) @map("all_users")
   allowPrivileged    Boolean      @default(true) @map("allow_privileged")
@@ -4325,6 +4325,72 @@ model AiraSwitch {
   changedAt DateTime @default(now()) @map("changed_at")
 
   @@map("aira_switches")
+}
+
+/// AI client in the cloud (mcp/oauth, feature cloud_oauth). approvedAt null = waits for a super-admin.
+/// No foreign key to users in the four tables: a data reset empties them.
+model McpOauthClient {
+  id                String    @id @default(uuid())
+  clientId          String    @unique @map("client_id")
+  name              String
+  redirectUris      String[]  @map("redirect_uris")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  approvedBy        String?   @map("approved_by")
+  approvedAt        DateTime? @map("approved_at")
+  /// high-right people the client may act for, named by a super-admin
+  privilegedUserIds String[]  @default([]) @map("privileged_user_ids")
+  revokedAt         DateTime? @map("revoked_at")
+
+  @@map("mcp_oauth_clients")
+}
+
+/// One-time authorization code, hash only. grantId = the connection it was exchanged for.
+model McpOauthCode {
+  codeHash      String    @id @map("code_hash")
+  clientId      String    @map("client_id")
+  userId        String    @map("user_id")
+  redirectUri   String    @map("redirect_uri")
+  codeChallenge String    @map("code_challenge")
+  resource      String
+  scope         String
+  expiresAt     DateTime  @map("expires_at")
+  usedAt        DateTime? @map("used_at")
+  grantId       String?   @map("grant_id")
+
+  @@index([expiresAt])
+  @@map("mcp_oauth_codes")
+}
+
+/// One connection of one person; mcpTokenId = its row in mcp_tokens (token_kind oauth).
+model McpOauthGrant {
+  id            String    @id @default(uuid())
+  clientId      String    @map("client_id")
+  userId        String    @map("user_id")
+  mcpTokenId    String    @unique @map("mcp_token_id")
+  resource      String
+  scope         String
+  createdAt     DateTime  @default(now()) @map("created_at")
+  expiresAt     DateTime  @map("expires_at")
+  revokedAt     DateTime? @map("revoked_at")
+  revokedReason String?   @map("revoked_reason")
+
+  @@index([userId])
+  @@index([clientId])
+  @@map("mcp_oauth_grants")
+}
+
+/// Access and refresh tokens of a connection, hash only.
+model McpOauthToken {
+  tokenHash String    @id @map("token_hash")
+  grantId   String    @map("grant_id")
+  /// access | refresh (CHECK)
+  kind      String
+  expiresAt DateTime  @map("expires_at")
+  rotatedAt DateTime? @map("rotated_at")
+
+  @@index([grantId])
+  @@index([expiresAt])
+  @@map("mcp_oauth_tokens")
 }
 
 /// Sesi panel chat AIRA milik satu user. Entaris adalah sumber kebenaran transkrip
