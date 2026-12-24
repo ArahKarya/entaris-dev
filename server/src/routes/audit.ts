@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma';
 import { handleRouteError } from '../utils/errors';
 import { parseListPaging } from '../utils/listQuery';
 import { buildAuditLogWhere, buildAuditOrderBy, summarizeAuditActions } from '../services/auditLogList';
+import auditRepairRunsRouter from './auditRepairRuns';
 
 const router = Router();
 
@@ -72,6 +73,9 @@ router.get('/facets', async (_req, res) => {
     return handleRouteError(res, error, 'GET /audit-logs/facets', 'Gagal mengambil opsi filter audit log.');
   }
 });
+
+// Before /:id, which would take "repair-runs" for an entry id.
+router.use('/repair-runs', auditRepairRunsRouter);
 
 // GET /api/audit-logs/:id — one entry (deep link ?log=<id> on the audit page)
 router.get('/:id', async (req, res) => {

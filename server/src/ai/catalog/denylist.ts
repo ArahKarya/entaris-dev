@@ -201,6 +201,13 @@ export const DENY_RULES: DenyRule[] = [
       'Menetapkan siapa yang menanggung saldo Uang Muka Karyawan (1.5.6) dari sebelum go-live, atau membatalkannya. Penetapan utang seseorang hanya oleh manusia pemegang journal.control di Entaris; agen cukup membaca payreq_advances_ledger.',
   },
   {
+    id: 'repair-run-history',
+    category: 'destruktif-sistem',
+    exact: ['GET /api/audit-logs/repair-runs', 'GET /api/audit-logs/repair-runs/:runId'],
+    reason:
+      'Riwayat run skrip perbaikan data lama: penyetuju, nomor memo dan hash persetujuannya. Hanya dibaca akuntan dan pemilik di Jejak Audit, tab Perbaikan Data; perbaikan data dijalankan operator dengan persetujuan per run, bukan urusan agen.',
+  },
+  {
     id: 'notification-job',
     category: 'infra',
     exact: ['POST /api/notifications/check'],

@@ -104,7 +104,7 @@ export async function loadRun(db: Tx, runId: string): Promise<RunRecord | null> 
 }
 
 /** Room around the time of the run for a clock that was set back; viaMeta.runId decides, the window only serves the index. */
-const WINDOW_MARGIN_MS = 3_600_000;
+export const WINDOW_MARGIN_MS = 3_600_000;
 
 function rowsOf(run: RunRecord, part: AuditPart): Prisma.AuditLogWhereInput {
   const from = new Date(run.startedAt.getTime() - WINDOW_MARGIN_MS);
