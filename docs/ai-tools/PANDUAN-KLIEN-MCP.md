@@ -39,6 +39,8 @@ Daftarkan server MCP pada klien dengan **URL endpoint** dan **header statis** di
 }
 ```
 
+Contoh ini, juga konfigurasi yang tampil sesudah membuat token (kecuali untuk Toolset pilihan), meminta daftar ringkas lewat `X-Entaris-Tools: compact`. Header itu menang atas **Daftar tool** pada token. Agar klien mendapat daftar yang dipilih di token, hapus baris itu beserta koma di akhir baris sebelumnya.
+
 Simpan token dan signing secret di variabel lingkungan/pengelola rahasia, bukan di berkas yang dilacak git.
 
 Uji jangkauan:

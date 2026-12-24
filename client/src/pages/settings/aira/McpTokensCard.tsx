@@ -60,6 +60,7 @@ function RevealDialog({ revealed, onClose }: { revealed: Revealed | null; onClos
             )}
             <SecretField label={t('mcp.tokens.secretField')} value={revealed.signingSecret} what={t('mcp.tokens.secretWhat')} />
             {revealed.token && <CodeLine label={t('mcp.tokens.config')} value={clientConfig(savedBaseUrl(), revealed.token, revealed.listView)} what={t('mcp.tokens.config')} />}
+            {revealed.token && (revealed.listView ?? 'penuh') === 'penuh' && <p className="text-xs text-muted-foreground">{t('mcp.tokens.configCompact')}</p>}
 
             <p className="flex items-start gap-2 rounded-md bg-warning-subtle px-3 py-2 text-xs text-warning-text">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />

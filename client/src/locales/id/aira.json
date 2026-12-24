@@ -377,7 +377,8 @@
       "viewToolsetsRequired": "Pilih minimal satu toolset untuk ditampilkan.",
       "dateIncomplete": "Tanggal kedaluwarsa belum lengkap.",
       "onePersonExpiry": "Wajib diisi, paling lama {{days}} hari.",
-      "config": "Konfigurasi klien MCP"
+      "config": "Konfigurasi klien MCP",
+      "configCompact": "Konfigurasi ini meminta daftar ringkas, dan itu menang atas pilihan Penuh pada token. Agar klien menampilkan semua tool, hapus baris X-Entaris-Tools beserta koma di akhir baris sebelumnya."
     }
   },
   "confirm": {

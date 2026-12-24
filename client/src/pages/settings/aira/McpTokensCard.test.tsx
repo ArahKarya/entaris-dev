@@ -163,6 +163,22 @@ describe('McpTokensCard', { timeout: 30_000 }, () => {
     expect(headers('toolset')).toEqual({ Authorization: 'Bearer entmcp_x' });
   });
 
+  it.each([
+    ['penuh', true],
+    ['ringkas', false],
+    ['toolset', false],
+  ] as const)('a new token with the view %s: the dialog says its configuration asks for the compact list: %s', async (listView, told) => {
+    show([]);
+    post.mockResolvedValue({ data: { name: 'engine', token: 'entmcp_baru', signingSecret: 'entsig_x', listView } });
+    await screen.findByText('Belum ada token', {}, WAIT);
+    press('Buat token');
+    fireEvent.change(await screen.findByRole('textbox', { name: /Nama/ }, WAIT), { target: { value: 'engine' } });
+    fireEvent.click(await tick('Budi Kasir'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Buat token' }));
+    await screen.findByRole('textbox', { name: 'Konfigurasi klien MCP' }, WAIT);
+    expect(screen.queryAllByText(/Konfigurasi ini meminta daftar ringkas/)).toHaveLength(told ? 1 : 0);
+  });
+
   it('someone who is not a super-admin cannot choose one', async () => {
     show([], false);
     await screen.findByText('Belum ada token', {}, WAIT);
