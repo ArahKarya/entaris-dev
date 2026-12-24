@@ -13,11 +13,12 @@ import { canRunOwnRequests, HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '.
 import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
 import { notifyAdmins, notifyUsers } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
+import { clearedText, toolShape } from './args';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import type { PostedFacts } from './postedFacts';
-import { AI_TOOL_DOC_PREFIX, CONFIRM_SELF, CONFIRM_SELF_HOURS, isAiToolDocumentType } from './constants';
+import { AI_TOOL_DOC_PREFIX, approvalIdempotencyKey, CONFIRM_SELF, CONFIRM_SELF_HOURS, isAiToolDocumentType } from './constants';
 import {
   contentChanged, describeRequest, messageLines, OWN_REQUEST_CONTENT_CHANGED_MESSAGE, REQUEST_CONTENT_CHANGED, REQUEST_CONTENT_CHANGED_MESSAGE, type RequestDigest, type RequestSummary,
 } from './requestSummary';
@@ -41,6 +42,8 @@ export interface QueuedToolPayload {
   channel: string | null;
   ref?: string;
   idempotencyKey?: string;
+  /** args.toolShape of the tool when the request was made; absent on requests from before 13.V1. */
+  toolShape?: string;
   /** `approvalId`: the route made a request for the document instead of the document. */
   result?: { status: number; at: string; summary: unknown; approvalId?: string; facts?: PostedFacts };
   /** The guard option this request comes from: only a person decides it (approvalAuthority.assertPersonDecides). */
@@ -58,7 +61,7 @@ export function renderConfirm(tpl: string | undefined, args: Record<string, unkn
 }
 
 export interface QueueInput {
-  tool: Pick<ToolDef, 'name' | 'handler' | 'risk' | 'params'> & { confirm_template?: string };
+  tool: Pick<ToolDef, 'name' | 'handler' | 'risk' | 'confirm_template' | 'params'>;
   args: Record<string, unknown>;
   actor: { id: string; fullName: string; role: string; airaJabatan: string | null };
   tokenName: string;
@@ -106,6 +109,7 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
     tool: input.tool.name,
     args: input.args,
     handler: input.tool.handler,
+    toolShape: toolShape(input.tool),
     risk: input.tool.risk,
     confirm,
     summary,
@@ -220,6 +224,8 @@ export interface ApprovedExecution {
    * restart): it may have been recorded, so the request goes to NeedsCheck instead of Pending.
    */
   uncertain?: boolean;
+  /** Part of the request that was not carried out, for the approver and the requester. */
+  notice?: string;
 }
 
 /**
@@ -266,6 +272,29 @@ export function findAuditedAnswer(userId: string, by: 'approvalId' | 'callId', i
   });
 }
 
+/** The tool of a queued request sends or accepts other arguments than when it was made; nothing ran. */
+export const AIRA_TOOL_CHANGED = 'AIRA_TOOL_CHANGED';
+
+const PRIOR_RUN_UNKNOWN = 'Eksekusi sebelumnya terputus atau masih berjalan, dan mungkin sudah tercatat.';
+const END_DATE_KEPT = 'Tanggal akhir template tidak diubah: permintaan lama ini mengirimnya kosong tanpa menyebutnya. Untuk menghapus tanggal akhir, ajukan lagi dengan jelas.';
+
+/**
+ * A request from before `kosongkan` (no shape) with a null end date. One version dropped such a null, the
+ * next cleared the date, and neither told the approver, so the null is dropped and the answer says so.
+ */
+const hasUntoldClear = (payload: QueuedToolPayload): boolean => !payload.toolShape && payload.tool === 'rec_update' && payload.args?.endDate === null;
+
+/** What an earlier run under this approval's key left: its answer, 'unknown' (still running or cut off), or null for no run. */
+async function priorRun(userId: string, approvalId: string): Promise<HandlerResult | 'unknown' | null> {
+  const claim = await prisma.idempotencyKey.findUnique({
+    where: { userId_key: { userId, key: approvalIdempotencyKey(approvalId) } },
+    select: { status: true, responseStatus: true, responseBody: true },
+  });
+  if (!claim) return null;
+  if (claim.status !== 'done') return 'unknown';
+  return { status: claim.responseStatus ?? 200, ok: true, body: claim.responseBody === null ? { kind: 'empty' } : { kind: 'json', data: claim.responseBody } };
+}
+
 /**
  * Jalankan panggilan tersimpan sebagai aktor asli. Dipanggil approvalDecision pada approve.
  * Gagal pasti (4xx / aktor tak valid / argumen) → {ok:false,error}; pemanggil mengembalikan
@@ -282,22 +311,33 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
   if (!actor || !actor.isActive) return { ok: false, error: 'Pengaju sudah tidak aktif; pengajuan tidak dapat dijalankan.' };
   if (!actor.airaEnabled) return { ok: false, error: `Akses AIRA untuk ${actor.fullName} sudah dicabut; pengajuan tidak dapat dijalankan.` };
 
+  const untoldClear = hasUntoldClear(payload);
   // Run by an earlier version that lost its answer and put the request back to Pending: never a second time.
   let before: Awaited<ReturnType<typeof findAuditedAnswer>>;
+  let prior: HandlerResult | null;
   try {
     before = await findAuditedAnswer(actor.id, 'approvalId', request.id);
-    if (!before && await contentChanged(request, tool, payload.args ?? {})) {
+    const changed = !!payload.toolShape && (payload.handler !== tool.handler || payload.toolShape !== toolShape(tool));
+    // The route replays only the very same request, so a request that is no longer the same asks the claim itself.
+    const run = !before && (changed || untoldClear) ? await priorRun(actor.id, request.id) : null;
+    if (run === 'unknown') return { ok: false, uncertain: true, error: PRIOR_RUN_UNKNOWN };
+    if (!before && !run && changed) {
+      return { ok: false, code: AIRA_TOOL_CHANGED, error: `Tool '${tool.name}' sudah berubah sejak permintaan ini dibuat, jadi tidak dijalankan. Tolak permintaan ini dan minta pengaju mengajukan ulang.` };
+    }
+    if (!before && !run && await contentChanged(request, tool, payload.args ?? {})) {
       return { ok: false, status: 409, code: REQUEST_CONTENT_CHANGED, error: request.confirmMode ? OWN_REQUEST_CONTENT_CHANGED_MESSAGE : REQUEST_CONTENT_CHANGED_MESSAGE };
     }
+    prior = run;
   } catch (err) {
     // Nothing was sent yet, so nothing can have been recorded.
     logger.error({ err, requestId: request.id }, 'MCP: isi pengajuan tidak terbaca; tidak dijalankan');
     return { ok: false, error: 'Isi pengajuan sedang tidak terbaca, jadi tidak dijalankan. Coba lagi sebentar.' };
   }
 
+  const replayed = !!(before ?? prior);
   let res: HandlerResult;
   try {
-    res = before ? { status: 200, ok: true, body: { kind: 'json', data: before.newValues } } : await (deps.call ?? callHandler)({
+    res = before ? { status: 200, ok: true, body: { kind: 'json', data: before.newValues } } : prior ?? await (deps.call ?? callHandler)({
       tool,
       args: payload.args ?? {},
       actor: { id: actor.id, role: actor.role },
@@ -331,5 +371,8 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
     ...payload,
     result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data), ...(forwardedTo ? { approvalId: forwardedTo } : {}) },
   };
-  return { ok: true, status: res.status, docNumber: request.confirmMode ? ownRunNumber(answer) : ref.number, documentId: ref.id, forwardedTo, payload: next, answer };
+  return {
+    ok: true, status: res.status, docNumber: request.confirmMode ? ownRunNumber(answer) : ref.number, documentId: ref.id, forwardedTo, payload: next, answer,
+    ...(untoldClear && !replayed ? { notice: END_DATE_KEPT } : {}),
+  };
 }

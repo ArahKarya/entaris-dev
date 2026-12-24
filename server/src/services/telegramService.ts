@@ -358,7 +358,7 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
       result.status === 'Approved'
         ? `✅ <b>Disetujui</b> oleh ${escapeHtml(user.fullName)}${result.docNumber ? `, dokumen ${escapeHtml(result.docNumber)} dibuat` : ''}${result.forwardedTo ? ', diteruskan ke persetujuan dokumen; belum tercatat sampai pengajuan dokumennya disetujui' : ''}`
         : `❌ <b>Ditolak</b> oleh ${escapeHtml(user.fullName)}`;
-    const warnings = warningLines((result.originWarnings ?? []).map((o) => o.message).filter((m) => !baseText.includes(m)));
+    const warnings = warningLines([...(result.originWarnings ?? []).map((o) => o.message).filter((m) => !baseText.includes(m)), ...(result.message ? [result.message] : [])]);
     void answerCallbackQuery(botToken, cbId, result.status === 'Approved' ? 'Disetujui.' : 'Ditolak.');
     if (chatId != null && messageId != null) {
       void editMessageText(botToken, chatId, messageId, `${escapeHtml(baseText)}\n\n${statusLine}${warnings}`);

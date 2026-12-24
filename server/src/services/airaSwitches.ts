@@ -32,6 +32,7 @@ export const AIRA_SWITCHES = {
   konfirmasi_sendiri: { kind: 'pengaman', name: 'Pengguna Langsung menekan Jalankan sendiri' },
   grup_ringkas: { kind: 'pengaman', name: 'Chat grup hanya stok dan status dokumen' },
   satu_panggilan: { kind: 'pengaman', name: 'Satu panggilan tool per kiriman' },
+  argumen_ketat: { kind: 'pengaman', name: 'Tolak nama argumen yang salah' },
   direct_limits: { kind: 'fitur', name: 'Posting langsung di bawah batas nominal' },
   cloud_oauth: { kind: 'fitur', name: 'Klien AI di cloud' },
   opening_tools: { kind: 'fitur', name: 'Tool saldo awal' },

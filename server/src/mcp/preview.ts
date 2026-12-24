@@ -5,6 +5,7 @@
 // sebatas tier, RBAC dan argumen, bukan aturan bisnis handler (periode tutup, data tidak ada).
 
 import type { ToolDef, ToolParam } from '../ai/types';
+import { clearedParams, clearedText } from './args';
 import { renderConfirm } from './queue';
 import { CLEARED } from './constants';
 import { displayArgs } from './docLabels';
@@ -61,11 +62,11 @@ function display(value: unknown): string | undefined {
  *  tidak dikenal tool (diabaikan saat dipanggil) tidak ditampilkan. */
 function facts(params: ToolParam[] | undefined, args: Record<string, unknown>): ToolPreview['rincian'] {
   const known = (params ?? []).map((p) => p.name);
-  const clearable = new Set((params ?? []).filter((p) => p.nullable).map((p) => p.name));
-  const order = known.length ? known.filter((n) => n in args) : Object.keys(args);
+  const cleared = clearedParams({ params }, args);
+  const order = known.length ? known.filter((n) => n in args || cleared.includes(n)) : Object.keys(args);
   const out: ToolPreview['rincian'] = [];
   for (const name of order) {
-    const value = args[name] === null && clearable.has(name) ? CLEARED : display(args[name]);
+    const value = cleared.includes(name) ? CLEARED : display(args[name]);
     if (value !== undefined) out.push({ label: name, value });
     if (out.length >= MAX_FACTS) break;
   }
@@ -91,7 +92,7 @@ export async function buildPreview(
     // Draft murni tidak berefek GL/stok dan ditinjau manusia saat diajukan: tanpa kartu. Konfirmasi sendiri
     // juga: tombol Jalankan sudah konfirmasinya, kartu Ya/Batal di depannya menjadi tekan kedua.
     perlu_konfirmasi: tindakan === 'persetujuan' || tindakan === 'langsung',
-    konfirmasi: renderConfirm(tool.confirm_template, args) || `Jalankan ${tool.name}?`,
+    konfirmasi: (renderConfirm(tool.confirm_template, args) || `Jalankan ${tool.name}?`) + clearedText(tool, args),
     ...(tool.postingEffect ? { efek: tool.postingEffect } : {}),
     rincian: facts(tool.params, args),
   };

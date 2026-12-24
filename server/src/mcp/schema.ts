@@ -1,6 +1,7 @@
 // Konversi definisi tool registry → definisi tool MCP (JSON Schema input, annotations, deskripsi).
 
 import type { ToolDef, ToolParam } from '../ai/types';
+import { CLEAR_ARG, clearableParams } from './args';
 import { tierHint, type ToolDecision } from './policy';
 
 export type JsonSchema = Record<string, unknown>;
@@ -36,11 +37,7 @@ function describe(own: string | undefined, type: string, generic: unknown): stri
 function paramSchema(p: ToolParam): JsonSchema {
   const s = typeToSchema(p.type, p.enum, p.fields);
   const description = describe(p.description, p.type, s.description);
-  return {
-    ...s,
-    ...(p.nullable && typeof s.type === 'string' ? { type: [s.type, 'null'] } : {}),
-    ...(description ? { description } : {}),
-  };
+  return { ...s, ...(description ? { description } : {}) };
 }
 
 function objectSchema(params: ToolParam[]): JsonSchema {
@@ -48,7 +45,7 @@ function objectSchema(params: ToolParam[]): JsonSchema {
   const required: string[] = [];
   for (const p of params) {
     properties[p.name] = paramSchema(p);
-    if (p.required) required.push(p.name);
+    if (p.required && !p.nullable) required.push(p.name); // a nullable one may be in `kosongkan` instead
   }
   return { type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: true };
 }
@@ -61,6 +58,11 @@ export const IDEMPOTENCY_PROP: JsonSchema = {
 
 const CHECKED_PROP: JsonSchema = { type: 'boolean', description: 'true sesudah data diperiksa karena jawaban needs_check.' };
 
+const clearProp = (names: string[]): JsonSchema => ({
+  type: 'array', items: { type: 'string', enum: names },
+  description: 'Nama argumen yang isinya dihapus. Hanya ini yang mengosongkan; null dan teks kosong dianggap tidak dikirim.',
+});
+
 /** JSON Schema input satu tool. Tool write/critical mendapat argumen opsional `idempotencyKey` dan `sudahDicek`. */
 export function inputSchemaFor(tool: ToolDef): JsonSchema {
   let schema: JsonSchema;
@@ -71,7 +73,11 @@ export function inputSchemaFor(tool: ToolDef): JsonSchema {
     schema = objectSchema(props);
   }
   if (tool.risk !== 'read') {
-    const properties = { ...(schema.properties as Record<string, JsonSchema>), idempotencyKey: IDEMPOTENCY_PROP, sudahDicek: CHECKED_PROP };
+    const clearable = clearableParams(tool);
+    const properties = {
+      ...(schema.properties as Record<string, JsonSchema>), ...(clearable.length ? { [CLEAR_ARG]: clearProp(clearable) } : {}),
+      idempotencyKey: IDEMPOTENCY_PROP, sudahDicek: CHECKED_PROP,
+    };
     schema = { ...schema, properties };
   }
   return schema;

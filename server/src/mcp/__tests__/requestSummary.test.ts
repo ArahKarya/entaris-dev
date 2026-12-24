@@ -203,8 +203,11 @@ describe('titles and messages', () => {
 
     const clearable = writes.flatMap((tool) => (tool.params ?? []).filter((p) => p.nullable && p.in === 'body').map((p) => ({ tool, p })));
     expect(clearable.length).toBeGreaterThan(0);
-    const cleared = await describeRequest(clearable[0].tool, { [clearable[0].p.name]: null }, WHO);
+    const cleared = await describeRequest(clearable[0].tool, { kosongkan: [clearable[0].p.name] }, WHO);
     expect(cleared.summary.kolom).toEqual([{ nama: clearable[0].p.name, nilai: '(dikosongkan)' }]);
+    expect(cleared.summary.teksAgen).toEqual([]);
+    expect(cleared.summary.judul).toMatch(/ \(dikosongkan: .+\)$/);
+    expect((await describeRequest(clearable[0].tool, { [clearable[0].p.name]: null }, WHO)).summary.kolom).toBeUndefined(); // not sent
   });
 
   it('text of the agent is kept apart, on one line and cut', async () => {

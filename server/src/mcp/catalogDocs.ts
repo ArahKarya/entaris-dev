@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { logger } from '../lib/logger';
 import { getTool, listTools } from '../ai/registry';
 import type { ToolDef, ToolParam } from '../ai/types';
+import { CLEAR_ARG, clearableParams } from './args';
 
 interface CatalogFile {
   tools: Array<{ name: string; doc?: string }>;
@@ -59,6 +60,8 @@ export function docFromRegistry(t: ToolDef): string {
   if (t.confirm_template) lines.push(`- **Konfirmasi:** ${t.confirm_template}`);
   if (t.accessNote) lines.push(`- **Catatan akses:** ${t.accessNote}`);
   if (t.params?.length) lines.push('', '| Nama | Lokasi | Tipe | Wajib | Keterangan |', '|---|---|---|---|---|', ...paramRows(t.params));
+  const clearable = clearableParams(t);
+  if (clearable.length) lines.push('', `**Bisa dikosongkan** (argumen \`${CLEAR_ARG}\`): ${clearable.join(', ')}`);
   if (t.outputSummary) lines.push('', `**Hasil:** ${t.outputSummary}`);
   if (t.related?.length) lines.push('', `**Terkait:** ${t.related.join(', ')}`);
   return lines.join('\n');

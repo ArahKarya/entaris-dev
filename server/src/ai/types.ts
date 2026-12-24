@@ -33,7 +33,7 @@ export interface ToolParam {
   /** string | number | boolean | date | uuid | email | enum | object | any | array<...> */
   type: string;
   required: boolean;
-  /** Body param that an explicit null clears; without this flag a null argument counts as not sent (not for enums). */
+  /** Body param an agent may clear with `kosongkan: ["name"]` (mcp/args.ts); a null or '' argument always counts as not sent. */
   nullable?: boolean;
   enum?: string[];
   description?: string;

@@ -54,9 +54,11 @@ describe('pratinjau_tool', () => {
     expect(m.recordCall.mock.calls[0][0]).toMatchObject({ tool: 'pratinjau_tool', risk: 'read', decision: 'allowed' });
   });
 
-  it('shows that a null clears a nullable field', async () => {
-    const r = await handleToolCall(ctx(), 'pratinjau_tool', { tool: 'rec_update', args: { id: '11111111-1111-4111-8111-111111111111', name: null, endDate: null } });
+  it('shows what kosongkan clears; a null clears nothing and is named as such', async () => {
+    const r = await handleToolCall(ctx(), 'pratinjau_tool', { tool: 'rec_update', args: { id: '11111111-1111-4111-8111-111111111111', dayOfMonth: null, kosongkan: ['endDate'] } });
     expect(sc(r).rincian).toEqual([{ label: 'id', value: '11111111-1111-4111-8111-111111111111' }, { label: 'endDate', value: '(dikosongkan)' }]);
+    expect(sc(r).konfirmasi).toContain('(dikosongkan: tanggal akhir)');
+    expect(sc(r).argumen_diabaikan).toEqual([{ nama: 'dayOfMonth', keterangan: expect.stringContaining('kosongkan: ["dayOfMonth"]') }]);
   });
 
   it('direct level executes at once: still needs confirmation', async () => {

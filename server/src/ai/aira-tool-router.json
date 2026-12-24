@@ -3662,7 +3662,11 @@
         "category": "string",
         "acquisitionSource": "enum",
         "page": "number",
-        "limit": "number"
+        "limit": "number",
+        "startDate": "date",
+        "endDate": "date",
+        "search": "string",
+        "sort": "string"
       },
       "params": [
         {
@@ -3706,6 +3710,34 @@
           "type": "number",
           "required": false,
           "description": "Baris per halaman (default 25, maks 500)."
+        },
+        {
+          "name": "startDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal perolehan mulai (YYYY-MM-DD); hanya berlaku bersama page."
+        },
+        {
+          "name": "endDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal perolehan sampai (YYYY-MM-DD); hanya berlaku bersama page."
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Cari nomor, nama, atau kategori aset; hanya berlaku bersama page."
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Kolom urut, mis. assetNumber, name, acquisitionDate; awalan - = menurun. Hanya berlaku bersama page."
         }
       ],
       "output": {
@@ -4315,7 +4347,8 @@
         "typeId": "string",
         "assetId": "string",
         "status": "enum",
-        "search": "string"
+        "search": "string",
+        "expiry": "enum"
       },
       "params": [
         {
@@ -4351,6 +4384,18 @@
           "type": "string",
           "required": false,
           "description": "Pencarian teks."
+        },
+        {
+          "name": "expiry",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "description": "Filter keadaan kedaluwarsa.",
+          "enum": [
+            "expired",
+            "expiring",
+            "valid"
+          ]
         }
       ],
       "output": {
@@ -5181,7 +5226,8 @@
         "due": "enum",
         "startDate": "date",
         "endDate": "date",
-        "search": "string"
+        "search": "string",
+        "assignedToId": "string"
       },
       "params": [
         {
@@ -5254,6 +5300,13 @@
           "type": "string",
           "required": false,
           "description": "Cari kode/judul/aset (mode berhalaman)."
+        },
+        {
+          "name": "assignedToId",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Saring per teknisi (user id)."
         }
       ],
       "output": {
@@ -8642,8 +8695,87 @@
         "Accountant",
         "Viewer"
       ],
-      "input": {},
-      "params": [],
+      "input": {
+        "status": "enum",
+        "hideCancelled": "boolean",
+        "accountId": "string",
+        "startDate": "date",
+        "endDate": "date",
+        "search": "string",
+        "sort": "string",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "status",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "Draft",
+            "Submitted",
+            "Cancelled"
+          ],
+          "description": "Status jurnal."
+        },
+        {
+          "name": "hideCancelled",
+          "in": "query",
+          "type": "boolean",
+          "required": false,
+          "description": "true = tanpa jurnal Cancelled; tidak berlaku bila status diisi."
+        },
+        {
+          "name": "accountId",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Hanya jurnal yang punya baris di akun ini (UUID)."
+        },
+        {
+          "name": "startDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal jurnal mulai (YYYY-MM-DD)."
+        },
+        {
+          "name": "endDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal jurnal sampai (YYYY-MM-DD)."
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Cari nomor jurnal, narasi, keterangan baris, atau nama/nomor akun."
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Urutan: date atau entryNumber; awalan - = menurun (bawaan -date)."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman mulai 1."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Baris per halaman (bawaan 50, maks 200)."
+        }
+      ],
       "output": {
         "items": "array"
       },
@@ -9740,7 +9872,13 @@
         "Viewer"
       ],
       "input": {
-        "scope": "enum"
+        "scope": "enum",
+        "status": "enum",
+        "settlementStatus": "enum",
+        "typeId": "string",
+        "startDate": "date",
+        "endDate": "date",
+        "search": "string"
       },
       "params": [
         {
@@ -9756,6 +9894,66 @@
             "all"
           ],
           "description": "Tab; default mine."
+        },
+        {
+          "name": "status",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "DRAFT",
+            "SUBMITTED",
+            "PENDING_FINANCE",
+            "PENDING_DIRECTOR",
+            "APPROVED",
+            "PAID",
+            "REJECTED",
+            "REVISION",
+            "CANCELLED"
+          ],
+          "description": "Filter status pengajuan."
+        },
+        {
+          "name": "settlementStatus",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "OPEN",
+            "SUBMITTED",
+            "PENDING_FINANCE",
+            "REVISION",
+            "SETTLED"
+          ],
+          "description": "Filter status pertanggungjawaban uang muka."
+        },
+        {
+          "name": "typeId",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "ID jenis pengajuan."
+        },
+        {
+          "name": "startDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal pengajuan dibuat mulai (YYYY-MM-DD)."
+        },
+        {
+          "name": "endDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal pengajuan dibuat sampai (YYYY-MM-DD)."
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Cari nomor, keperluan, penerima, atau nama pengaju."
         }
       ],
       "output": {
@@ -14094,6 +14292,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Catatan."
         },
         {
@@ -14101,6 +14300,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Nomor kendaraan."
         },
         {
@@ -14108,6 +14308,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Nama supir."
         },
         {
@@ -14115,6 +14316,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Nama penerima."
         }
       ],
@@ -14311,7 +14513,8 @@
           "name": "kontak",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "nilaiSewa",
@@ -14345,13 +14548,15 @@
           "name": "documentId",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "notes",
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Catatan bebas."
         }
       ],
@@ -14843,6 +15048,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Nama vendor."
         },
         {
@@ -14857,6 +15063,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Nomor PO (catatan bebas; bukan PO ERP)."
         },
         {
@@ -15086,7 +15293,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Menugaskan atau melepas driver/PIC kendaraan (GaAsset.picUserId). picUserId null = lepas driver.",
+      "desc": "Menugaskan atau melepas driver/PIC kendaraan (GaAsset.picUserId). Untuk melepas driver: kosongkan: [\"picUserId\"].",
       "risk": "write",
       "roles": [
         "Admin"
@@ -15108,7 +15315,8 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "ID user driver; null untuk melepas."
+          "nullable": true,
+          "description": "ID user driver."
         }
       ],
       "output": {
@@ -15173,13 +15381,15 @@
           "name": "location",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "driverName",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "description",
@@ -15216,19 +15426,22 @@
           "name": "estimatedCost",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "actualCost",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "insuranceClaimNo",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         }
       ],
       "output": {
@@ -15306,19 +15519,22 @@
           "name": "policyNumber",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "premium",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "coverageValue",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "startDate",
@@ -15350,13 +15566,15 @@
           "name": "documentId",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "notes",
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Catatan bebas."
         }
       ],
@@ -15419,7 +15637,8 @@
           "name": "odometer",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "jenisService",
@@ -15447,13 +15666,15 @@
           "name": "bengkel",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "biaya",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "nullable": true
         }
       ],
       "output": {},
@@ -15531,13 +15752,15 @@
           "in": "body",
           "type": "number",
           "required": false,
+          "nullable": true,
           "description": "Nominal (Rupiah)."
         },
         {
           "name": "paidAt",
           "in": "body",
           "type": "date",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "dueDate",
@@ -15562,13 +15785,15 @@
           "name": "documentId",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "notes",
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Catatan bebas."
         }
       ],
@@ -15643,13 +15868,15 @@
           "name": "model",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "size",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "position",
@@ -15678,13 +15905,15 @@
           "name": "installedOdometer",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "notes",
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Catatan bebas."
         },
         {
@@ -16583,6 +16812,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Keterangan."
         },
         {
@@ -25783,7 +26013,8 @@
         "notes": "string",
         "isOpeningBalance": "boolean",
         "refundSourcePaymentId": "uuid",
-        "salesOrderId": "uuid"
+        "salesOrderId": "uuid",
+        "proformaInvoiceId": "uuid"
       },
       "params": [
         {
@@ -25931,6 +26162,13 @@
           "type": "uuid",
           "required": false,
           "description": "CustomerDeposit: tautkan uang muka ke Sales Order."
+        },
+        {
+          "name": "proformaInvoiceId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "CustomerDeposit saja: ID Proforma Invoice yang ditagih, supaya uang muka ini terhitung di proforma itu (proforma_get). Customer-nya harus sama."
         }
       ],
       "output": {
@@ -29004,7 +29242,7 @@
         "400: pelanggan tidak ditemukan/tidak aktif.",
         "400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL: akun pendapatan baris (accountId, akun item jasa, atau akun Penjualan/Pendapatan Jasa di Akun Sistem) tidak lolos aturan sales_line: harus akun REVENUE detail aktif, bukan akun kontrol atau pajak. Pesan menyebut nomor baris; pilih akun dari GET /api/coa/flat?rule=sales_line atau perbaiki akun item jasa",
         "400 SALES_LINE_SERVICE_NOT_FOUND: serviceItemId baris tidak ditemukan, atau layanan sudah dihapus/nonaktif (juga dari payload konversi Proforma/Penawaran); aktifkan lagi layanan atau ganti baris",
-                "400: baris SJ sudah dibatalkan, sudah masuk invoice lain, atau sudah diganti edit SJ (dicek saat SJ dikunci; dua invoice atas satu SJ: yang kedua ditolak)",
+        "400: baris SJ sudah dibatalkan, sudah masuk invoice lain, atau sudah diganti edit SJ (dicek saat SJ dikunci; dua invoice atas satu SJ: yang kedua ditolak)",
         "400 DELIVERY_BILLING_INCOMPLETE: ada baris Surat Jalan yang tidak dimuat; muat semua barisnya atau ubah Surat Jalan dulu",
         "400 DELIVERY_BILLING_LINE_MISMATCH: barang, qty, gudang, atau satuan baris berbeda dari Surat Jalan, atau satu baris SJ dimuat dua kali",
         "400 DELIVERY_BILLING_CUSTOMER_MISMATCH: Surat Jalan milik Customer lain",
@@ -30573,7 +30811,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "coa",
-      "desc": "Mengubah akun: nomor akun, nama, status grup, atau aktif/nonaktif. accountType, rootType, dan parentId tidak dapat diubah (diabaikan). Mengganti nama tidak mengubah tipe akun. Akun yang sudah punya transaksi tidak boleh berganti digit pertama nomor maupun status grup (ACCOUNT_STRUCTURE_LOCKED); akun tanpa transaksi yang digit pertamanya berubah diturunkan ulang tipenya; akun yang punya sub-akun tidak boleh berganti nomor sama sekali. Menonaktifkan akun hanya bila bukan Akun Sistem, tanpa sub-akun aktif, dan tanpa saldo di buku besar (akun pendapatan/beban: tahun buku terbuka saja); akun neraca juga wajib bersaldo tersimpan tepat 0, sedangkan saldo tersimpan akun pendapatan/beban (sepanjang masa) tidak dipakai. currency hanya boleh 'IDR' (pembukuan hanya rupiah, nilai lain ditolak 400) dan tidak disimpan. Nomor akun yang dipetakan sebagai Akun Sistem tidak boleh diganti. reportGroup dan cashFlowCategory mengubah penyajian akun di laporan (Neraca, Laba Rugi, Arus Kas), bukan saldo; null = mewarisi induk.",
+      "desc": "Mengubah akun: nomor akun, nama, status grup, atau aktif/nonaktif. accountType, rootType, dan parentId tidak dapat diubah (diabaikan). Mengganti nama tidak mengubah tipe akun. Akun yang sudah punya transaksi tidak boleh berganti digit pertama nomor maupun status grup (ACCOUNT_STRUCTURE_LOCKED); akun tanpa transaksi yang digit pertamanya berubah diturunkan ulang tipenya; akun yang punya sub-akun tidak boleh berganti nomor sama sekali. Menonaktifkan akun hanya bila bukan Akun Sistem, tanpa sub-akun aktif, dan tanpa saldo di buku besar (akun pendapatan/beban: tahun buku terbuka saja); akun neraca juga wajib bersaldo tersimpan tepat 0, sedangkan saldo tersimpan akun pendapatan/beban (sepanjang masa) tidak dipakai. currency hanya boleh 'IDR' (pembukuan hanya rupiah, nilai lain ditolak 400) dan tidak disimpan. Nomor akun yang dipetakan sebagai Akun Sistem tidak boleh diganti. reportGroup dan cashFlowCategory mengubah penyajian akun di laporan (Neraca, Laba Rugi, Arus Kas), bukan saldo; dikosongkan (argumen kosongkan) = mewarisi induk.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -30637,6 +30875,7 @@
           "in": "body",
           "type": "enum",
           "required": false,
+          "nullable": true,
           "enum": [
             "CURRENT_ASSET",
             "NON_CURRENT_ASSET",
@@ -30651,13 +30890,14 @@
             "FINANCE_COST",
             "INCOME_TAX"
           ],
-          "description": "Kelompok penyajian laporan (E2-R22): ASSET -> CURRENT_ASSET/NON_CURRENT_ASSET, LIABILITY -> CURRENT_LIABILITY/NON_CURRENT_LIABILITY, EQUITY -> EQUITY, REVENUE -> REVENUE/OTHER_INCOME, EXPENSE -> COGS/OPERATING_EXPENSE/OTHER_EXPENSE/FINANCE_COST/INCOME_TAX. null/kosong = mewarisi akun induk (nilai efektif dan sumbernya ada di coa_list reportAttributes). Nilai yang tidak cocok dengan tipe akun ditolak 400 (ACCOUNT_REPORT_GROUP_MISMATCH)."
+          "description": "Kelompok penyajian laporan (E2-R22): ASSET -> CURRENT_ASSET/NON_CURRENT_ASSET, LIABILITY -> CURRENT_LIABILITY/NON_CURRENT_LIABILITY, EQUITY -> EQUITY, REVENUE -> REVENUE/OTHER_INCOME, EXPENSE -> COGS/OPERATING_EXPENSE/OTHER_EXPENSE/FINANCE_COST/INCOME_TAX. Dikosongkan = mewarisi akun induk (nilai efektif dan sumbernya ada di coa_list reportAttributes). Nilai yang tidak cocok dengan tipe akun ditolak 400 (ACCOUNT_REPORT_GROUP_MISMATCH)."
         },
         {
           "name": "cashFlowCategory",
           "in": "body",
           "type": "enum",
           "required": false,
+          "nullable": true,
           "enum": [
             "CASH",
             "OPERATING",
@@ -30665,7 +30905,7 @@
             "FINANCING",
             "NON_CASH"
           ],
-          "description": "Kategori arus kas akun lawan kas (E2-R22): CASH (hanya akun Aset), OPERATING, INVESTING, FINANCING, NON_CASH. null/kosong = mewarisi akun induk. CASH di akun non-Aset ditolak 400 (ACCOUNT_CASH_FLOW_MISMATCH). Bukan definisi akun kas: akun kas tetap akun yang dipetakan ke Akun Sistem CASH."
+          "description": "Kategori arus kas akun lawan kas (E2-R22): CASH (hanya akun Aset), OPERATING, INVESTING, FINANCING, NON_CASH. Dikosongkan = mewarisi akun induk. CASH di akun non-Aset ditolak 400 (ACCOUNT_CASH_FLOW_MISMATCH). Bukan definisi akun kas: akun kas tetap akun yang dipetakan ke Akun Sistem CASH."
         }
       ],
       "output": {
@@ -30934,6 +31174,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Keterangan."
         },
         {
@@ -30941,7 +31182,8 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "ID aset EAM (GaAsset) yang ditautkan; satu aset EAM hanya untuk satu aset tetap. Kosong/null = tidak ditautkan."
+          "nullable": true,
+          "description": "ID aset EAM (GaAsset) yang ditautkan; satu aset EAM hanya untuk satu aset tetap. Dikosongkan = tautan dilepas."
         }
       ],
       "output": {
@@ -30969,7 +31211,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_assets",
-      "desc": "Mengubah data aset. Hanya field yang dikirim yang berubah; string kosong atau null mengosongkan field opsional (cost center, PIC, nomor seri, tanggal & nilai perolehan, lokasi, catatan). Status RETIRED atau LOST ditolak selama aset tetap yang tertaut masih Active: lepas aset tetapnya dulu (fa_dispose).",
+      "desc": "Mengubah data aset. Hanya field yang dikirim yang berubah; argumen kosongkan mengosongkan field opsional (cost center, PIC, nomor seri, tanggal & nilai perolehan, lokasi, catatan). Status RETIRED atau LOST ditolak selama aset tetap yang tertaut masih Active: lepas aset tetapnya dulu (fa_dispose).",
       "risk": "write",
       "roles": [
         "Admin"
@@ -31032,6 +31274,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "ID cost center (opsional)."
         },
         {
@@ -31039,6 +31282,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "ID user penanggung jawab (PIC) aset."
         },
         {
@@ -31046,6 +31290,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Nomor seri/rangka."
         },
         {
@@ -31053,6 +31298,7 @@
           "in": "body",
           "type": "date",
           "required": false,
+          "nullable": true,
           "description": "Tanggal perolehan (YYYY-MM-DD)."
         },
         {
@@ -31060,6 +31306,7 @@
           "in": "body",
           "type": "number",
           "required": false,
+          "nullable": true,
           "description": "Nilai perolehan (Rp). Informasi EAM saja; penyusutan ada di modul Aset Tetap."
         },
         {
@@ -31093,6 +31340,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Keterangan lokasi bebas (teks)."
         },
         {
@@ -31100,6 +31348,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Catatan."
         },
         {
@@ -31635,19 +31884,22 @@
           "name": "intervalDays",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "intervalHours",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "intervalKm",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "nextDueAt",
@@ -31660,6 +31912,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Catatan bebas."
         },
         {
@@ -31816,6 +32069,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Alamat cabang."
         }
       ],
@@ -32511,7 +32765,8 @@
           "in": "body",
           "type": "uuid",
           "required": false,
-          "description": "PIC sales (lihat crm_sales_users). Saat membuat, kosong = pembuat; saat mengubah, kosong = tidak berubah."
+          "nullable": true,
+          "description": "PIC sales (lihat crm_sales_users). Saat membuat, kosong = pembuat; saat mengubah, tidak dikirim = tidak berubah, dikosongkan = tanpa PIC."
         }
       ],
       "output": {
@@ -32592,6 +32847,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Kategori aset tetap."
         },
         {
@@ -32599,6 +32855,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Keterangan."
         },
         {
@@ -32612,6 +32869,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "ID akun COA."
         },
         {
@@ -32693,7 +32951,8 @@
           "name": "idealRatePerHour",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "unit",
@@ -32714,6 +32973,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Catatan bebas."
         }
       ],
@@ -32973,6 +33233,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Keterangan."
         },
         {
@@ -33006,19 +33267,22 @@
           "name": "costAccountId",
           "in": "body",
           "type": "uuid",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "itemId",
           "in": "body",
           "type": "uuid",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "warehouseId",
           "in": "body",
           "type": "uuid",
           "required": false,
+          "nullable": true,
           "description": "gudang produksi yg dipilih, atau yang berlaku semua gudang (null)."
         },
         {
@@ -33089,6 +33353,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Keterangan."
         },
         {
@@ -34060,7 +34325,7 @@
       "group": "Master & Sistem",
       "toolset": "master-data",
       "module": "parties",
-      "desc": "Ubah data mitra (nama, tipe, kontak, NPWP, isWapu, isActive). Parsial: hanya field yang dikirim berubah; null atau string kosong menghapus phone/email/address/taxId. Perhatian: isWapu/taxId memengaruhi perlakuan pajak faktur berikutnya; isActive=false menyembunyikan dari pilihan transaksi baru. Ganti partyType yang melepas sisi piutang atau hutang ditolak selama sisi itu masih dipakai (menambah sisi, mis. Customer ke Customer & Supplier, selalu boleh).",
+      "desc": "Ubah data mitra (nama, tipe, kontak, NPWP, isWapu, isActive). Parsial: hanya field yang dikirim berubah; phone/email/address/taxId dihapus dengan argumen kosongkan. Perhatian: isWapu/taxId memengaruhi perlakuan pajak faktur berikutnya; isActive=false menyembunyikan dari pilihan transaksi baru. Ganti partyType yang melepas sisi piutang atau hutang ditolak selama sisi itu masih dipakai (menambah sisi, mis. Customer ke Customer & Supplier, selalu boleh).",
       "risk": "write",
       "roles": [
         "Admin",
@@ -34108,25 +34373,29 @@
           "name": "phone",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "email",
           "in": "body",
           "type": "email",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "address",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "taxId",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "isWapu",
@@ -34966,6 +35235,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Catatan faktur."
         },
         {
@@ -34973,14 +35243,16 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Tanggal jatuh tempo baru; null = hapus jatuh tempo."
+          "nullable": true,
+          "description": "Tanggal jatuh tempo baru."
         },
         {
           "name": "terms",
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Termin/syarat pembayaran; string kosong = hapus termin."
+          "nullable": true,
+          "description": "Termin/syarat pembayaran."
         }
       ],
       "output": {
@@ -36504,7 +36776,8 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Tanggal jatuh tempo dalam bulan (1-31) untuk monthly/quarterly. Mengubah nextRunDate saja tidak mengubahnya: kirim juga bila tanggal bulanannya berubah; null = ambil dari nextRunDate. yearly selalu mengikuti nextRunDate."
+          "nullable": true,
+          "description": "Tanggal jatuh tempo dalam bulan (1-31) untuk monthly/quarterly. Mengubah nextRunDate saja tidak mengubahnya: kirim juga bila tanggal bulanannya berubah; dikosongkan = ambil dari nextRunDate. yearly selalu mengikuti nextRunDate."
         },
         {
           "name": "nextRunDate",
@@ -36519,7 +36792,7 @@
           "type": "date",
           "required": false,
           "nullable": true,
-          "description": "Tanggal akhir (YYYY-MM-DD, WIB): jatuh tempo terakhir jatuh pada atau sebelum tanggal ini, sesudahnya template nonaktif otomatis. null = hapus tanggal akhir (tanpa akhir); jangan dikirim bila tidak diubah."
+          "description": "Tanggal akhir (YYYY-MM-DD, WIB): jatuh tempo terakhir jatuh pada atau sebelum tanggal ini, sesudahnya template nonaktif otomatis. Dikosongkan = tanpa akhir."
         },
         {
           "name": "templateData",
@@ -36801,6 +37074,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Catatan."
         },
         {
@@ -36808,14 +37082,16 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Tanggal jatuh tempo (YYYY-MM-DD) atau null."
+          "nullable": true,
+          "description": "Tanggal jatuh tempo (YYYY-MM-DD)."
         },
         {
           "name": "terms",
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Syarat pembayaran; null atau string kosong = hapus."
+          "nullable": true,
+          "description": "Syarat pembayaran."
         }
       ],
       "output": {
@@ -36858,7 +37134,8 @@
         "dateFormat": "string",
         "fiscalYearStartMonth": "number",
         "smallBalanceLimit": "number",
-        "invoiceSettings": "object"
+        "invoiceSettings": "object",
+        "defaultLanguage": "enum"
       },
       "params": [
         {
@@ -37002,6 +37279,17 @@
             }
           ],
           "description": "Pengaturan cetak faktur {sales{bankAccounts,footerNote,showSignature,signatureLabels}, purchase{...}}"
+        },
+        {
+          "name": "defaultLanguage",
+          "in": "body",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "id",
+            "en"
+          ],
+          "description": "Bahasa bawaan perusahaan. Tidak dikirim = tidak berubah."
         }
       ],
       "output": {
@@ -37300,6 +37588,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "ID akun COA."
         },
         {
@@ -37505,13 +37794,15 @@
           "name": "location",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true
         },
         {
           "name": "description",
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Keterangan."
         },
         {
@@ -38068,20 +38359,23 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Saldo awal (null = kosongkan)."
+          "nullable": true,
+          "description": "Saldo awal."
         },
         {
           "name": "closingBalance",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Saldo akhir (null = kosongkan)."
+          "nullable": true,
+          "description": "Saldo akhir."
         },
         {
           "name": "sourceNote",
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Catatan sumber."
         }
       ],
@@ -39026,7 +39320,7 @@
       "group": "CRM",
       "toolset": "penjualan",
       "module": "crm",
-      "desc": "Mengubah profil sales Customer: PIC sales, siklus order manual (hari) untuk radar pesan ulang, atau jeda radar sampai tanggal tertentu. Field yang tidak dikirim tidak berubah; null mengosongkan.",
+      "desc": "Mengubah profil sales Customer: PIC sales, siklus order manual (hari) untuk radar pesan ulang, atau jeda radar sampai tanggal tertentu. Field yang tidak dikirim tidak berubah; argumen kosongkan mengosongkannya.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -39051,21 +39345,24 @@
           "in": "body",
           "type": "uuid",
           "required": false,
-          "description": "Id user PIC sales (lihat crm_sales_users); null = tanpa PIC."
+          "nullable": true,
+          "description": "Id user PIC sales (lihat crm_sales_users); dikosongkan = tanpa PIC."
         },
         {
           "name": "reorderCycleDays",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Siklus order dalam hari; null = pakai rata-rata riwayat invoice."
+          "nullable": true,
+          "description": "Siklus order dalam hari; dikosongkan = pakai rata-rata riwayat invoice."
         },
         {
           "name": "reorderSnoozedUntil",
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Sembunyikan dari radar sampai tanggal ini; null = aktif lagi."
+          "nullable": true,
+          "description": "Sembunyikan dari radar sampai tanggal ini; dikosongkan = aktif lagi."
         }
       ],
       "output": {
@@ -39113,7 +39410,8 @@
           "in": "body",
           "type": "uuid",
           "required": true,
-          "description": "Id user PIC sales baru; null = kosongkan PIC."
+          "nullable": true,
+          "description": "Id user PIC sales baru; untuk melepas PIC: kosongkan: [\"salesOwnerId\"]."
         }
       ],
       "output": {

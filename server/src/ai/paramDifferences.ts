@@ -1,0 +1,71 @@
+// Where the documented parameters of a tool differ from its route on purpose, each with the reason.
+// `ai-tools:check` fails on any other difference (catalog/paramCheck.ts) and on an entry here that no
+// longer applies; the MCP layer reads NOT_OFFERED and OPEN_FIELDS before it calls a name unknown.
+
+type Reasons = Readonly<Record<string, string>>;
+
+/** The route reads this name although the tool does not offer it: never reported as ignored. */
+export const NOT_OFFERED: Reasons = {
+  'coa_set_balance.throughLock': 'rutenya menolak sesi AIRA (OPENING_LOCK_RIGHT)',
+  'ga_veh_fleet.q': 'nama lama untuk search',
+  'gi_items_summary.q': 'nama lama untuk search',
+  'rpt_aging.date': 'nama lama untuk asOf',
+  'set_company_update.defaultCurrency': 'nama lama untuk currency; server selalu menyimpan IDR',
+  'set_company_update.name': 'nama lama untuk companyName',
+  'tdn_list.dateFrom': 'nama lama untuk startDate',
+  'tdn_list.dateTo': 'nama lama untuk endDate',
+};
+
+/** The route's schema accepts this name but the route does nothing with it. */
+export const NOT_USED: Reasons = {
+  'ga_asset_bulk_update.condition': 'isi argumen data, bukan argumen tersendiri',
+  'ga_asset_bulk_update.status': 'isi argumen data, bukan argumen tersendiri',
+  'ga_veh_update_service.accountId': 'hanya dipakai saat log dibuat (ga_veh_add_service)',
+  'ga_veh_update_service.creditAccountId': 'hanya dipakai saat log dibuat (ga_veh_add_service)',
+  'ga_veh_update_service.postJournal': 'hanya dipakai saat log dibuat (ga_veh_add_service)',
+  'gmr_summary.status': 'ringkasan menghitung semua status, jadi filter ini tidak dipakai',
+  'gr_landed_targets.page': 'rutenya hanya memakai limit',
+  'opn_create.items.unitCost': 'opname tidak menilai ulang stok; nilai dihitung server',
+  'payreq_settlement_approve.duplicateInvoices': 'skema yang sama dengan payreq_approve; langkah ini hanya memakai note',
+  'payreq_settlement_approve.duplicateReason': 'skema yang sama dengan payreq_approve; langkah ini hanya memakai note',
+  'proforma_update.quotationId': 'asal proforma tidak bisa diganti sesudah dibuat',
+  'proforma_update.salesOrderId': 'asal proforma tidak bisa diganti sesudah dibuat',
+};
+
+const UNION = 'skema rute berupa union; pembaca statis hanya melihat bentuk pertamanya';
+
+/** The tool offers this name and the route reads it, but the static reader cannot see that. */
+export const NOT_SEEN: Reasons = {
+  'fa_confirm_legacy.acquisitionJournalEntryId': UNION,
+  'fa_confirm_legacy.closedMonths': UNION,
+  'fa_confirm_legacy.openingAccumulated': UNION,
+  'fa_confirm_legacy.remainingMonths': UNION,
+  'tdn_link.deliveryOrderId': 'skemanya ditulis langsung di dalam handler',
+};
+
+/** Documented fields inside these params are examples: the route takes others too, so no name in them is unknown. */
+export const OPEN_FIELDS: Reasons = {
+  'kas_buat_draft_dari_baris.rows': 'baris dibaca toleran (nama kolom Indonesia dan Inggris)',
+  'kas_draft_tambah_baris.rows': 'baris dibaca toleran (nama kolom Indonesia dan Inggris)',
+  'rec_create.templateData': 'isinya mengikuti templateType; yang tertulis hanya bentuk jurnal',
+  'rec_update.templateData': 'isinya mengikuti templateType; yang tertulis hanya bentuk jurnal',
+};
+
+const REPLACES = 'rutenya mengganti seluruh isian: yang tidak dikirim sudah menjadi kosong';
+const ACTION = 'isian sekali jalan dari sebuah tindakan, bukan kolom yang diubah';
+
+/** Tools that change something and whose route accepts null, but that do not offer `kosongkan` for (all of) it. */
+export const NOT_CLEARABLE: Reasons = {
+  ...Object.fromEntries([
+    'crm_contact_update', 'do_update', 'ga_bld_update', 'ga_eqp_update', 'ga_veh_update', 'gam_doctype_update', 'gd_update', 'gmr_update', 'inq_update',
+    'inv_mov_update', 'payreq_settlement_save', 'payreq_update', 'payreqtype_update', 'po_update', 'prod_draft_update', 'prod_run_update',
+    'proforma_update', 'quot_update', 'set_company_update', 'so_update', 'tdn_update',
+  ].map((name) => [name, REPLACES])),
+  ...Object.fromEntries([
+    'cdep_cancel', 'gm_wo_complete', 'gmr_receive_item', 'inq_set_status', 'je_cancel', 'pg_cancel', 'stf_cancel', 'vdep_cancel',
+  ].map((name) => [name, ACTION])),
+  ga_asset_update: 'customFields: rutenya tidak mengubah apa pun untuk null',
+  gam_asset_cat_update: 'rutenya tidak mengubah apa pun untuk null',
+  period_lock_set: 'membuka kunci memakai argumen clear',
+  stf_update: 'rutenya tidak mengubah apa pun untuk null',
+};

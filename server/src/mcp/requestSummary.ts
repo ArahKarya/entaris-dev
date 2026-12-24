@@ -8,6 +8,7 @@ import type { ToolDef, ToolParam } from '../ai/types';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
+import { CLEAR_ARG, clearableParams, clearedParams, clearedText, isEmptyArg } from './args';
 import { hashArgs } from './callLog';
 import { approvalIdempotencyKey, CLEARED } from './constants';
 import { labelArgs } from './docLabels';
@@ -148,13 +149,14 @@ async function showArgs(tool: SummaryTool, args: Record<string, unknown>): Promi
   const written: RequestSummary['teksAgen'] = [];
   const nested: RequestSummary['teksAgen'] = [];
   // What buildRequest leaves out is not sent either.
-  const sent = Object.entries(args).filter(([name, v]) => v !== undefined && v !== '' && (v !== null || (params.get(name)?.nullable && params.get(name)?.in === 'body')));
+  const sent = Object.entries(args).filter(([name, v]) => !isEmptyArg(v) && !(name === CLEAR_ARG && clearableParams(tool).length));
+  for (const name of clearedParams(tool, args)) safe[name] = CLEARED;
   for (const [name, value] of sent) {
     const label = Object.hasOwn(labels, name) ? labels[name] : undefined;
-    const shown = value === null ? CLEARED : Array.isArray(value) ? value : label?.plain ?? plainValue(params.get(name), value);
+    const shown = Array.isArray(value) ? value : label?.plain ?? plainValue(params.get(name), value);
     if (shown !== undefined || typeof value === 'string') safe[name] = shown ?? AGENT_TEXT;
     if (!params.has(name)) continue;
-    if (value !== null && typeof value === 'object') nested.push({ kolom: name, isi: asJson(value) });
+    if (typeof value === 'object') nested.push({ kolom: name, isi: asJson(value) });
     else if (label?.written) written.push({ kolom: name, isi: label.written });
     else if (shown === undefined && typeof value === 'string') written.push({ kolom: name, isi: oneLine(value) });
   }
@@ -212,7 +214,7 @@ export async function describeRequest(tool: SummaryTool, args: Record<string, un
     contentHash: hash,
     ...(hash && CONTENT_READERS[tool.name].sameButRounding ? { fixedContent: kept } : {}),
     summary: {
-      judul: titleOf(tool, safe),
+      judul: titleOf(tool, safe) + clearedText(tool, args),
       ...rest,
       baris: lines.slice(0, MAX_LINES),
       ...(lines.length > MAX_LINES ? { barisLain: lines.length - MAX_LINES } : {}),

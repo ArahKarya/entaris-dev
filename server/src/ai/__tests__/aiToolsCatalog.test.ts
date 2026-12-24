@@ -3,11 +3,14 @@
 //  (b) route non-denylist harus punya tool,
 //  (c) tool write/critical wajib confirm_template + postingEffect (+ draftCapable boolean),
 //  (d) tool wajib punya deskripsi & dokumentasi parameter,
-//  (e) docs/ai-tools harus mutakhir terhadap registry.
+//  (e) docs/ai-tools harus mutakhir terhadap registry,
+//  (f) parameters match what the route reads, or differ for a reason in ai/paramDifferences.ts.
 import { describe, expect, it } from 'vitest';
 import { buildRouteInventory, normalizeHandlerPath } from '../catalog/inventoryRoutes';
 import { DENY_RULES, matchDenylist } from '../catalog/denylist';
+import { checkParams } from '../catalog/paramCheck';
 import { diffDocs, generateDocs, loadGeneratorInput } from '../catalog/docsGenerator';
+import { CLEARED_LABELS, clearableParams } from '../../mcp/args';
 import { loadRegistry, validateTool } from '../registry';
 import { TOOLSETS } from '../types';
 import { DEFAULT_MATRIX } from '../../constants/modules';
@@ -156,5 +159,52 @@ describe('(e) docs/ai-tools mutakhir', () => {
   it('hasil generate identik dengan file di docs/ai-tools (jalankan: npm run ai-tools:docs)', () => {
     const stale = diffDocs(generateDocs(loadGeneratorInput()));
     expect(stale).toEqual([]);
+  });
+});
+
+describe('(f) parameter tool ↔ yang dibaca rute', () => {
+  it('no difference without a reason, and no reason without its difference (ai/paramDifferences.ts)', () => {
+    expect(checkParams(tools, inventory)).toEqual({ unexplained: [], stale: [] });
+  });
+
+  it('reports a param the tool lacks, one the route does not know, and a clearable one the route refuses to clear', () => {
+    const tool = (name: string) => tools.find((t) => t.name === name)!;
+    const changed = (name: string, params: (p: NonNullable<(typeof tools)[number]['params']>) => object[]) => [{ ...tool(name), params: params(tool(name).params!) as never }];
+    const found = (list: typeof tools) => checkParams(list, inventory).unexplained;
+    expect(found(changed('pay_record', (p) => p.filter((x) => x.name !== 'proformaInvoiceId')))).toEqual(['missing: pay_record.proformaInvoiceId']);
+    expect(found(changed('je_list', (p) => p.map((x) => (x.name === 'startDate' ? { ...x, name: 'dateFrom' } : x))))).toEqual(['missing: je_list.startDate', 'unknown: je_list.dateFrom']);
+    expect(found(changed('si_update', (p) => [...p, { name: 'id2', in: 'body', type: 'string', required: false, nullable: true }]))).toEqual(['unknown: si_update.id2', 'clearableWithoutNull: si_update.id2']);
+    expect(found(changed('si_update', (p) => p.map((x) => ({ ...x, nullable: undefined }))))).toEqual(['notClearable: si_update']);
+  });
+
+  it('every clearable param has a name people can read in the confirmation', () => {
+    const names = new Set(tools.flatMap(clearableParams));
+    expect([...names].filter((n) => !CLEARED_LABELS[n])).toEqual([]);
+    expect(Object.keys(CLEARED_LABELS).filter((n) => !names.has(n))).toEqual([]);
+  });
+});
+
+describe('routes of step 10 (plan step 13 §2.7)', () => {
+  it('each one has a tool, or a reason on the denylist', () => {
+    const have = new Map(tools.map((t) => [handlerKey(t.handler), t.risk]));
+    const status = (route: string) => {
+      const [method, path] = route.split(' ');
+      return have.get(key(method, path)) ?? (matchDenylist(method, path) ? 'denied' : 'missing');
+    };
+    const want: Record<string, string> = {
+      'GET /api/cash-book-drafts/employees': 'read',
+      'PATCH /api/cash-book-drafts/rows/:id/employee': 'critical',
+      'GET /api/fixed-assets/:id/dispose/preview': 'read',
+      'POST /api/fixed-assets/:id/dispose/cancel': 'critical',
+      'POST /api/fixed-assets/:id/depreciation/arrears': 'critical',
+      'POST /api/fixed-assets/:id/confirm-legacy': 'critical',
+      'POST /api/fixed-assets/:id/cancel-registration': 'critical',
+      'POST /api/fixed-assets/confirm-legacy': 'denied',
+      'POST /api/recurring/:id/catch-up': 'denied',
+      'GET /api/payment-requests/advances': 'read',
+      'POST /api/payment-requests/advances/openings': 'denied',
+    };
+    expect(Object.fromEntries(Object.keys(want).map((r) => [r, status(r)]))).toEqual(want);
+    for (const route of Object.keys(want)) expect(inventory.some((r) => key(r.method, r.path) === key(...(route.split(' ') as [string, string]))), route).toBe(true);
   });
 });

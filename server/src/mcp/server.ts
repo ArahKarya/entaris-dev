@@ -20,6 +20,7 @@ const INSTRUCTIONS = [
   'Bila hasil memuat ulangi_dengan, datanya belum semua. Untuk membaca sisanya, panggil lagi tool yang sama dengan argumen yang sama ditambah isi ulangi_dengan, sampai kolom itu tidak ada lagi.',
   'Jangan mengarang angka: semua data berasal dari hasil tool. Untuk tool tulis, sertakan idempotencyKey unik per niat agar pengulangan tidak menggandakan transaksi.',
   'Bila jawaban berisi needs_check, datanya mungkin sudah tercatat: periksa dulu dengan tool di periksa_dengan, lalu ikuti petunjuk. Bila berisi peringatan, sampaikan kepada pengguna.',
+  'Untuk menghapus isi sebuah kolom, sebut namanya di kosongkan (mis. ["dueDate"]); null dan teks kosong dianggap tidak dikirim. Bila jawaban berisi argumen_diabaikan, isinya tidak tersimpan; transaksi yang sudah diproses jangan dikirim ulang, lengkapi lewat tool ubah.',
 ].join(' ');
 
 export function isCompactMode(headers: Record<string, string | string[] | undefined>, query: Record<string, unknown>): boolean {

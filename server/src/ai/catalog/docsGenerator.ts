@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildRouteInventory, normalizeHandlerPath, serverRoot, type RouteRecord } from './inventoryRoutes';
 import { DENY_RULES, type DenyRule } from './denylist';
+import { clearableParams } from '../../mcp/args';
 import { riskToTier } from '../registry';
 import { TOOLSETS, type ToolDef, type ToolParam, type ToolRegistry, type Toolset } from '../types';
 
@@ -124,6 +125,8 @@ function renderTool(t: ToolDef, fileOf: Map<string, string>, byName: Map<string,
   if (t.params?.length) {
     L.push('**Parameter**', '', '| Nama | Lokasi | Tipe | Wajib | Keterangan |', '|---|---|---|---|---|', ...paramRows(t.params), '');
   } else L.push('**Parameter:** tidak ada.', '');
+  const clearable = clearableParams(t);
+  if (clearable.length) L.push(`**Bisa dikosongkan** (argumen \`kosongkan\`, mis. \`["${clearable[0]}"]\`): ${clearable.map((n) => `\`${n}\``).join(', ')}`, '');
   L.push('**Contoh pemanggilan**', '', '```json', JSON.stringify({ tool: t.name, args }, null, 2), '```', '');
   L.push('**Contoh hasil (dipersingkat)**', '', '```json', exampleResult(t, args), '```', '');
   if (t.outputSummary) L.push(`**Isi hasil:** ${t.outputSummary}`, '');

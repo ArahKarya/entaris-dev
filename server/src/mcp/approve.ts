@@ -23,6 +23,8 @@ export interface AiToolApprovalOutcome {
   error?: string;
   /** Error code from the handler (e.g. PERIOD_CLOSED); POST /approvals/requests/:id/approve returns it. */
   code?: string;
+  /** ApprovedExecution.notice */
+  message?: string;
 }
 
 export async function approveQueuedToolCall(
@@ -80,6 +82,7 @@ export async function approveQueuedToolCall(
   });
   await recordFacts({ approvalId: request.id, httpStatus: exec.status }, facts);
   const what = original?.confirm || original?.tool || 'Permintaan';
+  const done = `${what} telah disetujui dan dijalankan${exec.docNumber ? ` (${exec.docNumber})` : ''}.`;
   // Whoever pressed Jalankan on their own request reads the outcome there.
   if (!request.confirmMode) await notifyUsers(prisma, {
     userIds: [request.requestedBy],
@@ -87,9 +90,12 @@ export async function approveQueuedToolCall(
     title: 'Permintaan AIRA disetujui',
     message: exec.forwardedTo
       ? `${what} telah disetujui dan diteruskan ke persetujuan dokumen; belum tercatat sampai pengajuan dokumennya disetujui.`
-      : `${what} telah disetujui dan dijalankan${exec.docNumber ? ` (${exec.docNumber})` : ''}.`,
+      : exec.notice ? `${done} ${exec.notice}` : done,
     metadata: { kind: 'approval', requestId: exec.forwardedTo ?? request.id, documentType: request.documentType },
   });
   logger.info({ requestId: request.id, tool: original?.tool, approvedBy: deciderUserId, status: exec.status }, 'MCP: pengajuan AIRA disetujui + dieksekusi sebagai aktor asli');
-  return { ok: true, status: 'Approved', docNumber: exec.docNumber, documentType: request.documentType, ...(exec.forwardedTo ? { forwardedTo: exec.forwardedTo } : {}) };
+  return {
+    ok: true, status: 'Approved', docNumber: exec.docNumber, documentType: request.documentType,
+    ...(exec.forwardedTo ? { forwardedTo: exec.forwardedTo } : {}), ...(exec.notice ? { message: exec.notice } : {}),
+  };
 }
