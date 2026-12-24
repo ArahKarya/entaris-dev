@@ -13,6 +13,7 @@ import { wellKnownNotFound as notFound } from '../wellKnown';
 import { OauthError, registerClient } from './clients';
 import { INVALID_REQUEST, OAUTH_BODY_LIMIT } from './constants';
 import { activeOauth, authorizationServerMetadata, isOauthInstalled, protectedResourceMetadata, type OauthAddresses } from './metadata';
+import { answerRevokeRequest, answerTokenRequest } from './token';
 
 const noStore = (res: Response) => res.setHeader('Cache-Control', 'no-store');
 
@@ -46,7 +47,10 @@ export const oauthEndpoints = Router();
 oauthEndpoints.get('/authorize', (_req, _res, next) => next('router'));
 
 const whileInstalled = (req: Request, res: Response, next: NextFunction) => (isOauthInstalled() ? next() : notFound(req, res));
-const whileOn = async (req: Request, res: Response, next: NextFunction) => ((await activeOauth()) ? next() : notFound(req, res));
+const whileOn = async (req: Request, res: Response, next: NextFunction) => {
+  res.locals.oauth = await activeOauth();
+  return res.locals.oauth ? next() : notFound(req, res);
+};
 
 /** On top of the five clients per window: what a refused registration costs. */
 export const registrationLimit = perAddress(20);
@@ -60,6 +64,20 @@ oauthEndpoints.post('/register', whileInstalled, registrationLimit, whileOn, exp
   });
 });
 
+/** Shared by both: a client renews about four times an hour for each person. */
+export const tokenLimit = perAddress(60);
+const form = express.urlencoded({ extended: false, limit: OAUTH_BODY_LIMIT, parameterLimit: 20 });
+oauthEndpoints.post('/token', whileInstalled, tokenLimit, whileOn, form, async (req, res) => {
+  const answer = await answerTokenRequest(req.body, res.locals.oauth as OauthAddresses);
+  noStore(res);
+  res.json(answer);
+});
+oauthEndpoints.post('/revoke', whileInstalled, tokenLimit, whileOn, form, async (req, res) => {
+  await answerRevokeRequest(req.body);
+  noStore(res);
+  res.json({});
+});
+
 oauthEndpoints.use(notFound);
 
 oauthEndpoints.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
@@ -68,8 +86,8 @@ oauthEndpoints.use((err: unknown, _req: Request, res: Response, next: NextFuncti
   if (err instanceof OauthError) return res.status(err.status).json({ error: err.code, error_description: err.message });
   const { type } = (err ?? {}) as { type?: string };
   if (type === 'entity.too.large') return res.status(413).json({ error: INVALID_REQUEST, error_description: `Isi permintaan melebihi ${OAUTH_BODY_LIMIT}.` });
-  if (type?.startsWith('entity.') || type?.startsWith('encoding.') || type?.startsWith('charset.')) {
-    return res.status(400).json({ error: INVALID_REQUEST, error_description: 'Isi permintaan bukan JSON yang valid.' });
+  if (type && /^(entity|encoding|charset|parameters)\./.test(type)) {
+    return res.status(400).json({ error: INVALID_REQUEST, error_description: 'Isi permintaan tidak bisa dibaca.' });
   }
   logger.error({ err }, 'OAuth: permintaan gagal');
   return res.status(500).json({ error: 'server_error', error_description: 'Kesalahan internal. Coba lagi.' });

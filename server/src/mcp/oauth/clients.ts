@@ -20,7 +20,7 @@ type Db = Pick<Prisma.TransactionClient, 'mcpOauthClient'>;
 /** Answer of an address outside /api, in the form of the standards: `error` is the code. */
 export class OauthError extends Error {
   readonly name = 'OauthError';
-  constructor(readonly status: 400 | 403 | 413 | 429, readonly code: string, message: string) { super(message); }
+  constructor(readonly status: 400 | 401 | 403 | 413 | 429, readonly code: string, message: string) { super(message); }
 }
 
 /** Parameters the answer adds to the redirect address; one that already has them would be ambiguous. */

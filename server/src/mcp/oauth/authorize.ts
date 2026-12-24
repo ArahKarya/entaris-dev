@@ -3,13 +3,12 @@
 // switched off by up to a day. Nothing is redirected here: the consent screen follows `redirectTo`, and a
 // request with a wrong client or address gets no such answer.
 
-import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcrypt';
-import type { McpOauthClient } from '@prisma/client';
+import type { McpOauthClient, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { BusinessError } from '../../utils/errors';
-import { sha256Hex } from '../crypto';
+import { generateSecret, sha256Hex } from '../crypto';
 import { isPrivilegedRole } from '../tokenLimits';
 import { findClient } from './clients';
 import {
@@ -65,13 +64,13 @@ interface Standing { passwordHash: string; /** Types the password again to give 
 const pending = () => new BusinessError('Klien ini menunggu persetujuan super-admin.', CLIENT_PENDING, 403);
 
 /** The person as they are now, and why this client may not act for them. */
-async function standingOf(userId: string, client: McpOauthClient): Promise<Standing> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true, airaEnabled: true, passwordHash: true } });
+export async function standingOf(userId: string, client: McpOauthClient, db: Pick<Prisma.TransactionClient, 'user' | 'role'> = prisma): Promise<Standing> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true, airaEnabled: true, passwordHash: true } });
   if (!user?.isActive || !user.airaEnabled) {
     return { passwordHash: '', privileged: false, refusal: new BusinessError('Akun Anda belum diberi Akses AIRA, atau tidak aktif. Minta Admin mengaturnya di Manajemen Pengguna.', ACTOR_NOT_REGISTERED, 403) };
   }
   const { passwordHash } = user;
-  const privileged = await isPrivilegedRole(user.role);
+  const privileged = await isPrivilegedRole(user.role, db);
   if (!client.approvedAt) return { passwordHash, privileged, refusal: pending() };
   const named = !privileged || client.privilegedUserIds.includes(userId);
   return { passwordHash, privileged, refusal: named ? null : new BusinessError('Akun berhak tinggi hanya bisa dipakai klien ini sesudah super-admin menambahkan namanya.', PRIVILEGED_USER, 403) };
@@ -114,7 +113,7 @@ export async function giveConsent({ params, allow, password, userId }: ConsentIn
   if (privileged && !(password && (await bcrypt.compare(password, passwordHash)))) {
     throw new BusinessError('Ketik ulang kata sandi Anda dengan benar untuk memberi izin ini.', ACCESS_DENIED, 403);
   }
-  const code = CODE_PREFIX + randomBytes(32).toString('base64url');
+  const code = generateSecret(CODE_PREFIX);
   await prisma.mcpOauthCode.create({
     data: {
       codeHash: sha256Hex(code), clientId: client.clientId, userId, redirectUri: request.redirectUri, codeChallenge: request.codeChallenge,

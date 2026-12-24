@@ -1,7 +1,7 @@
 // Siklus hidup token servis MCP: buat, autentikasi Bearer, revoke, rotate secret.
 // Token mentah & signing secret HANYA dikembalikan sekali (saat dibuat / rotate).
 
-import type { McpToken } from '@prisma/client';
+import type { McpToken, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { asHeld, keepToken } from '../services/airaRestoreHold';
 import { BusinessError } from '../utils/errors';
@@ -14,6 +14,8 @@ import {
   sha256Hex,
   tokenPrefix,
 } from './crypto';
+import { OAUTH_TOKEN_KIND } from './oauth/constants';
+import { endGrantsInTx } from './oauth/grants';
 import {
   assertDefaultActorCovered, assertManagesTokens, assertMayGrant, assertMayRotate, changedTokenLimits, isUnlimited, limitsOf, newTokenLimits,
   withConfirmedPeople, withoutOutgrownConfirmation, type TokenKind, type TokenLimits, type TokenLimitsInput,
@@ -52,11 +54,11 @@ export interface CreateTokenInput {
   limits?: TokenLimits;
 }
 
-export async function createMcpToken(input: CreateTokenInput): Promise<{ record: PublicMcpToken; token: string; signingSecret: string }> {
+export async function createMcpToken(input: CreateTokenInput, db: Pick<Prisma.TransactionClient, 'mcpToken'> = prisma): Promise<{ record: PublicMcpToken; token: string; signingSecret: string }> {
   if (input.defaultActorUserId) await assertRegisteredActor(input.defaultActorUserId);
   const token = generateMcpToken();
   const signingSecret = generateSigningSecret();
-  const row = await prisma.mcpToken.create({
+  const row = await db.mcpToken.create({
     data: {
       name: input.name,
       prefix: tokenPrefix(token),
@@ -83,6 +85,13 @@ export async function issueMcpToken({ name, rateLimitPerMin, ...input }: IssueTo
   return createMcpToken({ name, rateLimitPerMin, createdById: actor.userId, limits });
 }
 
+/** The row of a cloud connection has no settings: its limits are rules of the code (plan step 13 §2.10). */
+export const TOKEN_OAUTH_REVOKE_ONLY = 'TOKEN_OAUTH_REVOKE_ONLY';
+function assertHasSettings(token: Pick<McpToken, 'tokenKind'>): void {
+  if (token.tokenKind !== OAUTH_TOKEN_KIND) return;
+  throw new BusinessError('Token ini milik sambungan klien AI di cloud. Batasnya tidak bisa diubah dan rahasianya tidak bisa diputar; token ini hanya bisa dicabut.', TOKEN_OAUTH_REVOKE_ONLY);
+}
+
 /** Changes a token under a row lock: whether the change widens it is judged against its state of now. */
 export async function updateMcpToken(id: string, { name, rateLimitPerMin, ...input }: Partial<IssueTokenInput>, actor: SessionActor): Promise<PublicMcpToken> {
   const row = await prisma.$transaction(async (tx) => {
@@ -90,6 +99,7 @@ export async function updateMcpToken(id: string, { name, rateLimitPerMin, ...inp
     await tx.$queryRaw`SELECT id FROM mcp_tokens WHERE id = ${id} FOR UPDATE`;
     const found = await tx.mcpToken.findUnique({ where: { id } });
     if (!found) throw new BusinessError('Token MCP tidak ditemukan.');
+    assertHasSettings(found);
     const before = asHeld(found);
     if (before.revokedAt) throw new BusinessError('Token sudah dicabut dan tidak dapat diubah.');
     let limits: TokenLimits | undefined;
@@ -141,6 +151,7 @@ export function getSigningSecret(token: Pick<McpToken, 'signingSecretEnc'>): str
 export async function revokeMcpToken(id: string): Promise<PublicMcpToken> {
   const existing = await prisma.mcpToken.findUnique({ where: { id } });
   if (!existing) throw new BusinessError('Token MCP tidak ditemukan.');
+  if (existing.tokenKind === OAUTH_TOKEN_KIND) await prisma.$transaction((tx) => endGrantsInTx(tx, { mcpTokenId: id }, 'token_revoked'));
   if (existing.revokedAt) return toPublicToken(existing);
   const row = await prisma.mcpToken.update({ where: { id }, data: { revokedAt: new Date() } });
   keepToken(id, { revokedAt: row.revokedAt });
@@ -151,6 +162,7 @@ export async function rotateSigningSecret(id: string, actor: SessionActor): Prom
   await assertManagesTokens(actor, prisma);
   const found = await prisma.mcpToken.findUnique({ where: { id } });
   if (!found) throw new BusinessError('Token MCP tidak ditemukan.');
+  assertHasSettings(found);
   const existing = asHeld(found);
   if (existing.revokedAt) throw new BusinessError('Token sudah dicabut; buat token baru.');
   const limits = await assertMayRotate(actor, existing);
