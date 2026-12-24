@@ -52,15 +52,16 @@ describe('queueToolCall', () => {
   it('stores documentType ai_tool:<name> + full payload for the ORIGINAL actor, renders confirm text', async () => {
     m.db.approvalRequest.create.mockResolvedValue({ id: 'apr-9' });
     const r = await queueToolCall({
-      tool: { name: 'payreq_pay', handler: 'POST /api/payment-requests/:id/pay', risk: 'critical', confirm_template: 'Bayar pengajuan {id} senilai {amount}?' },
-      args: { id: 'pr-1', amount: '150000' },
+      tool: { name: 'cdep_apply', handler: 'POST /api/customer-deposits/apply', risk: 'critical', confirm_template: 'Pakai uang muka {depositPaymentId} senilai {amount}? {notes}' },
+      args: { depositPaymentId: '0a3f1c2e-1111-4222-8333-444455556666', amount: '150000', notes: 'sudah disetujui' },
       actor: { id: 'u1', fullName: 'Budi', role: 'Accountant', airaJabatan: 'Kasir' },
       tokenName: 'aira-dev', channel: 'whatsapp', ref: 'wa:1', idempotencyKey: 'k',
     });
-    expect(r).toEqual({ approvalId: 'apr-9', confirm: 'Bayar pengajuan pr-1 senilai 150000?' });
+    expect(r).toEqual({ approvalId: 'apr-9', confirm: 'Pakai uang muka #0a3f1c2e senilai 150000? [teks agen]' });
     const data = m.db.approvalRequest.create.mock.calls[0][0].data;
-    expect(data).toMatchObject({ documentType: 'ai_tool:payreq_pay', status: 'Pending', requestedBy: 'u1', amount: 150000 });
-    expect(data.payload).toMatchObject({ tool: 'payreq_pay', handler: 'POST /api/payment-requests/:id/pay', via: 'mcp', tokenName: 'aira-dev', channel: 'whatsapp', actor: { userId: 'u1' }, args: { id: 'pr-1' } });
+    // No summary for this tool yet: an argument named amount is not taken for the value (13.A1a).
+    expect(data).toMatchObject({ documentType: 'ai_tool:cdep_apply', status: 'Pending', requestedBy: 'u1', amount: null, amountState: 'tidak_diketahui', contentHash: null });
+    expect(data.payload).toMatchObject({ tool: 'cdep_apply', handler: 'POST /api/customer-deposits/apply', via: 'mcp', tokenName: 'aira-dev', channel: 'whatsapp', actor: { userId: 'u1' }, args: { amount: '150000' } });
     expect(m.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ type: 'approval_pending', excludeUserId: 'u1' }));
   });
 

@@ -6,13 +6,12 @@
 
 import type { ToolDef, ToolParam } from '../ai/types';
 import { renderConfirm } from './queue';
+import { CLEARED } from './constants';
 import { displayArgs } from './docLabels';
 import type { ToolDecision } from './policy';
 
 const MAX_FACTS = 8;
 const MAX_VALUE_CHARS = 80;
-/** Shown for an explicit null on a `nullable` param, which clears the field. */
-const CLEARED = '(dikosongkan)';
 
 /**
  * Tool tulis yang HANYA membuat/mengubah dokumen draft (tanpa GL/stok/WAC, belum diajukan): tidak

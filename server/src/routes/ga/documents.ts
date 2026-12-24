@@ -22,6 +22,7 @@ import {
   expiryWindow,
   GA_DOCUMENT_SORT_FIELDS,
   gaDocumentOrderBy,
+  legacyDocumentWhere,
   type GaDocumentSummary,
 } from '../../services/gaDocumentList';
 
@@ -107,28 +108,10 @@ router.get('/', async (req, res) => {
     if (req.query.typeId) where.typeId = String(req.query.typeId);
     if (req.query.assetId) where.assetId = String(req.query.assetId);
     if (req.query.status) where.status = String(req.query.status) as Prisma.GaDocumentWhereInput['status'];
-    if (req.query.q) {
-      const q = String(req.query.q);
-      where.OR = [
-        { code: { contains: q, mode: 'insensitive' } },
-        { title: { contains: q, mode: 'insensitive' } },
-        { issuedNumber: { contains: q, mode: 'insensitive' } },
-      ];
-    }
 
-    // expiring-soon: dokumen ACTIVE yang expiry-nya dalam N hari ke depan.
-    const expiringDaysRaw = req.query.expiringDays ?? req.query.expiringSoon;
-    if (expiringDaysRaw !== undefined) {
-      const days = Number(expiringDaysRaw);
-      const window = Number.isFinite(days) && days > 0 ? days : 60;
-      const now = new Date();
-      const cutoff = new Date(now.getTime() + window * 24 * 60 * 60 * 1000);
-      where.status = 'ACTIVE';
-      where.expiryDate = { gte: now, lte: cutoff };
-    }
-
+    const now = new Date();
     const docs = await prisma.gaDocument.findMany({
-      where,
+      where: { ...where, ...legacyDocumentWhere(req.query as Record<string, unknown>, now) },
       orderBy: [{ expiryDate: 'asc' }],
       include: {
         type: { select: { code: true, name: true, category: true } },
@@ -137,7 +120,6 @@ router.get('/', async (req, res) => {
       },
     });
 
-    const now = new Date();
     const enriched = docs.map((d) => {
       let daysToExpiry: number | null = null;
       if (d.expiryDate) {

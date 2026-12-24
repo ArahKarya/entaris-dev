@@ -4,6 +4,8 @@
 import { redactSecrets } from '../utils/redact';
 import { MAX_RESULT_CHARS } from './constants';
 import type { HandlerResult } from './execute';
+import { CURSOR_LISTS, cursorArgs, cutAdvice, pageArgs, planCut, type CutPlan, type FollowUpArgs, type PageMeta, type ResultCall } from './resultPaging';
+import { containsText, sourceOf } from './resultSource';
 
 export interface AgentResult {
   isError: boolean;
@@ -25,7 +27,18 @@ function findArrayHolder(data: unknown): { holder: Record<string, unknown>; key:
   return { holder: null, key: null };
 }
 
-function paginationMeta(data: unknown): Record<string, unknown> | undefined {
+/** The list to cut: the one the tool's cursor pages through when cutting it is enough, else as findArrayHolder. */
+function cutTarget(data: unknown, maxChars: number, call: ResultCall | undefined): ReturnType<typeof findArrayHolder> {
+  const key = call && CURSOR_LISTS[call.tool.name]?.rows;
+  if (key && data && typeof data === 'object') {
+    const holder = data as Record<string, unknown>;
+    const rows = holder[key];
+    if (Array.isArray(rows) && size({ ...holder, [key]: rows.slice(0, 1) }) <= maxChars) return { holder, key };
+  }
+  return findArrayHolder(data);
+}
+
+function pageMeta(data: unknown): PageMeta | undefined {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return undefined;
   const d = data as Record<string, unknown>;
   const src = (d.pagination && typeof d.pagination === 'object' ? d.pagination : d) as Record<string, unknown>;
@@ -33,6 +46,10 @@ function paginationMeta(data: unknown): Record<string, unknown> | undefined {
   const limit = Number(src.limit);
   const total = Number(src.total);
   if (!Number.isFinite(page) || !Number.isFinite(limit) || !Number.isFinite(total) || limit <= 0) return undefined;
+  return { page, limit, total };
+}
+
+function paginationView({ page, limit, total }: PageMeta): Record<string, unknown> & { hasMore: boolean } {
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const hasMore = page < totalPages;
   return {
@@ -45,24 +62,49 @@ function size(x: unknown): number {
   return JSON.stringify(x).length;
 }
 
-/** Potong data agar JSON hasil ≤ maxChars. Mengembalikan data baru + keterangan. */
-export function truncateData(data: unknown, maxChars: number): { data: unknown; truncated?: Record<string, unknown> } {
+export interface Cut {
+  data: unknown;
+  truncated?: Record<string, unknown>;
+  next?: FollowUpArgs;
+}
+
+const DEFAULT_ADVICE = 'Gunakan filter atau paginasi (page/limit).';
+
+function largestFit(count: number, sizeOf: (n: number) => number, maxChars: number): number {
+  let n = count;
+  while (n > 1 && sizeOf(n) > maxChars) n = Math.floor(n / 2);
+  return n;
+}
+
+/**
+ * Potong data agar JSON hasil ≤ maxChars. Mengembalikan data baru + keterangan. With `call`, the rows
+ * shown and the advice are the ones a follow-up call can continue from (resultPaging.ts).
+ */
+export function truncateData(data: unknown, maxChars: number, call?: ResultCall): Cut {
   if (size(data) <= maxChars) return { data };
-  if (Array.isArray(data)) {
-    let n = data.length;
-    while (n > 1 && size(data.slice(0, n)) > maxChars) n = Math.floor(n / 2);
-    return { data: data.slice(0, n), truncated: { shown: n, total: data.length, notice: `Hasil dipotong: ${n} dari ${data.length} baris. Gunakan filter atau paginasi (page/limit).` } };
-  }
-  const { holder, key } = findArrayHolder(data);
-  if (holder && key) {
-    const arr = holder[key] as unknown[];
-    let n = arr.length;
-    const build = (k: number) => ({ ...holder, [key]: arr.slice(0, k) });
-    while (n > 1 && size(build(n)) > maxChars) n = Math.floor(n / 2);
-    return { data: build(n), truncated: { field: key, shown: n, total: arr.length, notice: `Hasil dipotong: ${n} dari ${arr.length} baris pada '${key}'. Gunakan filter atau paginasi (page/limit).` } };
+  const { holder, key } = cutTarget(data, maxChars, call);
+  const list = Array.isArray(data) ? data : holder ? (holder[key] as unknown[]) : null;
+  if (list) {
+    const build = (n: number): unknown => (holder ? { ...holder, [key]: list.slice(0, n) } : list.slice(0, n));
+    const fit = largestFit(list.length, (n) => size(build(n)), maxChars);
+    if (fit === list.length) return { data }; // one oversized row: nothing was left out
+    const plan: CutPlan = call ? planCut(call, key, fit, pageMeta(data)) : { rows: fit };
+    const where = holder ? ` pada '${key}'` : '';
+    const advice = call ? cutAdvice(call, plan) : DEFAULT_ADVICE;
+    return {
+      data: build(plan.rows),
+      truncated: {
+        ...(holder ? { field: key } : {}),
+        shown: plan.rows,
+        total: list.length,
+        notice: `Hasil dipotong: ${plan.rows} dari ${list.length} baris${where}. ${advice}`,
+      },
+      ...(plan.next ? { next: plan.next } : {}),
+    };
   }
   const text = typeof data === 'string' ? data : JSON.stringify(data);
-  return { data: text.slice(0, maxChars), truncated: { shown: maxChars, total: text.length, notice: `Hasil dipotong pada ${maxChars} dari ${text.length} karakter.` } };
+  const advice = call ? ` ${cutAdvice(call)}` : '';
+  return { data: text.slice(0, maxChars), truncated: { shown: maxChars, total: text.length, notice: `Hasil dipotong pada ${maxChars} dari ${text.length} karakter.${advice}` } };
 }
 
 function upstreamMessage(status: number, data: unknown): string {
@@ -85,7 +127,11 @@ export function documentRequestOf(data: unknown): string | undefined {
   return pendingApproval === true && typeof request?.id === 'string' ? request.id : undefined;
 }
 
-export function formatHandlerResult(res: HandlerResult, maxChars: number = MAX_RESULT_CHARS): AgentResult {
+/**
+ * `complete: false` marks an answer that was cut. `ulangi_dengan` holds the only arguments to change to
+ * read on, after a cut and after a full page alike.
+ */
+export function formatHandlerResult(res: HandlerResult, maxChars: number = MAX_RESULT_CHARS, call?: ResultCall): AgentResult {
   const b = res.body;
   let data: unknown;
   if (b.kind === 'json') data = redactSecrets(b.data);
@@ -99,16 +145,23 @@ export function formatHandlerResult(res: HandlerResult, maxChars: number = MAX_R
     return { isError: true, structured, text: `Gagal (HTTP ${res.status}): ${error}` };
   }
 
-  const cut = truncateData(data, maxChars);
-  const pagination = paginationMeta(cut.data);
+  const cut = truncateData(data, maxChars, call);
+  const meta = pageMeta(cut.data);
+  const page = meta && paginationView(meta);
+  const pagination = page && cut.truncated && call ? { ...page, hint: String(cut.truncated.notice) } : page;
+  const nextPage = (c: ResultCall) => cursorArgs(c, cut.data) ?? (meta && page?.hasMore && !cut.truncated ? pageArgs(c.tool, meta.page + 1, meta.limit) : undefined);
+  const next = cut.next ?? (call?.tool.risk === 'read' ? nextPage(call) : undefined);
+  const hasText = (b.kind === 'json' || b.kind === 'text') && containsText(cut.data);
   const approvalId = documentRequestOf(data);
   const structured: Record<string, unknown> = {
     ok: true,
     status: res.status,
+    ...(call && hasText ? { sumber: sourceOf(call.tool) } : {}),
     data: cut.data,
-    ...(cut.truncated ? { truncated: cut.truncated } : {}),
+    ...(cut.truncated ? { complete: false, truncated: cut.truncated } : {}),
     ...(pagination ? { pagination } : {}),
     ...(approvalId ? { diteruskan_ke_persetujuan: true, approvalId } : {}),
+    ...(next ? { ulangi_dengan: next } : {}),
   };
   return { isError: false, structured, text: JSON.stringify(structured) };
 }
