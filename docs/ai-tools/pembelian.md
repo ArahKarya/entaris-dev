@@ -625,7 +625,8 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Ringkasan:** Membuat Invoice Pembelian dengan harga aktual. Untuk role tanpa capability approval.bypass (non-Admin) dokumen tidak dibuat: payload diantrekan sebagai ApprovalRequest PurchaseInvoice (HTTP 202) dan baru dibuat saat disetujui. Untuk role bypass, langsung diposting. Mesin, kendaraan, atau aset tetap lain dibeli lewat baris tanpa barang dengan accountId akun aset tetap (coa_flat rule=purchase_asset_line), tanpa taxPct dan pphPct (PPN yang tidak dikreditkan masuk ke rate); sesudah Invoice diposting, daftarkan asetnya dengan fa_create acquisitionSource=LINK_PI.
 
-- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
+- **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `edit`)
 - **Handler:** `POST /api/purchase/invoices` (src/routes/purchase.ts)
@@ -956,7 +957,8 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Ringkasan:** Merevisi harga baris Invoice Pembelian yang sudah diposting (Supplier mengoreksi harga): harga, dan opsional diskon, PPN %, PPh % dan potongan per baris; qty tidak bisa direvisi, begitu juga harga baris aset tetap. Nilai baris dihitung ulang penuh dengan rumus Invoice. Selisih dipecah: porsi barang masih di stok masuk ke Persediaan, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk role non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202) dengan pratinjau selisih; persetujuan memposting hanya bila hasilnya sama.
 
-- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
+- **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `edit`)
 - **Handler:** `POST /api/purchase/invoices/:id/revise-price` (src/routes/purchase.ts)
@@ -1257,7 +1259,8 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Ringkasan:** Membuat Purchase Order baru (dokumen perencanaan). saveAs=draft menyimpan PO Draft; saveAs=submit (default) langsung mengajukan: PO menjadi Submitted, atau tetap Draft + permintaan persetujuan bila grand total mencapai batas ApprovalRule PurchaseOrder yang aktif. Nomor PO dibuat otomatis. partyId kosong = PO Umum.
 
-- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung, kecuali persetujuan dokumennya (baris berikut)
+- **Persetujuan dokumen, juga di level Langsung:** bila grand total mencapai ambang aturan approval yang aktif, juga bagi pemegang `approval.bypass`. PO tetap Draft dengan `approvalStatus` Pending sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_order` / `edit`)
 - **Handler:** `POST /api/purchase-orders` (src/routes/purchaseOrders.ts)
@@ -1487,7 +1490,8 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Ringkasan:** Mengajukan PO Draft. Bila grand total mencapai minAmount ApprovalRule PurchaseOrder aktif, PO tetap Draft dengan approvalStatus Pending dan dibuat ApprovalRequest; jika tidak, PO menjadi Submitted (siap dipakai STT).
 
-- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung, kecuali persetujuan dokumennya (baris berikut)
+- **Persetujuan dokumen, juga di level Langsung:** bila grand total mencapai ambang aturan approval yang aktif, juga bagi pemegang `approval.bypass`. PO tetap Draft dengan `approvalStatus` Pending sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_order` / `edit`)
 - **Handler:** `POST /api/purchase-orders/:id/submit` (src/routes/purchaseOrders.ts)
@@ -1692,7 +1696,8 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Ringkasan:** Membuat Retur Pembelian (nomor RB otomatis) dari tepat satu sumber: satu Invoice Pembelian (barang yang sudah ditagih) atau satu STT (barang yang belum ditagih). Qty dalam satuan stok. Role tanpa capability approval.bypass hanya mengajukan approval (HTTP 202) sesudah cek yang sama dengan posting kecuali stok; dokumen dibuat saat disetujui. Role bypass langsung memposting.
 
-- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
+- **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_return` / `edit`)
 - **Catatan akses:** Role tanpa approval.bypass hanya mengantrikan approval; keputusan oleh pemegang approval.decide. Modul izin purchase_return (bawaan mengikuti izin Invoice pembelian).

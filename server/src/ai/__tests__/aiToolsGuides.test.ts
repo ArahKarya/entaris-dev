@@ -52,6 +52,32 @@ describe('approval types', () => {
   });
 });
 
+describe('what waits for approval at which level', () => {
+  const ALSO_DIRECT = 'Persetujuan dokumen, juga di level Langsung';
+  const pages = new Map((JSON.parse(docs['catalog.json']).tools as { name: string; doc: string }[]).map((t) => [t.name, t.doc]));
+  const gated = [...pages].filter(([, doc]) => doc.includes(ALSO_DIRECT)).map(([name]) => name).sort();
+
+  it('a tool whose route can ask for a document approval says so, also for level Langsung', () => {
+    expect(gated).toEqual([
+      'do_create', 'pi_create', 'pi_revise_price', 'po_create', 'po_submit', 'pret_create', 'prod_draft_post', 'prod_run_update', 'sret_create', 'si_close_remainder',
+    ].sort());
+    for (const name of gated) expect(pages.get(name), name).toMatch(/\*\*Risk:\*\*.*kecuali persetujuan dokumennya/);
+    const inTable = rowsOf(docs['persetujuan.md'], APPROVAL_RULE_DOCUMENT_TYPES).flatMap(([, , from]) => [...from.matchAll(/`([a-z]+_[a-z_]+)`/g)].map((m) => m[1]));
+    expect(gated.filter((name) => !inTable.includes(name))).toEqual([]);
+  });
+
+  it('every tool whose own description announces a 202 has that line', () => {
+    const announced = tools.filter((t) => /\b202\b/.test(t.desc)).map((t) => t.name);
+    expect(announced.length).toBeGreaterThan(5); // the pattern still finds them
+    expect(announced.filter((name) => !gated.includes(name))).toEqual([]);
+  });
+
+  it('no text says that a tool always waits, without naming the level', () => {
+    const always = /wajib-approve|wajib konfirmasi|konfirmasi manusia|wajib persetujuan|draft\/approve|\(dengan persetujuan\)|butuh konfirmasi/i;
+    expect(Object.entries(texts).flatMap(([name, text]) => text.split('\n').filter((l) => always.test(l)).map((l) => `${name}: ${l.slice(0, 120)}`))).toEqual([]);
+  });
+});
+
 describe('who holds a right', () => {
   it('the guide lists every capability with its default holders', () => {
     const rows = rowsOf(docs['persetujuan.md'], CAPABILITY_KEYS).map(([cap, , holders]) => [cap.replaceAll('`', ''), holders]);
@@ -106,6 +132,19 @@ describe('what an agent has to know to work safely', () => {
     expect(words.filter((w) => !guide.includes(w))).toEqual([]);
     const options = Object.entries(AIRA_SWITCHES).filter(([, s]) => s.kind === 'pengaman');
     expect(options.filter(([key, s]) => !guide.includes(`| \`${key}\` | ${s.name} |`)).map(([key]) => key)).toEqual([]);
+  });
+
+  it('after needs_check an agent waits and repeats with the same key before it may use sudahDicek', () => {
+    const passages = [
+      docs['sistem.md'].match(/\*\*`needs_check: true`\*\*[\s\S]*?(?=\n- \*\*Perlu Cek)/)?.[0],
+      docs['PANDUAN-KLIEN-MCP.md'].split('\n').find((l) => l.startsWith('| Hasil `needs_check: true`')),
+    ];
+    for (const passage of passages) {
+      const steps = ['masih berjalan', 'unggu beberapa menit', '`idempotencyKey` yang sama', '`periksa_dengan`', '`sudahDicek: true`', '`idempotencyKey` baru'];
+      const at = steps.map((step) => passage?.indexOf(step) ?? -1);
+      expect(at).not.toContain(-1);
+      expect(at).toEqual([...at].sort((a, b) => a - b));
+    }
   });
 
   it('no example shows an answer field the server never sends', () => {

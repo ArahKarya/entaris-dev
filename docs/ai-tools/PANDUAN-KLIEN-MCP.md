@@ -225,7 +225,7 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 
 1. Pengguna level Standar meminta tindakan kritis lewat chat; hasil tool `pending_approval` + teks konfirmasi.
 2. Admin membuka *Persetujuan* di Entaris: baris **Permintaan AIRA** (teks konfirmasi, argumen, siapa/channel/token) -> **Setuju** menjalankan permintaan sebagai pengaju asli; **Tolak** tidak menjalankan apa pun. Bila eksekusinya terputus tanpa jawaban, permintaannya menjadi **Perlu Cek**: orang memeriksa datanya, lalu memilih "sudah tercatat" atau "belum tercatat". Agen tidak bisa memutuskannya.
-3. Pengguna level Langsung tidak melewati langkah 1 dan 2: panggilannya dijalankan saat itu juga.
+3. Pengguna level Langsung tidak melewati langkah 1 dan 2: panggilannya dijalankan saat itu juga. Persetujuan dokumen dari rutenya sendiri tetap berlaku di level ini: misalnya `pi_create` oleh peran tanpa `approval.bypass` dijawab 202 `pendingApproval`, dan Invoice-nya baru ada sesudah disetujui. Dokumen tiap tool menyebutnya.
 4. Jejak: *Pengaturan > AIRA (MCP) > Riwayat panggilan* (keputusan, link ke persetujuan) dan *Jejak Audit* (`via=mcp`, token, channel). Super-admin juga menerima ringkasan harian pukul 17.00 WIB.
 
 ## 7. Pemecahan masalah
@@ -242,7 +242,7 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `429 rate_limited` | lebih dari batas per menit (lihat `Retry-After`); naikkan batas token bila perlu |
 | `413 payload_too_large` | body > 256 KB; kecilkan argumen |
 | Tool tidak muncul di `tools/list` | level AIRA `Baca saja`, role tak punya izin modul/capability, tool dinonaktifkan di override, atau mode ringkas aktif (pakai `cari_tool`) |
-| Hasil `needs_check: true` (`OUTCOME_UNCERTAIN`) | jawaban rutenya tidak sampai; transaksinya mungkin sudah tercatat. Periksa dengan tool di `periksa_dengan`; bila belum ada, kirim panggilan yang sama dengan `sudahDicek: true` dan `idempotencyKey` baru. Kunci lama tidak pernah menjalankannya lagi |
+| Hasil `needs_check: true` (`OUTCOME_UNCERTAIN`) | jawaban rutenya tidak sampai; transaksinya mungkin sudah tercatat, atau masih berjalan dan belum terlihat. Tunggu beberapa menit, lalu kirim lagi panggilan yang persis sama dengan `idempotencyKey` yang sama: tidak dijalankan lagi, dan hasil aslinya diberikan bila sudah ada. Bila tetap belum pasti, periksa dengan tool di `periksa_dengan`. Baru bila datanya memang belum ada, kirim dengan `sudahDicek: true` dan `idempotencyKey` baru; ini benar-benar dijalankan |
 | Sebuah kolom tidak ikut kosong | `null` dan `''` dianggap tidak dikirim; pakai `kosongkan: ["dueDate"]`. Lihat `argumen_diabaikan` di jawabannya |
 | Hasil `isError` "Argumen tidak valid" | enum/wajib salah; baca `dokumen_tool` |
 | Hasil `pending_approval` padahal ingin langsung | level `Standar` (kritis dan tulis di luar draf dan langkah ringan selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |

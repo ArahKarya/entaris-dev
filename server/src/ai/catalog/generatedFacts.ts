@@ -7,8 +7,12 @@ import { GATED_DOCUMENT_TYPES, GATED_LABELS, type GatedDocumentType } from '../.
 import { BUILTIN_ROLES, CAPABILITIES, DEFAULT_CAPS } from '../../constants/modules';
 
 interface ApprovalFact {
-  /** Tools whose call makes such a request, and when. */
-  from: string;
+  /** Tools whose call makes such a request. */
+  tools: readonly string[];
+  /** When the call does; by default for every role without `approval.bypass`. */
+  when?: string;
+  /** What the call leaves until someone decides; by default a 202 and nothing recorded. */
+  until?: string;
   /** What approving it does. */
   effect: string;
   /** Whether the requester can send it again after "minta revisi" (services/approvalResubmit.ts). */
@@ -18,25 +22,33 @@ interface ApprovalFact {
 /** A new gated type does not compile until it is described here. */
 const APPROVAL_FACTS: Record<'PurchaseOrder' | GatedDocumentType, ApprovalFact> = {
   PurchaseOrder: {
-    from: '`po_create` atau `po_submit`, bila ada aturan approval aktif yang ambangnya terlewati (juga bagi pemegang `approval.bypass`)',
-    effect: 'Draf menjadi Submitted, tanpa GL', resubmit: false,
+    tools: ['po_create', 'po_submit'], when: 'bila grand total mencapai ambang aturan approval yang aktif, juga bagi pemegang `approval.bypass`',
+    until: 'PO tetap Draft dengan `approvalStatus` Pending', effect: 'Draf menjadi Submitted, tanpa GL', resubmit: false,
   },
   PurchaseInvoice: {
-    from: '`pi_create`',
+    tools: ['pi_create'],
     effect: 'Invoice dibuat dan diposting seperti `pi_create`: baris STT membalik Hutang Belum Tagih, baris jasa/biaya ke akunnya sendiri, biaya perolehan disebar ke baris STT menurut DPP; stok tidak pernah masuk lewat Invoice',
     resubmit: true,
   },
-  ProductionRun: { from: '`prod_draft_post`', effect: 'Produksi diposting (stok bahan keluar, hasil masuk, nilai persediaan)', resubmit: true },
-  SalesReturn: { from: '`sret_create`', effect: 'Retur diposting (stok masuk, pembalikan penjualan dan HPP)', resubmit: false },
+  ProductionRun: { tools: ['prod_draft_post'], effect: 'Produksi diposting (stok bahan keluar, hasil masuk, nilai persediaan)', resubmit: true },
+  SalesReturn: { tools: ['sret_create'], effect: 'Retur diposting (stok masuk, pembalikan penjualan dan HPP)', resubmit: false },
   DeliveryOrder: {
-    from: '`do_create`, hanya bila meminta stok minus (`allowNegativeStock`) tanpa hak `inventory.negative_stock`',
+    tools: ['do_create'], when: 'hanya bila meminta stok minus (`allowNegativeStock`) tanpa hak `inventory.negative_stock`',
     effect: 'Surat Jalan dibuat (stok keluar)', resubmit: false,
   },
-  PurchaseReturn: { from: '`pret_create`', effect: 'Retur diposting seperti `pret_create` (stok keluar, hutang turun); nilainya dihitung ulang saat disetujui', resubmit: true },
-  ProductionRunEdit: { from: '`prod_run_update`', effect: 'Efek lama dibalik, efek baru diposting', resubmit: false },
-  PurchaseInvoiceRevisePrice: { from: '`pi_revise_price`', effect: 'Harga direvisi dengan satu jurnal selisih', resubmit: false },
-  SalesInvoiceCloseRemainder: { from: '`si_close_remainder`', effect: 'Sisa tagihan ditutup sebesar yang disimpan saat diajukan', resubmit: false },
+  PurchaseReturn: { tools: ['pret_create'], effect: 'Retur diposting seperti `pret_create` (stok keluar, hutang turun); nilainya dihitung ulang saat disetujui', resubmit: true },
+  ProductionRunEdit: { tools: ['prod_run_update'], effect: 'Efek lama dibalik, efek baru diposting', resubmit: false },
+  PurchaseInvoiceRevisePrice: { tools: ['pi_revise_price'], effect: 'Harga direvisi dengan satu jurnal selisih', resubmit: false },
+  SalesInvoiceCloseRemainder: { tools: ['si_close_remainder'], effect: 'Sisa tagihan ditutup sebesar yang disimpan saat diajukan', resubmit: false },
 };
+
+const whenAsked = ({ when }: ApprovalFact): string => when ?? 'oleh peran tanpa `approval.bypass`';
+
+/** When the route of `tool` asks for a document approval on every AIRA level, and what its call leaves then. */
+export function documentApproval(tool: string): string | undefined {
+  const fact = Object.values(APPROVAL_FACTS).find((f) => f.tools.includes(tool));
+  return fact && `${whenAsked(fact)}. ${fact.until ?? 'Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat'} sampai disetujui.`;
+}
 
 const table = (head: readonly string[], rows: readonly (readonly string[])[]): string =>
   [head, head.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`).join('\n');
@@ -44,8 +56,9 @@ const table = (head: readonly string[], rows: readonly (readonly string[])[]): s
 const approvalTypes = (): string => table(
   ['documentType', 'Dokumen', 'Diajukan oleh', 'Saat disetujui', 'Ajukan ulang (`appr_resubmit`)'],
   (['PurchaseOrder', ...GATED_DOCUMENT_TYPES] as const).map((type) => {
-    const { from, effect, resubmit } = APPROVAL_FACTS[type];
-    return [`\`${type}\``, type === 'PurchaseOrder' ? 'Purchase Order' : GATED_LABELS[type], from, effect, resubmit ? 'bisa' : 'tidak'];
+    const fact = APPROVAL_FACTS[type];
+    const from = `${fact.tools.map((t) => `\`${t}\``).join(' atau ')}, ${whenAsked(fact)}`;
+    return [`\`${type}\``, type === 'PurchaseOrder' ? 'Purchase Order' : GATED_LABELS[type], from, fact.effect, fact.resubmit ? 'bisa' : 'tidak'];
   }),
 );
 

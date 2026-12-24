@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildRouteInventory, normalizeHandlerPath, serverRoot, type RouteRecord } from './inventoryRoutes';
 import { DENY_RULES, type DenyRule } from './denylist';
-import { COUNTED_PAGES, fillGuide, writeToolCount } from './generatedFacts';
+import { COUNTED_PAGES, documentApproval, fillGuide, writeToolCount } from './generatedFacts';
 import { clearableParams } from '../../mcp/args';
 import { toolClass } from '../../mcp/toolPolicy';
 import { TOOLSETS, type ToolDef, type ToolParam, type ToolRegistry, type Toolset } from '../types';
@@ -95,7 +95,8 @@ function exampleResult(t: ToolDef, args: Record<string, unknown>): string {
 
 function howItRuns(t: ToolDef): string {
   if (t.risk === 'read') return 'dijalankan langsung';
-  return waitsAtStandard(t) ? 'di level Standar menunggu persetujuan, di level Langsung tidak' : 'tanpa menunggu persetujuan di level Standar dan Langsung';
+  const byLevel = waitsAtStandard(t) ? 'di level Standar menunggu persetujuan, di level Langsung tidak' : 'tanpa menunggu persetujuan di level Standar dan Langsung';
+  return documentApproval(t.name) ? `${byLevel}, kecuali persetujuan dokumennya (baris berikut)` : byLevel;
 }
 
 const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
@@ -127,6 +128,8 @@ function renderTool(t: ToolDef, fileOf: Map<string, string>, byName: Map<string,
   L.push(`### ${t.name}`, '');
   L.push(`**Ringkasan:** ${t.desc}`, '');
   L.push(`- **Risk:** \`${t.risk}\`, ${howItRuns(t)}${t.safeNonGet ? ' (POST murni baca)' : ''}`);
+  const approval = documentApproval(t.name);
+  if (approval) L.push(`- **Persetujuan dokumen, juga di level Langsung:** ${approval}`);
   if (t.risk !== 'read') L.push(`- **Draft-capable:** ${t.draftCapable ? 'ya (hanya membuat draft / pengajuan pending)' : 'tidak (efek langsung)'}`);
   L.push(`- **Roles & izin:** ${roleLine(t)}`);
   if (t.accessNote) L.push(`- **Catatan akses:** ${t.accessNote}`);

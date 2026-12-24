@@ -27,7 +27,7 @@ Toolset: penjualan, pembelian, persediaan, produksi, akuntansi, kas-bank, aset-u
 | `write` | Langsung untuk draf dan langkah ringan, selain itu menunggu persetujuan | Membuat/mengubah draft atau keadaan yang dapat dibalik; tidak memposting GL/stok. |
 | `critical` | Menunggu persetujuan | Memposting GL/stok/WAC, membatalkan/membalik dokumen terposting, pembayaran, keputusan persetujuan. |
 
-Di level **Langsung** semuanya dijalankan pada panggilan itu juga, sebatas hak peran. Cara mengulang, mengosongkan kolom, dan pilihan pengaman: "Menulis lewat agen" di [sistem.md](sistem.md).
+Di level **Langsung** semuanya dijalankan pada panggilan itu juga, sebatas hak peran. Beberapa rute tetap meminta persetujuan dokumennya sendiri; tool-nya menyebut itu di baris "Persetujuan dokumen". Cara mengulang, mengosongkan kolom, dan pilihan pengaman: "Menulis lewat agen" di [sistem.md](sistem.md).
 
 Field penting per tool: `draftCapable` (hanya membuat draft / pengajuan pending), `postingEffect` (efek GL/stok/WAC), `confirm_template` (kalimat persetujuan), `roles` + `module`/`permAction` (izin RBAC nyata), `params` (path/query/body dengan tipe, wajib, enum).
 

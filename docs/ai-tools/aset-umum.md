@@ -64,9 +64,9 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 
 ### Persetujuan
 
-- Tidak memakai `ApprovalRequest`/`needsApproval`. Persetujuan MR (`gmr_approve`, `gmr_reject`) hanyalah transisi status oleh siapa pun yang punya izin `edit` pada modul `ga_material_request`; tidak ada capability khusus dan tidak ada larangan pemohon menyetujui MR miliknya sendiri. Perlakukan sebagai langkah `critical` yang wajib konfirmasi manusia.
+- Tidak memakai `ApprovalRequest`/`needsApproval`. Persetujuan MR (`gmr_approve`, `gmr_reject`) hanyalah transisi status oleh siapa pun yang punya izin `edit` pada modul `ga_material_request`; tidak ada capability khusus dan tidak ada larangan pemohon menyetujui MR miliknya sendiri. Keduanya `critical`: lewat AIRA menunggu di Persetujuan pada level Standar, dan langsung dijalankan pada level Langsung.
 - Tidak ada capability `doc.cancel` pada tool bagian ini; `gmr_cancel` dan penghapusan cukup izin `edit` modulnya.
-- Pada tahap katalog, tier tool `critical` = wajib-approve; tier `write` = draft/approve.
+- Tool tulis lain di toolset ini: di level Standar draf dan langkah ringan langsung, sisanya menunggu di Persetujuan; di level Langsung semuanya dijalankan pada panggilan itu juga, sebatas izin peran.
 
 ### Jebakan umum
 

@@ -16,15 +16,15 @@ Toolset Persetujuan memberi AIRA akses ke antrian approval Entaris: melihat peng
 
 | documentType | Dokumen | Diajukan oleh | Saat disetujui | Ajukan ulang (`appr_resubmit`) |
 | --- | --- | --- | --- | --- |
-| `PurchaseOrder` | Purchase Order | `po_create` atau `po_submit`, bila ada aturan approval aktif yang ambangnya terlewati (juga bagi pemegang `approval.bypass`) | Draf menjadi Submitted, tanpa GL | tidak |
-| `PurchaseInvoice` | Invoice Pembelian | `pi_create` | Invoice dibuat dan diposting seperti `pi_create`: baris STT membalik Hutang Belum Tagih, baris jasa/biaya ke akunnya sendiri, biaya perolehan disebar ke baris STT menurut DPP; stok tidak pernah masuk lewat Invoice | bisa |
-| `ProductionRun` | Data Produksi | `prod_draft_post` | Produksi diposting (stok bahan keluar, hasil masuk, nilai persediaan) | bisa |
-| `SalesReturn` | Retur Penjualan | `sret_create` | Retur diposting (stok masuk, pembalikan penjualan dan HPP) | tidak |
+| `PurchaseOrder` | Purchase Order | `po_create` atau `po_submit`, bila grand total mencapai ambang aturan approval yang aktif, juga bagi pemegang `approval.bypass` | Draf menjadi Submitted, tanpa GL | tidak |
+| `PurchaseInvoice` | Invoice Pembelian | `pi_create`, oleh peran tanpa `approval.bypass` | Invoice dibuat dan diposting seperti `pi_create`: baris STT membalik Hutang Belum Tagih, baris jasa/biaya ke akunnya sendiri, biaya perolehan disebar ke baris STT menurut DPP; stok tidak pernah masuk lewat Invoice | bisa |
+| `ProductionRun` | Data Produksi | `prod_draft_post`, oleh peran tanpa `approval.bypass` | Produksi diposting (stok bahan keluar, hasil masuk, nilai persediaan) | bisa |
+| `SalesReturn` | Retur Penjualan | `sret_create`, oleh peran tanpa `approval.bypass` | Retur diposting (stok masuk, pembalikan penjualan dan HPP) | tidak |
 | `DeliveryOrder` | Surat Jalan | `do_create`, hanya bila meminta stok minus (`allowNegativeStock`) tanpa hak `inventory.negative_stock` | Surat Jalan dibuat (stok keluar) | tidak |
-| `PurchaseReturn` | Retur Pembelian | `pret_create` | Retur diposting seperti `pret_create` (stok keluar, hutang turun); nilainya dihitung ulang saat disetujui | bisa |
-| `ProductionRunEdit` | Edit Data Produksi | `prod_run_update` | Efek lama dibalik, efek baru diposting | tidak |
-| `PurchaseInvoiceRevisePrice` | Revisi Harga Invoice Pembelian | `pi_revise_price` | Harga direvisi dengan satu jurnal selisih | tidak |
-| `SalesInvoiceCloseRemainder` | Tutup Sisa Invoice Penjualan | `si_close_remainder` | Sisa tagihan ditutup sebesar yang disimpan saat diajukan | tidak |
+| `PurchaseReturn` | Retur Pembelian | `pret_create`, oleh peran tanpa `approval.bypass` | Retur diposting seperti `pret_create` (stok keluar, hutang turun); nilainya dihitung ulang saat disetujui | bisa |
+| `ProductionRunEdit` | Edit Data Produksi | `prod_run_update`, oleh peran tanpa `approval.bypass` | Efek lama dibalik, efek baru diposting | tidak |
+| `PurchaseInvoiceRevisePrice` | Revisi Harga Invoice Pembelian | `pi_revise_price`, oleh peran tanpa `approval.bypass` | Harga direvisi dengan satu jurnal selisih | tidak |
+| `SalesInvoiceCloseRemainder` | Tutup Sisa Invoice Penjualan | `si_close_remainder`, oleh peran tanpa `approval.bypass` | Sisa tagihan ditutup sebesar yang disimpan saat diajukan | tidak |
 
 PO memakai aturan approval, bukan peran. Pengajuan Pembayaran punya alurnya sendiri. Permintaan AIRA bertipe `ai_tool:<nama>` (lihat Persetujuan di bawah).
 
