@@ -103,9 +103,9 @@ describe('CashBookDraftReview: attachments of the rows (13.F2)', { timeout: 20_0
     expect(screen.queryByRole('button', { name: /Hapus/ })).not.toBeInTheDocument();
   });
 
-  it('says that discarding the draft deletes them', async () => {
+  it('says that discarding the draft keeps them', async () => {
     renderPage(draft('Draft', [row({})], onRow));
     fireEvent.click(await screen.findByRole('button', { name: /^Buang/ }));
-    expect(await screen.findByText('Lampiran barisnya (1 berkas) ikut dihapus.')).toBeInTheDocument();
+    expect(await screen.findByText('Lampiran barisnya (1 berkas) tetap tersimpan di draft yang dibuang.')).toBeInTheDocument();
   });
 });

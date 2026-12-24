@@ -1,6 +1,6 @@
 /**
  * Files on the rows of a Draft Buku Kas (the receipt behind a row). They are transaction attachments of
- * the row until it is posted, then of its journal, and are gone with a discarded draft.
+ * the row until it is posted, then of its journal. A discarded draft keeps them, closed to new ones.
  */
 import type { Prisma } from '@prisma/client';
 import { moveAttachments } from './transactionAttachments';
@@ -29,13 +29,4 @@ export async function moveRowAttachmentsInTx(tx: Tx, posted: ReadonlyArray<{ row
   for (const { referenceId } of withFiles) {
     await moveAttachments(tx, { type: 'cash_book_draft_row', id: referenceId }, { type: 'journal', id: journalOf.get(referenceId) as string });
   }
-}
-
-/** Removes the attachments of a draft's rows. Returns the paths of their files. */
-export async function removeDraftAttachmentsInTx(tx: Tx, draftId: string): Promise<string[]> {
-  const rows = await tx.cashBookDraftRow.findMany({ where: { draftId }, select: { id: true } });
-  const where = { referenceType: 'cash_book_draft_row', referenceId: { in: rows.map((r) => r.id) } };
-  const files = await tx.transactionAttachment.findMany({ where, select: { filePath: true } });
-  await tx.transactionAttachment.deleteMany({ where });
-  return files.map((f) => f.filePath);
 }

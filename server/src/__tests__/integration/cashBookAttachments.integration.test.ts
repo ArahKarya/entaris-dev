@@ -1,6 +1,6 @@
 /**
  * Attachments reach the document they are about (plan step 13, PR-13.F2, fixture year 2613), over HTTP to
- * /mcp and /api: a photo on a cash book row moves to the journal of the row, goes with a discarded draft
+ * /mcp and /api: a photo on a cash book row moves to the journal of the row, stays with a discarded draft
  * and follows the rights of the journal; a file on a request moves to what its approval made. The last
  * block uses committed rows and separate connections.
  */
@@ -26,12 +26,15 @@ import { getTool } from '../../ai/registry';
 import { queueToolCall } from '../../mcp/queue';
 import { createCashBookDraft, discardCashBookDraft } from '../../services/cashBookDraft';
 import { postCashBookDraft } from '../../services/cashBookDraftPost';
+import { createPaymentRequestInTx } from '../../services/paymentRequestService';
+import { PO_APPROVAL_PENDING } from '../../services/purchaseOrderLifecycle';
+import { submitPurchaseOrderInTx } from '../../services/purchaseOrderSubmit';
 import { systemAccounts } from '../../services/systemAccounts';
 import { addTransactionAttachments } from '../../services/transactionAttachments';
 import { generateToken } from '../../utils/auth';
 import { voidJournalInTx } from '../../utils/journalCancel';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
-import { createPaymentFlowWorld, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
+import { createPaymentFlowWorld, purchaseInvoice, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, setCutoverDay } from '../helpers/reportFixture';
@@ -140,19 +143,22 @@ d('a photo on a cash book row', () => {
     await reports(tx);
   }), 120_000);
 
-  it('a discarded draft takes its files with it, and only its own', withWorld(async ({ tx, w }) => {
-    const token = await mcpToken(await airaAdmin(tx, 'direct'));
-    const [kept, gone] = [await newDraft(token, w, [spent(w, 'Bensin', 75_000)]), await newDraft(token, w, [spent(w, 'Solar', 80_000)])];
-    const stays = await attach(token, 'cash_book_draft_row', kept.rows[0]);
-    const before = files();
-    const goes = await attach(token, 'cash_book_draft_row', gone.rows[0]);
+  it('a discarded draft keeps its files, readable and closed to new ones', withWorld(async ({ tx, w }) => {
+    const admin = await airaAdmin(tx, 'direct');
+    const token = await mcpToken(admin);
+    const gone = await newDraft(token, w, [spent(w, 'Solar', 80_000)]);
+    const file = await attach(token, 'cash_book_draft_row', gone.rows[0]);
     const early = await uploadLink(token, 'cash_book_draft_row', gone.rows[0]);
-    expect(files()).toHaveLength(before.length + 1);
+    const before = files();
 
     await ok(token, 'kas_draft_buang', { id: gone.id });
     expect(files()).toEqual(before);
-    expect(await tx.transactionAttachment.findUnique({ where: { id: goes.id } })).toBeNull();
-    expect(await placeOf(tx, stays.id)).toBe(`cash_book_draft_row ${kept.rows[0]}`);
+    expect(await placeOf(tx, file.id)).toBe(`cash_book_draft_row ${gone.rows[0]}`);
+    expect((await mcp.api(admin, 'GET', `/cash-book-drafts/${gone.id}`)).body).toMatchObject({ status: 'Discarded', attachments: [{ id: file.id, rowId: gone.rows[0], fileName: 'nota.jpg' }] });
+    const down = await fetch(mcp.base + (await ok(token, 'att_download_link', { attachmentId: file.id })).url);
+    expect(down.status).toBe(200);
+
+    expect((await mcp.call(token, 'att_upload', inline('cash_book_draft_row', gone.rows[0]))).body).toMatchObject({ ok: false, status: 400 });
     expect((await put(early)).status).toBe(400);
     expect(files()).toEqual(before);
   }), 120_000);
@@ -245,6 +251,66 @@ d('a file on a request that waits', () => {
     const { documentId } = await tx.approvalRequest.findUniqueOrThrow({ where: { id: forwardedTo } });
     for (const f of [file, own]) expect(await placeOf(tx, f.id)).toBe(`sales_return ${documentId}`);
     await reports(tx, [w.customerA.id]);
+  }), 120_000);
+
+  it('paying a payment request: on the journal, or on the Payment when it pays an invoice; also after Perlu Cek', withWorld(async ({ tx, w }) => {
+    const [clerk, approver] = [await airaAccountant(tx, 'standard'), await airaAdmin(tx, 'read')];
+    const token = await mcpToken(clerk);
+    const type = await tx.paymentRequestType.create({ data: { code: `IT13F2-${Date.now()}`, name: 'IT-13F2 supplier', kind: 'VENDOR_PAYMENT' } });
+    const requester = await createCapUser(tx, []);
+    const asked = async (extra: object = {}) => {
+      const pr = await createPaymentRequestInTx(tx, { id: requester.userId, role: requester.role, isSuperAdmin: false, isFinance: false }, {
+        typeId: type.id, payeeKind: 'VENDOR', partyId: w.supplierA.id, payeeName: w.supplierA.name, purpose: 'IT-13F2', bankName: 'BCA', bankAccountNo: '1234567890',
+        lines: [{ description: 'IT-13F2', amount: 75_000, expenseAccountId: w.accounts.expense.id }], ...extra,
+      });
+      await tx.paymentRequest.update({ where: { id: pr.id }, data: { status: 'APPROVED' } });
+      const id = await queued(token, 'payreq_pay', { id: pr.id, cashAccountId: w.accounts.cash.id, paymentDate: day('03-05') });
+      return { prId: pr.id, id, proof: await attach(token, 'approval_request', id, 'transfer.jpg') };
+    };
+    const paid = (id: string) => tx.paymentRequest.findUniqueOrThrow({ where: { id } });
+
+    const plain = await asked();
+    expect((await approve(approver, plain.id)).body).toMatchObject({ ok: true, status: 'Approved' });
+    expect(await placeOf(tx, plain.proof.id)).toBe(`journal ${(await paid(plain.prId)).journalEntryId}`);
+
+    const lost = await asked();
+    mcp.fault = { kind: 'lost', path: '/payment-requests' };
+    expect((await approve(approver, lost.id)).body).toMatchObject({ code: 'AIRA_NEEDS_CHECK' });
+    expect((await mcp.api(approver, 'POST', `/approvals/requests/${lost.id}/resolve-check`, { outcome: 'sudah_tercatat' })).body).toMatchObject({ ok: true });
+    expect(await placeOf(tx, lost.proof.id)).toBe(`journal ${(await paid(lost.prId)).journalEntryId}`);
+
+    const bill = await purchaseInvoice(tx, w, { day: day('02-01'), amount: 75_000 });
+    const linked = await asked({ purchaseInvoiceId: bill!.id, invoiceAmount: 75_000, lines: [] });
+    const answer = (await approve(approver, linked.id)).body;
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true, status: 'Approved' });
+    const { paymentId, journalEntryId } = await paid(linked.prId);
+    expect(journalEntryId).toBeNull();
+    expect(await placeOf(tx, linked.proof.id)).toBe(`payment ${paymentId}`);
+    await reports(tx, [w.supplierA.id]);
+  }), 170_000);
+
+  it('a request for a PO someone else made: its files reach the PO only when its requester may attach there', withWorld(async ({ tx, w }) => {
+    const approver = await airaAdmin(tx, 'read');
+    await tx.approvalRule.create({ data: { documentType: 'PurchaseOrder', minAmount: 1, requiredRole: approver.role } });
+    const approvedFor = async (perms: Record<string, 'view' | 'edit'>) => {
+      const asker = await createCapUser(tx, [], { perms: { approvals: 'edit', ...perms } });
+      await tx.user.update({ where: { id: asker.userId }, data: { airaEnabled: true, airaTier: 'direct' } });
+      const token = await mcpToken(asker);
+      const po = await submitPurchaseOrderInTx(tx, { date: day('03-10'), saveAs: 'draft', items: [{ itemName: 'IT-13F2', quantity: 1, unit: 'pcs', estimatedRate: 75_000 }] }, w.userId);
+      const { request } = await ok(token, 'appr_request_create', { documentType: 'PurchaseOrder', documentId: po.id, documentNumber: po.poNumber, amount: 75_000 });
+      const file = await attach(token, 'approval_request', request.id);
+      // The maker submits it meanwhile.
+      await tx.purchaseOrder.update({ where: { id: po.id }, data: { approvalStatus: PO_APPROVAL_PENDING } });
+      expect((await approve(approver, request.id)).body).toMatchObject({ ok: true, status: 'Approved', documentType: 'PurchaseOrder' });
+      return { token, file, po, request };
+    };
+    const outsider = await approvedFor({});
+    expect((await mcp.call(outsider.token, 'att_upload', inline('purchase_order', outsider.po.id))).body).toMatchObject({ ok: false, status: 403 });
+    expect(await placeOf(tx, outsider.file.id)).toBe(`approval_request ${outsider.request.id}`);
+    const reader = await approvedFor({ purchase_order: 'view' });
+    expect(await placeOf(tx, reader.file.id)).toBe(`approval_request ${reader.request.id}`);
+    const buyer = await approvedFor({ purchase_order: 'edit' });
+    expect(await placeOf(tx, buyer.file.id)).toBe(`purchase_order ${buyer.po.id}`);
   }), 120_000);
 
   it('Perlu Cek answered with "sudah tercatat": to the journal the lost run made; a rejected request keeps its files', withWorld(async ({ tx, w }) => {

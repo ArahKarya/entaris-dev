@@ -426,7 +426,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### kas_draft_buang
 
-**Ringkasan:** Membuang Draft Buku Kas (status Discarded). Hanya draft berstatus Draft; tidak ada jurnal yang terdampak. Lampiran barisnya ikut dihapus.
+**Ringkasan:** Membuang Draft Buku Kas (status Discarded). Hanya draft berstatus Draft; tidak ada jurnal yang terdampak. Lampiran barisnya tetap tersimpan di draft itu.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)

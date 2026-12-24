@@ -355,8 +355,8 @@
       "confirm": "Buang draft",
       "description_one": "Draft {{number}} ({{count, number}} baris) dibuang dan tidak dapat diposting. Belum ada jurnal yang terdampak.",
       "description_other": "Draft {{number}} ({{count, number}} baris) dibuang dan tidak dapat diposting. Belum ada jurnal yang terdampak.",
-      "attachments_one": "Lampiran barisnya ({{count, number}} berkas) ikut dihapus.",
-      "attachments_other": "Lampiran barisnya ({{count, number}} berkas) ikut dihapus."
+      "attachments_one": "Lampiran barisnya ({{count, number}} berkas) tetap tersimpan di draft yang dibuang.",
+      "attachments_other": "Lampiran barisnya ({{count, number}} berkas) tetap tersimpan di draft yang dibuang."
     },
     "moreProblems_one": "… dan {{count}} lainnya.",
     "moreProblems_other": "… dan {{count}} lainnya."

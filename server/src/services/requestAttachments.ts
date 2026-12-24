@@ -3,9 +3,10 @@
  * the request for the document that an AIRA request was passed on as. A request without such a document
  * (master data, a draft posted as several journals) keeps its files, readable on the request.
  */
+import type { ApprovalRequest } from '@prisma/client';
 import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
-import type { AttachmentRefType } from './attachmentAccess';
+import { checkAttachmentAccess, type AttachmentRefType } from './attachmentAccess';
 import { moveAttachments, referenceExists, type AttachmentRef } from './transactionAttachments';
 
 /** approval_requests.document_type of a document request -> what it makes or changes. */
@@ -41,11 +42,23 @@ async function handOn(requestId: string, find: () => Promise<AttachmentRef | nul
   }
 }
 
-/** After a document request was approved: its files go to the document. */
-export const handOnToDocument = (request: { id: string; documentType: string }, documentId: string): Promise<void> =>
+/**
+ * May the requester attach files to `to` now? A request without a payload is about a document that
+ * exists, and POST /approvals/requests lets anyone with approvals edit make one, also for a document
+ * they have no right to. One with a payload came from the route of its document, which checked that right.
+ */
+async function requesterMayAttach(request: Pick<ApprovalRequest, 'payload' | 'requestedBy'>, to: AttachmentRef): Promise<boolean> {
+  if (request.payload !== null) return true;
+  const requester = await prisma.user.findUnique({ where: { id: request.requestedBy }, select: { id: true, role: true } });
+  return !!requester && (await checkAttachmentAccess({ userId: requester.id, role: requester.role }, to.type, to.id, 'edit')).ok;
+}
+
+/** After a document request was approved: its files go to the document, if its requester may attach there. */
+export const handOnToDocument = (request: Pick<ApprovalRequest, 'id' | 'documentType' | 'payload' | 'requestedBy'>, documentId: string): Promise<void> =>
   handOn(request.id, async () => {
     const type = REQUESTED_DOCUMENTS[request.documentType];
-    return type ? { type, id: documentId } : null;
+    const to = type && { type, id: documentId };
+    return to && (await requesterMayAttach(request, to)) ? to : null;
   });
 
 /** After an AIRA request ran, or was found to have run: `find` names what it ended in (mcp/requestDocument.ts). */

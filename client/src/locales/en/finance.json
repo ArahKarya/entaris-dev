@@ -355,8 +355,8 @@
       "confirm": "Discard draft",
       "description_one": "Draft {{number}} ({{count, number}} row) will be discarded and can no longer be posted. No journals are affected.",
       "description_other": "Draft {{number}} ({{count, number}} rows) will be discarded and can no longer be posted. No journals are affected.",
-      "attachments_one": "The {{count, number}} file attached to its rows is deleted too.",
-      "attachments_other": "The {{count, number}} files attached to its rows are deleted too."
+      "attachments_one": "The {{count, number}} file attached to its rows stays with the discarded draft.",
+      "attachments_other": "The {{count, number}} files attached to its rows stay with the discarded draft."
     },
     "moreProblems_one": "… and {{count}} more.",
     "moreProblems_other": "… and {{count}} more."

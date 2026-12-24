@@ -1,11 +1,10 @@
 // Lampiran dokumen transaksi (tabel transaction_attachments): logika bersama untuk jalur multipart (UI)
 // dan jalur JSON (MCP: base64 / salin dari lampiran chat). Satu pintu validasi supaya aturan tidak bercabang.
 import type { Prisma, TransactionAttachment } from '@prisma/client';
-import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
 import { EDITABLE_STATUSES } from '../utils/cashBookRules';
 import { BusinessError } from '../utils/errors';
-import { deleteAttachment, detectMimeFromMagicBytes } from '../utils/fileStorage';
+import { detectMimeFromMagicBytes } from '../utils/fileStorage';
 import type { AttachmentRefType } from './attachmentAccess';
 import { cleanFileName, storeAndRecord, type AttachmentAudit, type IncomingPrFile } from './paymentRequestAttachments';
 
@@ -92,8 +91,8 @@ export async function checkReference(referenceType: AttachmentRefType, id: strin
 }
 
 /**
- * A file of a request or a draft row moves on when that is approved or posted, and goes with a discarded
- * draft. Holds off such a decision and judges the reference again, so that no file stays behind on it.
+ * A file of a request or a draft row moves on when that is approved or posted, and a discarded draft
+ * takes no more. Holds off such a decision and judges the reference again, so that no file stays behind on it.
  */
 async function assertStillOpenInTx(tx: Db, { type, id }: AttachmentRef): Promise<void> {
   if (type === 'approval_request') await tx.$executeRaw`SELECT 1 FROM approval_requests WHERE id = ${id} FOR SHARE`;
@@ -156,11 +155,4 @@ export async function moveAttachments(db: Db, from: AttachmentRef, to: Attachmen
     data: { referenceType: to.type, referenceId: to.id },
   });
   return moved.count;
-}
-
-/** Deletes files whose rows are gone, once that has been committed. A file that stays behind is logged. */
-export async function deleteStoredFiles(filePaths: readonly string[]): Promise<void> {
-  for (const filePath of filePaths) {
-    await deleteAttachment(filePath).catch((err) => logger.warn({ err, filePath }, 'File of a removed attachment could not be deleted'));
-  }
 }

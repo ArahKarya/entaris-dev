@@ -27,8 +27,14 @@ describe('documentOfCall', () => {
     expect(documentOfCall(tool, { id: 'lama' }, null)).toEqual({ type, id: 'lama' });
   });
 
-  it('a payment request: the journal of the payment; a cash book draft: its journal when there is one', () => {
-    expect(documentOfCall('payreq_pay', { id: 'pr' }, { request: { id: 'pr' }, journal: { id: 'jv' } })).toEqual({ type: 'journal', id: 'jv' });
+  it('a payment request: the journal of the payment, or the Payment that owns it', () => {
+    const paid = (columns: object) => documentOfCall('payreq_pay', { id: 'pr' }, { id: 'pr', number: 'PR-1', status: 'PAID', ...columns });
+    expect(paid({ journalEntryId: 'jv', paymentId: null })).toEqual({ type: 'journal', id: 'jv' });
+    expect(paid({ journalEntryId: null, paymentId: 'pay' })).toEqual({ type: 'payment', id: 'pay' });
+    expect(paid({ journalEntryId: null, paymentId: null })).toBeNull();
+  });
+
+  it('a cash book draft: its journal when there is one', () => {
     const posted = (...ids: string[]) => ({ journals: ids.map((journalEntryId) => ({ journalEntryId })) });
     expect(documentOfCall('kas_draft_posting', { id: 'd' }, posted('j1'))).toEqual({ type: 'journal', id: 'j1' });
     expect(documentOfCall('kas_draft_posting', { id: 'd' }, posted('j1', 'j2'))).toBeNull();

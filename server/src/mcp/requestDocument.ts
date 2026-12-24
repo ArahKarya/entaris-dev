@@ -28,32 +28,33 @@ const DOCUMENT_PATHS: ReadonlyArray<[path: string, type: AttachmentRefType]> = [
   ['/api/fixed-assets', 'fixed_asset'],
 ];
 
-/** The parts of an answer that name a journal; an answer from the database may lack them. */
-interface JournalAnswer { journal?: { id?: string }; journals?: { journalEntryId: string }[] }
-const journalOf = (answer: unknown): string | undefined => {
-  const { journal, journals } = (answer ?? {}) as JournalAnswer;
-  return journal?.id ?? (journals?.length === 1 ? journals[0].journalEntryId : undefined);
-};
+const ref = (type: AttachmentRefType, id: unknown): AttachmentRef | null => (typeof id === 'string' && id ? { type, id } : null);
 
-/** Tools whose document is not the one their path is about. */
-const OTHER_DOCUMENTS: Readonly<Record<string, [type: AttachmentRefType, id: (answer: unknown) => string | undefined]>> = {
-  do_from_invoice: ['delivery_order', (a) => pickRef(a).id],
-  so_generate_do: ['delivery_order', (a) => pickRef(a).id],
-  prod_draft_post: ['production_run', (a) => pickRef(a).id],
-  payreq_pay: ['journal', journalOf],
+/** The columns of a paid payment request: the Payment of one that pays an invoice owns its journal. */
+interface PaidRequest { journalEntryId?: string | null; paymentId?: string | null }
+interface PostedDraft { journals?: { journalEntryId: string }[] }
+
+/** Tools whose document is not the one their path is about. An answer from the database may lack any part. */
+const OTHER_DOCUMENTS: Readonly<Record<string, (answer: unknown) => AttachmentRef | null>> = {
+  do_from_invoice: (a) => ref('delivery_order', pickRef(a).id),
+  so_generate_do: (a) => ref('delivery_order', pickRef(a).id),
+  prod_draft_post: (a) => ref('production_run', pickRef(a).id),
+  payreq_pay: (a) => {
+    const { journalEntryId, paymentId } = (a ?? {}) as PaidRequest;
+    return ref('journal', journalEntryId) ?? ref('payment', paymentId);
+  },
   // One journal per row; the receipt of a row belongs on the row itself.
-  kas_draft_posting: ['journal', journalOf],
+  kas_draft_posting: (a) => {
+    const { journals } = (a ?? {}) as PostedDraft;
+    return journals?.length === 1 ? ref('journal', journals[0].journalEntryId) : null;
+  },
 };
 
 /** The document an AIRA request ended in, from its tool, arguments and the answer of the route. */
 export function documentOfCall(tool: string, args: Record<string, unknown>, answer: unknown): AttachmentRef | null {
   const request = documentRequestOf(answer);
   if (request) return { type: 'approval_request', id: request };
-  const ref = (type: AttachmentRefType, id: unknown) => (typeof id === 'string' && id ? { type, id } : null);
-  if (Object.hasOwn(OTHER_DOCUMENTS, tool)) {
-    const [type, idOf] = OTHER_DOCUMENTS[tool];
-    return ref(type, idOf(answer));
-  }
+  if (Object.hasOwn(OTHER_DOCUMENTS, tool)) return OTHER_DOCUMENTS[tool](answer);
   const [method, path = ''] = (getTool(tool)?.handler ?? '').split(' ');
   const [base, type] = DOCUMENT_PATHS.find(([p]) => path === p || path.startsWith(`${p}/`)) ?? [];
   if (!base || !type) return null;

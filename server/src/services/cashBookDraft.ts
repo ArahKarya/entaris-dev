@@ -34,7 +34,7 @@ import {
   type RawRowInput,
   type TxnType,
 } from '../utils/cashBookRules';
-import { removeDraftAttachmentsInTx, rowAttachments } from './cashBookAttachments';
+import { rowAttachments } from './cashBookAttachments';
 import { assertCashAccount, resolveAdvanceAccountId } from './paymentRequestService';
 import { ACCOUNT_CONTROL, cashBookRule, EMPLOYEE_REGISTER_RULE, findAccountProblems, type AccountProblem, type PostableRule } from './ledger/accountGuard';
 import { REGISTER_HINTS } from './ledger/registerRoles';
@@ -699,11 +699,10 @@ export async function ackLedgerDuplicate(
   return { idx: row.idx, duplicateRef: row.duplicateRef };
 }
 
-/** Discards a draft and the attachments of its rows. Returns their files, to delete once this is committed. */
-export async function discardCashBookDraft(tx: Tx, id: string): Promise<string[]> {
+/** Discards a draft. The files on its rows stay on them. */
+export async function discardCashBookDraft(tx: Tx, id: string): Promise<void> {
   const res = await tx.cashBookDraft.updateMany({ where: { id, status: 'Draft' }, data: { status: 'Discarded' } });
   if (res.count === 0) throw new BusinessError('Hanya draft berstatus Draft yang bisa dibuang.');
-  return removeDraftAttachmentsInTx(tx, id);
 }
 
 // Read model

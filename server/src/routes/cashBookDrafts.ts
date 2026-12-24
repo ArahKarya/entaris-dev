@@ -35,7 +35,6 @@ import {
 import { postCashBookDraft } from '../services/cashBookDraftPost';
 import { assignCashBookRowEmployeeInTx, listCashBookEmployees } from '../services/cashBookEmployee';
 import { LedgerRefChangedError } from '../services/cashBookLedgerMatch';
-import { deleteStoredFiles } from '../services/transactionAttachments';
 import {
   TXN_TYPE_GUIDE,
   buildDraftWhere,
@@ -248,11 +247,10 @@ router.post('/:id/post', async (req: AuthRequest, res) => {
   }
 });
 
-// POST /:id/discard — buang draft (hanya status Draft) beserta lampiran barisnya.
+// POST /:id/discard — buang draft (hanya status Draft); lampiran barisnya tetap tersimpan.
 router.post('/:id/discard', async (req, res) => {
   try {
-    const files = await prisma.$transaction((tx) => discardCashBookDraft(tx, req.params.id as string), TX_OPTS);
-    await deleteStoredFiles(files);
+    await prisma.$transaction((tx) => discardCashBookDraft(tx, req.params.id as string), TX_OPTS);
     return res.json({ message: 'Draft buku kas dibuang.' });
   } catch (error) {
     if (error instanceof BusinessError) return res.status(400).json({ error: error.message });
