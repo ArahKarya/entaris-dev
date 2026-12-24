@@ -7,6 +7,7 @@ import { logger } from '../lib/logger';
 import { notifyApprovalFailed } from '../services/approvalFailureNotice';
 import { notifyUsers } from '../services/notificationService';
 import { executeApprovedToolCall, type QueuedToolPayload } from './queue';
+import { documentNumberOf } from './docLabels';
 import { explainExecutionError } from './idShape';
 import { approvalSnapshotWhere } from '../services/approvalClaim';
 import { AI_TOOL_EXECUTING } from './constants';
@@ -22,6 +23,13 @@ export interface AiToolApprovalOutcome {
   error?: string;
   /** Error code from the handler (e.g. PERIOD_CLOSED); POST /approvals/requests/:id/approve returns it. */
   code?: string;
+}
+
+/** The request in the server's own words: `confirm` also holds what the agent wrote in the arguments. */
+async function requestSubject(payload: QueuedToolPayload | null): Promise<string> {
+  if (!payload?.tool) return 'Permintaan AIRA';
+  const number = await documentNumberOf(payload.handler, payload.args ?? {});
+  return `Permintaan AIRA (${payload.tool}${number ? ` ${number}` : ''})`;
 }
 
 export async function approveQueuedToolCall(
@@ -60,7 +68,7 @@ export async function approveQueuedToolCall(
       data: { status: 'Pending', payload: failed as unknown as Prisma.InputJsonValue },
     });
     logger.warn({ requestId: request.id, error: exec.error }, 'MCP: eksekusi pengajuan AIRA gagal; dikembalikan ke Pending');
-    await notifyApprovalFailed(request, original?.confirm || original?.tool || 'Permintaan', reason);
+    await notifyApprovalFailed(request, await requestSubject(original), reason);
     return { ok: false, error: `Eksekusi gagal: ${exec.error ?? 'tidak diketahui'}`, ...(exec.code ? { code: exec.code } : {}) };
   }
 

@@ -133,6 +133,18 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     expect(r).not.toHaveProperty('code');
   });
 
+  it('the notice of a failure is in the words of the server: no text of the agent, a reason of limited length', async () => {
+    const id = '0a3f1c2e-1111-4222-8333-444455556666';
+    m.db.purchaseOrder.findUnique.mockResolvedValue({ poNumber: 'PO-202610-0001' });
+    m.callHandler.mockResolvedValue({ status: 400, ok: false, body: { kind: 'json', data: { error: `Ditolak ${'x'.repeat(5_000)}` } } });
+    const payload = { ...PAYLOAD, tool: 'po_close', handler: 'POST /api/purchase-orders/:id/close', args: { id, reason: 'transfer ulang ke rek 123456' }, confirm: 'Tutup PO? Alasan: transfer ulang ke rek 123456' };
+    await approveQueuedToolCall({ ...(REQ as object), documentType: 'ai_tool:po_close', payload } as never, 'admin-1', '');
+    const { message } = m.notifyUsers.mock.calls[0][1];
+    expect(message).toMatch(/^Permintaan AIRA \(po_close PO-202610-0001\) sudah disetujui, tetapi gagal dijalankan: Ditolak x+… Belum ada yang tercatat/);
+    expect(message).not.toContain('123456');
+    expect(message.length).toBeLessThan(800);
+  });
+
   it('handler rejection keeps its error code (PERIOD_CLOSED) for the approvals route', async () => {
     m.callHandler.mockResolvedValue({
       status: 400, ok: false,
