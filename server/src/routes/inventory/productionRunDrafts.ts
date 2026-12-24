@@ -12,6 +12,7 @@ import { CreateProductionRunSchema } from '../../utils/schemas';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { firstString, localDayRange, parseDateParam, parseListPaging } from '../../utils/listQuery';
 import { needsApproval, approvalsLink } from '../../services/approvalGate';
+import { viaAiraNote } from '../../services/approvalOrigin';
 import { notifyAdmins } from '../../services/notificationService';
 import {
   DRAFT_STATUSES, updateDraft, discardDraft, postDraftDirect,
@@ -59,7 +60,7 @@ router.get('/', async (req, res) => {
     }
 
     const [rows, total, grouped] = await Promise.all([
-      prisma.productionRunDraft.findMany({ where, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }], skip, take }),
+      prisma.productionRunDraft.findMany({ where, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], skip, take }),
       prisma.productionRunDraft.count({ where }),
       prisma.productionRunDraft.groupBy({ by: ['status'], where: { status: { not: 'Discarded' } }, _count: { _all: true } }),
     ]);
@@ -131,13 +132,13 @@ router.post('/:id/post', async (req: AuthRequest, res) => {
     }
 
     if (await needsApproval(req.user!.role)) {
-      const { request, amount } = await prisma.$transaction((tx) => postDraftForApproval(tx, id, req.user!.userId));
+      const { request, amount } = await prisma.$transaction((tx) => postDraftForApproval(tx, id, req.user!.userId, req.user));
       const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
       const link = approvalsLink(request.id);
       await notifyAdmins({
         type: 'approval_pending',
         title: '🔔 Persetujuan: Data Produksi',
-        message: `Data Produksi (${amount.toLocaleString('id-ID')} kg input) dari ${requester?.fullName ?? 'staf'} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+        message: `Data Produksi (${amount.toLocaleString('id-ID')} kg input) dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
         metadata: { kind: 'approval', requestId: request.id, documentType: 'ProductionRun' },
         excludeUserId: req.user!.userId,
       });
@@ -149,7 +150,7 @@ router.post('/:id/post', async (req: AuthRequest, res) => {
   } catch (error) {
     if (error instanceof BusinessError) {
       // Posting gagal (mis. stok kurang): draft tetap Draft, simpan alasannya.
-      await recordDraftError(prisma, id, error.message).catch(() => undefined);
+      await recordDraftError(prisma, { id }, error.message).catch(() => undefined);
     }
     return handleRouteError(res, error, 'POST /inventory/production-runs/drafts/:id/post', 'Gagal memposting draft produksi.');
   }

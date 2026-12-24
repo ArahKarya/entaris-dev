@@ -238,6 +238,12 @@ function invoiceAdjustments(invoice: LoadedInvoice): InvoiceAdjustments {
   );
 }
 
+type InvoiceLineSource = { warehouseId: string | null; deliveryOrderItem: { warehouseId: string | null; stockMovement: { warehouseId: string | null } | null } | null };
+
+/** The warehouse the goods of an invoice line left; a restocked return goes back there unless its line names another. */
+export const deliveredFromWarehouse = ({ deliveryOrderItem: delivery, warehouseId }: InvoiceLineSource): string | null =>
+  delivery?.stockMovement?.warehouseId || delivery?.warehouseId || warehouseId || null;
+
 function planLines(invoice: LoadedInvoice, body: SubmitSalesReturnInput, prior: Map<string, ReturnedOfLine>, returned: Map<string, ReturnedFromDelivery>): SalesReturnPlanLine[] {
   const adjustments = invoiceAdjustments(invoice);
   return body.items.map((line) => {
@@ -252,8 +258,7 @@ function planLines(invoice: LoadedInvoice, body: SubmitSalesReturnInput, prior: 
     const values = salesReturnValues({ ...adjustments.lines[index]!, quantity: src.quantity.toString() }, line.quantity, before);
     const restock = line.restock !== false && !!src.inventoryItemId;
     const value = lineStockValue(src, line.quantity, returned);
-    const delivery = src.deliveryOrderItem;
-    const warehouseId = line.warehouseId || delivery?.stockMovement?.warehouseId || delivery?.warehouseId || src.warehouseId || null;
+    const warehouseId = line.warehouseId || deliveredFromWarehouse(src);
     if (restock && !warehouseId) {
       throw new BusinessError(`Gudang retur untuk '${src.itemName}' wajib dipilih.`, SALES_RETURN_WAREHOUSE_REQUIRED);
     }

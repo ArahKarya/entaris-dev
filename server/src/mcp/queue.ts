@@ -6,16 +6,18 @@ import type { ApprovalRequest, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { getTool } from '../ai/registry';
+import type { ToolDef } from '../ai/types';
 import { approvalsLink } from '../services/approvalGate';
 import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
 import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
 import { notifyAdmins } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
-import { displayArgs } from './docLabels';
-import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from './constants';
+import { contentChanged, describeRequest, messageLines, REQUEST_CONTENT_CHANGED, REQUEST_CONTENT_CHANGED_MESSAGE, type RequestSummary } from './requestSummary';
 
 export { AI_TOOL_DOC_PREFIX, isAiToolDocumentType };
 
@@ -24,14 +26,20 @@ export interface QueuedToolPayload {
   args: Record<string, unknown>;
   handler: string;
   risk: string;
+  /** Title for people: no word of the agent, no bare id (requestSummary.titleOf). */
   confirm: string;
+  /** What was asked, as the server read it then; absent on requests from before 13.A1a. */
+  summary?: RequestSummary;
+  /** requestSummary.RequestDigest.fixedContent */
+  fixedContent?: unknown;
   actor: { userId: string; name: string; role: string; jabatan: string | null };
   via: 'mcp';
   tokenName: string;
   channel: string | null;
   ref?: string;
   idempotencyKey?: string;
-  result?: { status: number; at: string; summary: unknown };
+  /** `approvalId`: the route made a request for the document instead of the document. */
+  result?: { status: number; at: string; summary: unknown; approvalId?: string };
   /** The guard option this request comes from: only a person decides it (approvalAuthority.assertPersonDecides). */
   [HUMAN_ONLY_FIELD]?: AiraSwitchKey;
 }
@@ -46,18 +54,12 @@ export function renderConfirm(tpl: string | undefined, args: Record<string, unkn
   });
 }
 
-function numericAmount(args: Record<string, unknown>): number | undefined {
-  const a = args.amount;
-  if (typeof a === 'number' && Number.isFinite(a)) return a;
-  if (typeof a === 'string' && a.trim() !== '' && Number.isFinite(Number(a))) return Number(a);
-  return undefined;
-}
-
 export interface QueueInput {
-  tool: { name: string; handler: string; risk: string; confirm_template?: string };
+  tool: Pick<ToolDef, 'name' | 'handler' | 'risk' | 'params'> & { confirm_template?: string };
   args: Record<string, unknown>;
   actor: { id: string; fullName: string; role: string; airaJabatan: string | null };
   tokenName: string;
+  tokenId?: string;
   channel: string | null;
   ref?: string;
   idempotencyKey?: string;
@@ -69,13 +71,17 @@ export interface QueueInput {
 const HELD_NOTICE = 'Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.\n\n';
 
 export async function queueToolCall(input: QueueInput): Promise<{ approvalId: string; confirm: string }> {
-  const confirm = renderConfirm(input.tool.confirm_template, await displayArgs(input.tool.handler, input.args));
+  const digest = await describeRequest(input.tool, input.args, input.actor);
+  const { amount, amountState, contentHash, fixedContent, summary } = digest;
+  const confirm = summary.judul;
   const payload: QueuedToolPayload = {
     tool: input.tool.name,
     args: input.args,
     handler: input.tool.handler,
     risk: input.tool.risk,
     confirm,
+    summary,
+    ...(fixedContent ? { fixedContent } : {}),
     actor: { userId: input.actor.id, name: input.actor.fullName, role: input.actor.role, jabatan: input.actor.airaJabatan },
     via: 'mcp',
     tokenName: input.tokenName,
@@ -84,24 +90,33 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     ...(input.heldBy ? { [HUMAN_ONLY_FIELD]: input.heldBy } : {}),
   };
-  const amount = numericAmount(input.args);
   const documentType = `${AI_TOOL_DOC_PREFIX}${input.tool.name}`;
-  const req = await prisma.approvalRequest.create({
+  const session: RequestSession = {
+    userId: input.actor.id, role: input.actor.role, via: 'mcp', mcpTokenId: input.tokenId, mcpTool: input.tool.name,
+    mcpChannel: input.channel ?? undefined, mcpRef: input.ref?.slice(0, 200),
+  };
+  const req = await prisma.$transaction(async (tx) => tx.approvalRequest.create({
     data: {
       documentType,
       amount,
+      amountState,
+      contentHash,
       payload: payload as unknown as Prisma.InputJsonValue,
       status: 'Pending',
       requestedBy: input.actor.id,
-      requiredRole: await snapshotRequiredRoleInTx(prisma, documentType, amount),
+      requiredRole: await snapshotRequiredRoleInTx(tx, documentType, amount),
       notes: confirm || null,
+      ...(await requestOriginInTx(tx, session, input.actor.id)),
     },
-  });
+  }));
   const link = approvalsLink(req.id);
+  const asked = `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}`;
+  const footer = link ? `\n\n🔗 Buka & proses: ${link}` : '';
   await notifyAdmins({
     type: 'approval_pending',
     title: '🔔 Persetujuan: Permintaan AIRA',
-    message: `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+    message: `${[asked, messageLines(digest)].filter(Boolean).join('\n')}${footer}`,
+    groupMessage: `${asked}${footer}`,
     metadata: { kind: 'approval', requestId: req.id, documentType: `${AI_TOOL_DOC_PREFIX}${input.tool.name}` },
     excludeUserId: input.actor.id,
   }).catch((err) => logger.error({ err }, 'MCP: notifikasi approval gagal'));
@@ -129,6 +144,8 @@ export interface ApprovedExecution {
   ok: boolean;
   status?: number;
   docNumber?: string;
+  /** The route made this request for the document; the document does not exist yet. */
+  forwardedTo?: string;
   error?: string;
   /** The handler's error `code` (e.g. PERIOD_CLOSED), when it sent one. */
   code?: string;
@@ -150,9 +167,9 @@ export function isUncertainFailure(status: number, code: string | undefined): bo
   return status === 409 && (code === IDEMPOTENCY_NEEDS_CHECK || code === IDEMPOTENCY_IN_FLIGHT);
 }
 
-/** Document id and number from a handler's answer (or the claim body that stored it). */
+/** Document id and number from a handler's answer (or the claim body that stored it); none for a 202, which made no document. */
 export function pickRef(data: unknown): { id?: string; number?: string } {
-  if (!data || typeof data !== 'object') return {};
+  if (!data || typeof data !== 'object' || documentRequestOf(data)) return {};
   const o = data as Record<string, unknown>;
   const inner = (o.request && typeof o.request === 'object' ? (o.request as Record<string, unknown>) : o);
   const number = [inner.documentNumber, inner.invoiceNumber, inner.poNumber, inner.runNumber, inner.number, inner.doNumber, inner.draftNumber]
@@ -188,15 +205,25 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
   if (!actor || !actor.isActive) return { ok: false, error: 'Pengaju sudah tidak aktif; pengajuan tidak dapat dijalankan.' };
   if (!actor.airaEnabled) return { ok: false, error: `Akses AIRA untuk ${actor.fullName} sudah dicabut; pengajuan tidak dapat dijalankan.` };
 
+  // Run by an earlier version that lost its answer and put the request back to Pending: never a second time.
+  let before: Awaited<ReturnType<typeof findAuditedAnswer>>;
+  try {
+    before = await findAuditedAnswer(actor.id, 'approvalId', request.id);
+    if (!before && await contentChanged(request, tool, payload.args ?? {})) return { ok: false, status: 409, code: REQUEST_CONTENT_CHANGED, error: REQUEST_CONTENT_CHANGED_MESSAGE };
+  } catch (err) {
+    // Nothing was sent yet, so nothing can have been recorded.
+    logger.error({ err, requestId: request.id }, 'MCP: isi pengajuan tidak terbaca; tidak dijalankan');
+    return { ok: false, error: 'Isi pengajuan sedang tidak terbaca, jadi tidak dijalankan. Coba lagi sebentar.' };
+  }
+
   let res: HandlerResult;
   try {
-    // Run by an earlier version that lost its answer and put the request back to Pending: never a second time.
-    const before = await findAuditedAnswer(actor.id, 'approvalId', request.id);
     res = before ? { status: 200, ok: true, body: { kind: 'json', data: before.newValues } } : await (deps.call ?? callHandler)({
       tool,
       args: payload.args ?? {},
       actor: { id: actor.id, role: actor.role },
       tokenName: payload.tokenName,
+      tokenId: request.mcpTokenId ?? undefined,
       channel: payload.channel,
       approvalId: request.id,
       ref: payload.ref,
@@ -219,10 +246,11 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
       ...(isUncertainFailure(res.status, code) ? { uncertain: true } : {}),
     };
   }
-  const ref = pickRef(res.body.kind === 'json' ? res.body.data : null);
+  const answer = res.body.kind === 'json' ? res.body.data : null;
+  const [ref, forwardedTo] = [pickRef(answer), documentRequestOf(answer)];
   const next: QueuedToolPayload = {
     ...payload,
-    result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data) },
+    result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data), ...(forwardedTo ? { approvalId: forwardedTo } : {}) },
   };
-  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, payload: next };
+  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, forwardedTo, payload: next };
 }

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Prisma } from '@prisma/client';
 import {
   DEFAULT_PRODUCTION_RUN_SORT,
+  LEGACY_PRODUCTION_RUN_ORDER,
   buildProductionRunWhere,
   productionRunOrderBy,
   summarizeProductionRuns,
@@ -41,6 +42,10 @@ describe('productionRunOrderBy', () => {
       { runNumber: 'asc' },
     ]);
     expect(productionRunOrderBy({ field: 'runNumber', dir: 'asc' })).toEqual([{ runNumber: 'asc' }]);
+  });
+
+  it('the order without a sort is unique too, so runs of one day keep their place across page sizes', () => {
+    expect(LEGACY_PRODUCTION_RUN_ORDER).toEqual([{ date: 'desc' }, { runNumber: 'desc' }]);
   });
 });
 

@@ -61,7 +61,7 @@ export function validateArgs(tool: ToolDef, args: Record<string, unknown>): stri
 /**
  * Susun request HTTP dari tool + args:
  *  - `:param` di path disubstitusi dari args (wajib; bukan '.'/'..' agar tak keluar rute)
- *  - sisanya → query (GET/DELETE atau param ber-`in: query`) atau body JSON
+ *  - sisanya → query (GET/DELETE atau param ber-`in: query`) atau body JSON; GET tidak pernah ber-body
  *  - nilai kosong dibuang, kecuali null untuk param body `nullable` (= kosongkan field)
  */
 export function buildRequest(tool: ToolDef, args: Record<string, unknown>): BuiltRequest {
@@ -90,8 +90,10 @@ export function buildRequest(tool: ToolDef, args: Record<string, unknown>): Buil
   const body: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(args)) {
     if (usedInPath.has(k) || (isEmpty(v) && !(v === null && clearable.has(k)))) continue;
-    const where = inByName.get(k) ?? (readsInQuery ? 'query' : 'body');
-    if (where === 'path') continue; // param path yang tak muncul di handler: abaikan
+    const documented = inByName.get(k) ?? (readsInQuery ? 'query' : 'body');
+    if (documented === 'path') continue; // param path yang tak muncul di handler: abaikan
+    // Some lists document their filters as body params, but fetch refuses a GET with a body.
+    const where = method === 'GET' ? 'query' : documented;
     if (where === 'query') {
       if (Array.isArray(v)) for (const item of v) qs.append(k, typeof item === 'object' ? JSON.stringify(item) : String(item));
       else qs.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -108,6 +110,8 @@ export interface HandlerCallInput {
   args: Record<string, unknown>;
   actor: { id: string; role: string };
   tokenName: string;
+  /** Recorded as the origin of an approval request the route makes. */
+  tokenId?: string;
   channel?: string | null;
   approvalId?: string;
   /** Idempotency-Key of a direct write (callLog.routeKeyOf); an approved request has its own. */
@@ -133,6 +137,7 @@ export async function callHandler(input: HandlerCallInput): Promise<HandlerResul
       role: input.actor.role,
       via: 'mcp',
       mcpToken: input.tokenName,
+      mcpTokenId: input.tokenId,
       mcpChannel: input.channel ?? undefined,
       mcpTool: input.tool.name,
       mcpApprovalId: input.approvalId,

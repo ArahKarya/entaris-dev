@@ -49,6 +49,9 @@ export interface SalesReturnPreview {
   residual: string;
 }
 
+/** The figures the panel shows; the approval of a queued return gets only these. */
+export type SalesReturnFigures = Pick<SalesReturnPreview, 'grossAmount' | 'adjustment' | 'subtotal' | 'taxAmount' | 'pphAmount' | 'totalReturn' | 'arReduce' | 'credit'>;
+
 export interface SalesReturnPreviewState {
   preview: SalesReturnPreview | undefined;
   /** The server's refusal (the submit would raise it too), or null. */

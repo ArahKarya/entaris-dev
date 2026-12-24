@@ -77,15 +77,39 @@ export type GaDocumentWhereResult =
   | { ok: true; where: Prisma.GaDocumentWhereInput }
   | { ok: false; error: string };
 
+/** Window of `expiringSoon`, and of an `expiringDays` that is not a positive number. */
+const LEGACY_EXPIRING_DAYS = 60;
+
+/**
+ * Filters the unpaged list has always had, with one meaning in both modes: a caller that adds `page`
+ * to read on must not lose them.
+ *   q                            code, title or issued number
+ *   expiringDays | expiringSoon  ACTIVE and expiring from now within that many days, whatever `status` says
+ */
+export function legacyDocumentWhere(query: Record<string, unknown>, now: Date): Prisma.GaDocumentWhereInput {
+  const contains = query.q ? { contains: String(query.q), mode: 'insensitive' as const } : null;
+  const expiring = query.expiringDays ?? query.expiringSoon;
+  const days = Number(expiring);
+  const window = Number.isFinite(days) && days > 0 ? days : LEGACY_EXPIRING_DAYS;
+  return {
+    ...(contains ? { OR: [{ code: contains }, { title: contains }, { issuedNumber: contains }] } : {}),
+    ...(expiring !== undefined
+      ? { status: 'ACTIVE' as const, expiryDate: { gte: now, lte: new Date(now.getTime() + window * DAY_MS) } }
+      : {}),
+  };
+}
+
 /**
  * Filters for the paged list and the summary:
  *   typeId, assetId
  *   status   ACTIVE | EXPIRED | REVOKED | ARCHIVED
  *   expiry   expired | expiring | valid
  *   search   code, title, issued number, issuer or related asset (code/name)
+ *   q, expiringDays, expiringSoon   see legacyDocumentWhere
  */
 export function buildGaDocumentWhere(query: Record<string, unknown>, now: Date = new Date()): GaDocumentWhereResult {
   const and: Prisma.GaDocumentWhereInput[] = [];
+  const legacy = legacyDocumentWhere(query, now);
 
   const typeId = firstString(query.typeId);
   if (typeId) and.push({ typeId });
@@ -96,7 +120,7 @@ export function buildGaDocumentWhere(query: Record<string, unknown>, now: Date =
   const status = firstString(query.status);
   if (status) {
     if (!STATUSES.has(status)) return { ok: false, error: 'Status dokumen tidak dikenal.' };
-    and.push({ status: status as GaDocumentStatus });
+    if (!legacy.status) and.push({ status: status as GaDocumentStatus });
   }
 
   const expiry = firstString(query.expiry);
@@ -119,6 +143,8 @@ export function buildGaDocumentWhere(query: Record<string, unknown>, now: Date =
       ],
     });
   }
+
+  if (Object.keys(legacy).length > 0) and.push(legacy);
 
   return { ok: true, where: and.length ? { AND: and } : {} };
 }

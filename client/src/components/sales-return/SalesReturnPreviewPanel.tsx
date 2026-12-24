@@ -7,17 +7,15 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { SalesReturnPreviewState } from './useSalesReturnPreview';
+import type { SalesReturnFigures, SalesReturnPreviewState } from './useSalesReturnPreview';
 
 interface SalesReturnPreviewPanelProps {
-  state: SalesReturnPreviewState;
+  state: Omit<SalesReturnPreviewState, 'preview'> & { preview: SalesReturnFigures | undefined };
   className?: string;
 }
 
-type PreviewRow = 'grossAmount' | 'adjustment' | 'subtotal' | 'taxAmount' | 'pphAmount' | 'totalReturn' | 'arReduce' | 'credit';
-
 interface RowSpec {
-  key: PreviewRow;
+  key: keyof SalesReturnFigures;
   value: string;
   strong?: boolean;
   /** Shown with its sign (a discount share is negative). */

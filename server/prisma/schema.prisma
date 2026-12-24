@@ -2419,6 +2419,18 @@ model ApprovalRequest {
   /// resubmitted (services/approvalAuthority.ts). NULL = no rule matched then; the decision looks
   /// the active rule up instead. A super-admin may always decide.
   requiredRole   String?   @map("required_role")
+  /// Origin (PR-13.C1b), from the session that sent the content (services/approvalOrigin.ts), never the
+  /// request body. via: 'mcp' = an agent through AIRA, 'demo' = the demo generator, NULL = the screen or
+  /// an older row. mcpTokenId has no relation: a request outlives its token.
+  via            String?
+  mcpTokenId     String?   @map("mcp_token_id")
+  mcpTool        String?   @map("mcp_tool")
+  channel        String?
+  ref            String?
+  /// AIRA requests only (PR-13.A1a, mcp/requestSummary.ts): rupiah | tanpa_nilai | tidak_diketahui (CHECK
+  /// in SQL only), and a fingerprint of the draft, payment request or borrowed price it points at. NULL on older rows.
+  amountState    String?   @map("amount_state")
+  contentHash    String?   @map("content_hash")
 
   @@index([documentType, documentId])
   @@index([status])

@@ -207,9 +207,9 @@ async function loadCheckedSource(tx: Tx, body: SubmitPurchaseReturnInput) {
  * the stock, which is checked when the approval posts. Returns the payable value given back (Σ of the
  * lines' AP / Hutang Belum Ditagih value), the amount the approver sees.
  */
-export async function previewPurchaseReturnInTx(tx: Tx, body: SubmitPurchaseReturnInput): Promise<{ amount: Decimal; sourceNumber: string }> {
+export async function previewPurchaseReturnInTx(tx: Tx, body: SubmitPurchaseReturnInput): Promise<{ amount: Decimal; sourceNumber: string; source: ReturnSource }> {
   const { source } = await loadCheckedSource(tx, body);
-  return { amount: source.lines.reduce((s, l) => s.plus(l.apAmount), new Decimal(0)), sourceNumber: source.number };
+  return { amount: source.lines.reduce((s, l) => s.plus(l.apAmount), new Decimal(0)), sourceNumber: source.number, source };
 }
 
 export async function submitPurchaseReturnInTx(tx: Tx, body: SubmitPurchaseReturnInput, userId: string) {

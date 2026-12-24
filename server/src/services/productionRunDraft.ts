@@ -14,6 +14,7 @@ import { assertManualHppAllowed, resolveRunConversionCosts } from './production/
 import { getWarehouseStockMap, resolveWarehouseId } from '../utils/warehouseStock';
 import { stockKey } from './inventory/stockLocks';
 import { queueApproval } from './approvalGate';
+import type { RequestSession } from './approvalOrigin';
 import { submitProductionRunInTx } from './productionRunSubmit';
 
 type Tx = Prisma.TransactionClient;
@@ -162,7 +163,8 @@ export async function discardDraft(tx: Tx, id: string, userId: string) {
   if (res.count === 0) throw new BusinessError('Hanya draft berstatus Draft yang bisa dihapus.');
 }
 
-function parsePayload(payload: unknown): Body {
+/** The body of a stored draft, as it is posted. */
+export function parseDraftPayload(payload: unknown): Body {
   const parsed = CreateProductionRunSchema.safeParse(payload);
   if (!parsed.success) throw new BusinessError('Payload draft tidak valid: ' + (parsed.error.issues[0]?.message ?? ''));
   return parsed.data;
@@ -193,17 +195,17 @@ export async function postDraftDirect(tx: Tx, id: string, userId: string) {
   const draft = await tx.productionRunDraft.findUnique({ where: { id } });
   if (!draft) throw new BusinessError('Draft tidak ditemukan.');
   await claimDraft(tx, id, 'Posted', userId);
-  const run = await submitProductionRunInTx(tx, parsePayload(draft.payload), draft.createdById, { actingUserId: userId });
+  const run = await submitProductionRunInTx(tx, parseDraftPayload(draft.payload), draft.createdById, { actingUserId: userId });
   if (!run) throw new BusinessError('Gagal membuat data produksi.');
   await tx.productionRunDraft.update({ where: { id }, data: { postedRunId: run.id, postedRunNumber: run.runNumber } });
   return run;
 }
 
 /** Role non-bypass: klaim + antrikan approval (efek dokumen terjadi saat approve). */
-export async function postDraftForApproval(tx: Tx, id: string, userId: string) {
+export async function postDraftForApproval(tx: Tx, id: string, userId: string, session?: RequestSession) {
   const draft = await tx.productionRunDraft.findUnique({ where: { id } });
   if (!draft) throw new BusinessError('Draft tidak ditemukan.');
-  const body = parsePayload(draft.payload);
+  const body = parseDraftPayload(draft.payload);
   await claimDraft(tx, id, 'PendingApproval', userId);
   // The approval amount is the input in kg (E6-R5), as the notification labels it; lines in
   // another unit are left out.
@@ -225,6 +227,7 @@ export async function postDraftForApproval(tx: Tx, id: string, userId: string) {
     payload: draft.payload,
     amount,
     requestedBy: draft.createdById,
+    session,
     label: `Data Produksi ${draft.draftNumber}`,
   });
   await tx.productionRunDraft.update({ where: { id }, data: { approvalRequestId: request.id } });
@@ -263,7 +266,7 @@ export async function returnDraftToEditable(
   return res.count > 0;
 }
 
-/** Simpan alasan gagal posting pada draft (best-effort, hanya selagi Draft / PendingApproval). */
-export async function recordDraftError(db: Pick<Tx, 'productionRunDraft'>, id: string, message: string) {
-  await db.productionRunDraft.updateMany({ where: { id, status: 'Draft' }, data: { lastError: message } });
+/** Stores why a draft was not posted: by its id while it is a Draft, or by its request while that waits for approval. */
+export async function recordDraftError(db: Pick<Tx, 'productionRunDraft'>, draft: { id: string } | { approvalRequestId: string }, message: string): Promise<void> {
+  await db.productionRunDraft.updateMany({ where: { ...draft, status: 'id' in draft ? 'Draft' : 'PendingApproval' }, data: { lastError: message } });
 }

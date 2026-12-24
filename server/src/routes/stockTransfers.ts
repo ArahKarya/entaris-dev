@@ -5,7 +5,7 @@ import { AuthRequest, requireCap } from '../middleware/auth';
 import { hasCap } from '../services/permissionService';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { validateBody } from '../utils/validate';
-import { submitStockTransferInTx, cancelStockTransferInTx, STOCK_TRANSFER_CANCEL_INCOMPLETE } from '../services/stockTransfer';
+import { CreateStockTransferSchema, submitStockTransferInTx, cancelStockTransferInTx, STOCK_TRANSFER_CANCEL_INCOMPLETE } from '../services/stockTransfer';
 import { firstString, parseListPaging, parseSort } from '../utils/listQuery';
 import {
   buildStockTransferWhere,
@@ -15,30 +15,6 @@ import {
 } from '../services/stockTransferList';
 
 const router = Router();
-
-const TransferItemSchema = z.object({
-  itemId: z.string().uuid(),
-  quantity: z.coerce.number().positive('Qty harus > 0.'),
-  description: z.string().nullable().optional(),
-  // Optional batch picker: lock unitCost to a specific inbound batch
-  sourceMovementId: z.string().uuid().nullable().optional(),
-});
-
-const CreateTransferSchema = z.object({
-  date: z.string().min(1, 'Tanggal wajib diisi.'),
-  fromWarehouseId: z.string().uuid('Gudang asal wajib dipilih.'),
-  toWarehouseId: z.string().uuid('Gudang tujuan wajib dipilih.'),
-  notes: z.string().nullable().optional(),
-  // SJG (Surat Jalan Antar Gudang) physical-delivery metadata. Stok tetap
-  // pindah instan, field ini hanya feed PDF cetakan untuk supir.
-  nomorMobil: z.string().max(50).nullable().optional(),
-  driverName: z.string().max(200).nullable().optional(),
-  recipientName: z.string().max(200).nullable().optional(),
-  items: z.array(TransferItemSchema).min(1, 'Minimal satu item.'),
-}).refine((d) => d.fromWarehouseId !== d.toWarehouseId, {
-  message: 'Gudang asal dan tujuan harus berbeda.',
-  path: ['toWarehouseId'],
-});
 
 const UpdateHeaderSchema = z.object({
   notes: z.string().nullable().optional(),
@@ -62,7 +38,7 @@ router.get('/', async (req, res) => {
     const { where } = filter;
     const orderBy = firstString(query.sort)
       ? stockTransferOrderBy(parseSort(query.sort, STOCK_TRANSFER_SORT_FIELDS, DEFAULT_STOCK_TRANSFER_SORT))
-      : { date: 'desc' as const };
+      : [{ date: 'desc' as const }, { transferNumber: 'desc' as const }]; // the number keeps pages stable within a day
 
     const [data, total] = await Promise.all([
       prisma.stockTransfer.findMany({
@@ -109,7 +85,7 @@ router.get('/:id', async (req, res) => {
 
 // POST / — create + submit (single step for now)
 router.post('/', async (req: AuthRequest, res) => {
-  const body = validateBody(CreateTransferSchema, req.body, res);
+  const body = validateBody(CreateStockTransferSchema, req.body, res);
   if (!body) return;
 
   try {

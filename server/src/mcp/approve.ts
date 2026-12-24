@@ -16,6 +16,8 @@ export interface AiToolApprovalOutcome {
   status?: 'Approved';
   docNumber?: string;
   documentType?: string;
+  /** The request for the document that the route made: nothing is recorded until it is approved. */
+  forwardedTo?: string;
   error?: string;
   /** Error code from the handler (e.g. PERIOD_CLOSED); POST /approvals/requests/:id/approve returns it. */
   code?: string;
@@ -71,13 +73,16 @@ export async function approveQueuedToolCall(
       payload: exec.payload as unknown as Prisma.InputJsonValue,
     },
   });
+  const what = original?.confirm || original?.tool || 'Permintaan';
   await notifyUsers(prisma, {
     userIds: [request.requestedBy],
     type: 'approval_approved',
     title: 'Permintaan AIRA disetujui',
-    message: `${original?.confirm || original?.tool || 'Permintaan'} telah disetujui dan dijalankan${exec.docNumber ? ` (${exec.docNumber})` : ''}.`,
-    metadata: { kind: 'approval', requestId: request.id, documentType: request.documentType },
+    message: exec.forwardedTo
+      ? `${what} telah disetujui dan diteruskan ke persetujuan dokumen; belum tercatat sampai pengajuan dokumennya disetujui.`
+      : `${what} telah disetujui dan dijalankan${exec.docNumber ? ` (${exec.docNumber})` : ''}.`,
+    metadata: { kind: 'approval', requestId: exec.forwardedTo ?? request.id, documentType: request.documentType },
   });
   logger.info({ requestId: request.id, tool: original?.tool, approvedBy: deciderUserId, status: exec.status }, 'MCP: pengajuan AIRA disetujui + dieksekusi sebagai aktor asli');
-  return { ok: true, status: 'Approved', docNumber: exec.docNumber, documentType: request.documentType };
+  return { ok: true, status: 'Approved', docNumber: exec.docNumber, documentType: request.documentType, ...(exec.forwardedTo ? { forwardedTo: exec.forwardedTo } : {}) };
 }

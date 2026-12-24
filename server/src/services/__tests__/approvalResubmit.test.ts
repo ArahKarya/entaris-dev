@@ -158,6 +158,7 @@ describe('resubmitAmount', () => {
 });
 
 describe('applyResubmit', () => {
+  const ORIGIN = { via: null, mcpTokenId: null, mcpTool: null, channel: null, ref: null };
   const fakeDb = (count: number, row: unknown = { id: 'req-1', status: 'Pending' }) => {
     const updateMany = vi.fn(async () => ({ count }));
     const findUniqueOrThrow = vi.fn(async () => row);
@@ -170,17 +171,17 @@ describe('applyResubmit', () => {
     const { db, updateMany, findUniqueOrThrow } = fakeDb(1, row);
     const rawPayload = { date: '2026-05-04', items: [{ amount: 9 }], extra: 'kept' };
 
-    await expect(applyResubmit(db, 'req-1', rawPayload, 1200, 'Direktur')).resolves.toBe(row);
+    await expect(applyResubmit(db, 'req-1', rawPayload, 1200, 'Direktur', ORIGIN)).resolves.toBe(row);
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: 'req-1', status: 'NeedsRevision' },
-      data: { payload: rawPayload, amount: 1200, requiredRole: 'Direktur', status: 'Pending', rejectedBy: null, decidedAt: null },
+      data: { payload: rawPayload, amount: 1200, requiredRole: 'Direktur', ...ORIGIN, status: 'Pending', rejectedBy: null, decidedAt: null },
     });
     expect(findUniqueOrThrow).toHaveBeenCalledWith({ where: { id: 'req-1' } });
   });
 
   it('throws STALE_STATUS when the request is no longer NeedsRevision, without reading it back', async () => {
     const { db, findUniqueOrThrow } = fakeDb(0);
-    const err = await applyResubmit(db, 'req-1', { a: 1 }, 5, null).catch((e) => e);
+    const err = await applyResubmit(db, 'req-1', { a: 1 }, 5, null, ORIGIN).catch((e) => e);
     expect(err).toBeInstanceOf(BusinessError);
     expect(err).toMatchObject({ code: 'STALE_STATUS', message: 'Pengajuan sudah diproses.' });
     expect(findUniqueOrThrow).not.toHaveBeenCalled();
