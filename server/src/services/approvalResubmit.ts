@@ -174,7 +174,8 @@ export async function productionRunResubmitCostError(
 // at once, or decided) gets STALE_STATUS instead of being overwritten. The row is read back after
 // the update because the route answers with it and the audit trail takes its id from that answer.
 // `requiredRole` is the role the new amount needs (approvalAuthority.snapshotRequiredRoleInTx);
-// `origin` replaces the first one, because the content now comes from this session.
+// `origin` replaces the first one, because the content now comes from this session; its scheduledBy is
+// the same person (approvalOrigin.assertSameScheduleMaker, checked by the route).
 export async function applyResubmit(
   db: Db, requestId: string, rawPayload: Prisma.InputJsonValue, amount: number, requiredRole: string | null, origin: RequestOrigin,
 ): Promise<ApprovalRequest> {

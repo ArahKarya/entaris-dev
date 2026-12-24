@@ -37,7 +37,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
         ],
       },
     });
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || user.isServiceAccount) {
       return res.status(401).json({ error: 'Email atau password salah.' });
     }
 

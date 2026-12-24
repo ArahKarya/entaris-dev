@@ -19,10 +19,10 @@ import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { approvalMatchView } from '../services/purchaseInvoiceMatch';
 import { receiptLineBillingView } from '../services/purchaseBilling';
-import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_OWN_CONFIRM, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_OWN_CONFIRM, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx, APPROVAL_SCHEDULE_OWNER } from '../services/approvalAuthority';
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
-import { requestOriginInTx } from '../services/approvalOrigin';
+import { requestOriginInTx, assertSameScheduleMaker } from '../services/approvalOrigin';
 import { listApprovalRequests, parseApprovalRequestQuery, readSameRequests } from '../services/approvalRequestList';
 import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from '../services/approvalRequestDocument';
 import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
@@ -351,14 +351,14 @@ router.post('/requests', async (req: AuthRequest, res) => {
 // (AIRA_EXECUTION_IN_FLIGHT) or a call known to be recorded (AIRA_ALREADY_RECORDED), or a person asks for a
 // revision of an AIRA request that already ran (AIRA_REQUEST_ALREADY_RAN), or an option of the Admin holds an agent's request (AIRA_REQUEST_HELD,
 // AIRA_GUARDS_UNREADABLE), or the time for the requester's own press has passed (AIRA_CONFIRM_EXPIRED); 403 when the approver may not decide this request
-// (services/approvalAuthority.ts: own request, other required role, no approvals right, an agent on a
+// (services/approvalAuthority.ts: own request, a schedule of their own, other required role, no approvals right, an agent on a
 // request that needs a person, anybody but the requester on one waiting for their press) or lacks a
 // right the document needs (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN; a manual
 // production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); 503 when the COMMIT got no
 // answer (OUTCOME_UNCERTAIN: a 4xx would say that nothing happened); every other failure,
 // PERIOD_LOCKED included, stays 400.
 const FORBIDDEN_DECISION_CODES: ReadonlySet<string> = new Set([
-  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_ROLE_REQUIRED, APPROVAL_HUMAN_ONLY, APPROVAL_OWN_CONFIRM, AIRA_CONFIRM_NOT_ALLOWED,
+  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_SCHEDULE_OWNER, APPROVAL_ROLE_REQUIRED, APPROVAL_HUMAN_ONLY, APPROVAL_OWN_CONFIRM, AIRA_CONFIRM_NOT_ALLOWED,
   PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
 ]);
 const CONFLICT_DECISION_CODES: ReadonlySet<string> = new Set([
@@ -461,6 +461,7 @@ router.put('/requests/:id/resubmit', async (req: AuthRequest, res) => {
     if (request.requestedBy !== req.user!.userId) {
       return res.status(403).json({ error: 'Bukan pengajuan Anda.' });
     }
+    await assertSameScheduleMaker(prisma, req.user, request.scheduledBy);
     if (request.status !== 'NeedsRevision') {
       return res.status(400).json({ error: 'Hanya pengajuan berstatus Perlu Revisi yang dapat diajukan ulang.' });
     }
@@ -486,7 +487,8 @@ router.put('/requests/:id/resubmit', async (req: AuthRequest, res) => {
     logger.info({ requestId: request.id, by: req.user!.userId }, 'Approval resubmitted');
     res.json(updated);
   } catch (error) {
-    // Resubmitted or decided by someone else since the status check above, or an agent at its pending limit.
+    // Resubmitted or decided by someone else since the status check above, an agent at its pending limit,
+    // or a schedule of another person.
     if (error instanceof BusinessError && (error.code === STALE_STATUS || error.status === 409)) {
       return res.status(409).json({ error: error.message, code: error.code });
     }

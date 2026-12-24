@@ -264,6 +264,7 @@
       "inactive": "Nonaktif"
     },
     "never": "Belum pernah",
+    "serviceAccount": "Akun layanan, tidak bisa login",
     "telegram": {
       "linked": "Tertaut",
       "notLinked": "Belum"

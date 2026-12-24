@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { pushTelegram, pushTelegramToUser, isPersonalTelegramOn } from './telegramService';
 import { hasCap } from './permissionService';
+import { PEOPLE_ONLY } from './serviceAccount';
 import { businessToday, daysOverdue, purchaseOrderOverdueWhere } from './purchaseOrderOverdue';
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -16,6 +17,10 @@ interface NotifyOpts {
   skipTelegram?: boolean;
   /** Text for Telegram when the in-app message is longer than Telegram takes. */
   telegramMessage?: string;
+  /** An approval_pending its reader cannot decide with a button. */
+  withoutApprovalButtons?: boolean;
+  /** Not mirrored to the Telegram group: another notice about the same thing is, or it only concerns its readers. */
+  withoutGroup?: boolean;
 }
 
 interface NotifyInput {
@@ -77,7 +82,7 @@ export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts)
             const buttons = input.type === 'approval_pending' && !!requestId && linked.length > 0 && (await decidableOnTelegram(requestId));
             for (const u of linked) {
               if (u.telegramChatId) {
-                const withApprovalButtons = buttons && (await hasCap(u.role, 'approval.decide'));
+                const withApprovalButtons = buttons && !opts?.withoutApprovalButtons && (await hasCap(u.role, 'approval.decide'));
                 const own = isPrivateChatId(u.telegramChatId) ? input.privateChat : undefined;
                 void pushTelegramToUser({
                   chatId: u.telegramChatId,
@@ -93,7 +98,7 @@ export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts)
           }
           // Mirror grup (opsional) utk pengumuman broadcast.
           const broadcastTypes = ['approval_pending', 'invoice_overdue', 'low_stock', 'guarantee_due'];
-          if (broadcastTypes.includes(input.type)) {
+          if (broadcastTypes.includes(input.type) && !opts?.withoutGroup) {
             void pushTelegram({ type: input.type, title: input.title, message: input.groupMessage ?? input.message });
           }
         } catch { /* never throw */ }
@@ -114,7 +119,7 @@ export async function notifyRole(
   try {
     const roleList = Array.isArray(roles) ? roles : [roles];
     const users = await prisma.user.findMany({
-      where: { isActive: true, role: { in: roleList as any } },
+      where: { ...PEOPLE_ONLY, isActive: true, role: { in: roleList as any } },
       select: { id: true },
     });
     const userIds = users
@@ -148,7 +153,7 @@ export async function runNotificationChecks(): Promise<{ created: number }> {
   const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
   const targetUsers = await prisma.user.findMany({
-    where: { isActive: true, role: { in: ['Admin', 'Accountant'] } },
+    where: { ...PEOPLE_ONLY, isActive: true, role: { in: ['Admin', 'Accountant'] } },
     select: { id: true },
   });
   const userIds = targetUsers.map((u) => u.id);

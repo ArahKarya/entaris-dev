@@ -16,7 +16,7 @@ Siapa yang memutuskan per tahap:
 - `SUBMITTED`: atasan langsung pengaju (snapshot `supervisorId`).
 - `PENDING_FINANCE`: user dengan izin `payment_request` edit (Keuangan). Pada tahap ini Keuangan menetapkan akun biaya per baris (`payreq_set_accounts` atau `lineAccounts` saat approve). Saat Keuangan menyetujui, sistem mencari aturan approval aktif documentType `PaymentRequest` dengan `minAmount` tertinggi yang ≤ total; ada → `PENDING_DIRECTOR` (`directorRole` dari aturan), tidak ada → `APPROVED`.
 - `PENDING_DIRECTOR`: role dari aturan (atau super-admin).
-- Tidak seorang pun, termasuk super-admin, boleh memproses pengajuannya sendiri.
+- Tidak seorang pun, termasuk super-admin, boleh memproses pengajuannya sendiri. Jadwal (AIRA Otomatis) tidak bisa membuat, memutus, membayar, atau mengatur akun pengajuan dana siapa pun: 403 `SERVICE_ACCOUNT_FIXED`.
 
 **Langkah AIRA yang umum:** `payreqtype_list` (pilih jenis) → `payreq_create` (draf) → `payreq_update` bila perlu → `payreq_submit` → pemantauan `payreq_get`/`payreq_list scope=approvals` → penyetuju `payreq_approve` / `payreq_reject` / `payreq_return` → Keuangan `payreq_pay`.
 

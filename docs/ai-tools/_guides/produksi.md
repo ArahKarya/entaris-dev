@@ -23,7 +23,7 @@ DATA PRODUKSI (ProductionRun, nomor run) -> prod_run_list / prod_run_get
 
 Status draft: `Draft`, `PendingApproval`, `Posted`, `Discarded` (yang terakhir tidak tampil di daftar). Hanya draft berstatus `Draft` yang bisa diubah/dibuang/diposting. Status run: aktif atau `isCancelled`.
 
-Siapa yang boleh mengubah/membuang/memposting draft: **pembuat draft** atau pemegang capability `approval.bypass`. Siapa pun yang punya izin `production` dapat MELIHAT semua draft.
+Siapa yang boleh mengubah/membuang/memposting draft: **pembuat draft** atau pemegang capability `approval.bypass`. Draft dari jadwal (AIRA Otomatis) hanya bisa dikelola jadwal yang tokennya dibuat orang yang sama, selain itu 409 `SCHEDULE_OTHER_MAKER`. Siapa pun yang punya izin `production` dapat MELIHAT semua draft.
 
 Pada saat simpan draft sistem hanya menghitung `warnings` (mis. stok input kurang); cek stok keras baru terjadi saat posting. Bila posting gagal (mis. stok tidak cukup), draft tetap `Draft` dan alasannya disimpan di `lastError`. Klaim draft atomik (`updateMany where status Draft`), jadi dua posting bersamaan tidak akan menghasilkan dua run.
 

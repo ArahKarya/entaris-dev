@@ -13,6 +13,7 @@ import {
 } from '../utils/schemas';
 import { logger } from '../lib/logger';
 import { assertSalesOwner } from '../services/crm/salesOwner';
+import { isServiceAccount } from '../services/serviceAccount';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
   buildInquiryWhere,
@@ -136,6 +137,8 @@ router.post('/', async (req: AuthRequest, res) => {
       // No GL or stock effect: the year only numbers the document, so the period lock does not apply.
       const fy = await getOpenFiscalYear(tx, date, { ignoreLock: true });
       const inquiryNumber = await generateDocumentNumber(tx, 'INQ', date, fy.id);
+      // A follow-up owned by the service account would remind nobody.
+      const madeBy = (await isServiceAccount(req.user!.userId, tx)) ? null : req.user!.userId;
       return tx.inquiry.create({
         data: {
           inquiryNumber,
@@ -150,7 +153,7 @@ router.post('/', async (req: AuthRequest, res) => {
           itemsText: body.itemsText || null,
           notes: body.notes || null,
           followUpDate: body.followUpDate ? new Date(body.followUpDate) : null,
-          salesOwnerId: body.salesOwnerId === undefined ? req.user!.userId : body.salesOwnerId,
+          salesOwnerId: body.salesOwnerId === undefined ? madeBy : body.salesOwnerId,
           fiscalYearId: fy.id,
           createdBy: req.user!.userId,
           items: body.items && body.items.length > 0

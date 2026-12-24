@@ -13,7 +13,7 @@ type Tx = Prisma.TransactionClient;
 
 /** The session a request is made in: `req.user`. */
 export type RequestSession = TokenPayload;
-export type RequestOrigin = Pick<ApprovalRequest, 'via' | 'mcpTokenId' | 'mcpTool' | 'channel' | 'ref'>;
+export type RequestOrigin = Pick<ApprovalRequest, 'via' | 'mcpTokenId' | 'mcpTool' | 'channel' | 'ref' | 'scheduledBy'>;
 
 /** With the option batas_pending on, how many requests of one person may wait at once. */
 export const PENDING_LIMIT = 20;
@@ -27,6 +27,26 @@ const FROM_AGENT = [{ via: 'mcp' }, { documentType: { startsWith: AI_TOOL_DOC_PR
 
 /** Added after the requester's name in the notification of a document. */
 export const viaAiraNote = (session: Pick<RequestSession, 'via'> | undefined): string => (session?.via === 'mcp' ? ' (diajukan lewat AIRA)' : '');
+
+/** Another person made the schedule this request, draft or token belongs to (409). */
+export const SCHEDULE_OTHER_MAKER = 'SCHEDULE_OTHER_MAKER';
+
+/** Who made the schedule a call came from, by its token; null for every other session. */
+export async function scheduleMaker(db: Pick<Tx, 'mcpToken'>, session: RequestSession | undefined): Promise<string | null> {
+  if (session?.via !== 'mcp' || !session.mcpTokenId) return null;
+  const token = await db.mcpToken.findUnique({ where: { id: session.mcpTokenId }, select: { tokenKind: true, createdById: true } });
+  return token?.tokenKind === 'jadwal' ? token.createdById : null;
+}
+
+/**
+ * For what only its own maker may change or submit again. All schedules act as one service account, so
+ * that account being the maker is not enough: `scheduledBy` would become the maker of the later
+ * schedule, and the first one could approve their own content.
+ */
+export async function assertSameScheduleMaker(db: Pick<Tx, 'mcpToken'>, session: RequestSession | undefined, scheduledBy: string | null): Promise<void> {
+  if ((await scheduleMaker(db, session)) === scheduledBy) return;
+  throw new BusinessError('Ini dibuat jadwal milik orang lain, jadi hanya jadwal buatan orang itu yang bisa mengubah atau mengajukannya. Jangan membuat salinannya; beri tahu pembuat jadwalnya.', SCHEDULE_OTHER_MAKER, 409);
+}
 
 async function assertRoomForRequest(tx: Tx, requestedBy: string, now: Date): Promise<void> {
   const { on, readable } = await readAiraSwitches(tx);
@@ -55,5 +75,6 @@ export async function requestOriginInTx(tx: Tx, session: RequestSession | undefi
     mcpTool: session?.mcpTool ?? null,
     channel: session?.mcpChannel ?? null,
     ref: session?.mcpRef ?? null,
+    scheduledBy: await scheduleMaker(tx, session),
   };
 }

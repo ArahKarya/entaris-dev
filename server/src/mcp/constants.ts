@@ -7,7 +7,8 @@ export const ASSERTION_FUTURE_SKEW_SEC = 30;
 /** Nonce disimpan sampai ts + TTL + skew supaya replay di dalam jendela tetap tertolak. */
 export const NONCE_RETENTION_SEC = ASSERTION_TTL_SEC + ASSERTION_FUTURE_SKEW_SEC;
 
-export const ASSERTION_CHANNELS = ['whatsapp', 'telegram', 'panel', 'cli'] as const;
+/** jadwal: a call no person is chatting for. A label from the engine, except on a token of kind jadwal, which always has it. */
+export const ASSERTION_CHANNELS = ['whatsapp', 'telegram', 'panel', 'cli', 'jadwal'] as const;
 export type AssertionChannel = (typeof ASSERTION_CHANNELS)[number];
 
 /** Level AIRA per user. */

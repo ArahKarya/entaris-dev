@@ -137,6 +137,8 @@ export interface PolicyInput {
   pinned: boolean;
   airaTier: string | null | undefined;
   groupFloor: boolean;
+  /** The route will ask for approval of the document: one of DOCUMENT_APPROVAL_TOOLS and a role without approval.bypass. */
+  documentApproval?: boolean;
   /** Limits of the token (mcp/tokenLimits.ts): highest level (null = the person's own) and toolsets (empty = all). */
   maxTier?: string | null;
   toolsets?: readonly string[];
@@ -162,6 +164,7 @@ const NO_GUARDS: ReadonlySet<AiraSwitchKey> = new Set();
 export function decideTool({ tool, pinned, airaTier, groupFloor, documentApproval, maxTier, toolsets = [], guards = NO_GUARDS, args }: PolicyInput): PolicyVerdict {
   // Before the table, reads included: the token does not reach this tool at all.
   if (toolsets.length > 0 && !(tool.toolset && toolsets.includes(tool.toolset))) return { decision: 'deny', reason: 'toolset' };
+  if (tool.risk === 'read') return { decision: 'execute' };
   // 1
   const lock = humanOnlyLock(tool.name, args);
   if (lock && guards.has(lock.option)) return { decision: 'deny', reason: 'human_only', lock };

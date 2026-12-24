@@ -59,8 +59,8 @@ const matches = (obj: any, where: any): boolean =>
   });
 
 const USERS = [
-  { id: 'emp-budi', fullName: 'Budi Santoso' },
-  { id: 'emp-sari', fullName: 'Sari Dewi' },
+  { id: 'emp-budi', fullName: 'Budi Santoso', isServiceAccount: false },
+  { id: 'emp-sari', fullName: 'Sari Dewi', isServiceAccount: false },
 ];
 const REQUESTS = [
   { id: 'pd-sari', number: 'PD-1', requesterId: 'emp-sari', settlementStatus: 'OPEN', type: { kind: 'CASH_ADVANCE' } },

@@ -8,6 +8,7 @@
 import { prisma } from '../../lib/prisma';
 import { logger } from '../../lib/logger';
 import { notifyUsers } from '../notificationService';
+import { PEOPLE_ONLY } from '../serviceAccount';
 import { can } from '../permissionService';
 import { businessDateOf, businessIsoWeekday, businessMinuteOfDay, parseClock } from './businessDate';
 import { loadFollowups, type FollowupItem, type FollowupResult } from './followups';
@@ -64,7 +65,7 @@ export function formatReminder(result: FollowupResult): { title: string; message
 }
 
 async function recipients(): Promise<string[]> {
-  const users = await prisma.user.findMany({ where: { isActive: true }, select: { id: true, role: true } });
+  const users = await prisma.user.findMany({ where: { ...PEOPLE_ONLY, isActive: true }, select: { id: true, role: true } });
   const allowed: string[] = [];
   for (const u of users) {
     if (await can(u.role, 'crm', 'view')) allowed.push(u.id);

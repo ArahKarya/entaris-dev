@@ -51,6 +51,7 @@ export interface EditableUser {
   airaEnabled?: boolean;
   airaTier?: AiraTier;
   airaJabatan?: string | null;
+  isServiceAccount?: boolean;
 }
 
 
@@ -105,6 +106,7 @@ interface UserFormProps {
 function UserForm({ editUser, onClose, onBusyChange }: UserFormProps) {
   const { t } = useTranslation(["shell", "common"]);
   const isEdit = !!editUser;
+  const isService = !!editUser?.isServiceAccount;
   const queryClient = useQueryClient();
   const [form, setForm] = useState<UserFormValues>(() =>
     editUser
@@ -134,7 +136,7 @@ function UserForm({ editUser, onClose, onBusyChange }: UserFormProps) {
 
   // Atasan langsung: approver tahap 1 Pengajuan Pembayaran (tidak boleh diri sendiri).
   const { data: supervisorOptions = [] } = useQuery<
-    Array<{ id: string; fullName: string; isActive: boolean }>
+    Array<{ id: string; fullName: string; isActive: boolean; isServiceAccount?: boolean }>
   >({
     queryKey: ["users", "supervisor-options"],
     queryFn: async () =>
@@ -263,7 +265,7 @@ function UserForm({ editUser, onClose, onBusyChange }: UserFormProps) {
             <SelectContent>
               <SelectItem value={NO_SUPERVISOR}>{t("common:labels.none")}</SelectItem>
               {supervisorOptions
-                .filter((u) => u.id !== editUser?.id && (u.isActive || u.id === supervisorId))
+                .filter((u) => u.id !== editUser?.id && !u.isServiceAccount && (u.isActive || u.id === supervisorId))
                 .map((u) => (
                   <SelectItem key={u.id} value={u.id}>
                     {u.fullName}
@@ -273,19 +275,21 @@ function UserForm({ editUser, onClose, onBusyChange }: UserFormProps) {
           </Select>
         )}
       </Field>
-      <Field
-        label={t("userForm.password")}
-        required={!isEdit}
-        error={errors.password}
-        hint={isEdit ? t("userForm.passwordHintEdit") : t("userForm.passwordHintNew")}
-      >
-        <Input
-          type="password"
-          value={form.password}
-          onChange={(e) => set("password", e.target.value)}
-          autoComplete="new-password"
-        />
-      </Field>
+      {!isService && (
+        <Field
+          label={t("userForm.password")}
+          required={!isEdit}
+          error={errors.password}
+          hint={isEdit ? t("userForm.passwordHintEdit") : t("userForm.passwordHintNew")}
+        >
+          <Input
+            type="password"
+            value={form.password}
+            onChange={(e) => set("password", e.target.value)}
+            autoComplete="new-password"
+          />
+        </Field>
+      )}
 
       <fieldset className="grid gap-3 rounded-lg border border-border p-3">
         <legend className="px-1 text-sm font-medium text-foreground">{t("userForm.airaLegend")}</legend>
@@ -314,7 +318,7 @@ function UserForm({ editUser, onClose, onBusyChange }: UserFormProps) {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {(Object.keys(TIER_LABEL) as AiraTier[]).map((tier) => (
+                    {(Object.keys(TIER_LABEL) as AiraTier[]).filter((tier) => !isService || tier !== "direct").map((tier) => (
                       <SelectItem key={tier} value={tier}>
                         {t(`userForm.tiers.${tier}`)}
                       </SelectItem>

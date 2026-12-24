@@ -60,7 +60,7 @@ beforeEach(() => {
   // Reaching the transaction means the gate let the request through.
   $transaction.mockRejectedValue(new BusinessError('handler reached', 'REACHED'));
   findUnique.mockReset();
-  findUnique.mockResolvedValue({ id: 'r1', documentType: 'ProductionRun', status: 'NeedsRevision', requestedBy: 'u1' });
+  findUnique.mockResolvedValue({ id: 'r1', documentType: 'ProductionRun', status: 'NeedsRevision', requestedBy: 'u1', scheduledBy: null });
   update.mockReset();
   update.mockResolvedValue({ count: 1 });
 });

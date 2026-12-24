@@ -466,12 +466,15 @@
       "kind": "Token type",
       "kinds": {
         "banyak_orang": "Several people (AIRA engine)",
-        "satu_orang": "One person (personal AI client)"
+        "satu_orang": "One person (personal AI client)",
+        "jadwal": "Schedule (agent without a person in the chat)"
       },
       "kindHint": {
         "banyak_orang": "Every call must be signed with the signing secret and name the person.",
-        "satu_orang": "No signature: whoever holds this token works as that person."
+        "satu_orang": "No signature: whoever holds this token works as that person.",
+        "jadwal": "Every call must be signed and name the service account AIRA Otomatis."
       },
+      "scheduleNote": "This token works as the service account AIRA Otomatis, at level Standard at most; its rights follow the role of that account in User Management. Requests it submits have to be approved by somebody other than the person who created this token. Schedules that already run in the name of a person do not change.",
       "people": "May act for",
       "person": "Acts as",
       "allUsers": "All AIRA users",

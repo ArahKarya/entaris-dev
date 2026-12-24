@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AIRA_SUMMARY_TYPE, bellLink, notificationLink } from './notificationNav';
 
 describe('AIRA daily summary', () => {
@@ -7,5 +7,21 @@ describe('AIRA daily summary', () => {
     expect(bellLink(n, 'Admin')).toBe('/notifications?type=aira_daily_summary');
     expect(notificationLink(n, 'Admin')).toBe('/settings?tab=agentic&summary=true');
     expect(bellLink({ type: 'low_stock' }, 'Admin')).toBe('/inventory');
+  });
+});
+
+const as = (caps: string[]) => vi.stubGlobal('localStorage', {
+  getItem: () => JSON.stringify({ id: 'u', role: 'Direktur', permissions: { approvals: { view: true, edit: true } }, caps }),
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('notificationLink of a waiting request', () => {
+  it('opens the approvals page for whoever decides it, whatever their role is called', () => {
+    as(['approval.decide']);
+    expect(notificationLink({ type: 'approval_pending', metadata: { documentType: 'PurchaseInvoice' } }, 'Direktur')).toBe('/approvals');
+    // What became of their own request is still shown in the module.
+    expect(notificationLink({ type: 'approval_approved', metadata: { documentType: 'ProductionRun' } }, 'Direktur')).toBe('/inventory');
+    as([]);
+    expect(notificationLink({ type: 'approval_pending', metadata: {} }, 'Direktur')).toBe('/purchase');
   });
 });

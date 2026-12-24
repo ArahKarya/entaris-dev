@@ -223,10 +223,7 @@ d('AIRA guard options: what they do', () => {
   it('tahan_sesudah_tak_pasti: a call that would wait anyway is held as well, and the approver reads why', withBooks(async ({ tx, admin, token, entry, posted }) => {
     const approver = await airaAdmin(tx, 'direct');
     const agent = await mcpToken(approver);
-    // notifyAdmins looks for the role key Admin.
-    const { userId: reader } = await createCapUser(tx, []);
-    await tx.user.update({ where: { id: reader }, data: { role: 'Admin' } });
-    const noticeOf = async (requestId: string) => (await tx.notification.findFirstOrThrow({ where: { userId: reader, metadata: { path: ['requestId'], equals: requestId } } })).message;
+    const noticeOf = async (requestId: string) => (await tx.notification.findFirstOrThrow({ where: { userId: approver.userId, metadata: { path: ['requestId'], equals: requestId } } })).message;
     const group = { uid: admin.userId, ch: 'telegram' as const, gf: true };
     const inGroup = async (amount: number) => (await mcp.call(token, 'je_create', { ...entry(amount), sudahDicek: true }, group)).body;
     const decide = async (id: string) => (await mcp.call(agent, 'appr_approve', { id, notes: 'Sudah dicek, lanjutkan' })).body;

@@ -1302,6 +1302,7 @@
       "accessNote": "Pembuat draft atau pemegang approval.bypass.",
       "errors": [
         "403: hanya pembuat draft yang boleh menghapusnya",
+        "409 SCHEDULE_OTHER_MAKER: draft ini dibuat jadwal (AIRA Otomatis) yang tokennya dibuat orang lain; hanya jadwal buatan orang itu, atau pemegang approval.bypass, yang bisa mengelolanya. Jangan membuat salinannya",
         "404: draft tidak ditemukan",
         "400: draft bukan berstatus Draft"
       ],
@@ -17385,6 +17386,7 @@
         "Pengajuan berstatus Pending (diklaim atomik: dua keputusan bersamaan tidak pernah sama-sama dijalankan)."
       ],
       "errors": [
+        "403 APPROVAL_SCHEDULE_OWNER: pengajuan ini berasal dari jadwal yang tokennya dibuat aktor (pengaju AIRA Otomatis); harus disetujui orang lain, juga bila aktor super-admin. Menolaknya boleh",
         "403 APPROVAL_SELF_DECISION: pengajuan ini diajukan oleh aktor sendiri (termasuk permintaan AIRA milik pemilik akun AIRA); minta pemutus lain. Super-admin boleh memutus pengajuannya sendiri hanya dengan notes berisi alasan minimal 10 karakter, yang dicatat di jejak audit; pengajuan tetap Pending",
         "403 APPROVAL_ROLE_REQUIRED: aturan approval mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending",
         "403 APPROVAL_NOT_PERMITTED: aktor tidak aktif atau tidak punya izin modul approvals (edit) dan capability approval.decide",
@@ -23442,7 +23444,7 @@
           "in": "body",
           "type": "uuid",
           "required": false,
-          "description": "PIC sales (lihat crm_sales_users). Saat membuat, kosong = pembuat; saat mengubah, kosong = tidak berubah."
+          "description": "PIC sales (lihat crm_sales_users). Saat membuat, kosong = pembuat, atau tanpa PIC bila dibuat jadwal (AIRA Otomatis); saat mengubah, kosong = tidak berubah."
         }
       ],
       "output": {
@@ -24478,6 +24480,7 @@
       ],
       "errors": [
         "403: hanya pembuat draft yang boleh memostingnya",
+        "409 SCHEDULE_OTHER_MAKER: draft ini dibuat jadwal (AIRA Otomatis) yang tokennya dibuat orang lain; hanya jadwal buatan orang itu, atau pemegang approval.bypass, yang bisa mengelolanya. Jangan membuat salinannya",
         "400: stok input tidak cukup (draft tetap Draft, lastError terisi)",
         "404: draft tidak ditemukan",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
@@ -25086,6 +25089,7 @@
         "400 PR_INVOICE_REQUEST_INVALID: purchaseInvoiceId hanya untuk jenis VENDOR_PAYMENT, Supplier Invoice yang sama, invoiceAmount > 0, dan lines kosong",
         "400 PR_INVOICE_NOT_OPEN: Invoice Pembelian tidak ditemukan, sudah lunas, draf, atau dibatalkan",
         "400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya)",
+        "403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa mengajukan dana; pengajuannya harus atas nama orang yang mempertanggungjawabkannya",
         "403 PR_INVOICE_FORBIDDEN: purchaseInvoiceId butuh izin melihat Invoice Pembelian (purchase_invoice view)",
         "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
       ],
@@ -25191,7 +25195,8 @@
         "409 VENDOR_BILL_DUPLICATE: ada Invoice Pembelian terbuka dari Supplier yang sama dengan nominal ±1% dan tanggal ±60 hari. Tampilkan payreq_get duplicateBills kepada pengguna; ulangi dengan duplicateReason dan duplicateInvoices hanya bila pengguna menyatakan tagihannya berbeda dan memberi alasannya",
         "400 PR_INVOICE_NOT_OPEN: Invoice Pembelian tidak ditemukan, sudah lunas, draf, atau dibatalkan; kembalikan atau tolak pengajuannya",
         "400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya); kembalikan untuk direvisi (payreq_return)",
-        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
+        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka",
+        "403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal"
       ],
       "related": [
         "payreq_reject",
@@ -25412,7 +25417,8 @@
         "400 PR_INVOICE_NOT_OPEN: Invoice Pembelian tidak ditemukan, sudah lunas, draf, atau dibatalkan (misalnya dibayar lebih dulu lewat modul Pembayaran); pengajuannya dibatalkan pengaju",
         "400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya); ajukan ulang sebesar sisanya",
         "400 PAYMENT_ALLOCATION_AFTER_PAYMENT: paymentDate sebelum tanggal Invoice Pembelian",
-        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
+        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka",
+        "403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal"
       ],
       "related": [
         "payreq_set_accounts",
@@ -25468,7 +25474,8 @@
       "accessNote": "Hak memutuskan bergantung tahap: SUBMITTED = atasan langsung pengaju; PENDING_FINANCE = user dengan izin payment_request edit (Keuangan); PENDING_DIRECTOR = role dari aturan approval PaymentRequest (atau super-admin). Tidak ada yang boleh memproses pengajuannya sendiri.",
       "errors": [
         "400: Alasan wajib diisi (minimal 3 karakter)",
-        "400: tidak berwenang / pengajuan sendiri"
+        "400: tidak berwenang / pengajuan sendiri",
+        "403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal"
       ],
       "related": [
         "payreq_approve",
@@ -25523,7 +25530,8 @@
       "accessNote": "Hak memutuskan bergantung tahap: SUBMITTED = atasan langsung pengaju; PENDING_FINANCE = user dengan izin payment_request edit (Keuangan); PENDING_DIRECTOR = role dari aturan approval PaymentRequest (atau super-admin). Tidak ada yang boleh memproses pengajuannya sendiri.",
       "errors": [
         "400: Alasan wajib diisi",
-        "400: tidak berwenang / pengajuan sendiri"
+        "400: tidak berwenang / pengajuan sendiri",
+        "403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal"
       ],
       "related": [
         "payreq_update",
@@ -25600,7 +25608,8 @@
       "accessNote": "Tahap atasan: atasan langsung pengaju (snapshot settlementSupervisor). Tahap Keuangan memakai settlement/post.",
       "errors": [
         "400: Tahap Keuangan diselesaikan dengan memposting",
-        "400: bukan atasan yang berwenang / pertanggungjawaban sendiri"
+        "400: bukan atasan yang berwenang / pertanggungjawaban sendiri",
+        "403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal"
       ],
       "related": [
         "payreq_settlement_return",
@@ -25765,7 +25774,8 @@
         "400: tanggal belanja sebuah baris sesudah settlementDate",
         "400 FISCAL_YEAR_MISSING: belum ada tahun buku untuk bulan belanja atau settlementDate",
         "400 PERIOD_LOCKED: settlementDate belum tiba, atau hari pertama periode terbuka belum tiba (period_lock_get)",
-        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
+        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka",
+        "403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal"
       ],
       "related": [
         "payreq_settlement_preview",
@@ -25896,6 +25906,9 @@
       "accessNote": "Atasan (tahap SUBMITTED) atau Keuangan (tahap PENDING_FINANCE).",
       "related": [
         "payreq_settlement_save"
+      ],
+      "errors": [
+        "403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal"
       ]
     },
     {
@@ -31230,6 +31243,7 @@
         "400: tipe dokumen tidak didukung",
         "400: data invoice tidak valid, termasuk potongan header yang tidak sama dengan jumlah potonganItem per baris",
         "403: bukan pengajuan Anda",
+        "409 SCHEDULE_OTHER_MAKER: pengajuan ini berasal dari jadwal (AIRA Otomatis) yang tokennya dibuat orang lain; hanya jadwal buatan orang itu yang bisa mengajukannya ulang. Status tetap Perlu Revisi; jangan membuat salinannya",
         "403 NEGATIVE_STOCK_FORBIDDEN: payload ProductionRun meminta bypass stok minus (allowNegativeStock) tanpa capability inventory.negative_stock; status tetap Perlu Revisi",
         "409 STALE_STATUS: pengajuan berubah status sejak dibaca (diajukan ulang/diputuskan bersamaan); tidak ada perubahan",
         "400 PRODUCTION_COST_STANDARD_INVALID / 403 PRODUCTION_COST_ADHOC_FORBIDDEN: payload ProductionRun memuat standar biaya yang tidak valid, atau baris biaya ad-hoc tanpa capability production.cost_adhoc pada pengaju ulang; status tetap Perlu Revisi",
@@ -34817,6 +34831,7 @@
       ],
       "errors": [
         "403: hanya pembuat draft yang boleh mengubahnya",
+        "409 SCHEDULE_OTHER_MAKER: draft ini dibuat jadwal (AIRA Otomatis) yang tokennya dibuat orang lain; hanya jadwal buatan orang itu, atau pemegang approval.bypass, yang bisa mengelolanya. Jangan membuat salinannya",
         "404: draft tidak ditemukan",
         "400: draft bukan berstatus Draft",
         "400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi",
@@ -35391,7 +35406,8 @@
         "400: tahap tidak sesuai",
         "400: akun bukan akun detail aktif",
         "400 PR_ACCRUED: beban sudah dibukukan; batalkan pengajuannya lalu ajukan ulang",
-        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
+        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka",
+        "403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal"
       ],
       "related": [
         "coa_flat",

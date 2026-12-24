@@ -11,7 +11,7 @@ import { approvalsLink, entarisLink } from '../services/approvalGate';
 import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
 import { canRunOwnRequests, HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
-import { notifyAdmins, notifyUsers } from '../services/notificationService';
+import { notifyApprovers, notifyUsers } from '../services/approvalNotice';
 import { redactSecrets } from '../utils/redact';
 import { toolShape } from './args';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
@@ -158,14 +158,12 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
   }
   const asked = `${input.heldBy === 'tahan_sesudah_tak_pasti' ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}`;
   const footer = link ? `\n\n🔗 Buka & proses: ${link}` : '';
-  await notifyAdmins({
-    type: 'approval_pending',
+  await notifyApprovers(req, {
+    alone: input.heldBy === 'tahan_sesudah_tak_pasti', // its warning is only in this notice
     title: '🔔 Persetujuan: Permintaan AIRA',
     message: `${[asked, messageLines(digest)].filter(Boolean).join('\n')}${footer}`,
     groupMessage: `${asked}${footer}`,
-    metadata: { kind: 'approval', requestId: req.id, documentType: `${AI_TOOL_DOC_PREFIX}${input.tool.name}` },
-    excludeUserId: input.actor.id,
-  }).catch((err) => logger.error({ err }, 'MCP: notifikasi approval gagal'));
+  });
   return { approvalId: req.id, confirm };
 }
 

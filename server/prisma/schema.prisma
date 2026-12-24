@@ -1106,6 +1106,8 @@ model User {
   // read = hanya tool baca | standard = semua tool dgn tier (tulis non-draft & kritis → antrian approval) | direct = tulis/kritis langsung sebagai aktor
   airaTier                            String                       @default("standard") @map("aira_tier")
   airaJabatan                         String?                      @map("aira_jabatan")
+  // Acts only through an MCP token of kind jadwal; nobody logs in as it (services/serviceAccount.ts).
+  isServiceAccount                    Boolean                      @default(false) @map("is_service_account")
   // UI language 'id' | 'en'; NULL = follow CompanySettings.defaultLanguage.
   language                            String?                      @map("language")
   journalEntries                      JournalEntry[]
@@ -1606,6 +1608,8 @@ model ProductionRunDraft {
   // Draft | PendingApproval | Posted | Discarded
   status            String    @default("Draft")
   createdById       String    @map("created_by_id")
+  /// who made the schedule it came from (services/approvalOrigin.ts); null = not from a schedule token
+  scheduledBy       String?   @map("scheduled_by")
   updatedById       String?   @map("updated_by_id")
   postedRunId       String?   @map("posted_run_id")
   postedRunNumber   String?   @map("posted_run_number")
@@ -2435,6 +2439,8 @@ model ApprovalRequest {
   /// in SQL only), and a fingerprint of the draft, payment request or borrowed price it points at. NULL on older rows.
   amountState    String?   @map("amount_state")
   contentHash    String?   @map("content_hash")
+  /// Who made the schedule token this came through; that person does not approve it (approvalAuthority.ts).
+  scheduledBy    String?   @map("scheduled_by")
 
   @@index([documentType, documentId])
   @@index([status])

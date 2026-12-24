@@ -11,18 +11,19 @@ const m = vi.hoisted(() => {
       aiSetting: { findFirst: vi.fn().mockResolvedValue({ agenticEnabled: true }) },
       aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
       auditLog: { create: vi.fn().mockResolvedValue({}), findFirst: vi.fn().mockResolvedValue(null) },
-      notification: { findFirst: vi.fn().mockResolvedValue(null) },
+      notification: { findMany: vi.fn().mockResolvedValue([]) },
       idempotencyKey: { findUnique: vi.fn().mockResolvedValue(null) },
     },
     selfDecisionReason: null as string | null,
     callHandler: vi.fn(),
     notifyUsers: vi.fn().mockResolvedValue(1),
-    notifyAdmins: vi.fn().mockResolvedValue(1),
+    notifyApprovers: vi.fn().mockResolvedValue(1),
   };
 });
 // decideApproval decides inside one transaction; here it runs on the same mock client.
 vi.mock('../../lib/prisma', () => ({ prisma: { ...m.db, $transaction: (fn: (t: unknown) => unknown) => fn(m.db) } }));
-vi.mock('../../services/notificationService', () => ({ notifyUsers: m.notifyUsers, notifyAdmins: m.notifyAdmins }));
+vi.mock('../../services/notificationService', () => ({ notifyUsers: m.notifyUsers }));
+vi.mock('../../services/approvalNotice', async (orig) => ({ ...(await orig<typeof import('../../services/approvalNotice')>()), notifyApprovers: m.notifyApprovers }));
 // Who may decide is approvalAuthority's own test (approvalAuthority.test.ts); here every actor may.
 vi.mock('../../services/approvalAuthority', async (orig) => ({
   ...(await orig<typeof import('../../services/approvalAuthority')>()),
@@ -64,7 +65,7 @@ describe('queueToolCall', () => {
     // No summary for this tool yet: an argument named amount is not taken for the value (13.A1a).
     expect(data).toMatchObject({ documentType: 'ai_tool:cdep_apply', status: 'Pending', requestedBy: 'u1', amount: null, amountState: 'tidak_diketahui', contentHash: null });
     expect(data.payload).toMatchObject({ tool: 'cdep_apply', handler: 'POST /api/customer-deposits/apply', via: 'mcp', tokenName: 'aira-dev', channel: 'whatsapp', actor: { userId: 'u1' }, args: { amount: '150000' } });
-    expect(m.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ type: 'approval_pending', excludeUserId: 'u1' }));
+    expect(m.notifyApprovers).toHaveBeenCalledWith({ id: 'apr-9' }, { alone: false, title: '🔔 Persetujuan: Permintaan AIRA', message: expect.stringContaining('Budi (via AIRA/whatsapp) meminta: Bayar pengajuan pr-1') });
   });
 
   it('shows the document number in the approval note but keeps the UUID in the stored args', async () => {
@@ -195,7 +196,7 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     expect(moved.data.payload.lastError).toBeTruthy();
     expect(moved.data.payload).not.toHaveProperty('executingSince');
     expect(m.db.approvalRequest.update).not.toHaveBeenCalled();
-    expect(m.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ title: 'Perlu Cek: Permintaan AIRA', excludeUserId: 'u1' }));
+    expect(m.notifyApprovers).toHaveBeenCalledWith(REQ, expect.objectContaining({ title: 'Perlu Cek: Permintaan AIRA', alone: true }));
   });
 
   it('another 409 (IDEMPOTENCY_KEY_REUSED) is a sure refusal: back to Pending', async () => {

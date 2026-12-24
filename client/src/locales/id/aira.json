@@ -466,12 +466,15 @@
       "kind": "Jenis token",
       "kinds": {
         "banyak_orang": "Beberapa orang (engine AIRA)",
-        "satu_orang": "Satu orang (klien AI pribadi)"
+        "satu_orang": "Satu orang (klien AI pribadi)",
+        "jadwal": "Jadwal (agen tanpa orang di chat)"
       },
       "kindHint": {
         "banyak_orang": "Tiap panggilan wajib ditandatangani dengan signing secret dan menyebut orangnya.",
-        "satu_orang": "Tanpa tanda tangan: siapa pun yang memegang token ini bekerja sebagai orangnya."
+        "satu_orang": "Tanpa tanda tangan: siapa pun yang memegang token ini bekerja sebagai orangnya.",
+        "jadwal": "Tiap panggilan wajib ditandatangani dan menyebut akun layanan AIRA Otomatis."
       },
+      "scheduleNote": "Token ini bekerja sebagai akun layanan AIRA Otomatis, paling tinggi di level Standar; haknya mengikuti peran akun itu di Manajemen Pengguna. Permintaan yang diajukannya harus disetujui orang lain, bukan pembuat token ini. Jadwal yang sudah berjalan atas nama seseorang tidak berubah.",
       "people": "Boleh bertindak untuk",
       "person": "Bertindak sebagai",
       "allUsers": "Semua pengguna AIRA",

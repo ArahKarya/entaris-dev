@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CopyButton } from './CopyButton';
 import { MCP_STATUS_KEY, MCP_TOKENS_KEY } from './keys';
 import {
-  LIST_VIEWS, TOKEN_DAYS, TOOLSETS, changedBody, formOf, isIncluded, newTokenForm, tokenBody,
+  LIST_VIEWS, TOKEN_DAYS, TOOLSETS, changedBody, formOf, isIncluded, kindChange, newTokenForm, tokenBody,
   type ListView, type McpTokenRow, type TokenForm, type TokenKind, type TokenPerson,
 } from './mcpTokenForm';
 
@@ -31,7 +31,7 @@ interface McpTokenDialogProps {
 }
 
 const NONE = '__none';
-const KINDS: TokenKind[] = ['banyak_orang', 'satu_orang'];
+const KINDS: TokenKind[] = ['banyak_orang', 'satu_orang', 'jadwal'];
 
 function Tick({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void }) {
   const id = useId();
@@ -54,6 +54,7 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
   const [error, setError] = useState('');
   const set = (change: Partial<TokenForm>) => setForm((f) => ({ ...f, ...change }));
   const one = form.kind === 'satu_orang';
+  const schedule = form.kind === 'jadwal';
 
   const people = useQuery<{ data: TokenPerson[]; canChooseSuperAdmin: boolean }>({
     queryKey: ['ai-mcp-token-people'], queryFn: async () => (await api.get('/ai/mcp/token-people')).data,
@@ -88,7 +89,7 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) return setError(t('mcp.tokens.nameRequired'));
-    if (!form.allUsers && form.people.length === 0) return setError(t('mcp.tokens.peopleRequired'));
+    if (!schedule && !form.allUsers && form.people.length === 0) return setError(t('mcp.tokens.peopleRequired'));
     if (form.view === 'toolset' && form.viewToolsets.length === 0) return setError(t('mcp.tokens.viewToolsetsRequired'));
     if (dateIncomplete) return setError(t('mcp.tokens.dateIncomplete'));
     if (one && !form.expires) return setError(t('mcp.tokens.onePersonExpiry', { days: TOKEN_DAYS.satu_orang }));
@@ -111,7 +112,7 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
           {!row && (
             <Field label={t('mcp.tokens.kind')} hint={t(`mcp.tokens.kindHint.${form.kind ?? 'banyak_orang'}`)}>
               {(control) => (
-                <Select value={form.kind ?? undefined} onValueChange={(v) => set({ kind: v as TokenKind, people: [], allUsers: false, allowPrivileged: false, expires: todayLocal(TOKEN_DAYS[v as TokenKind]) })}>
+                <Select value={form.kind ?? undefined} onValueChange={(v) => set(kindChange(form, v as TokenKind))}>
                   <SelectTrigger {...control}><SelectValue /></SelectTrigger>
                   <SelectContent>{KINDS.map((k) => <SelectItem key={k} value={k}>{t(`mcp.tokens.kinds.${k}`)}</SelectItem>)}</SelectContent>
                 </Select>
@@ -119,40 +120,43 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
             </Field>
           )}
 
-          <fieldset className="grid gap-2">
-            <legend className="mb-2 text-sm font-medium text-foreground">{t(one ? 'mcp.tokens.person' : 'mcp.tokens.people')}</legend>
-            {!one && <Tick label={t('mcp.tokens.allUsers')} checked={form.allUsers} onChange={(allUsers) => set({ allUsers, allowPrivileged: false })} />}
-            {form.allUsers && (
-              <Tick label={t('mcp.tokens.allowPrivileged')} checked={form.allowPrivileged} disabled={!people.data?.canChooseSuperAdmin && !form.allowPrivileged} onChange={(allowPrivileged) => set({ allowPrivileged })} />
-            )}
-            {people.isLoading && <LoadingState label={t('mcp.tokens.peopleLoading')} />}
-            {people.isError && <p role="alert" className="text-sm text-danger-text">{t('mcp.tokens.peopleFailed')}</p>}
-            {people.data && list.length === 0 && <p className="text-sm text-muted-foreground">{t('mcp.tokens.peopleEmpty')}</p>}
-            {list.length > 0 && (
-              <ul className="max-h-56 divide-y divide-border overflow-y-auto rounded-lg border border-border">
-                {list.map((p) => (
-                  <li key={p.id} className="flex items-center justify-between gap-2 px-3 py-2">
-                    <div className="min-w-0 space-y-1">
-                      <Tick
-                        label={p.fullName} checked={isIncluded(form, p)} disabled={form.allUsers || (locked(p) && !form.people.includes(p.id))}
-                        onChange={(on) => set({ people: one ? (on ? [p.id] : []) : toggled(form.people, p.id, on) })}
-                      />
-                      <p className="flex flex-wrap items-center gap-1.5 pl-6 text-xs text-muted-foreground">
-                        {p.role}{p.airaTier && ` · ${t(`settings:users.airaTier.${p.airaTier}`)}`}
-                        {p.privileged && <Badge variant="warning">{t('mcp.tokens.privileged')}</Badge>}
-                      </p>
-                    </div>
-                    <CopyButton value={p.id} what={t('mcp.tokens.userIdWhat', { name: p.fullName })} size="icon-sm" />
-                  </li>
-                ))}
-              </ul>
-            )}
-            {people.data && waiting.length > 0 && (
-              <p className="rounded-md bg-warning-subtle px-3 py-2 text-xs text-warning-text">{t(confirms ? 'mcp.tokens.confirmBySaving' : 'mcp.tokens.askConfirm', { names: waiting.join(', ') })}</p>
-            )}
-            <p className="text-xs text-muted-foreground">{t('mcp.tokens.peopleHint')}</p>
-            {people.data && !people.data.canChooseSuperAdmin && <p className="text-xs text-muted-foreground">{t('mcp.tokens.superAdminOnly')}</p>}
-          </fieldset>
+          {schedule && <p className="rounded-md bg-muted px-3 py-2 text-sm text-foreground">{t('mcp.tokens.scheduleNote')}</p>}
+          {!schedule && (
+            <fieldset className="grid gap-2">
+              <legend className="mb-2 text-sm font-medium text-foreground">{t(one ? 'mcp.tokens.person' : 'mcp.tokens.people')}</legend>
+              {!one && <Tick label={t('mcp.tokens.allUsers')} checked={form.allUsers} onChange={(allUsers) => set({ allUsers, allowPrivileged: false })} />}
+              {form.allUsers && (
+                <Tick label={t('mcp.tokens.allowPrivileged')} checked={form.allowPrivileged} disabled={!people.data?.canChooseSuperAdmin && !form.allowPrivileged} onChange={(allowPrivileged) => set({ allowPrivileged })} />
+              )}
+              {people.isLoading && <LoadingState label={t('mcp.tokens.peopleLoading')} />}
+              {people.isError && <p role="alert" className="text-sm text-danger-text">{t('mcp.tokens.peopleFailed')}</p>}
+              {people.data && list.length === 0 && <p className="text-sm text-muted-foreground">{t('mcp.tokens.peopleEmpty')}</p>}
+              {list.length > 0 && (
+                <ul className="max-h-56 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+                  {list.map((p) => (
+                    <li key={p.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                      <div className="min-w-0 space-y-1">
+                        <Tick
+                          label={p.fullName} checked={isIncluded(form, p)} disabled={form.allUsers || (locked(p) && !form.people.includes(p.id))}
+                          onChange={(on) => set({ people: one ? (on ? [p.id] : []) : toggled(form.people, p.id, on) })}
+                        />
+                        <p className="flex flex-wrap items-center gap-1.5 pl-6 text-xs text-muted-foreground">
+                          {p.role}{p.airaTier && ` · ${t(`settings:users.airaTier.${p.airaTier}`)}`}
+                          {p.privileged && <Badge variant="warning">{t('mcp.tokens.privileged')}</Badge>}
+                        </p>
+                      </div>
+                      <CopyButton value={p.id} what={t('mcp.tokens.userIdWhat', { name: p.fullName })} size="icon-sm" />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {people.data && waiting.length > 0 && (
+                <p className="rounded-md bg-warning-subtle px-3 py-2 text-xs text-warning-text">{t(confirms ? 'mcp.tokens.confirmBySaving' : 'mcp.tokens.askConfirm', { names: waiting.join(', ') })}</p>
+              )}
+              <p className="text-xs text-muted-foreground">{t('mcp.tokens.peopleHint')}</p>
+              {people.data && !people.data.canChooseSuperAdmin && <p className="text-xs text-muted-foreground">{t('mcp.tokens.superAdminOnly')}</p>}
+            </fieldset>
+          )}
 
           {form.kind === null && (
             <Field label={t('mcp.tokens.defaultActor')} hint={t('mcp.tokens.defaultActorHint')}>
@@ -168,12 +172,12 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
               )}
             </Field>
           )}
-          <Field label={t('mcp.tokens.maxTier')} hint={t('mcp.tokens.maxTierHint')}>
+          <Field label={t('mcp.tokens.maxTier')} hint={schedule ? undefined : t('mcp.tokens.maxTierHint')}>
             {(control) => (
               <Select value={form.maxTier ?? NONE} onValueChange={(v) => set({ maxTier: v === NONE ? null : v })}>
                 <SelectTrigger {...control}><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NONE}>{t('mcp.tokens.maxTierNone')}</SelectItem>
+                  {!schedule && <SelectItem value={NONE}>{t('mcp.tokens.maxTierNone')}</SelectItem>}
                   {(['standard', 'read'] as const).map((tier) => <SelectItem key={tier} value={tier}>{t(`settings:users.airaTier.${tier}`)}</SelectItem>)}
                 </SelectContent>
               </Select>

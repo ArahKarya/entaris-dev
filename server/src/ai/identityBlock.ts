@@ -36,13 +36,14 @@ const CAPABILITY_LABELS: Record<string, string> = {
   'rbac.manage': 'dapat mengelola pengguna, peran, dan token AIRA',
 };
 
-export type IdentityChannel = 'panel' | 'whatsapp' | 'telegram' | 'cli';
+export type IdentityChannel = 'panel' | 'whatsapp' | 'telegram' | 'cli' | 'jadwal';
 
 const CHANNEL_TEXT: Record<IdentityChannel, string> = {
   panel: 'panel chat Entaris, percakapan pribadi',
   whatsapp: 'WhatsApp',
   telegram: 'Telegram',
   cli: 'antarmuka baris perintah (CLI)',
+  jadwal: 'pekerjaan terjadwal, tanpa orang di percakapan',
 };
 
 export interface ToolsetSummary {

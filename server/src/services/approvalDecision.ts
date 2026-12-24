@@ -13,7 +13,6 @@ import { submitDeliveryOrderInTx } from './deliveryOrderSubmit';
 import { submitPurchaseReturnInTx } from './purchaseReturnSubmit';
 import { applyPurchaseOrderApprovalDecisionInTx } from './purchaseOrderSubmit';
 import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesReturnSchema, CreateDeliveryOrderSchema, UpdateProductionRunSchema, RevisePurchaseInvoiceSchema, CreatePurchaseReturnSchema, CloseInvoiceRemainderSchema } from '../utils/schemas';
-import { notifyUsers } from './notificationService';
 import { notifyApprovalFailed } from './approvalFailureNotice';
 import { GATED_LABELS } from './approvalGate';
 import { editProductionRunInTx } from './productionRunEdit';
@@ -25,6 +24,7 @@ import { closeInvoiceRemainderInTx } from './arAdjustment';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { assertCanDecide, assertNotOwnConfirm, assertPersonDecides, SELF_DECISION_AUDIT_ACTION, type CanDecideResult } from './approvalAuthority';
+import { notifyRequester } from './approvalNotice';
 import { isFromAgent } from './approvalOrigin';
 import type { OriginWarning } from '../mcp/originState';
 import type { EarlierRun } from '../mcp/requestFate';
@@ -98,7 +98,7 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     // reason a super-admin gives to decide their own request.
     const { selfDecisionReason } = action === 'confirm'
       ? await mayConfirm(request, actorUserId, input.now ?? new Date())
-      : await assertCanDecide(prisma, request, actorUserId, { reason: note });
+      : await assertCanDecide(prisma, request, actorUserId, { reason: note, refuses: action !== 'approve' });
     if (action === 'approve' || action === 'revise') assertNotOwnConfirm(request);
     const recordSelf = (status: string) => (selfDecisionReason
       ? afterDecision(() => recordSelfDecision(request, action, status, actorUserId, selfDecisionReason))
@@ -391,8 +391,7 @@ async function afterApprove(request: ApprovalRequest, createdDoc: CreatedDoc | n
     }
   }
 
-  await notifyUsers(prisma, {
-    userIds: [request.requestedBy],
+  await notifyRequester(request, {
     type: 'approval_approved',
     title: 'Pengajuan Anda disetujui',
     message: createdDoc && isEditDocumentType(request.documentType)
@@ -416,8 +415,7 @@ async function afterReject(
   request: ApprovalRequest, action: 'reject' | 'revise', decided: RejectOutcome, actorUserId: string,
 ): Promise<void> {
   if (decided.status === 'Rejected') {
-    await notifyUsers(prisma, {
-      userIds: [request.requestedBy],
+    await notifyRequester(request, {
       type: 'approval_rejected',
       title: 'Pengajuan ditolak',
       message: rejectedMessage(decided, action),
@@ -426,8 +424,7 @@ async function afterReject(
     logger.info({ requestId: request.id, by: actorUserId }, 'Approval rejected');
     return;
   }
-  await notifyUsers(prisma, {
-    userIds: [request.requestedBy],
+  await notifyRequester(request, {
     type: 'approval_revision',
     title: 'Pengajuan perlu revisi',
     message: `Pengajuan perlu revisi: ${decided.note}`,

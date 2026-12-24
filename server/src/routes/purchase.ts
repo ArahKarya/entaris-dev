@@ -17,7 +17,7 @@ import { previewPurchaseInvoiceRevision } from '../services/purchaseInvoiceRevis
 import { computePurchaseInvoiceTotals } from '../services/purchaseInvoiceCalc';
 import { needsApproval, queueApproval, approvalsLink } from '../services/approvalGate';
 import { viaAiraNote } from '../services/approvalOrigin';
-import { notifyAdmins } from '../services/notificationService';
+import { notifyApprovers } from '../services/approvalNotice';
 import { queueEditApproval } from '../services/approvalEditRequests';
 import { logger } from '../lib/logger';
 import { z } from 'zod';
@@ -248,12 +248,9 @@ router.post('/', async (req: AuthRequest, res) => {
       });
       const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
       const link = approvalsLink(request.id);
-      await notifyAdmins({
-        type: 'approval_pending',
+      await notifyApprovers(request, {
         title: '🔔 Persetujuan: Invoice Pembelian',
         message: `Invoice Pembelian senilai Rp ${amount.toLocaleString('id-ID')} dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-        metadata: { kind: 'approval', requestId: request.id, documentType: 'PurchaseInvoice' },
-        excludeUserId: req.user!.userId,
       });
       return res.status(202).json({ pendingApproval: true, request, message: 'Invoice menunggu persetujuan manajer sebelum diproses.' });
     }

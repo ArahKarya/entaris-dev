@@ -5,7 +5,7 @@ import type { ApprovalRequest, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { notifyApprovalFailed } from '../services/approvalFailureNotice';
-import { notifyUsers } from '../services/notificationService';
+import { notifyRequester } from '../services/approvalNotice';
 import { executeApprovedToolCall, type QueuedToolPayload } from './queue';
 import { documentNumberOf } from './docLabels';
 import { explainExecutionError } from './idShape';
@@ -95,8 +95,7 @@ export async function approveQueuedToolCall(
   const what = original?.confirm || original?.tool || 'Permintaan';
   const done = `${what} telah disetujui dan dijalankan${exec.docNumber ? ` (${exec.docNumber})` : ''}.`;
   // Whoever pressed Jalankan on their own request reads the outcome there.
-  if (!request.confirmMode) await notifyUsers(prisma, {
-    userIds: [request.requestedBy],
+  if (!request.confirmMode) await notifyRequester(request, {
     type: 'approval_approved',
     title: 'Permintaan AIRA disetujui',
     message: exec.forwardedTo
