@@ -32,6 +32,7 @@ import { findFixedAssetRegisterDiffs, findOrphanDepreciationJournals } from '../
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { ANSWER_COLUMNS, type AssetAnswers } from '../../services/repair/fixedAssetAnswers';
+import type { RepairRunContext } from '../../services/repair/repairBatch';
 import { postRepairJournal, voidRepairJournal } from '../../services/repair/repairJournal';
 import { rowFingerprint } from '../../services/repair/repairPlan';
 import type { RepairScript } from '../../scripts/repair/lib/repairCli';
@@ -544,7 +545,7 @@ d('old disposals get their journal', () => {
       expect((await apply(tx, w, again)).matches).toMatchObject([{ key, status: 'changed-since-plan' }]);
       // The same check under the locks of the batch, for a change after the plan was read again.
       const items = [{ row: rowOf(again, key)!, decision: 'catch-up', counter: '' }];
-      expect((await w.script.step.current(tx, items)).get(key)).not.toBe(items[0].row.fingerprint);
+      expect((await w.script.step.current(tx, items, { now: w.now } as RepairRunContext)).get(key)).not.toBe(items[0].row.fingerprint);
       expect(await gl(tx, w)).toEqual(before);
     });
   }, T);
@@ -854,8 +855,8 @@ d('what is left of an account', () => {
       const approved = await plan(tx, w, null, { [`GL-${id}`]: 'apply' });
       const { step } = w.script;
       // Another user registers 30 jt as already in the ledger right after the fingerprints were compared.
-      const raced: RepairScript = { ...w.script, step: { ...step, current: async (t, items) => {
-        const seen = await step.current(t, items);
+      const raced: RepairScript = { ...w.script, step: { ...step, current: async (t, items, ctx) => {
+        const seen = await step.current(t, items, ctx);
         await createAsset(t, w, accountsOf(w), { acquired: `${Y - 1}-01-15`, cost: 30 * JT, source: 'OPENING', opening: { asOf: `${Y}-01-01`, accumulated: 0 } });
         return seen;
       } } };
