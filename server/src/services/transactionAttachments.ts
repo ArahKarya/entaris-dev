@@ -109,7 +109,7 @@ export async function addTransactionAttachments(
           filePath: saved.filePath,
           uploadedBy,
         },
-      }), audit),
+      }), ({ storedName }) => prisma.transactionAttachment.findFirst({ where: { referenceType, referenceId, storedName } }), audit),
     );
   }
   return out;

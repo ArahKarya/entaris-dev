@@ -16,9 +16,9 @@ vi.mock('../../utils/fileStorage', async () => {
   return {
     ...actual,
     getFullPath: (p: string) => path.join(store.dir, p),
-    saveAttachment: vi.fn(async (buf: Buffer, name: string, mime: string) => ({
-      storedName: 'stored-' + name,
-      filePath: '2026/10/stored-' + name,
+    saveAttachment: vi.fn(async (buf: Buffer, mime: string) => ({
+      storedName: 'stored',
+      filePath: '2026/10/stored',
       fileSize: buf.length,
       mimeType: mime,
     })),

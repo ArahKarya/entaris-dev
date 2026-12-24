@@ -50,7 +50,7 @@ export async function saveChatFile(file: IncomingFile, cfg: Pick<EngineConfig, '
   if (real === 'application/pdf' && !cfg.acceptPdf) {
     throw new ChatInputError('pdf_unsupported', 'Engine AIRA saat ini hanya membaca gambar (JPG/PNG/WebP). Foto atau tangkapan layar halaman PDF lalu kirim sebagai gambar.', 415);
   }
-  const saved = await saveAttachment(file.buffer, file.originalname, real);
+  const saved = await saveAttachment(file.buffer, real);
   return { fileName: safeFileName(file.originalname), mimeType: saved.mimeType, size: saved.fileSize, filePath: saved.filePath };
 }
 

@@ -3,6 +3,7 @@
 
 import fs from 'node:fs/promises';
 import type { PaymentRequestAttachment, Prisma } from '@prisma/client';
+import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
 import { BusinessError } from '../utils/errors';
 import { ATTACHMENT_MIME, deleteAttachment, detectMimeFromMagicBytes, getFullPath, saveAttachment } from '../utils/fileStorage';
@@ -16,6 +17,8 @@ export interface IncomingPrFile {
   buffer: Buffer;
   originalname: string;
   mimetype: string;
+  /** Refuse an image that cannot be decoded, instead of keeping its bytes as they came. */
+  mustDecode?: boolean;
 }
 
 /** Nama berkas aman: tanpa path & karakter kontrol, panjang terbatas. */
@@ -30,16 +33,36 @@ export function cleanFileName(name: string): string {
 export type AttachmentAudit<T> = (tx: Prisma.TransactionClient, row: T) => Promise<unknown>;
 type StoredFile = Awaited<ReturnType<typeof saveAttachment>>;
 
+/** The database stopped answering while the row was written: the file may or may not be attached. */
+export class StoreOutcomeUnknownError extends Error {
+  constructor(cause: unknown) {
+    super('store_outcome_unknown', { cause });
+    this.name = 'StoreOutcomeUnknownError';
+  }
+}
+
+/** The row `find` sees for the file, after `cause` ended the write. A connection can also drop after the commit. */
+async function rowDespiteError<T>(saved: StoredFile, find: (saved: StoredFile) => Promise<T | null>, cause: unknown): Promise<T | null> {
+  try {
+    return await find(saved);
+  } catch (err) {
+    logger.error({ err, cause, filePath: saved.filePath }, 'Attachment row could not be checked after a failed write; its file is kept');
+    throw new StoreOutcomeUnknownError(cause);
+  }
+}
+
 /**
  * Stores a file and records it, together with its audit row when the caller brings one. The file is
- * written before the transaction (compressing a photo takes seconds) and removed again when it fails.
+ * written before the transaction (compressing a photo takes seconds) and removed again when it fails,
+ * but only once `find` shows that no row points to it.
  */
 export async function storeAndRecord<T>(
   file: IncomingPrFile,
   record: (db: Prisma.TransactionClient, saved: StoredFile) => Promise<T>,
+  find: (saved: StoredFile) => Promise<T | null>,
   audit?: AttachmentAudit<T>,
 ): Promise<T> {
-  const saved = await saveAttachment(file.buffer, file.originalname, file.mimetype);
+  const saved = await saveAttachment(file.buffer, file.mimetype, { mustDecode: file.mustDecode });
   try {
     if (!audit) return await record(prisma, saved);
     return await prisma.$transaction(async (tx) => {
@@ -48,6 +71,8 @@ export async function storeAndRecord<T>(
       return row;
     });
   } catch (err) {
+    const row = await rowDespiteError(saved, find, err);
+    if (row) return row;
     await deleteAttachment(saved.filePath);
     throw err;
   }
@@ -91,7 +116,7 @@ export async function addPaymentRequestAttachments(
           uploadedBy,
           scope,
         },
-      }), audit),
+      }), ({ storedName }) => prisma.paymentRequestAttachment.findFirst({ where: { paymentRequestId, storedName } }), audit),
     );
   }
   return created;
