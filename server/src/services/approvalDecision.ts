@@ -15,6 +15,7 @@ import { applyPurchaseOrderApprovalDecisionInTx } from './purchaseOrderSubmit';
 import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesReturnSchema, CreateDeliveryOrderSchema, UpdateProductionRunSchema, RevisePurchaseInvoiceSchema, CreatePurchaseReturnSchema, CloseInvoiceRemainderSchema } from '../utils/schemas';
 import { notifyApprovalFailed } from './approvalFailureNotice';
 import { GATED_LABELS } from './approvalGate';
+import { handOnToDocument } from './requestAttachments';
 import { editProductionRunInTx } from './productionRunEdit';
 import { REVISION_PREVIEW_MISSING, revisePurchaseInvoiceInTx } from './purchaseInvoiceRevise';
 import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, recordDraftError, returnDraftToEditable } from './productionRunDraft';
@@ -378,18 +379,8 @@ async function recordSelfDecision(
 }
 
 async function afterApprove(request: ApprovalRequest, createdDoc: CreatedDoc | null, actorUserId: string): Promise<void> {
-  // Lampiran yang diunggah saat pengajuan → pindah ke dokumen yang baru dibuat.
-  if (createdDoc && request.documentType === 'PurchaseInvoice') {
-    try {
-      const moved = await prisma.transactionAttachment.updateMany({
-        where: { referenceType: 'approval_request', referenceId: request.id },
-        data: { referenceType: 'purchase_invoice', referenceId: createdDoc.id },
-      });
-      if (moved.count > 0) logger.info({ requestId: request.id, docId: createdDoc.id, n: moved.count }, 'Approval attachments moved to document');
-    } catch (e) {
-      logger.error(e, 'Gagal memindahkan lampiran pengajuan ke dokumen');
-    }
-  }
+  // Lampiran yang diunggah saat pengajuan → pindah ke dokumennya.
+  if (createdDoc) await handOnToDocument(request, createdDoc.id);
 
   await notifyRequester(request, {
     type: 'approval_approved',

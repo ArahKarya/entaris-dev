@@ -17,6 +17,7 @@ import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIde
 import { postedFacts } from './postedFacts';
 import { pickRef, type QueuedToolPayload } from './queue';
 import { waitsAgain } from './requestAge';
+import { handOnRequestFiles } from './requestDocument';
 import { documentRequestOf } from './resultFormat';
 
 /** Approve answered with an uncertain execution: the request is now NeedsCheck. */
@@ -126,7 +127,7 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
 
   const status = input.outcome === 'sudah_tercatat' ? 'Approved' : 'Pending';
   const stored = request.payload as StoredPayload | null;
-  const { httpStatus, facts, forwardedTo } = await prisma.$transaction(async (tx) => {
+  const { httpStatus, facts, forwardedTo, stillKnown } = await prisma.$transaction(async (tx) => {
     const run = await tx.idempotencyKey.findUnique({
       where: { userId_key: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id) } },
       select: { status: true, responseStatus: true, responseBody: true },
@@ -182,12 +183,13 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
         },
       });
     }
-    return { httpStatus: answer.status, facts, forwardedTo: passedOn };
+    return { httpStatus: answer.status, facts, forwardedTo: passedOn, stillKnown: answer.body };
   });
   logger.info({ requestId: request.id, outcome: input.outcome, actorUserId: input.actorUserId }, 'MCP: Perlu Cek diputuskan');
 
   if (status === 'Approved') {
     await recordFacts({ approvalId: request.id, httpStatus }, facts);
+    await handOnRequestFiles(request.id, stored, stillKnown);
     const what = stored?.confirm || stored?.tool || 'Permintaan';
     await notifyRequester(request, {
       type: 'approval_approved',

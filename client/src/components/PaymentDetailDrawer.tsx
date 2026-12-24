@@ -333,7 +333,7 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
                       <li key={a.id} className="flex items-center gap-2 rounded-lg border border-border p-2">
                         <Icon className={cn('size-4 shrink-0', isImage ? 'text-primary' : 'text-info-text')} aria-hidden />
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-medium text-foreground">{a.originalName}</p>
+                          <p className="truncate text-xs font-medium text-foreground">{a.fileName}</p>
                           <p className="text-xs text-muted-foreground">{(a.fileSize / 1024).toFixed(0)} KB</p>
                         </div>
                         <Button asChild variant="ghost" size="icon-touch" className="sm:size-9">
@@ -341,7 +341,7 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
                             href={`/api/attachments/file/${a.id}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            aria-label={t('paymentDetailDrawer.attachments.download', { name: a.originalName })}
+                            aria-label={t('paymentDetailDrawer.attachments.download', { name: a.fileName })}
                           >
                             <Download aria-hidden />
                           </a>
@@ -352,8 +352,8 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
                             variant="ghost"
                             size="icon-touch"
                             className="text-danger-text sm:size-9"
-                            aria-label={t('paymentDetailDrawer.attachments.delete', { name: a.originalName })}
-                            onClick={() => setDeleteTarget({ id: a.id, name: a.originalName })}
+                            aria-label={t('paymentDetailDrawer.attachments.delete', { name: a.fileName })}
+                            onClick={() => setDeleteTarget({ id: a.id, name: a.fileName })}
                           >
                             <Trash2 aria-hidden />
                           </Button>

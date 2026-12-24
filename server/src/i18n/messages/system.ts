@@ -44,6 +44,8 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Surat Jalan tidak ditemukan.": "Delivery Order not found.",
   "STT/BPB tidak ditemukan.": "Goods receipt not found.",
   "Pengajuan sudah diproses; lampirkan ke dokumennya.": "The request has already been processed; attach the file to its document.",
+  "Baris ini sudah diposting; lampirkan ke jurnalnya.": "This line has been posted; attach the file to its journal.",
+  "Draft buku kas ini tidak bisa diubah lagi, jadi tidak bisa diberi lampiran.": "This cash book draft can no longer be changed, so nothing can be attached to it.",
   "Tidak ada file yang diupload.": "No file was uploaded.",
   "Maksimal {0} file per transaksi. Saat ini sudah ada {1} file.": "At most {0} files per transaction. There are already {1} files.",
   "File \"{0}\" tidak dikenali sebagai JPG/PNG/WebP/PDF (magic-byte mismatch).": "File \"{0}\" is not recognized as JPG/PNG/WebP/PDF (magic-byte mismatch).",

@@ -354,7 +354,9 @@
       "title": "Discard this draft?",
       "confirm": "Discard draft",
       "description_one": "Draft {{number}} ({{count, number}} row) will be discarded and can no longer be posted. No journals are affected.",
-      "description_other": "Draft {{number}} ({{count, number}} rows) will be discarded and can no longer be posted. No journals are affected."
+      "description_other": "Draft {{number}} ({{count, number}} rows) will be discarded and can no longer be posted. No journals are affected.",
+      "attachments_one": "The {{count, number}} file attached to its rows stays with the discarded draft.",
+      "attachments_other": "The {{count, number}} files attached to its rows stay with the discarded draft."
     },
     "moreProblems_one": "… and {{count}} more.",
     "moreProblems_other": "… and {{count}} more."
@@ -2635,6 +2637,16 @@
       "confirmLabel": "Confirm row {{n}} is not transaction {{ref}}",
       "confirmed": "Confirmed not a duplicate ({{name}})",
       "saveFirst": "Save your changes before confirming."
+    },
+    "attachments": {
+      "open_one": "Attachments of row {{n}} ({{count, number}} file)",
+      "open_other": "Attachments of row {{n}} ({{count, number}} files)",
+      "add": "Attach",
+      "title": "Attachments of row {{n}}",
+      "posted": "This row has been posted. Its attachments are kept on journal {{number}}.",
+      "draft": "They move to the journal when this row is posted.",
+      "none": "No attachments yet.",
+      "close": "Close"
     }
   },
   "settleGuaranteeModal": {

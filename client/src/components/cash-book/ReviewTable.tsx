@@ -8,7 +8,7 @@
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, BookCheck, ChevronDown, ChevronRight, Copy } from 'lucide-react';
+import { AlertTriangle, BookCheck, ChevronDown, ChevronRight, Copy, Paperclip } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ComboboxFilter, type ComboboxOption } from '@/components/shared';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -40,6 +40,12 @@ export interface AdvanceProps {
   onAssign: ((row: DraftRow) => void) | null;
 }
 
+/** Files on the rows. */
+export interface AttachmentProps {
+  counts: ReadonlyMap<string, number>;
+  onOpen: (row: DraftRow) => void;
+}
+
 interface TableProps {
   rows: readonly DraftRow[];
   editable: boolean;
@@ -53,6 +59,7 @@ interface TableProps {
   onEdit: (id: string, change: RowEdit) => void;
   ledgerAck: LedgerAckProps;
   advances: AdvanceProps;
+  attachments: AttachmentProps;
 }
 
 interface RowProps {
@@ -68,6 +75,8 @@ interface RowProps {
   ledgerAck: LedgerAckProps;
   inDraft: number;
   onAssign: AdvanceProps['onAssign'];
+  files: number;
+  onOpenFiles: AttachmentProps['onOpen'];
 }
 
 const TH = 'px-2 py-2 text-left font-medium whitespace-nowrap';
@@ -108,7 +117,7 @@ function LedgerDuplicate({ row, canEdit, ledgerAck }: { row: DraftRow; canEdit: 
   );
 }
 
-const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady, selected, expanded, onSelect, onToggle, onEdit, ledgerAck, inDraft, onAssign }: RowProps) {
+const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady, selected, expanded, onSelect, onToggle, onEdit, ledgerAck, inDraft, onAssign, files, onOpenFiles }: RowProps) {
   const { t } = useTranslation('finance');
   const locked = !!row.journalEntryId;
   const canEdit = editable && !locked;
@@ -163,6 +172,19 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
               <Link to={`/gl?q=${encodeURIComponent(row.journalNumber)}`} className="num font-medium text-primary underline-offset-2 hover:underline">
                 {row.journalNumber}
               </Link>
+            )}
+            {(canEdit || files > 0) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-6 gap-1 px-1.5 text-xs"
+                aria-label={t('reviewTable.attachments.open', { n, count: files })}
+                onClick={() => onOpenFiles(row)}
+              >
+                <Paperclip className="size-3" aria-hidden />
+                {files > 0 ? <span className="num">{files}</span> : t('reviewTable.attachments.add')}
+              </Button>
             )}
             {row.error && <span className="font-medium text-danger-text">{t('reviewTable.failed', { error: row.error })}</span>}
           </div>
@@ -250,7 +272,7 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
   );
 });
 
-export function ReviewTable({ rows, editable, options, optionsReady, selected, allSelected, onSelect, onSelectAll, onEdit, ledgerAck, advances }: TableProps) {
+export function ReviewTable({ rows, editable, options, optionsReady, selected, allSelected, onSelect, onSelectAll, onEdit, ledgerAck, advances, attachments }: TableProps) {
   const { t } = useTranslation('finance');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const toggle = useCallback((id: string) => {
@@ -300,6 +322,8 @@ export function ReviewTable({ rows, editable, options, optionsReady, selected, a
               ledgerAck={ledgerAck}
               inDraft={advances.inDraft.get(row.id) ?? 0}
               onAssign={advances.onAssign}
+              files={attachments.counts.get(row.id) ?? 0}
+              onOpenFiles={attachments.onOpen}
             />
           ))}
           {rows.length === 0 && (

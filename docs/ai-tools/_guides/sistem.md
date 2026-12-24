@@ -72,7 +72,8 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 
 ### Lampiran
 
-- `att_list(referenceType, referenceId)`: metadata berkas yang melekat pada satu dokumen. Jenis referensi yang diizinkan saat unggah: `payment`, `journal`, `purchase_invoice`, `sales_invoice`, `sales_order`, `delivery_order`, `goods_receipt`, `approval_request`, dan beberapa lainnya.
+- `att_list(referenceType, referenceId)`: metadata berkas yang melekat pada satu dokumen. Jenis referensi yang diizinkan saat unggah: `payment`, `journal`, `purchase_invoice`, `sales_invoice`, `sales_order`, `delivery_order`, `goods_receipt`, `cash_book_draft_row`, `approval_request`, dan beberapa lainnya.
+- **Lampiran yang ikut berpindah:** berkas pada baris Draft Buku Kas (`cash_book_draft_row`, `referenceId` = `rows[].id`) pindah ke jurnal barisnya saat diposting; bila drafnya dibuang, berkasnya tetap di baris itu dan tidak bisa ditambah. Berkas pada permintaan yang menunggu (`approval_request`, `referenceId` = `approvalId`) pindah ke dokumennya sesudah disetujui; permintaan yang tidak menghasilkan satu dokumen (data master, draft buku kas yang menjadi beberapa jurnal) tetap menyimpannya. Sesudah pindah, `att_list` pada baris atau permintaannya kosong: cari di dokumennya.
 - `att_counts`: jumlah lampiran per daftar ID (POST hanya karena membawa array; tidak mengubah data, di katalog `safeNonGet`).
 - `att_invoice_related(type=sales|purchase, id)`: lampiran faktur + bukti pembayaran/deposit yang dialokasikan ke faktur itu.
 - `att_upload` melampirkan satu berkas; isi yang dibawa langsung paling besar sekitar 180 KB, lampiran panel chat sampai 5 MB.

@@ -119,6 +119,13 @@ export interface BalanceCheck {
   warning: string | null;
 }
 
+/** A file on a row: on the row itself, or on its journal once the row is posted. */
+export interface RowAttachment {
+  id: string;
+  rowId: string;
+  fileName: string;
+}
+
 export interface DraftDetail {
   id: string;
   draftNumber: string;
@@ -137,6 +144,7 @@ export interface DraftDetail {
   lastError: string | null;
   postedAt: string | null;
   rows: DraftRow[];
+  attachments: RowAttachment[];
   totals: { masuk: number; keluar: number; rowCount: number; activeCount: number };
   needsReviewCount: number;
   duplicateCount: number;

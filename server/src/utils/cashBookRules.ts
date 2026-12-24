@@ -20,6 +20,8 @@ export type TxnType = (typeof TXN_TYPES)[number];
 export const DIRECTIONS = ['masuk', 'keluar'] as const;
 export type Direction = (typeof DIRECTIONS)[number];
 
+/** Draft statuses in which header/rows can still be edited (only rows without a journal). */
+export const EDITABLE_STATUSES: readonly string[] = ['Draft', 'PartiallyPosted'];
 /** Hard limit of rows per draft (create + appends). */
 export const ROW_LIMIT = 300;
 /** Rows below this confidence are flagged needsReview. */

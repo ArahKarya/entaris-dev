@@ -271,3 +271,14 @@ describe('AiToolApprovalSummary: passed on to the approval of the document', () 
     expect(screen.queryByText(/Diteruskan ke persetujuan dokumen/)).not.toBeInTheDocument();
   });
 });
+
+describe('ApprovalDetailDialog: files on the request (13.F2)', () => {
+  it('lists them for every type of document, and says nothing when there are none', () => {
+    const { unmount } = renderDialog(run({}), { requestAttachments: [{ id: 'f-1' }] });
+    expect(screen.getByText('Lampiran permintaan')).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith('/attachments/approval_request/r1');
+    unmount();
+    renderDialog(run({}), { requestAttachments: [] });
+    expect(screen.queryByText('Lampiran permintaan')).not.toBeInTheDocument();
+  });
+});

@@ -22,7 +22,8 @@ import { MoneyInput } from '@/components/payment-requests/MoneyInput';
 import { AdvanceSpentDialog } from '@/components/cash-book/AdvanceSpentDialog';
 import { AssignEmployeeDialog } from '@/components/cash-book/AssignEmployeeDialog';
 import { advancesInDraft } from '@/components/cash-book/cash-book-advance';
-import { ReviewTable, type AdvanceProps, type LedgerAckProps, type LedgerAckRequest } from '@/components/cash-book/ReviewTable';
+import { ReviewTable, type AdvanceProps, type AttachmentProps, type LedgerAckProps, type LedgerAckRequest } from '@/components/cash-book/ReviewTable';
+import { RowAttachmentsDialog } from '@/components/cash-book/RowAttachmentsDialog';
 import { SourceChip } from '@/components/cash-book/SourceChip';
 import {
   CB_ACCOUNT_RULE,
@@ -79,6 +80,7 @@ export const CashBookDraftReview = () => {
   const [bulkAccount, setBulkAccount] = useState('');
   const [dialog, setDialog] = useState<'post' | 'discard' | 'spent' | null>(null);
   const [assigning, setAssigning] = useState<DraftRow | null>(null);
+  const [showingFiles, setShowingFiles] = useState<DraftRow | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [offerPartial, setOfferPartial] = useState(false);
 
@@ -133,6 +135,11 @@ export const CashBookDraftReview = () => {
   const ledgerCount = useMemo(() => rows.filter(awaitsLedgerAck).length, [rows]);
   const canAssign = canEdit && cap('doc.cancel');
   const advances = useMemo<AdvanceProps>(() => ({ inDraft: advancesInDraft(rows), onAssign: canAssign ? setAssigning : null }), [rows, canAssign]);
+  const attachments = useMemo<AttachmentProps>(() => {
+    const counts = new Map<string, number>();
+    for (const { rowId } of draft?.attachments ?? []) counts.set(rowId, (counts.get(rowId) ?? 0) + 1);
+    return { counts, onOpen: setShowingFiles };
+  }, [draft]);
   const toPost = useMemo(() => pendingRows(rows), [rows]);
   const postTotals = useMemo(() => liveTotals(toPost), [toPost]);
 
@@ -444,6 +451,7 @@ export const CashBookDraftReview = () => {
         onEdit={onEdit}
         ledgerAck={ledgerAck}
         advances={advances}
+        attachments={attachments}
       />
 
       {editable && (
@@ -483,6 +491,12 @@ export const CashBookDraftReview = () => {
         row={assigning && { ...assigning, number: `${draft.draftNumber} #${assigning.idx}`, day: assigning.rowDate }}
         onClose={() => setAssigning(null)}
       />
+      <RowAttachmentsDialog
+        row={showingFiles}
+        count={showingFiles ? attachments.counts.get(showingFiles.id) ?? 0 : 0}
+        editable={editable}
+        onClose={() => setShowingFiles(null)}
+      />
       <ConfirmDialog
         open={dialog === 'post'}
         onOpenChange={(o) => !o && setDialog(null)}
@@ -512,7 +526,11 @@ export const CashBookDraftReview = () => {
         confirmLabel={t('cashBookDraftReview.discardDialog.confirm')}
         loading={discard.isPending}
         onConfirm={() => discard.mutateAsync()}
-      />
+      >
+        {draft.attachments?.length > 0 && (
+          <p className="text-sm text-foreground">{t('cashBookDraftReview.discardDialog.attachments', { count: draft.attachments.length })}</p>
+        )}
+      </ConfirmDialog>
     </div>
   );
 };

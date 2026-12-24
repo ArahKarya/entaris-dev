@@ -13,6 +13,7 @@
  * book advance (E8-R11, cashBookEmployee.ts).
  * A row that matches an active ledger entry (E7-R8, cashBookLedgerMatch.ts) fails the same way with
  * CASH_BOOK_LEDGER_DUPLICATE until a user confirms it for that match.
+ * The files attached to a row move to its journal (cashBookAttachments.ts).
  */
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { logger } from '../lib/logger';
@@ -20,6 +21,7 @@ import { BusinessError } from '../utils/errors';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { PERIOD_BUSY } from '../utils/periodGuard';
 import { buildRowJournalLines, descriptionPattern, isTxnType, type JournalLineDraft } from '../utils/cashBookRules';
+import { moveRowAttachmentsInTx } from './cashBookAttachments';
 import { assertCashAccount, postJournalInTx, resolveAdvanceAccountId } from './paymentRequestService';
 import {
   cashBookJournalRule, cashBookRule, EMPLOYEE_REGISTER_RULE, employeeRegisterLineRules, findAccountProblems, type AccountProblem,
@@ -222,6 +224,7 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
     const row = todo.find((r) => r.idx === f.idx);
     if (row) await tx.cashBookDraftRow.update({ where: { id: row.id }, data: { error: f.error, ...duplicateData(f, row) } });
   }
+  await moveRowAttachmentsInTx(tx, valid.map((v, i) => ({ rowId: v.row.id, journalEntryId: journals[i].journalEntryId })));
   const learned = await learnFromRows(tx, valid.map((v) => v.row), userId);
 
   const status = failed.length === 0 ? 'Posted' : 'PartiallyPosted';

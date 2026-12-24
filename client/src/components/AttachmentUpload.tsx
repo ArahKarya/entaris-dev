@@ -6,7 +6,7 @@ import api from '../lib/api';
 import { cn } from '@/lib/utils';
 
 interface AttachmentUploadProps {
-  referenceType: 'payment' | 'journal' | 'purchase_invoice' | 'sales_invoice' | 'sales_order' | 'delivery_order' | 'goods_receipt';
+  referenceType: 'payment' | 'journal' | 'purchase_invoice' | 'sales_invoice' | 'sales_order' | 'delivery_order' | 'goods_receipt' | 'cash_book_draft_row';
   referenceId: string;
 }
 

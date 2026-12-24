@@ -354,7 +354,9 @@
       "title": "Buang draft ini?",
       "confirm": "Buang draft",
       "description_one": "Draft {{number}} ({{count, number}} baris) dibuang dan tidak dapat diposting. Belum ada jurnal yang terdampak.",
-      "description_other": "Draft {{number}} ({{count, number}} baris) dibuang dan tidak dapat diposting. Belum ada jurnal yang terdampak."
+      "description_other": "Draft {{number}} ({{count, number}} baris) dibuang dan tidak dapat diposting. Belum ada jurnal yang terdampak.",
+      "attachments_one": "Lampiran barisnya ({{count, number}} berkas) tetap tersimpan di draft yang dibuang.",
+      "attachments_other": "Lampiran barisnya ({{count, number}} berkas) tetap tersimpan di draft yang dibuang."
     },
     "moreProblems_one": "… dan {{count}} lainnya.",
     "moreProblems_other": "… dan {{count}} lainnya."
@@ -2635,6 +2637,16 @@
       "confirmLabel": "Tegaskan baris {{n}} bukan transaksi {{ref}}",
       "confirmed": "Dikonfirmasi bukan duplikat ({{name}})",
       "saveFirst": "Simpan perubahan dulu sebelum mengonfirmasi."
+    },
+    "attachments": {
+      "open_one": "Lampiran baris {{n}} ({{count, number}} berkas)",
+      "open_other": "Lampiran baris {{n}} ({{count, number}} berkas)",
+      "add": "Lampirkan",
+      "title": "Lampiran baris {{n}}",
+      "posted": "Baris ini sudah diposting. Lampirannya tersimpan di jurnal {{number}}.",
+      "draft": "Ikut ke jurnalnya saat baris ini diposting.",
+      "none": "Belum ada lampiran.",
+      "close": "Tutup"
     }
   },
   "settleGuaranteeModal": {

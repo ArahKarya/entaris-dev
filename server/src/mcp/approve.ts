@@ -14,6 +14,7 @@ import { STALE_STATUS } from '../utils/cancelClaim';
 import { AI_TOOL_EXECUTING } from './constants';
 import { isOverdue, REQUEST_DAYS, waitsAgain } from './requestAge';
 import { expireRequest } from './requestExpiry';
+import { handOnRequestFiles } from './requestDocument';
 import { AIRA_NEEDS_CHECK, NEEDS_CHECK_MESSAGE, markNeedsCheck } from './needsCheck';
 import { recordFacts } from './callLog';
 import { postedFacts } from './postedFacts';
@@ -99,6 +100,7 @@ export async function approveQueuedToolCall(
     },
   });
   await recordFacts({ approvalId: request.id, httpStatus: exec.status }, facts);
+  await handOnRequestFiles(request.id, original, exec.answer);
   const what = original?.confirm || original?.tool || 'Permintaan';
   const done = `${what} telah disetujui dan dijalankan${exec.docNumber ? ` (${exec.docNumber})` : ''}.`;
   // Whoever pressed Jalankan on their own request reads the outcome there.
