@@ -12,8 +12,8 @@
 //   control-postings  cash book and payment request journal lines on control or tax accounts
 //   cash-duplicates   posted cash book rows whose cash line has a twin elsewhere in the ledger
 // A section reading a column an older database lacks (a production dump at step 5) reports "not
-// available"; the 8.C1 required-role snapshot, the payment request table and its journal list
-// (10.P1a) only refine a query when present. Each section runs under a savepoint, so a query that still fails on an older schema
+// available"; the 8.C1 required-role snapshot, the payment request table, its journal list (10.P1a)
+// and confirm_mode (13.C2a) only refine a query when present. Each section runs under a savepoint, so a query that still fails on an older schema
 // reports the section "failed" with the database's message and the sections after it run as usual.
 
 import { Prisma } from '@prisma/client';
@@ -23,7 +23,7 @@ import { missingColumns } from '../purchasing/purchaseAudit';
 import { cashDuplicatesSql, controlPostingsSql, gaVehicleSql } from './controlsAuditLedgerSql';
 import { airaExecutingSql, approvalQueueSql, approvalRulesSql, decidersSql, selfApprovedSql } from './controlsAuditSql';
 import {
-  CONTROLS_AUDIT_CSV_COLUMNS, CONTROLS_AUDIT_SECTION_IDS, PAYMENT_REQUEST_DECIDERS, REQUEST_JOURNALS, REQUIRED_ROLE_SNAPSHOT,
+  CONTROLS_AUDIT_CSV_COLUMNS, CONTROLS_AUDIT_SECTION_IDS, OWN_CONFIRM, PAYMENT_REQUEST_DECIDERS, REQUEST_JOURNALS, REQUIRED_ROLE_SNAPSHOT,
   type AuditContext, type ColumnRef, type ControlsAuditRow, type ControlsAuditSection, type ControlsAuditSectionId,
   type ControlsAuditSectionResult, type RawAuditRow, type Tx,
 } from './controlsAuditTypes';
@@ -49,10 +49,10 @@ const CASH_BOOK = [col('cash_book_draft_rows', 'journal_entry_id'), col('cash_bo
 
 export const CONTROLS_AUDIT_SECTIONS: readonly ControlsAuditSection[] = [
   section('self-approved', 'Requests decided by their own requester; payment requests verified or approved by their requester (decisions #24, #25)',
-    REQUESTS, (ctx) => selfApprovedSql({ paymentRequests: ctx.has(PAYMENT_REQUEST_DECIDERS) }), [PAYMENT_REQUEST_DECIDERS]),
+    REQUESTS, (ctx) => selfApprovedSql({ paymentRequests: ctx.has(PAYMENT_REQUEST_DECIDERS), ownConfirm: ctx.has(OWN_CONFIRM) }), [PAYMENT_REQUEST_DECIDERS, OWN_CONFIRM]),
   section('approval-queue', 'Open requests no one but the requester could decide after 8.C1 (decisions #24, #27)',
-    [...REQUESTS, ...RBAC, col('approval_rules', 'required_role')], (ctx) => approvalQueueSql({ snapshot: ctx.has(REQUIRED_ROLE_SNAPSHOT) }),
-    [REQUIRED_ROLE_SNAPSHOT]),
+    [...REQUESTS, ...RBAC, col('approval_rules', 'required_role')], (ctx) => approvalQueueSql({ snapshot: ctx.has(REQUIRED_ROLE_SNAPSHOT), ownConfirm: ctx.has(OWN_CONFIRM) }),
+    [REQUIRED_ROLE_SNAPSHOT, OWN_CONFIRM]),
   section('approval-rules', 'Approval rules per document type: in effect today, without effect, inactive, unknown role (decision #27)',
     [col('approval_rules', 'required_role'), col('approval_rules', 'min_amount'), col('roles', 'is_active')], () => approvalRulesSql()),
   section('deciders', 'Roles that decide approval requests, with their active users (decisions #24, #26)',

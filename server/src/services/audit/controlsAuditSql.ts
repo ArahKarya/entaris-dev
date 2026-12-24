@@ -38,16 +38,21 @@ const requiredRoleOf = (snapshot: boolean) => {
   return snapshot ? Prisma.sql`COALESCE(ar.required_role, ${lookup})` : lookup;
 };
 
+/** A request its requester runs with one press (13.C2a); false on a database from before that column. */
+const runByRequester = (ownConfirm: boolean) => (ownConfirm ? Prisma.sql`ar.confirm_mode IS NOT NULL` : Prisma.sql`FALSE`);
+
 /**
  * self-approved: requests decided by their own requester (approved, rejected or sent back for
  * revision), AIRA requests included (decision #25); and, when the table is there, payment requests
- * whose finance verification or director approval was given by the requester.
+ * whose finance verification or director approval was given by the requester. A request run with its
+ * requester's own press has the cause `own-confirmation`: no other person's approval was required.
  */
-export function selfApprovedSql(opts: { paymentRequests: boolean }): Prisma.Sql {
+export function selfApprovedSql(opts: { paymentRequests: boolean; ownConfirm: boolean }): Prisma.Sql {
   const requests = Prisma.sql`
     SELECT ar.id AS key, COALESCE(ar.document_number, ar.document_type) AS document, ar.decided_at AS "date", u.full_name AS who,
            ${money(Prisma.sql`ar.amount`)} AS amount,
-           CASE ar.status WHEN 'Approved' THEN 'self-approved' WHEN 'Rejected' THEN 'self-rejected' ELSE 'self-revision-requested' END AS cause,
+           CASE WHEN ar.status = 'Approved' AND ${runByRequester(opts.ownConfirm)} THEN 'own-confirmation'
+                WHEN ar.status = 'Approved' THEN 'self-approved' WHEN ar.status = 'Rejected' THEN 'self-rejected' ELSE 'self-revision-requested' END AS cause,
            format('%s %s requested and decided by %s (role %s)%s', ar.status, ar.document_type, u.full_name, u.role,
                   CASE WHEN ar.document_type LIKE ${AI_TOOL_TYPES} THEN ', an AIRA request' ELSE '' END) AS detail
       FROM approval_requests ar
@@ -72,27 +77,29 @@ export function selfApprovedSql(opts: { paymentRequests: boolean }): Prisma.Sql 
  * approval-queue: open requests (Pending, NeedsRevision) no one but the requester could decide
  * under 8.C1. `self-only-with-reason` when the requester is an active super-admin (allowed with a
  * reason of 10+ characters, decision #24), else `no-decider`. In dev: the PO Pending by Admin.
+ * `own-confirmation`: a request only its requester runs, whoever else could decide.
  */
-export function approvalQueueSql(opts: { snapshot: boolean }): Prisma.Sql {
+export function approvalQueueSql(opts: { snapshot: boolean; ownConfirm: boolean }): Prisma.Sql {
   return ordered([Prisma.sql`
     WITH q AS (
       SELECT ar.id, ar.document_type, ar.document_number, ar.status, ar.amount, ar.created_at, ar.requested_by,
-             ${requiredRoleOf(opts.snapshot)} AS required_role
+             ${requiredRoleOf(opts.snapshot)} AS required_role, ${runByRequester(opts.ownConfirm)} AS own_confirm
         FROM approval_requests ar
        WHERE ar.status IN (${openStatuses})
     )
     SELECT q.id AS key, COALESCE(q.document_number, q.document_type) AS document, q.created_at AS "date", u.full_name AS who,
            ${money(Prisma.sql`q.amount`)} AS amount,
-           CASE WHEN u.is_active AND rq.is_active AND rq.is_super_admin THEN 'self-only-with-reason' ELSE 'no-decider' END AS cause,
+           CASE WHEN q.own_confirm THEN 'own-confirmation' WHEN u.is_active AND rq.is_active AND rq.is_super_admin THEN 'self-only-with-reason' ELSE 'no-decider' END AS cause,
            format('%s %s by %s (role %s), required role %s: %s', q.status, q.document_type, u.full_name, u.role,
                   COALESCE(q.required_role, 'any decider'),
-                  CASE WHEN u.is_active AND rq.is_active AND rq.is_super_admin
+                  CASE WHEN q.own_confirm THEN 'only the requester runs it (Jalankan); others can reject it'
+                       WHEN u.is_active AND rq.is_active AND rq.is_super_admin
                        THEN 'only the requester can decide, as super-admin with a reason (decision #24)'
                        ELSE 'no active user can decide' END) AS detail
       FROM q
       JOIN users u ON u.id = q.requested_by
       LEFT JOIN roles rq ON rq.key = u.role
-     WHERE NOT EXISTS (
+     WHERE q.own_confirm OR NOT EXISTS (
        SELECT 1 FROM users d JOIN roles r ON r.key = d.role
         WHERE d.is_active AND d.id <> q.requested_by AND ${decides('r', Prisma.sql`q.required_role`)}
      )`]);
