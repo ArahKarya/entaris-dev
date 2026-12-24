@@ -238,7 +238,7 @@ async function previewDomainTool(ctx: CallContext, rawArgs: Record<string, unkno
   const { entry, verdict, args } = checked.call;
   const missing = await missingIdOutcome(entry, args);
   if (missing) return missing;
-  const structured = (await buildPreview(entry.tool, verdict.awaitsDocument ? 'queue' : verdict.decision, args)) as unknown as Record<string, unknown>;
+  const structured = (await buildPreview(entry.tool, verdict.awaitsDocument ? 'queue' : verdict.decision, args, verdict.confirmSelf)) as unknown as Record<string, unknown>;
   return { result: neutralized({ isError: false, structured, text: '' }), decision: 'allowed' };
 }
 
