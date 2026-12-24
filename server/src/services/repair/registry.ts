@@ -78,6 +78,11 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     decisionKey: '<key-of-corrections.csv>', undo: 'full', undoBlockedBy: [],
   },
   {
+    // No row locks: a table lock per batch, SHARE UPDATE EXCLUSIVE, which does not stop posting.
+    script: 'e11-sales-total-validate', runbook: [{ stage: 'R6b', order: 1 }], lockSteps: [], detection: ['Required Database Constraints', '8.0a sales-totals'],
+    decisionKey: null, undo: 'none', undoBlockedBy: [],
+  },
+  {
     script: 'e11-fixed-asset-register', runbook: [{ stage: 'R8', order: 2 }], lockSteps: [3, 4],
     detection: ['Fixed Assets vs GL', 'Depreciation Journals', 'asset-gl', 'depreciation-orphans'],
     // A voided depreciation, and a catch-up that posts depreciation along, cannot be taken back.

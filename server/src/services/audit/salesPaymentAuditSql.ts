@@ -9,6 +9,7 @@
 
 import { Prisma } from '@prisma/client';
 import { sqlBusinessTs } from '../../utils/businessDate';
+import type { SalesDocTable } from '../salesDocTotals';
 import { OUTSTANDING_TOLERANCE } from '../salesInvoiceStatus';
 
 const order = Prisma.sql`ORDER BY "date" NULLS LAST, document, key, cause`;
@@ -172,6 +173,23 @@ const sharedTotals = (name: string, table: string, fk: string, headerTaxPct: boo
   )`;
 };
 
+const SALES_DOCUMENTS: Record<SalesDocTable, { kind: string; numberCol: string }> = {
+  sales_invoices: { kind: 'Invoice', numberCol: 'invoice_number' },
+  sales_orders: { kind: 'Sales Order', numberCol: 'so_number' },
+  quotations: { kind: 'Quotation', numberCol: 'quotation_number' },
+  proforma_invoices: { kind: 'Proforma', numberCol: 'proforma_number' },
+};
+
+/** Active documents of one table with a negative grand total: those its CHECK constraint refuses (e11-sales-total-validate). */
+export function negativeTotalSql(table: SalesDocTable): Prisma.Sql {
+  const { kind, numberCol } = SALES_DOCUMENTS[table];
+  return Prisma.sql`
+    SELECT d.id AS key, d.${Prisma.raw(numberCol)} AS document, d.date AS "date", p.name AS party, d.grand_total::text AS amount,
+           'negative-total'::text AS cause, format('%s %s grand total %s', ${kind}::text, d.status, d.grand_total) AS detail
+      FROM ${Prisma.raw(table)} d LEFT JOIN parties p ON p.id = d.party_id
+     WHERE d.grand_total < 0 AND d.status::text <> 'Cancelled'`;
+}
+
 /**
  * sales-totals: active invoices, Sales Orders, quotations and proformas with a negative grand total;
  * Sales Order lines whose stored amount is not qty x rate less discount; and Sales Orders,
@@ -179,11 +197,6 @@ const sharedTotals = (name: string, table: string, fk: string, headerTaxPct: boo
  * lines before the header discount, owner decision #32).
  */
 export function salesTotalsSql(): Prisma.Sql {
-  const negative = (kind: string, table: string, numberCol: string) => Prisma.sql`
-    SELECT d.id AS key, d.${Prisma.raw(numberCol)} AS document, d.date AS "date", p.name AS party, d.grand_total::text AS amount,
-           'negative-total'::text AS cause, format('%s %s grand total %s', ${kind}::text, d.status, d.grand_total) AS detail
-      FROM ${Prisma.raw(table)} d LEFT JOIN parties p ON p.id = d.party_id
-     WHERE d.grand_total < 0 AND d.status::text <> 'Cancelled'`;
   const soLine = Prisma.sql`
     SELECT l.id AS key, so.so_number AS document, so.date AS "date", p.name AS party, ${money(Prisma.sql`${lineAmount('l')} - l.amount`)} AS amount,
            'so-line-amount-differs'::text AS cause,
@@ -209,10 +222,10 @@ export function salesTotalsSql(): Prisma.Sql {
          ${sharedTotals('qt_t', 'quotation_items', 'quotation_id', false)},
          ${sharedTotals('pf_t', 'proforma_invoice_items', 'proforma_id', false)}
     ${ordered([
-      negative('Invoice', 'sales_invoices', 'invoice_number'),
-      negative('Sales Order', 'sales_orders', 'so_number'),
-      negative('Quotation', 'quotations', 'quotation_number'),
-      negative('Proforma', 'proforma_invoices', 'proforma_number'),
+      negativeTotalSql('sales_invoices'),
+      negativeTotalSql('sales_orders'),
+      negativeTotalSql('quotations'),
+      negativeTotalSql('proforma_invoices'),
       soLine,
       changed('Sales Order', 'sales_orders', 'so_number', 'so_t'),
       changed('Quotation', 'quotations', 'quotation_number', 'qt_t'),

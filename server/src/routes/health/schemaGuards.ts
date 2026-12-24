@@ -3,6 +3,7 @@
 // the message names the remedy for each problem. Later guards add entries here.
 import { prisma } from '../../lib/prisma';
 import type { CheckResult } from './checks';
+import { findCheckConstraints } from '../../services/checkConstraints';
 import { SALES_DOC_TOTAL_CONSTRAINTS } from '../../services/salesDocTotals';
 
 export interface RequiredTrigger {
@@ -85,36 +86,40 @@ export interface RequiredConstraint {
 
 /**
  * CHECK constraints the app relies on: the sales document totals (E4-R12, migration
- * 20261202000000_sales_doc_total_check, NOT VALID until the accountant has reviewed old negative
- * documents, so only their presence is checked).
+ * 20261202000000_sales_doc_total_check). They are added NOT VALID: new and changed documents are
+ * checked, older ones only once scripts/repair/e11-sales-total-validate.ts has validated the table.
  */
 export const REQUIRED_CONSTRAINTS: readonly RequiredConstraint[] = SALES_DOC_TOTAL_CONSTRAINTS.map((c) => ({
   table: c.table, name: c.name, purpose: 'total dokumen penjualan bisa negatif',
 }));
 
-/** Error when a required CHECK constraint is missing. */
-export async function checkRequiredConstraints(): Promise<CheckResult> {
-  const tables = [...new Set(REQUIRED_CONSTRAINTS.map((c) => c.table))];
-  const rows = await prisma.$queryRaw<Array<{ table: string; name: string }>>`
-    SELECT c.relname AS "table", k.conname AS "name"
-      FROM pg_constraint k
-      JOIN pg_class c ON c.oid = k.conrelid
-      JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname = current_schema()
-       AND c.relname = ANY(${tables}::text[])
-       AND k.contype = 'c'
-  `;
-  const found = new Set(rows.map((r) => `${r.table}.${r.name}`));
-  const missing = REQUIRED_CONSTRAINTS.filter((c) => !found.has(`${c.table}.${c.name}`));
+function constraintMessage(missing: readonly RequiredConstraint[], notValidated: number): string {
+  if (missing.length === 0) {
+    return notValidated === 0
+      ? 'Semua constraint database ada'
+      : `${notValidated} constraint database belum divalidasi: dokumen baru sudah dicek, dokumen lama bertotal negatif mungkin masih ada. Operator menjalankan skrip e11-sales-total-validate setelah akuntan menyetujui (MIGRATION.md, bagian Constraint total dokumen penjualan).`;
+  }
   const purposes = [...new Set(missing.map((c) => c.purpose))].join(', ');
+  return notValidated === 0
+    ? `${missing.length} constraint database hilang; ${purposes}. Setelah restore cadangan lama, mulai ulang aplikasi; bila tetap merah, jalankan ulang SQL migrasi constraint sesuai MIGRATION.md (bagian Constraint total dokumen penjualan).`
+    : `${missing.length} constraint database hilang dan ${notValidated} belum divalidasi; ${purposes}. Setelah restore cadangan lama, mulai ulang aplikasi; bila tetap merah, jalankan ulang SQL migrasi constraint sesuai MIGRATION.md (bagian Constraint total dokumen penjualan).`;
+}
+
+/** Error when a required CHECK constraint is missing, warning while one is not validated. */
+export async function checkRequiredConstraints(): Promise<CheckResult> {
+  const rows = await findCheckConstraints(prisma, [...new Set(REQUIRED_CONSTRAINTS.map((c) => c.table))]);
+  const found = new Map(rows.map((r) => [`${r.table}.${r.name}`, r.validated]));
+  const problems = REQUIRED_CONSTRAINTS.flatMap((c): Array<RequiredConstraint & { problem: 'missing' | 'not-validated' }> => {
+    const validated = found.get(`${c.table}.${c.name}`);
+    return validated ? [] : [{ ...c, problem: validated === undefined ? 'missing' : 'not-validated' }];
+  });
+  const missing = problems.filter((p) => p.problem === 'missing');
   return {
     name: 'Required Database Constraints',
-    status: missing.length > 0 ? 'error' : 'ok',
-    message: missing.length === 0
-      ? 'Semua constraint database ada'
-      : `${missing.length} constraint database hilang; ${purposes}. Setelah restore cadangan lama, mulai ulang aplikasi; bila tetap merah, jalankan ulang SQL migrasi constraint sesuai MIGRATION.md (bagian Constraint total dokumen penjualan).`,
-    count: missing.length,
-    details: missing.map(({ table, name }) => ({ table, name, problem: 'missing' })),
+    status: missing.length > 0 ? 'error' : problems.length > 0 ? 'warning' : 'ok',
+    message: constraintMessage(missing, problems.length - missing.length),
+    count: problems.length,
+    details: problems.map(({ table, name, problem }) => ({ table, name, problem })),
     fixable: false,
   };
 }

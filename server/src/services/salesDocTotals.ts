@@ -16,6 +16,8 @@ export const SALES_DOC_TOTAL_CONSTRAINTS = [
   { table: 'proforma_invoices', name: 'proforma_invoices_grand_total_nonneg_check' },
 ] as const;
 
+export type SalesDocTable = (typeof SALES_DOC_TOTAL_CONSTRAINTS)[number]['table'];
+
 export interface ResolvedItem {
   itemType: string;
   inventoryItemId: string | null;
