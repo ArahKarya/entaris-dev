@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { PrismaClient } from '@prisma/client';
 import { txOrRealPrisma, type Tx } from '../helpers/routeHarness';
 
-const state = vi.hoisted(() => ({ tx: null as Tx | null, real: null as PrismaClient | null }));
+const state = vi.hoisted(() => ({ tx: null as Tx | null, real: null as PrismaClient | null, block: null as string | null }));
 vi.mock('../../lib/prisma', async () => {
   state.real = (await vi.importActual<typeof import('../../lib/prisma')>('../../lib/prisma')).prisma;
   return { prisma: txOrRealPrisma(state) };
@@ -38,6 +38,7 @@ afterAll(async () => {
   if (hasDb) await mcp.stop();
 });
 beforeEach(() => {
+  state.block = null;
   for (const name of ['AIRA_ENGINE_URL', 'AIRA_ENGINE_KEY', 'PUBLIC_BASE_URL', 'APP_BASE_URL']) vi.stubEnv(name, '');
 });
 
@@ -131,6 +132,25 @@ d('The connection test', () => {
     const { body } = await check(admin, old, admin);
     expect(body).toMatchObject({ linkBase: 'https://erp.contoh.id', engine: { configured: true, online: true } });
     expect(JSON.stringify(body)).not.toContain('kunci-uji');
+  }), 120_000);
+
+  it('says that write calls do not run while the guard options cannot be read', run(async (tx) => {
+    const admin = await airaAdmin(tx, 'direct');
+    const token = await issue(admin, { allUsers: true, allowPrivileged: true });
+    expect((await mcp.api(admin, 'PUT', '/ai/mcp/switches/putusan_oleh_orang', { enabled: true, reason: 'IT-13O3 tidak terbaca' })).status).toBe(200);
+    expect((await sameAsCall(tx, admin, token, admin, null)).guardsReadable).toBe(true);
+
+    state.block = 'airaSwitch';
+    const body = await sameAsCall(tx, admin, token, admin, null);
+    expect(body.guardsReadable).toBe(false);
+    // What it stands for: a read is served, a write and a decision are answered "try again".
+    expect((await mcp.call(token, 'je_list', {}, signed(admin))).body).toMatchObject({ ok: true, status: 200 });
+    const writes = [['coa_create', { name: 'IT-13O3 akun', accountNumber: '5.9.13031', accountType: 'EXPENSE', rootType: 'EXPENSE' }], ['appr_approve', { id: 'it-13o3-tidak-ada' }]] as const;
+    for (const [name, args] of writes) {
+      expect((await mcp.call(token, name, args, signed(admin))).body, name).toMatchObject({ ok: false, error: expect.stringContaining('Coba lagi') });
+    }
+    state.block = null;
+    expect((await check(admin, token, admin)).body.guardsReadable).toBe(true);
   }), 120_000);
 
   it('only for someone who manages roles and may change settings', run(async (tx) => {

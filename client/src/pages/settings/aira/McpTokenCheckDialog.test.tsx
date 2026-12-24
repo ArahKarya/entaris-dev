@@ -10,7 +10,7 @@ import type { McpTokenRow } from './mcpTokenForm';
 
 const ROW = { id: 't1', name: 'aira-dev', defaultActorUserId: null, defaultActorName: null, allowedUsers: [{ id: 'u2', fullName: 'Budi Kasir' }] } as unknown as McpTokenRow;
 const GOOD: TokenCheck = {
-  refusal: null, token: { status: 'active', expiresAt: '2099-01-01T00:00:00Z', daysLeft: 180 }, serviceEnabled: true, mustSign: true, secretReadable: true,
+  refusal: null, token: { status: 'active', expiresAt: '2099-01-01T00:00:00Z', daysLeft: 180 }, serviceEnabled: true, mustSign: true, secretReadable: true, guardsReadable: true,
   person: { refusal: null, fullName: 'Budi Kasir' }, level: { own: 'direct', token: 'standard', effective: 'standard' },
   tools: { total: 100, read: 60, direct: 10, approval: 30 }, linkBase: 'https://erp.contoh.id', engine: { configured: true, online: true, latencyMs: 12 },
 };
@@ -45,5 +45,15 @@ describe('McpTokenCheckDialog', { timeout: 30_000 }, () => {
     expect(screen.getByText(/Berhak tinggi. Centang/)).toBeInTheDocument();
     expect(screen.getAllByText('Gagal')).toHaveLength(1);
     expect(screen.getAllByText('Perhatikan')).toHaveLength(3);
+  });
+
+  it('says that write calls do not run while the guard options cannot be read', async () => {
+    await test({ ...GOOD, guardsReadable: false });
+    expect(await screen.findByText(/Hanya panggilan baca atas nama Budi Kasir yang dilayani/, {}, WAIT)).toBeInTheDocument();
+    expect(screen.getByText(/dijawab "coba lagi" dan tidak dijalankan/)).toBeInTheDocument();
+    expect(screen.getByText('60 tool baca; tool tulis belum bisa dijalankan')).toBeInTheDocument();
+    expect(screen.queryByText(/10 langsung/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Panggilan atas nama Budi Kasir dilayani.')).not.toBeInTheDocument();
+    expect([screen.getAllByText('Gagal').length, screen.getAllByText('Perhatikan').length]).toEqual([1, 1]);
   });
 });

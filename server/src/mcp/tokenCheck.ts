@@ -4,6 +4,7 @@
 // about the token an engine has; nor does it try a signature.
 
 import { prisma } from '../lib/prisma';
+import { readAiraSwitches } from '../services/airaSwitches';
 import { buildDownloadUrl } from '../services/fileTicket';
 import { checkHealth, type EngineHealth } from '../services/chat/engineClient';
 import { businessDayOf, businessToday, daysBetween } from '../utils/businessDate';
@@ -30,6 +31,8 @@ export interface TokenCheck {
   /** null while the token does not act for the person. */
   level: { own: string; token: string | null; effective: AiraTier } | null;
   tools: { total: number; read: number; direct: number; approval: number } | null;
+  /** false: the guard options cannot be read, so every write call is answered "try again" (toolAccess.decideCall); only `tools.read` can be used. */
+  guardsReadable: boolean;
   /** Where download links for the agent point; null: only a relative path. */
   linkBase: string | null;
   engine: EngineHealth;
@@ -59,11 +62,12 @@ async function toolCounts(actor: ActorContext): Promise<TokenCheck['tools']> {
 export async function checkToken(tokenId: string, userId: string, now: Date = new Date()): Promise<TokenCheck | null> {
   const token = await prisma.mcpToken.findUnique({ where: { id: tokenId } });
   if (!token) return null;
-  const [setting, who, user, engine] = await Promise.all([
+  const [setting, who, user, engine, guards] = await Promise.all([
     prisma.aiSetting.findFirst({ select: { agenticEnabled: true } }),
     resolvePerson(userId, token),
     prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } }),
     checkHealth(),
+    readAiraSwitches(prisma),
   ]);
   const mustSign = !(mayActUnsigned(token) && token.defaultActorUserId === userId);
   const secretReadable = isSecretReadable(token);
@@ -82,6 +86,7 @@ export async function checkToken(tokenId: string, userId: string, now: Date = ne
     person: { refusal: personRefusal, fullName: user?.fullName ?? null },
     level: actor && { own: actor.airaTier, token: actor.maxTier ?? null, effective: effectiveUserTier(actor.airaTier, false, actor.maxTier) },
     tools: actor && (await toolCounts(actor)),
+    guardsReadable: guards.readable,
     linkBase: linkBase(),
     engine,
   };

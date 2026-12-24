@@ -21,24 +21,28 @@ export interface TokenCheck {
   person: { refusal: Refusal | null; fullName: string | null };
   level: { own: Tier; token: string | null; effective: Tier } | null;
   tools: { total: number; read: number; direct: number; approval: number } | null;
+  /** false: write calls are answered "try again" for now, so only `tools.read` can be used. */
+  guardsReadable: boolean;
   linkBase: string | null;
   engine: { configured: boolean; online: boolean; latencyMs: number | null };
 }
 
 type State = 'ok' | 'warn' | 'fail';
 const TONE = { ok: 'success', warn: 'warning', fail: 'danger' } as const;
+const BANNER = { ok: 'bg-success-subtle text-success-text', warn: 'bg-warning-subtle text-warning-text', fail: 'bg-danger-subtle text-danger-text' } as const;
 /** From here on the end of the token is worth a warning. */
 const SOON_DAYS = 14;
 
 function Result({ result }: { result: TokenCheck }) {
   const { t } = useTranslation(['aira', 'settings']);
-  const { token, person, level, tools, engine, refusal } = result;
+  const { token, person, level, tools, engine, refusal, guardsReadable } = result;
   const name = person.fullName ?? t('mcp.check.unknownPerson');
   const tier = (value: Tier) => t(`settings:users.airaTier.${value}`);
   const why = (r: Refusal) => t(`mcp.check.refusal.${r.code}` as 'mcp.check.refusal.actor_unknown', { defaultValue: r.code });
   const until = token.expiresAt ? formatDate(token.expiresAt) : '';
+  const overall: State = refusal ? 'fail' : guardsReadable ? 'ok' : 'warn';
 
-  const lines: { key: 'token' | 'service' | 'person' | 'signature' | 'level' | 'tools' | 'links' | 'engine'; state: State; text: string }[] = [
+  const lines: { key: 'token' | 'service' | 'person' | 'signature' | 'level' | 'guards' | 'tools' | 'links' | 'engine'; state: State; text: string }[] = [
     {
       key: 'token',
       state: token.status !== 'active' ? 'fail' : token.daysLeft !== null && token.daysLeft <= SOON_DAYS ? 'warn' : 'ok',
@@ -52,7 +56,14 @@ function Result({ result }: { result: TokenCheck }) {
       text: result.secretReadable ? t(result.mustSign ? 'mcp.check.mustSign' : 'mcp.check.unsigned') : t('mcp.check.refusal.internal_error'),
     },
     ...(level ? [{ key: 'level' as const, state: 'ok' as const, text: level.effective === level.own ? tier(level.effective) : t('mcp.check.levelLimited', { level: tier(level.effective), own: tier(level.own) }) }] : []),
-    ...(tools ? [{ key: 'tools' as const, state: tools.total > 0 ? ('ok' as const) : ('warn' as const), text: t('mcp.check.toolCounts', { total: formatNumber(tools.total), read: formatNumber(tools.read), direct: formatNumber(tools.direct), approval: formatNumber(tools.approval) }) }] : []),
+    ...(guardsReadable ? [] : [{ key: 'guards' as const, state: 'fail' as const, text: t('mcp.check.guardsUnreadable') }]),
+    ...(tools ? [{
+      key: 'tools' as const,
+      state: tools.total > 0 && guardsReadable ? ('ok' as const) : ('warn' as const),
+      text: guardsReadable
+        ? t('mcp.check.toolCounts', { total: formatNumber(tools.total), read: formatNumber(tools.read), direct: formatNumber(tools.direct), approval: formatNumber(tools.approval) })
+        : t('mcp.check.toolCountsReadOnly', { read: formatNumber(tools.read) }),
+    }] : []),
     { key: 'links', state: result.linkBase ? 'ok' : 'warn', text: result.linkBase ?? t('mcp.check.noLinkBase') },
     {
       key: 'engine', state: engine.online ? 'ok' : 'warn',
@@ -62,8 +73,8 @@ function Result({ result }: { result: TokenCheck }) {
 
   return (
     <div className="space-y-3">
-      <p role="status" className={refusal ? 'rounded-md bg-danger-subtle px-3 py-2 text-sm text-danger-text' : 'rounded-md bg-success-subtle px-3 py-2 text-sm text-success-text'}>
-        {refusal ? t('mcp.check.refused', { name, status: refusal.status, code: refusal.code }) : t('mcp.check.served', { name })}
+      <p role="status" className={`rounded-md px-3 py-2 text-sm ${BANNER[overall]}`}>
+        {refusal ? t('mcp.check.refused', { name, status: refusal.status, code: refusal.code }) : t(guardsReadable ? 'mcp.check.served' : 'mcp.check.servedReadOnly', { name })}
       </p>
       <ul aria-label={t('mcp.check.listLabel')} className="divide-y divide-border rounded-lg border border-border">
         {lines.map((line) => (
