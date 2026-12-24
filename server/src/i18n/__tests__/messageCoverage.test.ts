@@ -128,6 +128,19 @@ const IGNORED = new Set<string>([
   'periodStatusNoLock: no dates to check',
   // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
   'sourceKey repair part "{0}" must match {1}',
+  // Guarantees file and safety stops of e11-guarantee-register (services/repair/guarantee*.ts), CLI only.
+  'The guarantees file lacks the columns: {0}',
+  'The guarantees file cannot be used: {0}',
+  '{0} would move account {1} away from the register: {2} -> {3}',
+  '{0}: the guarantee is {1} after its status was recomputed',
+  '{0}: the service registered it on account {1}, the approved plan on {2}',
+  '{0}: only the {1} rows take a counter account',
+  '{0}: the decision names the counter account {1}, the column counter {2}',
+  '{0}: there is no account {1}',
+  '{0}: {1} is the account itself',
+  '{0}: {1} adjusted this account today already',
+  '{0}: the difference changed while the run was writing, {1} would be left; make a new dry run',
+  '{0}: this counter account would move away from its own register',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
