@@ -126,7 +126,9 @@ export interface PolicyInput {
 
 export type PolicyVerdict =
   /** `awaitsDocument`: it runs because its route makes the one request a person decides (rows 5 and 7). */
-  | { decision: 'execute' | 'queue'; awaitsDocument?: true }
+  /** `confirmSelf`: it waits for one press of the person it is for, not for somebody else (row 6). */
+  /** `heldBy`: it waits only because of this option, so a person decides it, never an agent. */
+  | { decision: 'execute' | 'queue'; awaitsDocument?: true; confirmSelf?: true; heldBy?: AiraSwitchKey }
   | { decision: 'deny'; reason: 'tier' }
   | { decision: 'deny'; reason: 'human_only'; lock: HumanOnlyLock };
 
@@ -146,8 +148,12 @@ export function decideTool({ tool, pinned, airaTier, groupFloor, documentApprova
   // 5 (the approval of the document is the one must_approve asks for)
   if (pinned && tool.tier === 'must_approve') return awaitsDocument ? { decision: 'execute', awaitsDocument } : { decision: 'queue' };
   // 6 ('draft' on a critical tool that is draftCapable has always meant: run it)
-  const auto = pinned && (tool.tier === 'auto' || (tool.tier === 'draft' && !!tool.draftCapable));
-  if (level === 'direct' || (auto && !(guards.has('kunci_auto') && isAutoOnBooks(tool, tool.tier)))) return { decision: 'execute' };
+  const auto = pinned && (tool.tier === 'auto' || (tool.tier === 'draft' && !!tool.draftCapable)) && !(guards.has('kunci_auto') && isAutoOnBooks(tool, tool.tier));
+  if (level === 'direct' || auto) {
+    if (airaTier !== 'direct' || !guards.has('konfirmasi_sendiri') || toolClass(tool) === 'bebas') return { decision: 'execute' };
+    // In a group chat an 'auto' tool of such a person waits as well, for somebody else like their other calls there.
+    return groupFloor ? { decision: 'queue', heldBy: 'konfirmasi_sendiri' } : { decision: 'queue', confirmSelf: true };
+  }
   // 7
   if (awaitsDocument) return { decision: 'execute', awaitsDocument };
   // 8

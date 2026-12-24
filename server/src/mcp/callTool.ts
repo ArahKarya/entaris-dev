@@ -17,6 +17,7 @@ import { callHandler, ArgsError, missingRequired, validateArgs } from './execute
 import { findBadIds, formatBadIds } from './idShape';
 import { findMissingIds, formatMissingIds } from './idExists';
 import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './meta';
+import { ownPressAnswer } from './ownPressAnswer';
 import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
@@ -259,6 +260,8 @@ async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' 
     await settleRecorded(claim.row, { ...fate, result });
     stored = result.structured;
   }
+  const own = stored?.konfirmasi_sendiri === true ? await ownPressAnswer(String(stored.approvalId), readTool) : null;
+  if (own) return withCard(name, { result: own, decision: 'allowed', error: 'idempotent_replay' });
   const body = { ...(stored ?? { ok: true }), replayed: true };
   return { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: 'idempotent_replay' };
 }
@@ -382,8 +385,9 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
         tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, ref: ctx.actor.ref,
         ...(idempotencyKey ? { idempotencyKey } : {}),
         ...(verdict.heldBy ? { heldBy: verdict.heldBy } : {}),
+        ...(verdict.confirmSelf ? { confirmSelf: true } : {}),
       });
-      return { result: pendingApproval(q.approvalId, q.confirm, verdict.heldBy), decision: 'queued', approvalId: q.approvalId };
+      return { result: pendingApproval(q, verdict.heldBy), decision: 'queued', approvalId: q.approvalId };
     }
 
     const res = await callHandler({

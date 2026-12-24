@@ -35,7 +35,7 @@ export async function listToolsFor(actor: ActorContext, compact: boolean): Promi
   const meta = metaToolDefs(compact) as unknown as Tool[];
   if (compact) return meta;
   const allowed = await allowedToolsFor({ role: actor.role, airaTier: actor.airaTier, groupFloor: actor.groupFloor });
-  const domain = allowed.map((a) => toMcpTool(a.tool, a.decision, a.awaitsDocument) as unknown as Tool);
+  const domain = allowed.map((a) => toMcpTool(a.tool, a.decision, a) as unknown as Tool);
   return [...meta, ...domain];
 }
 

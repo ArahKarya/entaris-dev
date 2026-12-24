@@ -20,6 +20,8 @@ import { documentRequestOf } from './resultFormat';
 export const AIRA_NEEDS_CHECK = 'AIRA_NEEDS_CHECK';
 /** resolve-check while this approval's run still holds its Idempotency-Key claim inflight. */
 export const AIRA_EXECUTION_IN_FLIGHT = 'AIRA_EXECUTION_IN_FLIGHT';
+/** belum_tercatat about a request its requester runs (confirm_mode) whose call is known to have been recorded. */
+export const AIRA_ALREADY_RECORDED = 'AIRA_ALREADY_RECORDED';
 /** Audit action of a resolve-check decision (audit_trail.action). */
 export const RESOLVE_CHECK_AUDIT_ACTION = 'APPROVAL_RESOLVE_CHECK';
 
@@ -108,10 +110,11 @@ export interface ResolveCheckResult {
  *   document its route made instead (`forwardedTo`, kept in payload.result as after a normal run).
  * - belum_tercatat: it was not. Back to Pending so it can be approved again; a claim of this
  *   approval's key that a restart abandoned is deleted so the retry runs the handler. A claim that
- *   is done stays and the retry replays it (nothing posts twice).
+ *   is done stays and the retry replays it (nothing posts twice). A request with a confirm_mode is
+ *   refused then (AIRA_ALREADY_RECORDED): it may expire before the retry and be asked for again.
  * Neither is allowed while that claim is still inflight: the timed-out run may yet commit or fail.
  * null when there is no such AIRA request. Throws BusinessError: STALE_STATUS when it is not (or no
- * longer) NeedsCheck, AIRA_EXECUTION_IN_FLIGHT (409), APPROVAL_* (403) from assertCanDecide.
+ * longer) NeedsCheck, AIRA_EXECUTION_IN_FLIGHT or AIRA_ALREADY_RECORDED (409), APPROVAL_* (403) from assertCanDecide.
  */
 export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<ResolveCheckResult | null> {
   const note = (input.note ?? '').trim();
@@ -128,6 +131,9 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
     });
     if (run?.status === 'inflight') {
       throw new BusinessError('Eksekusi AIRA untuk pengajuan ini masih berjalan. Tunggu sampai selesai, lalu periksa lagi.', AIRA_EXECUTION_IN_FLIGHT, 409);
+    }
+    if (status === 'Pending' && request.confirmMode && run?.status === 'done') {
+      throw new BusinessError('Permintaan ini ternyata sudah tercatat. Pilih "sudah tercatat".', AIRA_ALREADY_RECORDED, 409);
     }
     const passedOn = status === 'Approved' && run?.status === 'done' ? documentRequestOf(run.responseBody) : undefined;
     if (status === 'Approved') {

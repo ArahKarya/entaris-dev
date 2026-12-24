@@ -22,6 +22,7 @@ export const AIRA_SWITCHES = {
   kunci_auto: { kind: 'pengaman', name: 'Tool pembukuan tidak bisa disetel otomatis' },
   tahan_antrean_dicabut: { kind: 'pengaman', name: 'Tahan permintaan bila AIRA mati atau tokennya dicabut' },
   batas_pending: { kind: 'pengaman', name: 'Paling banyak 20 permintaan menunggu per orang' },
+  konfirmasi_sendiri: { kind: 'pengaman', name: 'Pengguna Langsung menekan Jalankan sendiri' },
 } as const satisfies Record<string, { kind: AiraSwitchKind; name: string }>;
 
 export type AiraSwitchKey = keyof typeof AIRA_SWITCHES;

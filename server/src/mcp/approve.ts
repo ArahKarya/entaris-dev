@@ -74,7 +74,8 @@ export async function approveQueuedToolCall(
     },
   });
   const what = original?.confirm || original?.tool || 'Permintaan';
-  await notifyUsers(prisma, {
+  // Whoever pressed Jalankan on their own request reads the outcome there.
+  if (!request.confirmMode) await notifyUsers(prisma, {
     userIds: [request.requestedBy],
     type: 'approval_approved',
     title: 'Permintaan AIRA disetujui',

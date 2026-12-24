@@ -38,11 +38,11 @@ export async function fateOf(row: McpCallLog): Promise<CallFate> {
       requestedBy: row.actorUserId, documentType: `${AI_TOOL_DOC_PREFIX}${row.tool}`, createdAt: { gte: row.createdAt },
       payload: { path: ['idempotencyKey'], equals: agentKey },
     },
-    select: { id: true, payload: true },
+    select: { id: true, payload: true, confirmMode: true, expiresAt: true },
   });
   if (queued) {
     const { confirm, hanya_orang: heldBy } = queued.payload as unknown as QueuedToolPayload;
-    const result = pendingApproval(queued.id, confirm, heldBy);
+    const result = pendingApproval({ approvalId: queued.id, confirm, ...(queued.confirmMode && queued.expiresAt ? { expiresAt: queued.expiresAt } : {}) }, heldBy);
     return { kind: 'recorded', decision: 'queued', approvalId: queued.id, result };
   }
   const audited = await findAuditedAnswer(row.actorUserId, 'callId', row.id);

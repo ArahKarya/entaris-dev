@@ -1,0 +1,50 @@
+// The press on "Jalankan" (plan step 13 §2.2, option konfirmasi_sendiri): a request with confirm_mode
+// 'self' is run by the person it was made for, and by nobody else. The run itself is the one of an
+// approved request (mcp/approve.ts), so claim, fixed key and Perlu Cek hold here too. A press may do no
+// more than a call of that person could do now, so the call is decided again.
+
+import type { ApprovalRequest } from '@prisma/client';
+import { prisma } from '../lib/prisma';
+import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE } from '../services/airaSwitches';
+import { APPROVAL_ROLE_REQUIRED, requiredRoleOf, requiredRoleMessage } from '../services/approvalAuthority';
+import { BusinessError } from '../utils/errors';
+import { CONFIRM_SELF } from './constants';
+import type { QueuedToolPayload } from './queue';
+import { decideCall, loadTools } from './toolAccess';
+
+/** Not a request this person runs with their own press, or no longer (403). */
+export const AIRA_CONFIRM_NOT_ALLOWED = 'AIRA_CONFIRM_NOT_ALLOWED';
+/** The time to press has passed (409); nothing ran. */
+export const AIRA_CONFIRM_EXPIRED = 'AIRA_CONFIRM_EXPIRED';
+
+const EXPIRED = 'Permintaan ini sudah kedaluwarsa dan tidak dijalankan. Minta AIRA mengajukannya lagi.';
+const EXPIRED_AFTER_TRY = 'Permintaan ini sudah kedaluwarsa. Percobaan sebelumnya gagal atau terputus: pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.';
+const CHANGED = 'Tidak bisa Anda jalankan sendiri lagi: level AIRA, hak, atau pengaturan Anda berubah sejak permintaan ini dibuat. Minta AIRA mengajukannya lagi.';
+const CHANGED_AFTER_TRY = 'Tidak bisa Anda jalankan sendiri lagi: level AIRA, hak, atau pengaturan Anda berubah sejak permintaan ini dibuat. Percobaan sebelumnya gagal atau terputus: pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.';
+
+const refuse = (message: string): BusinessError => new BusinessError(message, AIRA_CONFIRM_NOT_ALLOWED, 403);
+
+/**
+ * Throws unless `actorUserId` may run `request` with their own press at `now`: it is theirs, not
+ * expired, not reserved for another role, they are active with AIRA access, and a call with the same
+ * arguments would still run or wait for this same press. Whether the option is still on does not
+ * matter. AIRA, the token or the tool being switched off is only warned about (mcp/originState.ts).
+ */
+export async function assertMayConfirm(request: ApprovalRequest, actorUserId: string, now: Date): Promise<void> {
+  if (request.confirmMode !== CONFIRM_SELF) throw refuse('Permintaan ini diputus orang lain, bukan dijalankan sendiri oleh pengajunya.');
+  if (request.requestedBy !== actorUserId) throw refuse('Hanya pengajunya yang bisa menjalankan permintaan ini.');
+  const payload = request.payload as unknown as (QueuedToolPayload & { lastErrorAt?: string }) | null;
+  const tried = !!payload?.lastErrorAt; // it ran before: "submit it again" alone could record it twice
+  if (!request.expiresAt || request.expiresAt <= now) throw new BusinessError(tried ? EXPIRED_AFTER_TRY : EXPIRED, AIRA_CONFIRM_EXPIRED, 409);
+  const actor = await prisma.user.findUnique({ where: { id: actorUserId }, select: { id: true, role: true, isActive: true, airaEnabled: true, airaTier: true } });
+  if (!actor?.isActive || !actor.airaEnabled) throw refuse('Akun Anda tidak aktif atau Akses AIRA Anda sudah dicabut.');
+  const requiredRole = await requiredRoleOf(prisma, request);
+  if (requiredRole && requiredRole !== actor.role) throw new BusinessError(requiredRoleMessage(requiredRole), APPROVAL_ROLE_REQUIRED, 403);
+
+  const entry = (await loadTools()).find((e) => e.tool.name === payload?.tool);
+  // Never from a group chat: there level Langsung counts as Standar and the request goes to somebody else.
+  const verdict = entry && await decideCall(entry, { ...actor, groupFloor: false }, payload?.args ?? {});
+  if (verdict?.decision === 'retry') throw new BusinessError(AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_GUARDS_UNREADABLE, 409);
+  if (verdict?.decision === 'execute' || (verdict?.decision === 'queue' && verdict.confirmSelf)) return;
+  throw refuse(tried ? CHANGED_AFTER_TRY : CHANGED);
+}

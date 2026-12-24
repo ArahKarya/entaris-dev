@@ -20,14 +20,15 @@ import { isEditDocumentType, splitStoredPayload } from './approvalEditRequests';
 import { closeInvoiceRemainderInTx } from './arAdjustment';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
-import { assertCanDecide, assertPersonDecides, SELF_DECISION_AUDIT_ACTION } from './approvalAuthority';
+import { assertCanDecide, assertNotOwnConfirm, assertPersonDecides, SELF_DECISION_AUDIT_ACTION, type CanDecideResult } from './approvalAuthority';
 import { isFromAgent } from './approvalOrigin';
 import type { OriginWarning } from '../mcp/originState';
 import {
   APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, isDatabaseAnswer, isTransactionBusyError,
 } from './approvalClaim';
 
-export type ApprovalAction = 'approve' | 'reject' | 'revise';
+/** `confirm`: the requester runs their own request (confirm_mode 'self', mcp/ownConfirm.ts). */
+export type ApprovalAction = 'approve' | 'reject' | 'revise' | 'confirm';
 
 export interface DecideApprovalInput {
   requestId: string;
@@ -36,6 +37,7 @@ export interface DecideApprovalInput {
   note?: string;
   /** `via` of the deciding session: 'mcp' for an agent (appr_approve and its kin), empty for a person. */
   via?: string;
+  now?: Date;
 }
 
 export interface DecideApprovalResult {
@@ -79,15 +81,19 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     assertPersonDecides(request, input.via);
     // E7-R2: who may decide, before the AIRA branch, the claim and any document lock. The note is the
     // reason a super-admin gives to decide their own request.
-    const { selfDecisionReason } = await assertCanDecide(prisma, request, actorUserId, { reason: note });
+    const { selfDecisionReason } = action === 'confirm'
+      ? await mayConfirm(request, actorUserId, input.now ?? new Date())
+      : await assertCanDecide(prisma, request, actorUserId, { reason: note });
+    if (action === 'approve' || action === 'revise') assertNotOwnConfirm(request);
     const recordSelf = (status: string) => (selfDecisionReason
       ? afterDecision(() => recordSelfDecision(request, action, status, actorUserId, selfDecisionReason))
       : Promise.resolve());
 
-    const originWarnings = action === 'approve' ? await warningsBeforeApproval(request) : [];
+    const runs = action === 'approve' || action === 'confirm';
+    const originWarnings = runs ? await warningsBeforeApproval(request) : [];
     const told = originWarnings.length ? { originWarnings } : {};
 
-    if (action === 'approve' && isAiToolDocumentType(request.documentType)) {
+    if (runs && isAiToolDocumentType(request.documentType)) {
       // Permintaan agen (MCP): jalankan panggilan tersimpan sebagai aktor asli lewat handler internal.
       const [{ approveQueuedToolCall }, { AIRA_NEEDS_CHECK }] = await Promise.all([import('../mcp/approve'), import('../mcp/needsCheck')]);
       const outcome = await approveQueuedToolCall(request, actorUserId, note);
@@ -97,7 +103,7 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
       return outcome.ok ? { ...outcome, ...told } : outcome;
     }
 
-    if (action === 'approve') {
+    if (runs) {
       const createdDoc = await approveInTx(request, actorUserId, note, progress).catch(async (error: unknown) => {
         await keepDraftError(request, error);
         throw error;
@@ -123,6 +129,13 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     const code = error instanceof BusinessError ? error.code : undefined;
     return { ok: false, error: error?.message || 'Gagal memproses keputusan approval.', ...(code ? { code } : {}) };
   }
+}
+
+// The requester's own press takes the place of somebody else's decision. Loaded on demand like mcp/approve.
+async function mayConfirm(request: ApprovalRequest, actorUserId: string, now: Date): Promise<CanDecideResult> {
+  const { assertMayConfirm } = await import('../mcp/ownConfirm');
+  await assertMayConfirm(request, actorUserId, now);
+  return { selfDecisionReason: null };
 }
 
 // Throws a 409 while the option tahan_antrean_dicabut holds the request. Loaded on demand like mcp/approve.

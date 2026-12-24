@@ -6,17 +6,17 @@ import type { ApprovalRequest, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { getTool } from '../ai/registry';
-import { approvalsLink } from '../services/approvalGate';
+import { approvalsLink, entarisLink } from '../services/approvalGate';
 import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
 import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
-import { notifyAdmins } from '../services/notificationService';
+import { notifyAdmins, notifyUsers } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
-import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from './constants';
+import { AI_TOOL_DOC_PREFIX, CONFIRM_SELF, CONFIRM_SELF_HOURS, isAiToolDocumentType } from './constants';
 
 export { AI_TOOL_DOC_PREFIX, isAiToolDocumentType };
 
@@ -66,12 +66,22 @@ export interface QueueInput {
   idempotencyKey?: string;
   /** Guard option that holds this call. */
   heldBy?: AiraSwitchKey;
+  /** The requester runs it with one press (toolPolicy row 6), instead of somebody else's decision. */
+  confirmSelf?: boolean;
+  now?: Date;
 }
 
-/** First lines of the notification about a held request: the approver may decide in Telegram, without the details page. */
+/** First lines of the notification about a request held after an uncertain call: the approver may decide in Telegram, without the details page. */
 const HELD_NOTICE = 'Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.\n\n';
 
-export async function queueToolCall(input: QueueInput): Promise<{ approvalId: string; confirm: string }> {
+export interface QueuedCall {
+  approvalId: string;
+  confirm: string;
+  /** Set when the requester runs it: until when. */
+  expiresAt?: Date;
+}
+
+export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
   const confirm = renderConfirm(input.tool.confirm_template, await displayArgs(input.tool.handler, input.args));
   const payload: QueuedToolPayload = {
     tool: input.tool.name,
@@ -93,6 +103,7 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     userId: input.actor.id, role: input.actor.role, via: 'mcp', mcpTokenId: input.tokenId, mcpTool: input.tool.name,
     mcpChannel: input.channel ?? undefined, mcpRef: input.ref?.slice(0, 200),
   };
+  const expiresAt = input.confirmSelf ? new Date((input.now ?? new Date()).getTime() + CONFIRM_SELF_HOURS * 3_600_000) : undefined;
   const req = await prisma.$transaction(async (tx) => tx.approvalRequest.create({
     data: {
       documentType,
@@ -102,26 +113,62 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
       requestedBy: input.actor.id,
       requiredRole: await snapshotRequiredRoleInTx(tx, documentType, amount),
       notes: confirm || null,
+      ...(expiresAt ? { confirmMode: CONFIRM_SELF, expiresAt } : {}),
       ...(await requestOriginInTx(tx, session, input.actor.id)),
     },
   }));
   const link = approvalsLink(req.id);
+  if (expiresAt) {
+    // The tool's name only: what the agent wrote is read on the screen. A type of its own, so Telegram adds no Setuju button.
+    await notifyUsers(prisma, {
+      userIds: [input.actor.id],
+      type: 'approval_confirm',
+      title: 'Permintaan AIRA menunggu Anda',
+      message: `AIRA menyiapkan ${input.tool.name}. Tekan Jalankan di menu Persetujuan dalam ${CONFIRM_SELF_HOURS} jam; belum ada yang tercatat.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+      metadata: { kind: 'approval', requestId: req.id, documentType },
+    });
+    return { approvalId: req.id, confirm, expiresAt };
+  }
   await notifyAdmins({
     type: 'approval_pending',
     title: '🔔 Persetujuan: Permintaan AIRA',
-    message: `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+    message: `${input.heldBy === 'tahan_sesudah_tak_pasti' ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
     metadata: { kind: 'approval', requestId: req.id, documentType: `${AI_TOOL_DOC_PREFIX}${input.tool.name}` },
     excludeUserId: input.actor.id,
   }).catch((err) => logger.error({ err }, 'MCP: notifikasi approval gagal'));
   return { approvalId: req.id, confirm };
 }
 
-const heldMessage = (heldBy: AiraSwitchKey): string => `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan panggilan sebelumnya ke tool ini hasilnya belum pasti. `
+const heldAfterUncertain = (heldBy: AiraSwitchKey): string => `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan panggilan sebelumnya ke tool ini hasilnya belum pasti. `
   + 'Permintaan ini menunggu persetujuan orang di Entaris (menu Persetujuan) dan tidak bisa diputus lewat AIRA. '
   + 'Panggilan berikutnya ke tool ini juga ditahan sampai hasil yang belum pasti itu jelas: kirim ulang panggilan itu persis sama dengan idempotencyKey-nya, atau minta orang menutupnya di Pengaturan > AIRA (MCP) > Riwayat panggilan. Beri tahu pengguna.';
 
-/** Answer to a call that waits for a person; `heldBy` when a guard option made it wait. */
-export function pendingApproval(approvalId: string, confirm: string, heldBy?: AiraSwitchKey): AgentResult {
+const heldMessage = (heldBy: AiraSwitchKey): string => (heldBy === 'konfirmasi_sendiri'
+  ? `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan di chat grup tool ini lalu diputus orang lain. `
+    + 'Permintaan ini menunggu persetujuan orang di Entaris (menu Persetujuan) dan tidak bisa diputus lewat AIRA. Beri tahu pengguna.'
+  : heldAfterUncertain(heldBy));
+
+/** Answer to a call that waits for one press of the person it is for. */
+function pendingOwnPress(approvalId: string, confirm: string, expiresAt: Date): AgentResult {
+  const link = entarisLink(`/approvals?request=${approvalId}`);
+  const structured = {
+    ok: true,
+    status: 'pending_approval',
+    approvalId,
+    confirm,
+    message: `Belum dijalankan. Pengguna sendiri yang menjalankannya, dengan menekan Jalankan di Entaris: ${link}. Berlaku ${CONFIRM_SELF_HOURS} jam. `
+      + 'Beri tautannya kepada pengguna. Tidak bisa dijalankan atau disetujui lewat AIRA. '
+      + 'Untuk tahu hasilnya, baca appr_request_get dengan id approvalId ini. Ajukan lagi, dengan idempotencyKey baru, hanya bila di sana statusnya masih Pending dan berlaku_sampai sudah lewat.',
+    konfirmasi_sendiri: true,
+    jalankan_di: link,
+    berlaku_sampai: expiresAt.toISOString(),
+  };
+  return { isError: false, structured, text: JSON.stringify(structured) };
+}
+
+/** Answer to a call that waits: for a person's decision (`heldBy` when a guard option made it wait), or for the requester's own press. */
+export function pendingApproval({ approvalId, confirm, expiresAt }: QueuedCall, heldBy?: AiraSwitchKey): AgentResult {
+  if (expiresAt) return pendingOwnPress(approvalId, confirm, expiresAt);
   const structured = {
     ok: true,
     status: 'pending_approval',
