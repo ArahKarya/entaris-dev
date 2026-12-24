@@ -63,6 +63,8 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Akses AIRA pengaju sudah dicabut.": "The requester no longer has AIRA access.",
   "Akun pengaju sudah dinonaktifkan.": "The requester's account has been deactivated.",
   "Level AIRA pengaju sekarang Baca saja.": "The requester's AIRA level is now Read only.",
+  "Tolak nama argumen yang salah": "Refuse wrong argument names",
+  "Tool '{0}' sudah berubah sejak permintaan ini dibuat, jadi tidak dijalankan. Tolak permintaan ini dan minta pengaju mengajukan ulang.": "Tool '{0}' has changed since this request was made, so it was not run. Reject this request and ask the requester to submit it again.",
   "{0} (diajukan lewat AIRA)": "{0} (submitted through AIRA)",
   "Pengajuan AIRA tidak bisa dibuat lewat sini.": "AIRA requests cannot be made here.",
   // cloud clients (13.L1a)
@@ -93,6 +95,9 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Eksekusi gagal: {0}": "Execution failed: {0}",
   "{0} telah disetujui dan dijalankan{1}.": "{0} was approved and executed{1}.",
   "{0} telah disetujui dan diteruskan ke persetujuan dokumen; belum tercatat sampai pengajuan dokumennya disetujui.": "{0} was approved and passed on for approval of the document; it is not recorded until the document request is approved.",
+  "{0} telah disetujui dan dijalankan{1}. {2}": "{0} was approved and executed{1}. {2}",
+  "Tanggal akhir template tidak diubah: permintaan lama ini mengirimnya kosong tanpa menyebutnya. Untuk menghapus tanggal akhir, ajukan lagi dengan jelas.": "The template's end date was not changed: this old request sent it empty without saying so. To remove the end date, submit it again explicitly.",
+  "Eksekusi sebelumnya terputus atau masih berjalan, dan mungkin sudah tercatat.": "The earlier run was cut off or is still in progress, and may already be recorded.",
   "Belum dijalankan. Permintaan menunggu persetujuan manusia di Entaris (menu Persetujuan). Beritahu pengguna bahwa permintaan sudah diajukan; hasilnya akan diproses setelah disetujui.": "Not executed yet. The request is waiting for human approval in Entaris (Approvals menu). Tell the user the request has been submitted; it will be processed once approved.",
   "MCP_SECRET_KEY atau JWT_SECRET harus diatur untuk mengenkripsi signing secret MCP.": "MCP_SECRET_KEY or JWT_SECRET must be set to encrypt the MCP signing secret.",
   "Format signing secret tidak dikenal.": "Unknown signing secret format.",

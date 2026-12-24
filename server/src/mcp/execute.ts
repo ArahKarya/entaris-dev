@@ -4,6 +4,7 @@
 
 import { generateShortLivedToken } from '../utils/auth';
 import type { ToolDef } from '../ai/types';
+import { CLEAR_ARG, clearIssues, clearableParams, clearedParams, isEmptyArg } from './args';
 import { HANDLER_TIMEOUT_MS, INTERNAL_JWT_TTL_SEC, approvalIdempotencyKey } from './constants';
 
 export class ArgsError extends Error {
@@ -27,13 +28,10 @@ function hasControlChar(s: string): boolean {
   return false;
 }
 
-function isEmpty(v: unknown): boolean {
-  return v === undefined || v === null || v === '';
-}
-
-/** Argumen wajib (menurut params registry) yang belum diisi. */
+/** Argumen wajib (menurut params registry) yang belum diisi atau dikosongkan. */
 export function missingRequired(tool: ToolDef, args: Record<string, unknown>): string[] {
-  return (tool.params ?? []).filter((p) => p.required && isEmpty(args[p.name])).map((p) => p.name);
+  const cleared = clearedParams(tool, args);
+  return (tool.params ?? []).filter((p) => p.required && isEmptyArg(args[p.name]) && !cleared.includes(p.name)).map((p) => p.name);
 }
 
 /**
@@ -41,10 +39,10 @@ export function missingRequired(tool: ToolDef, args: Record<string, unknown>): s
  * Longgar untuk angka/boolean berbentuk teks. Validasi Zod handler tetap otoritatif.
  */
 export function validateArgs(tool: ToolDef, args: Record<string, unknown>): string[] {
-  const issues: string[] = [];
+  const issues = clearIssues(tool, args);
   for (const p of tool.params ?? []) {
     const v = args[p.name];
-    if (isEmpty(v)) continue;
+    if (isEmptyArg(v)) continue;
     if (p.enum?.length) {
       if (!p.enum.includes(String(v))) issues.push(`${p.name} harus salah satu dari: ${p.enum.join(' / ')}`);
       continue;
@@ -62,18 +60,17 @@ export function validateArgs(tool: ToolDef, args: Record<string, unknown>): stri
  * Susun request HTTP dari tool + args:
  *  - `:param` di path disubstitusi dari args (wajib; bukan '.'/'..' agar tak keluar rute)
  *  - sisanya → query (GET/DELETE atau param ber-`in: query`) atau body JSON; GET tidak pernah ber-body
- *  - nilai kosong dibuang, kecuali null untuk param body `nullable` (= kosongkan field)
+ *  - nilai kosong dibuang; hanya nama di `kosongkan` yang dikirim sebagai null
  */
 export function buildRequest(tool: ToolDef, args: Record<string, unknown>): BuiltRequest {
   const [method, rawPath] = tool.handler.split(' ');
   const inByName = new Map((tool.params ?? []).map((p) => [p.name, p.in]));
-  const clearable = new Set((tool.params ?? []).filter((p) => p.nullable && p.in === 'body').map((p) => p.name));
   const usedInPath = new Set<string>();
   const missing: string[] = [];
 
   const path = rawPath.replace(/:([A-Za-z0-9_]+)/g, (_m, key: string) => {
     const v = args[key];
-    if (isEmpty(v)) {
+    if (isEmptyArg(v)) {
       missing.push(key);
       return '';
     }
@@ -89,11 +86,10 @@ export function buildRequest(tool: ToolDef, args: Record<string, unknown>): Buil
   const qs = new URLSearchParams();
   const body: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(args)) {
-    if (usedInPath.has(k) || (isEmpty(v) && !(v === null && clearable.has(k)))) continue;
-    const documented = inByName.get(k) ?? (readsInQuery ? 'query' : 'body');
-    if (documented === 'path') continue; // param path yang tak muncul di handler: abaikan
-    // Some lists document their filters as body params, but fetch refuses a GET with a body.
-    const where = method === 'GET' ? 'query' : documented;
+    if (usedInPath.has(k) || isEmptyArg(v) || (k === CLEAR_ARG && clearableParams(tool).length)) continue;
+    // A GET has no body, whatever the registry says about its filters.
+    const where = method === 'GET' && inByName.get(k) === 'body' ? 'query' : inByName.get(k) ?? (readsInQuery ? 'query' : 'body');
+    if (where === 'path') continue; // param path yang tak muncul di handler: abaikan
     if (where === 'query') {
       if (Array.isArray(v)) for (const item of v) qs.append(k, typeof item === 'object' ? JSON.stringify(item) : String(item));
       else qs.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -101,6 +97,7 @@ export function buildRequest(tool: ToolDef, args: Record<string, unknown>): Buil
       body[k] = v;
     }
   }
+  for (const k of clearedParams(tool, args)) body[k] = null;
   const hasBody = !readsInQuery || Object.keys(body).length > 0;
   return { method, path, query: qs.toString(), ...(hasBody ? { body } : {}) };
 }

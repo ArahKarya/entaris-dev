@@ -13,7 +13,7 @@ import { AIRA_SWITCHES_KEY, AIRA_TOOLS_KEY } from './keys';
 
 /** Keys of the server (AIRA_SWITCHES in services/airaSwitches.ts); each has its texts in aira:mcp.switches.items. */
 export type AiraSwitchKey = 'wajib_kunci' | 'tahan_sesudah_tak_pasti' | 'putusan_oleh_orang' | 'kendali_oleh_orang' | 'kunci_auto'
-  | 'tahan_antrean_dicabut' | 'batas_pending' | 'grup_ringkas' | 'satu_panggilan'
+  | 'tahan_antrean_dicabut' | 'batas_pending' | 'grup_ringkas' | 'satu_panggilan' | 'argumen_ketat'
   | 'direct_limits' | 'cloud_oauth' | 'opening_tools';
 /** FEATURE_GAPS in services/airaFeatures.ts: what a feature still needs. */
 type FeatureGap = 'belum_terpasang' | 'restore_belum_selesai' | 'alamat_https' | 'kunci_rahasia' | 'tanggal_cut_over' | 'tahun_buku' | 'bulan_terkunci';

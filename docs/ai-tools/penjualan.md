@@ -1305,7 +1305,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `partyIds` | body | `array<uuid>` | ya | Daftar id Customer. |
-| `salesOwnerId` | body | `uuid` | ya | Id user PIC sales baru; null = kosongkan PIC. |
+| `salesOwnerId` | body | `uuid` | ya | Id user PIC sales baru; untuk melepas PIC: kosongkan: ["salesOwnerId"]. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["salesOwnerId"]`): `salesOwnerId`
 
 **Contoh pemanggilan**
 
@@ -1379,7 +1381,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### crm_party_profile_update
 
-**Ringkasan:** Mengubah profil sales Customer: PIC sales, siklus order manual (hari) untuk radar pesan ulang, atau jeda radar sampai tanggal tertentu. Field yang tidak dikirim tidak berubah; null mengosongkan.
+**Ringkasan:** Mengubah profil sales Customer: PIC sales, siklus order manual (hari) untuk radar pesan ulang, atau jeda radar sampai tanggal tertentu. Field yang tidak dikirim tidak berubah; argumen kosongkan mengosongkannya.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
@@ -1392,9 +1394,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `uuid` | ya | Id Customer (Party). |
-| `salesOwnerId` | body | `uuid` | tidak | Id user PIC sales (lihat crm_sales_users); null = tanpa PIC. |
-| `reorderCycleDays` | body | `number` | tidak | Siklus order dalam hari; null = pakai rata-rata riwayat invoice. |
-| `reorderSnoozedUntil` | body | `date` | tidak | Sembunyikan dari radar sampai tanggal ini; null = aktif lagi. |
+| `salesOwnerId` | body | `uuid` | tidak | Id user PIC sales (lihat crm_sales_users); dikosongkan = tanpa PIC. |
+| `reorderCycleDays` | body | `number` | tidak | Siklus order dalam hari; dikosongkan = pakai rata-rata riwayat invoice. |
+| `reorderSnoozedUntil` | body | `date` | tidak | Sembunyikan dari radar sampai tanggal ini; dikosongkan = aktif lagi. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["salesOwnerId"]`): `salesOwnerId`, `reorderCycleDays`, `reorderSnoozedUntil`
 
 **Contoh pemanggilan**
 
@@ -1912,6 +1916,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `nomorMobil` | body | `string` | tidak | Nomor kendaraan. |
 | `driverName` | body | `string` | tidak | Nama supir. |
 | `recipientName` | body | `string` | tidak | Nama penerima. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["notes"]`): `notes`, `nomorMobil`, `driverName`, `recipientName`
 
 **Contoh pemanggilan**
 
@@ -2639,7 +2645,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].description` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `followUpDate` | body | `date` | tidak |  |
-| `salesOwnerId` | body | `uuid` | tidak | PIC sales (lihat crm_sales_users). Saat membuat, kosong = pembuat; saat mengubah, kosong = tidak berubah. |
+| `salesOwnerId` | body | `uuid` | tidak | PIC sales (lihat crm_sales_users). Saat membuat, kosong = pembuat; saat mengubah, tidak dikirim = tidak berubah, dikosongkan = tanpa PIC. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["salesOwnerId"]`): `salesOwnerId`
 
 **Contoh pemanggilan**
 
@@ -4375,8 +4383,10 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID invoice. |
 | `notes` | body | `string` | tidak | Catatan. |
-| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (YYYY-MM-DD) atau null. |
-| `terms` | body | `string` | tidak | Syarat pembayaran; null atau string kosong = hapus. |
+| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (YYYY-MM-DD). |
+| `terms` | body | `string` | tidak | Syarat pembayaran. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["notes"]`): `notes`, `dueDate`, `terms`
 
 **Contoh pemanggilan**
 

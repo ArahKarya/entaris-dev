@@ -611,6 +611,8 @@ Aturan wajib:
 | `accountId` | body | `string` | tidak | ID akun COA. |
 | `isActive` | body | `boolean` | tidak | false = nonaktifkan item (tidak bisa dipakai transaksi baru); ditolak bila item masih punya stok (ITEM_HAS_STOCK). |
 
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["category"]`): `category`, `description`, `accountId`
+
 **Contoh pemanggilan**
 
 ```json
@@ -2317,6 +2319,8 @@ Aturan wajib:
 | `isActive` | body | `boolean` | tidak | false = nonaktifkan (disarankan ketimbang menghapus gudang berriwayat); ditolak bila gudang masih bersaldo atau default. |
 | `isDefault` | body | `boolean` | tidak |  |
 | `sortOrder` | body | `number` | tidak |  |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["location"]`): `location`, `description`
 
 **Contoh pemanggilan**
 

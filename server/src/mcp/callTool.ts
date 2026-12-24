@@ -5,6 +5,8 @@
 import type { McpToken, Prisma } from '@prisma/client';
 import { logger } from '../lib/logger';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { getTool } from '../ai/registry';
+import { ignoredArgs, unknownArgs, type IgnoredArg } from './args';
 import { emitCall } from './callBus';
 import { buildCard, type CardHint } from './cards';
 import { buildIdentityBlock, neutralizeUserText, type IdentityChannel } from '../ai/identityBlock';
@@ -82,6 +84,22 @@ function neutralized(r: AgentResult): AgentResult {
   return { isError: r.isError, structured, text: r.isError ? neutralizeUserText(r.text) : JSON.stringify(structured) };
 }
 
+const ignoredText = (list: IgnoredArg[]) => list.map((a) => `${a.nama}: ${a.keterangan}`).join(' ');
+
+/** Without this an agent may send a posted transaction again with the name corrected. */
+const DO_NOT_RESEND = 'Panggilan ini sudah diproses tanpa argumen yang tidak dikenal itu. Jangan mengirimnya ulang: lengkapi datanya lewat tool ubah, atau beri tahu pengguna.';
+
+/** Tells the agent which of its arguments did nothing. A refusal by level, right or option says only that. */
+function withIgnored(out: Outcome, tool: string, args: Record<string, unknown>, { preview = false } = {}): Outcome {
+  const def = out.decision === 'denied' ? undefined : getTool(tool);
+  const unknown = def ? unknownArgs(def, args) : [];
+  const ignored = def ? ignoredArgs(def, args, unknown) : [];
+  if (!def || !ignored.length) return out;
+  const written = !preview && !out.result.isError && def.risk !== 'read' && unknown.length > 0;
+  const result = withFields(out.result, { argumen_diabaikan: ignored, ...(written ? { petunjuk_argumen: DO_NOT_RESEND } : {}) });
+  return { ...out, result: out.result.isError ? { ...result, text: `${out.result.text} Argumen diabaikan: ${ignoredText(ignored)}` } : result };
+}
+
 const fromMeta = (m: MetaResult): AgentResult => ({ isError: m.isError, structured: m.structured, text: JSON.stringify(m.structured) });
 
 export async function handleToolCall(ctx: CallContext, name: string, rawArgs: unknown): Promise<CallToolResult> {
@@ -104,7 +122,7 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
         toolName = inner;
         args = innerArgs(args);
         const r = await runDomainTool(ctx, toolName, args);
-        out = r.outcome;
+        out = withIgnored(r.outcome, toolName, args);
         risk = r.risk;
       }
     } else if (name === 'pratinjau_tool') {
@@ -114,7 +132,7 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
       out = { result: await runMeta(ctx, name, args), decision: 'allowed' };
     } else {
       const r = await runDomainTool(ctx, name, args);
-      out = r.outcome;
+      out = withIgnored(r.outcome, name, args);
       risk = r.risk;
     }
   } catch (err) {
@@ -200,6 +218,10 @@ async function checkDomainCall(
   const { tool } = entry;
   const verdict = await decideCall(entry, ctx.actor, rawArgs, ctx.guardsUnreadable);
   if (verdict.decision === 'deny') {
+    if (verdict.reason === 'unknown_args') {
+      const message = `Tidak dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES.argumen_ketat.name}". Perbaiki namanya, lalu kirim lagi. ${ignoredText(verdict.unknown)}`;
+      return { ok: false, risk: tool.risk, outcome: { result: errorResult(message, { code: 'UNKNOWN_ARGUMENT' }), decision: 'denied', httpStatus: 400, error: 'unknown_argument' } };
+    }
     if (verdict.reason === 'human_only') return { ok: false, risk: tool.risk, outcome: humanOnlyOutcome(verdict.lock) };
     if (verdict.reason === 'group') return { ok: false, risk: tool.risk, outcome: groupOutcome(name) };
     const { airaTier, groupFloor, maxTier, toolsets = [] } = ctx.actor;
@@ -250,13 +272,14 @@ async function previewDomainTool(ctx: CallContext, rawArgs: Record<string, unkno
   if (!name || isMetaTool(name)) {
     return { result: errorResult(name ? `'${name}' bukan tool domain.` : 'Argumen tool wajib diisi.'), decision: 'denied', error: 'bad_preview_target' };
   }
-  const checked = await checkDomainCall(ctx, name, isPlainObject(rawArgs.args) ? rawArgs.args : {});
-  if (!checked.ok) return checked.outcome;
+  const inner = isPlainObject(rawArgs.args) ? rawArgs.args : {};
+  const checked = await checkDomainCall(ctx, name, inner);
+  if (!checked.ok) return withIgnored(checked.outcome, name, inner, { preview: true });
   const { entry, verdict, args } = checked.call;
   const missing = await missingIdOutcome(entry, args);
-  if (missing) return missing;
+  if (missing) return withIgnored(missing, name, inner, { preview: true });
   const structured = (await buildPreview(entry.tool, verdict.awaitsDocument ? 'queue' : verdict.decision, args, verdict.brief)) as unknown as Record<string, unknown>;
-  return { result: neutralized({ isError: false, structured, text: '' }), decision: 'allowed' };
+  return withIgnored({ result: neutralized({ isError: false, structured, text: '' }), decision: 'allowed' }, name, inner, { preview: true });
 }
 
 function withFields(result: AgentResult, fields: Record<string, unknown>): AgentResult {

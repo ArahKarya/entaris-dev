@@ -463,7 +463,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 ### coa_update
 
-**Ringkasan:** Mengubah akun: nomor akun, nama, status grup, atau aktif/nonaktif. accountType, rootType, dan parentId tidak dapat diubah (diabaikan). Mengganti nama tidak mengubah tipe akun. Akun yang sudah punya transaksi tidak boleh berganti digit pertama nomor maupun status grup (ACCOUNT_STRUCTURE_LOCKED); akun tanpa transaksi yang digit pertamanya berubah diturunkan ulang tipenya; akun yang punya sub-akun tidak boleh berganti nomor sama sekali. Menonaktifkan akun hanya bila bukan Akun Sistem, tanpa sub-akun aktif, dan tanpa saldo di buku besar (akun pendapatan/beban: tahun buku terbuka saja); akun neraca juga wajib bersaldo tersimpan tepat 0, sedangkan saldo tersimpan akun pendapatan/beban (sepanjang masa) tidak dipakai. currency hanya boleh 'IDR' (pembukuan hanya rupiah, nilai lain ditolak 400) dan tidak disimpan. Nomor akun yang dipetakan sebagai Akun Sistem tidak boleh diganti. reportGroup dan cashFlowCategory mengubah penyajian akun di laporan (Neraca, Laba Rugi, Arus Kas), bukan saldo; null = mewarisi induk.
+**Ringkasan:** Mengubah akun: nomor akun, nama, status grup, atau aktif/nonaktif. accountType, rootType, dan parentId tidak dapat diubah (diabaikan). Mengganti nama tidak mengubah tipe akun. Akun yang sudah punya transaksi tidak boleh berganti digit pertama nomor maupun status grup (ACCOUNT_STRUCTURE_LOCKED); akun tanpa transaksi yang digit pertamanya berubah diturunkan ulang tipenya; akun yang punya sub-akun tidak boleh berganti nomor sama sekali. Menonaktifkan akun hanya bila bukan Akun Sistem, tanpa sub-akun aktif, dan tanpa saldo di buku besar (akun pendapatan/beban: tahun buku terbuka saja); akun neraca juga wajib bersaldo tersimpan tepat 0, sedangkan saldo tersimpan akun pendapatan/beban (sepanjang masa) tidak dipakai. currency hanya boleh 'IDR' (pembukuan hanya rupiah, nilai lain ditolak 400) dan tidak disimpan. Nomor akun yang dipetakan sebagai Akun Sistem tidak boleh diganti. reportGroup dan cashFlowCategory mengubah penyajian akun di laporan (Neraca, Laba Rugi, Arus Kas), bukan saldo; dikosongkan (argumen kosongkan) = mewarisi induk.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -481,8 +481,10 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 | `isGroup` | body | `boolean` | tidak |  |
 | `currency` | body | enum: `IDR` | tidak | Hanya 'IDR': pembukuan hanya rupiah, nilai lain ditolak 400. |
 | `isActive` | body | `boolean` | tidak | Status aktif. |
-| `reportGroup` | body | enum: `CURRENT_ASSET`, `NON_CURRENT_ASSET`, `CURRENT_LIABILITY`, `NON_CURRENT_LIABILITY`, `EQUITY`, `REVENUE`, `COGS`, `OPERATING_EXPENSE`, `OTHER_INCOME`, `OTHER_EXPENSE`, `FINANCE_COST`, `INCOME_TAX` | tidak | Kelompok penyajian laporan (E2-R22): ASSET -> CURRENT_ASSET/NON_CURRENT_ASSET, LIABILITY -> CURRENT_LIABILITY/NON_CURRENT_LIABILITY, EQUITY -> EQUITY, REVENUE -> REVENUE/OTHER_INCOME, EXPENSE -> COGS/OPERATING_EXPENSE/OTHER_EXPENSE/FINANCE_COST/INCOME_TAX. null/kosong = mewarisi akun induk (nilai efektif dan sumbernya ada di coa_list reportAttributes). Nilai yang tidak cocok dengan tipe akun ditolak 400 (ACCOUNT_REPORT_GROUP_MISMATCH). |
-| `cashFlowCategory` | body | enum: `CASH`, `OPERATING`, `INVESTING`, `FINANCING`, `NON_CASH` | tidak | Kategori arus kas akun lawan kas (E2-R22): CASH (hanya akun Aset), OPERATING, INVESTING, FINANCING, NON_CASH. null/kosong = mewarisi akun induk. CASH di akun non-Aset ditolak 400 (ACCOUNT_CASH_FLOW_MISMATCH). Bukan definisi akun kas: akun kas tetap akun yang dipetakan ke Akun Sistem CASH. |
+| `reportGroup` | body | enum: `CURRENT_ASSET`, `NON_CURRENT_ASSET`, `CURRENT_LIABILITY`, `NON_CURRENT_LIABILITY`, `EQUITY`, `REVENUE`, `COGS`, `OPERATING_EXPENSE`, `OTHER_INCOME`, `OTHER_EXPENSE`, `FINANCE_COST`, `INCOME_TAX` | tidak | Kelompok penyajian laporan (E2-R22): ASSET -> CURRENT_ASSET/NON_CURRENT_ASSET, LIABILITY -> CURRENT_LIABILITY/NON_CURRENT_LIABILITY, EQUITY -> EQUITY, REVENUE -> REVENUE/OTHER_INCOME, EXPENSE -> COGS/OPERATING_EXPENSE/OTHER_EXPENSE/FINANCE_COST/INCOME_TAX. Dikosongkan = mewarisi akun induk (nilai efektif dan sumbernya ada di coa_list reportAttributes). Nilai yang tidak cocok dengan tipe akun ditolak 400 (ACCOUNT_REPORT_GROUP_MISMATCH). |
+| `cashFlowCategory` | body | enum: `CASH`, `OPERATING`, `INVESTING`, `FINANCING`, `NON_CASH` | tidak | Kategori arus kas akun lawan kas (E2-R22): CASH (hanya akun Aset), OPERATING, INVESTING, FINANCING, NON_CASH. Dikosongkan = mewarisi akun induk. CASH di akun non-Aset ditolak 400 (ACCOUNT_CASH_FLOW_MISMATCH). Bukan definisi akun kas: akun kas tetap akun yang dipetakan ke Akun Sistem CASH. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["reportGroup"]`): `reportGroup`, `cashFlowCategory`
 
 **Contoh pemanggilan**
 
@@ -1509,6 +1511,10 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 | `acquisitionSource` | query | enum: `NEW_JOURNAL`, `LINK_JOURNAL`, `LINK_PI`, `OPENING`, `LEGACY` | tidak | Sumber perolehan; hanya berlaku bersama page. LEGACY = aset lama yang perolehannya belum dipastikan (fa_confirm_legacy). |
 | `page` | query | `number` | tidak | Nomor halaman mulai 1; mengaktifkan paging. |
 | `limit` | query | `number` | tidak | Baris per halaman (default 25, maks 500). |
+| `startDate` | query | `date` | tidak | Tanggal perolehan mulai (YYYY-MM-DD); hanya berlaku bersama page. |
+| `endDate` | query | `date` | tidak | Tanggal perolehan sampai (YYYY-MM-DD); hanya berlaku bersama page. |
+| `search` | query | `string` | tidak | Cari nomor, nama, atau kategori aset; hanya berlaku bersama page. |
+| `sort` | query | `string` | tidak | Kolom urut, mis. assetNumber, name, acquisitionDate; awalan - = menurun. Hanya berlaku bersama page. |
 
 **Contoh pemanggilan**
 
@@ -1588,7 +1594,9 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 | `name` | body | `string` | tidak | Nama. |
 | `category` | body | `string` | tidak | Kategori aset tetap. |
 | `description` | body | `string` | tidak | Keterangan. |
-| `gaAssetId` | body | `string` | tidak | ID aset EAM (GaAsset) yang ditautkan; satu aset EAM hanya untuk satu aset tetap. Kosong/null = tidak ditautkan. |
+| `gaAssetId` | body | `string` | tidak | ID aset EAM (GaAsset) yang ditautkan; satu aset EAM hanya untuk satu aset tetap. Dikosongkan = tautan dilepas. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["description"]`): `description`, `gaAssetId`
 
 **Contoh pemanggilan**
 
@@ -2100,14 +2108,29 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - **Handler:** `GET /api/journals` (src/routes/journals.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
-**Parameter:** tidak ada.
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `status` | query | enum: `Draft`, `Submitted`, `Cancelled` | tidak | Status jurnal. |
+| `hideCancelled` | query | `boolean` | tidak | true = tanpa jurnal Cancelled; tidak berlaku bila status diisi. |
+| `accountId` | query | `string` | tidak | Hanya jurnal yang punya baris di akun ini (UUID). |
+| `startDate` | query | `date` | tidak | Tanggal jurnal mulai (YYYY-MM-DD). |
+| `endDate` | query | `date` | tidak | Tanggal jurnal sampai (YYYY-MM-DD). |
+| `search` | query | `string` | tidak | Cari nomor jurnal, narasi, keterangan baris, atau nama/nomor akun. |
+| `sort` | query | `string` | tidak | Urutan: date atau entryNumber; awalan - = menurun (bawaan -date). |
+| `page` | query | `number` | tidak | Halaman mulai 1. |
+| `limit` | query | `number` | tidak | Baris per halaman (bawaan 50, maks 200). |
 
 **Contoh pemanggilan**
 
 ```json
 {
   "tool": "je_list",
-  "args": {}
+  "args": {
+    "status": "Draft",
+    "hideCancelled": true
+  }
 }
 ```
 
@@ -2602,6 +2625,8 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 | `type` | body | enum: `sales`, `purchase`, `withholding` | tidak | Tipe/jenis (nilai valid mengikuti skema). |
 | `accountId` | body | `string` | tidak | ID akun COA. |
 | `isActive` | body | `boolean` | tidak | Status aktif. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["accountId"]`): `accountId`
 
 **Contoh pemanggilan**
 

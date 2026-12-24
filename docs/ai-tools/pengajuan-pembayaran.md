@@ -1791,6 +1791,12 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `scope` | query | enum: `mine`, `approvals`, `payable`, `advances`, `all` | tidak | Tab; default mine. |
+| `status` | query | enum: `DRAFT`, `SUBMITTED`, `PENDING_FINANCE`, `PENDING_DIRECTOR`, `APPROVED`, `PAID`, `REJECTED`, `REVISION`, `CANCELLED` | tidak | Filter status pengajuan. |
+| `settlementStatus` | query | enum: `OPEN`, `SUBMITTED`, `PENDING_FINANCE`, `REVISION`, `SETTLED` | tidak | Filter status pertanggungjawaban uang muka. |
+| `typeId` | query | `string` | tidak | ID jenis pengajuan. |
+| `startDate` | query | `date` | tidak | Tanggal pengajuan dibuat mulai (YYYY-MM-DD). |
+| `endDate` | query | `date` | tidak | Tanggal pengajuan dibuat sampai (YYYY-MM-DD). |
+| `search` | query | `string` | tidak | Cari nomor, keperluan, penerima, atau nama pengaju. |
 
 **Contoh pemanggilan**
 
@@ -1798,7 +1804,8 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 {
   "tool": "payreq_summary",
   "args": {
-    "scope": "mine"
+    "scope": "mine",
+    "status": "DRAFT"
   }
 }
 ```

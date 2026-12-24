@@ -36,7 +36,7 @@ function walkTs(dir: string, out: string[]): string[] {
 
 /** Ekspresi skema: memuat `z.` atau alias/turunan skema lain (mis. `CreateXSchema.partial()`). */
 function isSchemaExpr(text: string): boolean {
-  return /\bz\./.test(text) || /^[A-Za-z_]\w*(Schema|Enum)\b/.test(text);
+  return /\bz\./.test(text) || /^[A-Za-z_]\w*(Schema|Enum|Fields)\b/.test(text);
 }
 
 function buildIndex(): Map<string, Entry> {
@@ -237,6 +237,13 @@ function applyMods(info: TypeInfo, mods: Chain['mods'], sf: ts.SourceFile, file:
   return out;
 }
 
+/** Names of the calls on `expr`, and of those on the schema constant it starts from. */
+function allMods(expr: ts.Expression, file: string | undefined, depth = 0): string[] {
+  const { base, mods } = unchain(expr);
+  const target = ts.isIdentifier(base) && depth < 8 ? (file ? localIndex(file).get(base.text) : undefined) ?? buildIndex().get(base.text) : undefined;
+  return [...(target ? allMods(target.expr, file, depth + 1) : []), ...mods.map((m) => m.name)];
+}
+
 function typeLabel(info: TypeInfo): string {
   if (info.kind === 'object') return 'object';
   if (info.kind === 'array') return `array<${typeLabel(info.item)}>`;
@@ -248,14 +255,21 @@ function objectFields(arg: ts.Expression | undefined, sf: ts.SourceFile, file: s
   if (!arg || !ts.isObjectLiteralExpression(arg)) return [];
   const out: ToolParam[] = [];
   for (const p of arg.properties) {
-    if (!ts.isPropertyAssignment(p)) continue;
+    if (ts.isSpreadAssignment(p) && ts.isIdentifier(p.expression)) {
+      const spread = (file ? localIndex(file).get(p.expression.text) : undefined) ?? buildIndex().get(p.expression.text);
+      if (spread) out.push(...objectFields(spread.expr, spread.sf, file, depth + 1));
+      continue;
+    }
+    if (!ts.isPropertyAssignment(p) && !ts.isShorthandPropertyAssignment(p)) continue;
     const name = ts.isIdentifier(p.name) || ts.isStringLiteral(p.name) ? p.name.text : undefined;
     if (!name) continue;
-    const { mods } = unchain(p.initializer);
-    const modNames = new Set(mods.map((m) => m.name));
+    const init = ts.isPropertyAssignment(p) ? p.initializer : p.name;
+    const { mods } = unchain(init);
+    const modNames = new Set(allMods(init, file));
     const required = !(modNames.has('optional') || modNames.has('nullish') || modNames.has('default'));
-    const info = evalExpr(p.initializer, { sf }, file, depth + 1);
+    const info = evalExpr(init, { sf }, file, depth + 1);
     const param: ToolParam = { name, in: 'body', type: typeLabel(info), required };
+    if (modNames.has('nullable') || modNames.has('nullish')) param.nullable = true;
     if (info.kind === 'enum' && info.values.length) param.enum = info.values;
     const describe = mods.find((m) => m.name === 'describe');
     const desc = describe ? STR(describe.args[0]) : commentOf(sf, p);

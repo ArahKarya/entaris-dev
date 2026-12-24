@@ -932,6 +932,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 | `invoiceSettings.purchase.footerNote` | body | `string` | tidak |  |
 | `invoiceSettings.purchase.showSignature` | body | `boolean` | tidak |  |
 | `invoiceSettings.purchase.signatureLabels` | body | `array<string>` | tidak |  |
+| `defaultLanguage` | body | enum: `id`, `en` | tidak | Bahasa bawaan perusahaan. Tidak dikirim = tidak berubah. |
 
 **Contoh pemanggilan**
 

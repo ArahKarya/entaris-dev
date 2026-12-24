@@ -227,6 +227,10 @@
           "name": "Satu panggilan tool per kiriman",
           "effect": "Kiriman yang memuat lebih dari satu panggilan tool ditolak seluruhnya, di semua level, sehingga tiap panggilan dihitung ke batas panggilan per menit. Bila engine AIRA mengirim beberapa panggilan sekaligus, panggilan itu gagal sampai engine mengirimnya satu per satu."
         },
+        "argumen_ketat": {
+          "name": "Tolak nama argumen yang salah",
+          "effect": "Panggilan agen yang memuat nama argumen yang tidak dikenal tool-nya tidak dijalankan, juga di level Langsung dan untuk bacaan; jawabannya menyebut nama yang mungkin dimaksud. Selama mati, panggilan itu tetap jalan dan nama yang salah hanya disebut di jawabannya."
+        },
         "direct_limits": {
           "name": "Posting langsung di bawah batas nominal",
           "effect": "Transaksi kecil dari agen level Standar diposting tanpa tombol, sampai batas yang Anda isi per peran, token, dan perusahaan. Semua batas mulai dari 0."

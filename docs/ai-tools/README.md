@@ -53,4 +53,4 @@ Field penting per tool: `draftCapable` (hanya membuat draft / pengajuan pending)
 
 ### Drift guard (`npm run ai-tools:check` + test vitest `aiToolsCatalog`)
 
-Gagal bila: (a) handler registry tak cocok route nyata; (b) route non-denylist tanpa tool; (c) tool write/critical tanpa `confirm_template`/`postingEffect`; (d) tool tanpa deskripsi/parameter terdokumentasi; (e) `docs/ai-tools` tidak mutakhir terhadap registry. CI menjalankannya setelah test server.
+Gagal bila: (a) handler registry tak cocok route nyata; (b) route non-denylist tanpa tool; (c) tool write/critical tanpa `confirm_template`/`postingEffect`; (d) tool tanpa deskripsi/parameter terdokumentasi; (e) `docs/ai-tools` tidak mutakhir terhadap registry; (f) parameter tool berbeda dari yang dibaca rutenya (skema Zod, `req.query`, `req.body`) tanpa alasan di `server/src/ai/paramDifferences.ts`. CI menjalankannya setelah test server.

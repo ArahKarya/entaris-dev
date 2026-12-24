@@ -7,6 +7,7 @@ import { effectiveTools } from '../ai/registry';
 import type { EffectiveTool } from '../ai/types';
 import { readAiraSwitches, type AiraSwitchKey } from '../services/airaSwitches';
 import { can, hasCap } from '../services/permissionService';
+import { unknownArgs, type IgnoredArg } from './args';
 import { hasUncertainCall } from './callLog';
 import { needsApproval } from '../services/approvalGate';
 import { decideTool, DOCUMENT_APPROVAL_TOOLS, touchesBooks, type PolicyVerdict } from './toolPolicy';
@@ -58,6 +59,8 @@ export interface AllowedTool extends ToolEntry {
 export type CallVerdict =
   | Extract<PolicyVerdict, { decision: 'deny' }>
   | { decision: 'deny'; reason: 'rbac' }
+  /** Option argumen_ketat: names the tool does not know. */
+  | { decision: 'deny'; reason: 'unknown_args'; unknown: IgnoredArg[] }
   /** The options cannot be read: no write runs, so a guard that is on is never skipped. */
   | { decision: 'retry' }
   /** `heldBy`: the option that holds the call, also one that would wait anyway; only a person decides that request. */
@@ -72,16 +75,21 @@ export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id:
   if (tool.risk === 'read' && !actor.groupFloor) {
     const read = decideTool({ tool, pinned, ...levelOf(actor) });
     if (read.decision === 'deny') return read;
-    return (await roleMayCall(actor.role, tool)) ? { decision: 'execute', keyRequired: false } : { decision: 'deny', reason: 'rbac' };
+    if (!(await roleMayCall(actor.role, tool))) return { decision: 'deny', reason: 'rbac' };
+    const unknown = unknownArgs(tool, args);
+    const strict = unknown.length > 0 && (await readAiraSwitches(prisma)).on.has('argumen_ketat');
+    return strict ? { decision: 'deny', reason: 'unknown_args', unknown } : { decision: 'execute', keyRequired: false };
   }
-  // Of the reads only one in a group chat depends on an option (grup_ringkas).
+  // A read in a group chat also depends on grup_ringkas.
   const { on, readable } = await readAiraSwitches(prisma);
   const documentApproval = await asksDocumentApproval(actor.role, tool.name);
   const own = decideTool({ tool, pinned, ...levelOf(actor), documentApproval, guards: on, args });
   if (own.decision === 'deny') return own;
   if (!(await roleMayCall(actor.role, tool))) return { decision: 'deny', reason: 'rbac' };
+  if (tool.risk !== 'read' && (guardsUnreadable || !readable)) return { decision: 'retry' };
+  const unknown = on.has('argumen_ketat') ? unknownArgs(tool, args) : [];
+  if (unknown.length) return { decision: 'deny', reason: 'unknown_args', unknown };
   if (tool.risk === 'read') return { ...own, keyRequired: false };
-  if (guardsUnreadable || !readable) return { decision: 'retry' };
   const keyRequired = on.has('wajib_kunci');
   // Whatever the level or tool setting makes of it: an unmarked request could be approved by an agent.
   const held = on.has('tahan_sesudah_tak_pasti') && touchesBooks(tool) && (await hasUncertainCall(actor.id, tool.name));

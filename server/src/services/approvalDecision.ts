@@ -53,6 +53,8 @@ export interface DecideApprovalResult {
   code?: string;
   /** What the approver should know about the agent request just approved (mcp/originState.ts). */
   originWarnings?: OriginWarning[];
+  /** Part of an approved agent request that was not carried out (mcp/queue.ts). */
+  message?: string;
 }
 
 type Tx = Prisma.TransactionClient;

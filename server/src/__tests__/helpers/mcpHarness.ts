@@ -26,6 +26,7 @@ import approvalsRouter from '../../routes/approvals';
 import coaRouter from '../../routes/coa';
 import deliveryOrdersRouter from '../../routes/deliveryOrders';
 import fiscalYearsRouter from '../../routes/fiscalYears';
+import maintenanceRouter from '../../routes/ga/maintenance';
 import materialRequestRouter from '../../routes/ga/materialRequest';
 import vehicleRouter from '../../routes/ga/vehicle';
 import goodsReceiptsRouter from '../../routes/goodsReceipts';
@@ -39,6 +40,7 @@ import notificationsRouter from '../../routes/notifications';
 import paymentRequestsRouter from '../../routes/paymentRequests';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
+import proformaInvoicesRouter from '../../routes/proformaInvoices';
 import purchaseRouter from '../../routes/purchase';
 import quotationsRouter from '../../routes/quotations';
 import reconciliationRouter from '../../routes/reconciliation';
@@ -97,6 +99,8 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
   ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
   ['/inventory', open, inventoryRouter],
+  ['/proforma-invoices', requirePerm('proforma_invoice'), proformaInvoicesRouter],
+  ['/ga/maintenance', requirePerm('ga_maintenance'), maintenanceRouter],
   ['/ga/material-requests', requirePerm('ga_material_request'), materialRequestRouter],
   ['/ga/vehicle', requirePerm('ga_vehicle'), vehicleRouter],
   ['/ai/config', requirePerm('settings'), aiConfigRouter],

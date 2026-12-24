@@ -49,7 +49,7 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 **Transaksi Berulang**
 - Template (`rec_create`) dengan frekuensi `daily/weekly/monthly/quarterly/yearly`. Hanya tipe **`journal`** yang bisa dieksekusi; tipe `sales_invoice`/`purchase_invoice` tersimpan tetapi eksekusi mengembalikan `success=false`.
 - Jatuh tempo = tanggal WIB `nextRunDate`; jurnal **bertanggal jatuh tempo**, bukan tanggal dijalankan, dan jadwal maju satu periode dari jatuh tempo itu. Bulanan/triwulan/tahunan memegang tanggal jangkar (`dayOfMonth`): 31 Jan, 28 Feb, 31 Mar.
-- Periode jatuh tempo dikunci atau tahun bukunya ditutup: jurnal bertanggal hari pertama periode terbuka, narasinya menyebut periode asal, dan Admin/Akuntan diberi tahu. `endDate` = tanggal akhir; sesudah jatuh tempo terakhirnya template nonaktif otomatis; `rec_update` dengan `endDate` null menghapusnya.
+- Periode jatuh tempo dikunci atau tahun bukunya ditutup: jurnal bertanggal hari pertama periode terbuka, narasinya menyebut periode asal, dan Admin/Akuntan diberi tahu. `endDate` = tanggal akhir; sesudah jatuh tempo terakhirnya template nonaktif otomatis; `rec_update` dengan `kosongkan: ["endDate"]` menghapusnya.
 - Eksekusi otomatis dilakukan scheduler harian 02:00. Jatuh tempo yang terlewat disusulkan dari yang paling lama, paling banyak 7 (harian), 4 (mingguan), atau 3 (bulanan ke atas); lebih dari itu tidak ada yang diposting (`RECURRING_BACKLOG` di `lastError`) sampai Keuangan mengonfirmasi lewat tombol **Susulkan** di halaman Transaksi Berulang (bukan tool). Kegagalan menghentikan template itu di jatuh tempo yang gagal. `rec_execute` memposting jatuh tempo berjalan **satu** template sekarang: sebelum jatuh tempo ditolak (`RECURRING_NOT_DUE`), dan jatuh tempo yang sudah punya jurnal aktif tidak diposting lagi (`RECURRING_ALREADY_RAN`). `occurrenceDate` memposting satu jatuh tempo lampau yang jurnalnya dibatalkan (daftarnya `cancelledDueDays` di `rec_list`) atau dulu terlompat; bila ada jurnal lain kurang dari satu periode darinya (termasuk jurnal lama tanpa kunci sumber yang narasi atau akunnya sama), ditolak (`RECURRING_OCCURRENCE_DOUBTFUL`) sampai pengguna memeriksa jurnal yang disebut dan menegaskannya (`confirmDoubtful`). Endpoint massal `POST /api/recurring/run-due` sengaja **tidak** menjadi tool (lihat DENYLIST).
 - `rec_create`, `rec_update` dan `rec_delete` tidak draft-capable: selalu masuk antrean persetujuan.
 - `rec_delete` hanyalah soft delete (`isActive=false`); aktifkan lagi lewat `rec_update`, dengan `nextRunDate` baru bila jatuh temponya sudah lewat.
@@ -919,9 +919,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `title` | body | `string` | tidak | Judul draft. |
 | `entryDate` | body | `date` | tidak | Tanggal halaman (YYYY-MM-DD). |
 | `cashAccountId` | body | `string` | tidak | ID akun kas/bank baru. |
-| `openingBalance` | body | `number` | tidak | Saldo awal (null = kosongkan). |
-| `closingBalance` | body | `number` | tidak | Saldo akhir (null = kosongkan). |
+| `openingBalance` | body | `number` | tidak | Saldo awal. |
+| `closingBalance` | body | `number` | tidak | Saldo akhir. |
 | `sourceNote` | body | `string` | tidak | Catatan sumber. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["openingBalance"]`): `openingBalance`, `closingBalance`, `sourceNote`
 
 **Contoh pemanggilan**
 
@@ -1373,6 +1375,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `isOpeningBalance` | body | `boolean` | tidak | VendorDeposit/CustomerDeposit saja: true = saldo awal uang muka pihak per tanggal cut-over (lawan Ekuitas Saldo Awal 3.1, accountId diabaikan). date wajib sama dengan tanggal cut-over (cutoverDate di coa_get_opening). Nilai ini MENGGANTI saldo awal uang muka pihak itu yang sudah ada, bukan menambah; nilai yang sama tidak menulis apa pun. |
 | `refundSourcePaymentId` | body | `uuid` | tidak | VendorRefund/CustomerRefund: WAJIB, ID pembayaran asal yang dikembalikan (Receive untuk CustomerRefund, Pay untuk VendorRefund, pihak yang sama, belum dibatalkan). Tanggal refund (date) sama dengan tanggal pembayaran asal atau sesudahnya. |
 | `salesOrderId` | body | `uuid` | tidak | CustomerDeposit: tautkan uang muka ke Sales Order. |
+| `proformaInvoiceId` | body | `uuid` | tidak | CustomerDeposit saja: ID Proforma Invoice yang ditagih, supaya uang muka ini terhitung di proforma itu (proforma_get). Customer-nya harus sama. |
 
 **Contoh pemanggilan**
 
@@ -2106,9 +2109,9 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `name` | body | `string` | tidak | Nama. |
 | `templateType` | body | enum: `journal`, `sales_invoice`, `purchase_invoice` | tidak |  |
 | `frequency` | body | enum: `daily`, `weekly`, `monthly`, `quarterly`, `yearly` | tidak |  |
-| `dayOfMonth` | body | `number` | tidak | Tanggal jatuh tempo dalam bulan (1-31) untuk monthly/quarterly. Mengubah nextRunDate saja tidak mengubahnya: kirim juga bila tanggal bulanannya berubah; null = ambil dari nextRunDate. yearly selalu mengikuti nextRunDate. |
+| `dayOfMonth` | body | `number` | tidak | Tanggal jatuh tempo dalam bulan (1-31) untuk monthly/quarterly. Mengubah nextRunDate saja tidak mengubahnya: kirim juga bila tanggal bulanannya berubah; dikosongkan = ambil dari nextRunDate. yearly selalu mengikuti nextRunDate. |
 | `nextRunDate` | body | `date` | tidak | Jatuh tempo berikutnya (YYYY-MM-DD, WIB), tidak boleh sudah lewat. Wajib bila isActive true untuk template yang jatuh temponya sudah lewat. |
-| `endDate` | body | `date` | tidak | Tanggal akhir (YYYY-MM-DD, WIB): jatuh tempo terakhir jatuh pada atau sebelum tanggal ini, sesudahnya template nonaktif otomatis. null = hapus tanggal akhir (tanpa akhir); jangan dikirim bila tidak diubah. |
+| `endDate` | body | `date` | tidak | Tanggal akhir (YYYY-MM-DD, WIB): jatuh tempo terakhir jatuh pada atau sebelum tanggal ini, sesudahnya template nonaktif otomatis. Dikosongkan = tanpa akhir. |
 | `templateData` | body | `object` | tidak | Data template. Untuk journal: { narration, items: [{ accountId, debit, credit, description? }] } (minimal 2 baris, seimbang persis, angka 2 desimal; tanpa partyId; akun kontrol/pajak ditolak). Divalidasi saat disimpan. |
 | `templateData.narration` | body | `string` | ya |  |
 | `templateData.items` | body | `array<object>` | ya |  |
@@ -2117,6 +2120,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `templateData.items[].credit` | body | `number` | ya |  |
 | `templateData.items[].description` | body | `string` | tidak |  |
 | `isActive` | body | `boolean` | tidak | false = nonaktifkan template; true = aktifkan lagi (lihat nextRunDate). |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["dayOfMonth"]`): `dayOfMonth`, `endDate`
 
 **Contoh pemanggilan**
 

@@ -175,4 +175,8 @@ export const GUARD_PROBES: Readonly<Record<string, {
     call: (w) => ({ tool: 'je_create', args: w.journal(), twice: true }),
     on: { code: 'one_call_only' },
   },
+  argumen_ketat: {
+    call: (w) => ({ tool: 'je_create', args: { ...w.journal(), narasi: 'nama yang salah' } }),
+    on: { ok: false, code: 'UNKNOWN_ARGUMENT' },
+  },
 };

@@ -227,6 +227,10 @@
           "name": "One tool call per request",
           "effect": "A request with more than one tool call is refused as a whole, on every level, so every call counts towards the calls per minute. If the AIRA engine sends several calls at once, they fail until it sends them one by one."
         },
+        "argumen_ketat": {
+          "name": "Refuse wrong argument names",
+          "effect": "An agent's call with an argument name its tool does not know is not run, also on the Direct level and for reads; the answer suggests the name that was probably meant. While this is off, the call still runs and the answer only mentions the wrong name."
+        },
         "direct_limits": {
           "name": "Direct posting below an amount limit",
           "effect": "Small transactions by agents on the Standard level post without a button, up to the limits you set per role, token and company. All limits start at 0."
