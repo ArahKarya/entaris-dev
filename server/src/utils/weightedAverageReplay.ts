@@ -231,7 +231,7 @@ export interface SettleNew {
 }
 
 /** Replays sorted rows from `opening` and notes its stock <= 0 windows. Pure, no mutation of its input. */
-function replayWithWindows(
+export function replayWithWindows(
   rows: readonly ValueReplayRow[],
   opening: ValueReplayState,
   settleNew?: SettleNew,
@@ -285,7 +285,7 @@ export function addsUncostedWindow(withRows: ValueReplayWindows, without: ValueR
 }
 
 /** The opening state of a replay: the signed quantity and the value of the rows up to the baseline. */
-function openingOf(rows: readonly ValueReplayRow[]): ValueReplayState {
+export function openingOf(rows: readonly ValueReplayRow[]): ValueReplayState {
   let stock = new Decimal(0);
   let value = new Decimal(0);
   for (const row of rows) {
@@ -312,6 +312,39 @@ export interface ReplayRevision {
   valueDelta: Decimal.Value;
 }
 
+/** An active row of an item as the replay reads it. */
+export interface ItemValueRow extends ValueReplayRow {
+  referenceType: string | null;
+}
+
+/** The item's active rows in processing order, settlement rows and the inbound rows they adjust marked. */
+export async function loadItemValueRows(tx: Tx, itemId: string): Promise<ItemValueRow[]> {
+  const found = await tx.stockMovement.findMany({
+    where: { itemId, isCancelled: false },
+    select: {
+      id: true, movementNumber: true, movementType: true, quantity: true, valueDelta: true, createdAt: true,
+      referenceType: true, referenceId: true, adjustsMovementId: true,
+      adjustsMovement: { select: { isCancelled: true, referenceType: true, referenceId: true } },
+    },
+  });
+  const isNegativeSettle = (r: { movementType: string; referenceType: string | null }) =>
+    r.movementType === 'Revaluation' && r.referenceType === NEGATIVE_STOCK_SETTLE_REFERENCE;
+  const settled = new Set(found.filter(isNegativeSettle).map((r) => r.adjustsMovementId).filter((id): id is string => id !== null));
+  return sortMovementsForValueReplay(found.map((r) => ({
+    id: r.id, movementNumber: r.movementNumber, movementType: r.movementType, createdAt: r.createdAt,
+    quantity: r.quantity.toString(), valueDelta: r.valueDelta.toString(), referenceType: r.referenceType,
+    settlement: r.movementType === 'Revaluation' && r.adjustsMovement?.isCancelled === true
+      && r.adjustsMovement.referenceType === r.referenceType && r.adjustsMovement.referenceId === r.referenceId,
+    negativeSettle: isNegativeSettle(r),
+    settlesNegative: settled.has(r.id),
+  })));
+}
+
+/** Index of the item's last ValuationBaseline row, or -1. */
+export function baselineIndex(rows: readonly ItemValueRow[]): number {
+  return rows.reduce((at, r, i) => (r.movementType === 'Revaluation' && r.referenceType === VALUATION_BASELINE_REFERENCE ? i : at), -1);
+}
+
 /**
  * Loads the item's active rows and replays them from its last ValuationBaseline, leaving out
  * `excludeMovementIds` (the row a cancel takes out of the history) and replaying `revise` at its
@@ -324,32 +357,10 @@ export async function replayItemValue(
   itemId: string,
   opts: { excludeMovementIds?: readonly string[]; revise?: ReplayRevision; settleNew?: SettleNew } = {},
 ): Promise<ItemValueReplay> {
-  const found = await tx.stockMovement.findMany({
-    where: { itemId, isCancelled: false },
-    select: {
-      id: true, movementNumber: true, movementType: true, quantity: true, valueDelta: true, createdAt: true,
-      referenceType: true, referenceId: true, adjustsMovementId: true,
-      adjustsMovement: { select: { isCancelled: true, referenceType: true, referenceId: true } },
-    },
-  });
-  const revised = (r: { id: string }) => opts.revise?.movementId === r.id;
-  const isNegativeSettle = (r: { movementType: string; referenceType: string | null }) =>
-    r.movementType === 'Revaluation' && r.referenceType === NEGATIVE_STOCK_SETTLE_REFERENCE;
-  const settled = new Set(found.filter(isNegativeSettle).map((r) => r.adjustsMovementId).filter((id): id is string => id !== null));
-  const rows: (ValueReplayRow & { referenceType: string | null })[] = sortMovementsForValueReplay(found.map((r) => ({
-    id: r.id, movementNumber: r.movementNumber, movementType: r.movementType, createdAt: r.createdAt,
-    quantity: revised(r) ? new Decimal(opts.revise!.quantity).toString() : r.quantity.toString(),
-    valueDelta: revised(r) ? new Decimal(opts.revise!.valueDelta).toString() : r.valueDelta.toString(),
-    referenceType: r.referenceType,
-    settlement: r.movementType === 'Revaluation' && r.adjustsMovement?.isCancelled === true
-      && r.adjustsMovement.referenceType === r.referenceType && r.adjustsMovement.referenceId === r.referenceId,
-    negativeSettle: isNegativeSettle(r),
-    settlesNegative: settled.has(r.id),
-  })));
-  let baselineAt = -1;
-  rows.forEach((r, i) => {
-    if (r.movementType === 'Revaluation' && r.referenceType === VALUATION_BASELINE_REFERENCE) baselineAt = i;
-  });
+  const rows = (await loadItemValueRows(tx, itemId)).map((r) => (opts.revise?.movementId === r.id
+    ? { ...r, quantity: new Decimal(opts.revise.quantity).toString(), valueDelta: new Decimal(opts.revise.valueDelta).toString() }
+    : r));
+  const baselineAt = baselineIndex(rows);
   const exclude = new Set(opts.excludeMovementIds ?? []);
   const after = rows.slice(baselineAt + 1);
   const state = replayWithWindows(after.filter((r) => !exclude.has(r.id)), openingOf(rows.slice(0, baselineAt + 1)), opts.settleNew);

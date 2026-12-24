@@ -34,6 +34,13 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     decisionKey: 'ITEM-<inventoryItemId>,JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
   {
+    script: 'e11-inventory-value-correction', runbook: [{ stage: 'R5', order: 4 }], lockSteps: [2, 3, 4],
+    detection: ['e6-output-above-cost', 'opening-stock-dupes', 'opname-revaluation', 'Inventory vs GL', 'Stock Value Invariant'],
+    // Decided in its plan file, or under a key of the accountant's own; the value book and the ledger move
+    // together, so 11.I2 does not build on it.
+    decisionKey: 'OUT-<itemId>-<fiscalYearId>|OPEN-<movementId>|COUNT-<stockOpnameId>-<itemId>', undo: 'full', undoBlockedBy: [],
+  },
+  {
     // The prune mode (--prune); the capture of the same file is older and not a run.
     script: 'e1-close-baseline', runbook: [{ stage: 'R9', order: 1 }], lockSteps: [], detection: ['Year-close checklist: items covered by the baseline'],
     decisionKey: '<check-id>/<item-key-url-encoded>', undo: 'full', undoBlockedBy: [],

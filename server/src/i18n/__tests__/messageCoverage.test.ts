@@ -140,6 +140,10 @@ const IGNORED = new Set<string>([
   'The baseline row {0} {1} is not {2} any more',
   'The baseline of {0} was captured before and pruned since; a check is captured once.',
   'Undo refused: the baseline of a closed year is not changed: {0}',
+  // Input files of e11-inventory-value-correction (services/repair/inventoryValue*.ts), CLI only.
+  'The plan file lacks the columns: {0}',
+  'The plan file cannot be used: {0}',
+  'The audit CSV lacks the columns: {0}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
