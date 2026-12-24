@@ -289,6 +289,85 @@
       "oldValues": "Nilai Lama",
       "newValues": "Nilai Baru",
       "fileName": "jejak-audit"
+    },
+    "repairs": {
+      "tabs": {
+        "label": "Bagian jejak audit",
+        "log": "Catatan Audit",
+        "repairs": "Perbaikan Data"
+      },
+      "description": "Setiap baris adalah satu kali skrip perbaikan data lama dijalankan, dengan persetujuan akuntan. Halaman ini hanya untuk dibaca.",
+      "tableLabel": "Daftar perbaikan data",
+      "itemLabel": "perbaikan",
+      "emptyTitle": "Belum ada perbaikan data",
+      "emptyDescription": "Perbaikan data lama yang sudah dijalankan akan tampil di sini.",
+      "columns": {
+        "startedAt": "Waktu",
+        "script": "Skrip",
+        "status": "Hasil",
+        "applied": "Baris diperbaiki",
+        "classes": "Isi rencana",
+        "approval": "Persetujuan",
+        "operator": "Operator"
+      },
+      "status": {
+        "completed": "Selesai",
+        "failed": "Gagal",
+        "interrupted": "Terputus"
+      },
+      "undone": "Sudah di-undo",
+      "classes": {
+        "repair": "Perbaikan",
+        "irreversible": "Tanpa undo",
+        "review": "Perlu keputusan",
+        "closed-year": "Tahun tertutup",
+        "period-locked": "Periode terkunci",
+        "no-fiscal-year": "Tanpa tahun buku",
+        "handled-elsewhere": "Milik skrip lain"
+      },
+      "legacy": {
+        "title": "Skrip lama",
+        "description": "Perbaikan sebelum tiap perbaikan dicatat satu per satu, dikelompokkan per skrip. Buka catatannya untuk melihat nilai sebelum dan sesudah.",
+        "tableLabel": "Daftar perbaikan skrip lama",
+        "rows": "Catatan",
+        "lastAt": "Terakhir",
+        "approvedBy": "Penyetuju"
+      },
+      "detail": {
+        "back": "Kembali ke daftar",
+        "notFound": "Perbaikan data tidak ditemukan.",
+        "loadError": "Gagal memuat perbaikan data. Coba lagi.",
+        "startedAt": "Mulai",
+        "endedAt": "Selesai",
+        "noEnd": "Belum ada catatan akhir: masih berjalan atau berhenti di tengah.",
+        "operator": "Operator",
+        "approvedBy": "Penyetuju",
+        "approvalRef": "Nomor persetujuan",
+        "planHash": "Hash rencana",
+        "approvalHash": "Hash persetujuan",
+        "runId": "ID perbaikan",
+        "undoTitle": "Undo",
+        "undoAt": "Waktu undo",
+        "undoItems": "Perubahan dikembalikan",
+        "undoLeft": "Baris yang tetap diperbaiki",
+        "rowsTitle": "Rincian perubahan"
+      },
+      "rows": {
+        "tableLabel": "Rincian perubahan",
+        "itemLabel": "catatan",
+        "emptyTitle": "Tidak ada perubahan",
+        "emptyDescription": "Perbaikan ini tidak mengubah baris apa pun.",
+        "part": "Jenis",
+        "key": "Baris",
+        "entity": "Entitas",
+        "action": "Aksi",
+        "parts": {
+          "item": "Perubahan",
+          "decision": "Keputusan",
+          "undo-item": "Undo"
+        },
+        "noUndo": "Tidak bisa di-undo"
+      }
     }
   },
   "dummyData": {

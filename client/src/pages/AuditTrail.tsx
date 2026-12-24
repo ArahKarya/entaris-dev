@@ -1,6 +1,7 @@
 /**
  * Audit trail (/audit). `search` matches the entity id; ?log=<id> opens the before/after diff.
  * Values are shown as stored: the server redacts secrets when the log is written.
+ * ?tab=repairs shows the history of the data repairs (RepairRunsTab).
  */
 import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -13,9 +14,10 @@ import api from '@/lib/api';
 import { exportToExcel } from '@/lib/exportExcel';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { auditActionLabel, auditActionTone, formatRelativeTime } from '@/lib/auditDiff';
-import { useListState } from '@/hooks/useListState';
+import { LIST_PARAM, useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   ComboboxFilter,
   DataTable,
@@ -29,6 +31,7 @@ import {
   type Paginated,
 } from '@/components/shared';
 import AuditLogDetailSheet, { type AuditLogEntry } from '@/components/AuditLogDetailSheet';
+import RepairRunsTab from '@/components/audit/RepairRunsTab';
 
 interface AuditSummary {
   total: number;
@@ -44,6 +47,9 @@ interface AuditFacets {
 const ENDPOINT = '/audit-logs';
 const FILTER_KEYS = ['userId', 'action', 'entityType', 'startDate', 'endDate'] as const;
 const DETAIL_PARAM = 'log';
+const TAB_PARAM = 'tab';
+/** Params of one tab only, dropped when the tab changes. */
+const TAB_RESET_KEYS = [...Object.values(LIST_PARAM), ...FILTER_KEYS, DETAIL_PARAM, 'run'];
 
 export const AuditTrail = () => {
   const { t } = useTranslation(['shell', 'common']);
@@ -52,6 +58,17 @@ export const AuditTrail = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [exporting, setExporting] = useState(false);
   const selectedId = searchParams.get(DETAIL_PARAM);
+  const tab = searchParams.get(TAB_PARAM) === 'repairs' ? 'repairs' : 'log';
+
+  const changeTab = (next: string, filters: Record<string, string> = {}) =>
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      for (const key of TAB_RESET_KEYS) params.delete(key);
+      if (next === 'repairs') params.set(TAB_PARAM, next);
+      else params.delete(TAB_PARAM);
+      for (const [key, value] of Object.entries(filters)) params.set(key, value);
+      return params;
+    });
 
   const openDetail = useCallback(
     (id: string | null) => {
@@ -72,18 +89,21 @@ export const AuditTrail = () => {
     queryKey: ['audit-logs', 'list', list.params],
     queryFn: async () => (await api.get<Paginated<AuditLogEntry>>(ENDPOINT, { params: list.params })).data,
     placeholderData: keepPreviousData,
+    enabled: tab === 'log',
   });
 
   const summaryQuery = useQuery({
     queryKey: ['audit-logs', 'summary', list.filterParams],
     queryFn: async () => (await api.get<AuditSummary>(`${ENDPOINT}/summary`, { params: list.filterParams })).data,
     placeholderData: keepPreviousData,
+    enabled: tab === 'log',
   });
 
   const facetsQuery = useQuery({
     queryKey: ['audit-logs', 'facets'],
     queryFn: async () => (await api.get<AuditFacets>(`${ENDPOINT}/facets`)).data,
     staleTime: 60_000,
+    enabled: tab === 'log',
   });
 
   const fromList = selectedId ? logsQuery.data?.data.find((l) => l.id === selectedId) : undefined;
@@ -210,89 +230,103 @@ export const AuditTrail = () => {
   );
 
   return (
-    <div className="space-y-5 pb-8">
+    // Manual activation: avoids two history entries per click (see DeliveryOrders).
+    <Tabs value={tab} onValueChange={(next) => changeTab(next)} activationMode="manual" className="space-y-5 pb-8">
       <PageHeader
         title={t('auditTrail.title')}
         description={t('auditTrail.description')}
         actions={
-          <Button variant="outline" onClick={handleExport} loading={exporting} disabled={!total}>
-            <Download aria-hidden />
-            <span className="sr-only sm:not-sr-only">{t('auditTrail.exportExcel')}</span>
-          </Button>
+          tab === 'log' && (
+            <Button variant="outline" onClick={handleExport} loading={exporting} disabled={!total}>
+              <Download aria-hidden />
+              <span className="sr-only sm:not-sr-only">{t('auditTrail.exportExcel')}</span>
+            </Button>
+          )
         }
-      />
+      >
+        <TabsList variant="underline" aria-label={t('auditTrail.repairs.tabs.label')}>
+          <TabsTrigger value="log">{t('auditTrail.repairs.tabs.log')}</TabsTrigger>
+          <TabsTrigger value="repairs">{t('auditTrail.repairs.tabs.repairs')}</TabsTrigger>
+        </TabsList>
+      </PageHeader>
 
-      <section aria-label={t('auditTrail.summaryLabel')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard
-          label={t('auditTrail.totalActivity')}
-          icon={History}
-          loading={!summary && !summaryQuery.isError}
-          value={summary ? formatNumber(summary.total) : '—'}
-          hint={
-            summary
-              ? t('auditTrail.loginCount', {
-                  count: summary.byAction.LOGIN ?? 0,
-                  formatted: formatNumber(summary.byAction.LOGIN ?? 0),
-                })
-              : undefined
-          }
-        />
-        <StatCard label={t('common:auditDiff.actions.create')} icon={FilePlus2} loading={!summary && !summaryQuery.isError} value={count('CREATE')} />
-        <StatCard label={t('common:auditDiff.actions.update')} icon={PencilLine} loading={!summary && !summaryQuery.isError} value={count('UPDATE')} />
-        <StatCard label={t('common:auditDiff.actions.delete')} icon={FileX2} loading={!summary && !summaryQuery.isError} value={count('DELETE')} />
-      </section>
-
-      <div className="space-y-3">
-        <FilterBar
-          list={list}
-          searchLabel={t('auditTrail.searchEntityId')}
-          searchPlaceholder={t('auditTrail.searchEntityId')}
-          status={{
-            options: actionOptions,
-            key: 'action',
-            label: t('auditTrail.columns.action'),
-            allLabel: t('auditTrail.allActions'),
-          }}
-          dateRange
-        >
-          <ComboboxFilter
-            label={t('auditTrail.columns.user')}
-            allLabel={t('auditTrail.allUsers')}
-            value={list.filters.userId}
-            onChange={(v) => list.setFilter('userId', v)}
-            options={userOptions}
-            loading={facetsQuery.isLoading}
+      <TabsContent value="log" className="mt-0 space-y-5">
+        <section aria-label={t('auditTrail.summaryLabel')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatCard
+            label={t('auditTrail.totalActivity')}
+            icon={History}
+            loading={!summary && !summaryQuery.isError}
+            value={summary ? formatNumber(summary.total) : '—'}
+            hint={
+              summary
+                ? t('auditTrail.loginCount', {
+                    count: summary.byAction.LOGIN ?? 0,
+                    formatted: formatNumber(summary.byAction.LOGIN ?? 0),
+                  })
+                : undefined
+            }
           />
-          <ComboboxFilter
-            label={t('auditTrail.columns.entity')}
-            allLabel={t('auditTrail.allEntities')}
-            value={list.filters.entityType}
-            onChange={(v) => list.setFilter('entityType', v)}
-            options={entityOptions}
-            loading={facetsQuery.isLoading}
-          />
-        </FilterBar>
+          <StatCard label={t('common:auditDiff.actions.create')} icon={FilePlus2} loading={!summary && !summaryQuery.isError} value={count('CREATE')} />
+          <StatCard label={t('common:auditDiff.actions.update')} icon={PencilLine} loading={!summary && !summaryQuery.isError} value={count('UPDATE')} />
+          <StatCard label={t('common:auditDiff.actions.delete')} icon={FileX2} loading={!summary && !summaryQuery.isError} value={count('DELETE')} />
+        </section>
 
-        <DataTable
-          {...listTableProps(list, total)}
-          label={t('auditTrail.tableLabel')}
-          itemLabel={t('auditTrail.itemLabel')}
-          columns={columns}
-          data={logsQuery.data?.data}
-          getRowId={(row) => row.id}
-          loading={logsQuery.isLoading}
-          fetching={logsQuery.isFetching && logsQuery.isPlaceholderData}
-          error={logsQuery.error}
-          onRetry={() => logsQuery.refetch()}
-          onRowClick={(row) => openDetail(row.id)}
-          density={density}
-          onDensityChange={setDensity}
-          empty={{
-            title: t('auditTrail.emptyTitle'),
-            description: t('auditTrail.emptyDescription'),
-          }}
-        />
-      </div>
+        <div className="space-y-3">
+          <FilterBar
+            list={list}
+            searchLabel={t('auditTrail.searchEntityId')}
+            searchPlaceholder={t('auditTrail.searchEntityId')}
+            status={{
+              options: actionOptions,
+              key: 'action',
+              label: t('auditTrail.columns.action'),
+              allLabel: t('auditTrail.allActions'),
+            }}
+            dateRange
+          >
+            <ComboboxFilter
+              label={t('auditTrail.columns.user')}
+              allLabel={t('auditTrail.allUsers')}
+              value={list.filters.userId}
+              onChange={(v) => list.setFilter('userId', v)}
+              options={userOptions}
+              loading={facetsQuery.isLoading}
+            />
+            <ComboboxFilter
+              label={t('auditTrail.columns.entity')}
+              allLabel={t('auditTrail.allEntities')}
+              value={list.filters.entityType}
+              onChange={(v) => list.setFilter('entityType', v)}
+              options={entityOptions}
+              loading={facetsQuery.isLoading}
+            />
+          </FilterBar>
+
+          <DataTable
+            {...listTableProps(list, total)}
+            label={t('auditTrail.tableLabel')}
+            itemLabel={t('auditTrail.itemLabel')}
+            columns={columns}
+            data={logsQuery.data?.data}
+            getRowId={(row) => row.id}
+            loading={logsQuery.isLoading}
+            fetching={logsQuery.isFetching && logsQuery.isPlaceholderData}
+            error={logsQuery.error}
+            onRetry={() => logsQuery.refetch()}
+            onRowClick={(row) => openDetail(row.id)}
+            density={density}
+            onDensityChange={setDensity}
+            empty={{
+              title: t('auditTrail.emptyTitle'),
+              description: t('auditTrail.emptyDescription'),
+            }}
+          />
+        </div>
+      </TabsContent>
+
+      <TabsContent value="repairs" className="mt-0">
+        <RepairRunsTab onOpenLog={openDetail} onOpenAction={(action) => changeTab('log', { action })} />
+      </TabsContent>
 
       <AuditLogDetailSheet
         open={!!selectedId}
@@ -301,6 +335,6 @@ export const AuditTrail = () => {
         error={!fromList && detailQuery.isError}
         onClose={() => openDetail(null)}
       />
-    </div>
+    </Tabs>
   );
 };
