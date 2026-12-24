@@ -13,12 +13,15 @@ import { ClarifyChoices } from './ClarifyChoices';
 import { ConfirmCard } from './ConfirmCard';
 import { LoadingState } from './LoadingState';
 import { Markdown } from './Markdown';
+import { RunCard } from './RunCard';
 import { ToolChips } from './ToolChips';
 import { attachmentUrl } from './chatApi';
 import type { ConfirmChoice, ViewMessage } from './types';
 
 interface MessageItemProps {
   message: ViewMessage;
+  /** The conversation this message is in; needed to press Jalankan. */
+  sessionId?: string | null;
   /** pesan pengguna terakhir yang gagal dijawab → tombol Coba lagi di sana */
   canRetry: boolean;
   onRetry: (userMessageId: string) => void;
@@ -87,7 +90,7 @@ function UserBubble({ message }: { message: ViewMessage }) {
   );
 }
 
-export function MessageItem({ message, canRetry, onRetry, retryTargetId, onChoose, onConfirm }: MessageItemProps) {
+export function MessageItem({ message, sessionId, canRetry, onRetry, retryTargetId, onChoose, onConfirm }: MessageItemProps) {
   const { t } = useTranslation('aira');
   // Awal giliran: waktu dibuatnya pesan jawaban (dari server, atau saat dikirim), supaya penghitung
   // tidak mulai dari nol saat panel dibuka ulang atau id pesan berganti; waktu pasang sebagai cadangan.
@@ -126,7 +129,9 @@ export function MessageItem({ message, canRetry, onRetry, retryTargetId, onChoos
             since={startedAt}
           />
         )}
-        {message.cards.map((c, i) => <CardPartView key={`${c.href}-${i}`} card={c} />)}
+        {message.cards.map((c, i) => (c.run && c.entityId && sessionId
+          ? <RunCard key={`${c.href}-${i}`} card={c} requestId={c.entityId} sessionId={sessionId} />
+          : <CardPartView key={`${c.href}-${i}`} card={c} />))}
         {message.status === 'ok' && message.clarify && <ClarifyChoices clarify={message.clarify} onChoose={onChoose} />}
         {message.status === 'ok' && confirm && <ConfirmCard confirm={confirm} onAnswer={onConfirm && ((choice) => onConfirm(confirm.id, choice))} />}
         {(failed || aborted) && (

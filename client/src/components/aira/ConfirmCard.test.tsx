@@ -31,6 +31,12 @@ describe('ConfirmCard', () => {
     expect(onAnswer.mock.calls).toEqual([['ya'], ['batal']]);
   });
 
+  it('says that the own press still follows, for a card of a request the person runs', () => {
+    render(<ConfirmCard confirm={{ ...card, tindakan: 'konfirmasi_sendiri' }} onAnswer={vi.fn()} now={NOW} />);
+    expect(screen.getByText(/masih menunggu Anda menekan Jalankan/)).toBeInTheDocument();
+    expect(screen.queryByText(/langsung dijalankan/)).toBeNull();
+  });
+
   it('has no buttons once answered, expired or no longer the latest', () => {
     const { rerender } = render(<ConfirmCard confirm={{ ...card, answered: 'ya' }} onAnswer={vi.fn()} now={NOW} />);
     expect(screen.queryByRole('button')).toBeNull();

@@ -1,5 +1,7 @@
 // Tipe panel chat AIRA (kontrak /api/ai/chat/* — server menyimpan sesi & pesan).
 
+import type { ApprovalRequest } from '@/components/ApprovalPanel';
+
 export type SessionStatus = 'active' | 'archived';
 
 export interface ChatSessionDto {
@@ -33,7 +35,35 @@ export interface CardPart {
   status?: string;
   entityId?: string;
   facts?: Array<{ label: string; value: string }>;
+  /** Request `entityId` waits for the user to press Jalankan (RunCard). */
+  run?: true;
 }
+
+/** What a request does, as the server states it (mcp/requestSummary.ts). */
+export interface RunSummaryDto {
+  pihak?: string;
+  tanggal?: string;
+  baris: Array<{
+    nama?: string; pihak?: string; akun?: string; qty?: string; satuan?: string; gudang?: string; jumlah?: string;
+    arah?: 'masuk' | 'keluar' | 'debit' | 'kredit'; teks?: string;
+  }>;
+  barisLain?: number;
+  total?: string;
+  efekStok?: 'masuk' | 'keluar';
+  akun?: Array<{ akun: string; arah: 'masuk' | 'keluar' }>;
+  rujukan?: Array<{ jenis: string; nomor: string; jumlah?: string }>;
+  rekeningTujuan?: string;
+  penerima?: string;
+  kolom?: Array<{ nama: string; nilai: string }>;
+  peringatan: Array<{ code: string; message: string }>;
+  teksAgen: Array<{ kolom: string; isi: string }>;
+}
+
+/** GET /ai/chat/sessions/:id/run/:requestId. */
+export type RunRequest = Omit<ApprovalRequest, 'payload'> & {
+  amountState?: string | null;
+  payload: { confirm?: string; summary?: RunSummaryDto; lastError?: string; lastErrorAt?: string; result?: { status?: number; approvalId?: string } };
+};
 
 export interface ToolChip {
   name: string;
@@ -72,7 +102,7 @@ export interface ClarifyPart {
 export interface ConfirmPart {
   id: string;
   tool: string;
-  /** persetujuan | langsung */
+  /** persetujuan | langsung | konfirmasi_sendiri */
   tindakan: string;
   konfirmasi: string;
   efek: string;
