@@ -4,7 +4,7 @@
 
 import type { McpCallLog, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { listTools } from '../ai/registry';
+import { getTool, listTools } from '../ai/registry';
 import type { ToolDef } from '../ai/types';
 import { APPROVAL_NOT_PERMITTED, canDecideApprovals } from '../services/approvalAuthority';
 import { businessMinuteOfDay } from '../utils/businessDate';
@@ -22,10 +22,11 @@ export type CallFate =
   | { kind: 'running' }
   | { kind: 'unknown' };
 
-const recorded = (tool: string, args: Record<string, unknown> | null, status: number, data: unknown): CallFate => ({
-  kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
-  facts: postedFacts(tool, args, status, data),
-});
+function recorded(name: string, args: Record<string, unknown> | null, status: number, data: unknown): CallFate {
+  const tool = getTool(name);
+  const result = formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }, undefined, tool && { tool, args: {} });
+  return { kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result, facts: postedFacts(name, args, status, data) };
+}
 
 /** What the claim of a route's Idempotency-Key says; null when it says nothing. */
 async function claimFate(userId: string, key: string, tool: string, args: Record<string, unknown> | null): Promise<CallFate | null> {

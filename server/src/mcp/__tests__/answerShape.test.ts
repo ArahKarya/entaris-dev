@@ -12,8 +12,11 @@ const m = vi.hoisted(() => {
     user: { findUnique: vi.fn().mockResolvedValue({ id: 'u1', fullName: 'Budi', email: 'b@x', role: 'Admin', isActive: true, airaEnabled: true, airaTier: 'direct', airaJabatan: null }) },
     aiSetting: { findFirst: vi.fn().mockResolvedValue({ agenticEnabled: true }) },
     mcpToken: { findUnique: vi.fn(), update: vi.fn().mockResolvedValue({}) },
-    mcpCallLog: { create: vi.fn().mockResolvedValue({ id: 'log' }) },
+    mcpCallLog: {
+      create: vi.fn().mockResolvedValue({ id: 'log' }), update: vi.fn().mockResolvedValue({}), findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null),
+    },
     aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
+    airaSwitch: { findMany: vi.fn().mockResolvedValue([]) },
   };
 });
 vi.mock('../../lib/prisma', () => ({ prisma: m }));

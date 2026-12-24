@@ -64,6 +64,10 @@ export interface SubmitPaymentInput {
   overpayment?: OverpaymentMode;
 }
 
+/** Whether the payment records an opening balance and moves no money; on the other types the flag does nothing. */
+export const isOpeningDeposit = (body: Pick<SubmitPaymentInput, 'isOpeningBalance' | 'paymentType'>): boolean =>
+  body.isOpeningBalance === true && (body.paymentType === 'VendorDeposit' || body.paymentType === 'CustomerDeposit');
+
 export { REFUND_BEFORE_SOURCE } from './paymentRefund';
 
 /** Error code: the payment account (body.accountId) is not mapped to CASH. */
@@ -162,10 +166,7 @@ export async function submitPaymentInTx(
   const parsedDate = new Date(body.date);
   if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
 
-  const isOpeningDeposit =
-    body.isOpeningBalance === true &&
-    (body.paymentType === 'VendorDeposit' || body.paymentType === 'CustomerDeposit');
-  if (isOpeningDeposit) return submitOpeningDepositInTx(tx, body, parsedDate, userId);
+  if (isOpeningDeposit(body)) return submitOpeningDepositInTx(tx, body, parsedDate, userId);
 
   const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
   const bankAccount = await tx.account.findUnique({ where: { id: body.accountId } });

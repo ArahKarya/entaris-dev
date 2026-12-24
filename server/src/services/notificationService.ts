@@ -23,7 +23,23 @@ interface NotifyInput {
   type: string;
   title: string;
   message: string;
+  /** What the shared Telegram group gets instead of `message`: its members have no rights in Entaris. */
+  groupMessage?: string;
   metadata?: Prisma.InputJsonValue;
+}
+
+/**
+ * Whether the Telegram message about a request may carry decision buttons. Not when its value is unknown
+ * (PR-13.A1a) or cannot be read: the approver then opens the request, through the link in the message.
+ */
+async function decidableOnTelegram(requestId: string): Promise<boolean> {
+  try {
+    const request = await prisma.approvalRequest.findUnique({ where: { id: requestId }, select: { amountState: true } });
+    return request?.amountState !== 'tidak_diketahui';
+  } catch (err) {
+    logger.warn({ err, requestId }, 'Telegram: nilai pengajuan tidak terbaca; pesan dikirim tanpa tombol');
+    return false;
+  }
 }
 
 /** Buat notifikasi utk daftar user. Never throws — return jumlah yang dibuat. */
@@ -52,10 +68,10 @@ export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts)
             // Tombol aksi hanya utk approval_pending ke user dgn capability
             // 'approval.decide' (default Admin/super) — japri pemutus saja.
             const requestId = (input.metadata as any)?.requestId as string | undefined;
+            const buttons = input.type === 'approval_pending' && !!requestId && linked.length > 0 && (await decidableOnTelegram(requestId));
             for (const u of linked) {
               if (u.telegramChatId) {
-                const withApprovalButtons =
-                  input.type === 'approval_pending' && !!requestId && (await hasCap(u.role, 'approval.decide'));
+                const withApprovalButtons = buttons && (await hasCap(u.role, 'approval.decide'));
                 void pushTelegramToUser({
                   chatId: u.telegramChatId,
                   type: input.type,
@@ -70,7 +86,7 @@ export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts)
           // Mirror grup (opsional) utk pengumuman broadcast.
           const broadcastTypes = ['approval_pending', 'invoice_overdue', 'low_stock', 'guarantee_due'];
           if (broadcastTypes.includes(input.type)) {
-            void pushTelegram({ type: input.type, title: input.title, message: input.message });
+            void pushTelegram({ type: input.type, title: input.title, message: input.groupMessage ?? input.message });
           }
         } catch { /* never throw */ }
       })();
@@ -100,7 +116,7 @@ export async function notifyRole(
     // opsional (utk tipe broadcast). Tak perlu skipTelegram lagi.
     return await notifyUsers(
       prisma,
-      { userIds, type: input.type, title: input.title, message: input.message, metadata: input.metadata },
+      { userIds, type: input.type, title: input.title, message: input.message, groupMessage: input.groupMessage, metadata: input.metadata },
     );
   } catch (err) {
     logger.error({ err, type: input.type }, 'notifyRole gagal (diabaikan)');

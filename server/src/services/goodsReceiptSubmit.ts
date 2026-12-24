@@ -110,7 +110,7 @@ type ReceiptLine = SubmitGoodsReceiptInput['items'][number];
  * inventory item (unique candidate only, resolvePoItemLinks). Returns new line objects; the input is
  * left as it is.
  */
-async function linkedToPoLines(tx: Tx, purchaseOrderId: string, items: readonly ReceiptLine[]): Promise<ReceiptLine[]> {
+export async function linkedToPoLines(tx: Tx, purchaseOrderId: string, items: readonly ReceiptLine[]): Promise<ReceiptLine[]> {
   const poItems = await tx.purchaseOrderItem.findMany({
     where: { purchaseOrderId },
     select: { id: true, inventoryItemId: true },
@@ -121,6 +121,22 @@ async function linkedToPoLines(tx: Tx, purchaseOrderId: string, items: readonly 
     ),
   );
   return items.map((l, i) => ({ ...l, purchaseOrderItemId: resolved[i] }));
+}
+
+/**
+ * Unit cost of a line of the company's own goods and the value it posts (E5-R8), in order: price entered
+ * on the STT line → net price of the linked PO line (after its discount, before PPN; only in the same unit
+ * and for the same item or a PO line without one, poReceiptUnitCost) → the item's current average. 0 when
+ * there is none. The PI later sets the actual price and posts the variance.
+ */
+export function provisionalCost(
+  line: Pick<ReceiptLine, 'quantity' | 'unit' | 'lockedUnitCost'>, item: { id: string; averageCost: Decimal }, poLine?: PoReceiptLine,
+): { unitCost: Decimal; value: Decimal } {
+  const provided = Number(line.lockedUnitCost ?? 0);
+  const poCost = poLine ? poReceiptUnitCost(poLine, { unit: line.unit, inventoryItemId: item.id }) : null;
+  const cost = provided > 0 ? new Decimal(provided) : poCost ?? Decimal.max(item.averageCost, 0);
+  const unitCost = cost.toDecimalPlaces(UNIT_COST_DP);
+  return { unitCost, value: unitCost.times(line.quantity).toDecimalPlaces(2) };
 }
 
 /**
@@ -269,21 +285,11 @@ export async function submitGoodsReceiptInTx(
     if (!wh) throw new BusinessError(`Gudang tidak ditemukan untuk '${line.itemName}'.`);
 
     const qty = new Decimal(line.quantity);
-    // Provisional cost (E5-R8), in order: price entered on the STT line → net price of the linked
-    // PO line (after its discount, before PPN; only in the same unit and for the same item or a PO
-    // line without one, poReceiptUnitCost) → item's current averageCost. The PI later sets the
-    // actual price and posts the variance.
-    const provided = Number(line.lockedUnitCost ?? 0);
     const poLine = line.purchaseOrderItemId ? poLines.get(line.purchaseOrderItemId) : undefined;
-    let unitCost = new Decimal(0);
-    if (!isCustomerOwned) {
-      const poCost = poLine ? poReceiptUnitCost(poLine, { unit: line.unit, inventoryItemId: invItem.id }) : null;
-      if (provided > 0) unitCost = new Decimal(provided);
-      else if (poCost) unitCost = poCost;
-      else if (invItem.averageCost.gt(0)) unitCost = invItem.averageCost;
-    }
-    unitCost = unitCost.toDecimalPlaces(UNIT_COST_DP);
     // Customer-owned goods are valued at 0 (not our asset), so the JE is skipped (totalCr = 0).
+    const { unitCost, value: totalValue } = isCustomerOwned
+      ? { unitCost: new Decimal(0), value: new Decimal(0) }
+      : provisionalCost(line, invItem, poLine);
 
     // Own goods must not come in at cost 0: it dilutes WAC to 0 and later Outs drive the
     // inventory GL balance negative. Customer-owned goods are exempt.
@@ -295,8 +301,7 @@ export async function submitGoodsReceiptInTx(
       );
     }
 
-    // The line's debit to inventory; the ledger books the same amount (book = GL).
-    const totalValue = qty.times(unitCost).toDecimalPlaces(2);
+    // totalValue is the line's debit to inventory; the ledger books the same amount (book = GL).
     const acctId = await inventoryAccountFor(tx, invItem);
     if (!acctId) throw new BusinessError('Akun Persediaan belum dipetakan di Akun Sistem.');
 

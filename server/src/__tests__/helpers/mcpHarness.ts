@@ -20,7 +20,9 @@ import { CAPABILITY_KEYS, MODULE_KEYS } from '../../constants/modules';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import approvalsRouter from '../../routes/approvals';
+import cashBookDraftsRouter from '../../routes/cashBookDrafts';
 import coaRouter from '../../routes/coa';
+import customerDepositsRouter from '../../routes/customerDeposits';
 import deliveryOrdersRouter from '../../routes/deliveryOrders';
 import fiscalYearsRouter from '../../routes/fiscalYears';
 import materialRequestRouter from '../../routes/ga/materialRequest';
@@ -68,12 +70,14 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/parties', requireWrite('parties'), partiesRouter],
   ['/period-lock', requirePerm('journal'), periodLockRouter],
   ['/journals', requirePerm('journal'), journalsRouter],
+  ['/cash-book-drafts', requirePerm('journal'), cashBookDraftsRouter],
   ['/sales/invoices', requirePerm('sales_invoice'), salesRouter],
   ['/purchase/invoices', requirePerm('purchase_invoice'), purchaseRouter],
   ['/purchase/returns', requirePerm('purchase_return'), purchaseReturnsRouter],
   ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
   ['/payments', requirePerm('payment'), paymentsRouter],
   ['/payment-requests', open, paymentRequestsRouter],
+  ['/customer-deposits', requirePerm('customer_deposit'), customerDepositsRouter],
   ['/recurring', requirePerm('recurring'), recurringRouter],
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],

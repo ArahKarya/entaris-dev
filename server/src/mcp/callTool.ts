@@ -288,8 +288,7 @@ async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' 
       if (claim.row.decision === 'inflight') await finishClaimed(claim.row.id, { decision: 'uncertain', durationMs: claim.row.durationMs, error: PROCESS_LOST });
       return { result: needsCheckResult({ error: 'Hasil panggilan ini belum pasti; tidak dijalankan lagi.', readTool, keyed: true }), decision: 'error', httpStatus: 409, error: 'needs_check' };
     }
-    const card = buildCard(name, fate.result.structured);
-    const result = card ? withFields(fate.result, { card }) : fate.result;
+    const { result } = withCard(name, { result: fate.result, decision: fate.decision });
     await settleRecorded(claim.row, { ...fate, result });
     stored = result.structured;
   }
@@ -395,6 +394,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
   return finish(peringatan ? { ...outcome, result: withFields(outcome.result, { peringatan }) } : outcome);
 }
 
+/** The outcome as the agent may read it, with its card. */
 function withCard(name: string, o: Outcome): Outcome {
   const result = neutralized(o.result);
   const card = result.isError ? null : buildCard(name, result.structured);
