@@ -76,6 +76,13 @@ export function decisionAccess(request: DecisionTarget, viewer: DecisionViewer, 
   return { kind: 'decide' };
 }
 
+/** A waiting request its viewer can count as open: not one that only somebody else can run, or that came too late to run. */
+export function isOpenRequest(request: DecisionTarget, viewer: DecisionViewer, now = new Date()): boolean {
+  if (request.confirmMode !== 'self') return true;
+  const access = decisionAccess(request, viewer, now);
+  return access.kind === 'run' && !access.expired;
+}
+
 /** Reject is the only decision on a request its requester runs. */
 export const mayOnlyReject = (access: DecisionAccess | null): boolean =>
   (access?.kind === 'run' || access?.kind === 'runByOther') && access.mayReject;
