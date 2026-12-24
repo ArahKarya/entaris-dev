@@ -97,6 +97,7 @@
     "askAira": "Ask AIRA",
     "askAiraAbout": "Ask AIRA about “{{query}}”",
     "openAira": "Open AIRA assistant",
+    "cancelled": "Cancelled",
     "groups": {
       "recent": "Recently opened",
       "pages": "Pages",
@@ -116,6 +117,15 @@
       "payment": "Cash & bank",
       "journal": "Journal",
       "account": "Account",
+      "item": "Item",
+      "salesOrder": "Sales order",
+      "deliveryOrder": "Delivery order",
+      "quotation": "Quotation",
+      "salesReturn": "Sales return",
+      "purchaseOrder": "Purchase order",
+      "goodsReceipt": "Goods receipt",
+      "purchaseReturn": "Purchase return",
+      "paymentRequest": "Payment request",
       "other": "Record"
     },
     "theme": {

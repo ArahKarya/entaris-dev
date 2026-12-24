@@ -13,6 +13,7 @@ import {
   checkRequesterCancel,
   checkSubmittable,
   computeTotal,
+  listedWhere,
   matchDirectorRule,
   nextStatusAfterApprove,
   resolveSubmitStatus,
@@ -258,5 +259,12 @@ describe('visibility', () => {
     const fin = scopeWhere('approvals', ctx(FIN, { isFinance: true, role: 'Accountant' })) as { AND: [unknown, { OR: unknown[] }] };
     expect(fin.AND[1].OR).toContainEqual({ status: 'PENDING_FINANCE' });
     expect(fin.AND[1].OR).toContainEqual({ status: 'PAID', settlementStatus: 'PENDING_FINANCE' });
+  });
+
+  it('listedWhere: the union of the tabs a user may open', () => {
+    expect(listedWhere(ctx(FIN, { canViewAll: true, isFinance: true }))).toEqual({});
+    expect(listedWhere(ctx(SUP))).toEqual({
+      OR: [scopeWhere('mine', ctx(SUP)), scopeWhere('approvals', ctx(SUP)), scopeWhere('advances', ctx(SUP))],
+    });
   });
 });

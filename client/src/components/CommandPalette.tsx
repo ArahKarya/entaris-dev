@@ -6,15 +6,22 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   BookOpen,
+  ClipboardList,
   Clock,
   CreditCard,
+  FileSignature,
   FileText,
+  HandCoins,
   List,
   Loader2,
   Monitor,
   Moon,
+  Package,
+  PackageCheck,
   Search,
   Sun,
+  Truck,
+  Undo2,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -45,6 +52,7 @@ interface SearchResult {
   title: string;
   subtitle?: string | null;
   url: string;
+  cancelled?: boolean;
 }
 
 interface CommandPaletteProps {
@@ -52,7 +60,9 @@ interface CommandPaletteProps {
   onClose: () => void;
 }
 
-type RecordTypeKey = 'party' | 'sales' | 'purchase' | 'payment' | 'journal' | 'account';
+type RecordTypeKey =
+  | 'party' | 'sales' | 'purchase' | 'payment' | 'journal' | 'account' | 'item' | 'salesOrder' | 'deliveryOrder'
+  | 'quotation' | 'salesReturn' | 'purchaseOrder' | 'goodsReceipt' | 'purchaseReturn' | 'paymentRequest';
 
 /** Record types returned by GET /api/search (labels follow the sidebar names, `shell:commandPalette.recordTypes.*`). */
 const RECORD_TYPES: Record<string, { key: RecordTypeKey; icon: LucideIcon }> = {
@@ -62,6 +72,15 @@ const RECORD_TYPES: Record<string, { key: RecordTypeKey; icon: LucideIcon }> = {
   payment: { key: 'payment', icon: CreditCard },
   journal: { key: 'journal', icon: BookOpen },
   account: { key: 'account', icon: List },
+  item: { key: 'item', icon: Package },
+  sales_order: { key: 'salesOrder', icon: ClipboardList },
+  delivery_order: { key: 'deliveryOrder', icon: Truck },
+  quotation: { key: 'quotation', icon: FileSignature },
+  sales_return: { key: 'salesReturn', icon: Undo2 },
+  purchase_order: { key: 'purchaseOrder', icon: ClipboardList },
+  goods_receipt: { key: 'goodsReceipt', icon: PackageCheck },
+  purchase_return: { key: 'purchaseReturn', icon: Undo2 },
+  payment_request: { key: 'paymentRequest', icon: HandCoins },
 };
 
 /** Label of a record type in the given (default: current) language. */
@@ -79,6 +98,7 @@ const THEME_ACTIONS: { id: ThemeId; icon: LucideIcon; keywords: string }[] = [
 ];
 
 const MIN_RECORD_QUERY = 2;
+/** The server shares the rows between the record types, so one of each of the 15 types still fits. */
 const RECORD_LIMIT = 15;
 const PAGE_LIMIT = 8;
 const RECENT_LIMIT = 5;
@@ -296,7 +316,7 @@ function PaletteBody({ inputRef, onClose }: PaletteBodyProps) {
                     value={`record:${r.type}:${r.id}`}
                     icon={<Icon size={16} strokeWidth={1.75} aria-hidden />}
                     title={r.title}
-                    subtitle={redundant ? null : r.subtitle}
+                    subtitle={[r.cancelled && t('commandPalette.cancelled'), !redundant && r.subtitle].filter(Boolean).join(' · ')}
                     trailing={<span className="text-xs text-muted-foreground">{typeLabel}</span>}
                     onSelect={() => go(r.url)}
                   />

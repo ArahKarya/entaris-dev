@@ -138,6 +138,28 @@ describe('CommandPalette', () => {
     expect(screen.queryByRole('option', { name: /JV-001/ })).not.toBeInTheDocument();
   });
 
+  it('names the document types and marks a cancelled document', async () => {
+    setUser({ role: 'Admin', isSuperAdmin: true });
+    get.mockResolvedValue({
+      data: [
+        { type: 'goods_receipt', id: '1', title: 'STT-001', subtitle: 'PT B', url: '/goods-receipts', cancelled: true },
+        { type: 'purchase_order', id: '2', title: 'PO-001', subtitle: 'PT B', url: '/purchase-orders', cancelled: false },
+        { type: 'payment_request', id: '3', title: 'PR-001', subtitle: 'Budi - Solar', url: '/payment-requests/3', cancelled: false },
+      ],
+    });
+    wrap(<CommandPalette isOpen onClose={() => {}} />);
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '001' } });
+    const receipt = await screen.findByRole('option', { name: /STT-001/ }, { timeout: 2000 });
+    expect(receipt).toHaveTextContent('Dibatalkan');
+    expect(receipt).toHaveTextContent('Penerimaan Barang');
+    const order = screen.getByRole('option', { name: /PO-001/ });
+    expect(order).toHaveTextContent('Purchase Order');
+    expect(order).not.toHaveTextContent('Dibatalkan');
+    // A payment request opens its own page.
+    fireEvent.click(screen.getByRole('option', { name: /PR-001/ }));
+    expect(screen.getByTestId('path')).toHaveTextContent('/payment-requests/3');
+  });
+
   it('closes on Escape', async () => {
     setUser({ role: 'Admin', isSuperAdmin: true });
     const onClose = vi.fn();
