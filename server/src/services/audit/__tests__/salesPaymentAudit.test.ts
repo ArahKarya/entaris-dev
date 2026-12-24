@@ -45,7 +45,7 @@ describe('query builders', () => {
     const all = [
       deliveryBillingSql(), returnCreditSql(off), returnCreditSql({ ...on, invoiceIds: ['si-1'] }), salesAccountsSql(), salesTotalsSql(), soLinksSql(),
       paymentSplitsSql(), allocationHistorySql(), overpaymentSql(off), overpaymentSql(on), refundUnsourcedSql(off), refundUnsourcedSql({ ...on, partyIds: ['p-1'] }),
-      depositsSql({ purchaseReturns: false }), depositsSql({ purchaseReturns: true }), smallRemaindersSql(10000), purchaseInvoiceStatusSql(),
+      depositsSql({ purchaseReturns: false, sourceLink: false }), depositsSql({ purchaseReturns: true, sourceLink: true }), smallRemaindersSql(10000), purchaseInvoiceStatusSql(),
     ];
     for (const q of all) {
       const text = sqlOf(q).trim();
@@ -84,9 +84,12 @@ describe('query builders', () => {
     expect(sqlOf(refundUnsourcedSql(on))).toContain('rf.source_payment_id IS NULL');
   });
 
-  it('deposits reads purchase return credits only when the step-7 table is there', () => {
-    expect(sqlOf(depositsSql({ purchaseReturns: false }))).not.toContain('purchase_returns');
-    expect(sqlOf(depositsSql({ purchaseReturns: true }))).toContain('purchase_returns');
+  it('deposits reads purchase return credits and the source of a payment credit only when their schema is there', () => {
+    const [before, after] = [false, true].map((there) => sqlOf(depositsSql({ purchaseReturns: there, sourceLink: there })));
+    for (const name of ['purchase_returns', 'source_payment_id']) {
+      expect(before).not.toContain(name);
+      expect(after).toContain(name);
+    }
   });
 
   it('payment-splits binds the control and tax roles and the withheld tax account number', () => {

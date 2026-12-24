@@ -202,12 +202,13 @@ const applications = Prisma.sql`app AS (
 /**
  * deposits: cancelled deposits with a refund; cancelled return credits whose return is active;
  * active applications dated before their deposit or invoice, or on another day than their journal;
- * live deposits without a journal (return credits and opening deposits named apart); refunds made
+ * live deposits without a journal (return credits, opening deposits and the rest of an overpaid
+ * payment named apart: the journal of the source document, or of a repair, holds those); refunds made
  * as journals (8.D3a makes them payments); deposits applied and refunded above their amount; and
  * party balances on the wrong side of the deposit accounts. `purchaseReturns`: the step-7 table
- * exists, so Supplier return credits are checked too.
+ * exists, so Supplier return credits are checked too. `sourceLink`: as in PaymentSqlOptions.
  */
-export function depositsSql(opts: { purchaseReturns: boolean }): Prisma.Sql {
+export function depositsSql(opts: { purchaseReturns: boolean; sourceLink: boolean }): Prisma.Sql {
   const deposit = Prisma.sql`p.payment_type::text IN ('CustomerDeposit', 'VendorDeposit')`;
   const row = (key: Prisma.Sql, amount: Prisma.Sql, cause: Prisma.Sql, detail: Prisma.Sql) =>
     Prisma.sql`SELECT ${key} AS key, p.payment_number AS document, p.date AS "date", pt.name AS party, ${amount} AS amount, ${cause} AS cause, ${detail} AS detail`;
@@ -231,8 +232,10 @@ export function depositsSql(opts: { purchaseReturns: boolean }): Prisma.Sql {
     ${row(Prisma.sql`p.id`, Prisma.sql`p.amount::text`, Prisma.sql`CASE
         WHEN EXISTS (SELECT 1 FROM sales_returns sr WHERE sr.customer_deposit_id = p.id)${opts.purchaseReturns
     ? Prisma.sql` OR EXISTS (SELECT 1 FROM purchase_returns pr WHERE pr.vendor_deposit_id = p.id)` : Prisma.empty} THEN 'return-credit-without-journal'
-        WHEN ${mappedTo(Prisma.sql`p.account_id`, ['OPENING_EQUITY'])} THEN 'opening-deposit-without-journal'
-        ELSE 'deposit-without-journal' END`, Prisma.sql`format('%s %s has no journal of its own', p.payment_type, p.amount)`)}
+        WHEN ${mappedTo(Prisma.sql`p.account_id`, ['OPENING_EQUITY'])} THEN 'opening-deposit-without-journal'${opts.sourceLink
+    ? Prisma.sql` WHEN p.source_payment_id IS NOT NULL THEN 'overpayment-credit-without-journal'` : Prisma.empty}
+        ELSE 'deposit-without-journal' END`, Prisma.sql`format('%s %s has no journal of its own%s', p.payment_type, p.amount, ${opts.sourceLink
+    ? Prisma.sql`(SELECT ', the rest of ' || src.payment_number FROM payments src WHERE src.id = p.source_payment_id)` : Prisma.sql`''::text`})`)}
       FROM payments p LEFT JOIN parties pt ON pt.id = p.party_id
      WHERE ${deposit} AND p.status::text <> 'Cancelled' AND p.journal_entry_id IS NULL`;
   const refundJournals = Prisma.sql`

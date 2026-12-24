@@ -110,7 +110,7 @@ export const SALES_PAYMENT_AUDIT_SECTIONS: readonly SalesPaymentAuditSection[] =
   querySection('deposits', 'Deposits: refunded/cancelled conflicts, application dates, journal-less deposits, refund journals, reversed balances',
     [...PAYMENT_BASE, col('sales_returns', 'customer_deposit_id'), col('customer_deposit_applications', 'journal_entry_id'),
       col('vendor_deposit_applications', 'journal_entry_id'), col('journal_entries', 'source_type'), col('journal_entries', 'source_key')],
-    (ctx) => [depositsSql({ purchaseReturns: ctx.has(PURCHASE_RETURN_CREDIT) })], [PURCHASE_RETURN_CREDIT]),
+    (ctx) => [depositsSql({ purchaseReturns: ctx.has(PURCHASE_RETURN_CREDIT), sourceLink: ctx.has(PAYMENT_SOURCE_LINK) })], [PURCHASE_RETURN_CREDIT, PAYMENT_SOURCE_LINK]),
   querySection('small-remainders', `Open invoices with 0.01 - ${SMALL_REMAINDER_MAX} outstanding (decision #15)`,
     [col('sales_invoices', 'outstanding'), col('purchase_invoices', 'outstanding')],
     () => [smallRemaindersSql(SMALL_REMAINDER_MAX)]),

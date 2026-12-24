@@ -213,6 +213,10 @@ d('e11-overpayment-to-deposit', () => {
     const source = await tx.payment.findUniqueOrThrow({ where: { id: old.paymentId } });
     expect(deposit).toMatchObject({ paymentType: side === 'CUSTOMER' ? 'CustomerDeposit' : 'VendorDeposit', date: TODAY, fiscalYearId: w.fyId, journalEntryId: null, referenceNo: source.paymentNumber });
     expect(deposit.notes).toContain('Perbaikan data lama');
+    // The journal of the repair holds it, so the audit that verifies this stage does not call it a deposit without one.
+    const audited = (await runSalesPaymentAudit(tx, { only: ['deposits'] })).flatMap((s) => s.rows).filter((r) => r.key === deposit.id);
+    expect(audited.map((r) => r.cause)).toEqual(['overpayment-credit-without-journal']);
+    expect(audited[0].detail).toContain(source.paymentNumber);
     const journal = await repairJournal(tx, old);
     expect(journal).toMatchObject({ sourceType: 'SYSTEM_DOC', status: 'Submitted', date: TODAY, fiscalYearId: w.fyId });
     const [debit, credit] = side === 'CUSTOMER' ? [w.ar, w.accounts.customerDeposit.id] : [w.accounts.vendorDeposit.id, w.ap];
