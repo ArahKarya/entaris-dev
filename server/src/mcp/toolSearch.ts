@@ -1,69 +1,66 @@
-// Ranking of cari_tool: whole words, turned into concepts (toolSearchWords.ts), weighed by where they
-// occur in the tool and by how rare they are. Reads the registry only.
+// Ranking of cari_tool: the concepts of a request (toolSearchText.ts) against those of each tool, weighed by
+// where they occur and by how rare they are, plus whether the tool does what is asked. Reads the registry only.
 
 import type { ToolDef } from '../ai/types';
-import { ACTION_CONCEPTS, CONCEPTS_OF_WORD, IMPLIED, STOP } from './toolSearchWords';
+import { TOOL_HINTS } from './toolSearchHints';
+import { conceptsOf, repaired, requestOf } from './toolSearchText';
+import { ACTION_CONCEPTS, CONCEPTS_OF_WORD, IMPLIED, NICHE, SUBJECT_CONCEPTS } from './toolSearchWords';
 
-const MAX_PHRASE = 4;
-const WEIGHT = { name: 3, lead: 2, rest: 0.8 } as const;
+const WEIGHT = { name: 3, lead: 2, rest: 0.6 } as const;
+/** A word that is in no list may be there by chance ("hasil", "sering"): it only counts fully in the name. */
+const PLAIN_WEIGHT = { name: 2, lead: 0.7, rest: 0.2 } as const;
 /** An action counts by itself, not by rarity: "buat" is common but decides between create and cancel. */
 const ACTION_WEIGHT = { name: 5, lead: 2, rest: 0 } as const;
 /** Per word in the tool name that was not asked for: pay_cancel before cdep_refund_payment_cancel. */
-const EXTRA_NAME_WORD = 0.8;
-/** Without an action in the request, the tools that start or list a document come first. */
-const DEFAULT_ACTIONS: Record<string, number> = { create: 1.5, read: 1 };
+const EXTRA_NAME_WORD = 1.2;
+const EXTRA_NICHE = 2.5;
+/** Words of a name that say where the answer is shown, not what it is about. */
+const PLACE: ReadonlySet<string> = new Set(['report', 'dashboard']);
+/** Among tools that fit equally: starting or listing a document is asked more often than one detail or a total. */
+const USUAL: ReadonlyArray<readonly [RegExp, number]> = [[/_create$|_record$/, 1.5], [/_list$|s$|_search$|^get_/, 1], [/_get$/, 0.6]];
 /** The name does something else than was asked: "cancel" in a request for "terima pembayaran". */
 const OTHER_ACTION = 5;
+/** A question is answered by a tool that reads, a task by one that writes. */
+const OTHER_KIND = 3;
+/** The request names an action and the tool does not do it: "cetak invoice" is not a reason to create one. */
+const NOT_ASKED_ACTION = 1.5;
 /** Share of the weight when only the implied concept is there: "supplier" for a purchase invoice, "hapus" for a cancel. */
 const IMPLIED_SHARE = 0.9;
 /** What a request names first is what it is about; each next subject counts a little less. */
-const LATER_SUBJECT = 0.85;
+const LATER_SUBJECT = 0.88;
 const MIN_PREFIX = 4;
 /** Only this much of a request is read: the work grows with every word, and /mcp accepts 256 kB. */
 export const MAX_QUERY = 500;
 /** A tool that matched stays in the result, however weak. */
 const MIN_SCORE = 0.01;
 
-/** Where a concept occurs: the tool name, the start of the description, or anywhere else. */
+/** Where a concept occurs: the tool name (or its hints), the start of the description, or anywhere else. */
 type Field = keyof typeof WEIGHT;
-type Profile = Record<Field, ReadonlySet<string>>;
+interface Profile extends Record<Field, ReadonlySet<string>> {
+  /** The concepts of each word of the name, without the hints. */
+  own: ReadonlyArray<readonly string[]>;
+  usual: number;
+  reads: boolean;
+}
 
 /** The start of a description ends here; what follows is detail. */
 const LEAD_END = /[.:;(]/;
-const SUFFIXES = /(?:nya|kan|lah)$/;
 
-/** Longest known phrase first; a word without a concept stands for itself. */
-export function conceptsOf(text: string): string[] {
-  const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const out: string[] = [];
-  for (let i = 0; i < words.length; ) {
-    const n = phraseLength(words, i);
-    out.push(...lookup(words.slice(i, i + n).join(' ')));
-    i += n;
-  }
-  return [...new Set(out)];
-}
-
-function phraseLength(words: string[], at: number): number {
-  for (let n = Math.min(MAX_PHRASE, words.length - at); n > 1; n--) {
-    const phrase = words.slice(at, at + n).join(' ');
-    if (CONCEPTS_OF_WORD.has(phrase) || STOP.has(phrase)) return n;
-  }
-  return 1;
-}
-
-function lookup(word: string): string[] {
-  if (STOP.has(word)) return [];
-  const forms = [word, word.replace(SUFFIXES, ''), word.replace(/s$/, ''), word.replace(/es$/, ''), word.replace(/ies$/, 'y')];
-  const known = forms.find((f) => CONCEPTS_OF_WORD.has(f));
-  if (known) return CONCEPTS_OF_WORD.get(known)!;
-  return [word.length > MIN_PREFIX ? forms[1].replace(/s$/, '') : word];
-}
+const isAction = (concept: string) => ACTION_CONCEPTS.has(concept);
 
 function profileOf(tool: ToolDef): Profile {
   const lead = tool.desc.split(LEAD_END)[0];
   const rest = `${tool.desc.slice(lead.length)} ${tool.module} ${tool.group} ${tool.toolset ?? ''}`;
-  return { name: new Set(conceptsOf(tool.name)), lead: new Set(conceptsOf(lead)), rest: new Set(conceptsOf(rest)) };
+  const reads = tool.risk === 'read';
+  const own = tool.name.split('_').map(conceptsOf);
+  return {
+    own,
+    name: new Set([...conceptsOf(tool.name), ...conceptsOf(TOOL_HINTS[tool.name] ?? ''), ...(reads ? ['read'] : [])]),
+    lead: new Set(conceptsOf(lead)),
+    rest: new Set(conceptsOf(rest)),
+    usual: USUAL.find(([end]) => end.test(tool.name))?.[1] ?? 0,
+    reads,
+  };
 }
 
 /** The registry does not change while the server runs; the description is compared to be safe. */
@@ -77,16 +74,15 @@ function cachedProfile(tool: ToolDef): Profile {
   return profile;
 }
 
-const isAction = (concept: string) => ACTION_CONCEPTS.has(concept);
-
 const fieldOf = (p: Profile, concept: string): Field | undefined =>
   (['name', 'lead', 'rest'] as const).find((f) => p[f].has(concept));
 
-/** Half a word still finds something when nothing has it whole ("penyusut", "deprec"). */
-function completions(word: string, vocabulary: ReadonlySet<string>): string[] {
+/** A word that no tool has: half of a known word ("penyusut", "deprec"), else a known word with a typo. */
+function closest(word: string, vocabulary: ReadonlySet<string>): string[] {
   if (word.length < MIN_PREFIX) return [];
-  const known = [...CONCEPTS_OF_WORD].filter(([w]) => w.startsWith(word)).flatMap(([, concepts]) => concepts);
-  return [...known, ...[...vocabulary].filter((v) => v.startsWith(word))];
+  const longer = [...CONCEPTS_OF_WORD].filter(([w]) => w.startsWith(word)).flatMap(([, concepts]) => concepts);
+  const found = [...longer, ...[...vocabulary].filter((v) => v.startsWith(word))];
+  return found.length > 0 ? found : CONCEPTS_OF_WORD.get(repaired(word) ?? '') ?? [];
 }
 
 export interface Ranked<T> {
@@ -102,7 +98,7 @@ export function rankTools<T extends { tool: ToolDef }>(items: T[], query: string
   const request = query.slice(0, MAX_QUERY);
   const entries = items.map((item) => ({ item, profile: cachedProfile(item.tool) }));
   const vocabulary = new Set(entries.flatMap(({ profile }) => [...profile.name, ...profile.lead, ...profile.rest]));
-  const wanted = [...new Set(conceptsOf(request).flatMap((c) => (vocabulary.has(c) ? [c] : completions(c, vocabulary))))];
+  const wanted = [...new Set(requestOf(request).flatMap((c) => (vocabulary.has(c) ? [c] : closest(c, vocabulary))))];
   const factors = factorsOf(wanted, entries.map((e) => e.profile));
   const exact = request.toLowerCase().trim();
 
@@ -122,20 +118,29 @@ function factorsOf(wanted: string[], tools: Profile[]): Map<string, number> {
 }
 
 function weightOf(profile: Profile, concept: string): number {
-  const weight = isAction(concept) ? ACTION_WEIGHT : WEIGHT;
+  const weight = isAction(concept) ? ACTION_WEIGHT : SUBJECT_CONCEPTS.has(concept) ? WEIGHT : PLAIN_WEIGHT;
   const field = fieldOf(profile, concept);
   const implied = profile.name.has(IMPLIED[concept]) ? weight.name * IMPLIED_SHARE : 0;
   return Math.max(field ? weight[field] : 0, implied);
 }
 
+/** What counts against a tool: words of its name that nobody asked for, and doing something else. */
+function mismatch(profile: Profile, wanted: string[]): number {
+  const isAsked = (c: string) => wanted.includes(c) || wanted.some((w) => IMPLIED[w] === c);
+  // A word with two meanings ("party" = customer or supplier) is asked for by either of them.
+  const extra = profile.own.filter((concepts) => concepts.length > 0 && !concepts.some(isAsked));
+  const names = extra.filter((concepts) => !concepts.every((c) => isAction(c) || PLACE.has(c)))
+    .reduce((sum, concepts) => sum + (concepts.some((c) => NICHE.has(c)) ? EXTRA_NICHE : EXTRA_NAME_WORD), 0);
+  const other = extra.flat().some((c) => isAction(c) && c !== 'create' && c !== 'read') ? OTHER_ACTION : 0;
+  const asked = wanted.filter(isAction);
+  const does = asked.some((c) => profile.name.has(c) || profile.name.has(IMPLIED[c]));
+  if (asked.length === 0 || does) return names + other;
+  const kind = asked.every((c) => (c === 'read') !== profile.reads) ? OTHER_KIND : 0;
+  return names + other + kind + NOT_ASKED_ACTION;
+}
+
 function scoreOf(profile: Profile, wanted: string[], factors: Map<string, number>): number {
   const score = wanted.reduce((sum, c) => sum + factors.get(c)! * weightOf(profile, c), 0);
   if (score === 0) return 0;
-  const extra = [...profile.name].filter((c) => !wanted.includes(c));
-  const extraActions = extra.filter(isAction);
-  const unasked = extraActions.filter((c) => !wanted.some((w) => IMPLIED[w] === c));
-  const asked = wanted.some(isAction);
-  const usual = asked ? 0 : Math.max(0, ...extraActions.map((c) => DEFAULT_ACTIONS[c] ?? 0));
-  const other = unasked.some((c) => !(c in DEFAULT_ACTIONS)) ? OTHER_ACTION : 0;
-  return Math.max(MIN_SCORE, score + usual - other - EXTRA_NAME_WORD * (extra.length - extraActions.length));
+  return Math.max(MIN_SCORE, score + profile.usual - mismatch(profile, wanted));
 }
