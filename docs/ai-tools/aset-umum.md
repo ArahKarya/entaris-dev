@@ -150,7 +150,7 @@ Modul `ga_vehicle` menyimpan **data teknis (1-1 per aset)** dan banyak **log per
 
 **Data & driver**
 - `ga_veh_get` / `ga_veh_update` (upsert; field yang tidak dikirim dikosongkan — kirim data lengkap).
-- `ga_veh_assign_driver` mengisi `GaAsset.picUserId` (null = lepas driver).
+- `ga_veh_assign_driver` mengisi `GaAsset.picUserId`; `kosongkan: ["picUserId"]` melepas driver.
 - Odometer terakhir dimajukan otomatis oleh servis, BBM, dan oli bila nilainya lebih besar.
 
 **Alur servis**
@@ -797,7 +797,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_asset_update
 
-**Ringkasan:** Mengubah data aset. Hanya field yang dikirim yang berubah; string kosong atau null mengosongkan field opsional (cost center, PIC, nomor seri, tanggal & nilai perolehan, lokasi, catatan). Status RETIRED atau LOST ditolak selama aset tetap yang tertaut masih Active: lepas aset tetapnya dulu (fa_dispose).
+**Ringkasan:** Mengubah data aset. Hanya field yang dikirim yang berubah; argumen kosongkan mengosongkan field opsional (cost center, PIC, nomor seri, tanggal & nilai perolehan, lokasi, catatan). Status RETIRED atau LOST ditolak selama aset tetap yang tertaut masih Active: lepas aset tetapnya dulu (fa_dispose).
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -824,6 +824,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `location` | body | `string` | tidak | Keterangan lokasi bebas (teks). |
 | `notes` | body | `string` | tidak | Catatan. |
 | `customFields` | body | `object` | tidak | Isian khusus sesuai customFieldsSchema kategori (JSON). |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["costCenterId"]`): `costCenterId`, `picUserId`, `serialNumber`, `acquisitionDate`, `acquisitionCost`, `location`, `notes`
 
 **Contoh pemanggilan**
 
@@ -1182,6 +1184,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `tanggalAkhir` | body | `date` | tidak |  |
 | `documentId` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["kontak"]`): `kontak`, `documentId`, `notes`
 
 **Contoh pemanggilan**
 
@@ -2032,7 +2036,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_assign_driver
 
-**Ringkasan:** Menugaskan atau melepas driver/PIC kendaraan (GaAsset.picUserId). picUserId null = lepas driver.
+**Ringkasan:** Menugaskan atau melepas driver/PIC kendaraan (GaAsset.picUserId). Untuk melepas driver: kosongkan: ["picUserId"].
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -2045,7 +2049,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |
-| `picUserId` | body | `string` | tidak | ID user driver; null untuk melepas. |
+| `picUserId` | body | `string` | tidak | ID user driver. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["picUserId"]`): `picUserId`
 
 **Contoh pemanggilan**
 
@@ -3807,6 +3813,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `actualCost` | body | `number` | tidak |  |
 | `insuranceClaimNo` | body | `string` | tidak |  |
 
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["location"]`): `location`, `driverName`, `estimatedCost`, `actualCost`, `insuranceClaimNo`
+
 **Contoh pemanggilan**
 
 ```json
@@ -3864,6 +3872,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `documentId` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["policyNumber"]`): `policyNumber`, `premium`, `coverageValue`, `documentId`, `notes`
+
 **Contoh pemanggilan**
 
 ```json
@@ -3916,6 +3926,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `deskripsi` | body | `string` | tidak |  |
 | `bengkel` | body | `string` | tidak |  |
 | `biaya` | body | `number` | tidak |  |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["odometer"]`): `odometer`, `bengkel`, `biaya`
 
 **Contoh pemanggilan**
 
@@ -3976,6 +3988,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `documentId` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["amount"]`): `amount`, `paidAt`, `documentId`, `notes`
+
 **Contoh pemanggilan**
 
 ```json
@@ -4035,6 +4049,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `installedOdometer` | body | `number` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `status` | body | enum: `ACTIVE`, `ARCHIVED`, `SPARE` | tidak | Filter status dokumen. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["model"]`): `model`, `size`, `installedOdometer`, `notes`
 
 **Contoh pemanggilan**
 
@@ -4394,6 +4410,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `name` | body | `string` | tidak | Nama cabang (maks 200 karakter). |
 | `isActive` | body | `boolean` | tidak | Status aktif; default true. |
 | `address` | body | `string` | tidak | Alamat cabang. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["address"]`): `address`
 
 **Contoh pemanggilan**
 
@@ -5480,6 +5498,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `assetId` | query | `string` | tidak | Filter aset. |
 | `status` | query | enum: `ACTIVE`, `EXPIRED`, `REVOKED`, `ARCHIVED` | tidak | Filter status. |
 | `search` | query | `string` | tidak | Pencarian teks. |
+| `expiry` | query | enum: `expired`, `expiring`, `valid` | tidak | Filter keadaan kedaluwarsa. |
 
 **Contoh pemanggilan**
 
@@ -6231,6 +6250,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `isActive` | body | `boolean` | tidak | false = jadwal dinonaktifkan. |
 
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["intervalDays"]`): `intervalDays`, `intervalHours`, `intervalKm`, `notes`
+
 **Contoh pemanggilan**
 
 ```json
@@ -6822,6 +6843,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `startDate` | body | `date` | tidak | Tanggal lapor mulai (YYYY-MM-DD), mode berhalaman. |
 | `endDate` | body | `date` | tidak | Tanggal lapor akhir (YYYY-MM-DD), mode berhalaman. |
 | `search` | body | `string` | tidak | Cari kode/judul/aset (mode berhalaman). |
+| `assignedToId` | query | `string` | tidak | Saring per teknisi (user id). |
 
 **Contoh pemanggilan**
 
@@ -7208,6 +7230,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `poNumber` | body | `string` | tidak | Nomor PO (catatan bebas; bukan PO ERP). |
 | `procurementStatus` | body | `enum` | tidak | REQUESTED, QUOTED, ORDERED, RECEIVED (tidak boleh diset manual), CANCELLED. |
 
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["vendorName"]`): `vendorName`, `poNumber`
+
 **Contoh pemanggilan**
 
 ```json
@@ -7437,6 +7461,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `startDate` | query | `date` | tidak | Tanggal permintaan mulai. |
 | `endDate` | query | `date` | tidak | Tanggal permintaan sampai. |
 | `search` | query | `string` | tidak | Pencarian teks. |
+| `status` | query | enum: `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`, `FULFILLED`, `PAID`, `CANCELLED` | tidak | Status MR. |
 
 **Contoh pemanggilan**
 

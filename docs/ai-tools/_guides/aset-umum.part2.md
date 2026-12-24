@@ -40,7 +40,7 @@ Modul `ga_vehicle` menyimpan **data teknis (1-1 per aset)** dan banyak **log per
 
 **Data & driver**
 - `ga_veh_get` / `ga_veh_update` (upsert; field yang tidak dikirim dikosongkan — kirim data lengkap).
-- `ga_veh_assign_driver` mengisi `GaAsset.picUserId` (null = lepas driver).
+- `ga_veh_assign_driver` mengisi `GaAsset.picUserId`; `kosongkan: ["picUserId"]` melepas driver.
 - Odometer terakhir dimajukan otomatis oleh servis, BBM, dan oli bila nilainya lebih besar.
 
 **Alur servis**

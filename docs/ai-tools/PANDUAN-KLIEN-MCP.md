@@ -106,6 +106,9 @@ Sebelum memanggil tool tulis, klien dapat memanggil `pratinjau_tool({tool, args}
 | `perlu_konfirmasi` | `true` untuk `persetujuan` dan `langsung` (hanya tool di daftar draft murni `DRAFT_ONLY_TOOLS` yang berstatus `draft`); klien menampilkan kartu Ya/Batal dan baru memanggil tool setelah pengguna menekan Ya |
 | `konfirmasi` | teks resmi dari `confirm_template`, dirender dengan argumen; bukan buatan model |
 | `efek`, `rincian` | efek pembukuan/stok dan argumen skalar (array = jumlah baris) untuk ditampilkan di kartu |
+| `argumen_diabaikan` | hanya bila ada: argumen yang tidak dikenal tool-nya atau kosong, dengan nama yang mungkin dimaksud |
+
+Jawaban panggilan sungguhan membawa `argumen_diabaikan` yang sama. Itu bukan penolakan: panggilannya tetap diproses tanpa argumen itu, jadi isinya tidak tersimpan. **Jangan mengirim ulang** panggilan tulis yang sudah diproses hanya untuk memperbaiki nama argumen (transaksinya menjadi dua; jawabannya juga mengatakan ini di `petunjuk_argumen`): lengkapi lewat tool ubah. Mengosongkan sebuah kolom hanya lewat `kosongkan: ["dueDate"]`; `null` dan `''` dianggap tidak dikirim.
 
 Kartu ini lapisan tambahan di sisi klien; aturan tier dan antrean Persetujuan Entaris tetap berlaku seperti biasa.
 

@@ -362,6 +362,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `isActive` | body | `boolean` | tidak | false = nonaktifkan mesin (histori OEE tetap). |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["idealRatePerHour"]`): `idealRatePerHour`, `notes`
+
 **Contoh pemanggilan**
 
 ```json
@@ -583,6 +585,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `itemId` | body | `uuid` | tidak |  |
 | `warehouseId` | body | `uuid` | tidak | gudang produksi yg dipilih, atau yang berlaku semua gudang (null). |
 | `isActive` | body | `boolean` | tidak | Status aktif. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["description"]`): `description`, `costAccountId`, `itemId`, `warehouseId`
 
 **Contoh pemanggilan**
 
@@ -1398,6 +1402,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `description` | body | `string` | tidak | Keterangan. |
 | `sortOrder` | body | `number` | tidak |  |
 | `isActive` | body | `boolean` | tidak | Status aktif. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["description"]`): `description`
 
 **Contoh pemanggilan**
 

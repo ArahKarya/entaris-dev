@@ -1108,8 +1108,10 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID invoice pembelian (UUID). |
 | `notes` | body | `string` | tidak | Catatan faktur. |
-| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo baru; null = hapus jatuh tempo. |
-| `terms` | body | `string` | tidak | Termin/syarat pembayaran; string kosong = hapus termin. |
+| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo baru. |
+| `terms` | body | `string` | tidak | Termin/syarat pembayaran. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["notes"]`): `notes`, `dueDate`, `terms`
 
 **Contoh pemanggilan**
 

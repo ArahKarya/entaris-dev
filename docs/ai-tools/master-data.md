@@ -421,7 +421,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 ### party_update
 
-**Ringkasan:** Ubah data mitra (nama, tipe, kontak, NPWP, isWapu, isActive). Parsial: hanya field yang dikirim berubah; null atau string kosong menghapus phone/email/address/taxId. Perhatian: isWapu/taxId memengaruhi perlakuan pajak faktur berikutnya; isActive=false menyembunyikan dari pilihan transaksi baru. Ganti partyType yang melepas sisi piutang atau hutang ditolak selama sisi itu masih dipakai (menambah sisi, mis. Customer ke Customer & Supplier, selalu boleh).
+**Ringkasan:** Ubah data mitra (nama, tipe, kontak, NPWP, isWapu, isActive). Parsial: hanya field yang dikirim berubah; phone/email/address/taxId dihapus dengan argumen kosongkan. Perhatian: isWapu/taxId memengaruhi perlakuan pajak faktur berikutnya; isActive=false menyembunyikan dari pilihan transaksi baru. Ganti partyType yang melepas sisi piutang atau hutang ditolak selama sisi itu masih dipakai (menambah sisi, mis. Customer ke Customer & Supplier, selalu boleh).
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -442,6 +442,8 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 | `taxId` | body | `string` | tidak |  |
 | `isWapu` | body | `boolean` | tidak |  |
 | `isActive` | body | `boolean` | tidak | Status aktif. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["phone"]`): `phone`, `email`, `address`, `taxId`
 
 **Contoh pemanggilan**
 
@@ -649,6 +651,8 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 | `accountId` | body | `uuid` | tidak | ID akun COA. |
 | `description` | body | `string` | tidak | Keterangan. |
 | `isActive` | body | `boolean` | tidak | false = nonaktif; true = aktifkan kembali. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["description"]`): `description`
 
 **Contoh pemanggilan**
 
