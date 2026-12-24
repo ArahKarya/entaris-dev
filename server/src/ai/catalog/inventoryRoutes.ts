@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { requestKeys } from './requestKeys';
 
 export type GuardKind = 'requirePerm' | 'requireWrite' | 'requireAnyPerm' | 'requireCap' | 'roleMiddleware' | 'local' | 'inline';
 export type GuardScope = 'mount' | 'router' | 'route';
@@ -32,7 +33,9 @@ export interface RouteRecord {
   bodySchemas: string[];
   /** skema Zod untuk req.query */
   querySchemas: string[];
+  /** names read from req.query / req.body outside a Zod schema (requestKeys.ts) */
   queryKeys: string[];
+  bodyKeys: string[];
   paramKeys: string[];
   /** req.body dipakai */
   usesBody: boolean;
@@ -152,26 +155,22 @@ function handlerFacts(handlers: ts.Expression[], info: FileInfo) {
   const inline = new Set<string>();
   const bodySchemas = new Set<string>();
   const querySchemas = new Set<string>();
-  const queryKeys = new Set<string>();
   const paramKeys = new Set<string>();
   let usesBody = false;
   for (const h of handlers) {
     const text = h.getText(info.sf);
     for (const m of text.matchAll(INLINE_RE)) inline.add(`${m[1]}(${m[2].replace(/\s+/g, ' ').trim()})`);
-    for (const m of text.matchAll(/validateBody\(\s*(\w+)\s*,/g)) bodySchemas.add(m[1]);
+    for (const m of text.matchAll(/validateBody\(\s*(\w+)(?:\.partial\(\))?\s*,/g)) bodySchemas.add(m[1]);
     for (const m of text.matchAll(/\b(\w+)\.(?:safe)?[pP]arse\(\s*req\.body/g)) bodySchemas.add(m[1]);
     for (const m of text.matchAll(/\b(\w+)\.(?:safe)?[pP]arse\(\s*req\.query/g)) querySchemas.add(m[1]);
-    for (const m of text.matchAll(/req\.query\.(\w+)/g)) queryKeys.add(m[1]);
-    for (const m of text.matchAll(/(?:const|let)\s*\{([^}]+)\}\s*=\s*req\.query/g)) {
-      for (const k of m[1].split(',')) {
-        const n = k.split(':')[0].split('=')[0].trim();
-        if (n) queryKeys.add(n);
-      }
-    }
     for (const m of text.matchAll(/req\.params\.(\w+)/g)) paramKeys.add(m[1]);
     if (/req\.body\b/.test(text)) usesBody = true;
   }
-  return { inline: [...inline], bodySchemas: [...bodySchemas], querySchemas: [...querySchemas], queryKeys: [...queryKeys], paramKeys: [...paramKeys], usesBody };
+  const file = info.sf.fileName;
+  return {
+    inline: [...inline], bodySchemas: [...bodySchemas], querySchemas: [...querySchemas], paramKeys: [...paramKeys], usesBody,
+    queryKeys: requestKeys(handlers, file, 'query'), bodyKeys: requestKeys(handlers, file, 'body'),
+  };
 }
 
 /**
@@ -340,6 +339,7 @@ export function buildRouteInventory(): RouteRecord[] {
             bodySchemas: [],
             querySchemas: [],
             queryKeys: [],
+            bodyKeys: [],
             paramKeys: [],
             usesBody: false,
           });

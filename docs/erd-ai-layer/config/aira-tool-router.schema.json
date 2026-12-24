@@ -306,7 +306,7 @@
         },
         "nullable": {
           "type": "boolean",
-          "description": "Param body yang dikosongkan oleh null eksplisit; tanpa ini null dianggap tidak dikirim."
+          "description": "Param body yang boleh dikosongkan agen lewat argumen kosongkan; null dan teks kosong selalu dianggap tidak dikirim."
         },
         "enum": {
           "type": "array",
