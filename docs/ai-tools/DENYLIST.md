@@ -15,6 +15,7 @@ Route non-denylist **wajib** punya tool di registry (drift guard). Route di bawa
 | `health-fix` | destruktif-sistem | `POST /api/health-check/fix/:p` | Perbaikan data otomatis (mutasi massal tanpa dokumen sumber) — hanya Admin manual setelah pratinjau. |
 | `bulk-import` | file-biner | `/api/import*` | Impor massal COA/jurnal/pihak/stok dari berkas unggahan (multipart/CSV/XLSX) — tidak cocok sebagai panggilan tool JSON dan berisiko menimpa master. |
 | `ai-internal` | ai-internal | `/api/ai*` | Router/konfigurasi/chat AIRA itu sendiri (whitelist, enable-tool, service token, invoke). Agen tidak boleh mengubah kontrol atas dirinya (rekursi & eskalasi); chat panel dipanggil UI, bukan tool. |
+| `oauth-consent` | kredensial-akses | `/api/oauth*` | Menyetujui klien AI di cloud dan memberinya izin bekerja atas nama seseorang. Memberi akses adalah keputusan manusia, dari sesinya sendiri. |
 | `telegram` | integrasi-eksternal | `/api/telegram*` | Konfigurasi bot Telegram (token) & uji kirim. Kredensial integrasi + tautan identitas channel dikelola manual. |
 | `public-endpoints` | publik | `/api/public*` | Endpoint tanpa autentikasi (branding publik, formulir inquiry publik). Bukan operasi ERP terautentikasi. |
 | `public-qr` | publik | `/api/ga/public*` | QR publik aset (tanpa auth) + streaming foto. Bukan operasi ERP terautentikasi. |

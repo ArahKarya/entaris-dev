@@ -38,6 +38,10 @@ export const KEEP_TABLES = [
   'machines',
   'mcp_call_logs',
   'mcp_nonces',
+  'mcp_oauth_clients',
+  'mcp_oauth_codes',
+  'mcp_oauth_grants',
+  'mcp_oauth_tokens',
   'mcp_tokens',
   'notifications',
   'parties',
@@ -190,7 +194,7 @@ export type DemoMasterTable = (typeof DEMO_MASTER_TABLES)[number];
 // KEEP table with a foreign key to a reset table must be in RESET_EXTRA_TABLES: TRUNCATE ... CASCADE
 // would empty it anyway, so listing it as preserved would be a lie.
 
-/** KEEP tables the reset also empties: masters, users, settings and demo markers the seed recreates or that describe the old data. */
+/** KEEP tables the reset also empties: masters, users, settings and demo markers the seed recreates or that describe the old data, and what cloud clients got from the old users. */
 export const RESET_EXTRA_TABLES = [
   'accounts',
   'audit_trail',
@@ -204,6 +208,10 @@ export const RESET_EXTRA_TABLES = [
   'fiscal_years',
   'idempotency_keys',
   'inventory_items',
+  'mcp_oauth_clients',
+  'mcp_oauth_codes',
+  'mcp_oauth_grants',
+  'mcp_oauth_tokens',
   'notifications',
   'parties',
   'party_contacts',

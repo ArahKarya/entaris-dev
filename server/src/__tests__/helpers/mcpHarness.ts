@@ -8,12 +8,15 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { PrismaClient } from '@prisma/client';
+import cookieParser from 'cookie-parser';
 import express, { type NextFunction, type RequestHandler, type Response, type Router } from 'express';
 import { authMiddleware, requirePerm, requireWrite, type AuthRequest } from '../../middleware/auth';
 import { auditTrailMiddleware } from '../../middleware/auditTrail';
 import { idempotencyMiddleware } from '../../middleware/idempotency';
+import { oauthDiscovery, oauthEndpoints } from '../../mcp/oauth/routes';
 import mcpRouter from '../../mcp/router';
 import { createMcpToken } from '../../mcp/tokenService';
+import { wellKnownNotFound } from '../../mcp/wellKnown';
 import type { AiraTier } from '../../mcp/constants';
 import { generateToken } from '../../utils/auth';
 import { CAPABILITY_KEYS, MODULE_KEYS } from '../../constants/modules';
@@ -28,6 +31,7 @@ import goodsReceiptsRouter from '../../routes/goodsReceipts';
 import journalsRouter from '../../routes/journals';
 import aiConfigRouter from '../../routes/ai/config';
 import mcpAdminRouter from '../../routes/ai/mcp';
+import oauthConsentRouter from '../../routes/oauthConsent';
 import partiesRouter from '../../routes/parties';
 import notificationsRouter from '../../routes/notifications';
 import paymentRequestsRouter from '../../routes/paymentRequests';
@@ -88,6 +92,7 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/notifications', anyone, notificationsRouter],
   ['/quotations', requirePerm('quotation'), quotationsRouter],
   ['/settings', anyone, settingsRouter],
+  ['/oauth', open, oauthConsentRouter],
 ];
 
 export class McpHarness {
@@ -117,7 +122,11 @@ export class McpHarness {
 
   private app() {
     const app = express();
+    app.use(cookieParser());
     app.use('/mcp', mcpRouter);
+    app.use('/.well-known', oauthDiscovery);
+    app.use('/oauth', oauthEndpoints);
+    app.use('/.well-known', wellKnownNotFound);
     app.use(express.json({ limit: '5mb' }));
     app.use('/api', authMiddleware);
     app.use('/api', (req, res, next) => this.breakAnswer(req, res, next));
@@ -183,7 +192,28 @@ export class McpHarness {
     const text = await res.text();
     return { status: res.status, body: /json/.test(res.headers.get('content-type') ?? '') ? JSON.parse(text) : text };
   }
+
+  /** The same from a browser: session cookie and CSRF token instead of an Authorization header. */
+  async browser(person: Person, method: string, path: string, body?: unknown, { via, csrf = true, headers = {} }: BrowserOptions = {}): Promise<{ status: number; body: any }> {
+    const res = await fetch(`${this.base}/api${path}`, {
+      method,
+      headers: {
+        cookie: `token=${generateToken({ ...person, ...(via && { via }) })}; csrf-token=uji-csrf`, ...(csrf && { 'x-csrf-token': 'uji-csrf' }), 'content-type': 'application/json', ...headers,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  }
+
+  /** An address outside /api, without a session. */
+  async open(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: any; headers: Headers }> {
+    const res = await fetch(`${this.base}${path}`, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: res.status, body: await res.json().catch(() => null), headers: res.headers };
+  }
 }
+
+/** What a browser sends: the session cookie, and the CSRF token unless a test leaves it out. */
+export interface BrowserOptions { via?: 'mcp'; csrf?: boolean; headers?: Record<string, string> }
 
 export const answerOf = (result: any): McpAnswer => ({ isError: !!result.isError, body: result.structuredContent, text: result.content[0].text });
 

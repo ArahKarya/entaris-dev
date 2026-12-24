@@ -16,11 +16,19 @@ const SECRET_KEYS = new Set([
   // Telegram link code (one-time, 10 minutes) and the deep link that carries it.
   'linkcode',
   'deeplink',
+  // OAuth of cloud clients (mcp/oauth). redirectTo carries the authorization code in its query; the key
+  // `code` also names accounts, warehouses and errors, so no answer under /api may carry a code in it.
+  'redirectto',
+  'codeverifier',
+  'code_verifier',
+  'access_token',
+  'refresh_token',
 ]);
 
 /**
  * Return a deep copy of `value` with secret-looking keys masked. Used before
  * writing request/response payloads to the audit trail. Never mutates input.
+ * Goes by key only: a rule on what a text says would let its author blank it in the audit trail.
  */
 export function redactSecrets(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redactSecrets);

@@ -4,6 +4,7 @@
 // __tests__/helpers/airaFeatureMatrix.ts. While `installed` is false nobody can switch it on.
 
 import type { Prisma } from '@prisma/client';
+import { clearCloudOauthInTx } from '../mcp/oauth/clear';
 import { fiscalYearOn } from '../utils/periodGuard';
 import { BusinessError } from '../utils/errors';
 import { currentHold } from './airaRestoreHold';
@@ -31,10 +32,19 @@ interface AiraFeature {
   clear?: (tx: Prisma.TransactionClient) => Promise<unknown>;
 }
 
-async function cloudGaps(): Promise<FeatureGap[]> {
+/**
+ * The https origin people and clients reach this installation at, from the settings only: a request
+ * header can name any host. Null when it is missing, not https, or has a path (Entaris runs at the root).
+ */
+export function publicOrigin(): string | null {
   const address = process.env.PUBLIC_BASE_URL?.trim() || process.env.APP_BASE_URL?.trim() || '';
+  const url = URL.canParse(address) ? new URL(address) : null;
+  return url?.protocol === 'https:' && url.href === `${url.origin}/` ? url.origin : null;
+}
+
+async function cloudGaps(): Promise<FeatureGap[]> {
   return [
-    ...(/^https:\/\/[^/\s]/i.test(address) ? [] : ['alamat_https' as const]),
+    ...(publicOrigin() ? [] : ['alamat_https' as const]),
     ...(process.env.MCP_SECRET_KEY?.trim() ? [] : ['kunci_rahasia' as const]),
   ];
 }
@@ -55,7 +65,7 @@ async function openingGaps(db: Prisma.TransactionClient): Promise<FeatureGap[]> 
 
 export const AIRA_FEATURES: Record<AiraFeatureKey, AiraFeature> = {
   direct_limits: { installed: false },
-  cloud_oauth: { installed: false, gaps: cloudGaps },
+  cloud_oauth: { installed: false, gaps: cloudGaps, clear: clearCloudOauthInTx },
   opening_tools: { installed: false, gaps: openingGaps },
 };
 
