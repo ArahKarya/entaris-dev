@@ -6,7 +6,8 @@
 // feature off and keep the guards; a start only finishes a restore that was cut off (airaRestore.ts).
 //
 // Readers fail to the safe side: a feature that cannot be read is off, and while the guards cannot be
-// read a write call of an agent answers "try again" without running (mcp/toolAccess.decideCall).
+// read a write call of an agent answers "try again" without running (mcp/toolAccess.decideCall). Reads
+// go on, so a group chat gets full answers for as long as that lasts.
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -28,6 +29,8 @@ export const AIRA_SWITCHES = {
   kunci_auto: { kind: 'pengaman', name: 'Tool pembukuan tidak bisa disetel otomatis' },
   tahan_antrean_dicabut: { kind: 'pengaman', name: 'Tahan permintaan bila AIRA mati atau tokennya dicabut' },
   batas_pending: { kind: 'pengaman', name: 'Paling banyak 20 permintaan menunggu per orang' },
+  grup_ringkas: { kind: 'pengaman', name: 'Chat grup hanya stok dan status dokumen' },
+  satu_panggilan: { kind: 'pengaman', name: 'Satu panggilan tool per kiriman' },
   direct_limits: { kind: 'fitur', name: 'Posting langsung di bawah batas nominal' },
   cloud_oauth: { kind: 'fitur', name: 'Klien AI di cloud' },
   opening_tools: { kind: 'fitur', name: 'Tool saldo awal' },

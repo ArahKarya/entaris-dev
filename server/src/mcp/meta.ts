@@ -3,6 +3,7 @@
 
 import { TOOLSETS } from '../ai/types';
 import { summarizeToolsets, tierMeaning } from '../ai/identityBlock';
+import { GROUP_MEANING } from './groupAnswer';
 import { effectiveUserTier } from './policy';
 import { docForTool, docForToolset } from './catalogDocs';
 import type { AllowedTool } from './toolAccess';
@@ -138,7 +139,7 @@ export function dokumenTool(args: Record<string, unknown>, allowedNames: Set<str
   return { isError: false, structured: { toolset, markdown: doc } };
 }
 
-export function whoami(actor: ActorContext, tokenName: string, allowed: AllowedTool[], identityPrompt?: string): MetaResult {
+export function whoami(actor: ActorContext, tokenName: string, allowed: AllowedTool[], identityPrompt?: string, groupLimited = false): MetaResult {
   const effective = effectiveUserTier(actor.airaTier, actor.groupFloor, actor.maxTier);
   return {
     isError: false,
@@ -148,7 +149,7 @@ export function whoami(actor: ActorContext, tokenName: string, allowed: AllowedT
         level: actor.airaTier,
         level_efektif: effective,
         lantai_grup: actor.groupFloor,
-        arti: tierMeaning(effective, actor.groupFloor),
+        arti: groupLimited ? GROUP_MEANING : tierMeaning(effective, actor.groupFloor),
       },
       channel: actor.channel,
       ref: actor.ref ?? null,

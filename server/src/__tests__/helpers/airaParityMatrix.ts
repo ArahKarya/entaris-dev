@@ -93,7 +93,7 @@ export const NOW_DIRECT_ON_STANDARD: ReadonlySet<string> = new Set(names(`
 
 export interface GuardWorld { tx: Tx; admin: Person; token: McpToken; journal: () => Record<string, unknown> }
 
-interface GuardCall { tool: string; args: Record<string, unknown>; /** Sent from a group chat, where level Langsung counts as Standar. */ group?: boolean }
+interface GuardCall { tool: string; args: Record<string, unknown>; /** Sent from a group chat, where level Langsung counts as Standar. */ group?: boolean; /** Sent twice in one request. */ twice?: boolean }
 
 /**
  * One row per guard option (P12): a call of an Admin on level Langsung that runs (`status`, 201 unless
@@ -156,5 +156,14 @@ export const GUARD_PROBES: Readonly<Record<string, {
     call: () => ({ tool: 'wh_create', args: { code: 'IT-13C1b', name: 'IT-13C1b gudang' }, group: true }),
     status: 'pending_approval',
     on: { ok: false, code: 'AIRA_PENDING_LIMIT' },
+  },
+  grup_ringkas: {
+    call: () => ({ tool: 'je_list', args: {}, group: true }),
+    status: 200,
+    on: { ok: false, code: 'GROUP_LIMITED' },
+  },
+  satu_panggilan: {
+    call: (w) => ({ tool: 'je_create', args: w.journal(), twice: true }),
+    on: { code: 'one_call_only' },
   },
 };

@@ -143,5 +143,8 @@ describe('meta tools', () => {
     expect(r.actor).toMatchObject({ nama: 'Budi', jabatan: 'Kasir', role: 'Accountant' });
     expect(r.aira).toMatchObject({ level: 'direct', level_efektif: 'standard', lantai_grup: true, arti: expect.stringContaining('di chat grup langkah ringan') });
     expect(r.total_tool).toBe(3);
+    // Said even when none of the tools a group chat keeps are among the allowed ones.
+    const limited = whoami({ id: 'u1', fullName: 'Budi', email: 'b@x', role: 'Accountant', airaTier: 'direct', airaJabatan: null, channel: 'whatsapp', groupFloor: true, viaAssertion: true }, 'aira-dev', [], undefined, true).structured as any;
+    expect(limited.aira.arti).toContain('hanya stok dan status dokumen');
   });
 });

@@ -52,24 +52,29 @@ export interface AllowedTool extends ToolEntry {
 export type CallVerdict =
   | Extract<PolicyVerdict, { decision: 'deny' }>
   | { decision: 'deny'; reason: 'rbac' }
-  /** The options cannot be read: nothing runs, so a guard that is on is never skipped. */
+  /** The options cannot be read: no write runs, so a guard that is on is never skipped. */
   | { decision: 'retry' }
   /** `heldBy`: the option that holds the call, also one that would wait anyway; only a person decides that request. */
-  | { decision: 'execute' | 'queue'; heldBy?: AiraSwitchKey; keyRequired: boolean };
+  | { decision: 'execute' | 'queue'; brief?: true; heldBy?: AiraSwitchKey; keyRequired: boolean };
 
-/** What ONE call comes to: the policy (mcp/toolPolicy.ts), the actor's rights, then the options that hold any level's calls. */
-export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id: string }, args: Record<string, unknown>): Promise<CallVerdict> {
+/**
+ * What ONE call comes to: the policy (mcp/toolPolicy.ts), the actor's rights, then the options that hold any level's calls.
+ * `guardsUnreadable`: an earlier read for the same request failed; a later one that succeeds does not let a write through.
+ */
+export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id: string }, args: Record<string, unknown>, guardsUnreadable = false): Promise<CallVerdict> {
   const { tool, pinned } = entry;
-  if (tool.risk === 'read') {
+  if (tool.risk === 'read' && !actor.groupFloor) {
     const read = decideTool({ tool, pinned, ...levelOf(actor) });
     if (read.decision === 'deny') return read;
     return (await roleMayCall(actor.role, tool)) ? { decision: 'execute', keyRequired: false } : { decision: 'deny', reason: 'rbac' };
   }
+  // Of the reads only one in a group chat depends on an option (grup_ringkas).
   const { on, readable } = await readAiraSwitches(prisma);
   const own = decideTool({ tool, pinned, ...levelOf(actor), guards: on, args });
   if (own.decision === 'deny') return own;
   if (!(await roleMayCall(actor.role, tool))) return { decision: 'deny', reason: 'rbac' };
-  if (!readable) return { decision: 'retry' };
+  if (tool.risk === 'read') return { ...own, keyRequired: false };
+  if (guardsUnreadable || !readable) return { decision: 'retry' };
   const keyRequired = on.has('wajib_kunci');
   // Whatever the level or tool setting makes of it: an unmarked request could be approved by an agent.
   const held = on.has('tahan_sesudah_tak_pasti') && touchesBooks(tool) && (await hasUncertainCall(actor.id, tool.name));
@@ -89,4 +94,9 @@ export async function allowedToolsFor(actor: ActorForAccess, entries?: ToolEntry
     out.push({ ...e, decision: own.decision });
   }
   return out;
+}
+
+/** Whether the option grup_ringkas limits what this actor gets, also when none of its tools are left to them. */
+export async function isGroupLimited({ groupFloor }: Pick<ActorForAccess, 'groupFloor'>): Promise<boolean> {
+  return groupFloor && (await readAiraSwitches(prisma)).on.has('grup_ringkas');
 }

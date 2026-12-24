@@ -5,7 +5,8 @@
 import { createHash } from 'node:crypto';
 import { prisma } from '../lib/prisma';
 import { effectiveUserTier } from '../mcp/policy';
-import { allowedToolsFor, type AllowedTool } from '../mcp/toolAccess';
+import { GROUP_MEANING } from '../mcp/groupAnswer';
+import { allowedToolsFor, isGroupLimited, type AllowedTool } from '../mcp/toolAccess';
 import { hasCap } from '../services/permissionService';
 
 export const IDENTITY_BLOCK_VERSION = 1;
@@ -92,6 +93,8 @@ export interface IdentityFacts {
   effectiveTier: string;
   airaJabatan: string | null;
   groupFloor: boolean;
+  /** The option grup_ringkas limits what this group chat gets. */
+  groupLimited?: boolean;
   channel: IdentityChannel;
   company: string | null;
   capabilities: string[];
@@ -132,10 +135,11 @@ export async function loadIdentityFacts(userId: string, opts: IdentityOptions = 
     throw new IdentityError('aira_not_enabled', 'Akun Anda belum diberi Akses AIRA. Minta administrator menyalakannya di Manajemen Pengguna.');
   }
   const groupFloor = opts.groupFloor === true;
-  const [roleRow, company, allowed] = await Promise.all([
+  const [roleRow, company, allowed, groupLimited] = await Promise.all([
     prisma.role.findUnique({ where: { key: user.role }, select: { name: true } }),
     prisma.companySettings.findFirst({ select: { companyName: true } }),
     allowedToolsFor({ role: user.role, airaTier: user.airaTier, groupFloor, maxTier: opts.maxTier, toolsets: opts.toolsets }),
+    isGroupLimited({ groupFloor }),
   ]);
   const caps: string[] = [];
   for (const key of Object.keys(CAPABILITY_LABELS)) if (await hasCap(user.role, key)) caps.push(key);
@@ -150,6 +154,7 @@ export async function loadIdentityFacts(userId: string, opts: IdentityOptions = 
     effectiveTier: effectiveUserTier(user.airaTier, groupFloor, opts.maxTier),
     airaJabatan: user.airaJabatan,
     groupFloor,
+    groupLimited,
     channel: opts.channel ?? 'panel',
     company: company?.companyName?.trim() || null,
     capabilities: caps,
@@ -189,7 +194,7 @@ export function renderIdentityBlock(f: IdentityFacts, now: Date): string {
     `- ID pengguna Entaris: ${f.userId}`,
     `- Peran di Entaris: ${f.roleLabel} (kunci: ${f.roleKey})`,
     `- Jabatan AIRA: ${f.airaJabatan?.trim() || '(tidak diisi)'}`,
-    `- Level AIRA: ${tierLabel(f.effectiveTier)} — ${tierMeaning(f.effectiveTier, f.groupFloor)}`,
+    `- Level AIRA: ${tierLabel(f.effectiveTier)} — ${f.groupLimited ? GROUP_MEANING : tierMeaning(f.effectiveTier, f.groupFloor)}`,
     `- Perusahaan: ${f.company ?? '(belum diisi)'}`,
     `- Waktu sekarang: ${formatNow(now)}`,
     `- Kanal: ${channelText}`,

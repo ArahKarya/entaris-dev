@@ -24,7 +24,7 @@ import { queueApproval } from '../../services/approvalGate';
 import { submitPurchaseOrderInTx } from '../../services/purchaseOrderSubmit';
 import { AIRA_SWITCHES } from '../../services/airaSwitches';
 import { GUARD_PROBES, NOW_DIRECT_ON_STANDARD, PARITY_TOOLS, decisionBefore, type GuardWorld, type ParityKind, type ParitySetting } from '../helpers/airaParityMatrix';
-import { McpHarness, airaAccountant, airaAdmin, answerOf, inRollback, mcpToken, type McpAnswer, type Person } from '../helpers/mcpHarness';
+import { McpHarness, airaAccountant, airaAdmin, answerOf, inRollback, mcpToken, type McpAnswer, type McpToken, type Person } from '../helpers/mcpHarness';
 import { createPaymentFlowWorld, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { piServiceLine } from '../helpers/purchaseFlowFixture';
 import { createCapUser } from '../helpers/rbacFixture';
@@ -61,6 +61,14 @@ async function journals(tx: Tx): Promise<number> {
      WHERE e.date >= ${`${Y}-01-01`}::date AND e.date <= ${`${Y}-12-31`}::date GROUP BY e.id`;
   expect(rows.filter((r) => Number(r.diff) !== 0)).toEqual([]);
   return rows.length;
+}
+
+/** The same call twice in one request: the refusal of the request, else the first answer that failed, else the first. */
+async function sendTwice(token: McpToken, name: string, args: Record<string, unknown>): Promise<McpAnswer> {
+  const { body } = await mcp.rpc(token, [1, 2].map((id) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })));
+  if (!Array.isArray(body)) return { isError: true, body: body.error.data, text: body.error.message };
+  const answers = body.map((r) => answerOf(r.result));
+  return answers.find((a) => a.isError) ?? answers[0];
 }
 
 const REASON = 'IT-13C0 uji kesetaraan';
@@ -307,7 +315,8 @@ d('Guard options of the Admin (P12)', () => {
         const probe = GUARD_PROBES[key];
         await probe.arrange?.(world);
         const send = async () => {
-          const { tool, args, group } = await probe.call(world);
+          const { tool, args, group, twice } = await probe.call(world);
+          if (twice) return sendTwice(token, tool, args);
           return mcp.call(token, tool, args, group ? { uid: admin.userId, ch: 'telegram', gf: true } : undefined);
         };
         ran(await send(), probe.status);

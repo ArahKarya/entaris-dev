@@ -72,10 +72,11 @@ function facts(params: ToolParam[] | undefined, args: Record<string, unknown>): 
   return out;
 }
 
-export async function buildPreview(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>, rawArgs: Record<string, unknown>): Promise<ToolPreview> {
+/** `brief`: for a group chat under `grup_ringkas`; ids stay as they were sent, because a label can be the name of a Customer or Supplier. */
+export async function buildPreview(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>, rawArgs: Record<string, unknown>, brief = false): Promise<ToolPreview> {
   const tindakan = action(tool, decision);
   // Kartu menyebut nomor dokumen / nama, bukan UUID; argumen asli tidak diubah.
-  const args = await displayArgs(tool.handler, rawArgs);
+  const args = brief ? rawArgs : await displayArgs(tool.handler, rawArgs);
   return {
     ok: true,
     tool: tool.name,

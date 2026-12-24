@@ -24,10 +24,12 @@ import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import approvalsRouter from '../../routes/approvals';
 import coaRouter from '../../routes/coa';
+import deliveryOrdersRouter from '../../routes/deliveryOrders';
 import fiscalYearsRouter from '../../routes/fiscalYears';
 import materialRequestRouter from '../../routes/ga/materialRequest';
 import vehicleRouter from '../../routes/ga/vehicle';
 import goodsReceiptsRouter from '../../routes/goodsReceipts';
+import inventoryRouter from '../../routes/inventory';
 import journalsRouter from '../../routes/journals';
 import aiConfigRouter from '../../routes/ai/config';
 import mcpAdminRouter from '../../routes/ai/mcp';
@@ -85,6 +87,9 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/settings', open, settingsRouter],
   ['/payment-requests', open, paymentRequestsRouter],
   ['/sales-orders', requirePerm('sales_order'), salesOrdersRouter],
+  ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
+  ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
+  ['/inventory', open, inventoryRouter],
   ['/ga/material-requests', requirePerm('ga_material_request'), materialRequestRouter],
   ['/ga/vehicle', requirePerm('ga_vehicle'), vehicleRouter],
   ['/ai/config', requirePerm('settings'), aiConfigRouter],

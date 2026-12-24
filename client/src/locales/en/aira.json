@@ -219,6 +219,14 @@
           "name": "At most 20 waiting requests per person",
           "effect": "Once someone has 20 requests from AIRA waiting for a decision, further requests through AIRA are refused until one is decided. This includes documents that need approval anyway, also on the Direct level. Requests made on the Entaris screens are not counted and never refused."
         },
+        "grup_ringkas": {
+          "name": "Group chats only get stock and document status",
+          "effect": "In a group chat agents only read stock and Sales Orders, Purchase Orders and Delivery Orders: number, date, status, item and quantity, without prices, COGS, totals or the names of Customers and Suppliers. Other tools and everything that records are refused there, on every level; private chats are not affected. A request that mixes calls from a group chat and a private chat is refused as a whole. Only the AIRA engine says that a chat is a group, and Entaris cannot check who reads it."
+        },
+        "satu_panggilan": {
+          "name": "One tool call per request",
+          "effect": "A request with more than one tool call is refused as a whole, on every level, so every call counts towards the calls per minute. If the AIRA engine sends several calls at once, they fail until it sends them one by one."
+        },
         "direct_limits": {
           "name": "Direct posting below an amount limit",
           "effect": "Small transactions by agents on the Standard level post without a button, up to the limits you set per role, token and company. All limits start at 0."
