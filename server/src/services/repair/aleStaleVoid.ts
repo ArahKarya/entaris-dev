@@ -14,7 +14,6 @@ import { Prisma } from '@prisma/client';
 import { applyAccountImpacts, computeImpactDecimal } from '../../utils/accountBalance';
 import { businessDay, fiscalYearOn, holdFiscalYear, type PeriodRef } from '../../utils/periodGuard';
 import { lockAccounts } from '../coa/accountStructure';
-import { loadControlAccountMap } from '../ledger/accountGuard';
 import type { AleMismatchScope } from '../ledger/aleSyncCheck';
 import {
   activeLedgerRows, bankEffects, inventoryDifferences, isNeutralized, loadStaleJournals, netByAccount, type StaleJournal, type StaleLedgerRow,
@@ -22,6 +21,7 @@ import {
 import type { ApprovedRow } from './repairApproval';
 import { recordRepairItem, type RepairItemRecord } from './repairAudit';
 import type { RepairRunContext, RepairStep } from './repairBatch';
+import { loadMoneyAccountIds } from './repairCash';
 import type { CorrectionLine } from './repairCorrections';
 import {
   loadPartyBaseline, loadRegisterBaseline, partyImpactOf, registerImpactOf, worsens,
@@ -268,7 +268,7 @@ interface JudgeOptions {
 async function loadCandidates(tx: Tx, scope: AleMismatchScope): Promise<Candidate[]> {
   const journals = await loadStaleJournals(tx, scope);
   if (journals.length === 0) return [];
-  const cash = new Set([...await loadControlAccountMap(tx, ['CASH'])].filter(([, kinds]) => kinds.includes('CASH')).map(([id]) => id));
+  const cash = await loadMoneyAccountIds(tx);
   const bank = await bankEffects(tx, journals.flatMap((j) => j.ledger), cash);
   const found: Candidate[] = [];
   for (const journal of journals) {

@@ -422,6 +422,20 @@ d('e11-ale-stale-void', () => {
     });
   });
 
+  it('(h) a bank that left the CASH role still waits for a decision, with what the void does to its reconciliation', async () => {
+    await inWorld(async (tx, w) => {
+      const bank = await leaf(tx, 'BANK LAMA', 'ASSET', 'CURRENT_ASSET', 'OPERATING');
+      await insertRow(tx, 'bank_reconciliations', {
+        account_id: bank.id, statement_date: day('03-31'), statement_balance: 0, status: 'Completed', created_by: w.userId, updated_at: 'now',
+      });
+      const stale = await manualJournal(tx, w, expenseOf(w, 25, bank.id));
+      const { plan, matches } = await dryRun(tx, [stale.id], {});
+      expect(plan.rows.map((r) => [verdict(r), r.choices])).toEqual([['review cash-lines', ['skip', 'apply']]]);
+      expect(plan.rows[0].detail.bank_effect).toBe(`${await numberOf(tx, bank.id)} 25.00 up to ${day('03-31')}`);
+      expect(matches.map((m) => m.status)).toEqual(['skipped-by-decision']);
+    });
+  });
+
   it('(i) (g) a register account: repaired when the void brings it back to its register, review when it would leave it', async () => {
     await inWorld(async (tx, w) => {
       const before = await registerDifferences(tx, day('06-15'), ['guarantees']);
