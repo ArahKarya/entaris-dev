@@ -327,7 +327,7 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
 
     const statusLine =
       result.status === 'Approved'
-        ? `✅ <b>Disetujui</b> oleh ${escapeHtml(user.fullName)}${result.docNumber ? `, dokumen ${escapeHtml(result.docNumber)} dibuat` : ''}`
+        ? `✅ <b>Disetujui</b> oleh ${escapeHtml(user.fullName)}${result.docNumber ? `, dokumen ${escapeHtml(result.docNumber)} dibuat` : ''}${result.forwardedTo ? ', diteruskan ke persetujuan dokumen; belum tercatat sampai pengajuan dokumennya disetujui' : ''}`
         : `❌ <b>Ditolak</b> oleh ${escapeHtml(user.fullName)}`;
     const warnings = warningLines((result.originWarnings ?? []).map((o) => o.message).filter((m) => !baseText.includes(m)));
     void answerCallbackQuery(botToken, cbId, result.status === 'Approved' ? 'Disetujui.' : 'Ditolak.');

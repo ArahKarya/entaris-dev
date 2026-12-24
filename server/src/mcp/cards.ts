@@ -133,7 +133,7 @@ export function buildCard(toolName: string, structured: Rec): CardHint | undefin
   if (structured.ok !== true) return undefined;
   const data = isRec(structured.data) ? structured.data : undefined;
   if (!data) return undefined;
-  const queued = str(data.approvalRequestId);
+  const queued = str(data.approvalRequestId) ?? (structured.diteruskan_ke_persetujuan === true ? str(structured.approvalId) : undefined);
   if (queued) return approvalCard(queued, str(data.message));
   const builder = BUILDERS[toolName];
   return builder ? builder(data) : undefined;

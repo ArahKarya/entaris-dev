@@ -15,6 +15,7 @@ const INSTRUCTIONS = [
   'Entaris ERP (AIRA). Anda bertindak atas nama satu user Entaris; izin efektif = RBAC user tersebut ∩ level akses AIRA-nya.',
   'Mulai dengan whoami. Bila belum tahu nama tool, pakai cari_tool lalu dokumen_tool.',
   'Tool baca dijalankan langsung. Tool tulis yang hanya membuat draft dijalankan langsung; tulis lain dan semua tool kritis TIDAK dijalankan — hasilnya status "pending_approval" dan harus disetujui manusia di Entaris. Sampaikan hal itu apa adanya kepada pengguna.',
+  'Bila jawaban berisi diteruskan_ke_persetujuan, dokumennya belum tercatat: menunggu satu persetujuan di Entaris (approvalId).',
   'Jangan mengarang angka: semua data berasal dari hasil tool. Untuk tool tulis, sertakan idempotencyKey unik per niat agar pengulangan tidak menggandakan transaksi.',
   'Bila jawaban berisi needs_check, datanya mungkin sudah tercatat: periksa dulu dengan tool di periksa_dengan, lalu ikuti petunjuk. Bila berisi peringatan, sampaikan kepada pengguna.',
 ].join(' ');
@@ -34,7 +35,7 @@ export async function listToolsFor(actor: ActorContext, compact: boolean): Promi
   const meta = metaToolDefs(compact) as unknown as Tool[];
   if (compact) return meta;
   const allowed = await allowedToolsFor({ role: actor.role, airaTier: actor.airaTier, groupFloor: actor.groupFloor });
-  const domain = allowed.map((a) => toMcpTool(a.tool, a.decision) as unknown as Tool);
+  const domain = allowed.map((a) => toMcpTool(a.tool, a.decision, a.awaitsDocument) as unknown as Tool);
   return [...meta, ...domain];
 }
 

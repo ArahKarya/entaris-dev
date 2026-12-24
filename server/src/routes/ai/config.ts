@@ -10,7 +10,7 @@ import { validateBody } from '../../utils/validate';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { effectiveTools, getTool, riskToTier } from '../../ai/registry';
 import type { ToolDef, ToolTier } from '../../ai/types';
-import { isAutoOnBooks } from '../../mcp/toolPolicy';
+import { DOCUMENT_APPROVAL_TOOLS, isAutoOnBooks } from '../../mcp/toolPolicy';
 import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES, readAiraSwitches } from '../../services/airaSwitches';
 
 /** The kunci_auto option keeps tools that change or control the books from being set to run without approval. */
@@ -26,12 +26,13 @@ router.use((_req, res, next) => {
 
 // Tools
 
-// GET /api/ai/config/tools — daftar tool (registry + override) = status efektif
+// GET /api/ai/config/tools — daftar tool (registry + override) = status efektif. documentApproval: for a
+// role without approval.bypass the approval of the document is the one must_approve asks for.
 router.get('/tools', async (_req, res) => {
   try {
     const overrides = await prisma.aiToolConfig.findMany();
     const map = new Map(overrides.map((o) => [o.toolName, { enabled: o.enabled, tier: o.tier }]));
-    return res.json(effectiveTools(map));
+    return res.json(effectiveTools(map).map((t) => ({ ...t, documentApproval: DOCUMENT_APPROVAL_TOOLS.has(t.name) })));
   } catch (error) {
     return handleRouteError(res, error, 'GET /ai/config/tools', 'Gagal mengambil daftar tool.');
   }

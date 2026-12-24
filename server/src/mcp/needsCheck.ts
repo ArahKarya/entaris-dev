@@ -14,6 +14,7 @@ import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from '../services/approva
 import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere, claimApprovalDecision } from '../services/approvalClaim';
 import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIdempotencyKey, isAiToolDocumentType } from './constants';
 import { pickRef, type QueuedToolPayload } from './queue';
+import { documentRequestOf } from './resultFormat';
 
 /** Approve answered with an uncertain execution: the request is now NeedsCheck. */
 export const AIRA_NEEDS_CHECK = 'AIRA_NEEDS_CHECK';
@@ -117,7 +118,7 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
   const { selfDecisionReason } = await assertCanDecide(prisma, request, input.actorUserId, { reason: note });
 
   const status = input.outcome === 'sudah_tercatat' ? 'Approved' : 'Pending';
-  await prisma.$transaction(async (tx) => {
+  const forwardedTo = await prisma.$transaction(async (tx) => {
     const run = await tx.idempotencyKey.findUnique({
       where: { userId_key: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id) } },
       select: { status: true, responseBody: true },
@@ -154,17 +155,21 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
         },
       });
     }
+    return run?.status === 'done' ? documentRequestOf(run.responseBody) : undefined;
   });
   logger.info({ requestId: request.id, outcome: input.outcome, actorUserId: input.actorUserId }, 'MCP: Perlu Cek diputuskan');
 
   if (status === 'Approved') {
     const payload = request.payload as StoredPayload | null;
+    const what = payload?.confirm || payload?.tool || 'Permintaan';
     await notifyUsers(prisma, {
       userIds: [request.requestedBy],
       type: 'approval_approved',
       title: 'Permintaan AIRA disetujui',
-      message: `${payload?.confirm || payload?.tool || 'Permintaan'} dinyatakan sudah tercatat; tidak dijalankan ulang.`,
-      metadata: { kind: 'approval', requestId: request.id, documentType: request.documentType },
+      message: forwardedTo
+        ? `${what} sudah diteruskan ke persetujuan dokumen; belum tercatat sampai pengajuan dokumennya disetujui.`
+        : `${what} dinyatakan sudah tercatat; tidak dijalankan ulang.`,
+      metadata: { kind: 'approval', requestId: forwardedTo ?? request.id, documentType: request.documentType },
     });
   }
   return { status };

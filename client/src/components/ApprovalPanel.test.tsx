@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -133,5 +134,29 @@ describe('ApprovalPanel decision buttons', () => {
     // The confirm dialog renders last (portal), after the list button of the same name.
     fireEvent.click(screen.getAllByRole('button', { name: /Setuju/ }).at(-1)!);
     await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/own-po/approve', { notes: 'Belum ada penyetuju kedua' }));
+  });
+});
+
+describe('ApprovalPanel opened on one request (?request=)', () => {
+  it('opens the same request again after it was closed, with its status of now', async () => {
+    let status: ApprovalRequest['status'] = 'Pending';
+    get.mockImplementation(async (url: string) => ({ data: url === '/approvals/requests/r1' ? { ...request('r1', 'PurchaseOrder'), status } : [] }));
+    function Page() {
+      const [focus, setFocus] = useState<string | undefined>();
+      return <><button type="button" onClick={() => setFocus('r1')}>tautan</button><ApprovalPanel focusRequestId={focus} onFocusHandled={() => setFocus(undefined)} /></>;
+    }
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Page /></QueryClientProvider>);
+    const link = screen.getByText('tautan');
+    const statusTab = (name: string) => screen.getByRole('button', { name, hidden: true });
+
+    fireEvent.click(link);
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    status = 'Approved';
+    fireEvent.click(link);
+    await screen.findByRole('dialog');
+    expect(statusTab('Disetujui').className).not.toBe(statusTab('Menunggu').className);
+    expect(get.mock.calls.filter(([url]) => url === '/approvals/requests/r1')).toHaveLength(2);
   });
 });

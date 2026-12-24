@@ -22,7 +22,7 @@ import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
-import { allowedToolsFor, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
+import { allowedToolsFor, asksDocumentApproval, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
 import { entarisLink } from '../services/approvalGate';
@@ -226,7 +226,7 @@ async function previewDomainTool(ctx: CallContext, rawArgs: Record<string, unkno
   const { entry, verdict, args } = checked.call;
   const missing = await missingIdOutcome(entry, args);
   if (missing) return missing;
-  const structured = (await buildPreview(entry.tool, verdict.decision, args)) as unknown as Record<string, unknown>;
+  const structured = (await buildPreview(entry.tool, verdict.awaitsDocument ? 'queue' : verdict.decision, args)) as unknown as Record<string, unknown>;
   return { result: { isError: false, structured, text: JSON.stringify(structured) }, decision: 'allowed' };
 }
 
@@ -313,7 +313,8 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
     durationMs: 0,
     ref: ctx.actor.ref ?? null,
   };
-  const readTool = readToolFor(tool);
+  // What such a route records first is a request for approval, not the document.
+  const readTool = (await asksDocumentApproval(ctx.actor.role, name)) ? APPROVAL_LIST_TOOL : readToolFor(tool);
   let rowId: string | undefined;
   if (idempotencyKey) {
     const claim = await claimIdempotency({ ...log, decision: 'inflight', idempotencyKey });
@@ -353,7 +354,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
 
   if (!rowId && checked.call.verdict.decision === 'execute') rowId = await openCall({ ...log, decision: 'inflight' });
   const routeKey = rowId && routeKeyOf({ id: rowId, actorUserId: ctx.actor.id, idempotencyKey: idempotencyKey ?? null });
-  const outcome = await execute(ctx, checked.call, routeKey);
+  const outcome = await execute(ctx, checked.call, { routeKey, readTool });
   const peringatan = outcome.result.isError ? undefined : [past.afterCheck, warningFor(past.earlier, readTool)].filter(Boolean).join(' ');
   return finish(peringatan ? { ...outcome, result: withFields(outcome.result, { peringatan }) } : outcome);
 }
@@ -364,11 +365,11 @@ function withCard(name: string, o: Outcome): Outcome {
 }
 
 /** Queues the call or runs its route. Never throws; an outcome nobody knows is `uncertain`. */
-async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idempotencyKey }: CheckedCall, routeKey?: string): Promise<Outcome> {
+async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idempotencyKey }: CheckedCall, { routeKey, readTool }: { routeKey?: string; readTool?: string } = {}): Promise<Outcome> {
   const queued = verdict.decision === 'queue';
   const uncertain = (error: string, res?: { status: number; structured: Record<string, unknown> }): Outcome => ({
     result: needsCheckResult({
-      error, readTool: queued ? APPROVAL_LIST_TOOL : readToolFor(tool), keyed: !!idempotencyKey, extra: res?.structured,
+      error, readTool: queued ? APPROVAL_LIST_TOOL : readTool ?? readToolFor(tool), keyed: !!idempotencyKey, extra: res?.structured,
       ...(queued || res ? {} : { lead: MAY_STILL_RUN }),
     }),
     decision: 'uncertain', httpStatus: res?.status, error,
@@ -397,7 +398,8 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
       return uncertain(error ?? '', { status: res.status, structured: formatted.structured });
     }
     const decision: CallDecision = res.status === 401 || res.status === 403 ? 'denied' : res.status >= 500 ? 'error' : 'allowed';
-    return { result: formatted, decision, httpStatus: res.status, error };
+    const { approvalId } = formatted.structured;
+    return { result: formatted, decision, httpStatus: res.status, error, ...(typeof approvalId === 'string' ? { approvalId } : {}) };
   } catch (err) {
     if (err instanceof ArgsError) {
       return { result: errorResult(err.message), decision: 'error', httpStatus: 400, error: err.message };

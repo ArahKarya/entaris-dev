@@ -14,7 +14,7 @@ import { CLOSED_AS_RECORDED, finishClaimed, routeKeyOf, type EarlierCalls } from
 import { AI_TOOL_DOC_PREFIX, OUTCOME_UNCERTAIN } from './constants';
 import { AIRA_EXECUTION_IN_FLIGHT, type ResolveCheckOutcome } from './needsCheck';
 import { findAuditedAnswer, pendingApproval, pickRef, type QueuedToolPayload } from './queue';
-import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 
 export type CallFate =
   | { kind: 'recorded'; decision: 'allowed' | 'queued'; httpStatus?: number; approvalId?: string; result: AgentResult }
@@ -22,7 +22,7 @@ export type CallFate =
   | { kind: 'unknown' };
 
 const recorded = (status: number, data: unknown): CallFate => ({
-  kind: 'recorded', decision: 'allowed', httpStatus: status, result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
+  kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
 });
 
 /** What became of a call: its route's Idempotency-Key, the request it queued, or the audit row of a hotfix version (4.2.6). */
@@ -114,8 +114,11 @@ interface Left { status: 'tercatat' | 'diajukan'; id?: string; nomor?: string; a
 function leftBy(result: Record<string, unknown> | null): Left {
   if (result?.status === 'pending_approval') return { status: 'diajukan', approvalId: String(result.approvalId) };
   const data = result?.data && typeof result.data === 'object' ? result.data as Record<string, unknown> : {};
+  if (result?.status === 202 || data.pendingApproval === true) {
+    const approvalId = documentRequestOf(data);
+    return { status: 'diajukan', ...(approvalId ? { approvalId } : {}) };
+  }
   const { id, number } = pickRef(data);
-  if (result?.status === 202 || data.pendingApproval === true) return { status: 'diajukan', ...(id ? { approvalId: id } : {}) };
   const nomor = number ?? Object.entries(data).find(([k, v]) => k.endsWith('Number') && typeof v === 'string')?.[1];
   return { status: 'tercatat', ...(id ? { id } : {}), ...(nomor ? { nomor: String(nomor) } : {}) };
 }

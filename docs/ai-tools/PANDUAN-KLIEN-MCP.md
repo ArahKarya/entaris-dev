@@ -102,7 +102,7 @@ Sebelum memanggil tool tulis, klien dapat memanggil `pratinjau_tool({tool, args}
 
 | Field | Isi |
 |---|---|
-| `tindakan` | `baca`, `draft` (hanya membuat draft), `persetujuan` (masuk antrean Persetujuan), atau `langsung` (dieksekusi saat dipanggil) |
+| `tindakan` | `baca`, `draft` (hanya membuat draft), `persetujuan` (masuk antrean Persetujuan, sebagai permintaan AIRA atau langsung sebagai persetujuan dokumennya), atau `langsung` (dieksekusi saat dipanggil) |
 | `perlu_konfirmasi` | `true` untuk `persetujuan` dan `langsung` (hanya tool di daftar draft murni `DRAFT_ONLY_TOOLS` yang berstatus `draft`); klien menampilkan kartu Ya/Batal dan baru memanggil tool setelah pengguna menekan Ya |
 | `konfirmasi` | teks resmi dari `confirm_template`, dirender dengan argumen; bukan buatan model |
 | `efek`, `rincian` | efek pembukuan/stok dan argumen skalar (array = jumlah baris) untuk ditampilkan di kartu |
@@ -182,7 +182,7 @@ export async function mcpRequest({ baseUrl, token, signingSecret, actor, method,
 }
 ```
 
-Hasil tool yang menunggu persetujuan berbentuk `{"status":"pending_approval","approvalId":...,"confirm":"..."}`: tampilkan teks `confirm` ke pengguna.
+Hasil tool yang menunggu persetujuan berbentuk `{"status":"pending_approval","approvalId":...,"confirm":"..."}`: tampilkan teks `confirm` ke pengguna. Hasil `{"ok":true,"status":202,"diteruskan_ke_persetujuan":true,"approvalId":...}` berarti rutenya mengajukan persetujuan dokumen (mis. Invoice Pembelian atau retur dari peran non-Admin): belum ada yang tercatat; sampaikan bahwa dokumennya menunggu persetujuan, dan jangan mengirim ulang.
 
 ## 5. Contoh curl (token + assertion)
 
