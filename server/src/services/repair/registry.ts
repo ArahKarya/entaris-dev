@@ -41,6 +41,12 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     decisionKey: 'OUT-<itemId>-<fiscalYearId>|OPEN-<movementId>|COUNT-<stockOpnameId>-<itemId>', undo: 'full', undoBlockedBy: [],
   },
   {
+    script: 'e11-fixed-asset-register', runbook: [{ stage: 'R8', order: 2 }], lockSteps: [3, 4],
+    detection: ['Fixed Assets vs GL', 'Depreciation Journals', 'asset-gl', 'depreciation-orphans'],
+    // A voided depreciation, and a catch-up that posts depreciation along, cannot be taken back.
+    decisionKey: 'ASSET-<assetId>|DEP-<journalId>|GL-<accountId>', undo: 'partial', undoBlockedBy: [],
+  },
+  {
     // The prune mode (--prune); the capture of the same file is older and not a run.
     script: 'e1-close-baseline', runbook: [{ stage: 'R9', order: 1 }], lockSteps: [], detection: ['Year-close checklist: items covered by the baseline'],
     decisionKey: '<check-id>/<item-key-url-encoded>', undo: 'full', undoBlockedBy: [],
