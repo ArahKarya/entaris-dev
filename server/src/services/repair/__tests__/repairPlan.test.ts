@@ -115,6 +115,12 @@ describe('matching the approved plan', () => {
     });
   });
 
+  it('a row the resumed run wrote itself is neither changed nor written again, whatever is left of it', () => {
+    const left = planOf({ ...row('A', 'review') }, row('B', 'review', { choices: ['skip', 'apply'] }), row('N'));
+    const match = matchApproval(left, manifest, [], new Set(['A', 'C', 'N']));
+    expect(match.map((m) => [m.key, m.status])).toEqual([['A', 'applied-before'], ['B', 'skipped-by-decision'], ['C', 'applied-before'], ['N', 'not-in-plan']]);
+  });
+
   it('writes an irreversible row under any choice the accountant gave, never by default', () => {
     const own = planOf(row('V', 'irreversible', { choices: ['void-split', 'void-only', 'skip'] }));
     const status = (decision: string) => matchApproval(own, { rows: approvalRows(own) }, [decided('V', decision)])[0].status;

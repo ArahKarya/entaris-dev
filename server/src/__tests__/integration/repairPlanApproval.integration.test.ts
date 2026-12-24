@@ -518,6 +518,26 @@ d('command line', () => {
     expect(await findApprovedRuns(prisma, approvalHash)).toEqual([{ runId, script: SCRIPT, ended: true }]);
   });
 
+  it.each(['A', 'AB'])('a row the run wrote before the interruption counts as written, also when the plan still lists what is left of it (%s)', async (letters) => {
+    const prefix = await accounts(letters);
+    const toy = toyScript(prefix);
+    const out = `sisa-${letters}`;
+    await cli(toy, ['--out', file(`${out}.csv`)]);
+    const approvalHash = manifestOf(`${out}.manifest.json`).approvalHash ?? '';
+    const runId = `${TAG}-${out}`;
+    await auditRow(REPAIR_RUN, runId, approvalHash);
+    await prisma.auditLog.create({
+      data: { userId: operator.userId, action: 'rename', entityType: 'Account', entityId: `${prefix}-A`, via: 'repair', viaMeta: { script: SCRIPT, runId, part: 'item', rowKey: `${prefix}-A` } },
+    });
+    await prisma.account.update({ where: { accountNumber: `${prefix}-A` }, data: { name: 'sebagian' } });
+    const resumed = await cli(toy, [...memo(`${out}.manifest.json`, approvalHash.slice(0, 12)), '--resume', runId, '--out', file(`${out}-hasil.csv`)], { audit });
+    expect(resumed.code, resumed.text).toBe(0);
+    expect(resumed.text).toContain(`Written by this run before the interruption (1): ${prefix}-A`);
+    expect(resumed.text).not.toContain('Changed since the plan');
+    expect(await namesOf(prefix)).toEqual({ A: 'sebagian', ...(letters === 'AB' ? { B: FIXED } : {}) });
+    expect(readCsv(readFileSync(file(`${out}-hasil.csv`), 'utf8')).map((r) => r.applied)).toEqual([...letters].map(() => 'yes'));
+  });
+
   it('a resumed run with nothing left to write is still ended', async () => {
     const prefix = await accounts('A');
     const toy = toyScript(prefix);
