@@ -296,7 +296,7 @@
         "log": "Catatan Audit",
         "repairs": "Perbaikan Data"
       },
-      "description": "Setiap baris adalah satu kali skrip perbaikan data lama dijalankan, dengan persetujuan akuntan. Halaman ini hanya untuk dibaca.",
+      "description": "Setiap baris adalah satu kali skrip perbaikan data lama dijalankan, dengan persetujuan akuntan. Baris diproses mencakup baris yang diputuskan tetap apa adanya (accept atau leave), tetapi tidak baris yang dilewati (skip). Halaman ini hanya untuk dibaca.",
       "tableLabel": "Daftar perbaikan data",
       "itemLabel": "perbaikan",
       "emptyTitle": "Belum ada perbaikan data",
@@ -305,7 +305,7 @@
         "startedAt": "Waktu",
         "script": "Skrip",
         "status": "Hasil",
-        "applied": "Baris diperbaiki",
+        "applied": "Baris diproses",
         "classes": "Isi rencana",
         "approval": "Persetujuan",
         "operator": "Operator"
@@ -316,6 +316,7 @@
         "interrupted": "Terputus"
       },
       "undone": "Sudah di-undo",
+      "partlyUndone": "Di-undo sebagian",
       "classes": {
         "repair": "Perbaikan",
         "irreversible": "Tanpa undo",

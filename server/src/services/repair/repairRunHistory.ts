@@ -35,7 +35,7 @@ export interface RepairRunSummary {
   approvalHash: string;
   /** Rows of the plan per RepairClass. */
   classes: Record<string, number>;
-  /** Plan rows the run wrote; null while it has no end. */
+  /** Plan rows the run handled, also those a decision kept as they are; null while it has no end. */
   applied: number | null;
   undo: RepairRunUndo | null;
 }

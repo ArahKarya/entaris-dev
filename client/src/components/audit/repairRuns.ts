@@ -24,6 +24,7 @@ export interface RepairRun {
   planHash: string;
   approvalHash: string;
   classes: Record<string, number>;
+  /** Plan rows the run handled, also those a decision kept as they are; null while it has no end. */
   applied: number | null;
   undo: { at: string; operator: string; approvedBy: string; approvalRef: string; items: number; left: string[] } | null;
 }

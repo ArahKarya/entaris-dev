@@ -18,6 +18,7 @@ const undone = {
   ...run, runId: 'run-2', script: 'e11-uji-undo',
   undo: { at: '2026-12-21T03:00:00.000Z', operator: 'Operator Uji', approvedBy: 'Akuntan Uji', approvalRef: 'MEMO-UJI-2', items: 3, left: ['JE-9'] },
 };
+const undoneFully = { ...undone, runId: 'run-4', script: 'e11-uji-undo-penuh', undo: { ...undone.undo, left: [] } };
 const stopped = { ...run, runId: 'run-3', script: 'e11-uji-putus', endedAt: null, status: 'interrupted', applied: null };
 const legacy = [{ script: 'SKRIP_LAMA', action: 'AKSI_LAMA', rows: 7, firstAt: run.startedAt, lastAt: run.startedAt, approvedBy: ['Akuntan Uji'] }];
 const row = (id: string, over: object) => ({
@@ -49,7 +50,7 @@ vi.setConfig({ testTimeout: 30_000 });
 beforeEach(() => {
   get.mockReset();
   get.mockImplementation(async (path: string) => {
-    if (path === '/audit-logs/repair-runs') return { data: { ...page([run, undone, stopped]), legacy } };
+    if (path === '/audit-logs/repair-runs') return { data: { ...page([run, undone, undoneFully, stopped]), legacy } };
     if (path === '/audit-logs/repair-runs/run-2') return { data: { ...page(rows), run: undone } };
     if (path === '/audit-logs/repair-runs/run-3') return { data: { ...page([]), run: stopped } };
     if (path === '/audit-logs/a') return { data: rows[0] };
@@ -71,10 +72,22 @@ describe('list of repairs', () => {
     const rowOf = async (script: string) => within((await within(table).findByText(script)).closest('tr')!);
     const done = await rowOf('e11-uji-riwayat');
     for (const text of ['Selesai', 'Akuntan Uji', 'MEMO-UJI-1', 'Operator Uji', 'Perbaikan 4 · Tahun tertutup 2']) expect(done.getByText(text)).toBeInTheDocument();
-    expect(done.queryByText('Sudah di-undo')).toBeNull();
-    expect((await rowOf('e11-uji-undo')).getByText('Sudah di-undo')).toBeInTheDocument();
+    expect(done.queryByText(/di-undo/i)).toBeNull();
+    const partly = await rowOf('e11-uji-undo');
+    expect(partly.getByText('Di-undo sebagian')).toBeInTheDocument();
+    expect(partly.queryByText('Sudah di-undo')).toBeNull();
+    const fully = await rowOf('e11-uji-undo-penuh');
+    expect(fully.getByText('Sudah di-undo')).toBeInTheDocument();
+    expect(fully.queryByText('Di-undo sebagian')).toBeNull();
     expect((await rowOf('e11-uji-putus')).getByText('Terputus')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /undo|setujui|jalankan|ekspor/i })).toBeNull();
+  });
+
+  it('calls the count rows processed, because rows kept as they are by decision are in it', async () => {
+    open('?tab=repairs');
+    expect(await screen.findByRole('columnheader', { name: 'Baris diproses' })).toBeInTheDocument();
+    expect(screen.getByText(/Baris diproses mencakup baris yang diputuskan tetap apa adanya/)).toBeInTheDocument();
+    expect(screen.queryByText('Baris diperbaiki')).toBeNull();
   });
 
   it('groups the older scripts and opens their audit entries', async () => {
@@ -95,7 +108,8 @@ describe('one repair', () => {
     fireEvent.click(await screen.findByText('e11-uji-undo'));
     expect(url()).toBe('?tab=repairs&run=run-2');
     const table = await screen.findByRole('table', { name: 'Rincian perubahan' });
-    for (const text of ['MEMO-UJI-1', 'MEMO-UJI-2', 'abcdef123456', 'planhash0001', 'JE-9']) expect(screen.getByText(text)).toBeInTheDocument();
+    for (const text of ['MEMO-UJI-1', 'MEMO-UJI-2', 'abcdef123456', 'planhash0001', 'JE-9', 'Di-undo sebagian', 'Baris diproses']) expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText('Sudah di-undo')).toBeNull();
     expect(within(table).getAllByText('Tidak bisa di-undo')).toHaveLength(1);
     expect(within(within(table).getByText('JE-c').closest('tr')!).getByText('leave')).toBeInTheDocument();
 

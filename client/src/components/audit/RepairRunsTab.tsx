@@ -12,9 +12,10 @@ import api from '@/lib/api';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { LIST_PARAM, useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
-import { DataTable, StatusBadge, listTableProps } from '@/components/shared';
+import { DataTable, listTableProps } from '@/components/shared';
+import RepairRunBadges from './RepairRunBadges';
 import RepairRunDetail from './RepairRunDetail';
-import { REPAIR_RUNS_ENDPOINT, RUN_STATUS_TONE, useClassSummary, type LegacyRepair, type RepairRun, type RepairRunList } from './repairRuns';
+import { REPAIR_RUNS_ENDPOINT, useClassSummary, type LegacyRepair, type RepairRun, type RepairRunList } from './repairRuns';
 
 const RUN_PARAM = 'run';
 
@@ -72,8 +73,7 @@ function RepairRunLists({ onOpenRun, onOpenAction }: { onOpenRun: (id: string) =
       header: t('auditTrail.repairs.columns.status'),
       cell: ({ row: { original: run } }) => (
         <div className="flex flex-wrap gap-1">
-          <StatusBadge label={t(`auditTrail.repairs.status.${run.status}`)} tone={RUN_STATUS_TONE[run.status]} />
-          {run.undo && <StatusBadge label={t('auditTrail.repairs.undone')} tone="neutral" />}
+          <RepairRunBadges run={run} />
         </div>
       ),
     },

@@ -9,7 +9,8 @@ import { formatDateTime, formatNumber } from '@/lib/format';
 import { useListState } from '@/hooks/useListState';
 import { Button } from '@/components/ui/button';
 import { DataTable, EmptyState, LoadingState, StatusBadge, listTableProps } from '@/components/shared';
-import { REPAIR_RUNS_ENDPOINT, RUN_STATUS_TONE, useClassSummary, type RepairRun, type RepairRunDetail as Detail, type RepairRunRow } from './repairRuns';
+import RepairRunBadges from './RepairRunBadges';
+import { REPAIR_RUNS_ENDPOINT, useClassSummary, type RepairRun, type RepairRunDetail as Detail, type RepairRunRow } from './repairRuns';
 
 /** The approval memo names the first 12 characters of the approval hash. */
 const APPROVED_HASH_LENGTH = 12;
@@ -138,8 +139,7 @@ export default function RepairRunDetail({ runId, onBack, onOpenLog }: RepairRunD
         <>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-mono text-base font-semibold text-foreground">{run.script}</h2>
-            <StatusBadge label={t(`auditTrail.repairs.status.${run.status}`)} tone={RUN_STATUS_TONE[run.status]} />
-            {run.undo && <StatusBadge label={t('auditTrail.repairs.undone')} tone="neutral" />}
+            <RepairRunBadges run={run} />
           </div>
           <RunFacts run={run} />
           <section aria-labelledby="repair-rows-title" className="space-y-3">
