@@ -16,7 +16,7 @@ export interface AuditValues { oldValues: unknown; newValues: unknown }
  */
 export const AUDIT_TEXT_MAX = 2_000;
 
-/** The 10 bookkeeping controls of §2.2, and the edit of a payment request (its destination account, §0.5 D4). */
+/** The 10 bookkeeping controls of mcp/toolPolicy.ts CONTROL_TOOLS (airaControlTools.test.ts), and the edit of a payment request (its destination account, §0.5 D4). */
 export const CONTROL_AUDIT_TOOLS: ReadonlySet<string> = new Set([...controlToolsOf('kendali_oleh_orang'), 'payreq_update']);
 
 type Rec = Record<string, unknown>;

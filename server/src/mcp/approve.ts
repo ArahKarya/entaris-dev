@@ -78,7 +78,8 @@ export async function approveQueuedToolCall(
       data: { status: 'Pending', payload: failed as unknown as Prisma.InputJsonValue },
     });
     logger.warn({ requestId: request.id, error: exec.error }, 'MCP: eksekusi pengajuan AIRA gagal; dikembalikan ke Pending');
-    await notifyApprovalFailed(request, await requestSubject(original), reason);
+    // Whoever pressed Jalankan on their own request reads the reason there.
+    if (!request.confirmMode) await notifyApprovalFailed(request, await requestSubject(original), reason);
     return { ok: false, error: `Eksekusi gagal: ${exec.error ?? 'tidak diketahui'}`, ...(exec.code ? { code: exec.code } : {}) };
   }
 

@@ -217,14 +217,22 @@ d('appr_requests_list', () => {
     });
     const waiting = [check.id, pending.id];
 
+    // The route gives 100 rows; as many as fit in one answer are shown, and following the hints gives the rest.
     const first = await list(c.token, { mine: true });
-    expect(first.data).toHaveLength(100);
     expect(ids(first.data).slice(0, 2)).toEqual(waiting);
-    expect(first.langkah_berikutnya).toMatchObject([{ tool: 'appr_requests_list', args: { mine: true, page: 2, limit: 100 } }]);
-    const second = await list(c.token, first.langkah_berikutnya[0].args);
-    expect(second).toMatchObject({ data: { total: 132, page: 2, limit: 100 }, pagination: { hasMore: false } });
-    expect(second).not.toHaveProperty('langkah_berikutnya');
-    expect(new Set([...ids(first.data), ...ids(second.data.data)]).size).toBe(132);
+    expect(first.truncated).toMatchObject({ shown: first.data.length, total: 100 });
+    expect(first.langkah_berikutnya).toMatchObject([{ tool: 'appr_requests_list', args: { mine: true, page: 2, limit: first.data.length } }]);
+    const read = ids(first.data);
+    let page = await list(c.token, first.langkah_berikutnya[0].args);
+    expect(page).toMatchObject({ data: { total: 132, page: 2 } });
+    for (;;) {
+      expect(page).not.toHaveProperty('langkah_berikutnya');
+      read.push(...ids(page.data.data));
+      if (!page.ulangi_dengan) break;
+      page = await list(c.token, { mine: true, limit: first.data.length, ...page.ulangi_dengan });
+    }
+    expect(page.pagination).toMatchObject({ hasMore: false });
+    expect([read.length, new Set(read).size]).toEqual([132, 132]);
 
     // A page that starts among the waiting ones and ends among the decided.
     const seen: string[] = [];

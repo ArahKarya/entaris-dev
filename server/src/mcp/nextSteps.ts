@@ -35,6 +35,8 @@ function step(tool: string, args: Rec, untuk: string): NextStep {
 const REQUEST_TOOL = 'appr_request_get';
 const DOCUMENT_WAITS = 'Belum tercatat: menunggu persetujuan dokumennya. Cek hasilnya nanti atau saat pengguna bertanya. Jangan mengirim ulang panggilannya.';
 const CALL_WAITS = 'Belum dijalankan: menunggu orang menyetujuinya. Cek hasilnya nanti atau saat pengguna bertanya. Jangan mengirim ulang panggilannya.';
+const PRESS_WAITS = 'Belum dijalankan: menunggu pengguna menekan Jalankan di Entaris. Cek hasilnya nanti atau saat pengguna bertanya. Jangan mengirim ulang panggilannya.';
+const PRESS_FAILED = 'Sudah dijalankan pengguna tetapi gagal (payload.lastError), dan masih menunggu. Sampaikan sebabnya; sesudah sebabnya beres, pengguna bisa menekan Jalankan lagi. Jangan mengirim ulang panggilannya.';
 const lookAt = (id: string, untuk: string): NextStep[] => [step(REQUEST_TOOL, { id }, untuk)];
 
 const submit = (tool: string, untuk: string): Flow => (d) => [step(tool, { id: rec(d.draft).id ?? d.id }, untuk)];
@@ -127,7 +129,7 @@ function afterSentBack(tool: string, r: Rec, resent?: Resent): NextStep[] {
 }
 
 /** After reading one's own request: what its status asks for. Nothing for someone else's: that person's agent goes on. */
-function afterRequest(r: Rec, actorId: string, resent?: Resent): NextStep[] {
+function afterRequest(r: Rec, actorId: string, resent: Resent | undefined, now: Date): NextStep[] {
   const [id, documentType] = [str(r.id), str(r.documentType)];
   if (!id || !documentType || r.requestedBy !== actorId) return [];
   const payload = rec(r.payload);
@@ -135,6 +137,11 @@ function afterRequest(r: Rec, actorId: string, resent?: Resent): NextStep[] {
   const tool = fromAgent ? documentType.slice(AI_TOOL_DOC_PREFIX.length) : DOCUMENT_TOOLS[documentType];
   switch (r.status) {
     case 'Pending':
+      if (r.confirmMode) {
+        // After it expires only a new call helps, and whether to make one is for the user to say.
+        if (new Date(String(r.expiresAt)) <= now) return [];
+        return lookAt(id, payload.lastError ? PRESS_FAILED : PRESS_WAITS);
+      }
       return lookAt(id, fromAgent && payload.lastError
         ? 'Sudah disetujui tetapi gagal dijalankan (payload.lastError), dan masih menunggu. Sampaikan sebabnya; sesudah sebabnya beres, pemutus bisa menyetujuinya lagi. Jangan mengirim ulang panggilannya. Bila isinya yang harus berubah, kirim panggilan yang benar dengan menggantikan: id ini.'
         : fromAgent ? CALL_WAITS : DOCUMENT_WAITS);
@@ -174,16 +181,17 @@ export interface AnsweredCall {
   answer: Rec;
   /** What followed the request this answer shows as sent back for revision. */
   resent?: Resent;
+  now?: Date;
 }
 
 /** Every step this answer suggests, whoever asks. */
-export function suggestedSteps({ actor, tool, args, answer, resent }: AnsweredCall): NextStep[] {
+export function suggestedSteps({ actor, tool, args, answer, resent, now = new Date() }: AnsweredCall): NextStep[] {
   if (answer.ok !== true) return [];
-  if (answer.status === 'pending_approval') return lookAt(String(answer.approvalId), CALL_WAITS);
+  if (answer.status === 'pending_approval') return lookAt(String(answer.approvalId), answer.konfirmasi_sendiri === true ? PRESS_WAITS : CALL_WAITS);
   const data = rec(answer.data);
   const requestId = waitingDocumentRequest(answer);
   if (requestId) return lookAt(requestId, DOCUMENT_WAITS);
-  if (tool === REQUEST_TOOL) return afterRequest(data, actor.id, resent);
+  if (tool === REQUEST_TOOL) return afterRequest(data, actor.id, resent, now);
   if (tool === APPROVAL_LIST_TOOL) return restOfRequests(args, answer);
   if (!Object.hasOwn(FLOWS, tool) || !(str(data.id) ?? str(rec(data.draft).id))) return [];
   return FLOWS[tool](data);

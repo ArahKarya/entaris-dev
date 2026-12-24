@@ -8,6 +8,9 @@ type Reasons = Readonly<Record<string, string>>;
 export const NOT_OFFERED: Reasons = {
   'coa_set_balance.throughLock': 'rutenya menolak sesi AIRA (OPENING_LOCK_RIGHT)',
   'ga_veh_fleet.q': 'nama lama untuk search',
+  'gd_summary.expiringDays': 'saringan lama daftar dokumen; di ringkasan memakai expiry',
+  'gd_summary.expiringSoon': 'saringan lama daftar dokumen; di ringkasan memakai expiry',
+  'gd_summary.q': 'nama lama untuk search',
   'gi_items_summary.q': 'nama lama untuk search',
   'rpt_aging.date': 'nama lama untuk asOf',
   'set_company_update.defaultCurrency': 'nama lama untuk currency; server selalu menyimpan IDR',

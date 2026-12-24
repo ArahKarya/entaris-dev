@@ -69,6 +69,7 @@ import systemAccountsRouter from '../../routes/systemAccounts';
 import usersRouter from '../../routes/users';
 import temporaryDeliveryNotesRouter from '../../routes/temporaryDeliveryNotes';
 import vendorDepositsRouter from '../../routes/vendorDeposits';
+import warehousesRouter from '../../routes/warehouses';
 import { signActor, type ActorClaims } from './actorSigner';
 import { createCapUser } from './rbacFixture';
 import type { Tx } from './routeHarness';
@@ -117,12 +118,12 @@ const ROUTES: readonly ApiMount[] = [
   ['/temporary-delivery-notes', requirePerm('delivery_order'), temporaryDeliveryNotesRouter],
   ['/inventory', open, inventoryRouter],
   ['/stock-opname', requirePerm('stock_opname'), stockOpnameRouter],
+  ['/warehouses', requireWrite('warehouse'), warehousesRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
   ['/notifications', open, notificationsRouter],
   ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],
   ['/system-accounts', requireWrite('settings'), systemAccountsRouter],
   ['/settings', open, settingsRouter],
-  ['/payment-requests', open, paymentRequestsRouter],
   ['/sales-orders', requirePerm('sales_order'), salesOrdersRouter],
   ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
   ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],

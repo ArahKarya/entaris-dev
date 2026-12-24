@@ -150,6 +150,8 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Belum bisa disetujui: permintaan dari klien AI di cloud hanya dijalankan selama sambungannya berlaku. {0} Pengajuan tetap menunggu, dan masih bisa ditolak.": "Cannot be approved yet: a request of an AI client in the cloud only runs while its connection is valid. {0} The request keeps waiting and can still be rejected.",
   "Sambungan klien AI di cloud yang mengajukan ini sudah dicabut.": "The connection of the AI client in the cloud that submitted this has been revoked.",
   "Pengaju berhak tinggi, dan klien AI di cloud yang mengajukan ini belum diizinkan super-admin untuknya.": "The requester has high rights, and a super-admin has not allowed the AI client in the cloud that submitted this to work for them.",
+  "Chat grup hanya stok dan status dokumen": "Group chats only get stock and document status",
+  "Satu panggilan tool per kiriman": "One tool call per request",
   "Eksekusi gagal: {0}": "Execution failed: {0}",
   "{0} sudah disetujui, tetapi gagal dijalankan: {1} Belum ada yang tercatat, dan permintaannya tetap menunggu.": "{0} was approved but could not be carried out: {1} Nothing was recorded, and the request still waits.",
   "{0} telah disetujui dan dijalankan{1}.": "{0} was approved and executed{1}.",

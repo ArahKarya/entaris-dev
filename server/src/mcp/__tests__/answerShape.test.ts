@@ -76,7 +76,9 @@ describe('P10: old answer fields are unchanged for level Langsung', () => {
       card: { kind: 'approval', title: 'Menunggu persetujuan', summary: 'Menunggu persetujuan.', href: '/approvals', status: 'Pending', entityId: 'apr-1' },
     };
     expect(r.isError).toBe(false);
-    expect(r.structuredContent).toEqual({ ...before, sumber: 'luar' });
+    expect(r.structuredContent).toEqual({
+      ...before, sumber: 'luar', langkah_berikutnya: [{ tool: 'appr_request_get', args: { id: 'apr-1' }, untuk: expect.stringContaining('menunggu persetujuan') }],
+    });
   });
 
   it('4xx', async () => {
