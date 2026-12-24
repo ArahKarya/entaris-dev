@@ -278,13 +278,14 @@ SO/Penawaran/Proforma yang totalnya berbeda bila dihitung ulang, untuk diumumkan
   ```bash
   docker compose run --rm app sh -c "cd /app/server && npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261202000000_sales_doc_total_check/migration.sql && npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261202000000_sales_doc_total_check_loose.sql"
   ```
-- **VALIDATE** hanya setelah akuntan meninjau dan membatalkan atau memperbaiki dokumen negatif yang
-  masih aktif (keputusan #10):
-  ```sql
-  ALTER TABLE sales_invoices VALIDATE CONSTRAINT sales_invoices_grand_total_nonneg_check;
-  ALTER TABLE quotations VALIDATE CONSTRAINT quotations_grand_total_nonneg_check;
-  ALTER TABLE sales_orders VALIDATE CONSTRAINT sales_orders_grand_total_nonneg_check;
-  ALTER TABLE proforma_invoices VALIDATE CONSTRAINT proforma_invoices_grand_total_nonneg_check;
+  SQL ini memasang ulang keempatnya sebagai NOT VALID, jadi tabel yang sudah divalidasi harus
+  divalidasi lagi.
+- **VALIDATE** hanya lewat skrip `e11-sales-total-validate`, setelah akuntan dan pemilik menyetujui run
+  itu. Skrip memvalidasi per tabel, hanya tabel yang tidak punya dokumen negatif aktif, dan mendaftar
+  dokumen yang masih menahan tabel lain (keputusan #10). Sampai semua tabel divalidasi, cek "Constraint
+  database wajib" kuning. Dry-run (tidak mengubah apa pun):
+  ```bash
+  node dist/scripts/repair/e11-sales-total-validate.js --out <berkas>.csv
   ```
 
 ## Backup rutin
