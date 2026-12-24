@@ -218,6 +218,31 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 
 `sign()` memakai `uuidgen`/`openssl` (macOS/Linux). Setiap `$(sign)` membuat nonce baru; mengulang header yang sama akan ditolak (`actor_nonce_replayed`).
 
+### Mengirim foto atau PDF (`att_upload_link`)
+
+Body `/mcp` dibatasi 256 KB, jadi berkas di atas ±180 KB dikirim lewat tautan:
+
+1. Panggil `att_upload_link` dengan `referenceType`, `referenceId`, `fileName`, `mimeType` (dan `fileSize` dalam byte bila tahu). Hasilnya `data.url`, berlaku 5 menit dan sekali pakai. Bila `PUBLIC_BASE_URL` di server kosong, url-nya relatif: tambahkan `ENTARIS_URL` di depannya.
+2. Kirim **isi berkas mentah** ke url itu, tanpa header Authorization, bukan formulir dan bukan base64:
+
+```bash
+curl -T nota.jpg "$URL_UNGGAH"
+```
+
+3. `201` = terlampir (jawaban memuat `id` lampiran). Selain itu tidak ada yang tersimpan:
+
+| Jawaban | Arti |
+|---|---|
+| `400 UPLOAD_TYPE_MISMATCH` | isi berkas bukan `mimeType` yang diminta; minta tautan baru |
+| `401 UPLOAD_LINK_INVALID` | tautan salah atau lewat 5 menit; minta tautan baru |
+| `403 UPLOAD_NOT_ALLOWED` | token dicabut, Akses AIRA atau levelnya berubah sejak tautan dibuat |
+| `410 UPLOAD_LINK_USED` | tautan sudah dipakai, atau unggahan lain ke tautan ini masih berjalan |
+| `413 UPLOAD_TOO_LARGE` | lebih besar dari `maxBytes` (paling besar 5 MB); kecilkan berkasnya |
+| `415 UPLOAD_NOT_RAW` | dikirim sebagai formulir atau JSON |
+| `503 UPLOAD_NOT_ALLOWED` | AIRA sedang dimatikan Admin, atau pilihan pengamannya sedang tidak terbaca |
+
+Tautan adalah kredensial sementara: jangan ditampilkan ke pengguna atau ditulis ke log.
+
 ## 6. Alur persetujuan (uji akhir)
 
 1. Pengguna level Standar meminta tindakan kritis lewat chat; hasil tool `pending_approval` + teks konfirmasi.
@@ -238,7 +263,7 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `400 actor_mixed` | satu kiriman memuat panggilan dari lebih dari satu orang; tidak ada yang dijalankan. Kirim panggilan tiap orang dalam permintaan terpisah |
 | `429 token_attempts_limited` | terlalu banyak token tak dikenal dari alamat ini; periksa token di konfigurasi klien. Token yang benar tetap diterima |
 | `429 rate_limited` | lebih dari batas per menit (lihat `Retry-After`); naikkan batas token bila perlu |
-| `413 payload_too_large` | body > 256 KB; kecilkan argumen |
+| `413 payload_too_large` | body > 256 KB; kecilkan argumen. Untuk berkas pakai `att_upload_link` (bagian 5) |
 | Tool tidak muncul di `tools/list` | level AIRA `Baca saja`, role tak punya izin modul/capability, tool dinonaktifkan di override, atau mode ringkas aktif (pakai `cari_tool`) |
 | Hasil `isError` "Argumen tidak valid" | enum/wajib salah; baca `dokumen_tool` |
 | Hasil `pending_approval` padahal ingin langsung | level `Standar` (kritis dan tulis di luar draf dan langkah ringan selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
