@@ -16,7 +16,8 @@
  *   gate in MIGRATION.md; once the accountant corrects the SO total the SJ cancels;
  * - the quotation sweeper leaves an older negative Sent quotation out instead of failing the batch:
  *   the positive overdue one expires and the positive expiring one is notified;
- * - the four constraints exist NOT VALID with the Cancelled clause, and the health check is ok.
+ * - the four constraints exist NOT VALID with the Cancelled clause, and the health check warns that
+ *   they are not validated yet (e11-sales-total-validate).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient, type RootType } from '@prisma/client';
@@ -282,7 +283,7 @@ d('sales document totals (E4-R12, PR-8.V2)', () => {
     });
   });
 
-  it('the four constraints exist NOT VALID with the Cancelled clause and the health check is ok', async () => {
+  it('the four constraints exist NOT VALID with the Cancelled clause and the health check is yellow', async () => {
     await inTx(async (tx) => {
       const rows = await tx.$queryRaw<Array<{ table: string; name: string; validated: boolean; def: string }>>`
         SELECT c.relname AS "table", k.conname AS "name", k.convalidated AS "validated", pg_get_constraintdef(k.oid) AS "def"
@@ -296,7 +297,7 @@ d('sales document totals (E4-R12, PR-8.V2)', () => {
         expect(r.def).toMatch(/grand_total >= \(?0\)?.*OR.*status.*'Cancelled'/);
         expect(r.def).toContain('NOT VALID');
       }
-      expect(await checkRequiredConstraints()).toMatchObject({ name: 'Required Database Constraints', status: 'ok', count: 0 });
+      expect(await checkRequiredConstraints()).toMatchObject({ name: 'Required Database Constraints', status: 'warning', count: 4 });
     });
   });
 });

@@ -118,9 +118,10 @@ describe('checkRequiredTriggers', () => {
 });
 
 describe('checkRequiredConstraints', () => {
-  const all = () => REQUIRED_CONSTRAINTS.map((c) => ({ table: c.table, name: c.name }));
+  const all = (pending: readonly string[] = []) => REQUIRED_CONSTRAINTS
+    .map((c) => ({ table: c.table, name: c.name, validated: !pending.includes(c.table), definition: '' }));
 
-  it('is ok when the four sales document total constraints exist', async () => {
+  it('is ok when the four sales document total constraints exist and are validated', async () => {
     db.queryRaw.mockResolvedValue(all());
     const r = await checkRequiredConstraints();
     expect(r).toMatchObject({ name: 'Required Database Constraints', status: 'ok', count: 0, fixable: false });
@@ -133,5 +134,25 @@ describe('checkRequiredConstraints', () => {
     expect(r.status).toBe('error');
     expect(r.details).toEqual([{ table: 'sales_orders', name: 'sales_orders_grand_total_nonneg_check', problem: 'missing' }]);
     expect(r.message).toMatch(/^1 constraint database hilang; total dokumen penjualan bisa negatif\..*MIGRATION\.md/);
+  });
+
+  it('warns about each constraint that is not validated, and names the script', async () => {
+    db.queryRaw.mockResolvedValue(all(['sales_invoices', 'quotations']));
+    const r = await checkRequiredConstraints();
+    expect(r).toMatchObject({ status: 'warning', count: 2, fixable: false });
+    expect(r.details).toEqual([
+      { table: 'sales_invoices', name: 'sales_invoices_grand_total_nonneg_check', problem: 'not-validated' },
+      { table: 'quotations', name: 'quotations_grand_total_nonneg_check', problem: 'not-validated' },
+    ]);
+    expect(r.message).toMatch(/^2 constraint database belum divalidasi: .*e11-sales-total-validate/);
+    expect(translateMessage(r.message, 'en')).toMatch(/^2 database constraints are not validated yet: .*e11-sales-total-validate/);
+  });
+
+  it('a missing constraint stays an error next to constraints that are not validated', async () => {
+    db.queryRaw.mockResolvedValue(all(['sales_invoices', 'quotations', 'proforma_invoices']).filter((c) => c.table !== 'sales_orders'));
+    const r = await checkRequiredConstraints();
+    expect(r).toMatchObject({ status: 'error', count: 4 });
+    expect(r.message).toMatch(/^1 constraint database hilang dan 3 belum divalidasi; total dokumen penjualan bisa negatif\./);
+    expect(translateMessage(r.message, 'en')).toMatch(/^1 database constraints are missing and 3 are not validated yet; sales document totals can become negative\./);
   });
 });
