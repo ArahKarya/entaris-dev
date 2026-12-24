@@ -20,6 +20,7 @@ import { receiptLineBillingView } from '../services/purchaseBilling';
 import { APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
+import { OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { AIRA_EXECUTION_IN_FLIGHT, AIRA_NEEDS_CHECK, RESOLVE_CHECK_OUTCOMES, resolveNeedsCheck } from '../mcp/needsCheck';
 
 const router = Router();
@@ -328,13 +329,15 @@ router.post('/requests', async (req: AuthRequest, res) => {
 // (AIRA_EXECUTION_IN_FLIGHT); 403 when the approver may not decide this request
 // (services/approvalAuthority.ts: own request, other required role, no approvals right) or lacks a
 // right the document needs (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN; a manual
-// production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); every other failure,
+// production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); 503 when the COMMIT got no
+// answer (OUTCOME_UNCERTAIN: a 4xx would say that nothing happened); every other failure,
 // PERIOD_LOCKED included, stays 400.
 const FORBIDDEN_DECISION_CODES: ReadonlySet<string> = new Set([
   APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_ROLE_REQUIRED,
   PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
 ]);
-function decisionStatus(code: string | undefined): 400 | 403 | 409 {
+function decisionStatus(code: string | undefined): 400 | 403 | 409 | 503 {
+  if (code === OUTCOME_UNCERTAIN) return 503;
   if (code && FORBIDDEN_DECISION_CODES.has(code)) return 403;
   return code === STALE_STATUS || code === APPROVAL_BUSY || code === AIRA_NEEDS_CHECK || code === AIRA_EXECUTION_IN_FLIGHT ? 409 : 400;
 }

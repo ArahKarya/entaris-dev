@@ -21,6 +21,8 @@ import {
   rotateSigningSecret,
   toPublicToken,
 } from '../../mcp/tokenService';
+import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
+import { resolveUncertainCall } from '../../mcp/retry';
 
 const router = Router();
 router.use(requireCap('rbac.manage'));
@@ -200,7 +202,7 @@ router.post('/console', async (req: AuthRequest, res) => {
 const CallsQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
-  decision: z.enum(['allowed', 'queued', 'denied', 'error', 'inflight']).optional(),
+  decision: z.enum(['allowed', 'queued', 'denied', 'error', 'inflight', 'uncertain']).optional(),
   tool: z.string().max(100).optional(),
   tokenId: z.string().max(64).optional(),
   actor: z.string().max(100).optional(),
@@ -252,6 +254,22 @@ router.get('/calls', async (req, res) => {
     return res.json({ data, total, page: q.page, limit: q.limit });
   } catch (error) {
     return handleRouteError(res, error, 'GET /ai/mcp/calls', 'Gagal mengambil riwayat panggilan.');
+  }
+});
+
+const ResolveCallSchema = z.object({ outcome: z.enum(RESOLVE_CHECK_OUTCOMES), notes: z.string().max(2000).optional() });
+
+// A person closes an uncertain call: recorded, or not recorded (its key may run again).
+router.post('/calls/:id/resolve', async (req: AuthRequest, res) => {
+  if (req.user!.via) return res.status(403).json({ error: 'Panggilan yang belum pasti hanya ditutup orang di Entaris.' });
+  const body = validateBody(ResolveCallSchema, req.body, res);
+  if (!body) return;
+  try {
+    const result = await resolveUncertainCall({ callId: req.params.id as string, outcome: body.outcome, userId: req.user!.userId, note: body.notes });
+    if (!result) return res.status(404).json({ error: 'Panggilan tidak ditemukan.' });
+    return res.json({ ok: true, ...result });
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /ai/mcp/calls/:id/resolve', 'Gagal menutup panggilan.');
   }
 });
 

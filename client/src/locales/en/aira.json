@@ -126,7 +126,8 @@
       "queued": "Awaiting approval",
       "denied": "Denied",
       "error": "Error",
-      "inflight": "Processing"
+      "inflight": "Processing",
+      "uncertain": "Uncertain"
     },
     "copy": {
       "copied": "{{what}} copied.",
@@ -159,6 +160,12 @@
         "duration": "Duration",
         "approval": "Approval"
       },
+      "close": {
+        "sudah_tercatat": "Recorded",
+        "belum_tercatat": "Not recorded"
+      },
+      "closed": "Call closed.",
+      "closeFailed": "Failed to close the call.",
       "via": "via {{channel}}",
       "open": "Open",
       "searchLabel": "Search tools",

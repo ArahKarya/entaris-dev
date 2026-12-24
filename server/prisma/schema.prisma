@@ -4233,7 +4233,7 @@ model McpToken {
   @@map("mcp_tokens")
 }
 
-/// Riwayat panggilan MCP (satu baris per tools/call). idempotencyKey unik per token (replay).
+/// Riwayat panggilan MCP (satu baris per tools/call). idempotencyKey = `<actorUserId>:<kunci agen>`, unik per token (replay).
 model McpCallLog {
   id             String   @id @default(uuid())
   tokenId        String   @map("token_id")
@@ -4243,14 +4243,14 @@ model McpCallLog {
   tool           String
   risk           String
   argsHash       String   @map("args_hash")
-  /// allowed | queued | denied | error | inflight
+  /// allowed | queued | denied | error | inflight | uncertain (outcome unknown; its key never runs again)
   decision       String
   httpStatus     Int?     @map("http_status")
   durationMs     Int      @default(0) @map("duration_ms")
   approvalId     String?  @map("approval_id")
   error          String?
   idempotencyKey String?  @map("idempotency_key")
-  /// hasil pertama (untuk replay idempotency); hanya diisi bila idempotencyKey ada
+  /// hasil pertama (untuk replay idempotency); diisi bila idempotencyKey ada, atau bila jawaban yang hilang ditemukan lagi
   resultJson     Json?    @map("result_json")
   /// `ref` dari actor assertion (panel chat: `<sessionId>:<turnId>`), untuk korelasi panggilan per giliran
   ref            String?

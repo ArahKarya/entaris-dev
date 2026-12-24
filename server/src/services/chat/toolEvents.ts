@@ -50,7 +50,7 @@ export function toolLabel(name: string): string {
   return `${VERB[t.risk] ?? 'Menjalankan'} ${clause.charAt(0).toLowerCase()}${clause.slice(1)}…`;
 }
 
-const endState = (decision: string): ToolProgress['state'] => (decision === 'error' || decision === 'denied' ? 'error' : 'done');
+const endState = (decision: string): ToolProgress['state'] => (['error', 'denied', 'uncertain'].includes(decision) ? 'error' : 'done');
 
 export interface CollectedCall {
   name: string;

@@ -126,7 +126,8 @@
       "queued": "Menunggu persetujuan",
       "denied": "Ditolak",
       "error": "Galat",
-      "inflight": "Diproses"
+      "inflight": "Diproses",
+      "uncertain": "Belum pasti"
     },
     "copy": {
       "copied": "{{what}} disalin.",
@@ -159,6 +160,12 @@
         "duration": "Durasi",
         "approval": "Persetujuan"
       },
+      "close": {
+        "sudah_tercatat": "Sudah tercatat",
+        "belum_tercatat": "Belum tercatat"
+      },
+      "closed": "Panggilan ditutup.",
+      "closeFailed": "Gagal menutup panggilan.",
       "via": "via {{channel}}",
       "open": "Buka",
       "searchLabel": "Cari tool",

@@ -59,6 +59,16 @@ export async function claimApprovalDecision(
 }
 
 /**
+ * Whether an error at COMMIT is the database's own answer (a deferred trigger, a deadlock), so nothing
+ * was saved. Without one (the connection was lost) the COMMIT may have gone through. An SQLSTATE always
+ * has a digit; EPIPE of a lost connection does not.
+ */
+export function isDatabaseAnswer(error: unknown): boolean {
+  const e = error as { code?: unknown; meta?: { code?: unknown }; cause?: { code?: unknown } } | null;
+  return [e?.code, e?.meta?.code, e?.cause?.code].some((c) => typeof c === 'string' && /^(?!08|57P|P1)(?=.*\d)[0-9A-Z]{5}$/.test(c));
+}
+
+/**
  * Prisma's interactive-transaction error (P2028): the transaction timed out or could not start,
  * typically while waiting on the request row another decision holds.
  */

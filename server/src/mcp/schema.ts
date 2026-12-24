@@ -56,10 +56,12 @@ function objectSchema(params: ToolParam[]): JsonSchema {
 export const IDEMPOTENCY_PROP: JsonSchema = {
   type: 'string',
   maxLength: 100,
-  description: 'Opsional: kunci idempotensi. Pemanggilan ulang dengan kunci sama mengembalikan hasil pertama (tidak menjalankan ulang).',
+  description: 'Opsional: kunci pengulangan, unik per transaksi. Panggilan ulang yang persis sama mengembalikan hasil pertama (tidak menjalankan ulang).',
 };
 
-/** JSON Schema input satu tool. Tool write/critical mendapat argumen opsional `idempotencyKey`. */
+const CHECKED_PROP: JsonSchema = { type: 'boolean', description: 'true sesudah data diperiksa karena jawaban needs_check.' };
+
+/** JSON Schema input satu tool. Tool write/critical mendapat argumen opsional `idempotencyKey` dan `sudahDicek`. */
 export function inputSchemaFor(tool: ToolDef): JsonSchema {
   let schema: JsonSchema;
   if (tool.params?.length) {
@@ -69,7 +71,7 @@ export function inputSchemaFor(tool: ToolDef): JsonSchema {
     schema = objectSchema(props);
   }
   if (tool.risk !== 'read') {
-    const properties = { ...(schema.properties as Record<string, JsonSchema>), idempotencyKey: IDEMPOTENCY_PROP };
+    const properties = { ...(schema.properties as Record<string, JsonSchema>), idempotencyKey: IDEMPOTENCY_PROP, sudahDicek: CHECKED_PROP };
     schema = { ...schema, properties };
   }
   return schema;

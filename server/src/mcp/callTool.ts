@@ -8,7 +8,10 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { emitCall } from './callBus';
 import { buildCard, type CardHint } from './cards';
 import { buildIdentityBlock, neutralizeUserText, type IdentityChannel } from '../ai/identityBlock';
-import { claimIdempotency, finishClaimed, hashArgs, recordCall, releaseClaim, type CallDecision } from './callLog';
+import {
+  claimIdempotency, findEarlierCalls, finishClaimed, hashArgs, markChecked, openCall, recordCall, releaseClaim, routeKeyOf,
+  type CallDecision, type EarlierCalls, type IdempotencyClaim,
+} from './callLog';
 import type { ActorContext } from './context';
 import { callHandler, ArgsError, missingRequired, validateArgs } from './execute';
 import { findBadIds, formatBadIds } from './idShape';
@@ -16,9 +19,10 @@ import { findMissingIds, formatMissingIds } from './idExists';
 import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './meta';
 import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
-import { queueToolCall } from './queue';
+import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
 import { neutralizeDeep } from './resultSource';
+import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
 import { allowedToolsFor, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 
 export interface CallContext {
@@ -34,7 +38,7 @@ interface Outcome {
   approvalId?: string;
   error?: string;
   card?: CardHint;
-  /** id baris mcp_call_logs bila sudah dicatat oleh klaim idempotensi. */
+  /** id baris mcp_call_logs bila sudah ditulis runDomainTool. */
   logId?: string;
 }
 
@@ -46,6 +50,17 @@ function errorResult(message: string, extra: Record<string, unknown> = {}): Agen
 
 function toCallToolResult(r: AgentResult): CallToolResult {
   return { content: [{ type: 'text', text: r.text }], structuredContent: r.structured, isError: r.isError };
+}
+
+const isUsableKey = (v: unknown): v is string => typeof v === 'string' && v.length >= 1 && v.length <= 100;
+
+/**
+ * Arguments of a tool in panggil_tool; the two retry arguments also count beside `args`. A key there
+ * that cannot be used is ignored, as before it counted: some engines fill unused fields with null.
+ */
+function innerArgs(outer: Record<string, unknown>): Record<string, unknown> {
+  const { idempotencyKey, sudahDicek } = outer;
+  return { ...(isUsableKey(idempotencyKey) ? { idempotencyKey } : {}), ...(sudahDicek === undefined ? {} : { sudahDicek }), ...(isPlainObject(outer.args) ? outer.args : {}) };
 }
 
 /** The result as the agent may read it: text from the data cannot pose as an identity block or turn marker. */
@@ -62,7 +77,6 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
   let args = isPlainObject(rawArgs) ? rawArgs : {};
   let risk = 'read';
   let out: Outcome;
-  let idemKey: string | undefined;
   const ref = ctx.actor.ref;
   if (ref) emitCall({ phase: 'start', ref, tool: name === 'panggil_tool' && typeof args.tool === 'string' ? args.tool : name });
 
@@ -75,11 +89,10 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
         toolName = 'panggil_tool';
       } else {
         toolName = inner;
-        args = isPlainObject(args.args) ? args.args : {};
+        args = innerArgs(args);
         const r = await runDomainTool(ctx, toolName, args);
         out = r.outcome;
         risk = r.risk;
-        idemKey = r.idemKey;
       }
     } else if (name === 'pratinjau_tool') {
       // Dicatat atas nama pratinjau_tool (risk read): tidak ada yang dijalankan.
@@ -90,16 +103,15 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
       const r = await runDomainTool(ctx, name, args);
       out = r.outcome;
       risk = r.risk;
-      idemKey = r.idemKey;
     }
   } catch (err) {
     logger.error({ err, tool: toolName }, 'MCP: tools/call gagal tak terduga');
     out = { result: errorResult('Terjadi kesalahan internal saat memproses tool. Coba lagi; bila berulang hubungi admin.'), decision: 'error', error: err instanceof Error ? err.message : String(err) };
   }
 
-  // Panggilan ber-idempotencyKey sudah dicatat oleh runDomainTool (klaim) — jangan duplikasi.
+  // Baris yang sudah ditulis runDomainTool tidak diduplikasi.
   let callId: string | undefined = out.logId;
-  if (!idemKey) {
+  if (!callId) {
     callId = await recordCall({
       tokenId: ctx.token.id,
       actorUserId: ctx.actor.id,
@@ -138,7 +150,9 @@ interface CheckedCall {
   entry: ToolEntry;
   verdict: Exclude<CallVerdict, { decision: 'deny' }>;
   args: Record<string, unknown>;
-  idempotencyKey: unknown;
+  idempotencyKey?: string;
+  /** The agent says it checked the data of an earlier uncertain call. */
+  checked: boolean;
 }
 
 /** Tool aktif, tier + RBAC, argumen wajib dan valid: sama untuk panggilan dan pratinjau. */
@@ -164,8 +178,8 @@ async function checkDomainCall(
     return { ok: false, risk: tool.risk, outcome: { result: errorResult(msg), decision: 'denied', error: verdict.reason } };
   }
 
-  const { idempotencyKey, ...args } = rawArgs;
-  if (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || idempotencyKey.length < 1 || idempotencyKey.length > 100)) {
+  const { idempotencyKey, sudahDicek, ...args } = rawArgs;
+  if (idempotencyKey !== undefined && !isUsableKey(idempotencyKey)) {
     return { ok: false, risk: tool.risk, outcome: { result: errorResult('idempotencyKey harus teks 1-100 karakter.'), decision: 'error', httpStatus: 400, error: 'bad_idempotency_key' } };
   }
   const missing = missingRequired(tool, args);
@@ -183,11 +197,14 @@ async function checkDomainCall(
   if (badIds.length) {
     return { ok: false, risk: tool.risk, outcome: { result: errorResult(`Argumen tidak valid: ${formatBadIds(badIds)}.`), decision: 'error', httpStatus: 400, error: 'invalid_id' } };
   }
-  const missingIds = await findMissingIds(tool, args);
-  if (missingIds.length) {
-    return { ok: false, risk: tool.risk, outcome: { result: errorResult(`Argumen tidak valid: ${formatMissingIds(missingIds)}.`), decision: 'error', httpStatus: 404, error: 'id_not_found' } };
-  }
-  return { ok: true, call: { entry, verdict, args, idempotencyKey } };
+  return { ok: true, call: { entry, verdict, args, idempotencyKey: tool.risk === 'read' ? undefined : idempotencyKey, checked: String(sudahDicek) === 'true' } };
+}
+
+/** Separate from checkDomainCall: a repeated delete gets its first answer, not "ID not found". */
+async function missingIdOutcome({ tool }: ToolEntry, args: Record<string, unknown>): Promise<Outcome | null> {
+  const missing = await findMissingIds(tool, args);
+  if (!missing.length) return null;
+  return { result: errorResult(`Argumen tidak valid: ${formatMissingIds(missing)}.`), decision: 'error', httpStatus: 404, error: 'id_not_found' };
 }
 
 async function previewDomainTool(ctx: CallContext, rawArgs: Record<string, unknown>): Promise<Outcome> {
@@ -198,21 +215,81 @@ async function previewDomainTool(ctx: CallContext, rawArgs: Record<string, unkno
   const checked = await checkDomainCall(ctx, name, isPlainObject(rawArgs.args) ? rawArgs.args : {});
   if (!checked.ok) return checked.outcome;
   const { entry, verdict, args } = checked.call;
+  const missing = await missingIdOutcome(entry, args);
+  if (missing) return missing;
   const structured = (await buildPreview(entry.tool, verdict.decision, args)) as unknown as Record<string, unknown>;
   return { result: neutralized({ isError: false, structured, text: '' }), decision: 'allowed' };
 }
 
-async function runDomainTool(
-  ctx: CallContext,
-  name: string,
-  rawArgs: Record<string, unknown>,
-): Promise<{ outcome: Outcome; risk: string; idemKey?: string }> {
+function withFields(result: AgentResult, fields: Record<string, unknown>): AgentResult {
+  const structured = { ...result.structured, ...fields };
+  return { ...result, structured, text: JSON.stringify(structured) };
+}
+
+/** Answer to a key that was used before. Nothing runs. */
+async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' }>, name: string, readTool: string): Promise<Outcome> {
+  if (claim.kind === 'reused') {
+    const message = 'idempotencyKey ini sudah Anda pakai untuk tool atau argumen lain. Tidak ada yang dijalankan. Pakai kunci baru untuk transaksi baru, atau kirim ulang panggilan lama persis seperti semula.';
+    return { result: errorResult(message, { code: 'IDEMPOTENCY_KEY_REUSED' }), decision: 'denied', httpStatus: 409, error: 'idempotency_key_reused' };
+  }
+  if (claim.kind === 'inflight') {
+    return { result: errorResult('Panggilan dengan idempotencyKey ini sedang diproses. Coba lagi sebentar.'), decision: 'error', httpStatus: 409, error: 'idempotency_inflight' };
+  }
+  let stored = claim.row.resultJson as Record<string, unknown> | null;
+  if (claim.kind === 'unknown') {
+    const fate = await fateOf(claim.row);
+    if (fate.kind === 'running') {
+      return { result: errorResult('Panggilan dengan idempotencyKey ini masih berjalan. Tunggu sebentar, lalu kirim ulang persis sama untuk mendapat hasilnya.'), decision: 'error', httpStatus: 409, error: 'idempotency_inflight' };
+    }
+    if (fate.kind === 'unknown') {
+      if (claim.row.decision === 'inflight') await finishClaimed(claim.row.id, { decision: 'uncertain', durationMs: claim.row.durationMs, error: 'process_lost' });
+      return { result: needsCheckResult({ error: 'Hasil panggilan ini belum pasti; tidak dijalankan lagi.', readTool, keyed: true }), decision: 'error', httpStatus: 409, error: 'needs_check' };
+    }
+    const card = buildCard(name, fate.result.structured);
+    const result = card ? withFields(fate.result, { card }) : fate.result;
+    await settleRecorded(claim.row, { ...fate, result });
+    stored = result.structured;
+  }
+  const body = { ...(stored ?? { ok: true }), replayed: true };
+  return { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: 'idempotent_replay' };
+}
+
+interface LookBack {
+  earlier: EarlierCalls;
+  /** Warning about the calls the agent says it checked. */
+  afterCheck?: string;
+}
+
+/** Earlier calls that matter to this one. With `sudahDicek` they are marked checked and hold nothing any more. */
+async function lookBack(q: Parameters<typeof findEarlierCalls>[0], checked: boolean, readTool: string): Promise<LookBack> {
+  let past: LookBack = { earlier: { unknown: [] } };
+  try {
+    past = { earlier: await findEarlierCalls(q) };
+    if (checked) {
+      past = { ...past, afterCheck: await checkedWarning(past.earlier.unknown, readTool) };
+      await markChecked(past.earlier.unknown);
+    }
+  } catch (err) {
+    if (q.keyed) throw err;
+    // As before this lookup existed: a call without a key does not depend on the call log.
+    logger.error({ err, tool: q.tool }, 'MCP: riwayat panggilan tidak terbaca; panggilan tanpa kunci tetap dijalankan');
+  }
+  return past;
+}
+
+type DomainRun = { outcome: Outcome; risk: string };
+
+async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<string, unknown>): Promise<DomainRun> {
   const started = Date.now();
   const checked = await checkDomainCall(ctx, name, rawArgs);
   if (!checked.ok) return { risk: checked.risk, outcome: checked.outcome };
-  const { entry: { tool }, verdict, args, idempotencyKey } = checked.call;
+  const { entry, args, idempotencyKey } = checked.call;
+  const { tool } = entry;
+  if (tool.risk === 'read') {
+    return { risk: tool.risk, outcome: withCard(name, (await missingIdOutcome(entry, args)) ?? (await execute(ctx, checked.call))) };
+  }
 
-  const baseLog = {
+  const log = {
     tokenId: ctx.token.id,
     actorUserId: ctx.actor.id,
     channel: ctx.actor.channel,
@@ -222,93 +299,102 @@ async function runDomainTool(
     durationMs: 0,
     ref: ctx.actor.ref ?? null,
   };
-  const useIdem = typeof idempotencyKey === 'string' && tool.risk !== 'read';
-  let claimId: string | undefined;
-  if (useIdem) {
-    const claim = await claimIdempotency({ ...baseLog, decision: 'inflight', idempotencyKey });
-    if (claim.kind === 'replay') {
-      const stored = claim.row.resultJson as Record<string, unknown> | null;
-      const body = { ...(stored ?? { ok: true }), replayed: true };
-      return {
-        risk: tool.risk,
-        idemKey: undefined,
-        outcome: { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: 'idempotent_replay' },
-      };
-    }
-    if (claim.kind === 'inflight') {
-      return { risk: tool.risk, outcome: { result: errorResult('Panggilan dengan idempotencyKey ini sedang diproses. Coba lagi sebentar.'), decision: 'error', httpStatus: 409, error: 'idempotency_inflight' } };
-    }
-    claimId = claim.logId;
+  const readTool = readToolFor(tool);
+  let rowId: string | undefined;
+  if (idempotencyKey) {
+    const claim = await claimIdempotency({ ...log, decision: 'inflight', idempotencyKey });
+    if (claim.kind !== 'claimed') return { risk: tool.risk, outcome: await answerSeenKey(claim, name, readTool) };
+    rowId = claim.logId;
   }
 
-  const finish = async (o: Outcome): Promise<{ outcome: Outcome; risk: string; idemKey?: string }> => {
-    o.result = neutralized(o.result);
-    if (!o.result.isError) {
-      const card = buildCard(name, o.result.structured);
-      if (card) {
-        const structured = { ...o.result.structured, card };
-        o.card = card;
-        o.result = { ...o.result, structured, text: JSON.stringify(structured) };
-      }
+  const finish = async (raw: Outcome): Promise<DomainRun> => {
+    const o = withCard(name, raw);
+    if (rowId && idempotencyKey && o.result.isError && o.decision !== 'uncertain') {
+      // Penolakan pasti: lepas klaim, catat sebagai baris biasa.
+      await releaseClaim(rowId);
+      return { outcome: o, risk: tool.risk };
     }
-    if (claimId) {
-      // Hanya hasil sukses/antrian yang dikunci untuk replay; gagal → lepas klaim, catat sebagai baris biasa.
-      const keep = !o.result.isError;
-      if (keep) {
-        await finishClaimed(claimId, {
-          decision: o.decision, httpStatus: o.httpStatus, durationMs: Date.now() - started, approvalId: o.approvalId, error: o.error,
-          resultJson: o.result.structured as never,
-          card: o.card as never,
-        });
-        o.logId = claimId;
-        return { outcome: o, risk: tool.risk, idemKey: idempotencyKey as string };
-      }
-      await releaseClaim(claimId);
+    if (rowId) {
+      await finishClaimed(rowId, {
+        decision: o.decision, httpStatus: o.httpStatus, durationMs: Date.now() - started, approvalId: o.approvalId, error: o.error,
+        ...(idempotencyKey ? { resultJson: o.result.structured as never } : {}),
+        card: o.card as never,
+      });
     }
-    return { outcome: o, risk: tool.risk };
+    return { outcome: { ...o, logId: rowId }, risk: tool.risk };
   };
 
+  let past: LookBack;
   try {
-    if (verdict.decision === 'queue') {
+    past = await lookBack({ actorUserId: ctx.actor.id, tool: name, argsHash: log.argsHash, keyed: !!idempotencyKey, excludeId: rowId }, checked.call.checked, readTool);
+    if (!checked.call.checked && past.earlier.unknown.length) {
+      return await finish({ result: await heldResult(past.earlier.unknown[0], readTool, !!idempotencyKey), decision: 'error', httpStatus: 409, error: 'needs_check' });
+    }
+    const missing = await missingIdOutcome(entry, args);
+    if (missing) return await finish(missing);
+  } catch (err) {
+    if (rowId) await releaseClaim(rowId); // nothing ran yet
+    throw err;
+  }
+
+  if (!rowId && checked.call.verdict.decision === 'execute') rowId = await openCall({ ...log, decision: 'inflight' });
+  const routeKey = rowId && routeKeyOf({ id: rowId, actorUserId: ctx.actor.id, idempotencyKey: idempotencyKey ?? null });
+  const outcome = await execute(ctx, checked.call, routeKey);
+  const peringatan = outcome.result.isError ? undefined : [past.afterCheck, warningFor(past.earlier, readTool)].filter(Boolean).join(' ');
+  return finish(peringatan ? { ...outcome, result: withFields(outcome.result, { peringatan }) } : outcome);
+}
+
+function withCard(name: string, o: Outcome): Outcome {
+  const card = o.result.isError ? null : buildCard(name, o.result.structured);
+  return card ? { ...o, card, result: withFields(o.result, { card }) } : o;
+}
+
+/** Queues the call or runs its route. Never throws; an outcome nobody knows is `uncertain`. */
+async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idempotencyKey }: CheckedCall, routeKey?: string): Promise<Outcome> {
+  const queued = verdict.decision === 'queue';
+  const uncertain = (error: string, res?: { status: number; structured: Record<string, unknown> }): Outcome => ({
+    result: needsCheckResult({
+      error, readTool: queued ? APPROVAL_LIST_TOOL : readToolFor(tool), keyed: !!idempotencyKey, extra: res?.structured,
+      ...(queued || res ? {} : { lead: MAY_STILL_RUN }),
+    }),
+    decision: 'uncertain', httpStatus: res?.status, error,
+  });
+  try {
+    if (queued) {
       const q = await queueToolCall({
         tool, args,
         actor: { id: ctx.actor.id, fullName: ctx.actor.fullName, role: ctx.actor.role, airaJabatan: ctx.actor.airaJabatan },
         tokenName: ctx.token.name, channel: ctx.actor.channel, ref: ctx.actor.ref,
-        ...(typeof idempotencyKey === 'string' ? { idempotencyKey } : {}),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
       });
-      const structured = {
-        ok: true,
-        status: 'pending_approval',
-        approvalId: q.approvalId,
-        confirm: q.confirm,
-        message: 'Belum dijalankan. Permintaan menunggu persetujuan manusia di Entaris (menu Persetujuan). Beritahu pengguna bahwa permintaan sudah diajukan; hasilnya akan diproses setelah disetujui.',
-      };
-      return finish({ result: { isError: false, structured, text: JSON.stringify(structured) }, decision: 'queued', approvalId: q.approvalId });
+      return { result: pendingApproval(q.approvalId, q.confirm), decision: 'queued', approvalId: q.approvalId };
     }
 
     const res = await callHandler({
       tool, args,
       actor: { id: ctx.actor.id, role: ctx.actor.role },
-      tokenName: ctx.token.name, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref,
+      tokenName: ctx.token.name, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, idempotencyKey: routeKey,
     });
     const formatted = formatHandlerResult(res, undefined, { tool, args });
+    const error = res.ok ? undefined : String(formatted.structured.error ?? '');
+    const code = res.body.kind === 'json' && isPlainObject(res.body.data) ? res.body.data.code : undefined;
+    if (tool.risk !== 'read' && !res.ok && isUncertainFailure(res.status, typeof code === 'string' ? code : undefined)) {
+      return uncertain(error ?? '', { status: res.status, structured: formatted.structured });
+    }
     const decision: CallDecision = res.status === 401 || res.status === 403 ? 'denied' : res.status >= 500 ? 'error' : 'allowed';
-    return finish({
-      result: formatted,
-      decision,
-      httpStatus: res.status,
-      error: res.ok ? undefined : String(formatted.structured.error ?? ''),
-    });
+    return { result: formatted, decision, httpStatus: res.status, error };
   } catch (err) {
     if (err instanceof ArgsError) {
-      return finish({ result: errorResult(err.message), decision: 'error', httpStatus: 400, error: err.message });
+      return { result: errorResult(err.message), decision: 'error', httpStatus: 400, error: err.message };
     }
+    const reason = err instanceof Error ? err.message : String(err);
     const aborted = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-    logger.error({ err, tool: name }, 'MCP: eksekusi handler gagal');
-    return finish({
+    logger.error({ err, tool: tool.name }, 'MCP: eksekusi handler gagal');
+    if (tool.risk !== 'read') return { ...uncertain(aborted ? 'Sistem tidak merespons tepat waktu.' : 'Koneksi ke layanan Entaris terputus sebelum ada jawaban.'), error: reason };
+    return {
       result: errorResult(aborted ? 'Sistem tidak merespons tepat waktu. Operasi mungkin belum selesai; periksa datanya sebelum mengulang.' : 'Gagal menghubungi layanan Entaris. Coba lagi.'),
       decision: 'error',
-      error: err instanceof Error ? err.message : String(err),
-    });
+      error: reason,
+    };
   }
 }
