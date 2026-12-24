@@ -16,18 +16,26 @@ export interface OauthAddresses {
 /** Whether this version can switch the feature on at all. Asks no database, so anonymous requests cost nothing while it cannot. */
 export const isOauthInstalled = (): boolean => AIRA_FEATURES.cloud_oauth.installed;
 
+/** The addresses while the feature is on; null when it is off or cannot be read. /mcp asks the kill switch itself. */
+export async function cloudAddresses(): Promise<OauthAddresses | null> {
+  if (!isOauthInstalled() || !(await isAiraFeatureOn('cloud_oauth'))) return null;
+  const issuer = publicOrigin();
+  return issuer ? { issuer, resource: `${issuer}/mcp` } : null;
+}
+
 /** The addresses while cloud clients may connect; null when the feature or AIRA is off, or cannot be read. */
 export async function activeOauth(): Promise<OauthAddresses | null> {
-  if (!isOauthInstalled()) return null;
   try {
-    if (!(await isAiraFeatureOn('cloud_oauth')) || !(await isAiraOn())) return null;
+    const addresses = await cloudAddresses();
+    return addresses && (await isAiraOn()) ? addresses : null;
   } catch (err) {
     logger.error({ err }, 'OAuth: keadaan fitur tidak terbaca, dianggap mati');
     return null;
   }
-  const issuer = publicOrigin();
-  return issuer ? { issuer, resource: `${issuer}/mcp` } : null;
 }
+
+/** For the 401 of /mcp (RFC 9728): where a client learns how to ask for permission. */
+export const resourceMetadataUrl = ({ issuer }: OauthAddresses): string => `${issuer}/.well-known/oauth-protected-resource/mcp`;
 
 export const protectedResourceMetadata = ({ issuer, resource }: OauthAddresses) => ({
   resource,
