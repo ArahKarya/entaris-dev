@@ -6,6 +6,13 @@ export interface SearchRequest {
   tools: string[];
 }
 
+/** One request per line: "request | tools that would do the job". */
+export const parseRequests = (lines: string): SearchRequest[] =>
+  lines.trim().split('\n').map((line) => {
+    const [query, tools] = line.split(' | ');
+    return { query, tools: tools.split(' ') };
+  });
+
 /** Five searches that went wrong with the old ranking: the right tool came 25th to 48th, or not at all. */
 export const KNOWN_MISSES: SearchRequest[] = [
   { query: 'invoice penjualan', tools: ['si_create'] },

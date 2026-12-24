@@ -11,11 +11,12 @@ import {
 } from './fixtures/toolSearchRequests';
 import { SHORT_REQUESTS } from './fixtures/toolSearchShort';
 import { SPOKEN_REQUESTS } from './fixtures/toolSearchSpoken';
+import { STORY_REQUESTS } from './fixtures/toolSearchStories';
 
 /** The 60 requests of the plan. */
 const FIRST_SIXTY = [...TUNING_REQUESTS, ...FORMER_HELD_OUT];
 const BATCHES: Record<string, SearchRequest[]> = {
-  more: MORE_REQUESTS, third: THIRD_BATCH, 'every tenth tool': EVERY_TENTH_TOOL, ...SHORT_REQUESTS, ...SPOKEN_REQUESTS,
+  more: MORE_REQUESTS, third: THIRD_BATCH, 'every tenth tool': EVERY_TENTH_TOOL, ...SHORT_REQUESTS, ...SPOKEN_REQUESTS, ...STORY_REQUESTS,
 };
 const TUNED = [...FIRST_SIXTY, ...PASSIVE_AND_DELETE, ...Object.values(BATCHES).flat()];
 
@@ -30,7 +31,7 @@ interface Found { total: number; tools: Array<{ name: string; risk: string }>; h
 const search = (args: Record<string, unknown>) => cariTool(ALL, args).structured as unknown as Found;
 const names = (query: string, limit = 5): string[] => search({ query, limit }).tools.map((t) => t.name);
 
-/** A hundred searches on a busy machine. */
+/** A hundred searches, or the first one, which reads the whole registry, on a busy machine. */
 const SLOW = 30_000;
 
 const missed = (requests: SearchRequest[]) =>
@@ -46,7 +47,7 @@ describe('cari_tool: the right tool in the first five', () => {
 
   it.each(KNOWN_MISSES)('"$query"', ({ query, tools }) => {
     expect(names(query).filter((n) => tools.includes(n)).length).toBeGreaterThan(0);
-  });
+  }, SLOW);
 
   // All of these were used for tuning, so they guard against a step back and nothing more. How well the
   // search does is measured with requests that are kept out of this repository (the plan asks for 90%).
@@ -85,6 +86,24 @@ describe('cari_tool: how it reads a request', () => {
     ['kirim pesanan yang belum dikirim', ['send', 'order', 'sent']],
     ['cetak invoice buat pelanggan', ['download', 'invoice', 'customer']],
   ])('"%s"', (query, concepts) => {
+    expect(requestOf(query)).toEqual(concepts);
+  });
+
+  it.each([
+    ['the customer decides on a quotation', 'pelanggan keberatan dengan harganya', ['reject', 'quotation', 'customer']],
+    ['a list of what was decided stays a list', 'penawaran yang sudah ditolak pelanggan', ['quotation', 'rejected', 'customer']],
+    ['the paper is wanted, not the person', 'kirim file invoice ke wa pelanggan', ['download', 'document', 'invoice', 'customer']],
+    ['a photo to attach is no paper to pass on', 'lampirkan file invoice', ['upload', 'attachment', 'invoice']],
+    ['the fields of a new record', 'tambah pelanggan baru, telepon 0812, NPWP 01', ['create', 'customer']],
+    ['a contact is a record of its own', 'tambah nomor telepon pelanggan', ['create', 'phone', 'contact', 'customer']],
+    ['what falls due, on our side', 'minggu depan harus bayar siapa saja', ['due', 'payable', 'schedule', 'read']],
+    ['a payment to make is no question', 'transfer 5 juta ke supplier besok', ['transfer', 'juta', 'supplier', 'create']],
+    ['goods that become other goods', '10 ton gabah jadi 6 ton beras', ['production', 'create']],
+    ['goods that are bought together', 'beli 5 ton gabah dan 2 ton jagung', ['purchase', 'goods', 'create']],
+    ['out of the register', 'mesin ini sudah tidak dipakai lagi', ['delete', 'update', 'machine']],
+    ['a habit is no removal', 'pelanggan yang tidak pesan lagi', ['customer', 'order']],
+    ['a period that must stay as it is', 'data bulan lalu jangan diubah', ['lock', 'period', 'update']],
+  ])('%s: "%s"', (_rule, query, concepts) => {
     expect(requestOf(query)).toEqual(concepts);
   });
 

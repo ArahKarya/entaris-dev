@@ -248,5 +248,5 @@ describe('POST /mcp (HTTP gates)', () => {
     const doc = await call('dokumen_tool', { name: 'si_create' });
     expect(doc.inputSchema).toMatchObject({ type: 'object', required: expect.arrayContaining(['date', 'partyId', 'items']) });
     expect(doc.markdown).toContain('si_create');
-  });
+  }, 30_000); // the first search reads the whole registry
 });

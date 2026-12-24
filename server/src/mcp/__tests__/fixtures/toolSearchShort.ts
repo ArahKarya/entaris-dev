@@ -4,18 +4,12 @@
 // then became tuning material; "first score" is what it found at that moment. The author of the ranking wrote them.
 // Names of people and companies are invented.
 
-import type { SearchRequest } from './toolSearchRequests';
-
-const parse = (lines: string): SearchRequest[] =>
-  lines.trim().split('\n').map((line) => {
-    const [query, tools] = line.split(' | ');
-    return { query, tools: tools.split(' ') };
-  });
+import { parseRequests, type SearchRequest } from './toolSearchRequests';
 
 /** Name of the batch -> its requests. */
 export const SHORT_REQUESTS: Record<string, SearchRequest[]> = {
   // first score 100 of 108
-  'documents and lists': parse(`
+  'documents and lists': parseRequests(`
 buat penawaran untuk toko baru | quot_create
 revisi penawaran yang masih draft | quot_update
 penawaran yang ditolak pelanggan | quot_list quot_reject quot_stats
@@ -126,7 +120,7 @@ bank balance | get_cash_position
 sales return | sret_create sret_list
 `),
   // first score 87 of 101
-  'tasks and questions': parse(`
+  'tasks and questions': parseRequests(`
 pelanggan pesan 100 kg kopi, tolong dibuatkan ordernya | so_create
 tolong kirimkan penawaran ini ke klien | quot_send
 SO mana yang belum ada surat jalannya | so_list so_summary
@@ -230,7 +224,7 @@ add supplier | party_create
 print delivery order | doc_pdf_get
 `),
   // first score 92 of 103
-  'all modules': parse(`
+  'all modules': parseRequests(`
 mau bikin order penjualan | so_create
 tolong ubah penawaran yang kemarin | quot_update
 barang pesanan sudah siap, terbitkan surat jalan | so_generate_do do_create
@@ -336,7 +330,7 @@ start production | prod_draft_create
 machine is broken | gm_wo_create
 `),
   // first score 95 of 98
-  'two to five words': parse(`
+  'two to five words': parseRequests(`
 catat order dari pelanggan lewat WA | so_create
 batalkan pesanan pelanggan | so_cancel
 berapa pesanan yang masuk minggu ini | so_list so_summary
@@ -437,7 +431,7 @@ reject payment request | payreq_reject
 fixed asset list | fa_list
 `),
   // first score 72 of 77
-  'daily work': parse(`
+  'daily work': parseRequests(`
 tolong bikinkan pesanan penjualan untuk Bu Rina | so_create
 cek invoice penjualan nomor 0091 | si_get si_list
 ubah tanggal jatuh tempo invoice pelanggan | si_update

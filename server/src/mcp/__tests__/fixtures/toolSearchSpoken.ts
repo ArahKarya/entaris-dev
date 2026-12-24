@@ -4,18 +4,12 @@
 // then became tuning material; "first score" is what it found at that moment. The author of the ranking wrote them.
 // Names of people and companies are invented.
 
-import type { SearchRequest } from './toolSearchRequests';
-
-const parse = (lines: string): SearchRequest[] =>
-  lines.trim().split('\n').map((line) => {
-    const [query, tools] = line.split(' | ');
-    return { query, tools: tools.split(' ') };
-  });
+import { parseRequests, type SearchRequest } from './toolSearchRequests';
 
 /** Name of the batch -> its requests. */
 export const SPOKEN_REQUESTS: Record<string, SearchRequest[]> = {
   // first score 85 of 108, with the first version of the ranking
-  'chat language': parse(`
+  'chat language': parseRequests(`
 tolong buatin SO buat toko makmur | so_create
 bikinkan PO beras 5 ton ke pak budi | po_create
 SJ yg blm jadi invoice apa aja | do_pending rpt_dash_pending_do do_list
@@ -126,7 +120,7 @@ convert quotation to invoice | quot_convert_payload si_create
 low stock items | rpt_dash_stock_alerts gi_low_stock inv_items_list
 `),
   // first score 92 of 113
-  'situations': parse(`
+  'situations': parseRequests(`
 mau jual 50 karung ke CV Sentosa, bikin pesanannya | so_create
 barang sudah dikirim, sekarang tagih pelanggannya | si_create
 faktur nomor 0123 sudah lunas belum | si_get si_list search_global party_open_invoices
@@ -241,7 +235,7 @@ create a credit note for returned goods | sret_create
 employee advance not settled yet | payreq_advances_ledger payreq_advances_summary
 `),
   // first score 83 of 106
-  'other words': parse(`
+  'other words': parseRequests(`
 ada orderan masuk dari warung bu sri 20 sak | so_create
 edit SO yang tadi, tambahin 5 karung | so_update
 SO sudah oke, lanjut proses | so_submit
@@ -350,7 +344,7 @@ new employee cash advance | payreq_create
 remind me which bills are due next week | get_payable_schedule rpt_dash_upcoming_due
 `),
   // first score 42 of 48
-  'tools nobody asked for yet': parse(`
+  'tools nobody asked for yet': parseRequests(`
 uang muka pelanggan yang sudah kita kembalikan apa saja | cdep_refund_list
 penjualan yang HPP-nya belum tuntas | cogs_backfill_list cogs_backfill_summary
 hapus catatan kunjungan pelanggan | crm_activity_delete
@@ -401,7 +395,7 @@ minta uang muka kita kembali dari supplier | vdep_refund
 catatan refund dari vendor | vdep_refund_list
 `),
   // first score 43 of 50
-  'said in passing': parse(`
+  'said in passing': parseRequests(`
 tolong catatkan penjualan ke pak Hasan 10 karung | si_create so_create
 kirim 30 karung ke Toko Rejeki besok pagi | do_create so_generate_do so_create
 ada pesanan yang belum dikirim nggak | so_list so_summary
@@ -454,7 +448,7 @@ who hasn't paid yet | rpt_aging rpt_dash_overdue get_receivable_schedule si_list
 send goods to customer | do_create so_generate_do
 `),
   // first score 84 of 100
-  'longer sentences': parse(`
+  'longer sentences': parseRequests(`
 bu Ani mau ambil 15 karung minggu depan, tolong dicatat dulu pesanannya | so_create
 barusan ada telepon dari calon pelanggan minta daftar harga | inq_create crm_activity_create quot_create
 surat jalan sudah ditandatangani, lanjut buat invoicenya | si_create
@@ -557,7 +551,7 @@ profit by product | rpt_profitability_sku rpt_hpp
 show me overdue receivables | rpt_dash_overdue rpt_aging get_receivable_schedule
 `),
   // first score 57 of 69
-  'told as a story': parse(`
+  'told as a story': parseRequests(`
 Pak Surya mau beli 2 ton pelet, tolong bikinkan penawarannya dulu | quot_create
 penawaran buat Pak Surya jadi, dia setuju, tolong diproses | quot_accept quot_convert_payload so_create
 barangnya sudah diambil pembeli tadi pagi, bikin surat jalannya | do_create so_generate_do
@@ -629,7 +623,7 @@ how much cash do we have right now | get_cash_position
 customer is returning 3 bags | sret_create
 `),
   // first score 81 of 91
-  'mixed': parse(`
+  'mixed': parseRequests(`
 tolong buatkan invoice untuk PT Sinar Jaya | si_create
 invoice ini batal, pelanggannya tidak jadi beli | si_cancel
 pesanan mana yang harus dikirim hari ini | so_list

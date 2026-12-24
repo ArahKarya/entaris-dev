@@ -1,6 +1,7 @@
 // Turns a sentence, a tool name or a description into the concepts of toolSearchWords.ts: chat spelling,
 // Indonesian and English affixes, typos, and whether a passive asks for an action or describes a state.
 
+import { situated } from './toolSearchSituations';
 import { ACTION_CONCEPTS, AHEAD, AMOUNT, CHAT_SPELLING, CONCEPTS_OF_WORD, STATE_OF_ACTION, STOP, TIME } from './toolSearchWords';
 
 const MAX_PHRASE = 4;
@@ -95,11 +96,14 @@ function tokensOf(text: string): Token[] {
   return words.map((word) => ({ word, root: known(word) ? word : rootOf(word) ?? word }));
 }
 
+/** "surat jalannya" is "surat jalan", though "jalan" alone is in no list. */
+const POSSESSIVE = /(?<=\p{L}{3})(?:nya|ku|mu)$/u;
+
 /** The longest known phrase that starts here, by its words as written or by their roots. */
 function phraseIn(tokens: Token[], at: number): { end: number; text: string } | undefined {
   for (let length = Math.min(MAX_PHRASE, tokens.length - at); length > 1; length--) {
     const part = tokens.slice(at, at + length);
-    const text = [part.map((t) => t.word), part.map((t) => t.root)].map((w) => w.join(' ')).find(known);
+    const text = [part.map((t) => t.word), part.map((t) => t.word.replace(POSSESSIVE, '')), part.map((t) => t.root)].map((w) => w.join(' ')).find(known);
     if (text) return { end: at + length, text };
   }
   return undefined;
@@ -113,15 +117,18 @@ function phraseAcross(tokens: Token[], at: number): { end: number; text: string 
   return phrase && { end: next[phrase.end - 1].index + 1, text: phrase.text };
 }
 
+const asksWhoIn = (before: Token[]) => before.slice(-4).some((t) => t.word === 'siapa' || t.word === 'who');
+
 function meaning(token: Token, before: Token[]): string[] {
   if (STOP.has(token.root)) return [];
   const previous = before[before.length - 1]?.word ?? '';
+  if (/^\d+$/.test(token.word)) return [];
   const root = previous === 'be' ? rootOf(token.word) ?? token.root : token.root;
   const concepts = CONCEPTS_OF_WORD.get(root);
   if (!concepts) return [root];
   // "cetak invoice buat pelanggan": after another task, "buat" is "for".
   if (token.word === 'buat' && before.some((t) => CONCEPTS_OF_WORD.get(t.root)?.some((c) => isAction(c) && c !== 'read'))) return [];
-  const asksWho = before.slice(-4).some((t) => t.word === 'siapa' || t.word === 'who');
+  const asksWho = asksWhoIn(before);
   if (asksWho && concepts.some((c) => TRACED.has(c))) return ['audit'];
   if (asksWho && concepts.includes('approve')) return MAY.has(previous) ? ['approval', 'rule'] : ['approval', 'audit'];
   if (token.word === token.root) return concepts;
@@ -133,12 +140,17 @@ function meaning(token: Token, before: Token[]): string[] {
   return isPastTense(token.word) && previous !== 'be' ? [...concepts.filter((c) => !isAction(c)), ...states] : concepts;
 }
 
+function meaningOfPhrase(text: string, before: Token[]): string[] {
+  const concepts = CONCEPTS_OF_WORD.get(text) ?? [];
+  return asksWhoIn(before) && concepts.every((c) => TRACED.has(c)) && concepts.length > 0 ? ['audit'] : concepts;
+}
+
 /** The concepts in order of appearance; a word without a concept stands for itself. */
 function conceptsIn(tokens: Token[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < tokens.length; ) {
     const phrase = phraseIn(tokens, i) ?? phraseAcross(tokens, i);
-    out.push(...(phrase ? CONCEPTS_OF_WORD.get(phrase.text) ?? [] : meaning(tokens[i], tokens.slice(0, i))));
+    out.push(...(phrase ? meaningOfPhrase(phrase.text, tokens.slice(0, i)) : meaning(tokens[i], tokens.slice(0, i))));
     i = phrase?.end ?? i + 1;
   }
   return [...new Set(out)];
@@ -147,11 +159,18 @@ function conceptsIn(tokens: Token[]): string[] {
 /** What a tool name, a description or a hint is about. */
 export const conceptsOf = (text: string): string[] => conceptsIn(tokensOf(text));
 
-/** What a request asks for: its concepts, and the task when it leaves the verb out. */
+/** What a request asks for: its concepts, the task when it leaves the verb out, and what they mean together. */
 export function requestOf(text: string): string[] {
   const tokens = tokensOf(text);
+  const words = tokens.map((t) => t.word);
+  return situated({ text: words.join(' '), words, concepts: withTask(text, tokens) });
+}
+
+function withTask(text: string, tokens: Token[]): string[] {
   const all = conceptsIn(tokens);
-  const concepts = all.filter((c) => c !== 'mistake');
+  // "salah catat pembayaran, hapus": what went wrong is not the task.
+  const undone = all.includes('mistake') && (all.includes('delete') || all.includes('cancel'));
+  const concepts = all.filter((c) => c !== 'mistake' && !(undone && c === 'create'));
   const first = concepts[0];
   if (concepts.some(isAction)) {
     // Opens with a task and stays one: "kirim pesanan yang belum terkirim".
