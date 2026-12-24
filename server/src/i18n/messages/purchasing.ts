@@ -212,6 +212,7 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Gagal mengambil baris yang bisa diretur.": "Failed to load the lines that can be returned.",
   "Gagal mengambil detail retur pembelian.": "Failed to load the purchase return.",
   "Retur Pembelian dari {0} menunggu persetujuan Anda.{1}": "Purchase return from {0} is waiting for your approval.{1}",
+  "Retur Pembelian {0} senilai Rp {1} dari {2} menunggu persetujuan Anda.{3}": "Purchase return on {0} of Rp {1} from {2} is waiting for your approval.{3}",
   "Gagal menyimpan retur pembelian.": "Failed to save the purchase return.",
   "Gagal membatalkan retur pembelian.": "Failed to cancel the purchase return.",
   "Payload retur pembelian tidak valid: {0}": "Invalid purchase return payload: {0}",

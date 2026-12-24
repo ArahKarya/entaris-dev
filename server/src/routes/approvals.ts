@@ -12,6 +12,7 @@ import { applyResubmit, productionRunResubmitAllowed, productionRunResubmitCostE
 import { PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN } from '../services/production/productionCostContext';
 import { negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { purchaseInvoiceTotalsView } from '../services/purchaseInvoiceCalc';
+import { salesReturnApprovalView } from '../services/salesReturnApprovalView';
 import { CreatePurchaseInvoiceBaseSchema } from '../utils/schemas';
 import { APPROVAL_BUSY } from '../services/approvalClaim';
 import { STALE_STATUS } from '../utils/cancelClaim';
@@ -258,9 +259,10 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
         logger.warn({ err, requestId: request.id }, 'approval three-way match failed (ignored)');
       }
     }
+    const salesReturn = await salesReturnApprovalView(prisma, request, req.user!);
     res.json({
       sttLines, stts, requestAttachments: requestAtt, supplier, priceHistory,
-      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch,
+      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch, salesReturn,
       comparison: buildApprovalComparison(request),
     });
   } catch (error) {

@@ -265,7 +265,7 @@ export async function returnDraftToEditable(
   return res.count > 0;
 }
 
-/** Simpan alasan gagal posting pada draft (best-effort, hanya selagi Draft / PendingApproval). */
-export async function recordDraftError(db: Pick<Tx, 'productionRunDraft'>, id: string, message: string) {
-  await db.productionRunDraft.updateMany({ where: { id, status: 'Draft' }, data: { lastError: message } });
+/** Stores why a draft was not posted: by its id while it is a Draft, or by its request while that waits for approval. */
+export async function recordDraftError(db: Pick<Tx, 'productionRunDraft'>, draft: { id: string } | { approvalRequestId: string }, message: string): Promise<void> {
+  await db.productionRunDraft.updateMany({ where: { ...draft, status: 'id' in draft ? 'Draft' : 'PendingApproval' }, data: { lastError: message } });
 }

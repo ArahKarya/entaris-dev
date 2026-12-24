@@ -87,8 +87,10 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     queryFn: async () => (await api.get(`/approvals/requests/${focusRequestId}`)).data,
     enabled: !!focusRequestId && focusHandledRef.current !== focusRequestId,
     retry: false,
+    gcTime: 0, // its status may have changed when it is opened again
   });
   useEffect(() => {
+    if (!focusRequestId) focusHandledRef.current = null; // the same link opens it again
     if (focusReq && focusRequestId && focusHandledRef.current !== focusRequestId) {
       focusHandledRef.current = focusRequestId;
       setStatus((focusReq.status as StatusKey) ?? 'Pending');
@@ -151,7 +153,8 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
       return (await api.post(`/approvals/requests/${id}/approve`, { notes })).data;
     },
     onSuccess: (data: any) => {
-      toast.success(data?.createdDocument ? t('panel.toast.approvedWithDocument', { number: data.createdDocument.number }) : t('panel.toast.approved'));
+      if (data?.forwardedTo) toast.warning(t('panel.toast.forwarded'));
+      else toast.success(data?.createdDocument ? t('panel.toast.approvedWithDocument', { number: data.createdDocument.number }) : t('panel.toast.approved'));
       invalidateAll();
     },
     onError: (e: any) => {
@@ -167,8 +170,9 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
   const resolveCheckMut = useMutation({
     mutationFn: async ({ id, outcome }: { id: string; outcome: 'sudah_tercatat' | 'belum_tercatat' }) =>
       (await api.post(`/approvals/requests/${id}/resolve-check`, { outcome })).data,
-    onSuccess: (data: { status?: string }) => {
-      toast.success(t(data?.status === 'Approved' ? 'panel.toast.resolvedRecorded' : 'panel.toast.resolvedNotRecorded'));
+    onSuccess: (data: { status?: string; forwardedTo?: string }) => {
+      if (data?.forwardedTo) toast.warning(t('panel.toast.forwarded'));
+      else toast.success(t(data?.status === 'Approved' ? 'panel.toast.resolvedRecorded' : 'panel.toast.resolvedNotRecorded'));
       invalidateAll();
     },
     onError: (e: unknown) => toast.error((e as { response?: { data?: { error?: string } } })?.response?.data?.error || t('panel.toast.resolveFailed')),

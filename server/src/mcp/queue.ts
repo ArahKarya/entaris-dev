@@ -15,7 +15,7 @@ import { redactSecrets } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
-import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from './constants';
 
@@ -33,7 +33,8 @@ export interface QueuedToolPayload {
   channel: string | null;
   ref?: string;
   idempotencyKey?: string;
-  result?: { status: number; at: string; summary: unknown; facts?: PostedFacts };
+  /** `approvalId`: the route made a request for the document instead of the document. */
+  result?: { status: number; at: string; summary: unknown; approvalId?: string; facts?: PostedFacts };
   /** The guard option this request comes from: only a person decides it (approvalAuthority.assertPersonDecides). */
   [HUMAN_ONLY_FIELD]?: AiraSwitchKey;
 }
@@ -137,6 +138,8 @@ export interface ApprovedExecution {
   ok: boolean;
   status?: number;
   docNumber?: string;
+  /** The route made this request for the document; the document does not exist yet. */
+  forwardedTo?: string;
   error?: string;
   /** The handler's error `code` (e.g. PERIOD_CLOSED), when it sent one. */
   code?: string;
@@ -158,9 +161,9 @@ export function isUncertainFailure(status: number, code: string | undefined): bo
   return status === 409 && (code === IDEMPOTENCY_NEEDS_CHECK || code === IDEMPOTENCY_IN_FLIGHT);
 }
 
-/** Document id and number from a handler's answer (or the claim body that stored it). */
+/** Document id and number from a handler's answer (or the claim body that stored it); none for a 202, which made no document. */
 export function pickRef(data: unknown): { id?: string; number?: string } {
-  if (!data || typeof data !== 'object') return {};
+  if (!data || typeof data !== 'object' || documentRequestOf(data)) return {};
   const o = data as Record<string, unknown>;
   const inner = (o.request && typeof o.request === 'object' ? (o.request as Record<string, unknown>) : o);
   const number = [inner.documentNumber, inner.invoiceNumber, inner.poNumber, inner.runNumber, inner.number, inner.doNumber, inner.draftNumber]
@@ -229,10 +232,10 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
     };
   }
   const answer = res.body.kind === 'json' ? res.body.data : null;
-  const ref = pickRef(answer);
+  const [ref, forwardedTo] = [pickRef(answer), documentRequestOf(answer)];
   const next: QueuedToolPayload = {
     ...payload,
-    result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data) },
+    result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data), ...(forwardedTo ? { approvalId: forwardedTo } : {}) },
   };
-  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, payload: next, answer };
+  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, forwardedTo, payload: next, answer };
 }

@@ -10,7 +10,7 @@ import { validateBody } from '../../utils/validate';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { effectiveTools, getTool, riskToTier } from '../../ai/registry';
 import type { ToolDef, ToolTier } from '../../ai/types';
-import { isAutoOnBooks } from '../../mcp/toolPolicy';
+import { DOCUMENT_APPROVAL_TOOLS, isAutoOnBooks } from '../../mcp/toolPolicy';
 import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES, readAiraSwitches } from '../../services/airaSwitches';
 import { airaSetting, setAiraOn } from '../../services/airaKillSwitch';
 import { ToolSettingsQuery, listToolSettings } from '../../mcp/toolSettings';
@@ -33,7 +33,8 @@ const requireCapForPage = (req: AuthRequest, res: Response, next: NextFunction) 
   req.query.page === undefined ? next() : requireCap('rbac.manage')(req, res, next);
 
 // GET /api/ai/config/tools — daftar tool (registry + override) = status efektif. With `page`: one page
-// of small rows for the settings screen, with filters (mcp/toolSettings.ts).
+// of small rows for the settings screen, with filters (mcp/toolSettings.ts). documentApproval: for a
+// role without approval.bypass the approval of the document is the one must_approve asks for.
 router.get('/tools', requireCapForPage, async (req, res) => {
   try {
     if (req.query.page !== undefined) {
@@ -43,7 +44,7 @@ router.get('/tools', requireCapForPage, async (req, res) => {
     }
     const overrides = await prisma.aiToolConfig.findMany();
     const map = new Map(overrides.map((o) => [o.toolName, { enabled: o.enabled, tier: o.tier }]));
-    return res.json(effectiveTools(map));
+    return res.json(effectiveTools(map).map((t) => ({ ...t, documentApproval: DOCUMENT_APPROVAL_TOOLS.has(t.name) })));
   } catch (error) {
     return handleRouteError(res, error, 'GET /ai/config/tools', 'Gagal mengambil daftar tool.');
   }

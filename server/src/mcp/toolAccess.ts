@@ -8,7 +8,8 @@ import type { EffectiveTool } from '../ai/types';
 import { readAiraSwitches, type AiraSwitchKey } from '../services/airaSwitches';
 import { can, hasCap } from '../services/permissionService';
 import { hasUncertainCall } from './callLog';
-import { decideTool, touchesBooks, type PolicyVerdict } from './toolPolicy';
+import { needsApproval } from '../services/approvalGate';
+import { decideTool, DOCUMENT_APPROVAL_TOOLS, touchesBooks, type PolicyVerdict } from './toolPolicy';
 
 /** Modul registry yang tidak ada di taksonomi RBAC (terbuka bagi user login; handler yang menjaga). */
 const OPEN_MODULES = new Set(['notifications', 'attachments', 'payment_request', 'chat_history']);
@@ -45,8 +46,13 @@ export async function roleMayCall(role: string, tool: EffectiveTool): Promise<bo
   return true;
 }
 
+/** Whether the route of `tool` will ask for approval of the document when this role calls it. */
+export const asksDocumentApproval = async (role: string, tool: string): Promise<boolean> => DOCUMENT_APPROVAL_TOOLS.has(tool) && (await needsApproval(role));
+
 export interface AllowedTool extends ToolEntry {
   decision: 'execute' | 'queue';
+  /** It runs, and its route makes a request for the document. */
+  awaitsDocument?: true;
 }
 
 export type CallVerdict =
@@ -55,7 +61,7 @@ export type CallVerdict =
   /** The options cannot be read: no write runs, so a guard that is on is never skipped. */
   | { decision: 'retry' }
   /** `heldBy`: the option that holds the call, also one that would wait anyway; only a person decides that request. */
-  | { decision: 'execute' | 'queue'; brief?: true; heldBy?: AiraSwitchKey; keyRequired: boolean };
+  | { decision: 'execute' | 'queue'; brief?: true; awaitsDocument?: true; heldBy?: AiraSwitchKey; keyRequired: boolean };
 
 /**
  * What ONE call comes to: the policy (mcp/toolPolicy.ts), the actor's rights, then the options that hold any level's calls.
@@ -70,7 +76,8 @@ export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id:
   }
   // Of the reads only one in a group chat depends on an option (grup_ringkas).
   const { on, readable } = await readAiraSwitches(prisma);
-  const own = decideTool({ tool, pinned, ...levelOf(actor), guards: on, args });
+  const documentApproval = await asksDocumentApproval(actor.role, tool.name);
+  const own = decideTool({ tool, pinned, ...levelOf(actor), documentApproval, guards: on, args });
   if (own.decision === 'deny') return own;
   if (!(await roleMayCall(actor.role, tool))) return { decision: 'deny', reason: 'rbac' };
   if (tool.risk === 'read') return { ...own, keyRequired: false };
@@ -88,10 +95,11 @@ export async function allowedToolsFor(actor: ActorForAccess, entries?: ToolEntry
   const { on } = await readAiraSwitches(prisma);
   const out: AllowedTool[] = [];
   for (const e of all) {
-    const own = decideTool({ ...e, ...levelOf(actor), guards: on });
+    const documentApproval = await asksDocumentApproval(actor.role, e.tool.name);
+    const own = decideTool({ ...e, ...levelOf(actor), documentApproval, guards: on });
     if (own.decision === 'deny') continue;
     if (!(await roleMayCall(actor.role, e.tool))) continue;
-    out.push({ ...e, decision: own.decision });
+    out.push({ ...e, ...own });
   }
   return out;
 }

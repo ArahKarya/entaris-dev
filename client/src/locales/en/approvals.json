@@ -73,7 +73,8 @@
       "needsCheck": "The AIRA run ended without a certain answer. The request moved to the Needs check tab.",
       "resolvedRecorded": "Marked as already recorded; it will not run again.",
       "resolvedNotRecorded": "Back to Pending. Approve it again to run it.",
-      "resolveFailed": "Could not resolve the check."
+      "resolveFailed": "Could not resolve the check.",
+      "forwarded": "Approved and passed on for approval of the document. Not recorded yet: approve the document request as well."
     },
     "needsCheckHint": "The run was cut off and may already be recorded. Check the data first: if it is there, choose Already recorded; if not, choose Not recorded and approve again.",
     "reasonDialog": {
@@ -217,6 +218,18 @@
       "reason": "Reason:",
       "note": "Estimated values; recomputed from the source document when approved."
     },
+    "salesReturn": {
+      "invoice": "Invoice",
+      "reason": "Reason:",
+      "items": "Returned goods",
+      "restock": "Goes back into stock",
+      "restockTo": "Goes back into stock: {{warehouse}}",
+      "otherWarehouse": "Not the warehouse the goods came from: {{warehouse}}",
+      "noRestock": "Not restocked",
+      "loading": "Loading the goods and return value…",
+      "unavailable": "The goods and value of this return could not be loaded. Close and open it again; if it stays empty, check its Invoice before you decide.",
+      "submittedValue": "Value when submitted: {{value}}."
+    },
     "selfDecision": {
       "title": "Your own request",
       "description": "Approving your own request requires a reason of at least {{min}} characters. The reason is recorded in the audit trail.",
@@ -233,7 +246,9 @@
     "heldAfterUncertain": "The outcome of the previous AIRA call to this tool is uncertain, so this request waits for you. Before approving, check whether the transaction is already recorded.",
     "arguments": "Arguments",
     "requesterFallback": "the requester",
-    "runNote": "When approved, the request runs as {{actor}} (their role's permissions + normal approval rules). Rejected = nothing runs."
+    "runNote": "When approved, the request runs as {{actor}} (their role's permissions + normal approval rules). Rejected = nothing runs.",
+    "forwarded": "Passed on for approval of the document. Nothing is recorded until the document request is approved.",
+    "openForwarded": "Open the document request"
   },
   "origin": {
     "submitted": "Submitted through AIRA",

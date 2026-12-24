@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { submitRun, markPosted, returnDraft, notify, db, tx, txLog, commitError } = vi.hoisted(() => {
+const { submitRun, markPosted, draftError, returnDraft, notify, db, tx, txLog, commitError } = vi.hoisted(() => {
   // Writes inside the decision's transaction go to `tx`; `txLog` records whether each transaction
   // committed or rolled back. Nothing may write through `db` outside a transaction.
   const tx: any = {
@@ -24,7 +24,7 @@ const { submitRun, markPosted, returnDraft, notify, db, tx, txLog, commitError }
       }
     },
   };
-  return { submitRun: vi.fn(), markPosted: vi.fn(), returnDraft: vi.fn(), notify: vi.fn(), db, tx, txLog, commitError };
+  return { submitRun: vi.fn(), markPosted: vi.fn(), draftError: vi.fn(), returnDraft: vi.fn(), notify: vi.fn(), db, tx, txLog, commitError };
 });
 vi.mock('../notificationService', () => ({ notifyAdmins: vi.fn(), notifyUsers: (...a: unknown[]) => notify(...a) }));
 vi.mock('../productionRunSubmit', () => ({ submitProductionRunInTx: (...a: unknown[]) => submitRun(...a) }));
@@ -32,6 +32,7 @@ vi.mock('../productionRunDraft', () => ({
   NOT_POSTABLE: 'Draft sudah diproses atau tidak lagi berstatus Draft.',
   NOT_POSTABLE_CODE: 'NOT_POSTABLE',
   markDraftPostedByApproval: (...a: unknown[]) => markPosted(...a),
+  recordDraftError: (...a: unknown[]) => draftError(...a),
   returnDraftToEditable: (...a: unknown[]) => returnDraft(...a),
 }));
 vi.mock('../productionRunEdit', () => ({ editProductionRunInTx: vi.fn() }));
@@ -71,6 +72,7 @@ beforeEach(() => {
   tx.approvalRequest.update.mockResolvedValue({});
   tx.productionRunDraft.count.mockResolvedValue(1);
   submitRun.mockResolvedValue({ id: 'run-1', runNumber: 'PR-1' });
+  draftError.mockResolvedValue(undefined);
   notify.mockResolvedValue(1);
 });
 
@@ -111,6 +113,26 @@ describe('decideApproval x production draft', () => {
     expect(markPosted).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
     expect(txLog).toEqual(['rollback']);
+  });
+
+  it('a refused run leaves its reason on the draft, after the rollback; a lost claim or another failure does not', async () => {
+    submitRun.mockRejectedValue(new BusinessError('Stok GKP tidak cukup.'));
+    draftError.mockImplementation(async () => { expect(txLog).toEqual(['rollback']); });
+    expect(await decideApproval({ requestId: 'req-1', action: 'approve', actorUserId: 'adm' })).toEqual({ ok: false, error: 'Stok GKP tidak cukup.' });
+    expect(draftError).toHaveBeenCalledExactlyOnceWith(db, { approvalRequestId: 'req-1' }, 'Stok GKP tidak cukup.');
+
+    // The draft write itself never changes the answer.
+    draftError.mockReset().mockRejectedValue(new Error('db down'));
+    expect(await decideApproval({ requestId: 'req-1', action: 'approve', actorUserId: 'adm' })).toEqual({ ok: false, error: 'Stok GKP tidak cukup.' });
+
+    draftError.mockClear();
+    submitRun.mockRejectedValue(new Error('unexpected'));
+    await decideApproval({ requestId: 'req-1', action: 'approve', actorUserId: 'adm' });
+    tx.approvalRequest.updateMany.mockResolvedValue({ count: 0 });
+    await decideApproval({ requestId: 'req-1', action: 'approve', actorUserId: 'adm' });
+    db.approvalRequest.findUnique.mockResolvedValue({ ...REQ, documentType: 'PurchaseInvoice', payload: {} });
+    await decideApproval({ requestId: 'req-1', action: 'approve', actorUserId: 'adm' });
+    expect(draftError).not.toHaveBeenCalled();
   });
 
   it('a request that is no longer Pending answers STALE_STATUS without opening a transaction', async () => {

@@ -100,6 +100,18 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     expect(m.notifyUsers).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userIds: ['u1'], type: 'approval_approved' }));
   });
 
+  it('a route that made a request for the document (202): approved, linked to no document, and the notice says so', async () => {
+    m.callHandler.mockResolvedValue({ status: 202, ok: true, body: { kind: 'json', data: { pendingApproval: true, request: { id: 'apr-2', documentNumber: '(menunggu approval)' }, message: 'x' } } });
+    expect(await approveQueuedToolCall(REQ, 'adm', '')).toEqual({ ok: true, status: 'Approved', docNumber: undefined, documentType: 'ai_tool:party_create', forwardedTo: 'apr-2' });
+    const { data } = m.db.approvalRequest.update.mock.calls[0][0];
+    expect(data).toMatchObject({ status: 'Approved', payload: { result: { status: 202, approvalId: 'apr-2' } } });
+    expect(data).not.toHaveProperty('documentId');
+    expect(data).not.toHaveProperty('documentNumber');
+    const notice = m.notifyUsers.mock.calls[0][1];
+    expect(notice).toMatchObject({ message: expect.stringContaining('diteruskan ke persetujuan dokumen'), metadata: { requestId: 'apr-2' } });
+    expect(notice.message).not.toContain('dijalankan');
+  });
+
   it('is claimed atomically: a second approver gets "sudah diproses" and nothing runs', async () => {
     m.db.approvalRequest.updateMany.mockResolvedValue({ count: 0 });
     const r = await approveQueuedToolCall(REQ, 'admin-2', '');

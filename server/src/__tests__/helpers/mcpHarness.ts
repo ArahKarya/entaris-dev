@@ -43,6 +43,7 @@ import purchaseRouter from '../../routes/purchase';
 import quotationsRouter from '../../routes/quotations';
 import reconciliationRouter from '../../routes/reconciliation';
 import purchaseOrdersRouter from '../../routes/purchaseOrders';
+import purchaseReturnsRouter from '../../routes/purchaseReturns';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
@@ -75,6 +76,7 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/journals', requirePerm('journal'), journalsRouter],
   ['/sales/invoices', requirePerm('sales_invoice'), salesRouter],
   ['/purchase/invoices', requirePerm('purchase_invoice'), purchaseRouter],
+  ['/purchase/returns', requirePerm('purchase_return'), purchaseReturnsRouter],
   ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
   ['/payments', requirePerm('payment'), paymentsRouter],
   ['/payment-requests', anyone, paymentRequestsRouter],
@@ -83,6 +85,8 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],
   ['/stock-opname', requirePerm('stock_opname'), stockOpnameRouter],
+  ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
+  ['/inventory', open, inventoryRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
   ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],
   ['/system-accounts', requireWrite('settings'), systemAccountsRouter],

@@ -120,6 +120,13 @@ function upstreamMessage(status: number, data: unknown): string {
   return `Permintaan ditolak oleh sistem (HTTP ${status}).`;
 }
 
+/** Id of the request a route made instead of the document (202 `{pendingApproval, request}`); nothing is recorded until it is approved. */
+export function documentRequestOf(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const { pendingApproval, request } = data as { pendingApproval?: unknown; request?: { id?: unknown } | null };
+  return pendingApproval === true && typeof request?.id === 'string' ? request.id : undefined;
+}
+
 /**
  * `complete: false` marks an answer that was cut. `ulangi_dengan` holds the only arguments to change to
  * read on, after a cut and after a full page alike.
@@ -145,6 +152,7 @@ export function formatHandlerResult(res: HandlerResult, maxChars: number = MAX_R
   const nextPage = (c: ResultCall) => cursorArgs(c, cut.data) ?? (meta && page?.hasMore && !cut.truncated ? pageArgs(c.tool, meta.page + 1, meta.limit) : undefined);
   const next = cut.next ?? (call?.tool.risk === 'read' ? nextPage(call) : undefined);
   const hasText = (b.kind === 'json' || b.kind === 'text') && containsText(cut.data);
+  const approvalId = documentRequestOf(data);
   const structured: Record<string, unknown> = {
     ok: true,
     status: res.status,
@@ -152,6 +160,7 @@ export function formatHandlerResult(res: HandlerResult, maxChars: number = MAX_R
     data: cut.data,
     ...(cut.truncated ? { complete: false, truncated: cut.truncated } : {}),
     ...(pagination ? { pagination } : {}),
+    ...(approvalId ? { diteruskan_ke_persetujuan: true, approvalId } : {}),
     ...(next ? { ulangi_dengan: next } : {}),
   };
   return { isError: false, structured, text: JSON.stringify(structured) };
