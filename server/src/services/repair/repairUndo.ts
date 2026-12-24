@@ -28,6 +28,8 @@ export interface UndoHandler {
   /** The facts of `item.after` as they are now, in the same shape; null when the row is gone. */
   current(tx: Tx, item: RepairItemRecord): Promise<unknown>;
   undo(tx: Tx, item: RepairItemRecord, ctx: UndoContext): Promise<void>;
+  /** What the run changed and `undo` leaves so on purpose, for the operator; null when nothing. Asked after `undo`. */
+  kept?(tx: Tx, item: RepairItemRecord): Promise<string | null>;
 }
 
 export type UndoHandlers = Partial<Record<UndoKind, UndoHandler>>;
@@ -48,6 +50,8 @@ export interface UndoResult {
   undone: readonly RepairItemRecord[];
   /** Rows that stay repaired because their change cannot be taken back. */
   left: readonly string[];
+  /** UndoHandler.kept of the rows taken back. */
+  kept: readonly string[];
 }
 
 const refuse = (reason: string): never => { throw new Error(`Undo refused: ${reason}`); };
@@ -103,7 +107,7 @@ function splitItems(items: readonly RepairItemRecord[]): { undoable: RepairItemR
   return { undoable: items.filter((i) => !left.includes(rowOf(i))), left };
 }
 
-async function undoItems(tx: Tx, items: readonly RepairItemRecord[], handlers: UndoHandlers, ctx: UndoContext): Promise<void> {
+async function undoItems(tx: Tx, items: readonly RepairItemRecord[], handlers: UndoHandlers, ctx: UndoContext): Promise<string[]> {
   const handlerOf = (item: RepairItemRecord): UndoHandler =>
     (item.undo && handlers[item.undo.kind]) ?? refuse(`${ctx.script} has no undo for "${item.undo?.kind}"`);
   const periods: PeriodRef[] = [];
@@ -115,6 +119,7 @@ async function undoItems(tx: Tx, items: readonly RepairItemRecord[], handlers: U
     if (own.length > 0) await handler.lock?.(tx, own, items);
   }
   const changed: RepairItemRecord[] = [];
+  const kept: string[] = [];
   const seen = new Set<string>();
   for (const item of items) {
     const entity = `${item.entityType} ${item.entityId}`;
@@ -125,11 +130,14 @@ async function undoItems(tx: Tx, items: readonly RepairItemRecord[], handlers: U
     if (canonicalJson(now ?? null) !== canonicalJson(item.after ?? null)) changed.push(item);
     if (changed.length > 0) continue;
     await handlerOf(item).undo(tx, item, ctx);
+    const stays = await handlerOf(item).kept?.(tx, item);
+    if (stays) kept.push(`${rowOf(item)}: ${stays}`);
     await writeRepairAudit(tx, { ...ctx, rowKey: item.rowKey ?? undefined }, {
       action: `${item.action}-undo`, entityType: item.entityType, entityId: item.entityId, before: item.after, after: item.before, part: 'undo-item',
     });
   }
   if (changed.length > 0) refuse(`changed-since-repair: ${labels(changed)}`);
+  return kept;
 }
 
 /**
@@ -151,11 +159,11 @@ export async function undoRun(runId: string, handlers: UndoHandlers, request: Un
     if (left.length > 0 && shared.length > 0) refuse(`${labels(shared)} was changed for the whole batch, and ${left.join(', ')} cannot be taken back`);
     const ctx = endingContext(run, request);
     if (!run.endedAt) await writeRunEnd(tx, ctx, 'interrupted');
-    await undoItems(tx, undoable, handlers, ctx);
+    const kept = await undoItems(tx, undoable, handlers, ctx);
     await writeRepairAudit(tx, ctx, {
-      action: REPAIR_UNDO, entityType: REPAIR_RUN_ENTITY, entityId: runId, after: { items: undoable.length, left },
+      action: REPAIR_UNDO, entityType: REPAIR_RUN_ENTITY, entityId: runId, after: { items: undoable.length, left, ...(kept.length > 0 ? { kept } : {}) },
     });
-    return { undone: undoable, left };
+    return { undone: undoable, left, kept };
   });
 }
 

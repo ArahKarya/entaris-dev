@@ -280,6 +280,11 @@ export const fixedAssetRegisterUndo: UndoHandlers = {
       const { disposalDate, disposalAmount } = undo as unknown as { disposalDate: string | null; disposalAmount: string | null };
       await cancelDisposalInTx(tx, entityId, undoTrail(ctx), { restoreTo: { disposalDate, disposalAmount } });
     },
+    kept: async (tx, { entityId, before }) => {
+      const { acquisitionSource } = await tx.fixedAsset.findUniqueOrThrow({ where: { id: entityId }, select: { acquisitionSource: true } });
+      return acquisitionSource === (before as { acquisitionSource: string }).acquisitionSource ? null
+        : `the asset stays confirmed as ${acquisitionSource}, with its opening accumulated depreciation and the amounts of its unposted months (nothing was posted for it)`;
+    },
   },
   'void-journal': {
     periods: async (tx, { entityId }) => periodsOf(tx, await journalOf(tx, entityId)),

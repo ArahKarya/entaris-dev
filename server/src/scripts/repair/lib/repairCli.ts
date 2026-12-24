@@ -424,8 +424,9 @@ async function undoOrClose(s: Session, blockedBy: readonly string[]): Promise<nu
       s.log(`Run ${args.closeRunId} closed as interrupted: ${applied} row(s) stay as the run left them, and its decisions count from now on.`);
       return 0;
     }
-    const { undone, left } = await undoRun(args.undoRunId ?? '', script.undo ?? {}, { ...request, blockedBy });
+    const { undone, left, kept } = await undoRun(args.undoRunId ?? '', script.undo ?? {}, { ...request, blockedBy });
     s.log(`Run ${args.undoRunId} undone: ${undone.length} change(s) taken back. Repairing its rows again needs a new dry run and a new memo.`);
+    if (kept.length > 0) s.log(`Not taken back (${kept.length}): ${kept.join('; ')}`);
     if (left.length > 0) s.log(`Irreversible, still repaired (${left.length}): ${left.join(', ')}`);
     return left.length > 0 ? 1 : 0;
   } finally {

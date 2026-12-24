@@ -223,6 +223,20 @@ d('old disposals get their journal', () => {
     });
   }, T);
 
+  it('the undo names what it leaves: the asset stays confirmed; an asset confirmed before the run has nothing left (f)', async () => {
+    await inWorld(Y, async (tx, w) => {
+      await inOpening(tx, w);
+      const { id } = await oldMachine(tx, w, `${Y}-02-20`, 50 * JT);
+      const file = answersFile({ [id]: SOLD(w) });
+      const catchUpAndBack = async () => {
+        const { runId } = await apply(tx, w, await plan(tx, w, file, { [`ASSET-${id}`]: 'catch-up' }));
+        return (await runRepairInTx(w.script, { mode: 'undo', now: w.now, runId }, tx)).kept;
+      };
+      expect(await catchUpAndBack()).toEqual([expect.stringContaining(`ASSET-${id}: the asset stays confirmed as OPENING`)]);
+      expect(await catchUpAndBack()).toEqual([]);
+    });
+  }, T);
+
   it('proceeds booked to other income then: no proceeds line, the two journals leave a gain of 10', async () => {
     await inWorld(Y, async (tx, w) => {
       await inOpening(tx, w);
