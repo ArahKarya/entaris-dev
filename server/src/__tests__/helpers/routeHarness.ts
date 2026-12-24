@@ -56,7 +56,10 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
 export function txOrRealPrisma(state: { tx: Tx | null; real: PrismaClient | null; block?: string | null; blockError?: Error }): PrismaClient {
   return new Proxy({} as PrismaClient, {
     get: (_target, key: string) => {
-      if (key === '$transaction' && state.tx) return (fn: (t: Tx) => Promise<unknown>) => inTurn(() => inSavepoint(state.tx!, fn));
+      if (key === '$transaction' && state.tx) {
+        return (work: ((t: Tx) => Promise<unknown>) | Promise<unknown>[]) =>
+          inTurn(() => inSavepoint(state.tx!, Array.isArray(work) ? () => Promise.all(work) : work));
+      }
       const db = state.tx ?? state.real;
       const value = (db as unknown as Record<string, unknown>)[key];
       const [model, method] = state.block?.split('.') ?? [];

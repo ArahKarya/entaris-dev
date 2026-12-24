@@ -60,7 +60,9 @@ export interface Fault { kind: 'lost' | 'cut' | 'error'; path: string; release?:
 
 const open: RequestHandler = (_req, _res, next) => next();
 
-const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = [
+export type ApiMount = readonly [path: string, gate: RequestHandler, router: Router];
+
+const ROUTES: readonly ApiMount[] = [
   ['/coa', requireWrite('coa'), coaRouter],
   ['/parties', requireWrite('parties'), partiesRouter],
   ['/period-lock', requirePerm('journal'), periodLockRouter],
@@ -94,6 +96,9 @@ export class McpHarness {
   private server?: http.Server;
   private savedPort?: string;
 
+  /** `routes`: what is mounted under /api; helpers/apiMounts.ts gives every mount of index.ts. */
+  constructor(private readonly routes: readonly ApiMount[] = ROUTES) {}
+
   async start(): Promise<this> {
     this.server = http.createServer(this.app());
     await new Promise<void>((r) => this.server!.listen(0, '127.0.0.1', r));
@@ -119,7 +124,7 @@ export class McpHarness {
     app.use('/api', (req, res, next) => this.breakAnswer(req, res, next));
     app.use('/api', auditTrailMiddleware, idempotencyMiddleware);
     app.use('/api', (req, res, next) => this.breakRoute(req, res, next));
-    for (const [path, gate, router] of ROUTES) app.use(`/api${path}`, gate, router);
+    for (const [path, gate, router] of this.routes) app.use(`/api${path}`, gate, router);
     return app;
   }
 
