@@ -197,6 +197,14 @@
         "kunci_auto": {
           "name": "Tool pembukuan tidak bisa disetel otomatis",
           "effect": "Setelan otomatis pada tool yang mengubah atau mengendalikan pembukuan, termasuk yang memutus persetujuan, tidak bisa dibuat, dan yang sudah ada diabaikan: di level Standar dan di chat grup tool itu menunggu persetujuan lagi. Level Langsung di chat pribadi tidak terpengaruh."
+        },
+        "tahan_antrean_dicabut": {
+          "name": "Tahan permintaan bila AIRA mati atau tokennya dicabut",
+          "effect": "Permintaan yang diajukan lewat AIRA tidak bisa disetujui selama AIRA dimatikan, tokennya dicabut, tool-nya dimatikan, atau pengajunya dinonaktifkan, kehilangan akses AIRA, atau turun ke level Baca saja. Permintaan tetap menunggu dan masih bisa ditolak. Token yang hanya habis masa berlakunya tidak menahan apa pun. Mengganti token berarti mencabut yang lama, jadi pengajuan dari token lama ikut tertahan."
+        },
+        "batas_pending": {
+          "name": "Paling banyak 20 permintaan menunggu per orang",
+          "effect": "Sesudah seseorang punya 20 permintaan dari AIRA yang masih menunggu keputusan, permintaan berikutnya lewat AIRA ditolak sampai ada yang diputus. Ini termasuk dokumen yang memang butuh persetujuan, juga di level Langsung. Pengajuan dari layar Entaris tidak dihitung dan tidak ditolak."
         }
       }
     },

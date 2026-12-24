@@ -20,6 +20,8 @@ export const AIRA_SWITCHES = {
   putusan_oleh_orang: { kind: 'pengaman', name: 'Persetujuan hanya diputus orang di Entaris' },
   kendali_oleh_orang: { kind: 'pengaman', name: 'Tutup buku, kunci periode, dan kendali pembukuan hanya di layar' },
   kunci_auto: { kind: 'pengaman', name: 'Tool pembukuan tidak bisa disetel otomatis' },
+  tahan_antrean_dicabut: { kind: 'pengaman', name: 'Tahan permintaan bila AIRA mati atau tokennya dicabut' },
+  batas_pending: { kind: 'pengaman', name: 'Paling banyak 20 permintaan menunggu per orang' },
 } as const satisfies Record<string, { kind: AiraSwitchKind; name: string }>;
 
 export type AiraSwitchKey = keyof typeof AIRA_SWITCHES;
@@ -35,6 +37,10 @@ export const AIRA_SWITCH_UNKNOWN = 'AIRA_SWITCH_UNKNOWN';
 /** audit_trail.action of a change, next to the general row of the HTTP request. */
 export const AIRA_SWITCH_AUDIT_ACTION = 'AIRA_SWITCH_CHANGED';
 export const SWITCH_REASON_MIN = 10;
+
+/** The guard options could not be read, so an agent's request was refused before anything ran (409). */
+export const AIRA_GUARDS_UNREADABLE = 'AIRA_GUARDS_UNREADABLE';
+export const AIRA_GUARDS_UNREADABLE_MESSAGE = 'Pilihan pengaman AIRA sedang tidak terbaca. Coba lagi sebentar.';
 
 type Db = Pick<Prisma.TransactionClient, 'airaSwitch'>;
 

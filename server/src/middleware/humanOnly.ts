@@ -2,11 +2,8 @@ import type { NextFunction, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { HUMAN_ONLY } from '../mcp/constants';
 import type { HumanOnlyOption } from '../mcp/toolPolicy';
-import { AIRA_SWITCHES, readAiraSwitches } from '../services/airaSwitches';
+import { AIRA_GUARDS_UNREADABLE, AIRA_SWITCHES, readAiraSwitches } from '../services/airaSwitches';
 import type { AuthRequest } from './auth';
-
-/** The guard options could not be read, so an agent's request was refused before anything ran. */
-export const AIRA_GUARDS_UNREADABLE = 'AIRA_GUARDS_UNREADABLE';
 
 /**
  * Refuses a request of an agent (`via` = mcp) while `option` is on, so the tool list of

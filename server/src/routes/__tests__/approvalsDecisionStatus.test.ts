@@ -12,7 +12,7 @@ const { decide, findUnique, applyResubmit, snapshot } = vi.hoisted(() => {
   return { decide: vi.fn(), findUnique: vi.fn(), applyResubmit: vi.fn(), snapshot: vi.fn() };
 });
 // inventoryItem: the resubmit amount reads the units of the payload's items (Σ input kg, E6-R5).
-vi.mock('../../lib/prisma', () => ({ prisma: { approvalRequest: { findUnique }, inventoryItem: { findMany: async () => [{ id: 'in-1', unit: 'kg' }, { id: 'out-1', unit: 'kg' }] } } }));
+vi.mock('../../lib/prisma', () => ({ prisma: { $transaction: (fn: (tx: object) => unknown) => fn({}), approvalRequest: { findUnique }, inventoryItem: { findMany: async () => [{ id: 'in-1', unit: 'kg' }, { id: 'out-1', unit: 'kg' }] } } }));
 vi.mock('../../lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../../services/permissionService', () => ({
   hasCap: async (_role: string, cap: string) => cap === 'approval.decide' || cap === 'approval.view_all',
@@ -112,7 +112,7 @@ describe('PUT /requests/:id/resubmit', () => {
     });
     expect(res).toEqual({ status: 200, body: row });
     expect(snapshot).toHaveBeenCalledWith(expect.anything(), 'ProductionRun', 10);
-    expect(applyResubmit).toHaveBeenCalledWith(expect.anything(), 'req-1', payload, 10, 'Direktur');
+    expect(applyResubmit).toHaveBeenCalledWith(expect.anything(), 'req-1', payload, 10, 'Direktur', { via: null, mcpTokenId: null, mcpTool: null, channel: null, ref: null });
   });
 
   it('refuses someone else, even a holder of approval.view_all (E7-R2)', async () => {

@@ -14,6 +14,7 @@ import { assertManualHppAllowed, resolveRunConversionCosts } from './production/
 import { getWarehouseStockMap, resolveWarehouseId } from '../utils/warehouseStock';
 import { stockKey } from './inventory/stockLocks';
 import { queueApproval } from './approvalGate';
+import type { RequestSession } from './approvalOrigin';
 import { submitProductionRunInTx } from './productionRunSubmit';
 
 type Tx = Prisma.TransactionClient;
@@ -200,7 +201,7 @@ export async function postDraftDirect(tx: Tx, id: string, userId: string) {
 }
 
 /** Role non-bypass: klaim + antrikan approval (efek dokumen terjadi saat approve). */
-export async function postDraftForApproval(tx: Tx, id: string, userId: string) {
+export async function postDraftForApproval(tx: Tx, id: string, userId: string, session?: RequestSession) {
   const draft = await tx.productionRunDraft.findUnique({ where: { id } });
   if (!draft) throw new BusinessError('Draft tidak ditemukan.');
   const body = parsePayload(draft.payload);
@@ -225,6 +226,7 @@ export async function postDraftForApproval(tx: Tx, id: string, userId: string) {
     payload: draft.payload,
     amount,
     requestedBy: draft.createdById,
+    session,
     label: `Data Produksi ${draft.draftNumber}`,
   });
   await tx.productionRunDraft.update({ where: { id }, data: { approvalRequestId: request.id } });

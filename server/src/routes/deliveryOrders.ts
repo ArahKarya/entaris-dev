@@ -20,6 +20,7 @@ import {
   deliveryOrderOrderBy,
 } from '../services/deliveryOrderList';
 import { queueApproval, approvalsLink } from '../services/approvalGate';
+import { viaAiraNote } from '../services/approvalOrigin';
 import { notifyAdmins } from '../services/notificationService';
 
 const router = Router();
@@ -146,6 +147,7 @@ router.post('/', async (req: AuthRequest, res) => {
           payload: req.body,
           amount: 0,
           requestedBy: req.user!.userId,
+          session: req.user,
           label: 'Surat Jalan (menunggu approval, stok minus)',
         }),
       );
@@ -154,7 +156,7 @@ router.post('/', async (req: AuthRequest, res) => {
       await notifyAdmins({
         type: 'approval_pending',
         title: '🔔 Persetujuan: Surat Jalan (stok minus)',
-        message: `Surat Jalan dari ${requester?.fullName ?? 'staf'} butuh persetujuan karena stok minus.${body.negativeStockReason ? `\nAlasan: ${body.negativeStockReason}` : ''}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+        message: `Surat Jalan dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} butuh persetujuan karena stok minus.${body.negativeStockReason ? `\nAlasan: ${body.negativeStockReason}` : ''}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
         metadata: { kind: 'approval', requestId: request.id, documentType: 'DeliveryOrder' },
         excludeUserId: req.user!.userId,
       });
