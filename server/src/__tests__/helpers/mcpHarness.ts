@@ -25,6 +25,7 @@ import coaRouter from '../../routes/coa';
 import customerDepositsRouter from '../../routes/customerDeposits';
 import deliveryOrdersRouter from '../../routes/deliveryOrders';
 import fiscalYearsRouter from '../../routes/fiscalYears';
+import fixedAssetsRouter from '../../routes/fixedAssets';
 import materialRequestRouter from '../../routes/ga/materialRequest';
 import vehicleRouter from '../../routes/ga/vehicle';
 import goodsReceiptsRouter from '../../routes/goodsReceipts';
@@ -36,15 +37,20 @@ import partiesRouter from '../../routes/parties';
 import paymentRequestsRouter from '../../routes/paymentRequests';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
+import projectGuaranteesRouter from '../../routes/projectGuarantees';
 import purchaseRouter from '../../routes/purchase';
 import purchaseOrdersRouter from '../../routes/purchaseOrders';
 import purchaseReturnsRouter from '../../routes/purchaseReturns';
+import reconciliationRouter from '../../routes/reconciliation';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
 import salesReturnsRouter from '../../routes/salesReturns';
 import settingsRouter from '../../routes/settings';
+import stockOpnameRouter from '../../routes/stockOpname';
+import stockTransfersRouter from '../../routes/stockTransfers';
 import systemAccountsRouter from '../../routes/systemAccounts';
+import vendorDepositsRouter from '../../routes/vendorDeposits';
 import { signActor, type ActorClaims } from './actorSigner';
 import { createCapUser } from './rbacFixture';
 import type { Tx } from './routeHarness';
@@ -75,6 +81,12 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
   ['/payments', requirePerm('payment'), paymentsRouter],
   ['/customer-deposits', requirePerm('customer_deposit'), customerDepositsRouter],
+  ['/vendor-deposits', requirePerm('vendor_deposit'), vendorDepositsRouter],
+  ['/project-guarantees', requirePerm('project_guarantee'), projectGuaranteesRouter],
+  ['/fixed-assets', requirePerm('fixed_assets'), fixedAssetsRouter],
+  ['/reconciliation', requirePerm('reconciliation'), reconciliationRouter],
+  ['/stock-opname', requirePerm('stock_opname'), stockOpnameRouter],
+  ['/stock-transfers', requirePerm('stock_transfer'), stockTransfersRouter],
   ['/recurring', requirePerm('recurring'), recurringRouter],
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],

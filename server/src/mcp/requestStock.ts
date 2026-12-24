@@ -1,0 +1,161 @@
+// Summaries of the stock families: count, transfer, manual movement, returns and the edit of a production
+// run (requestFamilyTable.ts). What they value at the stock average uses the ledger's own rule.
+
+import Decimal from 'decimal.js';
+import { prisma } from '../lib/prisma';
+import { isInbound, manualMovementValue } from '../services/inventory/manualMovement';
+import { qtyAsOf } from '../services/inventory/stockAsOf';
+import { estimateStockOut, type EstimatedStockValue } from '../services/inventory/stockOutEstimate';
+import { previewPurchaseReturnInTx } from '../services/purchaseReturnSubmit';
+import { planSalesReturnInTx } from '../services/salesReturnPlan';
+import { CreateStockTransferSchema } from '../services/stockTransfer';
+import {
+  CreatePurchaseReturnSchema, CreateSalesReturnSchema, CreateStockMovementSchema, CreateStockOpnameSchema, UpdateProductionRunSchema, UpdateStockMovementSchema,
+} from '../utils/schemas';
+import { resolveWarehouseId } from '../utils/warehouseStock';
+import { dated, goodsLine, ids, money, namesOf, parseBody, productionLines, qtyText, refused, sum, text, warehouseNames, type CallInput, type Names } from './requestFamilies';
+import type { BoundFamily, BoundSummary } from './requestFamilyTable';
+
+const ZERO = new Decimal(0);
+
+/** Names of the items; the route refuses one that does not exist. */
+async function itemNames(itemIds: string[]): Promise<Names['item']> {
+  const { item } = await namesOf(null, itemIds, []);
+  if (itemIds.some((id) => !item(id))) throw refused();
+  return item;
+}
+
+/** The route refuses a count whose stock moved by more than this since the agent read it. */
+const COUNT_TOLERANCE = 0.0005;
+
+/** Only the lines that differ post something; a surplus comes in at the average. */
+async function stockCount(input: CallInput): Promise<BoundSummary> {
+  const body = parseBody(CreateStockOpnameSchema, input);
+  const itemIds = body.items.map((l) => l.itemId);
+  const found = await prisma.inventoryItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, averageCost: true } });
+  const average = new Map(found.map((i) => [i.id, i.averageCost.toString()]));
+  const [system, item, warehouses] = await Promise.all([
+    qtyAsOf(prisma, { warehouseId: body.warehouseId, itemIds, day: body.date }), itemNames(itemIds), warehouseNames([body.warehouseId]),
+  ]);
+  if (body.items.some((l) => system.get(l.itemId)!.minus(l.expectedSystemStock).abs().gt(COUNT_TOLERANCE))) throw refused();
+  const counted = body.items
+    .map((l) => ({ ...l, difference: new Decimal(l.actualStock).minus(system.get(l.itemId)!.toDecimalPlaces(3)).toDecimalPlaces(3) }))
+    .filter((l) => !l.difference.isZero());
+  const less = counted.filter((l) => l.difference.lt(0));
+  const taken = new Map((await estimateStockOut(prisma, less.map((l) => ({ itemId: l.itemId, quantity: l.difference.abs() })))).map((v, i) => [less[i].itemId, v]));
+  const values: EstimatedStockValue[] = counted.map((l) => taken.get(l.itemId) ?? { value: l.difference.times(average.get(l.itemId)!).toDecimalPlaces(2), slack: new Decimal(1) });
+  return {
+    state: 'rupiah',
+    total: sum(values.map((v) => v.value)),
+    tanggal: body.date,
+    lines: counted.map((l, i) => ({
+      ...item(l.itemId), arah: l.difference.gt(0) ? 'masuk' : 'keluar', qty: qtyText(l.difference.abs()), gudang: warehouses.get(body.warehouseId), jumlah: money(values[i].value), teks: text(l.notes),
+    })),
+    slack: values.map((v) => v.slack),
+    warnings: counted.length > 0 ? ['nilai_perkiraan'] : [],
+    states: ['date', 'items', ...(counted.length > 0 ? ['warehouseId'] : [])],
+  };
+}
+
+async function transfer(input: CallInput): Promise<BoundSummary> {
+  const body = parseBody(CreateStockTransferSchema, input);
+  const item = await itemNames(ids(body.items.map((l) => l.itemId)));
+  // Both warehouses are listed by the name of their argument.
+  return { state: 'tanpa_nilai', lines: body.items.map((l) => ({ ...item(l.itemId), qty: qtyText(l.quantity), teks: text(l.description) })), states: ['date', 'items'] };
+}
+
+type MovementType = Parameters<typeof isInbound>[0] & Parameters<typeof manualMovementValue>[0];
+interface MovementRow { itemId: string; warehouseId: string | null; type: MovementType; quantity: number; unitCost?: number }
+
+/** `cost` is absent when it cannot be told what the goods will be worth. */
+async function movementSummary(row: MovementRow, cost: EstimatedStockValue | undefined): Promise<BoundSummary> {
+  const [item, warehouses] = await Promise.all([itemNames([row.itemId]), warehouseNames(ids([row.warehouseId]))]);
+  const comesIn = isInbound(row.type);
+  return {
+    state: cost ? 'rupiah' : 'tidak_diketahui',
+    total: cost?.value,
+    efekStok: comesIn ? 'masuk' : 'keluar',
+    lines: [{
+      ...item(row.itemId), arah: comesIn ? 'masuk' : 'keluar', qty: qtyText(row.quantity), gudang: warehouses.get(row.warehouseId ?? ''),
+      ...(comesIn ? { harga: money(row.unitCost ?? 0) } : {}), ...(cost ? { jumlah: money(cost.value) } : {}),
+    }],
+    slack: cost && [cost.slack],
+    warnings: comesIn || !cost ? [] : ['nilai_perkiraan'],
+    fixed: row.warehouseId,
+    states: ['date', 'itemId', 'quantity', ...(comesIn ? ['unitCost'] : [])],
+  };
+}
+
+const typedCost = (row: MovementRow): EstimatedStockValue => ({ value: manualMovementValue(row.type, row.quantity, row.unitCost, 0).totalValue, slack: ZERO });
+
+async function movement(input: CallInput): Promise<BoundSummary> {
+  const body = parseBody(CreateStockMovementSchema, input);
+  const row = { ...body, type: body.movementType, warehouseId: await resolveWarehouseId(prisma, body.warehouseId) };
+  return movementSummary(row, isInbound(row.type) ? typedCost(row) : (await estimateStockOut(prisma, [row]))[0]);
+}
+
+/** Goods going out are valued after the old row was taken back, which revalues what left since: that value is not known before. */
+async function movementEdit(input: CallInput): Promise<BoundSummary> {
+  const body = parseBody(UpdateStockMovementSchema, input);
+  const old = await prisma.stockMovement.findUnique({ where: { id: String(input.args.id) } });
+  if (!old || old.isCancelled) throw refused();
+  const row = { ...body, type: body.movementType, itemId: old.itemId, warehouseId: old.warehouseId };
+  return {
+    ...(await movementSummary(row, isInbound(row.type) ? typedCost(row) : undefined)),
+    rujukan: [{ jenis: 'Gerakan stok yang diganti', nomor: `${old.movementNumber}, ${qtyText(old.quantity.toString())}`, jumlah: money(old.totalValue.toString()) }],
+  };
+}
+
+async function salesReturn(input: CallInput): Promise<BoundSummary> {
+  const body = parseBody(CreateSalesReturnSchema, input);
+  const plan = await planSalesReturnInTx(prisma, body, { lock: false });
+  const [names, warehouses] = await Promise.all([namesOf(plan.invoice.partyId, ids(plan.lines.map((l) => l.inventoryItemId)), []), warehouseNames(ids(plan.lines.map((l) => l.warehouseId)))]);
+  return {
+    state: 'rupiah',
+    total: plan.totalReturn,
+    pihak: names.party,
+    ...(plan.lines.some((l) => l.restock) ? { efekStok: 'masuk' as const } : {}),
+    rujukan: [{ jenis: 'Invoice', nomor: plan.invoice.invoiceNumber }],
+    lines: plan.lines.map((l) => ({ ...goodsLine(names, l).line, jumlah: money(l.total), ...(l.restock ? { arah: 'masuk' as const, gudang: warehouses.get(l.warehouseId ?? '') } : {}) })),
+    states: ['date', 'salesInvoiceId', 'items'],
+  };
+}
+
+async function purchaseReturn(input: CallInput): Promise<BoundSummary> {
+  const body = parseBody(CreatePurchaseReturnSchema, input);
+  const { amount, source } = await prisma.$transaction((tx) => previewPurchaseReturnInTx(tx, body));
+  const [names, warehouses] = await Promise.all([namesOf(source.partyId, ids(source.lines.map((l) => l.itemId)), []), warehouseNames(ids(source.lines.map((l) => l.warehouseId)))]);
+  return {
+    state: 'rupiah',
+    total: amount,
+    pihak: names.party,
+    tanggal: body.date,
+    efekStok: 'keluar',
+    rujukan: [{ jenis: source.kind === 'invoice' ? 'Invoice' : 'STT', nomor: source.number }],
+    lines: source.lines.map((l) => ({
+      ...goodsLine(names, { ...l, inventoryItemId: l.itemId, quantity: l.quantity.toNumber() }).line, gudang: warehouses.get(l.warehouseId), jumlah: money(l.apAmount),
+    })),
+    states: ['date', 'purchaseInvoiceId', 'goodsReceiptId', 'items'],
+  };
+}
+
+/** The new lines. Their value depends on the stock after the old run was taken back, so it is not known before. */
+async function productionEdit(input: CallInput): Promise<BoundSummary> {
+  const body = parseBody(UpdateProductionRunSchema, input);
+  const run = await prisma.productionRun.findUnique({ where: { id: String(input.args.id) }, select: { isCancelled: true, updatedAt: true } });
+  if (!run || run.isCancelled) throw refused();
+  return {
+    state: 'tidak_diketahui', lines: await productionLines(body, await resolveWarehouseId(prisma, body.warehouseId)), warnings: body.allowNegativeStock ? ['stok_minus'] : [],
+    states: ['date', 'allowNegativeStock'], fixed: run.updatedAt.toISOString(),
+  };
+}
+
+export const STOCK_FAMILIES: Readonly<Record<string, BoundFamily>> = {
+  opn_create: { read: stockCount, rounded: true },
+  stf_create: { read: dated(transfer) },
+  inv_mov_create: { read: dated(movement), rounded: true },
+  inv_mov_update: { read: dated(movementEdit) },
+  sret_create: { read: dated(salesReturn) },
+  pret_create: { read: purchaseReturn },
+  prod_run_update: { read: dated(productionEdit) },
+};

@@ -59,8 +59,8 @@ describe('queueToolCall', () => {
     });
     expect(r).toEqual({ approvalId: 'apr-9', confirm: 'Pakai uang muka #0a3f1c2e senilai 150000? [teks agen]' });
     const data = m.db.approvalRequest.create.mock.calls[0][0].data;
-    // No summary for this tool yet: an argument named amount is not taken for the value (13.A1a).
-    expect(data).toMatchObject({ documentType: 'ai_tool:cdep_apply', status: 'Pending', requestedBy: 'u1', amount: null, amountState: 'tidak_diketahui', contentHash: null });
+    // The database here holds no such deposit: an argument named amount is not taken for the value (13.A1a).
+    expect(data).toMatchObject({ documentType: 'ai_tool:cdep_apply', status: 'Pending', requestedBy: 'u1', amount: null, amountState: 'tidak_diketahui', contentHash: expect.any(String) });
     expect(data.payload).toMatchObject({ tool: 'cdep_apply', handler: 'POST /api/customer-deposits/apply', via: 'mcp', tokenName: 'aira-dev', channel: 'whatsapp', actor: { userId: 'u1' }, args: { amount: '150000' } });
     expect(m.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ type: 'approval_pending', excludeUserId: 'u1' }));
   });

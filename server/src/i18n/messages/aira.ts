@@ -196,5 +196,8 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Nomor rekening di pengajuan bukan angka saja, jadi tidak ditampilkan di sini. Baca di layar Persetujuan.": "The account number on the payment request is not digits only, so it is not shown here. Read it on the Approvals screen.",
   "Nama penerima atau pemilik rekening di pengajuan berbeda dari nama Supplier atau karyawannya.": "The payee or account holder on the payment request differs from the name of the Supplier or employee.",
   "Debit dan kredit tidak sama.": "Debit and credit are not equal.",
+  "Hanya dicatat di daftarnya: tidak ada jurnal yang dibuat.": "Only recorded in its register: no journal is made.",
+  "Nilai ini dicatat lagi pada setiap jatuh tempo, tanpa persetujuan baru.": "This value is recorded again on every due date, without a new approval.",
+  "Nilai bahan dihitung dari rata-rata stok saat diajukan. Yang tercatat memakai rata-rata stok saat disetujui.": "The value of the materials is at the stock average when the request was made. What is recorded uses the stock average at the approval.",
   "Baris yang bermasalah dilewati, jadi yang tercatat bisa kurang dari total ini.": "Lines with a problem are skipped, so less than this total may be recorded.",
 };
