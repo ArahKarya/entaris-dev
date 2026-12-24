@@ -19,7 +19,8 @@ import {
 import { UpdateProductionRunSchema } from '../utils/schemas';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { snapshotRequiredRoleInTx } from './approvalAuthority';
-import { notifyAdmins } from './notificationService';
+import { requestOriginInTx, viaAiraNote, type RequestSession } from './approvalOrigin';
+import { notifyApprovers } from './approvalNotice';
 import { assertLandedLinesRevisable, assertNoExternalLanded } from './purchaseInvoiceRevise';
 import { previewPurchaseInvoiceRevision } from './purchaseInvoiceRevisePreview';
 import { buildCloseRemainderComparison, prepareCloseRemainderApproval, type CloseRemainderBefore } from './arAdjustmentApproval';
@@ -352,9 +353,10 @@ const EDIT_QUEUED_MESSAGES: Record<EditDocumentType, string> = {
 
 export const PENDING_EXISTS_MESSAGE = 'Sudah ada pengajuan yang menunggu persetujuan untuk dokumen ini. Tunggu keputusan manajer terlebih dahulu.';
 
-export async function findPendingForTarget(db: Db, documentType: EditDocumentType, documentId: string) {
+/** `replacing`: the request the new one takes the place of (services/approvalOrigin.ts closes it). */
+export async function findPendingForTarget(db: Db, documentType: EditDocumentType, documentId: string, replacing?: string) {
   return db.approvalRequest.findFirst({
-    where: { documentType, documentId, status: 'Pending' },
+    where: { documentType, documentId, status: 'Pending', ...(replacing ? { id: { not: replacing } } : {}) },
     select: { id: true, createdAt: true, requestedBy: true },
   });
 }
@@ -369,9 +371,9 @@ export type QueueEditResult =
  */
 export async function queueEditApproval(
   db: typeof import('../lib/prisma').prisma,
-  params: { documentType: EditDocumentType; targetId: string; body: Body; rawBody: unknown; userId: string },
+  params: { documentType: EditDocumentType; targetId: string; body: Body; rawBody: unknown; userId: string; session?: RequestSession },
 ): Promise<QueueEditResult> {
-  const { documentType, targetId, body, rawBody, userId } = params;
+  const { documentType, targetId, body, rawBody, userId, session } = params;
   let prepared: { number: string; before: object; amount: number; summary: string; stored?: Record<string, unknown> };
   try {
     prepared = documentType === 'ProductionRunEdit'
@@ -390,7 +392,7 @@ export async function queueEditApproval(
   }
 
   const request = await db.$transaction(async (tx) => {
-    if (await findPendingForTarget(tx, documentType, targetId)) return null;
+    if (await findPendingForTarget(tx, documentType, targetId, session?.mcpReplaces)) return null;
     return tx.approvalRequest.create({
       data: {
         documentType,
@@ -401,6 +403,7 @@ export async function queueEditApproval(
         requestedBy: userId,
         requiredRole: await snapshotRequiredRoleInTx(tx, documentType, prepared.amount),
         status: 'Pending',
+        ...(await requestOriginInTx(tx, session, userId)),
       },
     });
   });
@@ -408,12 +411,9 @@ export async function queueEditApproval(
 
   const requester = await db.user.findUnique({ where: { id: userId }, select: { fullName: true } });
   const link = approvalsLink(request.id);
-  await notifyAdmins({
-    type: 'approval_pending',
+  await notifyApprovers(request, {
     title: `🔔 Persetujuan: ${GATED_LABELS[documentType as GatedDocumentType]}`,
-    message: `${GATED_LABELS[documentType as GatedDocumentType]} ${prepared.number} (${prepared.summary}) dari ${requester?.fullName ?? 'staf'} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-    metadata: { kind: 'approval', requestId: request.id, documentType },
-    excludeUserId: userId,
+    message: `${GATED_LABELS[documentType as GatedDocumentType]} ${prepared.number} (${prepared.summary}) dari ${requester?.fullName ?? 'staf'}${viaAiraNote(session)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
   });
   return {
     ok: true,

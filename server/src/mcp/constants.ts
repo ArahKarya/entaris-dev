@@ -7,7 +7,8 @@ export const ASSERTION_FUTURE_SKEW_SEC = 30;
 /** Nonce disimpan sampai ts + TTL + skew supaya replay di dalam jendela tetap tertolak. */
 export const NONCE_RETENTION_SEC = ASSERTION_TTL_SEC + ASSERTION_FUTURE_SKEW_SEC;
 
-export const ASSERTION_CHANNELS = ['whatsapp', 'telegram', 'panel', 'cli'] as const;
+/** jadwal: a call no person is chatting for. A label from the engine, except on a token of kind jadwal, which always has it. */
+export const ASSERTION_CHANNELS = ['whatsapp', 'telegram', 'panel', 'cli', 'jadwal'] as const;
 export type AssertionChannel = (typeof ASSERTION_CHANNELS)[number];
 
 /** Level AIRA per user. */
@@ -24,6 +25,8 @@ export const HANDLER_TIMEOUT_MS = 60_000;
 export const INTERNAL_JWT_TTL_SEC = 120;
 /** Default batas panggilan per menit per token. */
 export const DEFAULT_RATE_LIMIT_PER_MIN = 120;
+/** Unknown tokens answered 401 per address and minute; further ones get 429. A valid token is never counted. */
+export const WRONG_TOKEN_LIMIT_PER_MIN = 20;
 
 export const TOKEN_PREFIX = 'entmcp_';
 export const SECRET_PREFIX = 'entsig_';
@@ -41,3 +44,9 @@ export const AI_TOOL_EXECUTING = 'Executing';
 export const AI_TOOL_NEEDS_CHECK = 'NeedsCheck';
 /** Idempotency-Key the execution of approval request `id` sends, so a second approve replays the first. */
 export const approvalIdempotencyKey = (id: string): string => `approval:${id}`;
+
+/** Code of an answer that cannot say whether the data was recorded: the caller checks before repeating. */
+export const OUTCOME_UNCERTAIN = 'OUTCOME_UNCERTAIN';
+
+/** Code of a refusal because an option of the Admin leaves this to people in their own Entaris session. */
+export const HUMAN_ONLY = 'HUMAN_ONLY';

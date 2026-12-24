@@ -14,10 +14,10 @@ const m = vi.hoisted(() => {
     overrides: [] as Array<{ toolName: string; enabled: boolean | null; tier: string | null }>,
   };
 });
-vi.mock('../../lib/prisma', () => ({ prisma: { aiToolConfig: { findMany: async () => m.overrides } } }));
+vi.mock('../../lib/prisma', () => ({ prisma: { aiToolConfig: { findMany: async () => m.overrides }, airaSwitch: { findMany: async () => [] }, mcpCallLog: { findMany: async () => [], findFirst: async () => null } } }));
 vi.mock('../../services/permissionService', () => ({ can: m.can, hasCap: m.hasCap }));
 vi.mock('../execute', async () => ({ ...(await vi.importActual<typeof import('../execute')>('../execute')), callHandler: m.callHandler }));
-vi.mock('../queue', () => ({ queueToolCall: m.queueToolCall }));
+vi.mock('../queue', async () => ({ ...(await vi.importActual<typeof import('../queue')>('../queue')), queueToolCall: m.queueToolCall }));
 vi.mock('../callLog', async () => ({
   ...(await vi.importActual<typeof import('../callLog')>('../callLog')),
   recordCall: m.recordCall,
@@ -29,6 +29,7 @@ vi.mock('../callLog', async () => ({
 import { handleToolCall, type CallContext } from '../callTool';
 
 const DRAFT = { date: '2026-10-01', inputs: [{ itemId: '11111111-1111-4111-8111-111111111111', quantity: 1 }], outputs: [{ itemId: '22222222-2222-4222-8222-222222222222', quantity: 1 }] };
+const WAREHOUSE = { code: 'GD-1', name: 'Gudang 1' };
 const actor = (over: Record<string, unknown> = {}) => ({
   id: 'u1', fullName: 'Budi', email: 'b@x', role: 'Accountant', airaTier: 'standard', airaJabatan: 'Kasir', channel: 'whatsapp' as const, groupFloor: false, viaAssertion: true, ...over,
 });
@@ -64,11 +65,16 @@ describe('handleToolCall: tier policy', () => {
   });
 
   it('non-draft write is QUEUED, not executed: pending_approval + id + confirm text', async () => {
-    const r = await handleToolCall(ctx(), 'party_create', { name: 'PT X', partyType: 'Customer' });
+    const r = await handleToolCall(ctx(), 'wh_create', WAREHOUSE);
     expect(m.callHandler).not.toHaveBeenCalled();
     expect(sc(r)).toMatchObject({ ok: true, status: 'pending_approval', approvalId: 'apr-1', confirm: expect.stringContaining('Setujui') });
     expect(m.queueToolCall.mock.calls[0][0]).toMatchObject({ tokenName: 'aira-dev', channel: 'whatsapp', actor: { id: 'u1' } });
     expect(logged()[0]).toMatchObject({ decision: 'queued', approvalId: 'apr-1' });
+  });
+
+  it('a light step is not queued any more: it runs for a standard actor', async () => {
+    expect(sc(await handleToolCall(ctx(), 'party_create', { name: 'PT X', partyType: 'Customer' }))).toMatchObject({ ok: true, status: 200 });
+    expect(m.queueToolCall).not.toHaveBeenCalled();
   });
 
   it('critical tool is queued for a standard actor, executed for a direct actor', async () => {
@@ -163,9 +169,9 @@ describe('handleToolCall: arguments + upstream results', () => {
   });
 
   it('panggil_tool (compact mode) routes to the same policy and logs the inner tool', async () => {
-    const r = await handleToolCall(ctx(), 'panggil_tool', { tool: 'party_create', args: { name: 'A', partyType: 'Customer' } });
+    const r = await handleToolCall(ctx(), 'panggil_tool', { tool: 'wh_create', args: WAREHOUSE });
     expect(sc(r).status).toBe('pending_approval');
-    expect(logged()[0]).toMatchObject({ tool: 'party_create', decision: 'queued' });
+    expect(logged()[0]).toMatchObject({ tool: 'wh_create', decision: 'queued' });
     expect((await handleToolCall(ctx(), 'panggil_tool', { tool: 'whoami' })).isError).toBe(true);
   });
 
@@ -177,11 +183,11 @@ describe('handleToolCall: arguments + upstream results', () => {
 });
 
 describe('handleToolCall: idempotency', () => {
-  const args = { name: 'A', partyType: 'Customer', idempotencyKey: 'k-1' };
+  const args = { ...WAREHOUSE, idempotencyKey: 'k-1' };
 
   it('first call claims, runs, stores the result; the claim row is the log (no duplicate row)', async () => {
     m.claimIdempotency.mockResolvedValue({ kind: 'claimed', logId: 'log-1' });
-    await handleToolCall(ctx(), 'party_create', args);
+    await handleToolCall(ctx(), 'wh_create', args);
     expect(m.claimIdempotency).toHaveBeenCalledWith(expect.objectContaining({ tokenId: 't1', idempotencyKey: 'k-1' }));
     expect(m.finishClaimed).toHaveBeenCalledWith('log-1', expect.objectContaining({ decision: 'queued', approvalId: 'apr-1', resultJson: expect.objectContaining({ approvalId: 'apr-1' }) }));
     expect(m.recordCall).not.toHaveBeenCalled();
@@ -190,7 +196,7 @@ describe('handleToolCall: idempotency', () => {
 
   it('replay returns the FIRST stored result without running again', async () => {
     m.claimIdempotency.mockResolvedValue({ kind: 'replay', row: { resultJson: { ok: true, status: 'pending_approval', approvalId: 'apr-1' } } });
-    const r = await handleToolCall(ctx(), 'party_create', args);
+    const r = await handleToolCall(ctx(), 'wh_create', args);
     expect(sc(r)).toMatchObject({ approvalId: 'apr-1', replayed: true });
     expect(m.queueToolCall).not.toHaveBeenCalled();
     expect(m.callHandler).not.toHaveBeenCalled();
@@ -198,7 +204,7 @@ describe('handleToolCall: idempotency', () => {
 
   it('concurrent in-flight duplicate -> 409-style isError', async () => {
     m.claimIdempotency.mockResolvedValue({ kind: 'inflight' });
-    const r = await handleToolCall(ctx(), 'party_create', args);
+    const r = await handleToolCall(ctx(), 'wh_create', args);
     expect(r.isError).toBe(true);
     expect(m.queueToolCall).not.toHaveBeenCalled();
   });
@@ -210,6 +216,39 @@ describe('handleToolCall: idempotency', () => {
     expect(m.releaseClaim).toHaveBeenCalledWith('log-9');
     expect(m.finishClaimed).not.toHaveBeenCalled();
     expect(m.recordCall).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a timeout', () => m.callHandler.mockRejectedValue(Object.assign(new Error('timed out'), { name: 'TimeoutError' })), undefined],
+    ['a 502', () => m.callHandler.mockResolvedValue(json({ error: 'Bad gateway' }, 502)), 502],
+  ])('%s keeps the claim as uncertain and names the tool to check with', async (_label, breakIt, httpStatus) => {
+    breakIt();
+    m.claimIdempotency.mockResolvedValue({ kind: 'claimed', logId: 'log-7' });
+    const r = await handleToolCall(ctx(), 'prod_draft_create', { ...DRAFT, idempotencyKey: 'k-3' });
+    expect(r.isError).toBe(true);
+    expect(sc(r)).toMatchObject({ ok: false, needs_check: true, code: 'OUTCOME_UNCERTAIN', periksa_dengan: 'prod_draft_list', petunjuk: expect.stringContaining('sudahDicek') });
+    expect(m.callHandler.mock.calls[0][0].idempotencyKey).toMatch(/^mcp:[0-9a-f]{64}$/);
+    expect(m.releaseClaim).not.toHaveBeenCalled();
+    expect(m.finishClaimed).toHaveBeenCalledWith('log-7', expect.objectContaining({ decision: 'uncertain', httpStatus }));
+  });
+
+  it('a failed attempt to queue is uncertain too: the request may be in the list', async () => {
+    m.queueToolCall.mockRejectedValue(new Error('Connection terminated'));
+    const r = await handleToolCall(ctx(), 'wh_create', WAREHOUSE);
+    expect(sc(r)).toMatchObject({ needs_check: true, periksa_dengan: 'appr_requests_list' });
+    expect(logged()[0]).toMatchObject({ decision: 'uncertain' });
+  });
+
+  it('panggil_tool: the key beside args counts', async () => {
+    m.claimIdempotency.mockResolvedValue({ kind: 'inflight' });
+    await handleToolCall(ctx(), 'panggil_tool', { tool: 'wh_create', args: WAREHOUSE, idempotencyKey: 'k-4' });
+    expect(m.claimIdempotency).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: 'k-4' }));
+    // An unusable key there is ignored; inside `args` it is refused, as before.
+    m.claimIdempotency.mockClear();
+    await handleToolCall(ctx(), 'panggil_tool', { tool: 'wh_create', args: WAREHOUSE, idempotencyKey: null });
+    expect(m.claimIdempotency).not.toHaveBeenCalled();
+    expect(m.queueToolCall).toHaveBeenCalledTimes(1);
+    expect((await handleToolCall(ctx(), 'panggil_tool', { tool: 'wh_create', args: { ...WAREHOUSE, idempotencyKey: null } })).isError).toBe(true);
   });
 
   it('idempotencyKey is ignored for read tools and validated for writes', async () => {

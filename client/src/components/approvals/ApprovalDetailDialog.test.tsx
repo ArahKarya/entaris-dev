@@ -5,7 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(async () => ({ data: [] })), post: vi.fn(async () => ({ data: {} })) }));
 vi.mock('@/lib/api', () => ({ default: { get, post } }));
 
+import { MemoryRouter } from 'react-router-dom';
 import { ApprovalDetailDialog } from './ApprovalDetailDialog';
+import { AiToolApprovalSummary } from './AiToolApprovalSummary';
 import type { ApprovalRequest } from '../ApprovalPanel';
 import type { DecisionAccess } from './decision-access';
 
@@ -211,5 +213,59 @@ describe('ApprovalDetailDialog: who decides (E7-R2)', () => {
     expect(approve).toBeEnabled();
     fireEvent.click(approve);
     expect(onApprove).toHaveBeenCalledWith('r9', 'Belum ada penyetuju kedua');
+  });
+});
+
+describe('ApprovalDetailDialog: sales return', () => {
+  const request: ApprovalRequest = {
+    ...run({}), id: 'r10', documentType: 'SalesReturn', amount: 71_920,
+    payload: { date: '2026-05-04', salesInvoiceId: 'si1', items: [{ salesInvoiceItemId: 'l1', quantity: 8 }] },
+  };
+  const values = {
+    grossAmount: '72000.00', adjustment: '-2000.00', subtotal: '70000.00', taxAmount: '7920.00', pphAmount: '0.00', totalReturn: '77920.00',
+    arReduce: '77920.00', credit: '0.00',
+  };
+  const view = { invoiceNumber: 'SI-1', customerName: 'Toko Makmur', reason: 'Rusak', lines: [{ itemName: 'Beras', quantity: 8, unit: 'kg', restock: true, warehouse: 'Gudang A', deliveredFrom: null, total: '77920.00' }], values, problem: null };
+
+  it('shows Customer, goods, quantity and the server figures, not the purchase invoice view', () => {
+    renderDialog(request, { salesReturn: view });
+    expect(screen.getByText('Toko Makmur')).toBeInTheDocument();
+    expect(screen.getByText('Beras')).toBeInTheDocument();
+    expect(screen.getByText(/^8 kg/)).toBeInTheDocument();
+    expect(screen.getAllByText(/77\.920/).length).toBeGreaterThan(0);
+    // The value moved since it was submitted.
+    expect(screen.getByText(/Nilai saat diajukan: .*71\.920/)).toBeInTheDocument();
+    expect(screen.queryByText(/Hutang Berjalan Supplier|Item Invoice/)).not.toBeInTheDocument();
+  });
+
+  it('names the warehouse the goods go back into, and warns when they left another one', () => {
+    const { unmount } = renderDialog(request, { salesReturn: view });
+    expect(screen.getByText('Masuk stok lagi: Gudang A')).toBeInTheDocument();
+    expect(screen.queryByText(/Berbeda dari gudang asal/)).not.toBeInTheDocument();
+    unmount();
+    renderDialog(request, { salesReturn: { ...view, lines: [{ ...view.lines[0], warehouse: 'Gudang B', deliveredFrom: 'Gudang A' }] } });
+    expect(screen.getByText('Masuk stok lagi: Gudang B')).toBeInTheDocument();
+    expect(screen.getByText('Berbeda dari gudang asal barang: Gudang A')).toBeInTheDocument();
+  });
+
+  it('says why approving would be refused, and says so when nothing could be loaded', () => {
+    const { unmount } = renderDialog(request, { salesReturn: { ...view, values: null, problem: 'Invoice sudah dibatalkan, tidak bisa diretur.' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Invoice sudah dibatalkan');
+    unmount();
+    renderDialog(request, { salesReturn: null });
+    expect(screen.getByText(/tidak bisa dimuat/)).toBeInTheDocument();
+  });
+});
+
+describe('AiToolApprovalSummary: passed on to the approval of the document', () => {
+  it('links the request that is still to be decided', () => {
+    render(<MemoryRouter><AiToolApprovalSummary status="Approved" payload={{ tool: 'do_create', result: { status: 202, approvalId: 'r11' } }} /></MemoryRouter>);
+    expect(screen.getByText(/Diteruskan ke persetujuan dokumen/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Buka pengajuan dokumen' })).toHaveAttribute('href', '/approvals?request=r11');
+  });
+
+  it('says nothing about it when the document was made', () => {
+    render(<MemoryRouter><AiToolApprovalSummary status="Approved" payload={{ tool: 'do_create', result: { status: 201 } }} /></MemoryRouter>);
+    expect(screen.queryByText(/Diteruskan ke persetujuan dokumen/)).not.toBeInTheDocument();
   });
 });

@@ -21,8 +21,12 @@ export const APPROVAL_ALREADY_DECIDED = 'Pengajuan sudah diproses.';
 export const APPROVAL_BUSY = 'APPROVAL_BUSY';
 export const APPROVAL_BUSY_MESSAGE = 'Pengajuan sedang diproses, coba lagi.';
 
+/** Audit action of a request closed without a decision by its requester (audit_trail.action). */
+export const WITHDRAW_AUDIT_ACTION = 'APPROVAL_WITHDRAW';
+
 export interface ApprovalDecisionClaim {
-  status: 'Approved' | 'Rejected' | 'NeedsRevision';
+  /** Withdrawn, Expired: closed without a decision (approvalWithdraw.ts, mcp/requestExpiry.ts). */
+  status: 'Approved' | 'Rejected' | 'NeedsRevision' | 'Withdrawn' | 'Expired';
   approvedBy?: string;
   rejectedBy?: string;
   notes?: string;
@@ -56,6 +60,16 @@ export async function claimApprovalDecision(
 ): Promise<void> {
   const res = await tx.approvalRequest.updateMany({ where: approvalSnapshotWhere(request, from), data });
   if (res.count !== 1) throw new BusinessError(APPROVAL_ALREADY_DECIDED, STALE_STATUS);
+}
+
+/**
+ * Whether an error at COMMIT is the database's own answer (a deferred trigger, a deadlock), so nothing
+ * was saved. Without one (the connection was lost) the COMMIT may have gone through. An SQLSTATE always
+ * has a digit; EPIPE of a lost connection does not.
+ */
+export function isDatabaseAnswer(error: unknown): boolean {
+  const e = error as { code?: unknown; meta?: { code?: unknown }; cause?: { code?: unknown } } | null;
+  return [e?.code, e?.meta?.code, e?.cause?.code].some((c) => typeof c === 'string' && /^(?!08|57P|P1)(?=.*\d)[0-9A-Z]{5}$/.test(c));
 }
 
 /**

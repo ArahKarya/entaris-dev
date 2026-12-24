@@ -11,6 +11,7 @@ import { handleRouteError } from '../utils/errors';
 import { randomBytes } from 'crypto';
 import { getBotUsername, sendTestToChat } from '../services/telegramService';
 import { parseListPaging } from '../utils/listQuery';
+import { assertPersonForTelegram, assertServiceAccountEdit } from '../services/serviceAccount';
 import { buildUserOrderBy, buildUserWhere, summarizeUsers } from '../services/userList';
 
 const router = Router();
@@ -42,6 +43,7 @@ router.get('/', requirePerm('users'), async (req, res) => {
           airaEnabled: true,
           airaTier: true,
           airaJabatan: true,
+          isServiceAccount: true,
         },
         orderBy: buildUserOrderBy(req.query.sort),
         skip,
@@ -77,7 +79,8 @@ router.get('/summary', requirePerm('users'), async (req, res) => {
 async function checkSupervisor(supervisorId: string | null | undefined, userId?: string): Promise<string | null> {
   if (!supervisorId) return null;
   if (userId && supervisorId === userId) return 'Atasan langsung tidak boleh diri sendiri.';
-  const sup = await prisma.user.findUnique({ where: { id: supervisorId }, select: { id: true } });
+  const sup = await prisma.user.findUnique({ where: { id: supervisorId }, select: { isServiceAccount: true } });
+  if (sup?.isServiceAccount) return 'Akun layanan tidak bisa menjadi atasan langsung.';
   return sup ? null : 'Atasan langsung tidak ditemukan.';
 }
 
@@ -211,6 +214,7 @@ router.put('/:id', requirePerm('users'), async (req, res) => {
   if (!body) return;
 
   try {
+    await assertServiceAccountEdit(id, body);
     // Validasi role bila diubah (RBAC dinamis).
     if (body.role !== undefined) {
       const roleExists = await prisma.role.findUnique({ where: { key: body.role } });
@@ -325,6 +329,7 @@ router.post('/:id/telegram-link', requirePerm('users'), async (req: AuthRequest,
     const id = req.params.id as string;
     const user = await prisma.user.findUnique({ where: { id }, select: { id: true } });
     if (!user) return res.status(404).json({ error: 'User tidak ditemukan.' });
+    await assertPersonForTelegram(id);
     // kode acak 6 char (huruf/angka tanpa ambigu)
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';

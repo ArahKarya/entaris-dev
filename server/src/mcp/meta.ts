@@ -115,7 +115,7 @@ export function cariTool(allowed: AllowedTool[], args: Record<string, unknown>):
         name: a.tool.name,
         toolset: a.tool.toolset,
         risk: a.tool.risk,
-        tier: a.decision === 'queue' ? 'persetujuan' : 'langsung',
+        tier: a.decision === 'queue' || a.awaitsDocument ? 'persetujuan' : 'langsung',
         desc: short(a.tool.desc),
         wajib: (a.tool.params ?? []).filter((p) => p.required).map((p) => p.name),
       })),
@@ -139,7 +139,7 @@ export function dokumenTool(args: Record<string, unknown>, allowedNames: Set<str
 }
 
 export function whoami(actor: ActorContext, tokenName: string, allowed: AllowedTool[], identityPrompt?: string): MetaResult {
-  const effective = effectiveUserTier(actor.airaTier, actor.groupFloor);
+  const effective = effectiveUserTier(actor.airaTier, actor.groupFloor, actor.maxTier);
   return {
     isError: false,
     structured: {
@@ -148,11 +148,12 @@ export function whoami(actor: ActorContext, tokenName: string, allowed: AllowedT
         level: actor.airaTier,
         level_efektif: effective,
         lantai_grup: actor.groupFloor,
-        arti: tierMeaning(effective),
+        arti: tierMeaning(effective, actor.groupFloor),
       },
       channel: actor.channel,
       ref: actor.ref ?? null,
       token: tokenName,
+      ...(actor.maxTier || actor.toolsets?.length ? { batas_token: { level: actor.maxTier ?? null, toolset: actor.toolsets ?? [] } } : {}),
       identitas_dari: actor.viaAssertion ? 'actor_assertion' : 'aktor_default_token',
       toolset: summarizeToolsets(allowed),
       total_tool: allowed.length,

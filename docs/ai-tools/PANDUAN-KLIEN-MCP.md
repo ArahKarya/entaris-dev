@@ -11,15 +11,15 @@ Endpoint Entaris adalah **MCP standar** (Streamable HTTP, stateless, respons JSO
 | Mode ringkas (opsional) | header `X-Entaris-Tools: compact` atau query `?mode=compact` |
 | Identitas orang (opsional, disarankan) | actor assertion bertanda tangan (bagian 3) |
 
-Tanpa assertion, panggilan bertindak sebagai **aktor default** token (cocok untuk CLI/dev/klien desktop). Assertion dipakai agar engine AIRA dapat bertindak atas nama orang yang sedang dilayani.
+Tanpa assertion, panggilan bertindak sebagai **aktor default** token (token "Satu orang", cocok untuk CLI/dev/klien desktop). Assertion dipakai agar engine AIRA dapat bertindak atas nama orang yang sedang dilayani.
 
 ## 1. Di Entaris (sekali)
 
 1. Aktifkan layanan: *Pengaturan > AIRA (MCP)* -> saklar **Layanan AIRA aktif** menyala.
 2. *Manajemen Pengguna*: untuk tiap orang yang boleh memakai AIRA nyalakan **Akses AIRA**, pilih level (**Baca saja / Standar / Langsung**) dan isi **Jabatan AIRA**. Mulailah dengan **Standar**; **Langsung** hanya untuk orang tepercaya (tindakan tulis/kritis jalan tanpa persetujuan terpisah).
-3. *Pengaturan > AIRA (MCP) > Token MCP > Buat token*: beri nama (mis. `aira-dev`); **Aktor default** boleh dikosongkan (assertion wajib) atau diisi satu pengguna untuk uji CLI. Salin **token** dan **signing secret** (tampil sekali!) ke pengelola rahasia.
+3. *Pengaturan > AIRA (MCP) > Token MCP > Buat token*: beri nama (mis. `aira-dev`) dan pilih jenisnya. **Beberapa orang** untuk engine AIRA: pilih orangnya, atau "Semua pengguna AIRA"; tiap panggilan wajib membawa assertion. **Satu orang** untuk klien yang hanya punya header statis: tanpa assertion, paling lama 90 hari. **Jadwal** untuk pekerjaan terjadwal **baru** tanpa orang di chat: tiap panggilan wajib membawa assertion dengan `uid` akun layanan AIRA Otomatis (tombol salin di kartu tokennya) dan berjalan di level Standar. Jadwal yang sudah berjalan atas nama seseorang tidak perlu diubah. Batas level dan toolset opsional. Salin **token**, **signing secret**, dan konfigurasi klien (tampil sekali!) ke pengelola rahasia.
 4. Env server (opsional tapi disarankan): `MCP_SECRET_KEY` (>= 32 karakter acak). Lihat bagian Deploy di CHANGELOG.
-5. Catat `uid` (id user Entaris) tiap orang: *Jejak Audit*/DB, atau `GET /api/users`. Sisi klien/engine bertugas memetakan identitas channel -> `uid` (Entaris tidak menyimpan nomor WhatsApp/Telegram).
+5. Catat `uid` (id user Entaris) tiap orang dengan tombol salin di formulir token (atau `GET /api/users`). Sisi klien/engine bertugas memetakan identitas channel -> `uid` (Entaris tidak menyimpan nomor WhatsApp/Telegram).
 
 ## 2. Menyambungkan klien
 
@@ -66,14 +66,14 @@ Mengikat satu panggilan ke satu orang. Dibuat oleh **sisi klien yang tepercaya**
 Payload JSON:
 
 ```json
-{"v":1,"uid":"<id user Entaris>","ch":"whatsapp|telegram|panel|cli","gf":false,"ts":1790000000,"nonce":"<uuid>","ref":"<opaque chat/session ref, opsional>"}
+{"v":1,"uid":"<id user Entaris>","ch":"whatsapp|telegram|panel|cli|jadwal","gf":false,"ts":1790000000,"nonce":"<uuid>","ref":"<opaque chat/session ref, opsional>"}
 ```
 
 | Field | Arti |
 |---|---|
 | `v` | versi, selalu `1` |
 | `uid` | id user Entaris yang dilayani |
-| `ch` | channel asal pesan |
+| `ch` | channel asal pesan; `jadwal` = dipicu jadwal, tanpa orang di percakapan |
 | `gf` | *group floor*: pada chat grup, pakai anggota berprivilese terendah sebagai `uid` dan kirim `gf:true`; level `direct` otomatis turun ke `standard` |
 | `ts` | epoch detik. **TTL 120 detik**; maksimal 30 detik di depan jam server |
 | `nonce` | **sekali pakai** (uuid baru tiap panggilan; jangan di-cache atau di-retry dengan header lama) |
@@ -84,7 +84,7 @@ Urutan verifikasi server: bentuk base64url -> tanda tangan constant-time -> skem
 ### Dua cara membawa assertion
 
 1. **Header** (utama): `X-Entaris-Actor` + `X-Entaris-Actor-Sig` pada request HTTP. Untuk klien yang bisa menyetel header per panggilan.
-2. **Di dalam argumen** (untuk klien yang hanya punya header statis per koneksi): kirim nilai yang sama di `params.arguments._entaris_actor` dan `params.arguments._entaris_actor_sig` pada `tools/call`. Kunci itu dibuang server sebelum tool dijalankan. Keamanan identik (HMAC + TTL + nonce): model AI tidak memegang secret sehingga tidak dapat memalsukannya, jadi suntikan harus dilakukan oleh kode klien (mis. hook/middleware sebelum pemanggilan tool), bukan oleh model. Bila keduanya ada, **header menang**.
+2. **Di dalam argumen** (untuk klien yang hanya punya header statis per koneksi): kirim nilai yang sama di `params.arguments._entaris_actor` dan `params.arguments._entaris_actor_sig` pada `tools/call`. Kunci itu dibuang server sebelum tool dijalankan. Keamanan identik (HMAC + TTL + nonce): model AI tidak memegang secret sehingga tidak dapat memalsukannya, jadi suntikan harus dilakukan oleh kode klien (mis. hook/middleware sebelum pemanggilan tool), bukan oleh model. Bila keduanya ada, **header menang**. Satu kiriman hanya boleh memuat panggilan dari satu orang. Panggilan tanpa assertion di dalam kiriman itu ikut berjalan atas nama orang yang assertion-nya ada, jadi sebaiknya sertakan assertion di **setiap** `tools/call`.
 
 Contoh `tools/call` dengan assertion di argumen:
 
@@ -92,7 +92,7 @@ Contoh `tools/call` dengan assertion di argumen:
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"coa_list","arguments":{"_entaris_actor":"<b64>","_entaris_actor_sig":"<hex>"}}}
 ```
 
-Perilaku tanpa assertion: bertindak sebagai `defaultActorUserId` token (channel `cli`); tanpa aktor default -> `401 actor_required`. Assertion yang *dikirim tetapi salah* tidak pernah jatuh ke aktor default.
+Perilaku tanpa assertion: bertindak sebagai `defaultActorUserId` token (channel `cli`); tanpa aktor default, atau pada token "Beberapa orang" -> `401 actor_required`. Orang di luar batas token -> `403 actor_not_allowed`, `403 actor_not_confirmed`, `403 actor_privileged`, atau `403 actor_service_account` (akun layanan dipakai lewat token yang bukan token jadwal); pesannya menyebut apa yang harus diubah Admin. Assertion lengkap yang *dikirim tetapi salah* tidak pernah jatuh ke aktor default. Di dalam argumen, selalu kirim **kedua** kunci: bila salah satunya hilang atau bukan teks, assertion dianggap tidak dikirim dan token yang punya aktor default menjalankannya atas nama aktor default. Bila penandatanganan gagal, jangan kirim panggilannya.
 
 ### Menyuntikkan identitas ke model (`identity_prompt`)
 
@@ -102,7 +102,7 @@ Sebelum memanggil tool tulis, klien dapat memanggil `pratinjau_tool({tool, args}
 
 | Field | Isi |
 |---|---|
-| `tindakan` | `baca`, `draft` (hanya membuat draft), `persetujuan` (masuk antrean Persetujuan), atau `langsung` (dieksekusi saat dipanggil) |
+| `tindakan` | `baca`, `draft` (hanya membuat draft), `persetujuan` (masuk antrean Persetujuan, sebagai permintaan AIRA atau langsung sebagai persetujuan dokumennya), atau `langsung` (dieksekusi saat dipanggil) |
 | `perlu_konfirmasi` | `true` untuk `persetujuan` dan `langsung` (hanya tool di daftar draft murni `DRAFT_ONLY_TOOLS` yang berstatus `draft`); klien menampilkan kartu Ya/Batal dan baru memanggil tool setelah pengguna menekan Ya |
 | `konfirmasi` | teks resmi dari `confirm_template`, dirender dengan argumen; bukan buatan model |
 | `efek`, `rincian` | efek pembukuan/stok dan argumen skalar (array = jumlah baris) untuk ditampilkan di kartu |
@@ -182,7 +182,20 @@ export async function mcpRequest({ baseUrl, token, signingSecret, actor, method,
 }
 ```
 
-Hasil tool yang menunggu persetujuan berbentuk `{"status":"pending_approval","approvalId":...,"confirm":"..."}`: tampilkan teks `confirm` ke pengguna.
+Hasil tool yang menunggu persetujuan berbentuk `{"status":"pending_approval","approvalId":...,"confirm":"..."}`: tampilkan teks `confirm` ke pengguna. Hasil `{"ok":true,"status":202,"diteruskan_ke_persetujuan":true,"approvalId":...}` berarti rutenya mengajukan persetujuan dokumen (mis. Invoice Pembelian atau retur dari peran non-Admin): belum ada yang tercatat; sampaikan bahwa dokumennya menunggu persetujuan, dan jangan mengirim ulang.
+
+Isi permintaan yang salah diperbaiki dengan mengirim panggilan yang benar plus `menggantikan: <approvalId lama>`; permintaan yang batal ditarik dengan `appr_withdraw`. `sudah_diajukan: true` berarti permintaan yang sama persis sudah menunggu, jadi tidak dibuat lagi; kirim dengan `memangKembar: true` hanya bila pengguna memang ingin dua. `berlaku_sampai`: sesudah itu permintaan yang belum diputus ditutup sebagai `Expired`.
+
+Kedua bentuk itu, dan jawaban sukses tool yang membuat dokumen, bisa membawa `langkah_berikutnya`:
+
+```json
+[
+  { "tool": "gr_get", "args": { "id": "..." }, "untuk": "Baris STT: goodsReceiptItemId = items[].id, ..." },
+  { "tool": "pi_create", "args": { "partyId": "..." }, "untuk": "Bila Invoice dari Supplier sudah ada: ..." }
+]
+```
+
+Urutannya urutan pengerjaan: yang terakhir tujuannya, yang sebelumnya membaca data yang dibutuhkan. `args` sudah pasti benar; sisanya dari data dan dari pengguna. Ini petunjuk, bukan perintah: jalankan hanya bila termasuk yang diminta pengguna. Untuk permintaan yang menunggu, panggil `appr_request_get` lagi nanti (atau `appr_requests_list` dengan `mine: true`) dan sampaikan hasilnya. Klien yang belum mengenal kolom ini tetap jalan seperti biasa.
 
 ## 5. Contoh curl (token + assertion)
 
@@ -235,10 +248,17 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `401 actor_required` | tanpa assertion dan token tak punya aktor default |
 | `403 actor_unknown / actor_inactive / actor_not_registered` | `uid` salah, user nonaktif, atau **Akses AIRA** belum dinyalakan di Manajemen Pengguna |
 | `503 agentic_disabled` | kill switch mati; nyalakan di Pengaturan > AIRA (MCP) |
+| `400 actor_mixed` | satu kiriman memuat panggilan dari lebih dari satu orang; tidak ada yang dijalankan. Kirim panggilan tiap orang dalam permintaan terpisah |
+| `429 token_attempts_limited` | terlalu banyak token tak dikenal dari alamat ini; periksa token di konfigurasi klien. Token yang benar tetap diterima |
 | `429 rate_limited` | lebih dari batas per menit (lihat `Retry-After`); naikkan batas token bila perlu |
 | `413 payload_too_large` | body > 256 KB; kecilkan argumen |
 | Tool tidak muncul di `tools/list` | level AIRA `Baca saja`, role tak punya izin modul/capability, tool dinonaktifkan di override, atau mode ringkas aktif (pakai `cari_tool`) |
 | Hasil `isError` "Argumen tidak valid" | enum/wajib salah; baca `dokumen_tool` |
-| Hasil `pending_approval` padahal ingin langsung | level `Standar` (tulis non-draft/kritis selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
+| Hasil `pending_approval` padahal ingin langsung | level `Standar` (kritis dan tulis di luar draf dan langkah ringan selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
+| `IDEMPOTENCY_KEY_REQUIRED` | Admin menyalakan pengaman "Panggilan tulis wajib membawa kunci pengulangan"; kirim `idempotencyKey` baru per transaksi, sama persis saat mengulang |
+| `pending_approval` dengan `ditahan_oleh` | pengaman Admin menahan panggilan itu; `message` menyebut pengamannya dan cara melepasnya. Hanya orang yang bisa memutusnya |
+| `HUMAN_ONLY` | pengaman Admin menyerahkan hal itu kepada orang di layar Entaris; sampaikan tautan di `layar` kepada pengguna, jangan mencoba tool lain |
+| `AIRA_PENDING_LIMIT` | pengaman Admin: orang ini sudah punya 20 permintaan lewat AIRA yang menunggu. Tidak ada yang diajukan; sampaikan kepada pengguna dan ulangi sesudah ada yang diputus |
+| `AIRA_REQUEST_HELD` | pengaman Admin menahan permintaan karena AIRA mati, token atau tool-nya dicabut, atau pengajunya dinonaktifkan atau tidak lagi boleh menulis lewat AIRA; masih bisa ditolak |
 | Persetujuan gagal "Eksekusi gagal: ..." | handler menolak (stok/validasi/izin); pengajuan kembali Pending dengan `lastError`; perbaiki lalu setujui lagi atau tolak |
 | `tools/list` penuh terlalu besar untuk model | pakai `X-Entaris-Tools: compact` + `cari_tool`/`panggil_tool` |

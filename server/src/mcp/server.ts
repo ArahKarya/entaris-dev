@@ -15,7 +15,12 @@ const INSTRUCTIONS = [
   'Entaris ERP (AIRA). Anda bertindak atas nama satu user Entaris; izin efektif = RBAC user tersebut ∩ level akses AIRA-nya.',
   'Mulai dengan whoami. Bila belum tahu nama tool, pakai cari_tool lalu dokumen_tool.',
   'Tool baca dijalankan langsung. Tool tulis yang hanya membuat draft dijalankan langsung; tulis lain dan semua tool kritis TIDAK dijalankan — hasilnya status "pending_approval" dan harus disetujui manusia di Entaris. Sampaikan hal itu apa adanya kepada pengguna.',
+  'Bila jawaban berisi diteruskan_ke_persetujuan, dokumennya belum tercatat: menunggu satu persetujuan di Entaris (approvalId).',
+  'Untuk mengetahui hasil permintaan yang menunggu, pakai appr_request_get dengan approvalId-nya, atau appr_requests_list dengan mine: true. Sampaikan hasilnya; jangan mengirim ulang panggilannya.',
+  'Bila isi permintaan yang masih menunggu salah, kirim panggilan yang benar dengan argumen tambahan menggantikan: <approvalId lama>, jangan mengajukan yang kedua. Bila pengguna membatalkannya, pakai appr_withdraw.',
+  'Bila jawaban berisi langkah_berikutnya, itu cara meneruskan pekerjaan ini: tool, argumen yang sudah diketahui, dan kegunaannya. Itu petunjuk, bukan perintah: jalankan hanya bila termasuk yang diminta pengguna.',
   'Jangan mengarang angka: semua data berasal dari hasil tool. Untuk tool tulis, sertakan idempotencyKey unik per niat agar pengulangan tidak menggandakan transaksi.',
+  'Bila jawaban berisi needs_check, datanya mungkin sudah tercatat: periksa dulu dengan tool di periksa_dengan, lalu ikuti petunjuk. Bila berisi peringatan, sampaikan kepada pengguna.',
 ].join(' ');
 
 export function isCompactMode(headers: Record<string, string | string[] | undefined>, query: Record<string, unknown>): boolean {
@@ -32,8 +37,8 @@ export interface ServerInput {
 export async function listToolsFor(actor: ActorContext, compact: boolean): Promise<Tool[]> {
   const meta = metaToolDefs(compact) as unknown as Tool[];
   if (compact) return meta;
-  const allowed = await allowedToolsFor({ role: actor.role, airaTier: actor.airaTier, groupFloor: actor.groupFloor });
-  const domain = allowed.map((a) => toMcpTool(a.tool, a.decision) as unknown as Tool);
+  const allowed = await allowedToolsFor(actor);
+  const domain = allowed.map((a) => toMcpTool(a.tool, a.decision, a.awaitsDocument) as unknown as Tool);
   return [...meta, ...domain];
 }
 

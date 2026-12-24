@@ -12,7 +12,8 @@ import { CreateProductionRunSchema } from '../../utils/schemas';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { firstString, localDayRange, parseDateParam, parseListPaging } from '../../utils/listQuery';
 import { needsApproval, approvalsLink } from '../../services/approvalGate';
-import { notifyAdmins } from '../../services/notificationService';
+import { assertSameScheduleMaker, SCHEDULE_OTHER_MAKER, viaAiraNote } from '../../services/approvalOrigin';
+import { notifyApprovers } from '../../services/approvalNotice';
 import {
   DRAFT_STATUSES, updateDraft, discardDraft, postDraftDirect,
   postDraftForApproval, recordDraftError,
@@ -22,9 +23,14 @@ const router = Router();
 
 const NEG_STOCK_FORBIDDEN = 'Anda tidak berwenang bypass validasi stok.';
 
-/** Edit / hapus / posting: pembuat draft atau pemegang approval.bypass (Admin). */
-async function canManage(req: AuthRequest, createdById: string) {
-  return createdById === req.user!.userId || (await hasCap(req.user!.role, 'approval.bypass'));
+const MANAGED = { createdById: true, scheduledBy: true } satisfies Prisma.ProductionRunDraftSelect;
+
+/** Edit / hapus / posting: pembuat draft atau pemegang approval.bypass (Admin). Throws for a draft of another person's schedule. */
+async function canManage(req: AuthRequest, draft: { createdById: string; scheduledBy: string | null }): Promise<boolean> {
+  if (await hasCap(req.user!.role, 'approval.bypass')) return true;
+  if (draft.createdById !== req.user!.userId) return false;
+  await assertSameScheduleMaker(prisma, req.user, draft.scheduledBy);
+  return true;
 }
 
 async function withCreators<T extends { createdById: string }>(rows: T[]) {
@@ -65,7 +71,7 @@ router.get('/', async (req, res) => {
     ]);
     const counts = Object.fromEntries(grouped.map((g) => [g.status, g._count._all]));
     // Daftar tidak membawa payload penuh (besar); ambil via GET /:id.
-    const data = await withCreators(rows.map(({ payload: _p, ...rest }) => rest));
+    const data = await withCreators(rows.map(({ payload: _p, scheduledBy: _s, ...rest }) => rest));
     return res.json({ data, total, page, limit: take, counts });
   } catch (error) {
     return handleRouteError(res, error, 'GET /inventory/production-runs/drafts', 'Gagal mengambil draft produksi.');
@@ -93,9 +99,9 @@ router.put('/:id', async (req: AuthRequest, res) => {
   }
   try {
     const id = req.params.id as string;
-    const existing = await prisma.productionRunDraft.findUnique({ where: { id }, select: { createdById: true } });
+    const existing = await prisma.productionRunDraft.findUnique({ where: { id }, select: MANAGED });
     if (!existing) return res.status(404).json({ error: 'Draft produksi tidak ditemukan.' });
-    if (!(await canManage(req, existing.createdById))) return res.status(403).json({ error: 'Hanya pembuat draft yang boleh mengubahnya.' });
+    if (!(await canManage(req, existing))) return res.status(403).json({ error: 'Hanya pembuat draft yang boleh mengubahnya.' });
     const result = await prisma.$transaction((tx) => updateDraft(tx, id, body, req.body, req.user!.userId));
     return res.json(result);
   } catch (error) {
@@ -107,9 +113,9 @@ router.put('/:id', async (req: AuthRequest, res) => {
 router.delete('/:id', async (req: AuthRequest, res) => {
   try {
     const id = req.params.id as string;
-    const existing = await prisma.productionRunDraft.findUnique({ where: { id }, select: { createdById: true } });
+    const existing = await prisma.productionRunDraft.findUnique({ where: { id }, select: MANAGED });
     if (!existing) return res.status(404).json({ error: 'Draft produksi tidak ditemukan.' });
-    if (!(await canManage(req, existing.createdById))) return res.status(403).json({ error: 'Hanya pembuat draft yang boleh menghapusnya.' });
+    if (!(await canManage(req, existing))) return res.status(403).json({ error: 'Hanya pembuat draft yang boleh menghapusnya.' });
     await prisma.$transaction((tx) => discardDraft(tx, id, req.user!.userId));
     return res.json({ message: 'Draft produksi dihapus.' });
   } catch (error) {
@@ -122,24 +128,21 @@ router.delete('/:id', async (req: AuthRequest, res) => {
 router.post('/:id/post', async (req: AuthRequest, res) => {
   const id = req.params.id as string;
   try {
-    const existing = await prisma.productionRunDraft.findUnique({ where: { id }, select: { createdById: true, payload: true } });
+    const existing = await prisma.productionRunDraft.findUnique({ where: { id }, select: { ...MANAGED, payload: true } });
     if (!existing) return res.status(404).json({ error: 'Draft produksi tidak ditemukan.' });
-    if (!(await canManage(req, existing.createdById))) return res.status(403).json({ error: 'Hanya pembuat draft yang boleh memostingnya.' });
+    if (!(await canManage(req, existing))) return res.status(403).json({ error: 'Hanya pembuat draft yang boleh memostingnya.' });
     const negStock = (existing.payload as { allowNegativeStock?: boolean } | null)?.allowNegativeStock;
     if (negStock && !(await hasCap(req.user!.role, 'inventory.negative_stock'))) {
       return res.status(403).json({ error: NEG_STOCK_FORBIDDEN });
     }
 
     if (await needsApproval(req.user!.role)) {
-      const { request, amount } = await prisma.$transaction((tx) => postDraftForApproval(tx, id, req.user!.userId));
+      const { request, amount } = await prisma.$transaction((tx) => postDraftForApproval(tx, id, req.user!.userId, req.user));
       const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
       const link = approvalsLink(request.id);
-      await notifyAdmins({
-        type: 'approval_pending',
+      await notifyApprovers(request, {
         title: '🔔 Persetujuan: Data Produksi',
-        message: `Data Produksi (${amount.toLocaleString('id-ID')} kg input) dari ${requester?.fullName ?? 'staf'} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-        metadata: { kind: 'approval', requestId: request.id, documentType: 'ProductionRun' },
-        excludeUserId: req.user!.userId,
+        message: `Data Produksi (${amount.toLocaleString('id-ID')} kg input) dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
       });
       return res.status(202).json({ pendingApproval: true, request, message: 'Data produksi menunggu persetujuan manajer sebelum diproses.' });
     }
@@ -147,9 +150,9 @@ router.post('/:id/post', async (req: AuthRequest, res) => {
     const run = await prisma.$transaction((tx) => postDraftDirect(tx, id, req.user!.userId), { timeout: 30000 });
     return res.status(201).json(run);
   } catch (error) {
-    if (error instanceof BusinessError) {
+    if (error instanceof BusinessError && error.code !== SCHEDULE_OTHER_MAKER) {
       // Posting gagal (mis. stok kurang): draft tetap Draft, simpan alasannya.
-      await recordDraftError(prisma, id, error.message).catch(() => undefined);
+      await recordDraftError(prisma, { id }, error.message).catch(() => undefined);
     }
     return handleRouteError(res, error, 'POST /inventory/production-runs/drafts/:id/post', 'Gagal memposting draft produksi.');
   }

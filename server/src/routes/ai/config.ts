@@ -9,7 +9,12 @@ import { requireCap, type AuthRequest } from '../../middleware/auth';
 import { validateBody } from '../../utils/validate';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { effectiveTools, getTool, riskToTier } from '../../ai/registry';
-import type { ToolTier } from '../../ai/types';
+import type { ToolDef, ToolTier } from '../../ai/types';
+import { DOCUMENT_APPROVAL_TOOLS, isAutoOnBooks } from '../../mcp/toolPolicy';
+import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES, readAiraSwitches } from '../../services/airaSwitches';
+
+/** The kunci_auto option keeps tools that change or control the books from being set to run without approval. */
+export const AIRA_AUTO_LOCKED = 'AIRA_AUTO_LOCKED';
 
 const router = Router();
 
@@ -21,25 +26,37 @@ router.use((_req, res, next) => {
 
 // Tools
 
-// GET /api/ai/config/tools — daftar tool (registry + override) = status efektif
+// GET /api/ai/config/tools — daftar tool (registry + override) = status efektif. documentApproval: for a
+// role without approval.bypass the approval of the document is the one must_approve asks for.
 router.get('/tools', async (_req, res) => {
   try {
     const overrides = await prisma.aiToolConfig.findMany();
     const map = new Map(overrides.map((o) => [o.toolName, { enabled: o.enabled, tier: o.tier }]));
-    return res.json(effectiveTools(map));
+    return res.json(effectiveTools(map).map((t) => ({ ...t, documentApproval: DOCUMENT_APPROVAL_TOOLS.has(t.name) })));
   } catch (error) {
     return handleRouteError(res, error, 'GET /ai/config/tools', 'Gagal mengambil daftar tool.');
   }
 });
 
+/** Only the fields sent change; null takes the override away, back to the registry default. */
 const PatchToolSchema = z
   .object({
-    enabled: z.boolean().optional(),
-    tier: z.enum(['auto', 'draft', 'must_approve']).optional(),
+    enabled: z.boolean().nullish(),
+    tier: z.enum(['auto', 'draft', 'must_approve']).nullish(),
   })
   .refine((b) => b.enabled !== undefined || b.tier !== undefined, {
     message: 'Minimal satu dari enabled/tier harus diisi.',
   });
+
+/** Refuses a setting that lets such a tool run without approval while the kunci_auto option is on. */
+async function assertAutoAllowed(tool: ToolDef, tier: ToolTier): Promise<void> {
+  if (!isAutoOnBooks(tool, tier)) return;
+  const { on, readable } = await readAiraSwitches(prisma);
+  if (!readable) throw new BusinessError(AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_GUARDS_UNREADABLE, 409);
+  if (on.has('kunci_auto')) {
+    throw new BusinessError(`Tool '${tool.name}' mengubah atau mengendalikan pembukuan dan tidak bisa disetel otomatis selama pengaman "${AIRA_SWITCHES.kunci_auto.name}" menyala.`, AIRA_AUTO_LOCKED, 409);
+  }
+}
 
 // PATCH /api/ai/config/tools/:name — ubah enabled/tier 1 tool (override DB)
 router.patch('/tools/:name', requireCap('rbac.manage'), async (req: AuthRequest, res) => {
@@ -56,9 +73,11 @@ router.patch('/tools/:name', requireCap('rbac.manage'), async (req: AuthRequest,
       throw new BusinessError('Tool read terkunci ke tier auto.');
     }
 
+    if (body.tier) await assertAutoAllowed(tool, body.tier);
+
     const data = {
-      enabled: body.enabled ?? null,
-      tier: body.tier ?? null,
+      ...(body.enabled !== undefined && { enabled: body.enabled }),
+      ...(body.tier !== undefined && { tier: body.tier }),
       updatedBy: req.user?.userId ?? null,
     };
     const saved = await prisma.aiToolConfig.upsert({

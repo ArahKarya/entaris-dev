@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Clock, Check, X, Eye, Pencil, FileText } from 'lucide-react';
+import { Clock, Check, X, Eye, Pencil, FileText, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { cn } from '../lib/utils';
+import { can } from '../lib/permissions';
 import { ApprovalDetailDialog } from './approvals/ApprovalDetailDialog';
 import { fmtDate, fmtNum, approvalTypeLabel, approvalLabels, isAiToolApproval, isEditApprovalType } from './approvals/approval-utils';
 import { decisionAccess, decisionViewer, SELF_DECISION_REASON_MIN, type DecisionAccess } from './approvals/decision-access';
+import { OriginWarnings, ViaAira, type OriginWarningCode } from './approvals/OriginNotice';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
 
@@ -26,12 +28,18 @@ export interface ApprovalRequest {
   requester: { fullName: string; role: string };
   approver?: { fullName: string } | null;
   rejecter?: { fullName: string } | null;
+  /** 'mcp': an agent submitted it through AIRA. */
+  via?: string | null;
+  /** On a waiting request of an agent: what changed since, and whether an Admin option holds it. */
+  originWarnings?: { code: OriginWarningCode }[];
+  originHeld?: boolean;
   decidedAt: string | null;
   createdAt: string;
 }
 
 // NeedsCheck: an AIRA run that ended without a certain answer, waiting for a person to check it (E7-R4).
-const STATUS_TABS = ['Pending', 'Approved', 'Rejected', 'NeedsRevision', 'NeedsCheck'] as const;
+// Withdrawn by the requester, Expired: an AIRA request nobody decided; neither ever took effect.
+const STATUS_TABS = ['Pending', 'Approved', 'Rejected', 'NeedsRevision', 'NeedsCheck', 'Withdrawn', 'Expired'] as const;
 type StatusKey = typeof STATUS_TABS[number];
 
 interface Props {
@@ -63,6 +71,9 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
   const resubmitFor = (req: ApprovalRequest | null) =>
     req && (!resubmitTypes || resubmitTypes.includes(req.documentType)) ? onResubmit : undefined;
   const [detailReq, setDetailReq] = useState<ApprovalRequest | null>(null);
+  const [withdrawing, setWithdrawing] = useState<ApprovalRequest | null>(null);
+  const mayWithdraw = (req: ApprovalRequest): boolean =>
+    req.requestedBy === currentUserId && (req.status === 'Pending' || req.status === 'NeedsRevision') && can('approvals', 'edit');
   // `self`: a super-admin deciding their own request; the reason is required and approving asks for it too.
   const [reasonModal, setReasonModal] = useState<{ mode: 'approve' | 'reject' | 'revision'; id: string; self: boolean } | null>(null);
 
@@ -81,8 +92,10 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     queryFn: async () => (await api.get(`/approvals/requests/${focusRequestId}`)).data,
     enabled: !!focusRequestId && focusHandledRef.current !== focusRequestId,
     retry: false,
+    gcTime: 0, // its status may have changed when it is opened again
   });
   useEffect(() => {
+    if (!focusRequestId) focusHandledRef.current = null; // the same link opens it again
     if (focusReq && focusRequestId && focusHandledRef.current !== focusRequestId) {
       focusHandledRef.current = focusRequestId;
       setStatus((focusReq.status as StatusKey) ?? 'Pending');
@@ -145,7 +158,8 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
       return (await api.post(`/approvals/requests/${id}/approve`, { notes })).data;
     },
     onSuccess: (data: any) => {
-      toast.success(data?.createdDocument ? t('panel.toast.approvedWithDocument', { number: data.createdDocument.number }) : t('panel.toast.approved'));
+      if (data?.forwardedTo) toast.warning(t('panel.toast.forwarded'));
+      else toast.success(data?.createdDocument ? t('panel.toast.approvedWithDocument', { number: data.createdDocument.number }) : t('panel.toast.approved'));
       invalidateAll();
     },
     onError: (e: any) => {
@@ -161,8 +175,9 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
   const resolveCheckMut = useMutation({
     mutationFn: async ({ id, outcome }: { id: string; outcome: 'sudah_tercatat' | 'belum_tercatat' }) =>
       (await api.post(`/approvals/requests/${id}/resolve-check`, { outcome })).data,
-    onSuccess: (data: { status?: string }) => {
-      toast.success(t(data?.status === 'Approved' ? 'panel.toast.resolvedRecorded' : 'panel.toast.resolvedNotRecorded'));
+    onSuccess: (data: { status?: string; forwardedTo?: string }) => {
+      if (data?.forwardedTo) toast.warning(t('panel.toast.forwarded'));
+      else toast.success(t(data?.status === 'Approved' ? 'panel.toast.resolvedRecorded' : 'panel.toast.resolvedNotRecorded'));
       invalidateAll();
     },
     onError: (e: unknown) => toast.error((e as { response?: { data?: { error?: string } } })?.response?.data?.error || t('panel.toast.resolveFailed')),
@@ -180,6 +195,12 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     onError: (e: any) => toast.error(e?.response?.data?.error || t('panel.toast.revisionFailed')),
   });
 
+  const withdrawMut = useMutation({
+    mutationFn: async (id: string) => (await api.post(`/approvals/requests/${id}/withdraw`, {})).data,
+    onSuccess: () => { toast.success(t('panel.toast.withdrawn')); invalidateAll(); },
+    onError: (e: unknown) => toast.error((e as { response?: { data?: { error?: string } } })?.response?.data?.error || t('panel.toast.withdrawFailed')),
+  });
+
   const submitReason = (txt: string) => {
     if (!reasonModal) return;
     if (reasonModal.mode === 'approve') approveMut.mutate({ id: reasonModal.id, notes: txt });
@@ -188,7 +209,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     setReasonModal(null); setDetailReq(null);
   };
 
-  const busy = approveMut.isPending || rejectMut.isPending || revisionMut.isPending || resolveCheckMut.isPending;
+  const busy = approveMut.isPending || rejectMut.isPending || revisionMut.isPending || resolveCheckMut.isPending || withdrawMut.isPending;
 
   return (
     <div className="space-y-3">
@@ -238,6 +259,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-medium text-foreground">{docLabel}</span>
                     <StatusBadge status={req.status} docType="approval" />
+                    <ViaAira request={req} />
                     {req.documentNumber && (req.status === 'Approved' || isEditApprovalType(req.documentType)) && (
                       <span className="num text-xs text-muted-foreground">{req.documentNumber}</span>
                     )}
@@ -246,7 +268,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                     <span className="num font-semibold text-foreground">
                       {isAi
                         ? req.payload?.confirm || req.payload?.tool || req.documentType
-                        : req.documentType === 'ProductionRun' || req.documentType === 'ProductionRunEdit'
+                        : req.amount == null ? '-' : req.documentType === 'ProductionRun' || req.documentType === 'ProductionRunEdit'
                           ? t('panel.amountKgInput', { value: fmtNum(Number(req.amount ?? 0)) })
                           : `Rp ${fmtNum(Number(req.amount ?? 0))}`}
                     </span>
@@ -263,6 +285,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   {access?.kind === 'otherRole' && (
                     <p className="text-xs text-muted-foreground">{t('panel.decision.otherRole', { role: access.requiredRole })}</p>
                   )}
+                  <OriginWarnings request={req} />
                   {/* Reason (reject / revision) */}
                   {(req.status === 'Rejected' || req.status === 'NeedsRevision') && req.notes && (
                     <p className="mt-1.5 rounded-md border border-warning/30 bg-warning-subtle px-2.5 py-1.5 text-xs text-warning-text">
@@ -285,7 +308,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                       <Button
                         size="sm"
                         onClick={() => (self ? setReasonModal({ mode: 'approve', id: req.id, self }) : approveMut.mutate(req.id))}
-                        disabled={busy}
+                        disabled={busy || req.originHeld}
                         loading={approveMut.isPending && approveMut.variables === req.id}
                       >
                         {!(approveMut.isPending && approveMut.variables === req.id) && <Check aria-hidden />} {t('actions.approve')}
@@ -321,6 +344,11 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                       <Pencil aria-hidden /> {t('actions.editResubmit')}
                     </Button>
                   )}
+                  {mayWithdraw(req) && (
+                    <Button size="sm" variant="outline" onClick={() => setWithdrawing(req)} disabled={busy}>
+                      <Undo2 aria-hidden /> {t('actions.withdraw')}
+                    </Button>
+                  )}
                   {req.status === 'Approved' && req.documentId && onViewDocument && (
                     <Button size="sm" variant="outline" onClick={() => onViewDocument(req)}>
                       <FileText aria-hidden /> {t('actions.viewDocument')}
@@ -353,6 +381,15 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
         }}
         loading={busy}
         onConfirm={(reason) => submitReason(reason ?? '')}
+      />
+
+      <ConfirmDialog
+        open={withdrawing !== null}
+        onOpenChange={(open) => !open && setWithdrawing(null)}
+        title={t('panel.withdrawDialog.title')}
+        description={t('panel.withdrawDialog.description', { type: withdrawing ? approvalTypeLabel(withdrawing.documentType) : '' })}
+        confirmLabel={t('actions.withdraw')}
+        onConfirm={() => (withdrawing ? withdrawMut.mutateAsync(withdrawing.id) : undefined)}
       />
 
       <ApprovalDetailDialog

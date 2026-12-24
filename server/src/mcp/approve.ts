@@ -4,11 +4,16 @@
 import type { ApprovalRequest, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
-import { notifyUsers } from '../services/notificationService';
+import { notifyApprovalFailed } from '../services/approvalFailureNotice';
+import { notifyRequester } from '../services/approvalNotice';
 import { executeApprovedToolCall, type QueuedToolPayload } from './queue';
+import { requestSubject } from './docLabels';
 import { explainExecutionError } from './idShape';
-import { approvalSnapshotWhere } from '../services/approvalClaim';
+import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere } from '../services/approvalClaim';
+import { STALE_STATUS } from '../utils/cancelClaim';
 import { AI_TOOL_EXECUTING } from './constants';
+import { isOverdue, REQUEST_DAYS, waitsAgain } from './requestAge';
+import { expireRequest } from './requestExpiry';
 import { AIRA_NEEDS_CHECK, NEEDS_CHECK_MESSAGE, markNeedsCheck } from './needsCheck';
 
 export interface AiToolApprovalOutcome {
@@ -16,6 +21,8 @@ export interface AiToolApprovalOutcome {
   status?: 'Approved';
   docNumber?: string;
   documentType?: string;
+  /** The request for the document that the route made: nothing is recorded until it is approved. */
+  forwardedTo?: string;
   error?: string;
   /** Error code from the handler (e.g. PERIOD_CLOSED); POST /approvals/requests/:id/approve returns it. */
   code?: string;
@@ -25,7 +32,16 @@ export async function approveQueuedToolCall(
   request: ApprovalRequest,
   deciderUserId: string,
   note: string,
+  now: Date = new Date(),
 ): Promise<AiToolApprovalOutcome> {
+  // The requester was told when it ends; the hourly job may not have come by yet.
+  if (isOverdue(request.payload, now)) {
+    const closed = await expireRequest(request, now);
+    return {
+      ok: false, code: STALE_STATUS,
+      error: closed ? `Permintaan AIRA ini tidak diputus dalam ${REQUEST_DAYS} hari, jadi sudah kedaluwarsa dan ditutup tanpa dijalankan. Minta pengajunya mengajukan lagi bila masih diperlukan.` : APPROVAL_ALREADY_DECIDED,
+    };
+  }
   // Klaim: Pending → Executing (tak bisa dobel-eksekusi walau dua approver menekan bersamaan), hanya
   // selama nominal, peran dan payload masih yang diperiksa assertCanDecide. executingSince lets the
   // boot sweep (sweepStaleExecuting) tell a claim of an earlier process from one of this process.
@@ -36,7 +52,7 @@ export async function approveQueuedToolCall(
       payload: { ...((request.payload as Record<string, unknown> | null) ?? {}), executingSince: new Date().toISOString() } as Prisma.InputJsonValue,
     },
   });
-  if (claimed.count === 0) return { ok: false, error: 'Pengajuan sudah diproses.' };
+  if (claimed.count === 0) return { ok: false, error: APPROVAL_ALREADY_DECIDED };
 
   const exec = await executeApprovedToolCall(request);
   const original = request.payload as unknown as QueuedToolPayload | null;
@@ -50,12 +66,14 @@ export async function approveQueuedToolCall(
 
   if (!exec.ok) {
     // Tak ada efek (handler menolak / aktor tak valid) → kembali Pending; approver boleh menolak.
-    const failed = { ...(original ?? {}), lastError: explainExecutionError(exec.error ?? 'Eksekusi gagal.'), lastErrorAt: new Date().toISOString() };
+    const reason = explainExecutionError(exec.error ?? 'Eksekusi gagal.');
+    const failed = { ...(original ?? {}), ...waitsAgain(original), lastError: reason, lastErrorAt: new Date().toISOString() };
     await prisma.approvalRequest.update({
       where: { id: request.id },
       data: { status: 'Pending', payload: failed as unknown as Prisma.InputJsonValue },
     });
     logger.warn({ requestId: request.id, error: exec.error }, 'MCP: eksekusi pengajuan AIRA gagal; dikembalikan ke Pending');
+    await notifyApprovalFailed(request, await requestSubject(original), reason);
     return { ok: false, error: `Eksekusi gagal: ${exec.error ?? 'tidak diketahui'}`, ...(exec.code ? { code: exec.code } : {}) };
   }
 
@@ -71,13 +89,15 @@ export async function approveQueuedToolCall(
       payload: exec.payload as unknown as Prisma.InputJsonValue,
     },
   });
-  await notifyUsers(prisma, {
-    userIds: [request.requestedBy],
+  const what = original?.confirm || original?.tool || 'Permintaan';
+  await notifyRequester(request, {
     type: 'approval_approved',
     title: 'Permintaan AIRA disetujui',
-    message: `${original?.confirm || original?.tool || 'Permintaan'} telah disetujui dan dijalankan${exec.docNumber ? ` (${exec.docNumber})` : ''}.`,
-    metadata: { kind: 'approval', requestId: request.id, documentType: request.documentType },
+    message: exec.forwardedTo
+      ? `${what} telah disetujui dan diteruskan ke persetujuan dokumen; belum tercatat sampai pengajuan dokumennya disetujui.`
+      : `${what} telah disetujui dan dijalankan${exec.docNumber ? ` (${exec.docNumber})` : ''}.`,
+    metadata: { kind: 'approval', requestId: exec.forwardedTo ?? request.id, documentType: request.documentType },
   });
   logger.info({ requestId: request.id, tool: original?.tool, approvedBy: deciderUserId, status: exec.status }, 'MCP: pengajuan AIRA disetujui + dieksekusi sebagai aktor asli');
-  return { ok: true, status: 'Approved', docNumber: exec.docNumber, documentType: request.documentType };
+  return { ok: true, status: 'Approved', docNumber: exec.docNumber, documentType: request.documentType, ...(exec.forwardedTo ? { forwardedTo: exec.forwardedTo } : {}) };
 }

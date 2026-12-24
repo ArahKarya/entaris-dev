@@ -60,7 +60,7 @@ beforeEach(() => {
   // Reaching the transaction means the gate let the request through.
   $transaction.mockRejectedValue(new BusinessError('handler reached', 'REACHED'));
   findUnique.mockReset();
-  findUnique.mockResolvedValue({ id: 'r1', documentType: 'ProductionRun', status: 'NeedsRevision', requestedBy: 'u1' });
+  findUnique.mockResolvedValue({ id: 'r1', documentType: 'ProductionRun', status: 'NeedsRevision', requestedBy: 'u1', scheduledBy: null });
   update.mockReset();
   update.mockResolvedValue({ count: 1 });
 });
@@ -145,8 +145,12 @@ describe('negative-stock bypass on production run resubmit', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  // The resubmit stores the request in a transaction of its own.
+  const store = () => $transaction.mockImplementation((fn: (tx: object) => unknown) => fn({ approvalRequest: { updateMany: update, findUniqueOrThrow: async () => ({ id: 'r1', status: 'Pending' }) } }));
+
   it('resubmits the bypass for a holder of inventory.negative_stock', async () => {
     role = 'Admin';
+    store();
     const res = await call('PUT', '/approvals/requests/r1/resubmit', { payload: payload(bypass) });
     expect(res.status).toBe(200);
     expect(update).toHaveBeenCalledTimes(1);
@@ -154,6 +158,7 @@ describe('negative-stock bypass on production run resubmit', () => {
 
   it('resubmits a run without the bypass for anyone who owns the request', async () => {
     role = 'StaffProduksi';
+    store();
     const res = await call('PUT', '/approvals/requests/r1/resubmit', { payload: payload() });
     expect(res.status).toBe(200);
     expect(update).toHaveBeenCalledTimes(1);

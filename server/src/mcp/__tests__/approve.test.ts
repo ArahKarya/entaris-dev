@@ -4,20 +4,26 @@ const m = vi.hoisted(() => {
   process.env.JWT_SECRET = 'unit-test-jwt-secret-value-0123456789';
   return {
     db: {
-      approvalRequest: { updateMany: vi.fn(), update: vi.fn().mockResolvedValue({}), create: vi.fn(), findUnique: vi.fn() },
-      user: { findUnique: vi.fn() },
+      approvalRequest: { updateMany: vi.fn(), update: vi.fn().mockResolvedValue({}), create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+      $executeRaw: vi.fn().mockResolvedValue(0),
+      user: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([{ id: 'u1', airaEnabled: true, airaTier: 'standard' }]) },
       purchaseOrder: { findUnique: vi.fn() },
-      auditLog: { create: vi.fn().mockResolvedValue({}) },
+      airaSwitch: { findMany: vi.fn().mockResolvedValue([]) },
+      aiSetting: { findFirst: vi.fn().mockResolvedValue({ agenticEnabled: true }) },
+      aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
+      auditLog: { create: vi.fn().mockResolvedValue({}), findFirst: vi.fn().mockResolvedValue(null) },
+      notification: { findMany: vi.fn().mockResolvedValue([]) },
     },
     selfDecisionReason: null as string | null,
     callHandler: vi.fn(),
     notifyUsers: vi.fn().mockResolvedValue(1),
-    notifyAdmins: vi.fn().mockResolvedValue(1),
+    notifyApprovers: vi.fn().mockResolvedValue(1),
   };
 });
 // decideApproval decides inside one transaction; here it runs on the same mock client.
 vi.mock('../../lib/prisma', () => ({ prisma: { ...m.db, $transaction: (fn: (t: unknown) => unknown) => fn(m.db) } }));
-vi.mock('../../services/notificationService', () => ({ notifyUsers: m.notifyUsers, notifyAdmins: m.notifyAdmins }));
+vi.mock('../../services/notificationService', () => ({ notifyUsers: m.notifyUsers }));
+vi.mock('../../services/approvalNotice', async (orig) => ({ ...(await orig<typeof import('../../services/approvalNotice')>()), notifyApprovers: m.notifyApprovers }));
 // Who may decide is approvalAuthority's own test (approvalAuthority.test.ts); here every actor may.
 vi.mock('../../services/approvalAuthority', async (orig) => ({
   ...(await orig<typeof import('../../services/approvalAuthority')>()),
@@ -54,11 +60,11 @@ describe('queueToolCall', () => {
       actor: { id: 'u1', fullName: 'Budi', role: 'Accountant', airaJabatan: 'Kasir' },
       tokenName: 'aira-dev', channel: 'whatsapp', ref: 'wa:1', idempotencyKey: 'k',
     });
-    expect(r).toEqual({ approvalId: 'apr-9', confirm: 'Bayar pengajuan pr-1 senilai 150000?' });
+    expect(r).toEqual({ approvalId: 'apr-9', confirm: 'Bayar pengajuan pr-1 senilai 150000?', expiresAt: expect.any(String) });
     const data = m.db.approvalRequest.create.mock.calls[0][0].data;
     expect(data).toMatchObject({ documentType: 'ai_tool:payreq_pay', status: 'Pending', requestedBy: 'u1', amount: 150000 });
     expect(data.payload).toMatchObject({ tool: 'payreq_pay', handler: 'POST /api/payment-requests/:id/pay', via: 'mcp', tokenName: 'aira-dev', channel: 'whatsapp', actor: { userId: 'u1' }, args: { id: 'pr-1' } });
-    expect(m.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ type: 'approval_pending', excludeUserId: 'u1' }));
+    expect(m.notifyApprovers).toHaveBeenCalledWith({ id: 'apr-9' }, { alone: false, title: '🔔 Persetujuan: Permintaan AIRA', message: expect.stringContaining('Budi (via AIRA/whatsapp) meminta: Bayar pengajuan pr-1') });
   });
 
   it('shows the document number in the approval note but keeps the UUID in the stored args', async () => {
@@ -97,6 +103,18 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     expect(m.notifyUsers).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userIds: ['u1'], type: 'approval_approved' }));
   });
 
+  it('a route that made a request for the document (202): approved, linked to no document, and the notice says so', async () => {
+    m.callHandler.mockResolvedValue({ status: 202, ok: true, body: { kind: 'json', data: { pendingApproval: true, request: { id: 'apr-2', documentNumber: '(menunggu approval)' }, message: 'x' } } });
+    expect(await approveQueuedToolCall(REQ, 'adm', '')).toEqual({ ok: true, status: 'Approved', docNumber: undefined, documentType: 'ai_tool:party_create', forwardedTo: 'apr-2' });
+    const { data } = m.db.approvalRequest.update.mock.calls[0][0];
+    expect(data).toMatchObject({ status: 'Approved', payload: { result: { status: 202, approvalId: 'apr-2' } } });
+    expect(data).not.toHaveProperty('documentId');
+    expect(data).not.toHaveProperty('documentNumber');
+    const notice = m.notifyUsers.mock.calls[0][1];
+    expect(notice).toMatchObject({ message: expect.stringContaining('diteruskan ke persetujuan dokumen'), metadata: { requestId: 'apr-2' } });
+    expect(notice.message).not.toContain('dijalankan');
+  });
+
   it('is claimed atomically: a second approver gets "sudah diproses" and nothing runs', async () => {
     m.db.approvalRequest.updateMany.mockResolvedValue({ count: 0 });
     const r = await approveQueuedToolCall(REQ, 'admin-2', '');
@@ -112,8 +130,21 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     const upd = m.db.approvalRequest.update.mock.calls[0][0].data;
     expect(upd.status).toBe('Pending');
     expect(upd.payload.lastError).toContain('Stok tidak mencukupi.');
-    expect(m.notifyUsers).not.toHaveBeenCalled();
+    expect(m.notifyUsers).toHaveBeenCalledTimes(1);
+    expect(m.notifyUsers).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userIds: ['u1'], type: 'approval_failed', message: expect.stringContaining('Stok tidak mencukupi.') }));
     expect(r).not.toHaveProperty('code');
+  });
+
+  it('the notice of a failure is in the words of the server: no text of the agent, a reason of limited length', async () => {
+    const id = '0a3f1c2e-1111-4222-8333-444455556666';
+    m.db.purchaseOrder.findUnique.mockResolvedValue({ poNumber: 'PO-202610-0001' });
+    m.callHandler.mockResolvedValue({ status: 400, ok: false, body: { kind: 'json', data: { error: `Ditolak ${'x'.repeat(5_000)}` } } });
+    const payload = { ...PAYLOAD, tool: 'po_close', handler: 'POST /api/purchase-orders/:id/close', args: { id, reason: 'transfer ulang ke rek 123456' }, confirm: 'Tutup PO? Alasan: transfer ulang ke rek 123456' };
+    await approveQueuedToolCall({ ...(REQ as object), documentType: 'ai_tool:po_close', payload } as never, 'admin-1', '');
+    const { message } = m.notifyUsers.mock.calls[0][1];
+    expect(message).toMatch(/^Permintaan AIRA \(po_close PO-202610-0001\) sudah disetujui, tetapi gagal dijalankan: Ditolak x+… Belum ada yang tercatat/);
+    expect(message).not.toContain('123456');
+    expect(message.length).toBeLessThan(800);
   });
 
   it('handler rejection keeps its error code (PERIOD_CLOSED) for the approvals route', async () => {
@@ -164,7 +195,7 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     expect(moved.data.payload.lastError).toBeTruthy();
     expect(moved.data.payload).not.toHaveProperty('executingSince');
     expect(m.db.approvalRequest.update).not.toHaveBeenCalled();
-    expect(m.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ title: 'Perlu Cek: Permintaan AIRA', excludeUserId: 'u1' }));
+    expect(m.notifyApprovers).toHaveBeenCalledWith(REQ, expect.objectContaining({ title: 'Perlu Cek: Permintaan AIRA', alone: true }));
   });
 
   it('another 409 (IDEMPOTENCY_KEY_REUSED) is a sure refusal: back to Pending', async () => {

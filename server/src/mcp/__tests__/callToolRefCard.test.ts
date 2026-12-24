@@ -11,10 +11,10 @@ const m = vi.hoisted(() => {
     findMany: vi.fn(),
   };
 });
-vi.mock('../../lib/prisma', () => ({ prisma: { aiToolConfig: { findMany: async () => [] }, mcpCallLog: { findMany: m.findMany } } }));
+vi.mock('../../lib/prisma', () => ({ prisma: { aiToolConfig: { findMany: async () => [] }, airaSwitch: { findMany: async () => [] }, mcpCallLog: { findMany: m.findMany, findFirst: async () => null } } }));
 vi.mock('../../services/permissionService', () => ({ can: m.can, hasCap: m.hasCap }));
 vi.mock('../execute', async () => ({ ...(await vi.importActual<typeof import('../execute')>('../execute')), callHandler: m.callHandler }));
-vi.mock('../queue', () => ({ queueToolCall: m.queueToolCall }));
+vi.mock('../queue', async () => ({ ...(await vi.importActual<typeof import('../queue')>('../queue')), queueToolCall: m.queueToolCall }));
 vi.mock('../callLog', async () => ({ ...(await vi.importActual<typeof import('../callLog')>('../callLog')), recordCall: m.recordCall }));
 
 import { handleToolCall, type CallContext } from '../callTool';

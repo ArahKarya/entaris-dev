@@ -6,23 +6,28 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
 import { submitPurchaseInvoiceInTx } from './purchaseInvoiceSubmit';
+import { PI_MATCH_APPROVAL_NOTE_REQUIRED } from './purchaseInvoiceMatch';
 import { submitProductionRunInTx } from './productionRunSubmit';
 import { submitSalesReturnInTx } from './salesReturnSubmit';
 import { submitDeliveryOrderInTx } from './deliveryOrderSubmit';
 import { submitPurchaseReturnInTx } from './purchaseReturnSubmit';
 import { applyPurchaseOrderApprovalDecisionInTx } from './purchaseOrderSubmit';
 import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesReturnSchema, CreateDeliveryOrderSchema, UpdateProductionRunSchema, RevisePurchaseInvoiceSchema, CreatePurchaseReturnSchema, CloseInvoiceRemainderSchema } from '../utils/schemas';
-import { notifyUsers } from './notificationService';
+import { notifyApprovalFailed } from './approvalFailureNotice';
+import { GATED_LABELS } from './approvalGate';
 import { editProductionRunInTx } from './productionRunEdit';
 import { REVISION_PREVIEW_MISSING, revisePurchaseInvoiceInTx } from './purchaseInvoiceRevise';
-import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, returnDraftToEditable } from './productionRunDraft';
+import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, recordDraftError, returnDraftToEditable } from './productionRunDraft';
 import { isEditDocumentType, splitStoredPayload } from './approvalEditRequests';
 import { closeInvoiceRemainderInTx } from './arAdjustment';
-import { isAiToolDocumentType } from '../mcp/constants';
+import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
-import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from './approvalAuthority';
+import { assertCanDecide, assertPersonDecides, SELF_DECISION_AUDIT_ACTION } from './approvalAuthority';
+import { notifyRequester } from './approvalNotice';
+import { isFromAgent } from './approvalOrigin';
+import type { OriginWarning } from '../mcp/originState';
 import {
-  APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, isTransactionBusyError,
+  APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, isDatabaseAnswer, isTransactionBusyError,
 } from './approvalClaim';
 
 export type ApprovalAction = 'approve' | 'reject' | 'revise';
@@ -32,6 +37,8 @@ export interface DecideApprovalInput {
   action: ApprovalAction;
   actorUserId: string;
   note?: string;
+  /** `via` of the deciding session: 'mcp' for an agent (appr_approve and its kin), empty for a person. */
+  via?: string;
 }
 
 export interface DecideApprovalResult {
@@ -39,9 +46,13 @@ export interface DecideApprovalResult {
   status?: 'Approved' | 'Rejected' | 'NeedsRevision';
   docNumber?: string;
   documentType?: string;
+  /** An AIRA request whose route made this request for the document: that one is still to be decided. */
+  forwardedTo?: string;
   error?: string;
-  /** BusinessError code of a failed execution (e.g. PERIOD_CLOSED); the request stays Pending. */
+  /** BusinessError code of a failed execution (e.g. PERIOD_CLOSED); the request stays Pending. OUTCOME_UNCERTAIN: the COMMIT got no answer. */
   code?: string;
+  /** What the approver should know about the agent request just approved (mcp/originState.ts). */
+  originWarnings?: OriginWarning[];
 }
 
 type Tx = Prisma.TransactionClient;
@@ -62,17 +73,22 @@ const DECISION_TX_TIMEOUT_MS = 30_000;
 export async function decideApproval(input: DecideApprovalInput): Promise<DecideApprovalResult> {
   const { requestId, action, actorUserId } = input;
   const note = (input.note ?? '').trim();
+  const progress = { committing: false };
   try {
     const request = await prisma.approvalRequest.findUnique({ where: { id: requestId } });
     if (!request) return { ok: false, error: 'Pengajuan tidak ditemukan.' };
     if (request.status !== 'Pending') return { ok: false, error: APPROVAL_ALREADY_DECIDED, code: STALE_STATUS };
     if (action === 'revise' && !note) return { ok: false, error: 'Alasan revisi wajib diisi.' };
+    assertPersonDecides(request, input.via);
     // E7-R2: who may decide, before the AIRA branch, the claim and any document lock. The note is the
     // reason a super-admin gives to decide their own request.
-    const { selfDecisionReason } = await assertCanDecide(prisma, request, actorUserId, { reason: note });
+    const { selfDecisionReason } = await assertCanDecide(prisma, request, actorUserId, { reason: note, refuses: action !== 'approve' });
     const recordSelf = (status: string) => (selfDecisionReason
       ? afterDecision(() => recordSelfDecision(request, action, status, actorUserId, selfDecisionReason))
       : Promise.resolve());
+
+    const originWarnings = action === 'approve' ? await warningsBeforeApproval(request) : [];
+    const told = originWarnings.length ? { originWarnings } : {};
 
     if (action === 'approve' && isAiToolDocumentType(request.documentType)) {
       // Permintaan agen (MCP): jalankan panggilan tersimpan sebagai aktor asli lewat handler internal.
@@ -81,31 +97,48 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
       // An uncertain run may have posted under this self-approval, so it is audited as well.
       if (outcome.ok) await recordSelf('Approved');
       else if (outcome.code === AIRA_NEEDS_CHECK) await recordSelf('NeedsCheck');
-      return outcome;
+      return outcome.ok ? { ...outcome, ...told } : outcome;
     }
 
     if (action === 'approve') {
-      const createdDoc = await approveInTx(request, actorUserId, note);
+      const createdDoc = await approveInTx(request, actorUserId, note, progress).catch(async (error: unknown) => {
+        await keepDraftError(request, error);
+        await tellAgentsRequester(request, error);
+        throw error;
+      });
       await recordSelf('Approved');
       await afterDecision(() => afterApprove(request, createdDoc, actorUserId));
-      return { ok: true, status: 'Approved', docNumber: createdDoc?.number, documentType: request.documentType };
+      return { ok: true, status: 'Approved', docNumber: createdDoc?.number, documentType: request.documentType, ...told };
     }
 
-    const decided = await rejectInTx(request, action, actorUserId, note);
+    const decided = await rejectInTx(request, action, actorUserId, note, progress);
     await recordSelf(decided.status);
     await afterDecision(() => afterReject(request, action, decided, actorUserId, note));
     return { ok: true, status: decided.status, documentType: request.documentType };
   } catch (error: any) {
     logger.error({ err: error, requestId, action }, 'decideApproval error');
     if (isTransactionBusyError(error)) return { ok: false, error: APPROVAL_BUSY_MESSAGE, code: APPROVAL_BUSY };
+    if (progress.committing && !isDatabaseAnswer(error)) {
+      return {
+        ok: false, code: OUTCOME_UNCERTAIN,
+        error: 'Koneksi terputus saat menyimpan, jadi hasil keputusan ini belum pasti. Muat ulang pengajuannya: bila statusnya sudah berubah, keputusan dan dokumennya tercatat; bila masih menunggu, belum tercatat.',
+      };
+    }
     const code = error instanceof BusinessError ? error.code : undefined;
     return { ok: false, error: error?.message || 'Gagal memproses keputusan approval.', ...(code ? { code } : {}) };
   }
 }
 
+// Throws a 409 while the option tahan_antrean_dicabut holds the request. Loaded on demand like mcp/approve.
+async function warningsBeforeApproval(request: ApprovalRequest): Promise<OriginWarning[]> {
+  if (!isFromAgent(request)) return [];
+  const { assertMayApproveNow } = await import('../mcp/originState');
+  return assertMayApproveNow(request);
+}
+
 // Approve: claim → execute the document → store its id/number, all in one transaction.
 // A failed execution rolls the claim back too, so the request stays Pending and can be approved again.
-async function approveInTx(request: ApprovalRequest, actorUserId: string, note: string): Promise<CreatedDoc | null> {
+async function approveInTx(request: ApprovalRequest, actorUserId: string, note: string, progress: { committing: boolean }): Promise<CreatedDoc | null> {
   return prisma.$transaction(async (tx) => {
     await claimApprovalDecision(tx, request, {
       status: 'Approved',
@@ -120,8 +153,25 @@ async function approveInTx(request: ApprovalRequest, actorUserId: string, note: 
         data: { documentId: createdDoc.id, documentNumber: createdDoc.number },
       });
     }
+    progress.committing = true;
     return createdDoc;
   }, { timeout: DECISION_TX_TIMEOUT_MS });
+}
+
+// The reason a production run could not be approved, on the linked draft its maker sees; the request
+// keeps waiting. The transaction above has rolled back, so this is a write of its own.
+async function keepDraftError(request: ApprovalRequest, error: unknown): Promise<void> {
+  if (request.documentType !== 'ProductionRun' || !(error instanceof BusinessError) || error.code === STALE_STATUS) return;
+  await recordDraftError(prisma, { approvalRequestId: request.id }, error.message)
+    .catch((err) => logger.error({ err, requestId: request.id }, 'decideApproval: reason not stored on the production draft'));
+}
+
+// The same reason for the person whose agent asked for the document: nobody watches an agent's screen.
+// Not told: a lost claim, and what the approver settles (a right they lack, the note the price match asks for).
+async function tellAgentsRequester(request: ApprovalRequest, error: unknown): Promise<void> {
+  if (!isFromAgent(request) || !(error instanceof BusinessError)) return;
+  if (error.status === 403 || [STALE_STATUS, PI_MATCH_APPROVAL_NOTE_REQUIRED].includes(error.code ?? '')) return;
+  await notifyApprovalFailed(request, `Pengajuan ${(GATED_LABELS as Record<string, string>)[request.documentType] ?? 'dokumen'}`, error.message);
 }
 
 // Document effects of an approval. null = status-only request (no payload, no PO).
@@ -226,7 +276,7 @@ type RejectOutcome = { status: 'Rejected' | 'NeedsRevision'; draftReturned: bool
 // production draft back to Draft (with the note) so it can be fixed and posted again.
 // Revise on a draft-linked request is final (Rejected): the draft is the edit surface.
 async function rejectInTx(
-  request: ApprovalRequest, action: 'reject' | 'revise', actorUserId: string, note: string,
+  request: ApprovalRequest, action: 'reject' | 'revise', actorUserId: string, note: string, progress: { committing: boolean },
 ): Promise<RejectOutcome> {
   return prisma.$transaction(async (tx) => {
     // Read before the claim: the only other writer of a linked draft is a decision on this same
@@ -247,6 +297,7 @@ async function rejectInTx(
       const returned = await returnDraftToEditable(tx, request.id, note, action === 'reject' ? 'Ditolak' : 'Perlu revisi');
       if (!returned) throw new BusinessError(NOT_POSTABLE, NOT_POSTABLE_CODE);
     }
+    progress.committing = true;
     return { status, draftReturned: hasDraft };
   }, { timeout: DECISION_TX_TIMEOUT_MS });
 }
@@ -297,8 +348,7 @@ async function afterApprove(request: ApprovalRequest, createdDoc: CreatedDoc | n
     }
   }
 
-  await notifyUsers(prisma, {
-    userIds: [request.requestedBy],
+  await notifyRequester(request, {
     type: 'approval_approved',
     title: 'Pengajuan Anda disetujui',
     message: createdDoc && isEditDocumentType(request.documentType)
@@ -315,8 +365,7 @@ async function afterReject(
   request: ApprovalRequest, action: 'reject' | 'revise', decided: RejectOutcome, actorUserId: string, note: string,
 ): Promise<void> {
   if (decided.status === 'Rejected') {
-    await notifyUsers(prisma, {
-      userIds: [request.requestedBy],
+    await notifyRequester(request, {
       type: 'approval_rejected',
       title: 'Pengajuan ditolak',
       message: decided.draftReturned
@@ -327,8 +376,7 @@ async function afterReject(
     logger.info({ requestId: request.id, by: actorUserId }, 'Approval rejected');
     return;
   }
-  await notifyUsers(prisma, {
-    userIds: [request.requestedBy],
+  await notifyRequester(request, {
     type: 'approval_revision',
     title: 'Pengajuan perlu revisi',
     message: `Pengajuan perlu revisi: ${note}`,

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap, requirePerm } from '../middleware/auth';
+import { humanOnlyWhen } from '../middleware/humanOnly';
 import { validateBody } from '../utils/validate';
 import { CreateFiscalYearSchema, ReopenFiscalYearSchema } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
@@ -189,7 +190,7 @@ router.post('/', async (req, res) => {
 // An account's stored balance is the sum of its active ledger rows over every year
 // (services/ledger/storedBalances.ts); the close does not change it. The year's profit moves to
 // retained earnings through the CLOSE journal only, and the profit and loss accounts keep their rows.
-router.post('/:id/close', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
+router.post('/:id/close', humanOnlyWhen('kendali_oleh_orang'), requireCap('doc.cancel'), async (req: AuthRequest, res) => {
   const id = req.params.id as string;
   const userId = req.user!.userId;
 
@@ -252,7 +253,7 @@ router.post('/:id/close', requireCap('doc.cancel'), async (req: AuthRequest, res
 // Body { reason } (5..500). Cancels the active CLOSE journal (kept, status Cancelled, with the reason)
 // instead of deleting it, and refuses while a later year is closed or the lock date covers the year end.
 // Stored account balances do not change (see POST /:id/close).
-router.post('/:id/reopen', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
+router.post('/:id/reopen', humanOnlyWhen('kendali_oleh_orang'), requireCap('doc.cancel'), async (req: AuthRequest, res) => {
   const fyId = req.params.id as string;
   const body = validateBody(ReopenFiscalYearSchema, req.body ?? {}, res);
   if (!body) return;

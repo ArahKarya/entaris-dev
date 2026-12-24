@@ -122,6 +122,7 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Retur tidak ditemukan.": "Return not found.",
   "Gagal mengambil detail retur.": "Failed to load return details.",
   "Retur Penjualan dari {0} menunggu persetujuan Anda.{1}": "Sales Return from {0} is waiting for your approval.{1}",
+  "Retur Penjualan senilai Rp {0} dari {1} menunggu persetujuan Anda.{2}": "Sales Return of Rp {0} from {1} is waiting for your approval.{2}",
   "Retur menunggu persetujuan manajer sebelum diproses.": "Return is waiting for manager approval before processing.",
   "Gagal menyimpan retur penjualan.": "Failed to save the sales return.",
   "Gagal membatalkan retur.": "Failed to cancel the return.",

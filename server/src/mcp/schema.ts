@@ -45,10 +45,17 @@ function objectSchema(params: ToolParam[]): JsonSchema {
 export const IDEMPOTENCY_PROP: JsonSchema = {
   type: 'string',
   maxLength: 100,
-  description: 'Opsional: kunci idempotensi. Pemanggilan ulang dengan kunci sama mengembalikan hasil pertama (tidak menjalankan ulang).',
+  description: 'Opsional: kunci pengulangan, unik per transaksi. Panggilan ulang yang persis sama mengembalikan hasil pertama (tidak menjalankan ulang).',
 };
 
-/** JSON Schema input satu tool. Tool write/critical mendapat argumen opsional `idempotencyKey`. */
+const CHECKED_PROP: JsonSchema = { type: 'boolean', description: 'true sesudah data diperiksa karena jawaban needs_check.' };
+const REPLACES_PROP: JsonSchema = { type: 'string', description: 'approvalId permintaan sendiri yang digantikan panggilan ini.' };
+const TWIN_PROP: JsonSchema = { type: 'boolean', description: 'true bila permintaan kedua yang sama persis memang disengaja.' };
+
+/** Tools about approval requests and rules: `menggantikan` there could close the very request the call works on. */
+export const takesReplaces = (tool: Pick<ToolDef, 'handler'>): boolean => !tool.handler.split(' ')[1].startsWith('/api/approvals/');
+
+/** JSON Schema input satu tool. Tool write/critical mendapat argumen opsional tentang panggilannya sendiri. */
 export function inputSchemaFor(tool: ToolDef): JsonSchema {
   let schema: JsonSchema;
   if (tool.params?.length) {
@@ -58,16 +65,16 @@ export function inputSchemaFor(tool: ToolDef): JsonSchema {
     schema = objectSchema(props);
   }
   if (tool.risk !== 'read') {
-    const properties = { ...(schema.properties as Record<string, JsonSchema>), idempotencyKey: IDEMPOTENCY_PROP };
+    const properties = { ...(schema.properties as Record<string, JsonSchema>), idempotencyKey: IDEMPOTENCY_PROP, sudahDicek: CHECKED_PROP, ...(takesReplaces(tool) ? { menggantikan: REPLACES_PROP } : {}), memangKembar: TWIN_PROP };
     schema = { ...schema, properties };
   }
   return schema;
 }
 
-export function descriptionFor(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>): string {
+export function descriptionFor(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>, awaitsDocument = false): string {
   const parts = [tool.desc.trim()];
   if (tool.risk !== 'read' && tool.postingEffect) parts.push(`Efek: ${tool.postingEffect.trim()}`);
-  const hint = tierHint(decision);
+  const hint = tierHint(decision, awaitsDocument);
   if (hint) parts.push(hint);
   return parts.join(' ');
 }
@@ -79,11 +86,11 @@ export interface McpToolDef {
   annotations: { title: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
 }
 
-export function toMcpTool(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>): McpToolDef {
+export function toMcpTool(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>, awaitsDocument = false): McpToolDef {
   const method = tool.handler.split(' ')[0];
   return {
     name: tool.name,
-    description: descriptionFor(tool, decision),
+    description: descriptionFor(tool, decision, awaitsDocument),
     inputSchema: { type: 'object', ...inputSchemaFor(tool) },
     annotations: {
       title: tool.name,

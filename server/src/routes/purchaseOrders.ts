@@ -143,7 +143,7 @@ router.post('/', async (req: AuthRequest, res) => {
 
   try {
     const result = await prisma.$transaction(
-      (tx) => submitPurchaseOrderInTx(tx, body, req.user!.userId),
+      (tx) => submitPurchaseOrderInTx(tx, body, req.user!.userId, req.user),
       { timeout: 15000 },
     );
     logger.info({ poId: result.id, userId: req.user!.userId }, 'PO submitted via API');
@@ -159,7 +159,7 @@ router.post('/', async (req: AuthRequest, res) => {
 router.post('/:id/submit', async (req: AuthRequest, res) => {
   try {
     const result = await prisma.$transaction(
-      (tx) => submitPurchaseOrderDraftInTx(tx, req.params.id as string, req.user!.userId),
+      (tx) => submitPurchaseOrderDraftInTx(tx, req.params.id as string, req.user!.userId, req.user),
       { timeout: 15000 },
     );
     logger.info({ poId: result.po.id, userId: req.user!.userId, pending: !!result.approvalRequest }, 'PO draft submitted via API');

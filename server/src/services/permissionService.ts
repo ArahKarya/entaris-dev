@@ -20,7 +20,8 @@ export function invalidatePermissionCache(): void {
   cache = null;
 }
 
-async function load(): Promise<Map<string, EffectiveRole>> {
+/** null bila tidak terbaca. */
+async function load(): Promise<Map<string, EffectiveRole> | null> {
   const map = new Map<string, EffectiveRole>();
   try {
     const roles = await prisma.role.findMany({
@@ -41,13 +42,19 @@ async function load(): Promise<Map<string, EffectiveRole>> {
     }
   } catch (err) {
     logger.error({ err }, 'permissionService load gagal');
+    return null;
   }
   return map;
 }
 
+/** Selagi tidak terbaca tidak ada peran yang punya izin; pemeriksaan berikutnya membaca lagi. */
+async function getRoles(): Promise<Map<string, EffectiveRole>> {
+  cache ??= await load();
+  return cache ?? new Map();
+}
+
 async function getRole(roleKey: string): Promise<EffectiveRole | null> {
-  if (!cache) cache = await load();
-  return cache.get(roleKey) ?? null;
+  return (await getRoles()).get(roleKey) ?? null;
 }
 
 /** Apakah role boleh aksi (view/edit) pada module. Super-admin selalu true. */
@@ -89,9 +96,8 @@ export async function isSuperAdminRole(roleKey: string): Promise<boolean> {
 
 /** Key semua role aktif yang boleh aksi (view/edit) pada module, termasuk super-admin. */
 export async function roleKeysWithPerm(module: string, action: PermAction): Promise<string[]> {
-  if (!cache) cache = await load();
   const keys: string[] = [];
-  for (const [key, r] of cache) {
+  for (const [key, r] of await getRoles()) {
     if (!r.isActive) continue;
     const m = r.modules.get(module);
     if (r.isSuperAdmin || (m && (action === 'edit' ? m.edit : m.view))) keys.push(key);

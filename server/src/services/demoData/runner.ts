@@ -4,6 +4,7 @@
 import { prisma } from '../../lib/prisma';
 import { logger } from '../../lib/logger';
 import { hasCap } from '../permissionService';
+import { PEOPLE_ONLY } from '../serviceAccount';
 import { createDemoApi, type DemoActor, type DemoApi } from './api';
 import { makeRecorder, makeScheduler, makeSkipper, sortEvents, type DemoContext, type DemoEvent } from './context';
 import { activeDemoBatch, findNonEmptyDataTables, hasLegacyDummyData } from './guard';
@@ -34,7 +35,7 @@ export class DemoStartBlocked extends Error {
 const SETUP_STEPS = 4;
 
 async function findStaffActor(): Promise<DemoActor | null> {
-  const users = await prisma.user.findMany({ where: { isActive: true }, select: { id: true, role: true }, orderBy: { createdAt: 'asc' } });
+  const users = await prisma.user.findMany({ where: { ...PEOPLE_ONLY, isActive: true }, select: { id: true, role: true }, orderBy: { createdAt: 'asc' } });
   for (const u of users) if (!(await hasCap(u.role, 'approval.bypass'))) return { id: u.id, role: u.role };
   return null;
 }

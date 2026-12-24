@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { requireCap, AuthRequest } from '../middleware/auth';
+import { humanOnlyWhen } from '../middleware/humanOnly';
 import { hasCap } from '../services/permissionService';
 import { logger } from '../lib/logger';
 import { decideApproval } from '../services/approvalDecision';
@@ -11,15 +12,23 @@ import { applyResubmit, productionRunResubmitAllowed, productionRunResubmitCostE
 import { PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN } from '../services/production/productionCostContext';
 import { negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { purchaseInvoiceTotalsView } from '../services/purchaseInvoiceCalc';
+import { salesReturnApprovalView } from '../services/salesReturnApprovalView';
 import { CreatePurchaseInvoiceBaseSchema } from '../utils/schemas';
 import { APPROVAL_BUSY } from '../services/approvalClaim';
 import { STALE_STATUS } from '../utils/cancelClaim';
-import { BusinessError } from '../utils/errors';
+import { BusinessError, handleRouteError } from '../utils/errors';
 import { approvalMatchView } from '../services/purchaseInvoiceMatch';
 import { receiptLineBillingView } from '../services/purchaseBilling';
-import { APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SCHEDULE_OWNER, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
+import { assertSameScheduleMaker, requestOriginInTx } from '../services/approvalOrigin';
+import { WITHDRAWN, withdrawOwnRequestInTx } from '../services/approvalWithdraw';
+import { listApprovalRequests, parseApprovalRequestQuery } from '../services/approvalRequestList';
+import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from '../services/approvalRequestDocument';
+import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
+import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
+import { AIRA_REQUEST_HELD, readOriginStates } from '../mcp/originState';
 import { AIRA_EXECUTION_IN_FLIGHT, AIRA_NEEDS_CHECK, RESOLVE_CHECK_OUTCOMES, resolveNeedsCheck } from '../mcp/needsCheck';
 
 const router = Router();
@@ -48,7 +57,7 @@ router.get('/rules', requireCap('approval.manage_rules'), async (_req, res) => {
 });
 
 // POST /rules — create approval rule
-router.post('/rules', requireCap('approval.manage_rules'), async (req, res) => {
+router.post('/rules', humanOnlyWhen('kendali_oleh_orang'), requireCap('approval.manage_rules'), async (req, res) => {
   try {
     const parsed = CreateApprovalRuleSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
@@ -63,7 +72,7 @@ router.post('/rules', requireCap('approval.manage_rules'), async (req, res) => {
 });
 
 // PUT /rules/:id — update rule (only the fields sent)
-router.put('/rules/:id', requireCap('approval.manage_rules'), async (req, res) => {
+router.put('/rules/:id', humanOnlyWhen('kendali_oleh_orang'), requireCap('approval.manage_rules'), async (req, res) => {
   try {
     const parsed = UpdateApprovalRuleSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
@@ -80,7 +89,7 @@ router.put('/rules/:id', requireCap('approval.manage_rules'), async (req, res) =
 });
 
 // DELETE /rules/:id
-router.delete('/rules/:id', requireCap('approval.manage_rules'), async (req, res) => {
+router.delete('/rules/:id', humanOnlyWhen('kendali_oleh_orang'), requireCap('approval.manage_rules'), async (req, res) => {
   try {
     await prisma.approvalRule.delete({ where: { id: req.params.id as string } });
     res.json({ success: true });
@@ -91,26 +100,21 @@ router.delete('/rules/:id', requireCap('approval.manage_rules'), async (req, res
 
 // Approval Requests
 
-// GET /requests — list approval requests (pending first)
+// GET /requests: what waits for a person first, then newest first (services/approvalRequestList.ts)
+// Query: status, mine=true (own requests only), sejak=YYYY-MM-DD (made or decided since that day), page, limit (<= 100)
+// → array of the first 100; with page or limit { data, total, page, limit }
 router.get('/requests', async (req: AuthRequest, res) => {
   try {
-    const { status } = req.query;
-    const where: any = {};
-    if (status) where.status = status;
     // Without approval.view_all, users only see their own requests.
-    if (!(await hasCap(req.user!.role, 'approval.view_all'))) where.requestedBy = req.user!.userId;
+    const ownOnly = !(await hasCap(req.user!.role, 'approval.view_all'));
+    const query = parseApprovalRequestQuery(req.query as Record<string, unknown>, { userId: req.user!.userId, ownOnly });
+    if (!query.ok) return res.status(400).json({ error: query.error });
+    const { where, paging, paged } = query;
 
-    const requests = await prisma.approvalRequest.findMany({
-      where,
-      include: {
-        requester: { select: { fullName: true, role: true } },
-        approver: { select: { fullName: true } },
-        rejecter: { select: { fullName: true } },
-      },
-      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
-      take: 100,
-    });
-    res.json(requests);
+    const [found, total] = await Promise.all([listApprovalRequests(prisma, where, paging), paged ? prisma.approvalRequest.count({ where }) : 0]);
+    const [requests, stateOf] = await Promise.all([withDocumentFigures(prisma, found, req.user!), readOriginStates(found)]);
+    const data = requests.map((r) => ({ ...r, ...stateOf(r.id) }));
+    res.json(paged ? { data, total, page: paging.page, limit: paging.limit } : data);
   } catch (error) {
     logger.error(error, 'GET /approvals/requests error');
     res.status(500).json({ error: 'Gagal mengambil daftar approval.' });
@@ -133,7 +137,8 @@ router.get('/requests/:id', async (req: AuthRequest, res) => {
     if (!(await hasCap(req.user!.role, 'approval.view_all')) && request.requestedBy !== req.user!.userId) {
       return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     }
-    res.json({ ...request, comparison: buildApprovalComparison(request) });
+    const [[shown], stateOf] = await Promise.all([withDocumentFigures(prisma, [request], req.user!), readOriginStates([request])]);
+    res.json({ ...shown, ...stateOf(request.id), comparison: buildApprovalComparison(request) });
   } catch (error) {
     logger.error(error, 'GET /approvals/requests/:id error');
     res.status(500).json({ error: 'Gagal mengambil pengajuan.' });
@@ -250,9 +255,10 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
         logger.warn({ err, requestId: request.id }, 'approval three-way match failed (ignored)');
       }
     }
+    const salesReturn = await salesReturnApprovalView(prisma, request, req.user!);
     res.json({
       sttLines, stts, requestAttachments: requestAtt, supplier, priceHistory,
-      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch,
+      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch, salesReturn,
       comparison: buildApprovalComparison(request),
     });
   } catch (error) {
@@ -277,16 +283,30 @@ router.get('/pending', async (req, res) => {
   }
 });
 
-// POST /requests — submit approval request
+const CreateRequestSchema = z.object({
+  documentType: z.string().min(1), documentId: z.string().nullish(), documentNumber: z.string().nullish(), amount: z.coerce.number().finite().optional(),
+});
+
+// POST /requests: approval request for an existing document. Number and amount come from the document
+// (services/approvalRequestDocument.ts). Without a document that exists, those sent are kept as before:
+// approving such a request has no effect on anything. ai_tool:* requests are made by mcp/queue.ts alone.
 router.post('/requests', async (req: AuthRequest, res) => {
   try {
-    const { documentType, documentId, documentNumber, amount } = req.body;
+    const parsed = CreateRequestSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Parameter documentType dan amount (angka) wajib diisi.' });
+    const { documentType, documentId, documentNumber } = parsed.data;
+    if (isAiToolDocumentType(documentType)) {
+      return res.status(400).json({ error: 'Pengajuan AIRA tidak bisa dibuat lewat sini.', code: 'APPROVAL_TYPE_NOT_ALLOWED' });
+    }
+    const document = documentId ? await readRequestDocument(prisma, documentType, documentId) : null;
+    const amount = document?.amount ?? parsed.data.amount;
+    if (amount === undefined) return res.status(400).json({ error: 'Parameter documentType dan amount (angka) wajib diisi.' });
 
     // Check if approval rule matches
     const rule = await prisma.approvalRule.findFirst({
       where: {
         documentType,
-        minAmount: { lte: Number(amount) },
+        minAmount: { lte: amount },
         isActive: true,
       },
       orderBy: { minAmount: 'desc' },
@@ -304,62 +324,72 @@ router.post('/requests', async (req: AuthRequest, res) => {
       return res.status(400).json({ error: 'Sudah ada request approval yang pending.' });
     }
 
-    const request = await prisma.approvalRequest.create({
+    const hidden = !!document && !(await mayViewRequestDocument(prisma, documentType, documentId!, req.user!));
+    const request = await prisma.$transaction(async (tx) => tx.approvalRequest.create({
       data: {
         documentType,
         documentId,
-        documentNumber,
-        amount: Number(amount),
+        documentNumber: hidden ? null : document?.number ?? documentNumber,
+        amount: hidden ? null : amount,
         requestedBy: req.user!.userId,
-        requiredRole: await snapshotRequiredRoleInTx(prisma, documentType, Number(amount)),
+        requiredRole: await snapshotRequiredRoleInTx(tx, documentType, amount),
+        ...(await requestOriginInTx(tx, req.user, req.user!.userId)),
       },
-    });
+    }));
 
     res.status(201).json({ required: true, request });
   } catch (error) {
-    logger.error(error, 'POST /approvals/requests error');
-    res.status(500).json({ error: 'Gagal membuat request approval.' });
+    return handleRouteError(res, error, 'POST /approvals/requests', 'Gagal membuat request approval.');
   }
 });
 
 // HTTP status of a failed decision: 409 when another decision got there first (STALE_STATUS),
 // still holds the request (APPROVAL_BUSY) or an AIRA execution ended uncertain and the request now
 // waits as NeedsCheck (AIRA_NEEDS_CHECK), or a resolve-check meets a run still in flight
-// (AIRA_EXECUTION_IN_FLIGHT); 403 when the approver may not decide this request
-// (services/approvalAuthority.ts: own request, other required role, no approvals right) or lacks a
+// (AIRA_EXECUTION_IN_FLIGHT), or an option of the Admin holds an agent's request (AIRA_REQUEST_HELD,
+// AIRA_GUARDS_UNREADABLE); 403 when the approver may not decide this request
+// (services/approvalAuthority.ts: own request, a schedule of their own, other required role, no approvals right, an agent on a
+// request that needs a person) or lacks a
 // right the document needs (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN; a manual
-// production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); every other failure,
+// production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); 503 when the COMMIT got no
+// answer (OUTCOME_UNCERTAIN: a 4xx would say that nothing happened); every other failure,
 // PERIOD_LOCKED included, stays 400.
 const FORBIDDEN_DECISION_CODES: ReadonlySet<string> = new Set([
-  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_ROLE_REQUIRED,
+  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_SCHEDULE_OWNER, APPROVAL_ROLE_REQUIRED, APPROVAL_HUMAN_ONLY,
   PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
 ]);
-function decisionStatus(code: string | undefined): 400 | 403 | 409 {
+const CONFLICT_DECISION_CODES: ReadonlySet<string> = new Set([
+  STALE_STATUS, APPROVAL_BUSY, AIRA_NEEDS_CHECK, AIRA_EXECUTION_IN_FLIGHT, AIRA_REQUEST_HELD, AIRA_GUARDS_UNREADABLE,
+]);
+function decisionStatus(code: string | undefined): 400 | 403 | 409 | 503 {
+  if (code === OUTCOME_UNCERTAIN) return 503;
   if (code && FORBIDDEN_DECISION_CODES.has(code)) return 403;
-  return code === STALE_STATUS || code === APPROVAL_BUSY || code === AIRA_NEEDS_CHECK || code === AIRA_EXECUTION_IN_FLIGHT ? 409 : 400;
+  return code && CONFLICT_DECISION_CODES.has(code) ? 409 : 400;
 }
 
 // POST /requests/:id/approve — eksekusi dokumen dari payload, lalu tandai Approved.
 // Dokumen baru DIBUAT di sini (gate "approve-before-effect"). Submit asli
 // dijalankan dgn requester sbg pembuat dokumen (audit menunjuk si penginput).
-router.post('/requests/:id/approve', requireCap('approval.decide'), async (req: AuthRequest, res) => {
+router.post('/requests/:id/approve', humanOnlyWhen('putusan_oleh_orang'), requireCap('approval.decide'), async (req: AuthRequest, res) => {
   const result = await decideApproval({
     requestId: req.params.id as string,
     action: 'approve',
     actorUserId: req.user!.userId,
     note: req.body?.notes,
+    via: req.user!.via,
   });
   if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   res.json(result);
 });
 
 // POST /requests/:id/reject
-router.post('/requests/:id/reject', requireCap('approval.decide'), async (req: AuthRequest, res) => {
+router.post('/requests/:id/reject', humanOnlyWhen('putusan_oleh_orang'), requireCap('approval.decide'), async (req: AuthRequest, res) => {
   const result = await decideApproval({
     requestId: req.params.id as string,
     action: 'reject',
     actorUserId: req.user!.userId,
     note: req.body?.notes,
+    via: req.user!.via,
   });
   if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   res.json(result);
@@ -367,12 +397,13 @@ router.post('/requests/:id/reject', requireCap('approval.decide'), async (req: A
 
 // POST /requests/:id/request-revision: approver asks the requester to fix the request.
 // Status → NeedsRevision (reversible), wajib alasan. Dokumen TIDAK dibuat.
-router.post('/requests/:id/request-revision', requireCap('approval.decide'), async (req: AuthRequest, res) => {
+router.post('/requests/:id/request-revision', humanOnlyWhen('putusan_oleh_orang'), requireCap('approval.decide'), async (req: AuthRequest, res) => {
   const result = await decideApproval({
     requestId: req.params.id as string,
     action: 'revise',
     actorUserId: req.user!.userId,
     note: req.body?.notes,
+    via: req.user!.via,
   });
   if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   res.json(result);
@@ -407,6 +438,23 @@ router.post('/requests/:id/resolve-check', requireCap('approval.decide'), async 
   }
 });
 
+const WithdrawSchema = z.object({ notes: z.string().trim().max(500, 'Alasan paling panjang 500 karakter.').nullish() });
+
+// POST /requests/:id/withdraw: the requester takes back a request nobody has approved, of any type.
+// Needs no approval.decide: nothing is decided, and nothing was carried out.
+router.post('/requests/:id/withdraw', async (req: AuthRequest, res) => {
+  const parsed = WithdrawSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
+  const id = req.params.id as string;
+  try {
+    await prisma.$transaction((tx) => withdrawOwnRequestInTx(tx, req.user!, id, parsed.data.notes ?? ''));
+    logger.info({ requestId: id, by: req.user!.userId }, 'Approval request withdrawn by its requester');
+    res.json({ ok: true, id, status: WITHDRAWN });
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /approvals/requests/:id/withdraw', 'Gagal menarik pengajuan.');
+  }
+});
+
 // PUT /requests/:id/resubmit — staff perbaiki payload & ajukan ulang.
 // Hanya pemilik pengajuan + status NeedsRevision (E7-R2: approval.view_all no longer lets someone
 // else resubmit). Status → Pending (lewat gate lagi). Dokumen TETAP dibuat saat approve, bukan di
@@ -418,6 +466,7 @@ router.put('/requests/:id/resubmit', async (req: AuthRequest, res) => {
     if (request.requestedBy !== req.user!.userId) {
       return res.status(403).json({ error: 'Bukan pengajuan Anda.' });
     }
+    await assertSameScheduleMaker(prisma, req.user, request.scheduledBy);
     if (request.status !== 'NeedsRevision') {
       return res.status(400).json({ error: 'Hanya pengajuan berstatus Perlu Revisi yang dapat diajukan ulang.' });
     }
@@ -436,13 +485,16 @@ router.put('/requests/:id/resubmit', async (req: AuthRequest, res) => {
     const costError = await productionRunResubmitCostError(prisma, request.documentType, rawPayload, req.user!.userId);
     if (costError) return res.status(costError.status).json({ error: costError.message, code: costError.code });
 
-    const requiredRole = await snapshotRequiredRoleInTx(prisma, request.documentType, priced.amount);
-    const updated = await applyResubmit(prisma, request.id, rawPayload, priced.amount, requiredRole);
+    const { amount } = priced;
+    const requiredRole = await snapshotRequiredRoleInTx(prisma, request.documentType, amount);
+    const updated = await prisma.$transaction(async (tx) =>
+      applyResubmit(tx, request.id, rawPayload, amount, requiredRole, await requestOriginInTx(tx, req.user, request.requestedBy)));
     logger.info({ requestId: request.id, by: req.user!.userId }, 'Approval resubmitted');
     res.json(updated);
   } catch (error) {
-    // Resubmitted or decided by someone else since the status check above.
-    if (error instanceof BusinessError && error.code === STALE_STATUS) {
+    // Resubmitted or decided by someone else since the status check above, an agent at its pending limit,
+    // or a schedule of another person.
+    if (error instanceof BusinessError && (error.code === STALE_STATUS || error.status === 409)) {
       return res.status(409).json({ error: error.message, code: error.code });
     }
     logger.error(error, 'PUT /approvals/requests/:id/resubmit error');

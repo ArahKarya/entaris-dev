@@ -56,6 +56,7 @@ import {
   type SettlementPreviewLine,
 } from './paymentRequestSettlementRules';
 import { STALE_STATUS_ERROR, checkReason, computeTotal, resolveSubmitStatus, type Actor, type Check } from './paymentRequestRules';
+import { assertPersonDecidesMoney } from './serviceAccount';
 import { REMAP_SOURCE_RULE } from './systemAccountRemap';
 
 type Tx = Prisma.TransactionClient;
@@ -158,6 +159,7 @@ export async function submitSettlementInTx(tx: Tx, id: string, actor: Actor) {
 
 /** Supervisor step: approve → Finance. (Finance uses postSettlementInTx.) */
 export async function approveSettlementInTx(tx: Tx, id: string, actor: Actor, note?: string | null) {
+  await assertPersonDecidesMoney(actor.id, tx);
   const pr = await loadRequest(tx, id);
   const decide = checkSettlementDecide(pr, actor);
   if (!decide.ok) throw new BusinessError(decide.error);
@@ -174,6 +176,7 @@ export async function approveSettlementInTx(tx: Tx, id: string, actor: Actor, no
 
 /** Return for revision (supervisor or finance): requester edits & resubmits. */
 export async function returnSettlementInTx(tx: Tx, id: string, actor: Actor, reason: string) {
+  await assertPersonDecidesMoney(actor.id, tx);
   assertOk(checkReason(reason));
   const pr = await loadRequest(tx, id);
   const decide = checkSettlementDecide(pr, actor);
@@ -420,6 +423,7 @@ export async function postSettlementInTx(
   input: PostingChoices & { settlementDate: string; reference?: string | null; note?: string | null },
   opts: { now?: Date } = {},
 ) {
+  await assertPersonDecidesMoney(actor.id, tx);
   const now = opts.now ?? new Date();
   const pr = await lockRequest(tx, id);
   const { journalInput, preview } = await prepareSettlement(tx, pr, actor, input, now);

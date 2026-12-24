@@ -7,6 +7,17 @@ export function normalizeBaseUrl(raw: string): string {
   return raw.trim().replace(/\/+$/, '');
 }
 
+export const BASE_URL_KEY = 'aira-mcp-base-url';
+
+/** The address clients use, as last typed on the endpoint card; otherwise the one of this page. */
+export function savedBaseUrl(): string {
+  try {
+    return localStorage.getItem(BASE_URL_KEY) || window.location.origin;
+  } catch {
+    return window.location.origin;
+  }
+}
+
 export function mcpUrl(baseUrl: string): string {
   return `${normalizeBaseUrl(baseUrl)}/mcp`;
 }
@@ -32,9 +43,9 @@ export function initializeCurl(baseUrl: string, token = '<TOKEN_MCP>'): string {
   ].join('\n');
 }
 
-export type CallDecision = 'allowed' | 'queued' | 'denied' | 'error' | 'inflight';
+export type CallDecision = 'allowed' | 'queued' | 'denied' | 'error' | 'inflight' | 'uncertain';
 
-export const CALL_DECISIONS: readonly CallDecision[] = ['allowed', 'queued', 'denied', 'error', 'inflight'];
+export const CALL_DECISIONS: readonly CallDecision[] = ['allowed', 'queued', 'denied', 'error', 'uncertain', 'inflight'];
 
 const isCallDecision = (d: string): d is CallDecision => (CALL_DECISIONS as readonly string[]).includes(d);
 
@@ -49,6 +60,7 @@ export const DECISION_TONE: Record<CallDecision, 'success' | 'warning' | 'danger
   denied: 'danger',
   error: 'danger',
   inflight: 'info',
+  uncertain: 'warning',
 };
 
 export const TIER_LABEL = { read: 'Baca saja', standard: 'Standar', direct: 'Langsung' } as const;

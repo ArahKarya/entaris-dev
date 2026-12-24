@@ -12,7 +12,7 @@ const { decide, findUnique, applyResubmit, snapshot } = vi.hoisted(() => {
   return { decide: vi.fn(), findUnique: vi.fn(), applyResubmit: vi.fn(), snapshot: vi.fn() };
 });
 // inventoryItem: the resubmit amount reads the units of the payload's items (Σ input kg, E6-R5).
-vi.mock('../../lib/prisma', () => ({ prisma: { approvalRequest: { findUnique }, inventoryItem: { findMany: async () => [{ id: 'in-1', unit: 'kg' }, { id: 'out-1', unit: 'kg' }] } } }));
+vi.mock('../../lib/prisma', () => ({ prisma: { $transaction: (fn: (tx: object) => unknown) => fn({}), approvalRequest: { findUnique }, inventoryItem: { findMany: async () => [{ id: 'in-1', unit: 'kg' }, { id: 'out-1', unit: 'kg' }] } } }));
 vi.mock('../../lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../../services/permissionService', () => ({
   hasCap: async (_role: string, cap: string) => cap === 'approval.decide' || cap === 'approval.view_all',
@@ -77,6 +77,12 @@ describe.each(DECISIONS)('POST %s', (path, action) => {
     expect(res).toEqual({ status: 403, body: { error: 'Pengajuan Anda sendiri harus diputus orang lain.', code } });
   });
 
+  it('OUTCOME_UNCERTAIN (no answer to the COMMIT) → 503, never a 4xx', async () => {
+    decide.mockResolvedValue({ ok: false, error: 'Belum pasti.', code: 'OUTCOME_UNCERTAIN' });
+    const res = await callRoute(approvalsRouter, 'post', path, { params: { id: 'req-1' }, ...actor });
+    expect(res).toEqual({ status: 503, body: { error: 'Belum pasti.', code: 'OUTCOME_UNCERTAIN' } });
+  });
+
   it('a failure without a code stays 400', async () => {
     decide.mockResolvedValue({ ok: false, error: 'Alasan revisi wajib diisi.' });
     const res = await callRoute(approvalsRouter, 'post', path, { params: { id: 'req-1' }, ...actor });
@@ -85,7 +91,7 @@ describe.each(DECISIONS)('POST %s', (path, action) => {
 });
 
 describe('PUT /requests/:id/resubmit', () => {
-  const request = { id: 'req-1', requestedBy: 'staff', status: 'NeedsRevision', documentType: 'ProductionRun' };
+  const request = { id: 'req-1', requestedBy: 'staff', status: 'NeedsRevision', documentType: 'ProductionRun', scheduledBy: null };
   const payload = { date: '2026-05-04', inputs: [{ itemId: 'in-1', quantity: 10 }], outputs: [{ itemId: 'out-1', quantity: 6 }] };
 
   it('answers 409 STALE_STATUS when the request moved on after the status check', async () => {
@@ -106,7 +112,7 @@ describe('PUT /requests/:id/resubmit', () => {
     });
     expect(res).toEqual({ status: 200, body: row });
     expect(snapshot).toHaveBeenCalledWith(expect.anything(), 'ProductionRun', 10);
-    expect(applyResubmit).toHaveBeenCalledWith(expect.anything(), 'req-1', payload, 10, 'Direktur');
+    expect(applyResubmit).toHaveBeenCalledWith(expect.anything(), 'req-1', payload, 10, 'Direktur', { via: null, mcpTokenId: null, mcpTool: null, channel: null, ref: null, scheduledBy: null });
   });
 
   it('refuses someone else, even a holder of approval.view_all (E7-R2)', async () => {

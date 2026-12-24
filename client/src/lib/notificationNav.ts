@@ -1,5 +1,8 @@
-// Route for a clicked notification. Approvals go to /approvals for Admin/Accountant, otherwise to
-// the module's approval tab. GA/EAM types map to /ga/* although the backend does not emit them yet.
+import { can, cap } from './permissions';
+
+// Route for a clicked notification. Approvals go to /approvals for Admin/Accountant and for whoever
+// decides the waiting request, otherwise to the module's approval tab. GA/EAM types map to /ga/*
+// although the backend does not emit them yet.
 
 export interface NotifItem {
   type: string;
@@ -14,8 +17,10 @@ export function notificationLink(n: NotifItem, role: string | undefined): string
     case 'approval_pending':
     case 'approval_approved':
     case 'approval_rejected':
-    case 'approval_revision': {
-      if (role === 'Admin' || role === 'Accountant') return '/approvals';
+    case 'approval_revision':
+    case 'approval_failed':
+    case 'approval_expired': {
+      if (role === 'Admin' || role === 'Accountant' || (n.type === 'approval_pending' && cap('approval.decide') && can('approvals'))) return '/approvals';
       // Pengaju non-admin → ke modul (tab approval ada di sana).
       return meta.documentType === 'ProductionRun' ? '/inventory' : '/purchase';
     }

@@ -126,7 +126,8 @@
       "queued": "Awaiting approval",
       "denied": "Denied",
       "error": "Error",
-      "inflight": "Processing"
+      "inflight": "Processing",
+      "uncertain": "Uncertain"
     },
     "copy": {
       "copied": "{{what}} copied.",
@@ -146,6 +147,67 @@
       "openConsole": "Open AIRA Engine",
       "consoleFailed": "Could not open AIRA Engine."
     },
+    "switches": {
+      "title": "Guards and advanced features",
+      "description": "All of these options are off until a super-admin turns one on. While they are off, agents work by their user's AIRA level and role permissions.",
+      "guards": "Guards (stricter)",
+      "on": "On",
+      "off": "Off",
+      "turnOn": "Turn on",
+      "turnOff": "Turn off",
+      "changed": "Changed by {{name}}, {{time}}. Reason: {{reason}}",
+      "someone": "a deleted user",
+      "adminOnly": "Only a super-admin can change these options.",
+      "loading": "Loading guard options…",
+      "loadFailed": "Failed to load the guard options.",
+      "retry": "Try again",
+      "turnedOn": "{{name}}: on. Applies from the next call.",
+      "turnedOff": "{{name}}: off. Applies from the next call.",
+      "changeFailed": "Failed to change the option.",
+      "reason": "Reason",
+      "reasonHint": "At least {{min}} characters. Kept in the audit trail.",
+      "confirm": {
+        "on": {
+          "title": "Turn on \"{{name}}\"?",
+          "keyword": "TURN ON"
+        },
+        "off": {
+          "title": "Turn off \"{{name}}\"?",
+          "description": "Agents work again as before this option was turned on, from the next call.",
+          "keyword": "TURN OFF"
+        }
+      },
+      "items": {
+        "wajib_kunci": {
+          "name": "Write calls must carry a retry key",
+          "effect": "A write call without idempotencyKey is refused with instructions, on every level. If the AIRA engine does not send keys yet, agents cannot record anything."
+        },
+        "tahan_sesudah_tak_pasti": {
+          "name": "Hold the next transaction after an uncertain outcome",
+          "effect": "While someone still has a call marked Uncertain, their next calls to the same tool wait for a person's approval, also on the Direct level. This covers tools that change or control the books, including those that decide approvals; reads, drafts, light steps and data without an effect on figures still run. Close that call in the call history to release it."
+        },
+        "putusan_oleh_orang": {
+          "name": "Only people decide approvals, in Entaris",
+          "effect": "Agents cannot approve, reject or return any request, on every level: document approvals, payment requests, material requests, and vehicle service or tax requests. People still decide them in Entaris, and the approval buttons in Telegram keep working."
+        },
+        "kendali_oleh_orang": {
+          "name": "Closing, period lock and controls of the books only on the screen",
+          "effect": "Agents cannot close or reopen a fiscal year or change the period lock, system accounts, opening balances, approval rules or company details, on every level. Agent requests for these that already wait for approval cannot run while this option is on."
+        },
+        "kunci_auto": {
+          "name": "Accounting tools cannot be set to automatic",
+          "effect": "The automatic setting cannot be chosen for tools that change or control the books, including those that decide approvals, and existing ones are ignored: on the Standard level and in group chats those tools wait for approval again. The Direct level in a private chat is not affected."
+        },
+        "tahan_antrean_dicabut": {
+          "name": "Hold requests while AIRA is off or their token is revoked",
+          "effect": "A request submitted through AIRA cannot be approved while AIRA is switched off, its token is revoked, its tool is turned off, or its requester was deactivated, lost AIRA access or is on the Read only level. The request keeps waiting and can still be rejected. A token that merely expired holds nothing. Replacing a token means revoking the old one, so requests from the old token are held too."
+        },
+        "batas_pending": {
+          "name": "At most 20 waiting requests per person",
+          "effect": "Once someone has 20 requests from AIRA waiting for a decision, further requests through AIRA are refused until one is decided. This includes documents that need approval anyway, also on the Direct level. Requests made on the Entaris screens are not counted and never refused."
+        }
+      }
+    },
     "calls": {
       "title": "Call history",
       "description": "Every tool call from the AIRA engine: who, through which channel, the decision, and a link to the approval. Arguments are not stored.",
@@ -159,6 +221,12 @@
         "duration": "Duration",
         "approval": "Approval"
       },
+      "close": {
+        "sudah_tercatat": "Recorded",
+        "belum_tercatat": "Not recorded"
+      },
+      "closed": "Call closed.",
+      "closeFailed": "Failed to close the call.",
       "via": "via {{channel}}",
       "open": "Open",
       "searchLabel": "Search tools",
@@ -227,11 +295,10 @@
       "createFailed": "Could not create the token.",
       "nameRequired": "Token name is required.",
       "createTitle": "Create MCP token",
-      "createDescription": "One token per AIRA engine profile (for example aira-dev). The token and signing secret are shown once after creation.",
+      "createDescription": "A new token only works for the people you choose. The token and signing secret are shown once after creation.",
       "nameLabel": "Name / label",
       "nameHint": "For example aira-dev.",
-      "defaultActorOptional": "Default actor (optional)",
-      "defaultActorHint": "Used when a call has no actor assertion (CLI / testing). Empty = assertion required. Only users granted AIRA access.",
+      "defaultActorHint": "This older token uses it for calls without an actor assertion. The person must be among those chosen above.",
       "noActor": "None (assertion required)",
       "expiresOptional": "Expires (optional)",
       "expiresHint": "Empty = never expires.",
@@ -262,7 +329,61 @@
       "rotateDescription": "The old secret stops working immediately; actor assertions signed with the old secret are rejected until the AIRA engine uses the new secret.",
       "revokeTitle": "Revoke token \"{{name}}\"?",
       "revokeDescription": "The token can no longer be used and revocation cannot be undone. Create a new token if the AIRA engine still needs to connect.",
-      "revokeConfirm": "Revoke token"
+      "revokeConfirm": "Revoke token",
+      "revokeRejects": "Also reject the requests from this token that still wait ({{total}})",
+      "revokeRejectsHint": "Of every type: AIRA requests and document approvals. Without the tick they all keep waiting for a decision.",
+      "revokedAndRejected": "Token revoked and its requests rejected ({{total}}).",
+      "revokedSomeWait": "Token revoked. Requests rejected: {{rejected}}. Could not be rejected and still wait: {{failed}}. {{reason}}",
+      "edit": "Edit",
+      "editTitle": "Edit token \"{{name}}\"",
+      "limitToken": "Limit this token",
+      "limitTitle": "Limit token \"{{name}}\"",
+      "limitDescription": "This token was created before limits existed, so it works for all AIRA users. Choose the people. The limit counts from the next call; anyone else is refused.",
+      "unlimited": "Not limited yet",
+      "save": "Save",
+      "saved": "Token saved.",
+      "saveFailed": "Could not save the token.",
+      "kind": "Token type",
+      "kinds": {
+        "banyak_orang": "Several people (AIRA engine)",
+        "satu_orang": "One person (personal AI client)",
+        "jadwal": "Schedule (agent without a person in the chat)"
+      },
+      "kindHint": {
+        "banyak_orang": "Every call must be signed with the signing secret and name the person.",
+        "satu_orang": "No signature: whoever holds this token works as that person.",
+        "jadwal": "Every call must be signed and name the service account AIRA Otomatis."
+      },
+      "scheduleNote": "This token works as the service account AIRA Otomatis, at level Standard at most; its rights follow the role of that account in User Management. Requests it submits have to be approved by somebody other than the person who created this token. Schedules that already run in the name of a person do not change.",
+      "people": "May act for",
+      "person": "Acts as",
+      "allUsers": "All AIRA users",
+      "allowPrivileged": "Include high-right people (Admins, and roles that may bypass approval, lock periods, manage roles or post to control accounts)",
+      "peopleHint": "The token follows each person's AIRA level and role rights: a Direct user stays direct. The copy button gives the user ID for the engine.",
+      "superAdminOnly": "Only a super-admin can choose a super-admin or include high-right people.",
+      "peopleLoading": "Loading AIRA users…",
+      "peopleFailed": "Could not load the AIRA users. Close this form, then try again.",
+      "peopleEmpty": "No user has AIRA access yet. Turn it on in User Management.",
+      "peopleRequired": "Choose at least one person, or tick \"All AIRA users\".",
+      "privileged": "High rights",
+      "noAccess": "No AIRA access",
+      "userIdWhat": "user ID of {{name}}",
+      "actsAsSuperAdmin": "Acts as a super-admin",
+      "needsConfirm": "Needs a super-admin to confirm",
+      "confirmBySaving": "{{names}} became a super-admin after being chosen, so this token does not act for them yet. Saving allows this token to act as a super-admin. Untick the name if it should not.",
+      "askConfirm": "{{names}} became a super-admin after being chosen, so this token does not act for them yet. Ask a super-admin to open this token and save it.",
+      "createdBy": "Created by",
+      "actsFor": "Works for",
+      "everybody": "All AIRA users",
+      "everybodyButHigh": "All AIRA users except those with high rights",
+      "maxTier": "Level limit",
+      "maxTierNone": "Follows the person's level",
+      "maxTierHint": "When set, an agent with this token never goes above this level, also for Direct users.",
+      "toolsets": "Toolsets",
+      "toolsetsAll": "all",
+      "dateIncomplete": "The expiry date is incomplete.",
+      "onePersonExpiry": "Required, at most {{days}} days.",
+      "config": "MCP client configuration"
     }
   },
   "confirm": {

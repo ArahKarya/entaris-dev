@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { parseCategoryKind, resolveCategoryIds } from '../../services/gaCategoryKind';
 import { AuthRequest } from '../../middleware/auth';
+import { humanOnlyWhen } from '../../middleware/humanOnly';
 import {
   assertCanPostVehicleJournal,
   cancelVehicleServiceJournalInTx,
@@ -622,7 +623,7 @@ router.get('/service-requests/:id', async (req, res) => {
 });
 
 // Approve
-router.patch('/service-requests/:id/approve', async (req: AuthRequest, res) => {
+router.patch('/service-requests/:id/approve', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   try {
     const sr = await prisma.gaVehicleServiceRequest.findUnique({
       where: { id: String(req.params.id) },
@@ -698,7 +699,7 @@ router.patch('/service-requests/:id/approve', async (req: AuthRequest, res) => {
 });
 
 // Reject
-router.patch('/service-requests/:id/reject', async (req: AuthRequest, res) => {
+router.patch('/service-requests/:id/reject', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   const input = validateBody(RejectServiceRequestSchema, req.body, res);
   if (!input) return;
 
@@ -943,7 +944,7 @@ router.get('/tax-requests/:id', async (req, res) => {
 });
 
 // Approve — buat record pajak IN_PROCESS lalu tautkan (atomik).
-router.patch('/tax-requests/:id/approve', async (req: AuthRequest, res) => {
+router.patch('/tax-requests/:id/approve', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   try {
     const result = await prisma.$transaction(async (tx) => {
       const tr = await tx.gaVehicleTaxRequest.findUnique({ where: { id: String(req.params.id) } });
@@ -980,7 +981,7 @@ router.patch('/tax-requests/:id/approve', async (req: AuthRequest, res) => {
   }
 });
 
-router.patch('/tax-requests/:id/reject', async (req: AuthRequest, res) => {
+router.patch('/tax-requests/:id/reject', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   const input = validateBody(RejectServiceRequestSchema, req.body, res);
   if (!input) return;
 

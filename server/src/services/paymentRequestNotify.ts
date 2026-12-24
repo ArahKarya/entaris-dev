@@ -7,6 +7,7 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { notifyUsers } from './notificationService';
 import { roleKeysWithPerm } from './permissionService';
+import { PEOPLE_ONLY } from './serviceAccount';
 import type { PrEvent } from './paymentRequestService';
 import { PR_MODULE } from './paymentRequestRules';
 import { advanceAgeDays, isAdvanceOverdue } from './paymentRequestSettlementRules';
@@ -15,7 +16,7 @@ const formatRupiahPlain = (n: number): string => `Rp ${n.toLocaleString('id-ID',
 
 async function activeUserIdsByRoles(roleKeys: string[]): Promise<string[]> {
   if (roleKeys.length === 0) return [];
-  const users = await prisma.user.findMany({ where: { isActive: true, role: { in: roleKeys } }, select: { id: true } });
+  const users = await prisma.user.findMany({ where: { ...PEOPLE_ONLY, isActive: true, role: { in: roleKeys } }, select: { id: true } });
   return users.map((u) => u.id);
 }
 

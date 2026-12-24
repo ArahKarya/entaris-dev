@@ -5,6 +5,7 @@
 
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import type { QueuedToolPayload } from './queue';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Model GA memakai cuid (`cmv5hp0u9002frxvdxzhgvvmq`).
@@ -194,6 +195,13 @@ export function sourceFor(resource: string | undefined, name: string): Source | 
 
 export { resourceOf };
 
+/** Number the server gave the document a call's path names with `:id`. Not a name, and not the number on a request: those can be typed by the caller. */
+export async function documentNumberOf(handler: string | undefined, args: Record<string, unknown>): Promise<string | undefined> {
+  const source = idIsSubRecord(handler) ? undefined : sourceFor(resourceOf(handler), 'id');
+  if (typeof args.id !== 'string' || !source || source.model === 'approvalRequest' || !source.fields.every((f) => /number$/i.test(f))) return undefined;
+  return labelOf(source, args.id);
+}
+
 /**
  * Salinan args untuk ditampilkan: UUID yang dikenal diganti nomor/nama. Selalu menghasilkan objek
  * baru; yang tidak ketemu dibiarkan.
@@ -215,4 +223,11 @@ export async function displayArgs(handler: string | undefined, args: Record<stri
     if (label) out[name] = label;
   });
   return out;
+}
+
+/** The request in the server's own words: `confirm` also holds what the agent wrote in the arguments. */
+export async function requestSubject(payload: QueuedToolPayload | null): Promise<string> {
+  if (!payload?.tool) return 'Permintaan AIRA';
+  const number = await documentNumberOf(payload.handler, payload.args ?? {});
+  return `Permintaan AIRA (${payload.tool}${number ? ` ${number}` : ''})`;
 }

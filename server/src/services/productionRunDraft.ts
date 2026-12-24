@@ -14,6 +14,7 @@ import { assertManualHppAllowed, resolveRunConversionCosts } from './production/
 import { getWarehouseStockMap, resolveWarehouseId } from '../utils/warehouseStock';
 import { stockKey } from './inventory/stockLocks';
 import { queueApproval } from './approvalGate';
+import { scheduleMaker, type RequestSession } from './approvalOrigin';
 import { submitProductionRunInTx } from './productionRunSubmit';
 
 type Tx = Prisma.TransactionClient;
@@ -112,7 +113,7 @@ async function describe(tx: Tx, body: Body) {
  * production.cost_adhoc right (E6-R6), and a manual HPP or typed main price to its reason and the
  * saver's production.hpp_override (E6-R7): posting checks them again with the poster's (or approver's).
  */
-export async function createDraft(tx: Tx, body: Body, rawBody: unknown, userId: string) {
+export async function createDraft(tx: Tx, body: Body, rawBody: unknown, userId: string, session?: RequestSession) {
   await resolveRunConversionCosts(tx, body, { actingUserId: userId });
   await assertManualHppAllowed(tx, body, userId);
   const { summary, warnings } = await describe(tx, body);
@@ -127,6 +128,7 @@ export async function createDraft(tx: Tx, body: Body, rawBody: unknown, userId: 
       payload: rawBody as Prisma.InputJsonValue,
       status: 'Draft',
       createdById: userId,
+      scheduledBy: await scheduleMaker(tx, session),
     },
   });
   return { draft, warnings };
@@ -200,7 +202,7 @@ export async function postDraftDirect(tx: Tx, id: string, userId: string) {
 }
 
 /** Role non-bypass: klaim + antrikan approval (efek dokumen terjadi saat approve). */
-export async function postDraftForApproval(tx: Tx, id: string, userId: string) {
+export async function postDraftForApproval(tx: Tx, id: string, userId: string, session?: RequestSession) {
   const draft = await tx.productionRunDraft.findUnique({ where: { id } });
   if (!draft) throw new BusinessError('Draft tidak ditemukan.');
   const body = parsePayload(draft.payload);
@@ -225,6 +227,7 @@ export async function postDraftForApproval(tx: Tx, id: string, userId: string) {
     payload: draft.payload,
     amount,
     requestedBy: draft.createdById,
+    session,
     label: `Data Produksi ${draft.draftNumber}`,
   });
   await tx.productionRunDraft.update({ where: { id }, data: { approvalRequestId: request.id } });
@@ -263,7 +266,7 @@ export async function returnDraftToEditable(
   return res.count > 0;
 }
 
-/** Simpan alasan gagal posting pada draft (best-effort, hanya selagi Draft / PendingApproval). */
-export async function recordDraftError(db: Pick<Tx, 'productionRunDraft'>, id: string, message: string) {
-  await db.productionRunDraft.updateMany({ where: { id, status: 'Draft' }, data: { lastError: message } });
+/** Stores why a draft was not posted: by its id while it is a Draft, or by its request while that waits for approval. */
+export async function recordDraftError(db: Pick<Tx, 'productionRunDraft'>, draft: { id: string } | { approvalRequestId: string }, message: string): Promise<void> {
+  await db.productionRunDraft.updateMany({ where: { ...draft, status: 'id' in draft ? 'Draft' : 'PendingApproval' }, data: { lastError: message } });
 }

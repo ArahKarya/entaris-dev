@@ -10,7 +10,8 @@ import { planSalesReturnInTx, salesReturnPreviewBody } from '../services/salesRe
 import { cancelSalesReturnInTx } from '../services/salesReturnCancel';
 import { negativeStockBypassDenied, negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { needsApproval, queueApproval, approvalsLink } from '../services/approvalGate';
-import { notifyAdmins } from '../services/notificationService';
+import { viaAiraNote } from '../services/approvalOrigin';
+import { notifyApprovers } from '../services/approvalNotice';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -159,17 +160,15 @@ router.post('/', async (req: AuthRequest, res) => {
           // Shown to the approver: the preview's total; the posted value is recomputed at approval.
           amount: await estimateSalesReturnAmount(tx, body),
           requestedBy: req.user!.userId,
+          session: req.user,
           label: 'Retur Penjualan (menunggu approval)',
         }),
       );
       const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
       const link = approvalsLink(request.id);
-      await notifyAdmins({
-        type: 'approval_pending',
+      await notifyApprovers(request, {
         title: '🔔 Persetujuan: Retur Penjualan',
-        message: `Retur Penjualan dari ${requester?.fullName ?? 'staf'} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-        metadata: { kind: 'approval', requestId: request.id, documentType: 'SalesReturn' },
-        excludeUserId: req.user!.userId,
+        message: `Retur Penjualan senilai Rp ${Number(request.amount).toLocaleString('id-ID')} dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
       });
       return res.status(202).json({ pendingApproval: true, request, message: 'Retur menunggu persetujuan manajer sebelum diproses.' });
     }

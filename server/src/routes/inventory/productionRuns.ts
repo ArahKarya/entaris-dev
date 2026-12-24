@@ -208,7 +208,7 @@ router.post('/', async (req: AuthRequest, res) => {
     // Raw body is stored as-is (full modal payload). Typed `any` only keeps the
     // baselined violation count of this file unchanged (eslint-suppressions.json is frozen).
     const rawBody: any = req.body;
-    const result = await prisma.$transaction((tx) => createDraft(tx, body, rawBody, req.user!.userId));
+    const result = await prisma.$transaction((tx) => createDraft(tx, body, rawBody, req.user!.userId, req.user));
     return res.status(201).json(result);
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /inventory/production-runs', 'Gagal menyimpan draft proses produksi.');
@@ -229,7 +229,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
   try {
     // Approval gate: edit mengubah stok/GL/WAC → non-bypass hanya mengantrekan.
     if (await needsApproval(req.user!.role)) {
-      const q = await queueEditApproval(prisma, { documentType: 'ProductionRunEdit', targetId: id, body, rawBody: req.body, userId: req.user!.userId });
+      const q = await queueEditApproval(prisma, { documentType: 'ProductionRunEdit', targetId: id, body, rawBody: req.body, userId: req.user!.userId, session: req.user });
       return q.ok ? res.status(q.status).json(q.body) : res.status(q.status).json({ error: q.error, ...(q.code ? { code: q.code } : {}) });
     }
     const result = await prisma.$transaction(

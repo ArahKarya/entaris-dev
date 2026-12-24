@@ -35,13 +35,14 @@ const CAPABILITY_LABELS: Record<string, string> = {
   'rbac.manage': 'dapat mengelola pengguna, peran, dan token AIRA',
 };
 
-export type IdentityChannel = 'panel' | 'whatsapp' | 'telegram' | 'cli';
+export type IdentityChannel = 'panel' | 'whatsapp' | 'telegram' | 'cli' | 'jadwal';
 
 const CHANNEL_TEXT: Record<IdentityChannel, string> = {
   panel: 'panel chat Entaris, percakapan pribadi',
   whatsapp: 'WhatsApp',
   telegram: 'Telegram',
   cli: 'antarmuka baris perintah (CLI)',
+  jadwal: 'pekerjaan terjadwal, tanpa orang di percakapan',
 };
 
 export interface ToolsetSummary {
@@ -70,10 +71,11 @@ export function tierLabel(tier: string): string {
 }
 
 /** Arti satu baris dari level AIRA efektif (dipakai `whoami.aira.arti` dan blok identitas). */
-export function tierMeaning(effective: string): string {
+export function tierMeaning(effective: string, groupFloor = false): string {
   if (effective === 'read') return 'Hanya tool baca.';
   if (effective === 'direct') return 'Tool tulis/kritis dijalankan langsung atas nama Anda (tetap tunduk pada RBAC).';
-  return 'Tool baca & draft langsung; tulis non-draft dan kritis menunggu persetujuan manusia.';
+  if (groupFloor) return 'Tool baca & draft langsung; di chat grup langkah ringan, tulis lain, dan kritis menunggu persetujuan manusia.';
+  return 'Tool baca, draft, dan langkah ringan tanpa pengaruh ke angka (mis. mengajukan Sales Order, mengirim penawaran, membuat Customer) langsung; tulis lain dan kritis menunggu persetujuan manusia.';
 }
 
 export function toolsetHash(summary: ReadonlyArray<ToolsetSummary>): string {
@@ -114,6 +116,9 @@ export class IdentityError extends Error {
 export interface IdentityOptions {
   channel?: IdentityChannel;
   groupFloor?: boolean;
+  /** Limits of the token the question came with (mcp/tokenLimits.ts). */
+  maxTier?: string | null;
+  toolsets?: readonly string[];
 }
 
 /** Baca keadaan TERKINI dari DB. Melempar IdentityError bila user tak boleh memakai AIRA. */
@@ -131,7 +136,7 @@ export async function loadIdentityFacts(userId: string, opts: IdentityOptions = 
   const [roleRow, company, allowed] = await Promise.all([
     prisma.role.findUnique({ where: { key: user.role }, select: { name: true } }),
     prisma.companySettings.findFirst({ select: { companyName: true } }),
-    allowedToolsFor({ role: user.role, airaTier: user.airaTier, groupFloor }),
+    allowedToolsFor({ role: user.role, airaTier: user.airaTier, groupFloor, maxTier: opts.maxTier, toolsets: opts.toolsets }),
   ]);
   const caps: string[] = [];
   for (const key of Object.keys(CAPABILITY_LABELS)) if (await hasCap(user.role, key)) caps.push(key);
@@ -143,7 +148,7 @@ export async function loadIdentityFacts(userId: string, opts: IdentityOptions = 
     roleKey: user.role,
     roleLabel: roleRow?.name?.trim() || ROLE_LABELS[user.role] || user.role,
     airaTier: user.airaTier,
-    effectiveTier: effectiveUserTier(user.airaTier, groupFloor),
+    effectiveTier: effectiveUserTier(user.airaTier, groupFloor, opts.maxTier),
     airaJabatan: user.airaJabatan,
     groupFloor,
     channel: opts.channel ?? 'panel',
@@ -185,7 +190,7 @@ export function renderIdentityBlock(f: IdentityFacts, now: Date): string {
     `- ID pengguna Entaris: ${f.userId}`,
     `- Peran di Entaris: ${f.roleLabel} (kunci: ${f.roleKey})`,
     `- Jabatan AIRA: ${f.airaJabatan?.trim() || '(tidak diisi)'}`,
-    `- Level AIRA: ${tierLabel(f.effectiveTier)} — ${tierMeaning(f.effectiveTier)}`,
+    `- Level AIRA: ${tierLabel(f.effectiveTier)} — ${tierMeaning(f.effectiveTier, f.groupFloor)}`,
     `- Perusahaan: ${f.company ?? '(belum diisi)'}`,
     `- Waktu sekarang: ${formatNow(now)}`,
     `- Kanal: ${channelText}`,

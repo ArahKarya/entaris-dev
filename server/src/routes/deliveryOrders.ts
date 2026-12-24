@@ -20,7 +20,8 @@ import {
   deliveryOrderOrderBy,
 } from '../services/deliveryOrderList';
 import { queueApproval, approvalsLink } from '../services/approvalGate';
-import { notifyAdmins } from '../services/notificationService';
+import { viaAiraNote } from '../services/approvalOrigin';
+import { notifyApprovers } from '../services/approvalNotice';
 
 const router = Router();
 
@@ -146,17 +147,15 @@ router.post('/', async (req: AuthRequest, res) => {
           payload: req.body,
           amount: 0,
           requestedBy: req.user!.userId,
+          session: req.user,
           label: 'Surat Jalan (menunggu approval, stok minus)',
         }),
       );
       const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
       const link = approvalsLink(request.id);
-      await notifyAdmins({
-        type: 'approval_pending',
+      await notifyApprovers(request, {
         title: '🔔 Persetujuan: Surat Jalan (stok minus)',
-        message: `Surat Jalan dari ${requester?.fullName ?? 'staf'} butuh persetujuan karena stok minus.${body.negativeStockReason ? `\nAlasan: ${body.negativeStockReason}` : ''}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-        metadata: { kind: 'approval', requestId: request.id, documentType: 'DeliveryOrder' },
-        excludeUserId: req.user!.userId,
+        message: `Surat Jalan dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} butuh persetujuan karena stok minus.${body.negativeStockReason ? `\nAlasan: ${body.negativeStockReason}` : ''}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
       });
       return res.status(202).json({ pendingApproval: true, request, message: 'Surat jalan menunggu persetujuan manajer (stok minus).' });
     } catch (error) {
