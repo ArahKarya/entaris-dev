@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Pencil, Plus, RefreshCw, ShieldOff, TriangleAlert } from 'lucide-react';
+import { KeyRound, Pencil, PlugZap, Plus, RefreshCw, ShieldOff, TriangleAlert } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label';
 import { SettingsCard } from '@/components/settings/SettingsCard';
 import { CodeLine, CopyButton } from './CopyButton';
 import { MCP_STATUS_KEY, MCP_TOKENS_KEY } from './keys';
+import { McpTokenCheckDialog } from './McpTokenCheckDialog';
 import { McpTokenDialog } from './McpTokenDialog';
 import { clientConfig, type McpTokenRow } from './mcpTokenForm';
 
@@ -95,8 +96,8 @@ function SecretField({ label, value, what }: { label: string; value: string; wha
   );
 }
 
-function TokenItem({ t, canEdit, onEdit, onLimit, onRotate, onRevoke }: {
-  t: McpTokenRow; canEdit: boolean; onEdit: () => void; onLimit: () => void; onRotate: () => void; onRevoke: () => void;
+function TokenItem({ t, canEdit, onCheck, onEdit, onLimit, onRotate, onRevoke }: {
+  t: McpTokenRow; canEdit: boolean; onCheck: () => void; onEdit: () => void; onLimit: () => void; onRotate: () => void; onRevoke: () => void;
 }) {
   const { t: tr } = useTranslation(['aira', 'settings']);
   const st = STATUS_BADGE[t.status];
@@ -156,6 +157,7 @@ function TokenItem({ t, canEdit, onEdit, onLimit, onRotate, onRevoke }: {
       {canEdit && t.status !== 'revoked' && (
         <div className="flex flex-wrap gap-2">
           {live && t.unlimited && <Button type="button" variant="outline" size="sm" onClick={onLimit}>{tr('mcp.tokens.limitToken')}</Button>}
+          <Button type="button" variant="outline" size="sm" onClick={onCheck}><PlugZap aria-hidden />{tr('mcp.check.open')}</Button>
           <Button type="button" variant="outline" size="sm" onClick={onEdit}><Pencil aria-hidden />{tr('mcp.tokens.edit')}</Button>
           {live && <Button type="button" variant="outline" size="sm" onClick={onRotate}><RefreshCw aria-hidden />{tr('mcp.tokens.rotate')}</Button>}
           {live && <Button type="button" variant="outline" size="sm" onClick={onRevoke} className="text-danger-text"><ShieldOff aria-hidden />{tr('mcp.tokens.revoke')}</Button>}
@@ -173,6 +175,7 @@ export function McpTokensCard() {
   /** The open form: a new token, or the token it changes. */
   const [form, setForm] = useState<{ row?: McpTokenRow; limit?: boolean } | null>(null);
   const [revealed, setRevealed] = useState<Revealed | null>(null);
+  const [checking, setChecking] = useState<McpTokenRow | null>(null);
   const [rotating, setRotating] = useState<McpTokenRow | null>(null);
   const [revoking, setRevoking] = useState<McpTokenRow | null>(null);
 
@@ -215,7 +218,7 @@ export function McpTokensCard() {
       ) : (
         <ul className="space-y-3" aria-label={t('mcp.tokens.listLabel')}>
           {tokens.map((t) => (
-            <TokenItem key={t.id} t={t} canEdit={canEdit} onEdit={() => setForm({ row: t })} onLimit={() => setForm({ row: t, limit: true })} onRotate={() => setRotating(t)} onRevoke={() => setRevoking(t)} />
+            <TokenItem key={t.id} t={t} canEdit={canEdit} onCheck={() => setChecking(t)} onEdit={() => setForm({ row: t })} onLimit={() => setForm({ row: t, limit: true })} onRotate={() => setRotating(t)} onRevoke={() => setRevoking(t)} />
           ))}
         </ul>
       )}
@@ -226,6 +229,7 @@ export function McpTokensCard() {
           onCreated={(d) => { setForm(null); setRevealed({ title: t('mcp.tokens.createdTitle'), name: d.name, token: d.token, signingSecret: d.signingSecret }); }}
         />
       )}
+      {checking && <McpTokenCheckDialog row={checking} onClose={() => setChecking(null)} />}
       <RevealDialog revealed={revealed} onClose={() => setRevealed(null)} />
 
       <ConfirmDialog

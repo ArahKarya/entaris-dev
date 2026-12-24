@@ -2,7 +2,7 @@
 // (GET = view, writes = edit); sensitive endpoints also require rbac.manage.
 // MCP tokens, status and call history live in routes/ai/mcp.ts.
 
-import { Router } from 'express';
+import { Router, type NextFunction, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { requireCap, type AuthRequest } from '../../middleware/auth';
@@ -13,6 +13,7 @@ import type { ToolDef, ToolTier } from '../../ai/types';
 import { isAutoOnBooks } from '../../mcp/toolPolicy';
 import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES, readAiraSwitches } from '../../services/airaSwitches';
 import { airaSetting, setAiraOn } from '../../services/airaKillSwitch';
+import { ToolSettingsQuery, listToolSettings } from '../../mcp/toolSettings';
 
 /** The kunci_auto option keeps tools that change or control the books from being set to run without approval. */
 export const AIRA_AUTO_LOCKED = 'AIRA_AUTO_LOCKED';
@@ -27,9 +28,19 @@ router.use((_req, res, next) => {
 
 // Tools
 
-// GET /api/ai/config/tools — daftar tool (registry + override) = status efektif
-router.get('/tools', async (_req, res) => {
+/** The page names the guard options that are on, so it needs the right that GET /ai/mcp/switches needs. */
+const requireCapForPage = (req: AuthRequest, res: Response, next: NextFunction) =>
+  req.query.page === undefined ? next() : requireCap('rbac.manage')(req, res, next);
+
+// GET /api/ai/config/tools — daftar tool (registry + override) = status efektif. With `page`: one page
+// of small rows for the settings screen, with filters (mcp/toolSettings.ts).
+router.get('/tools', requireCapForPage, async (req, res) => {
   try {
+    if (req.query.page !== undefined) {
+      const query = ToolSettingsQuery.safeParse(req.query);
+      if (!query.success) return res.status(400).json({ error: 'Parameter tidak valid.' });
+      return res.json(await listToolSettings(query.data));
+    }
     const overrides = await prisma.aiToolConfig.findMany();
     const map = new Map(overrides.map((o) => [o.toolName, { enabled: o.enabled, tier: o.tier }]));
     return res.json(effectiveTools(map));
