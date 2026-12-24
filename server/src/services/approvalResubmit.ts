@@ -90,6 +90,14 @@ async function purchaseReturnResubmitAmount(db: Db, payload: z.infer<typeof Crea
   }
 }
 
+/**
+ * Types that live on after "Minta Revisi": resubmitAmount below takes the corrected payload, and a
+ * Purchase Order is edited as a draft and submitted again. Any other type has no such step, so asking
+ * for a revision closes the request (approvalDecision.rejectInTx) instead of leaving it waiting.
+ */
+const TYPES_THAT_COME_BACK: ReadonlySet<string> = new Set(['PurchaseInvoice', 'PurchaseReturn', 'ProductionRun', 'PurchaseOrder']);
+export const comesBackAfterRevision = (documentType: string): boolean => TYPES_THAT_COME_BACK.has(documentType);
+
 // Validates the raw payload for the request's document type and returns its approval amount.
 // null = the type cannot be resubmitted (the route answers 400 'Tipe dokumen tidak didukung.').
 export async function resubmitAmount(db: Db, documentType: string, rawPayload: unknown): Promise<ResubmitAmountResult | null> {

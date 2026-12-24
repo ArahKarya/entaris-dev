@@ -12,6 +12,7 @@ const m = vi.hoisted(() => {
       aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
       auditLog: { create: vi.fn().mockResolvedValue({}), findFirst: vi.fn().mockResolvedValue(null) },
       notification: { findFirst: vi.fn().mockResolvedValue(null) },
+      idempotencyKey: { findUnique: vi.fn().mockResolvedValue(null) },
     },
     selfDecisionReason: null as string | null,
     callHandler: vi.fn(),

@@ -27,6 +27,7 @@ import { effectiveUserTier } from './policy';
 import { postedFacts, type PostedFacts } from './postedFacts';
 import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
+import { requestNow } from './requestFate';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
 import { neutralizeDeep } from './resultSource';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
@@ -326,8 +327,9 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
     stored = result.structured;
   }
   const own = stored?.konfirmasi_sendiri === true ? await ownPressAnswer(String(stored.approvalId), readTool) : null;
-  if (own) return withCard(name, { result: own, decision: 'allowed', error: 'idempotent_replay' });
-  const body = { ...(stored ?? { ok: true }), replayed: true };
+  if (own) return withExtras(ctx, name, args, { result: own, decision: 'allowed', error: IDEMPOTENT_REPLAY });
+  const now = typeof stored?.approvalId === 'string' && claim.row.actorUserId ? await requestNow(stored.approvalId, claim.row.actorUserId) : {};
+  const body = { ...(stored ?? { ok: true }), ...now, replayed: true };
   return { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: IDEMPOTENT_REPLAY };
 }
 

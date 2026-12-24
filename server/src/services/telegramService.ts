@@ -314,6 +314,9 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
 
     if (action === 'revise') {
       // Langkah-1: minta alasan via force_reply. Simpan state pending.
+      const request = await prisma.approvalRequest.findUnique({ where: { id: requestId }, select: { documentType: true } });
+      const { comesBackAfterRevision } = await import('./approvalResubmit');
+      const closes = !!request && !comesBackAfterRevision(request.documentType);
       await prisma.telegramPendingRevise.upsert({
         where: { chatId: String(chatId) },
         update: { requestId, actorUserId: user.id, createdAt: new Date() },
@@ -323,7 +326,9 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
       void sendTelegramRaw(
         botToken,
         String(chatId),
-        '✍️ <b>Minta Revisi</b>\nBalas pesan ini dengan alasan revisi untuk pengaju.',
+        closes
+          ? '✍️ <b>Minta Revisi</b>\nJenis ini tidak bisa diajukan ulang: balasan Anda membuat pengajuan ini ditutup sebagai Ditolak, dan pengaju membuat yang baru. Balas pesan ini dengan alasan untuk pengaju.'
+          : '✍️ <b>Minta Revisi</b>\nBalas pesan ini dengan alasan revisi untuk pengaju.',
         { force_reply: true, input_field_placeholder: 'Alasan revisi…' },
       );
       return;
@@ -405,7 +410,9 @@ async function handleRevisionReply(botToken: string, chatId: string, text: strin
       botToken,
       chatId,
       result.ok
-        ? '✍️ <b>Revisi diminta</b>\nPengaju telah diberi tahu untuk memperbaiki pengajuan.'
+        ? result.newRequestNeeded
+          ? '✍️ <b>Pengajuan ditutup sebagai Ditolak</b>\nJenis ini tidak bisa diajukan ulang. Pengaju telah diberi tahu alasannya untuk mengajukan yang baru.'
+          : '✍️ <b>Revisi diminta</b>\nPengaju telah diberi tahu untuk memperbaiki pengajuan.'
         : `⚠️ ${escapeHtml(result.error || 'Gagal meminta revisi.')}`,
     );
   } catch (err) {

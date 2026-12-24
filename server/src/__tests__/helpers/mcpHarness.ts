@@ -41,6 +41,7 @@ import oauthConsentRouter from '../../routes/oauthConsent';
 import partiesRouter from '../../routes/parties';
 import notificationsRouter from '../../routes/notifications';
 import paymentRequestsRouter from '../../routes/paymentRequests';
+import notificationsRouter from '../../routes/notifications';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import proformaInvoicesRouter from '../../routes/proformaInvoices';
@@ -98,6 +99,7 @@ const ROUTES: readonly ApiMount[] = [
   ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
   ['/inventory', open, inventoryRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
+  ['/notifications', open, notificationsRouter],
   ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],
   ['/system-accounts', requireWrite('settings'), systemAccountsRouter],
   ['/settings', open, settingsRouter],
@@ -210,11 +212,11 @@ export class McpHarness {
     return answerOf(body.result);
   }
 
-  /** A person's own request to /api (a session without `via`). */
-  async api(person: Person, method: string, path: string, body?: unknown, extra: { via?: 'mcp' } = {}): Promise<{ status: number; body: any }> {
+  /** A person's own request to /api (a session without `via`), with `key` as its Idempotency-Key. */
+  async api(person: Person, method: string, path: string, body?: unknown, { key, ...extra }: { via?: 'mcp'; key?: string } = {}): Promise<{ status: number; body: any }> {
     const res = await fetch(`${this.base}/api${path}`, {
       method,
-      headers: { authorization: `Bearer ${generateToken({ ...person, ...extra })}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${generateToken({ ...person, ...extra })}`, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const text = await res.text();

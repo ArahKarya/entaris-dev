@@ -48,11 +48,12 @@ interface FamilyInput extends CallInput {
 }
 
 const MAX_TEXT = 200;
+const MAX_PART = 100;
 
 /** Free text on one line, without control characters, cut. */
-export function oneLine(value: string): string {
-  const flat = value.slice(0, MAX_TEXT * 4).replace(/[\p{C}\s]+/gu, ' ').trim();
-  return flat.length > MAX_TEXT ? `${flat.slice(0, MAX_TEXT - 1)}…` : flat;
+export function oneLine(value: string, max: number = MAX_TEXT): string {
+  const flat = value.slice(0, max * 4).replace(/[\p{C}\s]+/gu, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
 const text = (...parts: (string | null | undefined)[]): string | undefined => oneLine(parts.filter(Boolean).join(' · ')) || undefined;
@@ -393,10 +394,11 @@ async function payRequest(input: FamilyInput): Promise<FamilySummary> {
     state: 'rupiah',
     total: new Decimal(pr.totalAmount),
     pihak,
-    penerima: text(pr.payeeName, pr.bankName, account, pr.bankAccountHolder, pr.purpose),
+    // Each part is cut on its own, so that a long name cannot push the account out of what the approver reads.
+    penerima: [...[pr.payeeName, pr.bankName, account, pr.bankAccountHolder].map((part) => oneLine(part ?? '', MAX_PART)), oneLine(pr.purpose)].filter(Boolean).join(' · '),
     tanggal: body.paymentDate,
     ...(cash ? { akun: [{ akun: cash, arah: 'keluar' as const }] } : {}),
-    ...(readable ? { rekeningTujuan: account } : {}),
+    ...(readable ? { rekeningTujuan: account } : account ? { rekeningKetikan: oneLine(account) } : {}),
     lampiran: seen._count.attachments,
     rujukan: [
       { jenis: 'Pengajuan Pembayaran', nomor: pr.number }, ...(seen.purchaseInvoice ? [{ jenis: 'Invoice', nomor: seen.purchaseInvoice.invoiceNumber, jumlah: pr.totalAmount }] : []),
