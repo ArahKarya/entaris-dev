@@ -125,6 +125,40 @@ describe('ApprovalPanel decision buttons', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/warned/approve', { notes: '' }));
   });
 
+  // PR-13.A2: asking for an edit always leads somewhere. A type that cannot be sent in again is closed.
+  it.each([
+    ['PurchaseInvoice', /Pengajuan dikembalikan agar staff/, {}, 'Dikembalikan ke staff untuk revisi.'],
+    ...['ai_tool:pay_record', 'SalesReturn', 'DeliveryOrder', 'ProductionRunEdit', 'PurchaseInvoiceRevisePrice', 'SalesInvoiceCloseRemainder'].map(
+      (type) => [type, /ditutup sebagai Ditolak dengan alasan Anda/, { newRequestNeeded: true }, 'Pengajuan ditutup sebagai Ditolak. Pengaju diberi tahu alasannya untuk mengajukan yang baru.'] as const,
+    ),
+  ] as const)('Minta Edit on %s says what will happen', async (documentType, description, answer, told) => {
+    stubUser(decider);
+    renderPanel([{ ...pending('r1', 'u-staff'), documentType }]);
+    post.mockResolvedValue({ data: { ok: true, ...answer } });
+    const toasted = vi.spyOn(toast, 'success');
+    fireEvent.click(await screen.findByRole('button', { name: /Minta Edit/ }));
+    expect(await screen.findByText(description)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Alasan/), { target: { value: 'Alamat keliru' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Minta Edit/ }).at(-1)!);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/r1/request-revision', { notes: 'Alamat keliru' }));
+    await waitFor(() => expect(toasted).toHaveBeenCalledWith(told));
+    toasted.mockRestore();
+  });
+
+  it('shows the value of an AIRA request in the list, or that it is unknown, and one passed on as such', async () => {
+    stubUser(decider);
+    const ai = (id: string, over: Partial<ApprovalRequest>) => ({ ...pending(id, 'u-staff'), documentType: 'ai_tool:pay_record', ...over });
+    renderPanel([
+      ai('known', { amountState: 'rupiah', payload: { confirm: 'Catat pembayaran', summary: { total: '90000.50', peringatan: [{ code: 'saldo_awal', message: '' }] } } }),
+      ai('unknown', { amountState: 'tidak_diketahui', payload: { confirm: 'Buat Invoice' } }),
+      ai('passed', { status: 'Approved', payload: { confirm: 'Buat Surat Jalan', result: { status: 202, approvalId: 'r9' } } }),
+    ]);
+    expect(await screen.findByText(/90\.000,50/)).toBeInTheDocument();
+    expect(screen.getByText(/1 peringatan di Detail/)).toBeInTheDocument();
+    expect(screen.getByText('Nilai tidak diketahui. Buka Detail sebelum memutus.')).toBeInTheDocument();
+    expect(screen.getByText('Diteruskan ke persetujuan dokumen')).toBeInTheDocument();
+  });
+
   it('asks a super-admin for a reason before approving their own request', async () => {
     stubUser({ id: 'u-admin', role: 'Admin', isSuperAdmin: true });
     renderPanel([pending('own-po', 'u-admin')]);

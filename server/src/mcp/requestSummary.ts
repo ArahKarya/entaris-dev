@@ -21,7 +21,8 @@ export type AmountState = 'rupiah' | 'tanpa_nilai' | 'tidak_diketahui';
 export const REQUEST_CONTENT_CHANGED = 'REQUEST_CONTENT_CHANGED';
 export const REQUEST_CONTENT_CHANGED_MESSAGE = 'Isi atau harganya berubah sejak permintaan ini diajukan, jadi tidak dijalankan. Tolak permintaan ini, lalu minta agen mengajukannya lagi.';
 
-const WARNINGS = {
+/** The Approvals screen has its own text per code (client approvals.json `aiTool.warning`). */
+export const WARNINGS = {
   nilai_tidak_diketahui: 'Nilai permintaan ini tidak diketahui. Baca isinya di layar Persetujuan sebelum memutus.',
   tidak_lolos: 'Isi permintaan tidak lolos pemeriksaan dan kemungkinan ditolak saat dijalankan.',
   saldo_awal: 'Ini mencatat saldo awal, bukan uang yang bergerak.',

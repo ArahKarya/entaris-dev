@@ -17,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { StatusBadge } from '@/components/shared';
 import { pinnedDialogClass, PinnedBody, PinnedFooter, PinnedHeader } from '../overlays/dialog-parts';
 import type { ApprovalRequest } from '../ApprovalPanel';
-import { approvalCostLines, approvalTypeLabel, fmtDate, fmtNum, isAiToolApproval, isEditApprovalType, piLineTotal, prodCostSummary, resolvePiTotals } from './approval-utils';
+import { approvalCostLines, approvalTypeLabel, fmtDate, fmtNum, isAiToolApproval, isEditApprovalType, isForwardedRequest, piLineTotal, prodCostSummary, resolvePiTotals } from './approval-utils';
 import { EditComparisonView } from './EditComparisonView';
 import { QueuedRevisionPreview } from './QueuedRevisionPreview';
 import { AiToolApprovalSummary } from './AiToolApprovalSummary';
@@ -119,7 +119,13 @@ function DetailContent({
       <PinnedHeader>
         <DialogTitle>{t('detail.title', { type: docLabel })}</DialogTitle>
         <DialogDescription>
-          <StatusBadge status={detailReq.status} docType="approval" className="align-middle" /> {t('detail.requestedBy', { name: detailReq.requester.fullName, role: detailReq.requester.role })} •{' '}
+          <StatusBadge
+            status={detailReq.status}
+            docType="approval"
+            className="align-middle"
+            {...(isForwardedRequest(detailReq) ? { label: t('aiTool.forwardedStatus'), tone: 'warning' as const } : {})}
+          />{' '}
+          {t('detail.requestedBy', { name: detailReq.requester.fullName, role: detailReq.requester.role })} •{' '}
           {fmtDate(detailReq.createdAt)} <ViaAira request={detailReq} />
           {detailReq.documentNumber && detailReq.status === 'Approved' && <span className="ml-2 font-mono">{detailReq.documentNumber}</span>}
         </DialogDescription>
@@ -202,7 +208,12 @@ function DetailContent({
         </div>}
 
         {isAi ? (
-          <AiToolApprovalSummary payload={detailReq.payload} status={detailReq.status} />
+          <AiToolApprovalSummary
+            payload={detailReq.payload}
+            status={detailReq.status}
+            amountState={detailReq.amountState}
+            attachmentsOf={detailCtx?.requestAttachments?.length > 0 ? detailReq.id : undefined}
+          />
         ) : isEdit ? (
           <>
             <EditComparisonView
@@ -690,11 +701,9 @@ function DetailContent({
             <Button size="sm" variant="outline" className="text-danger-text hover:bg-danger-subtle" onClick={() => onReject(detailReq.id)}>
               {t('actions.reject')}
             </Button>
-            {!isEdit && !isAi && (
-              <Button size="sm" variant="outline" onClick={() => onRevision(detailReq.id)}>
-                {t('actions.requestEdit')}
-              </Button>
-            )}
+            <Button size="sm" variant="outline" onClick={() => onRevision(detailReq.id)}>
+              {t('actions.requestEdit')}
+            </Button>
             <Button
               size="sm"
               disabled={noteMissing || detailReq.originHeld}
