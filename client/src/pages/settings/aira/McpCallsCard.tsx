@@ -4,8 +4,10 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
+import { Download } from 'lucide-react';
 import api from '@/lib/api';
-import { formatDateTime } from '@/lib/format';
+import { airaDocumentLink } from '@/lib/airaDocumentLink';
+import { formatDateTime, formatRupiah } from '@/lib/format';
 import { decisionViewer } from '@/components/approvals/decision-access';
 import { Button } from '@/components/ui/button';
 import { CALL_DECISIONS, DECISION_TONE, decisionLabel, type CallDecision } from '@/lib/mcpEndpoint';
@@ -13,6 +15,7 @@ import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { ComboboxFilter, DataTable, FilterBar, StatusBadge, listTableProps, type Paginated } from '@/components/shared';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { SettingsCard } from '@/components/settings/SettingsCard';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import type { McpTokenRow } from './McpTokensCard';
@@ -33,11 +36,34 @@ interface CallRow {
   approvalId: string | null;
   error: string | null;
   createdAt: string;
+  /** Document a successful write recorded. */
+  docId: string | null;
+  docNumber: string | null;
+  amount: string | null;
+  /** It posted, but its value is not known. */
+  amountUnknown: boolean;
+  /** langsung = at once; persetujuan = after, or waiting for, an approval; null = nothing ran. */
+  mode: 'langsung' | 'persetujuan' | null;
 }
 
-const FILTERS = ['decision', 'tokenId', 'actor', 'startDate', 'endDate'] as const;
+const FILTERS = ['decision', 'tokenId', 'actor', 'startDate', 'endDate', 'posted', 'summary'] as const;
 const RISK_VARIANT: Record<CallRow['risk'], BadgeProps['variant']> = { read: 'success', write: 'warning', critical: 'danger' };
 const FILTER_DECISIONS = CALL_DECISIONS.filter((d) => d !== 'inflight');
+
+/** An approved request has run: its call no longer waits. */
+const shownDecision = (r: CallRow): CallDecision => (r.decision === 'queued' && r.httpStatus !== null && r.httpStatus !== 202 ? 'allowed' : r.decision);
+
+async function downloadCalls(params: Record<string, string | number>): Promise<void> {
+  const res = await api.get('/ai/mcp/calls', { params: { ...params, format: 'csv' }, responseType: 'blob' });
+  const url = URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'riwayat-aira.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
 
 type CloseOutcome = 'sudah_tercatat' | 'belum_tercatat';
 
@@ -61,6 +87,14 @@ export function McpCallsCard() {
   const tokens = useQuery<McpTokenRow[]>({
     queryKey: MCP_TOKENS_KEY,
     queryFn: async () => (await api.get('/ai/mcp/tokens')).data,
+  });
+
+  const { mutate: download, isPending: downloading } = useMutation({
+    mutationFn: () => {
+      const { page: _page, limit: _limit, ...filter } = params as Record<string, string | number>;
+      return downloadCalls(filter);
+    },
+    onError: () => toast.error(t('mcp.calls.downloadFailed')),
   });
 
   const qc = useQueryClient();
@@ -110,6 +144,25 @@ export function McpCallsCard() {
         ),
       },
       {
+        id: 'document',
+        header: t('mcp.calls.columns.document'),
+        meta: { cellClassName: 'max-w-52' },
+        cell: ({ row: { original: r } }) => {
+          const link = airaDocumentLink(r);
+          const value = r.amount !== null ? formatRupiah(r.amount) : r.amountUnknown ? t('mcp.calls.amountUnknown') : null;
+          if (!r.docNumber && !link && !value) return <span className="text-muted-foreground">—</span>;
+          const label = r.docNumber ?? (link ? t('mcp.calls.open') : null);
+          return (
+            <div className="min-w-0">
+              {label && (link
+                ? <Link className="block truncate text-primary underline-offset-4 hover:underline" to={link}>{label}</Link>
+                : <p className="truncate">{label}</p>)}
+              {value && <p className="text-xs tabular-nums text-muted-foreground">{value}</p>}
+            </div>
+          );
+        },
+      },
+      {
         id: 'risk',
         header: t('mcp.calls.columns.risk'),
         meta: { hideBelow: 'md' },
@@ -120,7 +173,8 @@ export function McpCallsCard() {
         header: t('mcp.calls.columns.decision'),
         cell: ({ row }) => (
           <div className="flex flex-col items-start gap-1">
-            <StatusBadge label={decisionLabel(row.original.decision)} tone={DECISION_TONE[row.original.decision] ?? 'neutral'} />
+            <StatusBadge label={decisionLabel(shownDecision(row.original))} tone={DECISION_TONE[shownDecision(row.original)] ?? 'neutral'} />
+            {row.original.mode && <span className="text-xs text-muted-foreground">{t(`mcp.calls.mode.${row.original.mode}`)}</span>}
             {mayClose && row.original.decision === 'uncertain' && (['sudah_tercatat', 'belum_tercatat'] as const).map((outcome) => (
               <Button key={outcome} size="sm" variant="outline" disabled={closing} onClick={() => closeCall({ id: row.original.id, outcome })}>
                 {t(`mcp.calls.close.${outcome}`)}
@@ -156,7 +210,14 @@ export function McpCallsCard() {
   const tokenOptions = (tokens.data ?? []).map((t) => ({ value: t.id, label: t.name }));
 
   return (
-    <SettingsCard title={t('mcp.calls.title')} description={t('mcp.calls.description')} contentClassName="space-y-3">
+    <SettingsCard title={t('mcp.calls.title')} description={t('mcp.calls.description')} contentClassName="space-y-3"
+      actions={(
+        <Button size="sm" variant="outline" disabled={downloading} onClick={() => download()}>
+          <Download aria-hidden />
+          {t('mcp.calls.download')}
+        </Button>
+      )}
+    >
       <FilterBar
         list={list}
         searchLabel={t('mcp.calls.searchLabel')}
@@ -180,6 +241,14 @@ export function McpCallsCard() {
             placeholder={t('mcp.calls.actorSearch')}
             autoComplete="off"
           />
+        </div>
+        <div className="flex min-h-9 items-center gap-2 text-sm">
+          <Switch id="mcp-posted-filter" checked={list.filters.posted === 'true'} onCheckedChange={(on) => list.setFilter('posted', on ? 'true' : '')} />
+          <label htmlFor="mcp-posted-filter">{t('mcp.calls.postedOnly')}</label>
+        </div>
+        <div className="flex min-h-9 items-center gap-2 text-sm">
+          <Switch id="mcp-summary-filter" checked={list.filters.summary === 'true'} onCheckedChange={(on) => list.setFilter('summary', on ? 'true' : '')} />
+          <label htmlFor="mcp-summary-filter">{t('mcp.calls.summaryOnly')}</label>
         </div>
       </FilterBar>
 

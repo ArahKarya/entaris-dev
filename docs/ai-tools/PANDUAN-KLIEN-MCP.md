@@ -229,7 +229,7 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 
 1. Pengguna level Standar meminta tindakan kritis lewat chat; hasil tool `pending_approval` + teks konfirmasi.
 2. Admin membuka *Persetujuan* di Entaris: baris **Permintaan AIRA** (teks konfirmasi, argumen, siapa/channel/token) -> **Setuju** menjalankan permintaan sebagai pengaju asli; **Tolak** tidak menjalankan apa pun.
-3. Jejak: *Pengaturan > AIRA (MCP) > Riwayat panggilan* (keputusan, link ke persetujuan) dan *Jejak Audit* (`via=mcp`, token, channel).
+3. Jejak: *Pengaturan > AIRA (MCP) > Riwayat panggilan* (keputusan, dokumen dan nilainya, link ke persetujuan, unduh CSV) dan *Jejak Audit* (`via=mcp`, token, channel).
 
 ## 7. Pemecahan masalah
 

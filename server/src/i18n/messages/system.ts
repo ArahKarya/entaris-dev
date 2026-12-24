@@ -226,6 +226,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Gagal mengambil jumlah notifikasi.": "Failed to load the notification count.",
   "Notifikasi tidak ditemukan.": "Notification not found.",
   "Notifikasi ditandai sudah dibaca.": "Notification marked as read.",
+  "Ringkasan harian AIRA tetap belum dibaca; hanya orang di Entaris yang menandainya dibaca.": "The daily AIRA summary stays unread; only a person in Entaris marks it as read.",
   "Gagal menandai notifikasi.": "Failed to mark the notification.",
   "Semua notifikasi ditandai sudah dibaca.": "All notifications marked as read.",
   "Gagal menandai semua notifikasi.": "Failed to mark all notifications.",

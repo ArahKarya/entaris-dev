@@ -14,6 +14,8 @@ interface NotifyOpts {
   // Saat true, jangan kirim ke Telegram di sini (notifyRole mengirim sekali
   // sendiri agar fan-out ke banyak user tidak jadi banyak pesan grup).
   skipTelegram?: boolean;
+  /** Text for Telegram when the in-app message is longer than Telegram takes. */
+  telegramMessage?: string;
 }
 
 interface NotifyInput {
@@ -58,7 +60,7 @@ export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts)
                   chatId: u.telegramChatId,
                   type: input.type,
                   title: input.title,
-                  message: input.message,
+                  message: opts?.telegramMessage ?? input.message,
                   requestId,
                   withApprovalButtons,
                 });

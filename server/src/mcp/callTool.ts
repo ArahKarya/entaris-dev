@@ -9,7 +9,7 @@ import { emitCall } from './callBus';
 import { buildCard, type CardHint } from './cards';
 import { buildIdentityBlock, neutralizeUserText, type IdentityChannel } from '../ai/identityBlock';
 import {
-  claimIdempotency, findEarlierCalls, finishClaimed, hashArgs, markChecked, openCall, PROCESS_LOST, recordCall, releaseClaim, routeKeyOf,
+  claimIdempotency, findEarlierCalls, finishClaimed, hashArgs, markChecked, openCall, PROCESS_LOST, recordCall, recordFacts, releaseClaim, routeKeyOf,
   type CallDecision, type EarlierCalls, type IdempotencyClaim,
 } from './callLog';
 import type { ActorContext } from './context';
@@ -18,6 +18,7 @@ import { findBadIds, formatBadIds } from './idShape';
 import { findMissingIds, formatMissingIds } from './idExists';
 import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './meta';
 import { effectiveUserTier } from './policy';
+import { postedFacts, type PostedFacts } from './postedFacts';
 import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
@@ -39,6 +40,8 @@ interface Outcome {
   approvalId?: string;
   error?: string;
   card?: CardHint;
+  /** Document a successful write recorded (call history, daily summary). */
+  facts?: PostedFacts;
   /** id baris mcp_call_logs bila sudah ditulis runDomainTool. */
   logId?: string;
 }
@@ -129,6 +132,7 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
       card: out.card as unknown as Prisma.InputJsonValue | undefined,
     });
   }
+  if (callId && out.facts) await recordFacts({ id: callId }, out.facts);
   if (ref) {
     emitCall({
       phase: 'end', ref, tool: toolName, risk, decision: out.decision, callId,
@@ -232,7 +236,7 @@ function withFields(result: AgentResult, fields: Record<string, unknown>): Agent
 }
 
 /** Answer to a key that was used before. Nothing runs. */
-async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' }>, name: string, readTool: string): Promise<Outcome> {
+async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' }>, name: string, args: Record<string, unknown>, readTool: string): Promise<Outcome> {
   if (claim.kind === 'reused') {
     const message = 'idempotencyKey ini sudah Anda pakai untuk tool atau argumen lain. Tidak ada yang dijalankan. Pakai kunci baru untuk transaksi baru, atau kirim ulang panggilan lama persis seperti semula.';
     return { result: errorResult(message, { code: 'IDEMPOTENCY_KEY_REUSED' }), decision: 'denied', httpStatus: 409, error: 'idempotency_key_reused' };
@@ -242,7 +246,7 @@ async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' 
   }
   let stored = claim.row.resultJson as Record<string, unknown> | null;
   if (claim.kind === 'unknown') {
-    const fate = await fateOf(claim.row);
+    const fate = await fateOf(claim.row, args);
     if (fate.kind === 'running') {
       return { result: errorResult('Panggilan dengan idempotencyKey ini masih berjalan. Tunggu sebentar, lalu kirim ulang persis sama untuk mendapat hasilnya.'), decision: 'error', httpStatus: 409, error: 'idempotency_inflight' };
     }
@@ -313,7 +317,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
   let rowId: string | undefined;
   if (idempotencyKey) {
     const claim = await claimIdempotency({ ...log, decision: 'inflight', idempotencyKey });
-    if (claim.kind !== 'claimed') return { risk: tool.risk, outcome: await answerSeenKey(claim, name, readTool) };
+    if (claim.kind !== 'claimed') return { risk: tool.risk, outcome: await answerSeenKey(claim, name, args, readTool) };
     rowId = claim.logId;
   }
 
@@ -338,7 +342,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
   try {
     past = await lookBack({ actorUserId: ctx.actor.id, tool: name, argsHash: log.argsHash, keyed: !!idempotencyKey, excludeId: rowId }, checked.call.checked, readTool);
     if (!checked.call.checked && past.earlier.unknown.length) {
-      return await finish({ result: await heldResult(past.earlier.unknown[0], readTool, !!idempotencyKey), decision: 'error', httpStatus: 409, error: 'needs_check' });
+      return await finish({ result: await heldResult(past.earlier.unknown[0], args, readTool, !!idempotencyKey), decision: 'error', httpStatus: 409, error: 'needs_check' });
     }
     const missing = await missingIdOutcome(entry, args);
     if (missing) return await finish(missing);
@@ -349,7 +353,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
 
   if (!rowId && checked.call.verdict.decision === 'execute') rowId = await openCall({ ...log, decision: 'inflight' });
   const routeKey = rowId && routeKeyOf({ id: rowId, actorUserId: ctx.actor.id, idempotencyKey: idempotencyKey ?? null });
-  const outcome = await execute(ctx, checked.call, routeKey);
+  const outcome = await execute(ctx, checked.call, rowId, routeKey);
   const peringatan = outcome.result.isError ? undefined : [past.afterCheck, warningFor(past.earlier, readTool)].filter(Boolean).join(' ');
   return finish(peringatan ? { ...outcome, result: withFields(outcome.result, { peringatan }) } : outcome);
 }
@@ -360,7 +364,7 @@ function withCard(name: string, o: Outcome): Outcome {
 }
 
 /** Queues the call or runs its route. Never throws; an outcome nobody knows is `uncertain`. */
-async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idempotencyKey }: CheckedCall, routeKey?: string): Promise<Outcome> {
+async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idempotencyKey }: CheckedCall, callId?: string, routeKey?: string): Promise<Outcome> {
   const queued = verdict.decision === 'queue';
   const uncertain = (error: string, res?: { status: number; structured: Record<string, unknown> }): Outcome => ({
     result: needsCheckResult({
@@ -384,7 +388,7 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
     const res = await callHandler({
       tool, args,
       actor: { id: ctx.actor.id, role: ctx.actor.role },
-      tokenName: ctx.token.name, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, idempotencyKey: routeKey,
+      tokenName: ctx.token.name, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, callId, idempotencyKey: routeKey,
     });
     const formatted = formatHandlerResult(res, undefined, { tool, args });
     const error = res.ok ? undefined : String(formatted.structured.error ?? '');
@@ -393,7 +397,8 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
       return uncertain(error ?? '', { status: res.status, structured: formatted.structured });
     }
     const decision: CallDecision = res.status === 401 || res.status === 403 ? 'denied' : res.status >= 500 ? 'error' : 'allowed';
-    return { result: formatted, decision, httpStatus: res.status, error };
+    const facts = tool.risk === 'read' ? {} : postedFacts(tool.name, args, res.status, res.body.kind === 'json' ? res.body.data : null);
+    return { result: formatted, decision, httpStatus: res.status, error, ...(Object.keys(facts).length ? { facts } : {}) };
   } catch (err) {
     if (err instanceof ArgsError) {
       return { result: errorResult(err.message), decision: 'error', httpStatus: 400, error: err.message };

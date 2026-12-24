@@ -1223,7 +1223,7 @@ model AuditLog {
   newValues  Json?    @map("new_values")
   ipAddress  String?  @map("ip_address")
   userAgent  String?  @map("user_agent")
-  /// 'mcp' bila aksi dijalankan agen lewat MCP (viaMeta = { token, channel, tool, approvalId? }); 'demo' bila dibuat generator data uji coba; 'repair' bila ditulis skrip perbaikan data (viaMeta = { script, approvedBy }).
+  /// 'mcp' bila aksi dijalankan agen lewat MCP (viaMeta = { token, channel, tool, approvalId?, callId? }); 'demo' bila dibuat generator data uji coba; 'repair' bila ditulis skrip perbaikan data (viaMeta = { script, approvedBy }).
   via        String?
   viaMeta    Json?    @map("via_meta")
   createdAt  DateTime @default(now()) @map("created_at")
@@ -4256,6 +4256,10 @@ model McpCallLog {
   ref            String?
   /// petunjuk kartu hasil (kind/title/href/summary) yang diturunkan dari hasil tool; bukan hasil mentah
   card           Json?
+  /// Document of a successful write, from the route's answer (mcp/postedFacts.ts); NULL = not known. amount 0 without a document = nothing was posted
+  docId          String?  @map("doc_id")
+  docNumber      String?  @map("doc_number")
+  amount         Decimal? @db.Decimal(20, 2)
   createdAt      DateTime @default(now()) @map("created_at")
 
   @@unique([tokenId, idempotencyKey])

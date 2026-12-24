@@ -15,6 +15,7 @@ import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
+import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from './constants';
 
 export { AI_TOOL_DOC_PREFIX, isAiToolDocumentType };
@@ -31,7 +32,7 @@ export interface QueuedToolPayload {
   channel: string | null;
   ref?: string;
   idempotencyKey?: string;
-  result?: { status: number; at: string; summary: unknown };
+  result?: { status: number; at: string; summary: unknown; facts?: PostedFacts };
   /** The guard option this request comes from: only a person decides it (approvalAuthority.assertPersonDecides). */
   [HUMAN_ONLY_FIELD]?: AiraSwitchKey;
 }
@@ -178,7 +179,7 @@ export function findAuditedAnswer(userId: string, by: 'approvalId' | 'callId', i
  * pengajuan ke Pending agar approver bisa menolak / mencoba lagi. Gagal tidak pasti (timeout,
  * abort, jaringan, 5xx, 409 IDEMPOTENCY_NEEDS_CHECK/IN_FLIGHT) → {ok:false, uncertain:true}: NeedsCheck.
  */
-export async function executeApprovedToolCall(request: ApprovalRequest, deps: { call?: typeof callHandler } = {}): Promise<ApprovedExecution & { payload?: QueuedToolPayload; documentId?: string }> {
+export async function executeApprovedToolCall(request: ApprovalRequest, deps: { call?: typeof callHandler } = {}): Promise<ApprovedExecution & { payload?: QueuedToolPayload; documentId?: string; answer?: unknown }> {
   const payload = request.payload as unknown as QueuedToolPayload | null;
   if (!payload?.tool) return { ok: false, error: 'Payload pengajuan AIRA tidak valid.' };
   const tool = getTool(payload.tool);
@@ -219,10 +220,11 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
       ...(isUncertainFailure(res.status, code) ? { uncertain: true } : {}),
     };
   }
-  const ref = pickRef(res.body.kind === 'json' ? res.body.data : null);
+  const answer = res.body.kind === 'json' ? res.body.data : null;
+  const ref = pickRef(answer);
   const next: QueuedToolPayload = {
     ...payload,
     result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data) },
   };
-  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, payload: next };
+  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, payload: next, answer };
 }
