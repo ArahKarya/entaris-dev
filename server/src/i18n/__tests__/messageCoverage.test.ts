@@ -194,6 +194,7 @@ const IGNORED = new Set<string>([
   '{0} has no journal to post',
   '{0} was posted by another run meanwhile',
   'Refused: with these decisions other keys are judged differently and would not be posted: {0}. Decide skip for them, or write skip for the keys left out into the corrections CSV and start again',
+  // scripts/repair/e11-overpayment-to-deposit.ts (services/repair/overpaymentToDeposit.ts), CLI only.
   '{0} already has repair journal {1}',
   'More was moved than the party had too much, the batch was rolled back: {0}',
   // Answers file and safety stops of e11-employee-advance (services/repair/employeeAdvance*.ts), CLI only.
