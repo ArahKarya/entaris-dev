@@ -11,6 +11,7 @@ const m = vi.hoisted(() => {
     mcpCallLog: { count: vi.fn(), findMany: vi.fn(), groupBy: vi.fn() },
     aiSetting: { findFirst: vi.fn(), update: vi.fn(), create: vi.fn() },
     aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
+    approvalRequest: { groupBy: vi.fn(async () => []) },
     user: { findUnique: vi.fn(), findMany: vi.fn() },
     role: { findUnique: vi.fn(), findMany: vi.fn() },
     $queryRaw: vi.fn(),
