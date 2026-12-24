@@ -51,7 +51,7 @@ export async function fateOf(row: McpCallLog, args: Record<string, unknown> | nu
   });
   if (queued) {
     const { confirm, hanya_orang: heldBy } = queued.payload as unknown as QueuedToolPayload;
-    const result = pendingApproval({ approvalId: queued.id, confirm, ...(queued.confirmMode && queued.expiresAt ? { expiresAt: queued.expiresAt } : {}) }, heldBy);
+    const result = pendingApproval({ approvalId: queued.id, confirm, ...(queued.confirmMode && queued.expiresAt ? { expiresAt: queued.expiresAt } : {}), heldBy });
     return { kind: 'recorded', decision: 'queued', approvalId: queued.id, result };
   }
   const audited = await findAuditedAnswer(row.actorUserId, 'callId', row.id);
@@ -64,14 +64,15 @@ async function pressFate(approvalId: string | null | undefined): Promise<CallFat
   if (!request?.confirmMode) return null;
   const closed = request.status === 'Approved';
   if (!closed && request.status !== AI_TOOL_NEEDS_CHECK) return null;
-  const tool = getTool(request.documentType.slice(AI_TOOL_DOC_PREFIX.length));
-  const claim = await claimFate(tool, request.requestedBy, approvalIdempotencyKey(request.id));
-  return claim ?? (closed ? recorded(tool, 200, { id: request.documentId, documentNumber: request.documentNumber }) : { kind: 'unknown' });
+  const tool = request.documentType.slice(AI_TOOL_DOC_PREFIX.length);
+  const args = (request.payload as unknown as QueuedToolPayload | null)?.args ?? null;
+  const claim = await claimFate(request.requestedBy, approvalIdempotencyKey(request.id), tool, args);
+  return claim ?? (closed ? recorded(tool, args, 200, { id: request.documentId, documentNumber: request.documentNumber }) : { kind: 'unknown' });
 }
 
 /** `call`: fateOf, unknown when the row itself says all there is; `press`: what the person's own press on its request came to. */
-async function fatesOf(row: McpCallLog): Promise<{ call: CallFate; press: CallFate | null }> {
-  const call: CallFate = row.error === CLOSED_AS_RECORDED || row.decision === 'queued' ? { kind: 'unknown' } : await fateOf(row);
+async function fatesOf(row: McpCallLog, args: Record<string, unknown> | null = null): Promise<{ call: CallFate; press: CallFate | null }> {
+  const call: CallFate = row.error === CLOSED_AS_RECORDED || row.decision === 'queued' ? { kind: 'unknown' } : await fateOf(row, args);
   return { call, press: await pressFate(row.approvalId ?? (call.kind === 'recorded' ? call.approvalId : null)) };
 }
 

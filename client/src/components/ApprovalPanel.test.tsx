@@ -234,10 +234,26 @@ describe('ApprovalPanel: a request its requester runs', () => {
     expect(screen.queryByText(/tidak dijalankan/)).not.toBeInTheDocument();
   });
 
+  it('a refused press reads the list again: the request may be over', async () => {
+    const rows = [own('beralih')];
+    show(staff, rows);
+    const refusal = 'Pengajuan ini harus diputus oleh peran Direktur. Minta AIRA mengajukannya lagi.';
+    post.mockImplementation(async () => {
+      rows[0] = own('beralih', { expiresAt: '2026-01-05T00:00:00Z' });
+      throw Object.assign(new Error('403'), { response: { data: { error: refusal, code: 'APPROVAL_ROLE_REQUIRED' } } });
+    });
+    const failed = vi.spyOn(toast, 'error');
+    fireEvent.click(await screen.findByRole('button', { name: 'Jalankan' }));
+    expect(await screen.findByText(/^Kedaluwarsa .*tidak bisa dijalankan lagi/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Jalankan' })).not.toBeInTheDocument();
+    expect(failed).toHaveBeenCalledWith(refusal);
+    failed.mockRestore();
+  });
+
   it('tells whoever presses about an identical request, and still lets them press', async () => {
     const same = (status: string, documentNumber: string | null = null) => ({ sameRequest: { id: 'lain', status, at: '2605-03-10T03:00:00Z', documentNumber } });
     show(staff, [own('a', same('Pending')), own('b', same('Approved', 'PAY-9')), own('c', same('NeedsCheck')), own('d')]);
-    expect(await screen.findByText(/sama persis, dibuat .* yang juga menunggu Anda/)).toBeInTheDocument();
+    expect(await screen.findByText(/sama persis, dibuat .* yang juga masih menunggu/)).toBeInTheDocument();
     expect(screen.getByText(/sudah dijalankan .*\(PAY-9\)/)).toBeInTheDocument();
     expect(screen.getAllByText(/sama persis/)).toHaveLength(3);
     expect(screen.getByText(/mungkin sudah tercatat/)).toBeInTheDocument();

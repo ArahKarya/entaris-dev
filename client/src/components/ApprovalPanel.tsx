@@ -196,7 +196,11 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
       else toast.success(data?.docNumber ? t('panel.toast.ranWithDocument', { number: data.docNumber }) : t('panel.toast.ran'));
       invalidateAll();
     },
-    onError: (e) => failedRun(e, t('panel.toast.runFailed')),
+    onError: (e) => {
+      failedRun(e, t('panel.toast.runFailed'));
+      // A refused press can have ended the request: a rule now leaves it to another role.
+      qc.invalidateQueries({ queryKey: ['approval-requests'] });
+    },
   });
 
   const resolveCheckMut = useMutation({

@@ -9,6 +9,7 @@
 
 import type { ApprovalRequest, Prisma } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
+import { isAiToolDocumentType } from '../mcp/constants';
 import { BusinessError } from '../utils/errors';
 import { can, hasCap, isSuperAdminRole } from './permissionService';
 import { PEOPLE_ONLY } from './serviceAccount';
@@ -55,35 +56,63 @@ export const SELF_DECISION_AUDIT_ACTION = 'APPROVAL_SELF_DECISION';
 export const APPROVAL_NOT_PERMITTED_MESSAGE = 'Anda tidak berwenang memutus pengajuan.';
 export const APPROVAL_SELF_DECISION_MESSAGE = 'Pengajuan Anda sendiri harus diputus orang lain.';
 
-function amountOf(amount: Prisma.Decimal | number | null | undefined): number {
-  return amount == null ? 0 : Number(amount);
+/** Document type of the rules about requests of AIRA. Only a rule carries it: such a request is `ai_tool:<tool>`. */
+export const AIRA_RULE_TYPE = 'AiraRequest';
+
+/**
+ * The type of the rules that a request of `documentType` follows. Up to 4.2.x a rule could also name one
+ * `ai_tool:<tool>`; one that is still active goes first (matchingRuleRole).
+ */
+export const ruleDocumentType = (documentType: string): string => (isAiToolDocumentType(documentType) ? AIRA_RULE_TYPE : documentType);
+
+type Amount = Prisma.Decimal | number | null | undefined;
+
+/**
+ * The value the rules compare. No amount counts as 0, except on a request of AIRA: 0 only when it has
+ * no value by nature (`tanpa_nilai`), else null = nobody knows it. That includes requests from before
+ * the state existed, whose amount was an argument of the agent.
+ */
+function ruleValue(documentType: string, amount: Amount, amountState: string | null | undefined): number | null {
+  const value = amount == null ? 0 : Number(amount);
+  if (!isAiToolDocumentType(documentType) || amountState === 'tanpa_nilai') return value;
+  return amountState === 'rupiah' && amount != null && value >= 0 ? value : null;
 }
 
 /**
- * The role an approval request of `documentType` worth `amount` needs: the active rule of that type
- * with the highest minimum amount at or below it (no amount counts as 0). null when none matches.
- * The migration 20261201500000_approval_request_required_role fills open requests the same way.
+ * The role an approval request of `documentType` worth `amount` needs: the active rule of its type
+ * (ruleDocumentType) with the highest minimum amount at or below its value, or simply the highest one
+ * when the value is not known. null when none matches. For a request of AIRA, a rule for its own
+ * `ai_tool:<tool>` goes before the rules for AIRA. The migration
+ * 20261201500000_approval_request_required_role fills open requests the same way; the read-only audit
+ * repeats it in SQL (audit/controlsAuditSql.ts).
  */
-async function matchingRuleRole(db: Db, documentType: string, amount: Prisma.Decimal | number | null | undefined): Promise<string | null> {
-  const rule = await db.approvalRule.findFirst({
-    where: { documentType, isActive: true, minAmount: { lte: amountOf(amount) } },
+async function matchingRuleRole(db: Db, documentType: string, amount: Amount, amountState: string | null | undefined): Promise<string | null> {
+  const value = ruleValue(documentType, amount, amountState);
+  const ruleOf = (type: string) => db.approvalRule.findFirst({
+    where: { documentType: type, isActive: true, ...(value === null ? {} : { minAmount: { lte: value } }) },
     orderBy: [{ minAmount: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
     select: { requiredRole: true },
   });
+  const general = ruleDocumentType(documentType);
+  const rule = await ruleOf(documentType) ?? (general === documentType ? null : await ruleOf(general));
   return rule?.requiredRole ?? null;
 }
 
 /**
  * The required_role to store on a new or resubmitted approval request. Every approvalRequest.create
- * sets it from here (approvalAuthority.test.ts scans for creates that do not).
+ * sets it from here (approvalAuthority.test.ts scans for creates that do not). `amountState` is the one
+ * of a request of AIRA (mcp/requestSummary.ts).
  */
-export function snapshotRequiredRoleInTx(db: Db, documentType: string, amount: Prisma.Decimal | number | null | undefined): Promise<string | null> {
-  return matchingRuleRole(db, documentType, amount);
+export function snapshotRequiredRoleInTx(db: Db, documentType: string, amount: Amount, amountState?: string | null): Promise<string | null> {
+  return matchingRuleRole(db, documentType, amount, amountState);
 }
 
-/** The role `request` waits for: its snapshot, or the active rule when that is NULL. */
-export const requiredRoleOf = async (db: Db, request: Pick<ApprovalRequest, 'documentType' | 'amount' | 'requiredRole'>): Promise<string | null> =>
-  request.requiredRole ?? matchingRuleRole(db, request.documentType, request.amount);
+/** The role `request` waits for (its snapshot, or the active rule when that is NULL) when it is not `role`, else null. */
+export async function otherRequiredRole(db: Db, request: Pick<ApprovalRequest, 'documentType' | 'amount' | 'amountState' | 'requiredRole'>, role: string): Promise<string | null> {
+  const required = request.requiredRole ?? await matchingRuleRole(db, request.documentType, request.amount, request.amountState);
+  return required === role ? null : required;
+}
+
 export const requiredRoleMessage = (role: string): string => `Pengajuan ini harus diputus oleh peran ${role}.`;
 
 /** Holds the approvals module edit right: needed to press Jalankan on one's own request, on the screen, in the chat panel and on Telegram. */
@@ -113,7 +142,7 @@ export interface CanDecideResult {
  */
 export async function assertCanDecide(
   db: Db,
-  request: Pick<ApprovalRequest, 'requestedBy' | 'documentType' | 'amount' | 'requiredRole' | 'scheduledBy'>,
+  request: Pick<ApprovalRequest, 'requestedBy' | 'documentType' | 'amount' | 'amountState' | 'requiredRole' | 'scheduledBy'>,
   actorUserId: string,
   opts: { reason?: string; refuses?: boolean } = {},
 ): Promise<CanDecideResult> {
@@ -140,8 +169,8 @@ export async function assertCanDecide(
   }
 
   if (!superAdmin) {
-    const requiredRole = await requiredRoleOf(db, request);
-    if (requiredRole && requiredRole !== actor.role) {
+    const requiredRole = await otherRequiredRole(db, request, actor.role);
+    if (requiredRole) {
       throw new BusinessError(requiredRoleMessage(requiredRole), APPROVAL_ROLE_REQUIRED, 403);
     }
   }

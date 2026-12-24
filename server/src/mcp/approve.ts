@@ -42,10 +42,11 @@ export async function approveQueuedToolCall(
   note: string,
 ): Promise<AiToolApprovalOutcome> {
   // Klaim: Pending → Executing (tak bisa dobel-eksekusi walau dua approver menekan bersamaan), hanya
-  // selama nominal, peran dan payload masih yang diperiksa assertCanDecide. executingSince lets the
+  // selama nominal, peran dan payload masih yang diperiksa assertCanDecide, dan batas waktunya belum
+  // diakhiri (ownConfirm.endOwnConfirm). executingSince lets the
   // boot sweep (sweepStaleExecuting) tell a claim of an earlier process from one of this process.
   const claimed = await prisma.approvalRequest.updateMany({
-    where: approvalSnapshotWhere(request, 'Pending'),
+    where: { ...approvalSnapshotWhere(request, 'Pending'), expiresAt: request.expiresAt },
     data: {
       status: AI_TOOL_EXECUTING,
       payload: { ...((request.payload as Record<string, unknown> | null) ?? {}), executingSince: new Date().toISOString() } as Prisma.InputJsonValue,

@@ -5,7 +5,8 @@
  *
  * Calls go over HTTP to /mcp and through the real /api chain (helpers/mcpHarness.ts), in one
  * transaction per test that is always rolled back. P12: the whole suite runs again after every guard
- * option (services/airaSwitches.ts) was switched on and off.
+ * option (services/airaSwitches.ts) was switched on and off. And once more with an approval rule for
+ * requests of AIRA (13.W1a): it decides who decides a request, and level Langsung makes none.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
@@ -78,6 +79,9 @@ const setOption = async (admin: Person, key: string, enabled: boolean) => {
 };
 const GUARDS = Object.entries(AIRA_SWITCHES).filter(([, s]) => s.kind === 'pengaman').map(([key]) => key);
 
+/** Set by the suite: an active AiraRequest rule that sends every request of AIRA to a role nobody has. */
+let airaRule = false;
+
 /** One rolled back transaction with every guard option off: never set, or (P12) switched on and off again. */
 const run = (toggled: boolean, fn: (tx: Tx) => Promise<void>) => inRollback(state, async (tx) => {
   if (toggled) {
@@ -85,10 +89,18 @@ const run = (toggled: boolean, fn: (tx: Tx) => Promise<void>) => inRollback(stat
     for (const enabled of [true, false]) for (const key of GUARDS) await setOption(admin, key, enabled);
   }
   expect(await tx.airaSwitch.count()).toBe(toggled ? GUARDS.length : 0);
+  if (airaRule) await tx.approvalRule.create({ data: { documentType: 'AiraRequest', minAmount: 0, requiredRole: 'peran-lain' } });
   await fn(tx);
 });
 
-d.each([['guard options never set', false], ['P12: every guard option on, then off again', true]])('Level Langsung works as before step 13 (%s)', (_label, toggled) => {
+d.each([
+  ['guard options never set', false, false],
+  ['P12: every guard option on, then off again', true, false],
+  ['an approval rule for requests of AIRA is active', false, true],
+])('Level Langsung works as before step 13 (%s)', (_label, toggled, withRule) => {
+  beforeAll(() => { airaRule = withRule; });
+  afterAll(() => { airaRule = false; });
+
   it('P1: every tool x level x group x tool setting x role with/without bypass decides as before', async () => {
     await run(toggled, async (tx) => {
       const people = [await airaAdmin(tx, 'direct'), await airaAccountant(tx, 'direct')];

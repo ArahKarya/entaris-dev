@@ -17541,7 +17541,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Membuat aturan approval baru (documentType + ambang minAmount + role penyetuju). Mengubah kontrol persetujuan perusahaan: requiredRole menentukan siapa yang boleh memutus pengajuan bernilai >= minAmount (dicatat pada pengajuan saat dibuat). Hanya pemegang capability approval.manage_rules (default Admin).",
+      "desc": "Membuat aturan approval baru (documentType + ambang minAmount + role penyetuju). Mengubah kontrol persetujuan perusahaan: requiredRole menentukan siapa yang boleh memutus pengajuan bernilai >= minAmount (dicatat pada pengajuan saat dibuat). AiraRequest: permintaan AIRA yang nilainya tidak diketahui memakai aturan dengan minAmount tertinggi; panggilan yang berjalan langsung tidak terkena. Hanya pemegang capability approval.manage_rules (default Admin).",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -17557,7 +17557,7 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Tipe dokumen yang diatur: PurchaseOrder, PaymentRequest, PurchaseInvoice, ProductionRun, SalesReturn, DeliveryOrder, PurchaseReturn, ProductionRunEdit, PurchaseInvoiceRevisePrice, SalesInvoiceCloseRemainder."
+          "description": "Tipe dokumen yang diatur: PurchaseOrder, PaymentRequest, PurchaseInvoice, ProductionRun, SalesReturn, DeliveryOrder, PurchaseReturn, ProductionRunEdit, PurchaseInvoiceRevisePrice, SalesInvoiceCloseRemainder, atau AiraRequest (semua permintaan AIRA yang menunggu, ai_tool:*)."
         },
         {
           "name": "minAmount",

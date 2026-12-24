@@ -277,7 +277,7 @@ d('approval authority (E7-R2)', () => {
       expect(await tx.purchaseInvoice.count({ where: { partyId: w.supplier.id } })).toBe(0);
 
       // The AIRA claim (Pending -> Executing) carries the same snapshot.
-      await tx.approvalRule.create({ data: { documentType: 'ai_tool:party_create', minAmount: 0, requiredRole: w.director.role } });
+      await tx.approvalRule.create({ data: { documentType: 'AiraRequest', minAmount: 0, requiredRole: w.director.role } });
       const owner = await tx.user.findUniqueOrThrow({ where: { id: requester.userId } });
       const { approvalId } = await queueToolCall({
         tool: { name: 'party_create', handler: 'POST /api/parties', risk: 'write' },
@@ -297,7 +297,7 @@ d('approval authority (E7-R2)', () => {
   it('an AIRA request snapshots its role and its owner may not approve it (decision #25)', async () => {
     await inRollback(async (tx) => {
       const w = await world(tx);
-      await tx.approvalRule.create({ data: { documentType: 'ai_tool:party_create', minAmount: 0, requiredRole: w.director.role } });
+      await tx.approvalRule.create({ data: { documentType: 'AiraRequest', minAmount: 0, requiredRole: w.director.role } });
       const owner = await tx.user.findUniqueOrThrow({ where: { id: w.accountant.userId } });
       const { approvalId } = await queueToolCall({
         tool: { name: 'party_create', handler: 'POST /api/parties', risk: 'write' },

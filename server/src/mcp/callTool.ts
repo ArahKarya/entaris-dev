@@ -503,7 +503,7 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
         ...(verdict.heldBy ? { heldBy: verdict.heldBy } : {}),
         ...(verdict.confirmSelf ? { confirmSelf: true } : {}),
       });
-      return { result: pendingApproval(q, verdict.heldBy), decision: 'queued', approvalId: q.approvalId };
+      return { result: pendingApproval(q), decision: 'queued', approvalId: q.approvalId };
     }
 
     const res = await callHandler({

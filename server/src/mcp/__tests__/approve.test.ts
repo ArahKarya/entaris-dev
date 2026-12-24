@@ -178,6 +178,15 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     expect(claim.data.payload).toMatchObject({ tool: 'party_create' });
   });
 
+  it('claims only while the time to press is the one that was checked (13.W1a)', async () => {
+    const expiresAt = new Date('2623-03-11T03:00:00Z');
+    for (const at of [expiresAt, null]) {
+      m.db.approvalRequest.updateMany.mockClear();
+      await approveQueuedToolCall({ ...(REQ as object), expiresAt: at } as typeof REQ, 'admin-1', '');
+      expect(m.db.approvalRequest.updateMany.mock.calls[0][0].where).toHaveProperty('expiresAt', at);
+    }
+  });
+
   // E7-R4: an answer that may come after a commit never returns the request to Pending.
   it.each([
     ['a timeout', () => m.callHandler.mockRejectedValue(Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }))],

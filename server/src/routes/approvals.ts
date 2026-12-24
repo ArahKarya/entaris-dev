@@ -19,19 +19,19 @@ import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { approvalMatchView } from '../services/purchaseInvoiceMatch';
 import { receiptLineBillingView } from '../services/purchaseBilling';
-import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_OWN_CONFIRM, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx, APPROVAL_SCHEDULE_OWNER } from '../services/approvalAuthority';
+import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_OWN_CONFIRM, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx, APPROVAL_SCHEDULE_OWNER, AIRA_RULE_TYPE, ruleDocumentType } from '../services/approvalAuthority';
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
 import { requestOriginInTx, assertSameScheduleMaker } from '../services/approvalOrigin';
 import { listApprovalRequests, parseApprovalRequestQuery, readSameRequests } from '../services/approvalRequestList';
 import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from '../services/approvalRequestDocument';
 import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
-import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
+import { OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { AIRA_REQUEST_HELD, readOriginStates } from '../mcp/originState';
 import { AIRA_CONFIRM_EXPIRED, AIRA_CONFIRM_NOT_ALLOWED } from '../mcp/ownConfirm';
+import { REQUEST_CONTENT_CHANGED } from '../mcp/requestSummary';
 import { AIRA_ALREADY_RECORDED, AIRA_EXECUTION_IN_FLIGHT, AIRA_NEEDS_CHECK, RESOLVE_CHECK_OUTCOMES, resolveNeedsCheck } from '../mcp/needsCheck';
 import { AIRA_REQUEST_ALREADY_RAN } from '../mcp/requestFate';
-import { REQUEST_CONTENT_CHANGED } from '../mcp/requestSummary';
 
 const router = Router();
 
@@ -291,13 +291,14 @@ const CreateRequestSchema = z.object({
 
 // POST /requests: approval request for an existing document. Number and amount come from the document
 // (services/approvalRequestDocument.ts). Without a document that exists, those sent are kept as before:
-// approving such a request has no effect on anything. ai_tool:* requests are made by mcp/queue.ts alone.
+// approving such a request has no effect on anything. Requests of AIRA are made by mcp/queue.ts alone, so
+// neither ai_tool:* nor the type of their rules is taken here: the agent could make up number and amount.
 router.post('/requests', async (req: AuthRequest, res) => {
   try {
     const parsed = CreateRequestSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Parameter documentType dan amount (angka) wajib diisi.' });
     const { documentType, documentId, documentNumber } = parsed.data;
-    if (isAiToolDocumentType(documentType)) {
+    if (ruleDocumentType(documentType) === AIRA_RULE_TYPE) {
       return res.status(400).json({ error: 'Pengajuan AIRA tidak bisa dibuat lewat sini.', code: 'APPROVAL_TYPE_NOT_ALLOWED' });
     }
     const document = documentId ? await readRequestDocument(prisma, documentType, documentId) : null;

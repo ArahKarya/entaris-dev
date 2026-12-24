@@ -67,7 +67,7 @@ export async function listApprovalRequests(db: Db, where: Prisma.ApprovalRequest
   return found;
 }
 
-/** An identical request of the same person: the one a press would repeat. */
+/** An identical request of AIRA for the same person, whoever decides it: the one a press would repeat. */
 export interface SameRequest { id: string; status: string; at: Date; documentNumber: string | null }
 
 /** Most telling first: what may be, or is, recorded before what only waits as well. */
@@ -87,11 +87,11 @@ export async function readSameRequests(db: Db, rows: readonly OwnRow[], now: Dat
   if (waiting.length === 0) return () => ({});
   const others = await db.approvalRequest.findMany({
     where: {
-      requestedBy: { in: [...new Set(waiting.map((r) => r.requestedBy))] }, documentType: { in: [...new Set(waiting.map((r) => r.documentType))] }, confirmMode: { not: null },
+      requestedBy: { in: [...new Set(waiting.map((r) => r.requestedBy))] }, documentType: { in: [...new Set(waiting.map((r) => r.documentType))] },
       OR: [
         { status: { in: [AI_TOOL_NEEDS_CHECK, AI_TOOL_EXECUTING] } },
         { status: 'Approved', decidedAt: { gte: new Date(now.getTime() - CONFIRM_SELF_HOURS * 3_600_000) } },
-        { status: 'Pending', expiresAt: { gt: now } },
+        { status: 'Pending', OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
       ],
     },
     select: { id: true, status: true, requestedBy: true, documentType: true, documentNumber: true, payload: true, createdAt: true, decidedAt: true },
