@@ -7,13 +7,12 @@
 import type { ToolDef, ToolParam } from '../ai/types';
 import { clearedParams, clearedText } from './args';
 import { renderConfirm } from './queue';
+import { CLEARED } from './constants';
 import { displayArgs } from './docLabels';
 import type { ToolDecision } from './policy';
 
 const MAX_FACTS = 8;
 const MAX_VALUE_CHARS = 80;
-/** Shown for a param the call clears with `kosongkan`. */
-const CLEARED = '(dikosongkan)';
 
 /**
  * Tool tulis yang HANYA membuat/mengubah dokumen draft (tanpa GL/stok/WAC, belum diajukan): tidak

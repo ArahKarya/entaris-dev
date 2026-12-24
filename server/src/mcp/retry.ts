@@ -4,7 +4,7 @@
 
 import type { McpCallLog, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { listTools } from '../ai/registry';
+import { getTool, listTools } from '../ai/registry';
 import type { ToolDef } from '../ai/types';
 import { APPROVAL_NOT_PERMITTED, canDecideApprovals } from '../services/approvalAuthority';
 import { businessMinuteOfDay } from '../utils/businessDate';
@@ -22,10 +22,11 @@ export type CallFate =
   | { kind: 'running' }
   | { kind: 'unknown' };
 
-const recorded = (tool: string, args: Record<string, unknown> | null, status: number, data: unknown): CallFate => ({
-  kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
-  facts: postedFacts(tool, args, status, data),
-});
+function recorded(name: string, args: Record<string, unknown> | null, status: number, data: unknown): CallFate {
+  const tool = getTool(name);
+  const result = formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }, undefined, tool && { tool, args: {} });
+  return { kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result, facts: postedFacts(name, args, status, data) };
+}
 
 /** What became of a call: its route's Idempotency-Key, the request it queued, or the audit row of a hotfix version (4.2.6). `args` = its arguments, when the caller has them: the history keeps only their hash. */
 export async function fateOf(row: McpCallLog, args: Record<string, unknown> | null = null): Promise<CallFate> {

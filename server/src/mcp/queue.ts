@@ -13,13 +13,13 @@ import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approval
 import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
 import { notifyAdmins } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
-import { clearedText, toolShape } from './args';
+import { toolShape } from './args';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
-import { displayArgs } from './docLabels';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType, approvalIdempotencyKey } from './constants';
+import { contentChanged, describeRequest, messageLines, REQUEST_CONTENT_CHANGED, REQUEST_CONTENT_CHANGED_MESSAGE, type RequestSummary } from './requestSummary';
 
 export { AI_TOOL_DOC_PREFIX, isAiToolDocumentType };
 
@@ -28,7 +28,12 @@ export interface QueuedToolPayload {
   args: Record<string, unknown>;
   handler: string;
   risk: string;
+  /** Title for people: no word of the agent, no bare id (requestSummary.titleOf). */
   confirm: string;
+  /** What was asked, as the server read it then; absent on requests from before 13.A1a. */
+  summary?: RequestSummary;
+  /** requestSummary.RequestDigest.fixedContent */
+  fixedContent?: unknown;
   actor: { userId: string; name: string; role: string; jabatan: string | null };
   via: 'mcp';
   tokenName: string;
@@ -53,13 +58,6 @@ export function renderConfirm(tpl: string | undefined, args: Record<string, unkn
   });
 }
 
-function numericAmount(args: Record<string, unknown>): number | undefined {
-  const a = args.amount;
-  if (typeof a === 'number' && Number.isFinite(a)) return a;
-  if (typeof a === 'string' && a.trim() !== '' && Number.isFinite(Number(a))) return Number(a);
-  return undefined;
-}
-
 export interface QueueInput {
   tool: Pick<ToolDef, 'name' | 'handler' | 'risk' | 'confirm_template' | 'params'>;
   args: Record<string, unknown>;
@@ -77,7 +75,9 @@ export interface QueueInput {
 const HELD_NOTICE = 'Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.\n\n';
 
 export async function queueToolCall(input: QueueInput): Promise<{ approvalId: string; confirm: string }> {
-  const confirm = renderConfirm(input.tool.confirm_template, await displayArgs(input.tool.handler, input.args)) + clearedText(input.tool, input.args);
+  const digest = await describeRequest(input.tool, input.args, input.actor);
+  const { amount, amountState, contentHash, fixedContent, summary } = digest;
+  const confirm = summary.judul;
   const payload: QueuedToolPayload = {
     tool: input.tool.name,
     args: input.args,
@@ -85,6 +85,8 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     toolShape: toolShape(input.tool),
     risk: input.tool.risk,
     confirm,
+    summary,
+    ...(fixedContent ? { fixedContent } : {}),
     actor: { userId: input.actor.id, name: input.actor.fullName, role: input.actor.role, jabatan: input.actor.airaJabatan },
     via: 'mcp',
     tokenName: input.tokenName,
@@ -93,7 +95,6 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     ...(input.heldBy ? { [HUMAN_ONLY_FIELD]: input.heldBy } : {}),
   };
-  const amount = numericAmount(input.args);
   const documentType = `${AI_TOOL_DOC_PREFIX}${input.tool.name}`;
   const session: RequestSession = {
     userId: input.actor.id, role: input.actor.role, via: 'mcp', mcpTokenId: input.tokenId, mcpTool: input.tool.name,
@@ -103,6 +104,8 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     data: {
       documentType,
       amount,
+      amountState,
+      contentHash,
       payload: payload as unknown as Prisma.InputJsonValue,
       status: 'Pending',
       requestedBy: input.actor.id,
@@ -112,10 +115,13 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     },
   }));
   const link = approvalsLink(req.id);
+  const asked = `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}`;
+  const footer = link ? `\n\n🔗 Buka & proses: ${link}` : '';
   await notifyAdmins({
     type: 'approval_pending',
     title: '🔔 Persetujuan: Permintaan AIRA',
-    message: `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+    message: `${[asked, messageLines(digest)].filter(Boolean).join('\n')}${footer}`,
+    groupMessage: `${asked}${footer}`,
     metadata: { kind: 'approval', requestId: req.id, documentType: `${AI_TOOL_DOC_PREFIX}${input.tool.name}` },
     excludeUserId: input.actor.id,
   }).catch((err) => logger.error({ err }, 'MCP: notifikasi approval gagal'));
@@ -230,19 +236,31 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
   if (!actor.airaEnabled) return { ok: false, error: `Akses AIRA untuk ${actor.fullName} sudah dicabut; pengajuan tidak dapat dijalankan.` };
 
   const untoldClear = hasUntoldClear(payload);
-  let res: HandlerResult;
-  let replayed = false;
+  // Run by an earlier version that lost its answer and put the request back to Pending: never a second time.
+  let before: Awaited<ReturnType<typeof findAuditedAnswer>>;
+  let prior: HandlerResult | null;
   try {
-    // Run by an earlier version that lost its answer and put the request back to Pending: never a second time.
-    const before = await findAuditedAnswer(actor.id, 'approvalId', request.id);
+    before = await findAuditedAnswer(actor.id, 'approvalId', request.id);
     const changed = !!payload.toolShape && (payload.handler !== tool.handler || payload.toolShape !== toolShape(tool));
     // The route replays only the very same request, so a request that is no longer the same asks the claim itself.
-    const prior = !before && (changed || untoldClear) ? await priorRun(actor.id, request.id) : null;
-    if (prior === 'unknown') return { ok: false, uncertain: true, error: PRIOR_RUN_UNKNOWN };
-    if (!before && !prior && changed) {
+    const run = !before && (changed || untoldClear) ? await priorRun(actor.id, request.id) : null;
+    if (run === 'unknown') return { ok: false, uncertain: true, error: PRIOR_RUN_UNKNOWN };
+    if (!before && !run && changed) {
       return { ok: false, code: AIRA_TOOL_CHANGED, error: `Tool '${tool.name}' sudah berubah sejak permintaan ini dibuat, jadi tidak dijalankan. Tolak permintaan ini dan minta pengaju mengajukan ulang.` };
     }
-    replayed = !!(before ?? prior);
+    if (!before && !run && await contentChanged(request, tool, payload.args ?? {})) {
+      return { ok: false, status: 409, code: REQUEST_CONTENT_CHANGED, error: REQUEST_CONTENT_CHANGED_MESSAGE };
+    }
+    prior = run;
+  } catch (err) {
+    // Nothing was sent yet, so nothing can have been recorded.
+    logger.error({ err, requestId: request.id }, 'MCP: isi pengajuan tidak terbaca; tidak dijalankan');
+    return { ok: false, error: 'Isi pengajuan sedang tidak terbaca, jadi tidak dijalankan. Coba lagi sebentar.' };
+  }
+
+  const replayed = !!(before ?? prior);
+  let res: HandlerResult;
+  try {
     res = before ? { status: 200, ok: true, body: { kind: 'json', data: before.newValues } } : prior ?? await (deps.call ?? callHandler)({
       tool,
       args: payload.args ?? {},

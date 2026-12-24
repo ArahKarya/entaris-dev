@@ -313,7 +313,7 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
     stored = result.structured;
   }
   const body = { ...(stored ?? { ok: true }), replayed: true };
-  return { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: IDEMPOTENT_REPLAY };
+  return { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: IDEMPOTENT_REPLAY };
 }
 
 interface LookBack {
@@ -412,14 +412,14 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
   return finish(peringatan ? { ...outcome, result: withFields(outcome.result, { peringatan }) } : outcome);
 }
 
-/** Adds the card and `langkah_berikutnya` to an answer that is not a refusal. */
+/** The outcome as the agent may read it; an answer that is not a refusal also gets its card and `langkah_berikutnya`. */
 async function withExtras(ctx: CallContext, name: string, args: Record<string, unknown>, o: Outcome): Promise<Outcome> {
-  if (o.result.isError) return o;
-  const card = buildCard(name, o.result.structured);
-  const steps = await nextStepsFor({ actor: ctx.actor, tool: name, args, answer: o.result.structured });
-  if (!card && steps.length === 0) return o;
+  const result = neutralized(o.result);
+  if (result.isError) return { ...o, result };
+  const card = buildCard(name, result.structured);
+  const steps = await nextStepsFor({ actor: ctx.actor, tool: name, args, answer: result.structured });
   const fields = { ...(card ? { card } : {}), ...(steps.length ? { langkah_berikutnya: steps } : {}) };
-  return { ...o, ...(card ? { card } : {}), result: withFields(o.result, fields) };
+  return { ...o, ...(card ? { card } : {}), result: Object.keys(fields).length ? withFields(result, fields) : result };
 }
 
 /** Queues the call or runs its route. Never throws; an outcome nobody knows is `uncertain`. */

@@ -28,6 +28,7 @@ import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from
 import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { AIRA_REQUEST_HELD, readOriginStates } from '../mcp/originState';
+import { REQUEST_CONTENT_CHANGED } from '../mcp/requestSummary';
 import { AIRA_EXECUTION_IN_FLIGHT, AIRA_NEEDS_CHECK, RESOLVE_CHECK_OUTCOMES, resolveNeedsCheck } from '../mcp/needsCheck';
 
 const router = Router();
@@ -358,7 +359,7 @@ const FORBIDDEN_DECISION_CODES: ReadonlySet<string> = new Set([
   PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
 ]);
 const CONFLICT_DECISION_CODES: ReadonlySet<string> = new Set([
-  STALE_STATUS, APPROVAL_BUSY, AIRA_NEEDS_CHECK, AIRA_EXECUTION_IN_FLIGHT, AIRA_REQUEST_HELD, AIRA_GUARDS_UNREADABLE,
+  STALE_STATUS, APPROVAL_BUSY, AIRA_NEEDS_CHECK, AIRA_EXECUTION_IN_FLIGHT, AIRA_REQUEST_HELD, AIRA_GUARDS_UNREADABLE, REQUEST_CONTENT_CHANGED,
 ]);
 function decisionStatus(code: string | undefined): 400 | 403 | 409 | 503 {
   if (code === OUTCOME_UNCERTAIN) return 503;

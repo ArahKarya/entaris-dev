@@ -57,6 +57,13 @@ export interface SubmitSalesInvoiceInput {
   allowNegativeStock?: boolean;
 }
 
+/** Revenue account of a line that names none: the one of its service item, else the role of its kind. */
+export function ownRevenueAccountId(
+  line: { itemType?: 'product' | 'service' }, service: { accountId: string } | undefined, roles: { sales: string; serviceRevenue: string },
+): string {
+  return service?.accountId ?? (line.itemType === 'service' ? roles.serviceRevenue : roles.sales);
+}
+
 /**
  * Submit a sales invoice: revenue JE (one CR per revenue account, optional TAX_OUTPUT CR and
  * PPh DR, one AR DR) plus a separate COGS JE. Caller wraps in $transaction; BusinessError maps to 4xx.
@@ -105,17 +112,12 @@ export async function submitSalesInvoiceInTx(
     // account passes SALES_LINE_RULE below. The service is looked up even when the line also
     // carries an account (the invoice modal sends both), so a missing or deleted (soft-deleted,
     // isActive=false) service is a coded 400.
-    let lineAccountId = salesAccount.id;
+    const svc = item.serviceItemId ? serviceItemMap.get(item.serviceItemId) : undefined;
     if (item.serviceItemId) {
-      const svc = serviceItemMap.get(item.serviceItemId);
       if (!svc) throw new BusinessError(`Baris ${index + 1} (${item.itemName}): layanan tidak ditemukan.`, SALES_LINE_SERVICE_NOT_FOUND);
       if (!svc.isActive) throw new BusinessError(`Baris ${index + 1} (${item.itemName}): layanan sudah tidak aktif.`, SALES_LINE_SERVICE_NOT_FOUND);
-      lineAccountId = item.accountId || svc.accountId;
-    } else if (item.accountId) {
-      lineAccountId = item.accountId;
-    } else if (item.itemType === 'service') {
-      lineAccountId = serviceRevenueAccount.id;
     }
+    const lineAccountId = item.accountId || ownRevenueAccountId(item, svc, { sales: salesAccount.id, serviceRevenue: serviceRevenueAccount.id });
 
     resolvedItems.push({
       itemName: item.itemName,
