@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { AuthRequest, requireCap } from '../middleware/auth';
+import { AuthRequest, requireCap, requirePerm } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { CreateFiscalYearSchema, ReopenFiscalYearSchema } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
@@ -135,8 +135,9 @@ router.get('/:id/close-checklist', requireCap('doc.cancel'), async (req, res) =>
 });
 
 // GET /api/fiscal-years/month-check?month=YYYY-MM[&check=<id>]: what is still open in one month. Reads one
-// snapshot and locks nothing; it names documents, so it needs doc.cancel like the year's checklist.
-router.get('/month-check', requireCap('doc.cancel'), async (req, res) => {
+// snapshot and locks nothing. It needs doc.cancel like the year's checklist, and journal view, as its AIRA
+// tool does: it also lists bank balances, unbilled purchases per Supplier and colleagues' claims.
+router.get('/month-check', requirePerm('journal'), requireCap('doc.cancel'), async (req, res) => {
   try {
     const input = { month: firstString(req.query.month) ?? '', checkId: firstString(req.query.check), today: businessToday() };
     const result = await prisma.$transaction(

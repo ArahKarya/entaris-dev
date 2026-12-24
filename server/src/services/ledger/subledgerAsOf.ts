@@ -7,6 +7,10 @@
 // of a document has always differed from its dated settlements: on the last day of the data the difference is
 // the one of the year-close check. Parties are the ones active in the year up to the month end; ledger rows
 // without a party count in their own month.
+//
+// Limit: that correction only covers what the stored outstanding differs by today. An old refund that cut
+// its allocation row in place leaves no such difference, so the months between the payment and the refund
+// show one. The check marks it historyOnly (arSubledgerCloseChecks.ts).
 import { Prisma } from '@prisma/client';
 import { addDays } from '../../utils/businessDate';
 import type { CloseCheckMonth } from '../fiscalYearCloseTypes';

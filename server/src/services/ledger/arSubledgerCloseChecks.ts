@@ -8,9 +8,11 @@
 // only a new difference, or a known one that grew or changed sign, blocks; one the accountant
 // reduced stays covered. The balances compared are today's (see arSubledgerCheck.ts), limited to
 // the parties with a ledger row or a document in the year. The month-end check compares them as of its
-// month end instead (subledgerAsOf.ts), under the same keys and baseline.
+// month end instead (subledgerAsOf.ts), under the same keys and baseline, and marks a difference that
+// today's balances do not have (historyOnly).
 import { Prisma } from '@prisma/client';
-import { registerCloseCheck, type CloseCheck, type CloseCheckOutcome, type CloseCheckYear } from '../fiscalYearClose';
+import { businessDayRange } from '../../utils/businessDate';
+import { registerCloseCheck, type CloseCheck, type CloseCheckItem, type CloseCheckOutcome, type CloseCheckYear } from '../fiscalYearClose';
 import { findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositDiffs, type PartySubledger, type PartySubledgerDiff } from './arSubledgerCheck';
 import { findSubledgerDiffsAsOf, type SubledgerDiffAsOf } from './subledgerAsOf';
 
@@ -54,7 +56,12 @@ function subledgerCheck(
       return outcome(await find(tx, { fiscalYear: fy }), fy, noParty);
     },
     async runMonth(tx, month) {
-      return outcome(await findSubledgerDiffsAsOf(tx, subledger, month), month, noParty);
+      const { count, items } = outcome(await findSubledgerDiffsAsOf(tx, subledger, month), month, noParty);
+      if (count === 0) return { count, items };
+      const year = { ...month, gte: month.yearGte, lt: businessDayRange(month.yearEndDay).lt };
+      const today = new Set(outcome(await find(tx, { fiscalYear: year }), month, noParty).items.map((i) => i.key));
+      const past = items.filter((i) => !today.has(i.key)).map((i): CloseCheckItem => ({ ...i, historyOnly: true }));
+      return { count, items: [...items.filter((i) => today.has(i.key)), ...past] };
     },
   };
 }

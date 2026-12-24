@@ -57,6 +57,12 @@ export interface CloseCheckItem {
   quantity?: string;
   /** Set by the runner: the baseline covers the item (same amount, or see baselineCovers) and it does not block. */
   baselined?: boolean;
+  /**
+   * Month-end check only: a difference at the month end that the balances of today do not have, so the
+   * year close does not see it. Old history the tables cannot rebuild (reports/agingAsOf.ts), or a
+   * mistake corrected in a later month. A check that finds nothing else warns.
+   */
+  historyOnly?: boolean;
 }
 
 export interface CloseCheckOutcome {

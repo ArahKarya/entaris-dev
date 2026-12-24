@@ -18431,7 +18431,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "journal",
-      "desc": "Cek akhir bulan: apa yang masih terbuka di satu bulan, sebelum bulan itu dikunci. Hanya membaca; tidak mengunci atau menutup apa pun. Memakai pemeriksaan daftar cek tutup buku (arti tiap id ada di fy_close_checklist) dengan rentang satu bulan: draft, penyusutan, transaksi berulang yang belum diposting, belanja karyawan yang dibebankan di bulan lain, jurnal vs buku besar, serta piutang, hutang, uang muka Customer, persediaan, aset tetap, uang jaminan, dan uang muka karyawan vs Buku Besar per hari terakhir bulan itu. Ditambah tiga peringatan bulanan: stt-unbilled (STT s.d. akhir bulan yang belum ditagih penuh; amount = hutang belum tertagihnya), cash-unreconciled (akun kas/bank yang rekonsiliasi selesainya belum mencakup akhir bulan; date = tanggal terakhir yang tercakup, kosong bila belum pernah; amount = saldo buku), dan negative-stock (stok di bawah nol per gudang per akhir bulan; jumlahnya di quantity). severity block = juga akan menolak tutup buku tahunnya bila dibiarkan, warn = peringatan. Dua belas bulan yang clean berarti fy_close_checklist tidak punya butir pemblokir baru. Transaksi bulan sesudahnya tidak mengubah hasil bulan ini, kecuali status dokumen (sudah ditagih, sudah diposting, sudah direkonsiliasi) yang dibaca menurut keadaan sekarang.",
+      "desc": "Cek akhir bulan: apa yang masih terbuka di satu bulan, sebelum bulan itu dikunci. Hanya membaca; tidak mengunci atau menutup apa pun. Memakai pemeriksaan daftar cek tutup buku (arti tiap id ada di fy_close_checklist) dengan rentang satu bulan: draft, penyusutan, transaksi berulang yang belum diposting, belanja karyawan yang dibebankan di bulan lain, jurnal vs buku besar, serta piutang, hutang, uang muka Customer, persediaan, aset tetap, uang jaminan, dan uang muka karyawan vs Buku Besar per hari terakhir bulan itu. Ditambah tiga peringatan bulanan: stt-unbilled (STT s.d. akhir bulan yang belum ditagih penuh; amount = hutang belum tertagihnya), cash-unreconciled (akun kas/bank yang rekonsiliasi selesainya belum mencakup akhir bulan; date = tanggal terakhir yang tercakup, kosong bila belum pernah; amount = saldo buku), dan negative-stock (stok di bawah nol per gudang per akhir bulan; jumlahnya di quantity). severity block = juga akan menolak tutup buku tahunnya bila dibiarkan, warn = peringatan. Butir piutang, hutang, atau uang muka Customer dengan historyOnly=true: selisihnya hanya ada per akhir bulan itu, hari ini saldonya sudah cocok (riwayat lama yang tidak bisa disusun ulang, atau salah catat yang sudah dikoreksi di bulan sesudahnya); jangan dikoreksi, dan bila hanya itu temuannya, pemeriksaannya warn. Dua belas bulan yang clean berarti fy_close_checklist tidak punya butir pemblokir baru. Transaksi bulan sesudahnya tidak menambah selisih di bulan ini; status dokumen (sudah ditagih, sudah diposting, sudah direkonsiliasi) dan historyOnly dibaca menurut keadaan sekarang.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -18460,16 +18460,16 @@
       "output": {
         "checks": "array"
       },
-      "outputSummary": "{ month, startDay, endDay, ended (false = bulan belum selesai, jatuh tempo yang belum tiba ikut tampil), fiscalYear: { id, name, startDay, endDay, isClosed }, clean, blocking, warnings, checks: [{ id, severity: block|warn, status: ok|fail, count, baselinedCount, items: [{ key, kind, label, date?, amount?, quantity?, baselined? }] (maks. 10 per cek; count = jumlah sebenarnya) }] }. Yang gagal ditaruh paling atas, block sebelum warn.",
+      "outputSummary": "{ month, startDay, endDay, ended (false = bulan belum selesai, jatuh tempo yang belum tiba ikut tampil), fiscalYear: { id, name, startDay, endDay, isClosed }, clean, blocking, warnings, checks: [{ id, severity: block|warn, status: ok|fail, count, baselinedCount, items: [{ key, kind, label, date?, amount?, quantity?, baselined?, historyOnly? }] (maks. 10 per cek; count = jumlah sebenarnya) }] }. Yang gagal ditaruh paling atas, block sebelum warn.",
       "handler": "GET /api/fiscal-years/month-check",
       "permAction": "view",
       "requiresCapability": "doc.cancel",
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "GET di /api/fiscal-years terbuka bagi semua user login, tetapi endpoint ini memerlukan capability doc.cancel karena menyebut dokumen.",
+      "accessNote": "GET di /api/fiscal-years terbuka bagi semua user login, tetapi endpoint ini memerlukan izin lihat Jurnal dan capability doc.cancel karena menyebut dokumen, saldo bank, dan klaim karyawan.",
       "prerequisites": [
-        "Capability doc.cancel.",
+        "Izin lihat Jurnal dan capability doc.cancel.",
         "Bulan itu masuk satu tahun buku."
       ],
       "errors": [
@@ -18477,7 +18477,7 @@
         "400 FISCAL_YEAR_MISSING: belum ada tahun buku untuk bulan itu",
         "400 MONTH_SPANS_YEARS: bulan itu masuk dua tahun buku; pakai fy_close_checklist tiap tahunnya",
         "400 MONTH_CHECK_UNKNOWN: id pemeriksaan tidak dikenal",
-        "403: tanpa capability doc.cancel"
+        "403: tanpa izin lihat Jurnal atau tanpa capability doc.cancel"
       ],
       "related": [
         "fy_close_checklist",

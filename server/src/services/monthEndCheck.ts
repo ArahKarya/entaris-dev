@@ -6,8 +6,8 @@
 // (byFiscalYear) keeps the items dated in the month, and items dated outside the year they are booked to
 // go to the year's nearest month; one that compares today's balances has its own as-of form (runMonth).
 // So twelve months without a failing check leave the year-close checklist nothing new to block on, and
-// posting in a later month does not change an earlier one. What has no date, like the status of a
-// delivery note or of an STT, is today's.
+// posting in a later month does not make an earlier one fail. What has no date, like the status of a
+// delivery note or of an STT, is today's; so is whether a past difference still exists (historyOnly).
 import { Prisma } from '@prisma/client';
 import { businessMonthRange } from '../utils/businessDate';
 import { BusinessError } from '../utils/errors';
@@ -89,6 +89,12 @@ function forMonth(check: CloseCheck, month: CloseCheckMonth): CloseCheck {
   };
 }
 
+/** A blocking check that only found differences of the past warns: the year close does not refuse for them. */
+function monthSeverity(result: CloseCheckResult): CloseCheckResult {
+  const counted = result.items.filter((i) => !i.baselined);
+  return counted.length > 0 && counted.every((i) => i.historyOnly) ? { ...result, severity: 'warn' } : result;
+}
+
 const rank = (c: CloseCheckResult): number => (c.status === 'ok' ? 2 : c.severity === 'block' ? 0 : 1);
 
 /**
@@ -103,7 +109,7 @@ export async function runMonthEndCheck(tx: Tx, input: { month: string; today: st
   }
   const { period, isClosed } = await loadMonth(tx, input.month, input.today);
   const results: CloseCheckResult[] = [];
-  for (const check of all) results.push(await runCloseCheck(tx, forMonth(check, period), period));
+  for (const check of all) results.push(monthSeverity(await runCloseCheck(tx, forMonth(check, period), period)));
   const [blocking, warnings] = [failingChecks(results, 'block'), failingChecks(results, 'warn')];
   const limit = input.checkId === undefined ? MONTH_ITEM_LIMIT : CLOSE_CHECK_ITEM_LIMIT;
   return {

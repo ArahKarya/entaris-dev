@@ -7,7 +7,7 @@
  * - Each kind of open work shows in its own month and not in the one before; everything the year checklist
  *   blocks on is blocked on by one of its months.
  * - Receivable, payable and deposits as of the month end: what February does to January's documents, right
- *   or wrong, leaves January's answer as it was.
+ *   or wrong, leaves January's answer as it was. A past difference that today's balances do not have warns.
  * - Rights and refusals.
  *
  * Rollback transactions with the clock pinned. Open work the database already has is settled or baselined
@@ -105,7 +105,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
       await setPeriodLockInTx(tx, { lockDate: null, reason: 'Uji cek bulan', userId: base.userId, today: y('01-02') });
       const first = await tx.fiscalYear.findUniqueOrThrow({ where: { id: base.fy.id } });
       await captureCloseBaseline(tx, first, true);
-      await fn(tx, { ...base, first, actor: await createCapUser(tx, ['doc.cancel'], { perms: { fixed_assets: 'edit' } }) });
+      await fn(tx, { ...base, first, actor: await createCapUser(tx, ['doc.cancel'], { perms: { fixed_assets: 'edit', journal: 'view' } }) });
       throw new RollbackSentinel();
     }, { timeout: 300_000, maxWait: 60_000 });
   } catch (e) {
@@ -316,10 +316,56 @@ d('party balances as of the month end', () => {
   }, 300_000);
 });
 
+d('a difference only the past has', () => {
+  it('warns, and blocks neither the month nor the year', async () => {
+    await inWorld(async (tx, w) => {
+      const p = await createPaymentFlowWorld(tx, NEXT);
+      clockAt(next('03-01'));
+      const [ar, ap] = [(await roleAccountIds(tx, 'AR'))[0]!, (await roleAccountIds(tx, 'AP'))[0]!];
+      const invoice = await salesInvoice(tx, p, { day: y('03-02'), amount: 10 * JT });
+      const bill = await purchaseInvoice(tx, p, { day: y('03-02'), amount: 6 * JT });
+      const paid = [(await receive(tx, p, { day: y('03-10'), amount: 10 * JT })).payment, (await pay(tx, p, { day: y('03-10'), amount: 6 * JT })).payment];
+      expect(await monthCheck(w, y('03'))).toMatchObject({ blocking: 0 });
+      const warnings = (await monthCheck(w, y('03'))).warnings;
+
+      // Refunds of May as they were booked before PR-8.P2: the March allocation row is cut, no row of May.
+      await tx.$executeRaw`SELECT set_config('entaris.audit_purge', 'on', true)`; // the table refuses a DELETE otherwise
+      for (const [i, left] of [7 * JT, 4 * JT].entries()) {
+        const { id: _id, ...row } = await tx.paymentAllocation.findFirstOrThrow({ where: { paymentId: paid[i]!.id } });
+        await tx.paymentAllocation.deleteMany({ where: { paymentId: paid[i]!.id } });
+        await tx.paymentAllocation.create({ data: { ...row, allocatedAmount: left } });
+      }
+      await tx.salesInvoice.update({ where: { id: invoice.id }, data: { outstanding: 3 * JT } });
+      await tx.purchaseInvoice.update({ where: { id: bill.id }, data: { outstanding: 2 * JT } });
+      await stray(tx, w, ar, 3 * JT, y('05-05'), p.customerA.id);
+      await postReportJournal(tx, w, {
+        at: y('05-05'), accountRule: DOCUMENT_RULE, sourceType: 'SYSTEM_DOC', lines: [{ accountId: w.accounts.capital.id, debit: 2 * JT }, { accountId: ap, credit: 2 * JT, partyId: p.supplierA.id }],
+      });
+      await assertArApClean(tx, [p.customerA.id, p.supplierA.id]);
+      expect((await yearCheck(w)).blocking).toBe(0);
+
+      const check = (list: MonthEndCheck, id: string) => list.checks.find((c) => c.id === id)!;
+      const march = await monthCheck(w, y('03'));
+      expect(march).toMatchObject({ clean: false, blocking: 0, warnings: warnings + 2 });
+      expect(check(march, 'ar-subledger')).toMatchObject({ severity: 'warn', status: 'fail', count: 1, items: [{ key: `Party:${p.customerA.id}`, amount: '-3000000.00', historyOnly: true }] });
+      expect(check(march, 'ap-subledger')).toMatchObject({ severity: 'warn', status: 'fail', count: 1, items: [{ key: `Party:${p.supplierA.id}`, amount: '-2000000.00', historyOnly: true }] });
+      for (const id of ['ar-subledger', 'ap-subledger']) expect(check(await monthCheck(w, y('05')), id)).toMatchObject({ severity: 'block', status: 'ok' });
+
+      // Beside a difference that is still there the check blocks, that one first and the past one marked.
+      await stray(tx, w, ar, JT, y('03-20'), p.customerB.id);
+      const both = check(await monthCheck(w, y('03')), 'ar-subledger');
+      expect(both).toMatchObject({ severity: 'block', count: 2, items: [{ key: `Party:${p.customerB.id}`, amount: '1000000.00' }, { key: `Party:${p.customerA.id}`, historyOnly: true }] });
+      expect(both.items[0]).not.toHaveProperty('historyOnly');
+    });
+  }, 300_000);
+});
+
 d('the route', () => {
-  it('needs doc.cancel, refuses a bad month, and shows one check in full', async () => {
+  it('needs doc.cancel and journal view, refuses a bad month, and shows one check in full', async () => {
     await inWorld(async (tx, w) => {
       expect((await get(w, { month: y('01') }, await createCapUser(tx, [], { perms: { journal: 'edit', settings: 'edit' } }))).status).toBe(403);
+      const warehouse = await createCapUser(tx, ['doc.cancel'], { perms: { delivery_order: 'edit', stock_transfer: 'edit' } });
+      for (const check of ['stt-unbilled', 'cash-unreconciled']) expect((await get(w, { month: y('01'), check }, warehouse)).status, check).toBe(403);
       for (const month of ['', y('13'), `${y('01')}-01`, 'Januari']) expect(await get(w, { month }), month).toMatchObject({ status: 400, body: { code: 'MONTH_INVALID' } });
       expect(await get(w, { month: next('01') })).toMatchObject({ status: 400, body: { code: 'FISCAL_YEAR_MISSING' } });
       expect(await get(w, { month: y('01'), check: 'tidak-ada' })).toMatchObject({ status: 400, body: { code: 'MONTH_CHECK_UNKNOWN' } });
