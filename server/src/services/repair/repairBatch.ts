@@ -48,6 +48,8 @@ export interface StepResult {
 export interface RepairStep {
   /** True when the step touches journals or ledger rows: the ledger postcondition runs on them. */
   ledger: boolean;
+  /** Each row in a transaction of its own, whatever --batch-size says: for a row that locks a whole table (DDL). */
+  ownTransaction?: boolean;
   /** Takes the row locks of the batch in the order of stockLocks.ts; no writes. */
   lock(tx: Tx, items: readonly ApprovedRow[]): Promise<void>;
   /** key -> RepairPlanRow.fingerprint read again after the locks; a missing key is a row that is gone. */
@@ -233,9 +235,10 @@ export async function withRepairBatch(ctx: RepairRunContext, rows: readonly Appr
   const unapproved = rows.filter((r) => !mayWrite(r));
   if (unapproved.length > 0) throw new Error(`Rows without an approval reached the batch: ${unapproved.map((r) => r.row.key).join(', ')}`);
   const frozen = rows.some((r) => r.row.cls === 'irreversible');
+  const size = step.ownTransaction ? 1 : ctx.batchSize;
   let outcomes: readonly RowOutcome[] = [];
-  for (let at = 0; at < rows.length; at += ctx.batchSize) {
-    const items = rows.slice(at, at + ctx.batchSize);
+  for (let at = 0; at < rows.length; at += size) {
+    const items = rows.slice(at, at + size);
     try {
       outcomes = [...outcomes, ...(await runBatch(ctx, items, step, frozen))];
     } catch (e) {

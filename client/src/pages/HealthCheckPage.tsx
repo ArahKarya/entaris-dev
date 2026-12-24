@@ -164,6 +164,9 @@ const SIDES = new Set(['receivable', 'payable']);
 /** Known causes of a register difference (server fixedAssetRegisterCheck.ts, guaranteeRegisterCheck.ts, reimbursePayableCheck.ts, employeeAdvanceCheck.ts): `auth:healthCheck.note.<code>`. */
 const NOTES = new Set(['legacyDisposed', 'accountUnknown', 'remapResidue', 'sharedAccount']);
 
+/** Problems of the trigger and constraint checks (server schemaGuards.ts): `auth:healthCheck.problem.<code>`. */
+const PROBLEMS = new Set(['missing', 'disabled', 'not-validated']);
+
 function formatCellValue(val: unknown, key?: string): string {
   if (val === null || val === undefined) return '—';
   if (key === 'cause' && typeof val === 'string' && CAUSES.has(val)) {
@@ -177,6 +180,9 @@ function formatCellValue(val: unknown, key?: string): string {
   }
   if (key === 'note' && typeof val === 'string' && NOTES.has(val)) {
     return i18n.t(`healthCheck.note.${val as 'remapResidue'}`, { ns: 'auth' });
+  }
+  if (key === 'problem' && typeof val === 'string' && PROBLEMS.has(val)) {
+    return i18n.t(`healthCheck.problem.${val as 'missing'}`, { ns: 'auth' });
   }
   if (typeof val === 'number') {
     return Number.isInteger(val) ? formatNumber(val) : formatNumber(val, { decimals: 2 });

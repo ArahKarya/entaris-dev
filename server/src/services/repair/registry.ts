@@ -33,6 +33,11 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     // 11.I2 reads JV-: 'accept' on cause cancelled-jv-unbacked, and on cancelled-jv-shared with value_row 'no'.
     decisionKey: 'ITEM-<inventoryItemId>,JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
+  {
+    // No row locks: a table lock per batch, SHARE UPDATE EXCLUSIVE, which does not stop posting.
+    script: 'e11-sales-total-validate', runbook: [{ stage: 'R6b', order: 1 }], lockSteps: [], detection: ['Required Database Constraints', '8.0a sales-totals'],
+    decisionKey: null, undo: 'none', undoBlockedBy: [],
+  },
 ];
 
 export function registryEntry(script: string, registry: readonly RepairRegistryEntry[] = REPAIR_REGISTRY): RepairRegistryEntry | null {

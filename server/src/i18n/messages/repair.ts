@@ -21,6 +21,9 @@ export const REPAIR_MESSAGES: MessageDictionary = {
   "Tidak ada sisa antrean HPP lama": "Nothing is left of the old COGS queue",
   "{0} antrean HPP lama atau jurnal penyelesaiannya milik Invoice batal masih aktif": "{0} old COGS queue rows or settlement journals of cancelled Invoices are still active",
   "{0} sisa antrean HPP lama menunggu keputusan akuntan atau sengaja dibiarkan": "{0} old COGS queue items wait for the accountant's decision or were left on purpose",
+  // health check (routes/health/schemaGuards.ts)
+  "{0} constraint database belum divalidasi: dokumen baru sudah dicek, dokumen lama bertotal negatif mungkin masih ada. Operator menjalankan skrip e11-sales-total-validate setelah akuntan menyetujui (MIGRATION.md, bagian Constraint total dokumen penjualan).": "{0} database constraints are not validated yet: new documents are checked, but older documents with a negative total may remain. The operator runs the script e11-sales-total-validate once the accountant approves (MIGRATION.md, section Constraint total dokumen penjualan).",
+  "{0} constraint database hilang dan {1} belum divalidasi; {2}. Setelah restore cadangan lama, mulai ulang aplikasi; bila tetap merah, jalankan ulang SQL migrasi constraint sesuai MIGRATION.md (bagian Constraint total dokumen penjualan).": "{0} database constraints are missing and {1} are not validated yet; {2}. After restoring an older backup, restart the app; if the check stays red, re-run the constraint migration SQL as described in MIGRATION.md (section Constraint total dokumen penjualan).",
   // Journal menu (services/journalCancelGuard.ts)
   "Jurnal ini dibuat skrip perbaikan data lama. Membatalkannya hanya lewat undo run perbaikannya oleh operator, dengan persetujuan akuntan.": "This journal was made by a repair script for old data. Only the operator can take it back, by undoing its repair run with the accountant's approval.",
 };
