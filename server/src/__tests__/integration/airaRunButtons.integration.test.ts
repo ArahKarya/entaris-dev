@@ -16,7 +16,8 @@ vi.mock('../../lib/prisma', async () => {
 
 import { getTool } from '../../ai/registry';
 import { translateMessage } from '../../i18n/translateMessage';
-import { queueToolCall } from '../../mcp/queue';
+import { queueToolCall, type QueuedToolPayload } from '../../mcp/queue';
+import { messageLines, type RequestDigest } from '../../mcp/requestSummary';
 import { createCashBookDraft } from '../../services/cashBookDraft';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { handleApprovalCallback, invalidateTelegramConfigCache } from '../../services/telegramService';
@@ -112,12 +113,19 @@ const messageTo = (chat: number | string, about: string | RegExp): Promise<BotCa
   return found;
 }, { timeout: 5_000 });
 
-/** Presses a button as the Telegram account `from`; returns what the bot answered with and the buttons it left. */
-async function pressBot(data: string, from: number, where: { id: number; type: string } = { id: from, type: 'private' }): Promise<{ said: string; buttons: string[] }> {
+interface Pressed {
+  said: string; buttons: string[];
+  /** The message as the person reads it afterwards, which Telegram sends along with the next press. */
+  text: string;
+}
+
+/** Presses a button under the message `text` as the Telegram account `from`; returns what the bot answered with and the buttons it left. */
+async function pressBot(data: string, from: number, where: { id: number; type: string } = { id: from, type: 'private' }, text = 'Permintaan'): Promise<Pressed> {
   const start = bot.length;
-  await handleApprovalCallback('it-token', { id: 'cb', data, from: { id: from }, message: { chat: where, message_id: 2, text: 'Permintaan' } });
+  await handleApprovalCallback('it-token', { id: 'cb', data, from: { id: from }, message: { chat: where, message_id: 2, text } });
   const answers = bot.slice(start);
-  return { said: answers.map((m) => m.text).join('\n'), buttons: answers.flatMap(buttonsOf) };
+  const edited = answers.filter((m) => m.method === 'editMessageText').at(-1)?.text;
+  return { said: answers.map((m) => m.text).join('\n'), buttons: answers.flatMap(buttonsOf), text: edited?.replace(/<[^>]+>/g, '') ?? text };
 }
 
 d('With the option off, as before', () => {
@@ -333,7 +341,7 @@ d('Jalankan on Telegram', () => {
     expect(warned.said).toMatch(/Belum dijalankan[\s\S]*sama persis[\s\S]*menunggu/);
     expect(warned.buttons).toEqual([`apv:run2:${first}`]);
     expect(await c.payments()).toBe(0);
-    expect((await pressBot(`apv:run2:${first}`, c.chat)).said).toContain('Sudah dijalankan');
+    expect((await pressBot(`apv:run2:${first}`, c.chat, undefined, warned.text)).said).toContain('Sudah dijalankan');
     expect((await pressBot(`apv:run:${second}`, c.chat)).said).toMatch(/sama persis[\s\S]*sudah dijalankan/);
     expect(await c.payments()).toBe(1);
 
@@ -342,6 +350,51 @@ d('Jalankan on Telegram', () => {
     expect((await pressBot(`apv:run:${third}`, c.chat)).said).toMatch(/Tool AIRA yang dipakai/);
     expect(await c.payments()).toBe(1);
   }), 120_000);
+
+  it('Tetap jalankan skips only the warnings the message already shows', withWorld(async (c) => {
+    await c.set('konfirmasi_sendiri', true);
+    const twins = async (amount: number) => [(await c.call('pay_record', c.pay(amount))).approvalId, (await c.call('pay_record', c.pay(amount))).approvalId];
+    const press = (action: string, id: string, text?: string) => pressBot(`apv:${action}:${id}`, c.chat, undefined, text);
+
+    // The twin that was waiting is run from somewhere else in the meantime.
+    const [a, b] = await twins(65_000);
+    const waiting = await press('run', b);
+    expect(waiting.text).toMatch(/juga menunggu Anda/);
+    expect(await c.tx.approvalRequest.count({ where: { id: { in: [a, b] }, status: 'Pending' } })).toBe(2);
+    expect((await mcp.api(c.admin, 'POST', `/approvals/requests/${a}/confirm`, {})).status).toBe(200);
+    const twinRan = await press('run2', b, waiting.text);
+    expect(twinRan.said).toMatch(/Belum dijalankan[\s\S]*sudah dijalankan \(/);
+    expect(twinRan.buttons).toEqual([`apv:run2:${b}`]);
+    expect([(await c.row(b)).status, await c.payments()]).toEqual(['Pending', 1]);
+
+    // The token is revoked in the meantime.
+    const [, second] = await twins(65_001);
+    const warned = await press('run', second);
+    expect(warned.text).not.toContain('sudah dicabut');
+    await c.tx.mcpToken.update({ where: { id: c.token.id }, data: { revokedAt: new Date(`${DAY}T05:00:00Z`) } });
+    const revoked = await press('run2', second, warned.text);
+    expect(revoked.said).toContain('Token AIRA yang mengajukan ini sudah dicabut.');
+    expect(revoked.text.match(/juga menunggu Anda/g)).toHaveLength(1);
+    expect(revoked.buttons).toEqual([`apv:run2:${second}`]);
+    expect([(await c.row(second)).status, await c.payments()]).toEqual(['Pending', 1]);
+
+    // Everything is in the message now: this press runs it.
+    expect((await press('run2', second, revoked.text)).said).toContain('Sudah dijalankan');
+    expect(await c.payments()).toBe(2);
+  }), 120_000);
+
+  it('a discount in the header is in the message of whoever runs it; the message to an approver stays as it was', withWorld(async (c) => {
+    await c.set('konfirmasi_sendiri', true);
+    const { approvalId } = await c.call('si_create', {
+      date: DAY, partyId: c.w.customerA.id, potongan: 99_000_000, items: [{ itemName: 'IT-13C2b jasa', itemType: 'service', quantity: 1, rate: 100_000_000 }],
+    });
+    const { text } = await messageTo(c.chat, approvalId);
+    for (const part of ['Nilai: Rp 1.000.000', 'Subtotal: Rp 100.000.000', 'Potongan: Rp 99.000.000']) expect(text).toContain(part);
+    const { amountState, payload } = await c.row(approvalId);
+    const digest = { amountState, summary: (payload as unknown as QueuedToolPayload).summary } as RequestDigest;
+    expect(messageLines(digest)).toContain('Nilai: Rp 1.000.000');
+    expect(messageLines(digest)).not.toMatch(/Subtotal|Potongan/);
+  }), 90_000);
 
   it('expired, and an answer that is lost', withWorld(async (c) => {
     await c.set('konfirmasi_sendiri', true);

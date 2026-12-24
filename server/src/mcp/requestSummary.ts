@@ -252,14 +252,22 @@ function lineText(line: SummaryLine, index: number): string {
   return `- ${parts.filter(Boolean).join(', ')}`.slice(0, MESSAGE_LINE_CHARS);
 }
 
-/** The summary for a notification: it also goes to Telegram, so nothing the agent wrote is in it. */
-export function messageLines({ amountState, summary }: RequestDigest): string {
-  const { pihak, tanggal, total, rekeningTujuan, penerima, rujukan = [], baris, barisLain = 0, kolom = [], teksAgen, peringatan } = summary;
+const PARTS: Record<NonNullable<RequestSummary['rincian']>[number]['kode'], string> = {
+  subtotal: 'Subtotal', ppn: 'PPN', pph: 'PPh', potongan: 'Potongan', biaya_lain: 'Biaya lain', kas_masuk: 'Kas masuk', kas_keluar: 'Kas keluar',
+};
+
+/**
+ * The summary for a notification: it also goes to Telegram, so nothing the agent wrote is in it.
+ * `withParts` adds what the total is made of, for whoever runs the request from the message alone.
+ */
+export function messageLines({ amountState, summary }: RequestDigest, { withParts = false } = {}): string {
+  const { pihak, tanggal, total, rincian = [], rekeningTujuan, penerima, rujukan = [], baris, barisLain = 0, kolom = [], teksAgen, peringatan } = summary;
   const more = Math.max(0, baris.length - MESSAGE_LINES) + barisLain;
   const facts = amountState === 'tidak_diketahui' ? [] : [
     pihak && `Pihak: ${pihak}`,
     tanggal && `Tanggal: ${tanggal}`,
     total && `Nilai: ${rupiah(total)}`,
+    ...(withParts ? rincian.map((r) => `${PARTS[r.kode]}: ${rupiah(r.jumlah)}`) : []),
     rekeningTujuan && `Rekening tujuan: ${rekeningTujuan}`,
     penerima && 'Nama penerima dan rekening ditulis di pengajuan, baca di layar Persetujuan',
     ...rujukan.slice(0, MESSAGE_LINES).map((r) => `${r.jenis}: ${r.nomor}${r.jumlah ? `, ${rupiah(r.jumlah)}` : ''}`),

@@ -68,7 +68,9 @@ export async function handleRunCallback(botToken: string, cb: Press, action: Run
   if (request.amountState !== 'rupiah' && request.amountState !== 'tanpa_nilai') {
     return answer('Nilainya tidak diketahui. Baca isinya, lalu tekan Jalankan di menu Persetujuan.');
   }
-  const unseen = action === RUN_ANYWAY ? [] : await warningsBeforeRun(request);
+  // RUN_ANYWAY answers the warnings this message shows, not one that came up after it.
+  const warnings = await warningsBeforeRun(request);
+  const unseen = action === RUN_ANYWAY ? warnings.filter((w) => !baseText.includes(w)) : warnings;
   if (unseen.length > 0) {
     await answer('Belum dijalankan. Baca peringatannya dulu.');
     return edit(`Belum dijalankan.${warningLines(unseen)}`, runKeyboard(requestId, true));
@@ -80,5 +82,6 @@ export async function handleRunCallback(botToken: string, cb: Press, action: Run
   const after = await prisma.approvalRequest.findUnique({ where: { id: requestId } });
   const outcome = after && outcomeHtml(after);
   await answer(result.ok ? 'Sudah dijalankan.' : result.error || 'Gagal menjalankan.');
-  return edit(outcome ?? `⚠️ ${escapeHtml(result.error || 'Gagal menjalankan.')}`);
+  const late = warningLines((result.originWarnings ?? []).map((o) => o.message).filter((m) => !baseText.includes(m)));
+  return edit(`${outcome ?? `⚠️ ${escapeHtml(result.error || 'Gagal menjalankan.')}`}${late}`);
 }

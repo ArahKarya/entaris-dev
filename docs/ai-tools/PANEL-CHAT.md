@@ -114,7 +114,7 @@ Hanya untuk permintaan yang menunggu tekan pengguna itu sendiri (pengaman `konfi
 - `GET /api/ai/chat/sessions/:id/run/:requestId`: ringkasan dari server (`payload.summary`), status, batas waktu, peringatan. Argumen mentah tidak ikut.
 - `POST` alamat yang sama = tekan Jalankan, lewat jalur dan pemeriksaan yang sama dengan tombol di menu Persetujuan.
 
-Keduanya hanya menjawab permintaan yang dibuat dari sesi itu (`ref`) oleh pemilik sesi; selain itu 404, dan panel menampilkan kartu biasa dengan tautannya. Yang ditulis agen tampil terpisah dengan label. Bila nilainya tidak diketahui, kartu mengarahkan ke menu Persetujuan tanpa tombol. Kartu Ya/Batal tidak muncul lebih dulu bila engine mengikuti `perlu_konfirmasi: false`; engine lama yang tetap mengirimnya mendapat kartu yang menyebut bahwa tekan Jalankan masih diperlukan.
+Keduanya hanya menjawab permintaan yang dibuat dari sesi itu (`ref`) oleh pemilik sesi; selain itu 404, dan panel menampilkan kartu biasa dengan tautannya. Kartu memuat setiap isian ringkasan (`RunSummary.tsx`; tes `requestSummary.test.ts` gagal bila server menambah isian yang belum dikenal kartu). Yang ditulis agen tampil terpisah dengan label. Bila nilainya tidak diketahui, kartu mengarahkan ke menu Persetujuan tanpa tombol. Kartu Ya/Batal tidak muncul lebih dulu bila engine mengikuti `perlu_konfirmasi: false`; engine lama yang tetap mengirimnya mendapat kartu yang menyebut bahwa tekan Jalankan masih diperlukan.
 
 ## Kartu konfirmasi aksi tulis (`aira.confirm`)
 

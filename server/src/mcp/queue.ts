@@ -85,7 +85,7 @@ async function ownRunMessage(requestId: string, digest: RequestDigest, role: str
   const press = button ? 'Tekan Jalankan di bawah ini, atau' : 'Tekan Jalankan';
   const footer = `\nBelum ada yang tercatat. ${press} di menu Persetujuan, dalam ${CONFIRM_SELF_HOURS} jam.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`;
   return {
-    message: [`AIRA menyiapkan: ${digest.summary.judul}`, messageLines(digest), footer].filter(Boolean).join('\n'),
+    message: [`AIRA menyiapkan: ${digest.summary.judul}`, messageLines(digest, { withParts: true }), footer].filter(Boolean).join('\n'),
     ...(button ? { runRequestId: requestId } : {}),
   };
 }
