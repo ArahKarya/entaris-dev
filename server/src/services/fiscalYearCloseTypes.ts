@@ -23,6 +23,22 @@ export interface CloseCheckYear {
   lt: Date;
 }
 
+/**
+ * One month of a fiscal year, for the month-end check (services/monthEndCheck.ts). startDay..lt are the
+ * month's, so a check that reads its rows by date reads the month; id, name, startDate and endDate stay
+ * the year's.
+ */
+export interface CloseCheckMonth extends CloseCheckYear {
+  /** YYYY-MM. */
+  month: string;
+  yearStartDay: string;
+  yearEndDay: string;
+  /** Start of the year's first business day. */
+  yearGte: Date;
+  /** The business day the check runs on. */
+  today: string;
+}
+
 /** One thing that stands in the way, e.g. a draft invoice or a journal whose ledger rows differ. */
 export interface CloseCheckItem {
   /** Stable key, unique within the check; baseline rows match on it. */
@@ -37,6 +53,8 @@ export interface CloseCheckItem {
   date?: string;
   /** Amount involved, two decimals; baseline-aware checks always set it. */
   amount?: string;
+  /** Quantity involved, for an item about stock and not money. */
+  quantity?: string;
   /** Set by the runner: the baseline covers the item (same amount, or see baselineCovers) and it does not block. */
   baselined?: boolean;
 }
@@ -67,5 +85,12 @@ export interface CloseCheck {
    * has to come from a year still to be closed.
    */
   yearEndAmounts?: boolean;
+  /**
+   * run() finds its rows by the year they are booked to, not by date. It must return every item, each with
+   * a date: the month-end check keeps those of its month.
+   */
+  byFiscalYear?: boolean;
+  /** What the month-end check runs instead of run(), for a check whose run() compares today's balances. */
+  runMonth?(tx: Tx, month: CloseCheckMonth): Promise<CloseCheckOutcome>;
   run(tx: Tx, fy: CloseCheckYear): Promise<CloseCheckOutcome>;
 }

@@ -151,11 +151,15 @@ export async function latestSettlementDay(db: Tx, floor: Day): Promise<Day> {
 /**
  * Sales and purchase invoices whose outstanding rebuilt at the end of the data (latestSettlementDay,
  * never before `today`) differs from the stored column. Invoices dated after today are compared too.
+ * `sides` leaves a side out.
  */
-export async function findStoredOutstandingDiffs(db: Tx, today: Day, scope: AgingScope = {}): Promise<StoredOutstandingDiff[]> {
+export async function findStoredOutstandingDiffs(
+  db: Tx, today: Day, scope: AgingScope = {}, sides: readonly AgingSide[] = AGING_SIDES,
+): Promise<StoredOutstandingDiff[]> {
   const day = await latestSettlementDay(db, today);
   const opts = { ...scope, includeSettled: true };
-  const [receivable, payable] = [await receivableDocumentsAsOf(db, day, opts), await payableDocumentsAsOf(db, day, opts)];
+  const receivable = sides.includes('RECEIVABLE') ? await receivableDocumentsAsOf(db, day, opts) : [];
+  const payable = sides.includes('PAYABLE') ? await payableDocumentsAsOf(db, day, opts) : [];
   const diffs = (side: AgingSide, docs: readonly AgingDocument[]): StoredOutstandingDiff[] => docs
     .filter((d) => !d.outstanding.eq(d.storedOutstanding))
     .map((d) => ({ side, document: d, difference: d.storedOutstanding.sub(d.outstanding) }));

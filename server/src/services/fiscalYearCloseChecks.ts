@@ -143,6 +143,7 @@ const ledgerBalanced: CloseCheck = {
   id: 'ledger-balanced',
   severity: 'block',
   baselineAware: true,
+  byFiscalYear: true,
   async run(tx, fy) {
     const rows = await findUnbalancedAleGroups(tx, { fiscalYearId: fy.id, includeFySplit: false });
     return {
@@ -166,17 +167,21 @@ const aleVsJournal: CloseCheck = {
   id: 'ale-vs-journal',
   severity: 'block',
   baselineAware: true,
+  byFiscalYear: true,
   async run(tx, fy) {
     const rows = await findAleJournalMismatches(tx, fy.id);
     return {
       count: rows.length,
-      items: rows.map((r) => ({
-        key: `${r.journalId}@${fy.id}`,
-        kind: 'JournalEntry',
-        label: r.entryNumber ?? r.journalId,
-        ...(r.date ? { date: day(r.date) } : {}),
-        amount: money(r.difference),
-      })),
+      items: rows.map((r) => {
+        const date = r.date ?? r.ledgerDate;
+        return {
+          key: `${r.journalId}@${fy.id}`,
+          kind: 'JournalEntry',
+          label: r.entryNumber ?? r.journalId,
+          ...(date ? { date: day(date) } : {}),
+          amount: money(r.difference),
+        };
+      }),
     };
   },
 };
@@ -197,6 +202,7 @@ const nonJournalAleDuplicate: CloseCheck = {
   id: 'non-journal-ale-duplicate',
   severity: 'block',
   baselineAware: true,
+  byFiscalYear: true,
   async run(tx, fy) {
     const { rows } = await findNonJournalAle(tx, { fiscalYearId: fy.id, duplicatesOnly: true });
     return {
@@ -222,11 +228,12 @@ const nonJournalAleDuplicate: CloseCheck = {
 const legacySttCancel: CloseCheck = {
   id: 'legacy-stt-cancel',
   severity: 'warn',
+  byFiscalYear: true,
   async run(tx, fy) {
     const rows = (await planSttCancelLegacy(tx, { fiscalYearId: fy.id })).filter((r) => r.cls !== 'PAIRED');
     return {
       count: rows.length,
-      items: rows.slice(0, LIMIT).map((r) => ({
+      items: rows.map((r) => ({
         key: `GoodsReceipt:${r.sttId}`,
         kind: 'GoodsReceipt',
         label: `${r.sttNumber} (${r.cls})`,

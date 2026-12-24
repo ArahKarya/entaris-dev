@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import '../closeCheckPlugins';
 import { Prisma } from '@prisma/client';
 import { baselineCaptureChecks, closeChecks } from '../fiscalYearClose';
+import { MONTH_ONLY_CHECKS } from '../monthEndOnlyChecks';
 import { subledgerBaselineCovers } from '../ledger/arSubledgerCloseChecks';
 
 describe('close check plug-ins', () => {
@@ -15,6 +16,15 @@ describe('close check plug-ins', () => {
       'ar-subledger', 'customer-deposit-subledger', 'ap-subledger', 'inventory-vs-gl', 'inventory-vs-gl-notes',
       'fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'recurring-backlog', 'expense-cutoff',
     ]);
+  });
+
+  // The month-end check (services/monthEndCheck.ts) hands every other check the month's bounds: it must read its
+  // rows by date, or as of the last day. A check that reads by fiscal year or compares today's balances belongs here.
+  it('names the checks a month cannot run by its dates alone', () => {
+    expect(closeChecks().filter((c) => c.byFiscalYear).map((c) => c.id)).toEqual(['ledger-balanced', 'ale-vs-journal', 'non-journal-ale-duplicate', 'legacy-stt-cancel']);
+    expect(closeChecks().filter((c) => c.runMonth).map((c) => c.id)).toEqual(['ar-subledger', 'customer-deposit-subledger', 'ap-subledger']);
+    expect(new Set([...closeChecks(), ...MONTH_ONLY_CHECKS].map((c) => c.id)).size).toBe(closeChecks().length + MONTH_ONLY_CHECKS.length);
+    expect(MONTH_ONLY_CHECKS.map((c) => [c.id, c.severity])).toEqual([['stt-unbilled', 'warn'], ['cash-unreconciled', 'warn'], ['negative-stock', 'warn']]);
   });
 
   it('makes the three registers blocking and baseline-aware with the subledger rule, the backlog and the cut-off warnings', () => {

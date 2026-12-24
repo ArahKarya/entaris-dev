@@ -14,6 +14,8 @@ export interface AleJournalMismatch {
   entryNumber: string | null;
   /** Stored date of the journal, or null for a missing journal. */
   date: Date | null;
+  /** One-year form, missing journal only: the earliest date of its ledger rows. */
+  ledgerDate?: Date;
   /** Journal status (Submitted, Cancelled, Draft) or null for a missing journal. */
   status: string | null;
   /** True when the journal is not in this fiscal year (another year, or gone) and only its ledger rows are tagged with it. */
@@ -95,6 +97,7 @@ interface Row {
   journal_id: string;
   entry_number: string | null;
   date: Date | null;
+  ledger_date: Date | null;
   status: string | null;
   journal_fy: string | null;
   fiscal_year_id: string | null;
@@ -139,7 +142,7 @@ async function queryMismatches(tx: Tx, scope: AleMismatchScope, limit?: number):
     ledger AS (
       SELECT ale.reference_id AS journal_id, ale.account_id,
              SUM(ale.debit) AS debit, SUM(ale.credit) AS credit,
-             MIN(ale.fiscal_year_id) AS fiscal_year_id, bool_or(fy.is_closed) AS closed
+             MIN(ale.fiscal_year_id) AS fiscal_year_id, bool_or(fy.is_closed) AS closed, MIN(ale.date) AS date
         FROM accounting_ledger_entries ale
         JOIN fiscal_years fy ON fy.id = ale.fiscal_year_id
        WHERE ale.reference_type = 'JournalEntry'
@@ -153,13 +156,13 @@ async function queryMismatches(tx: Tx, scope: AleMismatchScope, limit?: number):
                + ABS(COALESCE(l.credit, 0) - COALESCE(g.credit, 0))) AS difference,
              bool_or(g.journal_id IS NOT NULL) AS has_ledger,
              bool_or(COALESCE(g.closed, false)) AS ledger_closed,
-             MIN(g.fiscal_year_id) AS ledger_fy
+             MIN(g.fiscal_year_id) AS ledger_fy, MIN(g.date) AS ledger_date
         FROM lines l
         FULL OUTER JOIN ledger g ON g.journal_id = l.journal_id AND g.account_id = l.account_id
        GROUP BY COALESCE(l.journal_id, g.journal_id)
     ),
     facts AS (
-      SELECT d.journal_id, d.difference, d.has_ledger, d.ledger_closed,
+      SELECT d.journal_id, d.difference, d.has_ledger, d.ledger_closed, d.ledger_date,
              je.entry_number, je.date, je.status::text AS status, je.fiscal_year_id AS journal_fy,
              COALESCE(je.fiscal_year_id, d.ledger_fy) AS fiscal_year_id,
              (je.id IS NOT NULL) AS je_exists,
@@ -177,7 +180,7 @@ async function queryMismatches(tx: Tx, scope: AleMismatchScope, limit?: number):
         FROM classified c
         LEFT JOIN fiscal_years fy ON fy.id = c.fiscal_year_id
     )
-    SELECT journal_id, entry_number, date, status, journal_fy, fiscal_year_id, fiscal_year_name, year_closed,
+    SELECT journal_id, entry_number, date, ledger_date, status, journal_fy, fiscal_year_id, fiscal_year_name, year_closed,
            cause, difference::text AS difference,
            COUNT(*) OVER () AS total,
            COUNT(*) FILTER (WHERE year_closed) OVER () AS closed_total,
@@ -214,6 +217,7 @@ export async function findAleJournalMismatches(
       journalId: r.journal_id,
       entryNumber: r.entry_number,
       date: r.date,
+      ...(r.date === null && r.ledger_date && { ledgerDate: r.ledger_date }),
       status: r.status,
       otherYear: r.journal_fy !== scope,
       difference: new Prisma.Decimal(r.difference),
