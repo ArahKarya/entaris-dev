@@ -28,8 +28,10 @@ const SURGE_MIN_POSTINGS = 10;
 /** A state that lasts is told again after this many days. */
 const REPEAT_DAYS = 30;
 const MAX_NAMES = 5;
+/** Start of the key of the token alert; its business day follows. */
+const TOKENS_KEY = 'tokens:';
 
-/** Direct postings today against the average day before; `average` null = too little history. */
+/** Direct postings of a day (`today` on the card) against the average day before; `average` null = too little history. */
 export interface Surge { today: number; average: number | null; high: boolean }
 
 export interface AiraMonitor {
@@ -42,14 +44,14 @@ export interface AiraMonitor {
   surge: Surge;
 }
 
-async function surgeOf(now: Date): Promise<Surge> {
-  const today = businessToday(now);
+/** Surge of a business day, as far as it has gone at `now`. */
+async function surgeOf(day: string, now: Date): Promise<Surge> {
   const direct = (createdAt: Prisma.DateTimeFilter) => prisma.mcpCallLog.count({ where: { AND: [POSTED, { decision: 'allowed', createdAt }] } });
-  const count = await direct({ gte: startOfBusinessDay(today), lte: now });
+  const count = await direct({ gte: startOfBusinessDay(day), lt: startOfBusinessDay(addDays(day, 1)), lte: now });
   const first = (await prisma.mcpCallLog.aggregate({ _min: { createdAt: true } }))._min.createdAt;
-  const days = first ? Math.min(SURGE_DAYS, daysBetween(businessDayOf(first), today)) : 0;
+  const days = first ? Math.min(SURGE_DAYS, daysBetween(businessDayOf(first), day)) : 0;
   if (days < SURGE_MIN_DAYS) return { today: count, average: null, high: false };
-  const average = (await direct({ gte: startOfBusinessDay(addDays(today, -days)), lt: startOfBusinessDay(today) })) / days;
+  const average = (await direct({ gte: startOfBusinessDay(addDays(day, -days)), lt: startOfBusinessDay(day) })) / days;
   return { today: count, average, high: count >= SURGE_MIN_POSTINGS && count > SURGE_FACTOR * average };
 }
 
@@ -78,12 +80,21 @@ export async function readAiraMonitor(now: Date): Promise<AiraMonitor> {
     uncertain,
     pdfAvailable: existsSync(pdfBundlePath()),
     expiringTokens: await expiringTokens(now),
-    surge: await surgeOf(now),
+    surge: await surgeOf(businessToday(now), now),
   };
 }
 
 /** `key` names the state: one notification each. */
-interface Alert { key: string; title: string; message: string; link?: string }
+interface Alert {
+  key: string;
+  title: string;
+  message: string;
+  link?: string;
+  /** Text for Telegram when the message holds something a person typed. */
+  telegramMessage?: string;
+  /** Tokens the alert is about, each with its last day. */
+  tokens?: string[];
+}
 
 function registryAlert({ loaded, skipped }: RegistryState): Alert[] {
   if (loaded === 0) {
@@ -98,37 +109,69 @@ function registryAlert({ loaded, skipped }: RegistryState): Alert[] {
   }];
 }
 
-function surgeAlert({ today, average, high }: Surge, day: string): Alert[] {
+function surgeAlert({ today: count, average, high }: Surge, day: string, isToday: boolean): Alert[] {
   if (!high) return [];
   const usual = (average ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 1 });
   return [{
     key: `surge:${day}`,
     title: 'Posting langsung AIRA melonjak',
-    message: `Agen sudah memposting langsung ${today} kali hari ini; biasanya ${usual} per hari. Tidak ada yang dihentikan. Periksa riwayat panggilan bila ini tidak Anda duga.`,
+    message: isToday
+      ? `Agen sudah memposting langsung ${count} kali hari ini; biasanya ${usual} per hari. Tidak ada yang dihentikan. Periksa riwayat panggilan bila ini tidak Anda duga.`
+      : `Agen memposting langsung ${count} kali pada ${dayText(day, true)}; biasanya ${usual} per hari. Tidak ada yang dihentikan. Periksa riwayat panggilan bila ini tidak Anda duga.`,
     link: `/settings?tab=agentic&posted=true&startDate=${day}&endDate=${day}`,
+  }];
+}
+
+/**
+ * One alert for all tokens not told yet with this last day, at most once a business day: anyone with
+ * rbac.manage makes, names and extends tokens, so they decide neither how often the bot writes to
+ * super-admins nor what it says on Telegram.
+ */
+async function tokenAlert(now: Date): Promise<Alert[]> {
+  const expiring = (await expiringTokens(now)).map(({ id, name, expiresAt }) => ({ name, day: businessDayOf(expiresAt), tag: `${id}:${businessDayOf(expiresAt)}` }));
+  if (!expiring.length) return [];
+  const earlier = await prisma.notification.findMany({
+    where: { type: AIRA_MONITOR_TYPE, createdAt: { gt: new Date(now.getTime() - REPEAT_DAYS * DAY_MS) }, metadata: { path: ['key'], string_starts_with: TOKENS_KEY } },
+    distinct: ['metadata'],
+    select: { metadata: true },
+  });
+  const told = new Set(earlier.flatMap((n) => (n.metadata as { tokens?: string[] } | null)?.tokens ?? []));
+  const fresh = expiring.filter((t) => !told.has(t.tag));
+  if (!fresh.length) return [];
+  const advice = 'Sesudah itu semua panggilannya ditolak. Buat token baru di Pengaturan > AIRA (MCP), pasang di engine AIRA, lalu cabut yang lama.';
+  const names = fresh.slice(0, MAX_NAMES).map((t) => `Token "${t.name}" berlaku sampai ${dayText(t.day, true)}`).join('; ');
+  const title = `${fresh.length > 1 ? `${fresh.length} token` : 'Token'} AIRA hampir habis`;
+  return [{
+    key: `${TOKENS_KEY}${businessToday(now)}`,
+    title,
+    message: `${names}${fresh.length > MAX_NAMES ? `; dan ${fresh.length - MAX_NAMES} token lainnya` : ''}. ${advice}`,
+    telegramMessage: `${fresh.length} token AIRA habis dalam ${TOKEN_NOTICE_DAYS} hari, yang pertama pada ${dayText(fresh[0].day, true)}. ${advice}`,
+    tokens: fresh.map((t) => t.tag),
   }];
 }
 
 /** Tells the super-admins what is new since the last run; returns how many alerts went out. The scheduler holds a lock around it. */
 export async function runAiraMonitor(now: Date = new Date()): Promise<number> {
+  const today = businessToday(now);
+  const yesterday = addDays(today, -1);
   const alerts: Alert[] = [
     ...registryAlert(registryState()),
-    ...(await expiringTokens(now)).map((t) => ({
-      key: `token:${t.id}:${t.expiresAt.toISOString()}`,
-      title: 'Token AIRA hampir habis',
-      message: `Token "${t.name}" berlaku sampai ${dayText(businessDayOf(t.expiresAt), true)}. Sesudah itu semua panggilannya ditolak. Buat token baru di Pengaturan > AIRA (MCP), pasang di engine AIRA, lalu cabut yang lama.`,
-    })),
-    ...surgeAlert(await surgeOf(now), businessToday(now)),
+    ...(await tokenAlert(now)),
+    // Yesterday too: no run saw what was posted between the last one and midnight.
+    ...surgeAlert(await surgeOf(yesterday, now), yesterday, false),
+    ...surgeAlert(await surgeOf(today, now), today, true),
   ];
   if (!alerts.length) return 0;
   const userIds = await activeSuperAdminIds();
   let sent = 0;
-  for (const { key, title, message, link = '/settings?tab=agentic' } of alerts) {
+  for (const { key, title, message, link = '/settings?tab=agentic', telegramMessage, tokens } of alerts) {
     const told = await prisma.notification.findFirst({
       where: { type: AIRA_MONITOR_TYPE, createdAt: { gt: new Date(now.getTime() - REPEAT_DAYS * DAY_MS) }, metadata: { path: ['key'], equals: key } },
       select: { id: true },
     });
-    if (!told && (await notifyUsers(prisma, { userIds, type: AIRA_MONITOR_TYPE, title, message, metadata: { key, link } })) > 0) sent += 1;
+    if (told) continue;
+    const metadata = { key, link, ...(tokens ? { tokens } : {}) };
+    if ((await notifyUsers(prisma, { userIds, type: AIRA_MONITOR_TYPE, title, message, metadata }, { telegramMessage })) > 0) sent += 1;
   }
   return sent;
 }

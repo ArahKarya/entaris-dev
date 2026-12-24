@@ -4262,7 +4262,7 @@ model McpCallLog {
   resultJson     Json?    @map("result_json")
   /// `ref` dari actor assertion (panel chat: `<sessionId>:<turnId>`), untuk korelasi panggilan per giliran
   ref            String?
-  /// petunjuk kartu hasil (kind/title/href/summary) yang diturunkan dari hasil tool; bukan hasil mentah
+  /// petunjuk kartu hasil (kind/title/href/summary) yang diturunkan dari hasil tool; bukan hasil mentah; dikosongkan bersama result_json
   card           Json?
   /// Document of a successful write, from the route's answer (mcp/postedFacts.ts); NULL = not known. amount 0 without a document = nothing was posted
   docId          String?  @map("doc_id")

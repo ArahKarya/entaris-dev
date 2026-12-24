@@ -24,6 +24,14 @@ vi.mock('../../ai/registry', async (original) => {
     loadRegistry: () => (registry.skipped ? { ...real.loadRegistry(), result: { ...real.loadRegistry().result, skipped: registry.skipped } } : real.loadRegistry()),
   };
 });
+/** Messages to linked personal Telegram accounts; none leaves the test. */
+const telegram = vi.hoisted(() => ({ sent: [] as { title: string; message: string }[] }));
+vi.mock('../../services/telegramService', async (original) => ({
+  ...(await original<typeof import('../../services/telegramService')>()),
+  isPersonalTelegramOn: async () => true,
+  pushTelegram: async () => undefined,
+  pushTelegramToUser: async (m: { title: string; message: string }) => { telegram.sent.push(m); },
+}));
 
 import { hashArgs } from '../../mcp/callLog';
 import { purgeCallHistory } from '../../mcp/callRetention';
@@ -31,6 +39,8 @@ import { forgetReadiness } from '../../mcp/readiness';
 import { controlToolsOf } from '../../mcp/toolPolicy';
 import { DECISION_TEXT } from '../../services/airaDailySummary';
 import { AIRA_MONITOR_TYPE, runAiraMonitor } from '../../services/airaMonitor';
+import { createPaymentFlowWorld } from '../helpers/paymentFlowFixture';
+import { piServiceLine } from '../helpers/purchaseFlowFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
 
@@ -49,6 +59,7 @@ beforeEach(() => {
   vi.setSystemTime(wib('10 09:00'));
   Object.assign(registry, { skipped: null, empty: false });
   mcp.fault = null;
+  telegram.sent = [];
   forgetReadiness();
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -107,12 +118,58 @@ d('Monitoring of the AIRA layer', () => {
     expect((await mcp.call(token, 'party_create', create)).body).toEqual({ ...first, replayed: true });
 
     vi.setSystemTime(Date.now() + 2 * DAY_MS);
+    expect(await tx.mcpCallLog.findFirst({ where: { tool: 'je_create' } })).toMatchObject({ card: { kind: 'approval' } });
     expect(await purgeCallHistory(new Date())).toEqual({ emptied: 2, deleted: 0 });
+    // The card repeats parts of the answer, so it goes with it.
+    expect((await tx.mcpCallLog.findMany()).filter((r) => r.resultJson ?? r.card)).toEqual([]);
     const again = (await mcp.call(token, 'party_create', create)).body;
     expect(again).toMatchObject({ ok: true, status: 201, replayed: true, data: { id: first.data.id }, keterangan: expect.stringContaining(`dijalankan pada ${Y}-03-10 dan tidak dijalankan lagi`) });
     expect(await tx.party.count({ where: { name: made.name } })).toBe(1);
     expect((await mcp.call(clerk, 'je_create', entry)).body).toMatchObject({ status: 'pending_approval', approvalId: waiting.approvalId, replayed: true, keterangan: expect.stringContaining('diajukan') });
     expect((await mcp.call(token, 'party_create', { ...party('lain'), idempotencyKey: 'buat-1' })).body.code).toBe('IDEMPOTENCY_KEY_REUSED');
+  }), 60_000);
+
+  it('a call that only asked for approval of a document is never repeated as carried out', world(async ({ tx }) => {
+    const w = await createPaymentFlowWorld(tx, Y);
+    const clerk = await airaAccountant(tx, 'direct');
+    const token = await mcpToken(clerk);
+    const bill = {
+      date: `${Y}-03-10`, partyId: w.supplierA.id, idempotencyKey: 'faktur-1',
+      items: [piServiceLine(w.accounts.expense.id, { itemName: 'IT-13O2 jasa', rate: 1_000, timbanganDiterima: 1 })],
+    };
+    const first = (await mcp.call(token, 'pi_create', bill)).body;
+    expect(first).toMatchObject({ ok: true, status: 202, diteruskan_ke_persetujuan: true });
+    // An AIRA request that was approved and whose route then asked for approval of the document.
+    const forwarded = await tx.approvalRequest.create({ data: {
+      documentType: 'ai_tool:je_create', requestedBy: clerk.userId, status: 'Approved', payload: { tool: 'je_create', args: {}, result: { status: 202, approvalId: first.approvalId } },
+    } });
+    const entry = { date: `${Y}-03-10`, narration: 'IT-13O2', items: [] };
+    await tx.mcpCallLog.create({ data: row(token, clerk, new Date(), {
+      decision: 'queued', httpStatus: 202, docNumber: null, amount: null, approvalId: forwarded.id, argsHash: hashArgs(entry), idempotencyKey: `${clerk.userId}:jurnal-2`, resultJson: { status: 'pending_approval' },
+    }) });
+
+    vi.setSystemTime(Date.now() + 8 * DAY_MS);
+    expect((await purgeCallHistory(new Date())).emptied).toBe(2);
+    for (const [tool, args] of [['pi_create', bill], ['je_create', { ...entry, idempotencyKey: 'jurnal-2' }]] as const) {
+      const { body } = await mcp.call(token, tool, args);
+      expect(body, tool).toMatchObject({ ok: true, status: 202, data: { pendingApproval: true }, diteruskan_ke_persetujuan: true, approvalId: first.approvalId, replayed: true });
+      expect(body.keterangan).toContain('belum tercatat sampai permintaan itu disetujui. Periksa dengan appr_requests_list');
+      expect(body.keterangan).not.toContain('sudah dijalankan');
+    }
+    expect(await tx.approvalRequest.count({ where: { requestedBy: clerk.userId, documentType: 'PurchaseInvoice' } })).toBe(1);
+  }), 60_000);
+
+  it('a failed call that a person closed as recorded, however late, is repeated as recorded and not with its 500', world(async ({ tx, admin, token }) => {
+    const create = { ...party('ditutup'), idempotencyKey: 'tutup-1' };
+    mcp.fault = { kind: 'error', path: '/parties' };
+    expect((await mcp.call(token, 'party_create', create)).body.needs_check).toBe(true);
+    const { id } = await tx.mcpCallLog.findFirstOrThrow({ where: { tool: 'party_create' } });
+    vi.setSystemTime(Date.now() + 9 * DAY_MS);
+    expect((await mcp.api(admin, 'POST', `/ai/mcp/calls/${id}/resolve`, { outcome: 'sudah_tercatat' })).status).toBe(200);
+    await purgeCallHistory(new Date());
+    expect(await tx.mcpCallLog.findUnique({ where: { id } })).toMatchObject({ httpStatus: 500, resultJson: null });
+    expect((await mcp.call(token, 'party_create', create)).body).toMatchObject({ ok: true, status: 200, replayed: true, keterangan: expect.stringContaining('dinyatakan sudah tercatat') });
+    expect(await tx.party.count({ where: { name: create.name } })).toBe(1);
   }), 60_000);
 
   it('rows go after 12 months, but not a call whose outcome nobody has settled', world(async ({ tx, admin, token }) => {
@@ -172,6 +229,47 @@ d('Monitoring of the AIRA layer', () => {
     expect((await alertsOf(tx, admin))[0].isRead).toBe(false);
     await mcp.api(admin, 'PATCH', `/notifications/${alert.id}/read`);
     expect((await alertsOf(tx, admin))[0].isRead).toBe(true);
+  }), 60_000);
+
+  it('a surge just before midnight is told after midnight, once', world(async ({ tx, admin, token }) => {
+    const past = Array.from({ length: 14 }, (_, i) => new Date(wib('10 09:00').getTime() - (i + 1) * DAY_MS));
+    await tx.mcpCallLog.createMany({ data: past.flatMap((at) => Array.from({ length: 4 }, () => row(token, admin, at))) });
+    expect(await runAiraMonitor(wib('10 23:50'))).toBe(0);
+    await tx.mcpCallLog.createMany({ data: Array.from({ length: 200 }, () => row(token, admin, wib('10 23:55'))) });
+    expect([await runAiraMonitor(wib('11 00:00')), await runAiraMonitor(wib('11 00:10'))]).toEqual([1, 0]);
+    expect(await alertsOf(tx, admin)).toEqual([expect.objectContaining({
+      message: expect.stringContaining('200 kali pada 10 Mar 2614; biasanya 4 per hari.'), metadata: { key: `surge:${Y}-03-10`, link: `/settings?tab=agentic&posted=true&startDate=${Y}-03-10&endDate=${Y}-03-10` },
+    })]);
+  }), 60_000);
+
+  it('expiring tokens share one alert a day, and Telegram never repeats a name someone typed', world(async ({ tx, admin }) => {
+    await tx.user.update({ where: { id: admin.userId }, data: { telegramChatId: 'it-13o2' } });
+    const expiring = async (name: string, expiresAt: Date) => {
+      const { id } = await mcpToken(admin);
+      return tx.mcpToken.update({ where: { id }, data: { name, expiresAt } });
+    };
+    const lure = 'Masuk lagi: entaris-login.example/a';
+    const first = await expiring(lure, wib('11 09:00'));
+    for (let i = 0; i < 6; i++) await expiring(`IT-13O2 ${i}`, wib('12 09:00'));
+    expect(await runAiraMonitor(wib('10 09:00'))).toBe(1);
+    const [alert] = await alertsOf(tx, admin);
+    expect(alert).toMatchObject({ title: '7 token AIRA hampir habis', message: expect.stringContaining(`Token "${lure}" berlaku sampai 11 Mar 2614`) });
+    expect(alert.message).toContain('dan 2 token lainnya');
+    await vi.waitFor(() => expect(telegram.sent).toHaveLength(1));
+    expect(telegram.sent[0].message).toContain('7 token AIRA');
+    expect(JSON.stringify(telegram.sent)).not.toContain('entaris-login');
+
+    // Another minute of the same day is nothing new; a new token waits for the next day.
+    await tx.mcpToken.update({ where: { id: first.id }, data: { expiresAt: wib('11 09:01') } });
+    vi.setSystemTime(wib('11 08:00'));
+    expect(await runAiraMonitor(new Date())).toBe(0);
+    await expiring('IT-13O2 baru', wib('13 09:00'));
+    expect(await runAiraMonitor(new Date())).toBe(1);
+    await expiring('IT-13O2 susulan', wib('13 09:00'));
+    expect(await runAiraMonitor(new Date())).toBe(0);
+    vi.setSystemTime(wib('12 08:00'));
+    expect([await runAiraMonitor(new Date()), await runAiraMonitor(new Date())]).toEqual([1, 0]);
+    expect((await alertsOf(tx, admin)).slice(1).map((n) => n.message)).toEqual([expect.stringContaining('"IT-13O2 baru"'), expect.stringContaining('"IT-13O2 susulan"')]);
   }), 60_000);
 
   it('a history of two days, or a handful of postings, is no surge', world(async ({ tx, admin, token }) => {

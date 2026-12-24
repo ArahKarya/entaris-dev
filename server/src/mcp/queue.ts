@@ -171,6 +171,12 @@ export function pickRef(data: unknown): { id?: string; number?: string } {
   return { id: typeof inner.id === 'string' ? inner.id : undefined, number };
 }
 
+/** Id of the document request that the route of an approved AIRA request made (202). */
+export async function forwardedRequestOf(approvalId: string): Promise<string | undefined> {
+  const request = await prisma.approvalRequest.findUnique({ where: { id: approvalId }, select: { payload: true } });
+  return (request?.payload as QueuedToolPayload | null | undefined)?.result?.approvalId;
+}
+
 /**
  * The audit row of an agent call that versions 4.2.x carried out for this approval request or call log
  * row. Those versions audit refused answers too, so only a stored 2xx status proves that it ran; rows

@@ -20,9 +20,9 @@ import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './me
 import { nextStepsFor } from './nextSteps';
 import { IDEMPOTENT_REPLAY } from './resentCalls';
 import { effectiveUserTier } from './policy';
-import { postedFacts, type PostedFacts } from './postedFacts';
+import { closedAsRecorded, postedFacts, type PostedFacts } from './postedFacts';
 import { buildPreview } from './preview';
-import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
+import { forwardedRequestOf, isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, rowsIn, type AgentResult } from './resultFormat';
 import { RESULT_KEPT_DAYS } from './callRetention';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
@@ -248,14 +248,27 @@ function withFields(result: AgentResult, fields: Record<string, unknown>): Agent
 }
 
 /** What the history still knows of an answer whose text was removed (mcp/callRetention.ts), so the agent does not take the repeat for a new call. */
-function forgottenAnswer(row: McpCallLog): Record<string, unknown> {
+async function forgottenAnswer(row: McpCallLog): Promise<Record<string, unknown>> {
+  const day = businessDayOf(row.createdAt);
+  const gone = `Isi jawabannya hanya disimpan ${RESULT_KEPT_DAYS} hari; baca datanya dengan tool baca. Untuk transaksi baru pakai idempotencyKey baru.`;
+  if (row.httpStatus === 202) {
+    // The route made a request for approval of the document and recorded nothing.
+    const approvalId = (row.decision === 'queued' && row.approvalId && (await forwardedRequestOf(row.approvalId))) || row.approvalId;
+    return {
+      ok: true, status: 202, data: { pendingApproval: true }, diteruskan_ke_persetujuan: true, ...(approvalId ? { approvalId } : {}),
+      keterangan: `Panggilan ini pada ${day} diteruskan ke persetujuan dokumen dan tidak dijalankan lagi: datanya belum tercatat sampai permintaan itu disetujui. Periksa dengan ${APPROVAL_LIST_TOOL} apakah sudah disetujui atau ditolak. ${gone}`,
+    };
+  }
+  if (closedAsRecorded(row) && (row.httpStatus ?? 500) >= 300) {
+    return { ok: true, status: 200, data: null, keterangan: `Panggilan pada ${day} ini sudah diperiksa di Entaris dan dinyatakan sudah tercatat; tidak dijalankan lagi. ${gone}` };
+  }
   const queued = row.decision === 'queued' && row.httpStatus === null; // a status = approved and carried out since
   return {
     ok: true,
     status: row.httpStatus ?? (queued ? 'pending_approval' : 200),
     data: row.docId || row.docNumber ? { id: row.docId, nomor: row.docNumber } : null,
     ...(row.approvalId ? { approvalId: row.approvalId } : {}),
-    keterangan: `Panggilan ini sudah ${queued ? 'diajukan untuk disetujui' : 'dijalankan'} pada ${businessDayOf(row.createdAt)} dan tidak dijalankan lagi. Isi jawabannya hanya disimpan ${RESULT_KEPT_DAYS} hari; baca datanya dengan tool baca. Untuk transaksi baru pakai idempotencyKey baru.`,
+    keterangan: `Panggilan ini sudah ${queued ? 'diajukan untuk disetujui' : 'dijalankan'} pada ${day} dan tidak dijalankan lagi. ${gone}`,
   };
 }
 
@@ -282,7 +295,7 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
     await settleRecorded(claim.row, { ...fate, result });
     stored = result.structured;
   }
-  const body = { ...(stored ?? forgottenAnswer(claim.row)), replayed: true };
+  const body = { ...(stored ?? (await forgottenAnswer(claim.row))), replayed: true };
   return { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: IDEMPOTENT_REPLAY };
 }
 
