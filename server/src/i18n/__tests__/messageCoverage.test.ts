@@ -140,7 +140,8 @@ const IGNORED = new Set<string>([
   '{0}: only the {1} rows take a counter account',
   '{0} is no longer a paid request without a settlement',
   '{0} is named as the closing journal of {1} and {2}; it can settle only one request',
-  '{0} ({1}) does not fit next to {2}: the ledger holds more for these requests than their closing journals took off',
+  '{0} depends on rows that are not written: {1}; skip it as well, or approve them',
+  '{0}: linking {1} changes this rest; link it first and decide the rest in the next dry run',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */

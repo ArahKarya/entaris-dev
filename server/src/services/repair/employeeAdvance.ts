@@ -5,7 +5,7 @@
 //   OPENING-<user id>-<YYYYMMDD>   an employee owes part of the money nobody is named for
 //   PR-<request id>                a paid advance without a settlement status is opened, or linked to the journal
 //                                  that closed it by hand (employeeAdvanceClosing.ts)
-//   REST-<account id>              the difference no other row explains
+//   REST-<account id>[-closed]     the difference no other row explains; what a closed year left has its own row
 // The first four post nothing and touch no journal or ledger row, so a closed year does not stop them; the
 // OPENING service refuses a closed year by itself.
 import { Prisma } from '@prisma/client';
@@ -18,9 +18,13 @@ import { CASH_BOOK_ADVANCE_EXCEEDED, loadAdvanceMovements, loadEmployeeRefs, res
 import { compareAdvanceAccounts, type AdvanceAccountRow } from '../employeeAdvanceCheck';
 import { loadAdvanceFacts, type AdvanceFacts, type RequestAdvance } from '../employeeAdvanceLedger';
 import { peekAdvanceOpening, peekOpeningDay } from '../employeeAdvanceOpening';
+import { sourceKeys } from '../ledger/journalSource';
 import { accountHolding, loadRoleTrail, openingHolding, type RoleTrail } from '../ledger/roleAccountTrail';
 import { ADVANCE_KEY, OPENING_KEY, REQUEST_KEY, REST_KEY, RETURN_KEY, type AdvanceAnswers } from './employeeAdvanceAnswers';
-import { closesRequest, creditsSince, linkFits, loadUnexplainedCredits, matchingReturns, type UnexplainedCredit } from './employeeAdvanceClosing';
+import { closesRequest, creditsSince, loadUnexplainedCredits, namelessReturns, type UnexplainedCredit } from './employeeAdvanceClosing';
+import { findUnfinishedRuns, takesDecision } from './repairApproval';
+import { loadRun, loadRunItems } from './repairAudit';
+import { loadRepairDecisions } from './repairDecisions';
 import { loadRegisterBaseline, registerImpactOf, type RegisterBaseline, type RegisterChange } from './repairImpact';
 import { repairDate } from './repairJournal';
 import { periodStatusNoLock, rowFingerprint, type ImpactRow, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx } from './repairPlan';
@@ -188,54 +192,83 @@ function asRefusal(err: unknown): BusinessError {
 
 const FOR_REQUEST = { status: 'PAID', settlementStatus: null } as const;
 
-/** Why the advance of a request cannot be opened or linked as one amount, or null. */
+/** Why the advance of a request cannot be opened or linked as one amount, or null. Nothing waits for such a row: the script has no decision for it. */
 function notOneAdvance(advances: readonly RequestAdvance[], total: Decimal): [string, string] | null {
-  if (advances.length === 0) return ['no-advance-payment', 'paid without an active journal on an advance account: cancel the payment and pay again'];
-  if (advances.length > 1 || !advances[0].amount.eq(total)) return ['advance-not-whole', 'only part of the payment is an advance, and a settlement clears the whole request: correct it with a journal (11.G1)'];
+  if (advances.length === 0) return ['no-advance-payment', 'paid without an active journal on an advance account: cancel the payment and pay again; in a closed year it stays as it is'];
+  if (advances.length > 1 || !advances[0].amount.eq(total)) return ['advance-not-whole', 'only part of the payment is an advance, and a settlement clears the whole request: clear that part with a journal (11.G1) or as what is left of the account; the request itself stays in this report'];
   return advances[0].cleared.length > 0 ? ['already-cleared', 'a journal in force already clears it; the settlement status was lost'] : null;
 }
 
-/** A request the accountant decides: the journals that fit it exactly are offered by number. */
-async function heldBack(tx: Tx, r: RequestAdvance, credits: readonly UnexplainedCredit[], returns: readonly string[], w: PlanWorld): Promise<Verdict> {
+/** A request the accountant decides: the journals that fit it exactly are offered by number, unless one was taken back by hand. */
+function heldBack(r: RequestAdvance, credits: readonly UnexplainedCredit[], returns: readonly PostedAdvanceRow[], w: PlanWorld): Verdict {
   const difference = dec(w.diffs.get(accountHolding(w.trail, r, w.today))?.difference ?? 0);
   const whole = credits.filter((c) => closesRequest(r, c, w.trail));
-  const fitting: UnexplainedCredit[] = [];
-  for (const c of whole) if (linkFits(difference, r.amount, await differenceOn(tx, c.accountId, addDays(c.day, -1)))) fitting.push(c);
-  const found = shorten([...credits.map((c) => `${c.number} ${c.day} ${c.amount.toFixed(2)}`), ...returns.map((n) => `cash book ${n}`)]);
-  const why = fitting.length > 0 ? 'link-closing takes the journal that closed this advance, for its whole amount'
-    : whole.length > 0 ? 'the journal of this amount was taken back since: linking it would move the account away from the register'
-      : 'no hand-made journal credits exactly this amount on the account of the advance, so none can be linked';
+  const fitting = whole.filter((c) => !c.mirroredBy?.takesBack);
+  const again = fitting.filter((c) => c.mirroredBy).map((c) => `${c.mirroredBy!.number} took ${c.number} back or is a new advance`);
+  const found = shorten([
+    ...credits.map((c) => `${c.number} ${c.day} ${c.amount.toFixed(2)}`), ...returns.map((c) => `cash book ${c.number} ${c.day} ${c.amount.abs().toFixed(2)}`),
+  ]);
+  const why = [
+    fitting.length > 0 ? `link-closing takes the journal that closed this advance, for its whole amount; the account, now ${difference.toFixed(2)} off the register, is then ${difference.plus(r.amount).toFixed(2)} off`
+      : whole.length > 0 ? `the journal of this amount was taken back: ${whole.map((c) => `${c.number} by ${c.mirroredBy!.number}`).join(', ')}`
+        : 'no hand-made journal credits exactly this amount on the account of the advance, so none can be linked',
+    ...(again.length > 0 ? [`check first: ${again.join(', ')}`] : []),
+    ...(returns.length > 0 ? ['a cash book return without an employee may belong to it: name the RET- rows first'] : []),
+  ].join('; ');
   return {
-    cls: 'review', cause: fitting.length > 0 ? 'closed-by-hand' : whole.length > 0 ? 'register-worsens' : 'closing-unclear',
+    cls: 'review', cause: fitting.length > 0 ? 'closed-by-hand' : whole.length > 0 ? 'closing-taken-back' : 'closing-unclear',
     choices: ['skip', OPEN, ...fitting.map((c) => `${LINK}${c.number}`)],
     reason: `credited since the payment: ${found}; ${why}. open lets it be settled, which credits the account again: only when none of these closed it`,
   };
+}
+
+/** Journals a run of this script without an end has linked: the one that is writing now, or the one --resume goes on with. */
+async function linkedByOpenRuns(tx: Tx): Promise<string[]> {
+  const out: string[] = [];
+  for (const runId of await findUnfinishedRuns(tx, EMPLOYEE_ADVANCE_SCRIPT)) {
+    const run = await loadRun(tx, runId);
+    const items = run ? await loadRunItems(tx, run) : [];
+    out.push(...items.flatMap((i) => (i.undo?.kind === 'unlink-request-journal' ? [String(i.undo.journalId)] : [])));
+  }
+  return out;
+}
+
+const REQUEST_SELECT = {
+  id: true, number: true, purpose: true, totalAmount: true, paymentDate: true, journalEntryId: true, requester: { select: { username: true, fullName: true } },
+  lines: { select: { expenseAccountId: true } }, journalEntry: { select: { status: true, items: { where: { debit: { gt: 0 } }, select: { accountId: true } } } },
+} satisfies Prisma.PaymentRequestSelect;
+
+/** Paid as an expense, on the accounts of its own lines: its type became an advance type later, and there is no advance. */
+function paidAsExpense({ lines, journalEntry }: Prisma.PaymentRequestGetPayload<{ select: typeof REQUEST_SELECT }>): boolean {
+  const own = lines.map((l) => l.expenseAccountId);
+  return !!journalEntry && journalEntry.status !== 'Cancelled' && journalEntry.items.length > 0 && journalEntry.items.every((i) => own.includes(i.accountId));
 }
 
 /** Paid advance requests without a settlement status; the register counts them in full, so opening one changes no difference. */
 async function requestRows(tx: Tx, w: PlanWorld): Promise<RepairPlanRow[]> {
   const known = w.facts.requests.filter((r) => r.settlementStatus === null);
   const requests = await tx.paymentRequest.findMany({
-    where: { ...FOR_REQUEST, OR: [{ type: { kind: { in: ['CASH_ADVANCE', 'TRAVEL'] } } }, { id: { in: known.map((r) => r.id) } }] },
-    select: { id: true, number: true, purpose: true, totalAmount: true, paymentDate: true, journalEntryId: true, requester: { select: { username: true, fullName: true } } }, orderBy: { id: 'asc' },
+    where: { ...FOR_REQUEST, OR: [{ type: { kind: { in: ['CASH_ADVANCE', 'TRAVEL'] } } }, { id: { in: known.map((r) => r.id) } }] }, select: REQUEST_SELECT, orderBy: { id: 'asc' },
   });
-  const credits = await loadUnexplainedCredits(tx, w.facts);
+  const credits = await loadUnexplainedCredits(tx, w.facts, await linkedByOpenRuns(tx));
   const out: RepairPlanRow[] = [];
   for (const p of requests) {
     const advances = known.filter((r) => r.id === p.id);
     const day = advances[0]?.day ?? businessDayOf(p.paymentDate ?? w.now);
-    if (!w.inScope(day)) continue;
+    if (!w.inScope(day) || (advances.length === 0 && paidAsExpense(p))) continue;
     const problem = notOneAdvance(advances, dec(p.totalAmount));
-    const [mine, returns] = problem ? [[], []] : [creditsSince(advances[0], credits), matchingReturns(advances[0], w.facts)];
+    const [mine, returns] = problem ? [[], []] : [creditsSince(advances[0], credits), namelessReturns(advances[0], w.facts)];
     const { cls, cause, choices, reason }: Verdict = problem ? { cls: 'review', cause: problem[0], reason: problem[1] }
-      : mine.length + returns.length > 0 ? await heldBack(tx, advances[0], mine, returns, w)
+      : mine.length + returns.length > 0 ? heldBack(advances[0], mine, returns, w)
         : { cls: 'repair', cause: 'no-closing-journal', reason: null };
-    const holding = problem ? null : accountHolding(w.trail, advances[0], w.today);
+    const holding = advances.length > 0 ? accountHolding(w.trail, advances[0], w.today) : null;
     const link = choices?.some((c) => c.startsWith(LINK)) ?? false;
     out.push({
       key: `${REQUEST_KEY}${p.id}`, cls, cause, action: 'settlement', ...await baseRow(w, day), amount: money(p.totalAmount), choices,
-      impact: holding ? impactOf(w.at, registerChange(holding, link ? dec(p.totalAmount).negated() : new Decimal(0))) : undefined,
-      fingerprint: rowFingerprint(cls, 'settlement', [p.id, p.journalEntryId, p.totalAmount, day, cause, mine.map((c) => [c.journalId, c.amount]), returns, choices ?? []]),
+      impact: holding && !problem ? impactOf(w.at, registerChange(holding, link ? dec(p.totalAmount).negated() : new Decimal(0))) : undefined,
+      fingerprint: rowFingerprint(cls, 'settlement', [
+        p.id, p.journalEntryId, p.totalAmount, day, cause, mine.map((c) => [c.journalId, c.amount, c.mirroredBy?.number ?? null]), returns.map((c) => [c.id, c.amount]), choices ?? [],
+      ]),
       detail: {
         as_of: w.today, document: p.number, date: day, accounts: holding && (w.accounts.get(holding) ?? holding), account_id: holding, employee: p.requester.username, employee_name: p.requester.fullName,
         purpose: p.purpose, reason,
@@ -245,44 +278,101 @@ async function requestRows(tx: Tx, w: PlanWorld): Promise<RepairPlanRow[]> {
   return out;
 }
 
-// ---- what is left per account ----
-
-/** The closed year whose end already had the whole difference; null when it arose, or changed, since. */
-async function closedOrigin(tx: Tx, accountId: string, rest: Decimal, today: string): Promise<string | null> {
-  const closed = (await tx.fiscalYear.findMany({ where: { isClosed: true } })).map((y) => ({ name: y.name, end: fiscalYearRange(y).endDay })).filter((y) => y.end < today);
-  const last = closed.sort((a, b) => a.end.localeCompare(b.end)).at(-1);
-  return last && (await differenceOn(tx, accountId, last.end)).eq(rest) ? last.name : null;
+/** The rows without those a finished run left on `skip` for the same cause: the accountant has seen them, so the rest of their account waits no longer. */
+async function withoutSkipped(tx: Tx, rows: readonly RepairPlanRow[]): Promise<RepairPlanRow[]> {
+  if (rows.length === 0) return [];
+  const decided = await loadRepairDecisions(tx, EMPLOYEE_ADVANCE_SCRIPT, { unfinished: 'ignore' });
+  return rows.filter((r) => decided.get(r.key)?.decision !== 'skip' || decided.get(r.key)?.detail.cause !== r.cause);
 }
 
-/** What may be done about the rest of an account; `origin` = the closed year it comes from. */
-function restVerdict(diff: AdvanceAccountRow, rest: Decimal, stopped: PeriodStatus['cls'], origin: string | null, waiting: readonly string[]): Verdict {
+// ---- what is left per account ----
+
+/** Kinds of the journals of the REST- rows. */
+export const REST_KIND = { closed: 'register-closed', open: 'register' } as const;
+
+export interface RestParts {
+  /** What the end of the last closed year already had, less what this script has corrected of it since. */
+  closed: Decimal;
+  /** What came since. */
+  open: Decimal;
+  /** The last closed year; null without one. */
+  year: string | null;
+}
+
+/** Splits a difference by where it comes from; the closed part has the sign of the rest and is never larger. */
+export async function restParts(tx: Tx, accountId: string, rest: Decimal, today: string): Promise<RestParts> {
+  const closedYears = (await tx.fiscalYear.findMany({ where: { isClosed: true } })).map((y) => ({ name: y.name, end: fiscalYearRange(y).endDay })).filter((y) => y.end < today);
+  const last = closedYears.sort((a, b) => a.end.localeCompare(b.end)).at(-1);
+  if (!last) return { closed: new Decimal(0), open: rest, year: null };
+  const corrected = await tx.journalItem.aggregate({
+    where: {
+      accountId,
+      journalEntry: {
+        status: 'Submitted', date: { gte: startOfBusinessDay(addDays(last.end, 1)) },
+        sourceKey: { startsWith: `${sourceKeys.repair(EMPLOYEE_ADVANCE_SCRIPT, REST_KIND.closed, accountId)}-` },
+      },
+    },
+    _sum: { debit: true, credit: true },
+  });
+  const atEnd = (await differenceOn(tx, accountId, last.end)).plus(dec(corrected._sum.debit ?? 0)).minus(dec(corrected._sum.credit ?? 0));
+  const closed = closedShare(atEnd, rest);
+  return { closed, open: rest.minus(closed), year: last.name };
+}
+
+/** The share of `rest` that was there as `atEnd` already. */
+export function closedShare(atEnd: Decimal, rest: Decimal): Decimal {
+  if (atEnd.times(rest).lte(0)) return new Decimal(0);
+  return atEnd.abs().lt(rest.abs()) ? atEnd : rest;
+}
+
+interface AccountRequests {
+  /** Requests on the account to decide first. */
+  waiting: readonly RepairPlanRow[];
+  /** Requests left as they are: skipped by a finished run, or without a decision to give. */
+  left: readonly RepairPlanRow[];
+}
+
+const namesOf = (rows: readonly RepairPlanRow[]): string => shorten(rows.map((r) => `${r.detail.document} (${r.cause})`));
+
+/** Why nothing may be posted for the rest of an account, or null. */
+function restRefusal(diff: AdvanceAccountRow, rest: Decimal, stopped: PeriodStatus['cls'], { waiting }: AccountRequests): Verdict | null {
   if (diff.note === 'remapResidue') return { cls: 'handled-elsewhere', cause: 'remap-residue', reason: 'sweep the former account first: Settings > System Accounts' };
   if (diff.note === 'sharedAccount') return { cls: 'review', cause: 'shared-account', reason: 'another system account role uses this account: map the employee advances to an account of their own first' };
   if (stopped) return { cls: stopped, cause: stopped, reason: null };
-  if (waiting.length > 0) return { cls: 'review', cause: 'requests-open', reason: `decide these requests first: ${shorten(waiting)}` };
-  if (rest.gt(0)) return { cls: 'review', cause: 'unnamed-balance', reason: 'add an OPENING line per employee who owes part of it, and plan again with --answers' };
-  // Retained earnings for an error of a closed year (question #17); nothing tells which account an open year needs.
-  return origin
-    ? { cls: 'review', cause: 'from-closed-year', reason: null, choices: ['skip', 'apply', 'counter:'] }
-    : { cls: 'review', cause: 'from-open-year', reason: 'name the counter account', choices: ['skip', 'counter:'] };
+  if (waiting.length > 0) return { cls: 'review', cause: 'requests-open', reason: `decide these requests first, skip counts once its run has ended: ${namesOf(waiting)}` };
+  return rest.gt(0) ? { cls: 'review', cause: 'unnamed-balance', reason: 'add an OPENING line per employee who owes part of it, and plan again with --answers' } : null;
 }
 
-async function restRow(tx: Tx, diff: AdvanceAccountRow, planned: readonly AdvanceOpening[], waiting: readonly string[], w: PlanWorld): Promise<RepairPlanRow | null> {
+/** The rest of an account: one row, or one per origin when it may be posted, because a closed year takes another counter account (question #17). */
+async function restRows(tx: Tx, diff: AdvanceAccountRow, planned: readonly AdvanceOpening[], requests: AccountRequests, w: PlanWorld): Promise<RepairPlanRow[]> {
   const { accountId } = diff;
   const opened = planned.filter((o) => openingHolding(w.trail, o, w.today) === accountId).reduce((sum, o) => sum.plus(o.amount), new Decimal(0));
   const rest = dec(diff.difference).minus(opened);
-  if (rest.isZero()) return null;
+  if (rest.isZero()) return [];
   const { cls: stopped, fiscalYear, yearClosed } = await periodStatusNoLock(tx, [{ date: repairDate({ now: w.now }) }]);
-  const origin = await closedOrigin(tx, accountId, rest, w.today);
-  const { cls, cause, reason, choices } = restVerdict(diff, rest, stopped, origin, waiting);
-  return {
-    key: `${REST_KEY}${accountId}`, cls, cause, action: 'adjust-register', choices, amount: money(rest), fiscalYear, yearClosed,
-    originFiscalYear: origin ?? fiscalYear, originClosed: origin !== null,
-    impact: choices && impactOf(w.at, registerChange(accountId, new Decimal(0), [restLine(accountId, rest)])),
-    fingerprint: rowFingerprint(cls, 'adjust-register', [accountId, rest.toFixed(2), cause, origin, fiscalYear]),
-    detail: { as_of: w.today, document: diff.accountNumber, date: w.today, accounts: `${diff.accountNumber} ${diff.name}`, ledger: diff.gl.toFixed(2), register: diff.register.toFixed(2), reason },
-  };
+  const { closed, open, year } = await restParts(tx, accountId, rest, w.today);
+  const row = (key: string, amount: Decimal, fromClosed: boolean, { cls, cause, reason, choices }: Verdict): RepairPlanRow => ({
+    key, cls, cause, action: 'adjust-register', choices, amount: money(amount), fiscalYear, yearClosed,
+    originFiscalYear: fromClosed ? year : fiscalYear, originClosed: fromClosed,
+    impact: choices && impactOf(w.at, registerChange(accountId, new Decimal(0), [restLine(accountId, amount)])),
+    fingerprint: rowFingerprint(cls, 'adjust-register', [accountId, amount.toFixed(2), cause, fromClosed ? year : null, fiscalYear]),
+    detail: {
+      as_of: w.today, document: diff.accountNumber, date: w.today, accounts: `${diff.accountNumber} ${diff.name}`, account_id: accountId, ledger: diff.gl.toFixed(2), register: diff.register.toFixed(2),
+      from_closed_year: closed.toFixed(2), since_then: open.toFixed(2), reason,
+    },
+  });
+  const key = `${REST_KEY}${accountId}`;
+  const refusal = restRefusal(diff, rest, stopped, requests);
+  if (refusal) return [row(key, rest, !closed.isZero(), refusal)];
+  const left = requests.left.length > 0 ? `; requests left as they are: ${namesOf(requests.left)}` : '';
+  return [
+    // Nothing tells which account an open year needs.
+    ...(open.isZero() ? [] : [row(key, open, false, { cls: 'review', cause: 'from-open-year', reason: `name the counter account${left}`, choices: ['skip', 'counter:'] })]),
+    ...(closed.isZero() ? [] : [row(`${key}${CLOSED_SUFFIX}`, closed, true, { cls: 'review', cause: 'from-closed-year', reason: `apply takes retained earnings${left}`, choices: ['skip', 'apply', 'counter:'] })]),
+  ];
 }
+
+const CLOSED_SUFFIX = '-closed';
 
 /** The line that takes a difference (ledger less register) off the account; negative = the ledger is short. */
 export const restLine = (accountId: string, rest: Decimal) => ({ accountId, [rest.isNegative() ? 'debit' : 'credit']: rest.abs().toFixed(2) });
@@ -315,15 +405,15 @@ export async function planEmployeeAdvance(tx: Tx, answers: AdvanceAnswers, now: 
     },
   };
   const requests = await requestRows(tx, w);
-  const heldBackRequests = requests.filter((r) => r.cls === 'review');
-  const { rows: openings, planned } = await openingRows(tx, answers, heldBackRequests.length, w);
+  const undecided = requests.filter((r) => takesDecision(r));
+  const { rows: openings, planned } = await openingRows(tx, answers, undecided.length, w);
   const cash = await cashRows(tx, answers, planned, w);
+  const waiting = await withoutSkipped(tx, undecided);
   const rests: RepairPlanRow[] = [];
   for (const diff of w.diffs.values()) {
     if (diff.difference.isZero() || (scope.accountIds && !scope.accountIds.includes(diff.accountId))) continue;
-    const waiting = heldBackRequests.filter((r) => (r.detail.account_id ?? diff.accountId) === diff.accountId).map((r) => String(r.detail.document));
-    const row = await restRow(tx, diff, planned, waiting, w);
-    if (row) rests.push(row);
+    const here = requests.filter((r) => r.cls === 'review' && r.detail.account_id === diff.accountId);
+    rests.push(...await restRows(tx, diff, planned, { waiting: here.filter((r) => waiting.includes(r)), left: here.filter((r) => !waiting.includes(r)) }, w));
   }
   return [...cash, ...openings, ...requests, ...rests];
 }

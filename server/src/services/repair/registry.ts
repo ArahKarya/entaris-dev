@@ -30,7 +30,7 @@ export const INVENTORY_ALIGN_SCRIPT = 'e11-inventory-gl-align';
 export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
   {
     script: 'e11-employee-advance', runbook: [{ stage: 'R8', order: 4 }], lockSteps: [3, 4],
-    detection: ['Employee Advances vs GL', 'advances'], decisionKey: 'PR-<paymentRequestId>|REST-<accountId>', undo: 'full', undoBlockedBy: [],
+    detection: ['Employee Advances vs GL', 'advances'], decisionKey: 'PR-<paymentRequestId>|REST-<accountId>[-closed]', undo: 'full', undoBlockedBy: [],
   },
 ];
 

@@ -7,9 +7,11 @@
  *   ledger's 10 jt; the opened one is settled to 0.
  * - An advance closed by a manual journal, also of a closed year: review until its journal is named, then linked
  *   without a journal; that year keeps every row and the Journal menu no longer cancels the journal.
- * - One journal for two requests, a journal taken back by hand, an opening above the balance: review.
+ * - One journal for two requests, a journal taken back by hand, an opening above the balance: review. A new advance
+ *   after the closing takes nothing back. Links of one run hold over its batches and a resume.
  * - A return is written after the advance it needs, whatever the order of their ids.
- * - What is left of an account: a journal on decision only, retained earnings for a closed year.
+ * - What is left of an account: a journal on decision only, retained earnings for the part of a closed year; it waits
+ *   for the requests that still take a decision, and for no other.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -246,6 +248,16 @@ d('advances nobody could account for', () => {
     });
   }, T);
 
+  it('a return whose advance is skipped is refused in the dry run, not left alone by the apply', async () => {
+    await inWorld(Y, async (tx, w) => {
+      const [given, back] = [await oldCashRow(tx, w, `${Y}-03-01`, 5), await oldCashRow(tx, w, `${Y}-03-10`, -2)];
+      const answers = answersFile([[given.key, w.budi], [back.key, w.budi]]);
+      await expect(plan(tx, w, answers, { [given.key]: 'skip' })).rejects.toThrow(`${back.key} depends on rows that are not written: ${given.key}`);
+      expect(statuses(await apply(tx, w, await plan(tx, w, answers, { [back.key]: 'skip' })))).toEqual(['applied']);
+      expect(await owed(tx, w)).toEqual(new Map([[w.budi.id, 5], [null, -2]]));
+    });
+  }, T);
+
   it('an opening above the unnamed balance, alone or together, or in a closed year is not written (i)', async () => {
     await inWorld(CLOSED, async (tx, w) => {
       await byHand(tx, w, `${CLOSED}-01-01`, 3, w.accounts.capital.id);
@@ -352,12 +364,75 @@ d('advances closed by a manual journal', () => {
     });
   }, T);
 
+  it('a new advance after the closing journal takes nothing back: the link is offered and its employee is named next', async () => {
+    await inWorld(Y, async (tx, w) => {
+      const { key, id, employeeId } = await oldAdvance(tx, w, `${Y}-02-01`, 5);
+      const link = `link-closing:${(await byHand(tx, w, `${Y}-03-01`, -5, w.accounts.expense.id)).entryNumber}`;
+      await byHand(tx, w, `${Y}-04-01`, 5);
+      const asked = await plan(tx, w);
+      expect(rowOf(asked, key)).toMatchObject({ cls: 'review', cause: 'closed-by-hand', choices: ['skip', 'open', link], detail: { reason: expect.stringContaining('now 0.00 off the register, is then 5000000.00 off') } });
+      expect(asked.matches).toMatchObject([{ key, decision: 'skip' }]);
+      const decided = await plan(tx, w, {}, { [key]: link });
+      expect(decided.effective[0].impact?.map((i) => [Number(i.before) / JT, Number(i.after) / JT])).toEqual([[0, 5]]);
+      expect(statuses(await apply(tx, w, decided))).toEqual(['applied']);
+      expect((await requestNow(tx, id)).settlementStatus).toBe('SETTLED');
+      await apply(tx, w, await plan(tx, w, answersFile([['OPENING', w.sari, 5, `${Y}-04-01`]])));
+      expect([await owed(tx, w), (await owed(tx, w)).has(employeeId)]).toEqual([new Map([[w.sari.id, 5]]), false]);
+      await registersMatch(tx, w);
+    });
+  }, T);
+
+  it('links of one run hold over its batches, and over a resume after the first one', async () => {
+    await inWorld(Y, async (tx, w) => {
+      const requests = [await oldAdvance(tx, w, `${Y}-02-01`, 5), await oldAdvance(tx, w, `${Y}-02-02`, 5), await oldAdvance(tx, w, `${Y}-02-03`, 5)].sort((a, b) => (a.key < b.key ? -1 : 1));
+      const links: string[] = [];
+      for (const day of ['05', '06']) links.push(`link-closing:${(await byHand(tx, w, `${Y}-03-${day}`, -5, w.accounts.expense.id)).entryNumber}`);
+      // The third was never closed; it is opened after both journals were linked.
+      const decisions = { [requests[0].key]: links[0], [requests[1].key]: links[1], [requests[2].key]: 'open' };
+      const now = () => Promise.all(requests.map(async (r) => (await requestNow(tx, r.id)).settlementStatus));
+      const run = await apply(tx, w, await plan(tx, w, {}, decisions), 1);
+      expect([statuses(run), await now(), await diff(tx, w)]).toEqual([Array(3).fill('applied'), ['SETTLED', 'SETTLED', 'OPEN'], 0]);
+      await registersMatch(tx, w);
+      await runRepairInTx(w.script, { mode: 'undo', now: w.now, runId: run.runId }, tx);
+      expect(await now()).toEqual([null, null, null]);
+
+      // The process dies in the second batch: the run keeps no end.
+      const approved = await plan(tx, w, {}, decisions);
+      let written = 0;
+      const dying: RepairScript = { ...w.script, step: { ...w.script.step, apply: async (...args) => { written += 1; if (written === 2) throw new Error('proses mati'); return w.script.step.apply(...args); } } };
+      await expect(runRepairInTx(dying, { mode: 'apply', now: w.now, approved, batchSize: 1 }, tx)).rejects.toThrow('proses mati');
+      const end = await tx.auditLog.findFirstOrThrow({ where: { action: 'REPAIR_RUN_END', viaMeta: { path: ['approvalHash'], equals: approved.manifest.approvalHash! } } });
+      await tx.$executeRaw`SELECT set_config('entaris.audit_purge', 'on', true)`;
+      await tx.auditLog.delete({ where: { id: end.id } });
+      expect(await now()).toEqual(['SETTLED', null, null]);
+      // A new plan still shows the linked journal while the run has no end, and cannot use it.
+      await expect(plan(tx, w, {}, { [requests[1].key]: links[0] })).rejects.toThrow('it can settle only one request');
+
+      const resumed = await runRepairInTx(w.script, { mode: 'apply', now: w.now, approved, resumeRunId: end.entityId!, batchSize: 1 }, tx);
+      expect([statuses(resumed), await now()]).toEqual([['applied', 'applied'], ['SETTLED', 'SETTLED', 'OPEN']]);
+      await registersMatch(tx, w);
+    });
+  }, T);
+
+  it('an advance that came back through the cash book in parts, without a name, is not opened by itself (i)', async () => {
+    await inWorld(Y, async (tx, w) => {
+      const { key, id } = await oldAdvance(tx, w, `${Y}-02-01`, 5);
+      const parts = [await oldCashRow(tx, w, `${Y}-03-01`, -2), await oldCashRow(tx, w, `${Y}-03-20`, -3)];
+      expect([await balance(tx, w), await diff(tx, w)]).toEqual([0, 0]);
+      const asked = await plan(tx, w);
+      expect(rowOf(asked, key)).toMatchObject({ cls: 'review', cause: 'closing-unclear', choices: ['skip', 'open'] });
+      for (const { key: part } of parts) expect(rowOf(asked, key).detail.reason).toContain(`cash book ${rowOf(asked, part).detail.document}`);
+      await apply(tx, w, await plan(tx, w, {}, {}));
+      expect((await requestNow(tx, id)).settlementStatus).toBeNull();
+    });
+  }, T);
+
   it('a journal taken back by hand, or of another source, is not offered; the return in the cash book is named (i)', async () => {
     await inWorld(Y, async (tx, w) => {
       const { key, id } = await oldAdvance(tx, w, `${Y}-02-01`, 5);
       const closing = await byHand(tx, w, `${Y}-03-01`, -5, w.accounts.expense.id);
       const back = await byHand(tx, w, `${Y}-03-02`, 5, w.accounts.expense.id);
-      expect(rowOf(await plan(tx, w), key)).toMatchObject({ cls: 'review', cause: 'register-worsens', choices: ['skip', 'open'] });
+      expect(rowOf(await plan(tx, w), key)).toMatchObject({ cls: 'review', cause: 'closing-taken-back', choices: ['skip', 'open'] });
       // Marked as its reversal, the pair is no closing journal at all.
       await tx.journalEntry.update({ where: { id: closing.id }, data: { reversedById: back.id } });
       expect(rowOf(await plan(tx, w), key)).toMatchObject({ cls: 'repair', cause: 'no-closing-journal' });
@@ -437,11 +512,75 @@ d('what is left of the account', () => {
     });
   }, T);
 
+  it('short since both: retained earnings for the closed year, the named account for what came since (question #17)', async () => {
+    await inWorld(CLOSED, async (tx, w) => {
+      await byHand(tx, w, `${CLOSED}-02-01`, -4, w.accounts.expense.id);
+      await closeFixtureYear(tx, w.fy.id);
+      const next = await tx.fiscalYear.findFirstOrThrow({ where: { startDate: new Date(`${CLOSED + 1}-01-01`) } });
+      const { name } = await tx.fiscalYear.findUniqueOrThrow({ where: { id: w.fy.id } });
+      await byHand(tx, { ...w, fy: { ...w.fy, id: next.id } }, `${CLOSED + 1}-02-01`, -1, w.accounts.expense.id);
+      const [open, closed] = [`REST-${w.advance}`, `REST-${w.advance}-closed`];
+      const { accountNumber } = await tx.account.findUniqueOrThrow({ where: { id: w.accounts.expense.id } });
+      const decisions = { [open]: `counter:${accountNumber}`, [closed]: 'apply' };
+      const approved = await plan(tx, w, {}, decisions);
+      expect([open, closed].map((k) => rowOf(approved, k)).map((r) => [Number(r.amount) / JT, r.cause, r.originClosed, r.originFiscalYear, r.choices]))
+        .toEqual([[-1, 'from-open-year', false, next.name, ['skip', 'counter:']], [-4, 'from-closed-year', true, name, ['skip', 'apply', 'counter:']]]);
+      await expect(plan(tx, w, {}, { [open]: 'apply' })).rejects.toThrow('does not take the decision');
+
+      const balances = async () => [await balance(tx, w), await balance(tx, w, w.retained)];
+      await assertClosedYearUntouched(tx, [w.fy.id], () => assertUndoRestores(w.script, input(w, {}, decisions), tx, balances));
+      // The closed part alone: what is left then still comes from the open year.
+      await apply(tx, w, await plan(tx, w, {}, { [closed]: 'apply' }));
+      const rest = await plan(tx, w, {}, { [open]: `counter:${accountNumber}` });
+      expect(verdicts(rest)).toEqual([['REST', 'review', 'from-open-year']]);
+      expect(statuses(await apply(tx, w, rest))).toEqual(['applied']);
+      expect(await balances()).toEqual([0, 4]);
+      await registersMatch(tx, w);
+    }, { nextYear: true });
+  }, T);
+
+  it('waits for the requests that take a decision until they get one, and for no other', async () => {
+    await inWorld(Y, async (tx, w) => {
+      await byHand(tx, w, `${Y}-01-05`, -4, w.accounts.expense.id);
+      const key = `REST-${w.advance}`;
+      const cancel = async (id: string) => voidJournalInTx(tx, await tx.journalEntry.findUniqueOrThrow({ where: { id }, include: { items: true } }), 'jurnal');
+      // Paid, and its payment journal cancelled from the Journal menu of an old release.
+      const lost = await oldAdvance(tx, w, `${Y}-02-01`, 5);
+      await cancel(lost.journal.id);
+      // Paid as an expense, before its type became an advance type.
+      const expense = await oldAdvance(tx, w, `${Y}-02-02`, 2);
+      await cancel(expense.journal.id);
+      const lines: ReportLine[] = [{ accountId: w.accounts.expense.id, debit: 2 * JT, credit: 0 }, { accountId: w.accounts.cash.id, debit: 0, credit: 2 * JT }];
+      const { journal } = await postReportJournal(tx, w, { at: `${Y}-02-02`, lines, narration: 'IT-A3 beban' });
+      await tx.$executeRaw`UPDATE payment_requests SET journal_entry_id = ${journal.id} WHERE id = ${expense.id}`;
+      await tx.$executeRaw`UPDATE payment_request_lines SET expense_account_id = ${w.accounts.expense.id} WHERE payment_request_id = ${expense.id}`;
+      const part = await oldAdvance(tx, w, `${Y}-02-03`, 1);
+      await tx.$executeRaw`UPDATE payment_requests SET total_amount = total_amount + 1 WHERE id = ${part.id}`;
+
+      const free = await plan(tx, w);
+      expect([rowOf(free, lost.key), rowOf(free, expense.key), rowOf(free, part.key)].map((r) => r?.cause)).toEqual(['no-advance-payment', undefined, 'advance-not-whole']);
+      expect(rowOf(free, key)).toMatchObject({ cause: 'from-open-year', choices: ['skip', 'counter:'], detail: { reason: expect.stringContaining(`${part.number} (advance-not-whole)`) } });
+
+      const closed = await oldAdvance(tx, w, `${Y}-03-01`, 5);
+      const link = `link-closing:${(await byHand(tx, w, `${Y}-03-02`, -5, w.accounts.expense.id)).entryNumber}`;
+      expect(rowOf(await plan(tx, w), key)).toMatchObject({ cause: 'requests-open', choices: undefined, detail: { reason: expect.stringContaining(closed.number) } });
+      await apply(tx, w, await plan(tx, w, {}, { [closed.key]: 'skip' }));
+      const after = await plan(tx, w);
+      expect(rowOf(after, key)).toMatchObject({ cause: 'from-open-year', amount: expect.anything(), choices: ['skip', 'counter:'], detail: { reason: expect.stringContaining(`${closed.number} (closed-by-hand)`) } });
+      const { accountNumber } = await tx.account.findUniqueOrThrow({ where: { id: w.accounts.expense.id } });
+      await expect(plan(tx, w, {}, { [closed.key]: link, [key]: `counter:${accountNumber}` })).rejects.toThrow('changes this rest');
+      await apply(tx, w, await plan(tx, w, {}, { [closed.key]: link }));
+      expect(await diff(tx, w)).toBe(-4);
+      await apply(tx, w, await plan(tx, w, {}, { [key]: `counter:${accountNumber}` }));
+      await registersMatch(tx, w);
+    });
+  }, T);
+
   it('short since a closed year: apply puts it on retained earnings, and that year keeps every row (e)', async () => {
     await inWorld(CLOSED, async (tx, w) => {
       await byHand(tx, w, `${CLOSED}-02-01`, -4, w.accounts.expense.id);
       await closeFixtureYear(tx, w.fy.id);
-      const key = `REST-${w.advance}`;
+      const key = `REST-${w.advance}-closed`;
       const approved = await plan(tx, w, {}, { [key]: 'apply' });
       expect(rowOf(approved, key)).toMatchObject({ cls: 'review', cause: 'from-closed-year', choices: ['skip', 'apply', 'counter:'], originClosed: true });
       expect(statuses(await assertClosedYearUntouched(tx, [w.fy.id], () => apply(tx, w, approved)))).toEqual(['applied']);

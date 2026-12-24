@@ -74,6 +74,7 @@ describe('decisions', () => {
     expect(parseDecisionsCsv('key,decision\nB,link-closing:JV-2502/01\n')).toEqual([decided('B', 'link-closing:JV-2502/01')]);
     expect(() => parseDecisionsCsv('key,decision\nB,skip\nB,apply\n')).toThrow('twice: B');
     expect(() => parseDecisionsCsv('key,note\nB,skip\n')).toThrow('columns key and decision');
+    expect(parseDecisionsCsv('key,decision\nNEW,apply\nNEW,skip\nB,skip\n', ['NEW'])).toEqual([decided('B', 'skip')]);
   });
 
   it('refuses a decisions file without its columns even when it has no line; blank lines still count as listed', () => {

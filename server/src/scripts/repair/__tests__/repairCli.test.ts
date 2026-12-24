@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseRepairArgs } from '../lib/repairCli';
+import { parseRepairArgs, readDecisions } from '../lib/repairCli';
 
 const APPLY = [
   '--apply', '--approved-plan', 'p.manifest.json', '--approved-hash', '0123456789AB', '--approved-by', 'Akuntan Uji',
@@ -63,5 +66,25 @@ describe('parseRepairArgs', () => {
     const own = { flags: ['phase'], switches: ['prune'] };
     expect(parseRepairArgs(['--phase', 'party', '--prune'], own).options).toEqual({ phase: 'party', prune: 'yes' });
     expect(() => parseRepairArgs(['--phase', 'party'])).toThrow('unknown argument --phase');
+  });
+});
+
+describe('readDecisions', () => {
+  it('leaves the decided lines a script reads itself to its own flag, which must name the same file', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'repair-cli-'));
+    try {
+      const file = path.join(dir, 'a.csv');
+      const text = 'key,decision\nNEW,apply\nNEW,skip\nB,skip\n';
+      writeFileSync(file, text);
+      const script = { ownLines: { flag: 'answers', keys: ['NEW'] } };
+      const b = [{ key: 'B', decision: 'skip', counter: '' }];
+      expect(readDecisions(script, text, { answers: file })).toEqual(b);
+      expect(() => readDecisions(script, text, {})).toThrow('the decision of the NEW lines counts in the file of --answers');
+      expect(() => readDecisions(script, `${text}C,skip\n`, { answers: file })).toThrow('give the same file');
+      expect(readDecisions(script, 'key,decision\nNEW,\nB,skip\n', {})).toEqual(b);
+      expect(() => readDecisions({}, text, {})).toThrow('decides a row twice: NEW');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

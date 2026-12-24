@@ -55,18 +55,18 @@ export interface ApprovedRun {
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
 /** 'Counter: 6.38 ' -> 'counter:6.38'. Only the verb is lower-cased: the value may be a journal number. */
-function normalizeDecision(raw: string): string {
+export function normalizeDecision(raw: string): string {
   const [verb, ...value] = raw.trim().split(':');
   return [verb.trim().toLowerCase(), ...(value.length > 0 ? [value.join(':').trim()] : [])].join(':');
 }
 
-/** Decided lines of the dry-run CSV the accountant filled in; blank lines are left out. */
-export function parseDecisionsCsv(text: string): RepairDecision[] {
+/** Decided lines of the dry-run CSV the accountant filled in; blank lines are left out, and those with a key of `ownKeys` (RepairScript.ownLines). */
+export function parseDecisionsCsv(text: string, ownKeys: readonly string[] = []): RepairDecision[] {
   const columns = csvColumns(text);
   if (!columns.includes('key') || !columns.includes('decision')) throw new Error('The decisions CSV needs the columns key and decision.');
   const decided = readCsv(text)
     .map((r) => ({ key: r.key.trim(), decision: normalizeDecision(r.decision), counter: (r.counter ?? '').trim() }))
-    .filter((r) => r.decision !== '' || r.counter !== '');
+    .filter((r) => (r.decision !== '' || r.counter !== '') && !ownKeys.includes(r.key));
   const keys = decided.map((r) => r.key);
   const repeated = keys.filter((k, i) => keys.indexOf(k) !== i);
   if (repeated.length > 0) throw new Error(`The decisions CSV decides a row twice: ${repeated.join(', ')}`);

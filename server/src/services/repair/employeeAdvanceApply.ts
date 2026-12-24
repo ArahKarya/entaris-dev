@@ -6,7 +6,7 @@
 // fiscal years, employees; the services take account rows last.
 import type { RootType } from '@prisma/client';
 import Decimal from 'decimal.js';
-import { addDays, businessDayOf, businessToday, startOfBusinessDay } from '../../utils/businessDate';
+import { businessDayOf, businessToday, startOfBusinessDay } from '../../utils/businessDate';
 import { cancelTrail } from '../../utils/cancelClaim';
 import { fiscalYearOn, holdFiscalYear, type PeriodRef } from '../../utils/periodGuard';
 import { assertAdvanceNotReturned, assignCashBookRowEmployeeInTx, lockEmployees } from '../cashBookEmployee';
@@ -16,9 +16,10 @@ import { cancelAdvanceOpeningInTx, registerAdvanceOpeningInTx } from '../employe
 import { lockRequestJournals, recordRequestJournalInTx } from '../paymentRequestJournals';
 import { lockRemaps } from '../systemAccountRemap';
 import { mappedAccount } from '../systemAccounts';
-import { ADVANCE_KEY, OPENING_KEY, REQUEST_KEY, REST_KEY, RETURN_KEY, answersOfRows } from './employeeAdvanceAnswers';
-import { EMPLOYEE_ADVANCE_SCRIPT, LINK, dec, differenceOn, impactOf, money, planEmployeeAdvance, registerChange, restLine, type AdvanceRepairScope } from './employeeAdvance';
-import { linkFits } from './employeeAdvanceClosing';
+import { ADVANCE_KEY, OPENING_KEY, REQUEST_KEY, REST_KEY, RETURN_KEY, answersOfRows, type AdvanceAnswers } from './employeeAdvanceAnswers';
+import {
+  EMPLOYEE_ADVANCE_SCRIPT, LINK, REST_KIND, dec, differenceOn, impactOf, money, planEmployeeAdvance, registerChange, restLine, restParts, type AdvanceRepairScope,
+} from './employeeAdvance';
 import type { ApprovedRow } from './repairApproval';
 import { recordRepairItem, type RepairItemRecord } from './repairAudit';
 import type { RepairRunContext, RepairStep, StepResult } from './repairBatch';
@@ -104,7 +105,7 @@ async function applyRequest(tx: Tx, item: ApprovedRow, id: string, ctx: RepairRu
 
 /** The journal of a REST- row under its decision: `apply` puts it on retained earnings, `counter:<account>` or the column counter elsewhere. */
 async function restJournal(tx: Tx, { row, decision, counter }: ApprovedRow, now: Date) {
-  const [accountId] = idOf(row, REST_KEY);
+  const accountId = String(row.detail.account_id);
   const named = decision.startsWith('counter:') ? decision.slice('counter:'.length) : null;
   if (named !== null && counter !== '' && named !== counter) throw new Error(`${row.key}: the decision names the counter account ${named}, the column counter ${counter}`);
   const chosen = named ?? (counter || null);
@@ -125,12 +126,14 @@ async function applyRest(tx: Tx, item: ApprovedRow, ctx: RepairRunContext): Prom
   const { accountId, input } = await restJournal(tx, item, ctx.now);
   const today = businessToday(ctx.now);
   const { journalId, entryNumber, created } = await postRepairJournal(tx, ctx, {
-    ...input, kind: 'register', id: `${accountId}-${today}`, createdBy: ctx.operatorId, narration: `penyesuaian akun ${String(item.row.detail.accounts)} ke buku pembantu uang muka karyawan (${ctx.approvalRef})`,
+    ...input, kind: item.row.originClosed ? REST_KIND.closed : REST_KIND.open, id: `${accountId}-${today}`, createdBy: ctx.operatorId, narration: `penyesuaian akun ${String(item.row.detail.accounts)} ke buku pembantu uang muka karyawan (${ctx.approvalRef})`,
   });
   if (!created) throw new Error(`${item.row.key}: ${entryNumber} adjusted this account today already`);
   // The posting holds the account row now: what came in since the plan was read shows here.
+  // Only the other origin may still be open, which has a row of its own.
   const left = await differenceOn(tx, accountId, today);
-  if (!left.isZero()) throw new Error(`${item.row.key}: the difference changed while the run was writing, ${left.toFixed(2)} would be left; make a new dry run`);
+  const parts = await restParts(tx, accountId, left, today);
+  if (left.gt(0) || !(item.row.originClosed ? parts.closed : parts.open).isZero()) throw new Error(`${item.row.key}: the difference changed while the run was writing, ${left.toFixed(2)} would be left; make a new dry run`);
   await recordRepairItem(tx, ctx, {
     action: item.row.action, entityType: 'JournalEntry', entityId: journalId, before: null, after: { status: 'Submitted' }, undo: { kind: 'void-journal' },
   });
@@ -201,34 +204,46 @@ async function ownImpact(tx: Tx, item: ApprovedRow, now: Date): Promise<ImpactRo
 }
 
 /**
- * Impact of the approved rows one after the other, as they are written. Refuses decisions that hold one by one
- * and not together: a journal linked to two requests, or two journals of which something already took one back.
+ * Refuses decisions under which the apply would leave a row alone: it was planned on a row that is not
+ * approved, say a return whose advance is skipped. Same reading as `current` of the step.
  */
-export async function employeeAdvanceImpacts(tx: Tx, items: readonly ApprovedRow[], { now }: { now: Date }): Promise<Map<string, ImpactRow[]>> {
+async function assertStandAlone(tx: Tx, items: readonly ApprovedRow[], { now, scope, answers }: ImpactInput): Promise<void> {
+  const again = new Map((await planEmployeeAdvance(tx, answersOfRows(items.map((i) => i.row)), now, scope)).map((r) => [r.key, r.fingerprint]));
+  const lost = items.find(({ row }) => again.get(row.key) !== row.fingerprint);
+  if (!lost) return;
+  const { employee } = lost.row.detail;
+  const approved = new Set(items.map((i) => i.row.key));
+  const openings = answers.openings.filter((o) => o.employee === employee).length - items.filter((i) => i.row.key.startsWith(OPENING_KEY) && i.row.detail.employee === employee).length;
+  const missing = [...[...answers.employees].filter(([key, name]) => name === employee && key.startsWith(ADVANCE_KEY) && !approved.has(key)).map(([key]) => key), ...(openings > 0 ? [`OPENING of ${String(employee)}`] : [])];
+  throw new Error(`${lost.row.key} depends on rows that are not written: ${missing.join(', ') || 'another answer'}; skip it as well, or approve them`);
+}
+
+export interface ImpactInput { now: Date; scope: AdvanceRepairScope; answers: AdvanceAnswers }
+
+/**
+ * Impact of the approved rows one after the other, as they are written. Refuses decisions that hold one by one
+ * and not together: a journal linked to two requests, or a rest that a link of the same run changes.
+ */
+export async function employeeAdvanceImpacts(tx: Tx, items: readonly ApprovedRow[], input: ImpactInput): Promise<Map<string, ImpactRow[]>> {
   const out = new Map<string, ImpactRow[]>();
   const reached = new Map<string, ImpactRow['after']>();
-  const links: { number: string; document: string; day: string; amount: Decimal }[] = [];
+  const links = items.flatMap((i) => { const number = linkedNumber(i); return number === null ? [] : [{ number, document: String(i.row.detail.document), accountId: i.row.detail.account_id }]; });
+  await assertStandAlone(tx, items, input);
+  for (const { number, document } of links) {
+    const other = links.find((l) => l.number === number && l.document !== document)?.document
+      ?? (await tx.paymentRequestJournal.findFirst({ where: { journalEntry: { entryNumber: number } }, select: { paymentRequest: { select: { number: true } } } }))?.paymentRequest.number;
+    if (other) throw new Error(`${number} is named as the closing journal of ${document} and ${other}; it can settle only one request`);
+  }
   for (const item of items) {
+    const isRest = item.row.key.startsWith(REST_KEY);
     // A filled column must not pass unnoticed.
-    if (item.counter !== '' && !item.row.key.startsWith(REST_KEY)) throw new Error(`${item.row.key}: only the ${REST_KEY} rows take a counter account`);
-    const impact = (await ownImpact(tx, item, now)).map((i): ImpactRow => {
+    if (item.counter !== '' && !isRest) throw new Error(`${item.row.key}: only the ${REST_KEY} rows take a counter account`);
+    const link = isRest ? links.find((l) => l.accountId === item.row.detail.account_id) : undefined;
+    if (link) throw new Error(`${item.row.key}: linking ${link.number} changes this rest; link it first and decide the rest in the next dry run`);
+    const impact = (await ownImpact(tx, item, input.now)).map((i): ImpactRow => {
       const before = reached.get(`${i.role} ${i.key}`) ?? i.before;
       return { ...i, before, after: before.plus(i.after.minus(i.before)) };
     });
-    const number = linkedNumber(item);
-    if (number !== null) {
-      const document = String(item.row.detail.document);
-      const other = links.find((l) => l.number === number);
-      if (other) throw new Error(`${number} is named as the closing journal of ${other.document} and ${document}; it can settle only one request`);
-      const day = businessDayOf((await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: number }, select: { date: true } })).date);
-      const amount = dec(item.row.amount!);
-      const linkedBefore = links.filter((l) => l.day < day).reduce((sum, l) => sum.plus(l.amount), new Decimal(0));
-      const { key, before } = impact.find((i) => i.role === 'EMPLOYEE_ADVANCE')!;
-      if (!linkFits(dec(before), amount, (await differenceOn(tx, key, addDays(day, -1))).plus(linkedBefore))) {
-        throw new Error(`${number} (${document}) does not fit next to ${links.map((l) => l.number).join(', ')}: the ledger holds more for these requests than their closing journals took off`);
-      }
-      links.push({ number, document, day, amount });
-    }
     for (const i of impact) reached.set(`${i.role} ${i.key}`, i.after);
     out.set(item.row.key, impact);
   }

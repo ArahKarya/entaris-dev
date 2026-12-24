@@ -2,13 +2,15 @@
 // #13), in a CSV given with --answers. The script guesses no name: a cash book row without an answer stays `review`.
 //
 // The file is the CSV of the first dry run with the column `employee` (a username) added, so one file answers
-// and decides (--answers a.csv --decisions a.csv). The column `notes` is optional. Two kinds of lines are read:
+// and decides (--answers a.csv --decisions a.csv). The columns `notes` and `decision` are optional. Two kinds of lines are read:
 //   ADV-<row id>, RET-<row id>  the employee of that cash book row
 //   OPENING                     added by the accountant, one line per employee: `amount` is what they owe of the
 //                               money nobody is named for, `date` (YYYY-MM-DD) since when, blank for the
-//                               cut-over date, or the next open year when that year is closed
+//                               cut-over date, or the next open year when that year is closed; `decision` = skip
+//                               leaves the line out, blank or apply keeps it
 import Decimal from 'decimal.js';
 import { z } from 'zod';
+import { normalizeDecision } from './repairApproval';
 import { csvColumns, readCsv } from './repairManifest';
 import type { RepairPlanRow } from './repairPlan';
 
@@ -18,6 +20,9 @@ export const OPENING_KEY = 'OPENING-';
 export const REQUEST_KEY = 'PR-';
 export const REST_KEY = 'REST-';
 export const RETURN_KEY = 'RET-';
+
+/** Key of the lines the accountant adds; their decision is read here, not matched with a plan row. */
+export const OPENING_LINE = 'OPENING';
 
 export interface OpeningAnswer {
   employee: string;
@@ -57,7 +62,11 @@ export function parseAdvanceAnswers(text: string): AdvanceAnswers {
   for (const [i, record] of readCsv(text).entries()) {
     const [key, employee, amount, date] = COLUMNS.map((c) => record[c].trim());
     const line = i + 2;
-    if (key === 'OPENING' || key.startsWith(OPENING_KEY)) {
+    if (key === OPENING_LINE || key.startsWith(OPENING_KEY)) {
+      const decision = normalizeDecision(record.decision ?? '');
+      if (!['', 'apply', 'skip'].includes(decision)) refuse(line, `an OPENING line is decided with skip or apply, not "${decision}"`);
+      if ((record.counter ?? '').trim() !== '') refuse(line, 'an OPENING line takes no counter account');
+      if (decision === 'skip') continue;
       if (employee === '') refuse(line, 'an OPENING line names its employee');
       const parsed = openingSchema.safeParse({ amount, date });
       if (!parsed.success) return refuse(line, parsed.error.issues.map((e) => `${e.path.join('.')}: ${e.message}`).join('; '));

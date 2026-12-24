@@ -16,7 +16,7 @@ import {
 } from '../../../services/repair/repairBatch';
 import { correctionRows, writeCorrectionsCsv, type CorrectionCsvRow } from '../../../services/repair/repairCorrections';
 import {
-  buildManifest, databaseTarget, parseManifest, readInstance, writeEffectiveCsv, writePlanCsv, type EffectiveLine, type EffectiveRow,
+  buildManifest, databaseTarget, parseManifest, readCsv, readInstance, writeEffectiveCsv, writePlanCsv, type EffectiveLine, type EffectiveRow,
   type InstanceIdentity, type RowMark,
 } from '../../../services/repair/repairManifest';
 import {
@@ -58,6 +58,11 @@ export interface RepairScript {
   flags?: readonly string[];
   /** Flags of this script without a value, e.g. ['prune']. */
   switches?: readonly string[];
+  /**
+   * Keys of lines the accountant adds to the decisions file and the script reads through its own `flag`, their
+   * decision included. They decide no plan row, so both flags must be given the same file.
+   */
+  ownLines?: { flag: string; keys: readonly string[] };
   plan(tx: Tx, input: PlanInput): Promise<RepairPlanRow[]>;
   /** Journal lines the row would post under its decision, for the effective CSV. */
   preview?(tx: Tx, item: ApprovedRow, input: PlanInput): Promise<EffectiveLine[]>;
@@ -428,7 +433,7 @@ export async function runRepairCli(script: RepairScript, argv: readonly string[]
     const file = args.decisions === null ? null : readFileSync(args.decisions, 'utf8');
     const session: Session = {
       script, args, now: (deps.now ?? (() => new Date()))(), log,
-      decisions: file === null ? [] : parseDecisionsCsv(file), listed: file === null ? null : decisionKeys(file),
+      decisions: file === null ? [] : readDecisions(script, file, args.options), listed: file === null ? null : decisionKeys(file),
     };
     if (args.mode === 'dry-run') return await dryRun(session);
     const entry = registryEntry(script.name, deps.registry);
@@ -438,6 +443,15 @@ export async function runRepairCli(script: RepairScript, argv: readonly string[]
     log(`Error: ${e instanceof Error ? e.message : String(e)}`);
     return 2;
   }
+}
+
+/** The decisions of the file; lines the script reads itself must not be decided in a file it does not read. */
+export function readDecisions({ ownLines }: Pick<RepairScript, 'ownLines'>, text: string, options: Readonly<Record<string, string>>): RepairDecision[] {
+  const all = ownLines ? new Set(readCsv(text).filter((r) => ownLines.keys.includes(r.key?.trim()) && r.decision?.trim()).map((r) => r.key.trim())) : new Set<string>();
+  if (ownLines && all.size > 0 && (!options[ownLines.flag] || readFileSync(options[ownLines.flag], 'utf8') !== text)) {
+    refuse([`the decision of the ${[...all].join(', ')} lines counts in the file of --${ownLines.flag}: give the same file to --decisions and --${ownLines.flag}`]);
+  }
+  return parseDecisionsCsv(text, ownLines?.keys);
 }
 
 /** Entry point of a script file: `if (require.main === module) void repairMain(script)`. */
