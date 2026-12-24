@@ -33,6 +33,12 @@ describe('buildCard', () => {
     expect(buildCard('po_create', ok({ id: 'o1', poNumber: 'PO-1', approvalRequestId: 'ar9' }))?.kind).toBe('approval');
   });
 
+  it('a 202 of the route → approval card, also when its data was cut to a text', () => {
+    const passedOn = { ok: true, status: 202, diteruskan_ke_persetujuan: true, approvalId: 'ar10' };
+    expect(buildCard('pi_create', { ...passedOn, data: { pendingApproval: true, message: 'Menunggu manajer.' } })).toMatchObject({ kind: 'approval', entityId: 'ar10', summary: 'Menunggu manajer.' });
+    expect(buildCard('pi_create', { ...passedOn, data: '{"pendingApproval":true,"requ' })).toMatchObject({ kind: 'approval', entityId: 'ar10', summary: expect.stringContaining('menunggu keputusan') });
+  });
+
   it('no card for read tools, failures, or results without an id', () => {
     expect(buildCard('coa_list', ok({ data: [] }))).toBeUndefined();
     expect(buildCard('kas_buat_draft_dari_baris', { ok: false, error: 'x' })).toBeUndefined();

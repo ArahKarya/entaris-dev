@@ -1,10 +1,11 @@
 /** Detail dialog for one approval request: submitted payload, supporting context and decision actions. */
 import PurchaseOrderApprovalSummary from '../PurchaseOrderApprovalSummary';
 import { PurchaseReturnApprovalSummary } from './PurchaseReturnApprovalSummary';
+import { SalesReturnApprovalSummary } from './SalesReturnApprovalSummary';
 import { ThreeWayMatchPreview } from '../purchase/ThreeWayMatchPanel';
 import { approvalReceiptQtyMismatch, receiptLineRemainder } from '../purchase/receipt-billing';
 import AttachmentPreview from '../AttachmentPreview';
-import { Check, Pencil, FileText, AlertTriangle } from 'lucide-react';
+import { Check, Pencil, FileText, AlertTriangle, Play } from 'lucide-react';
 import { useState } from 'react';
 import { Textarea } from '@/components/ui/textarea';
 import { useTranslation } from 'react-i18next';
@@ -21,7 +22,8 @@ import { EditComparisonView } from './EditComparisonView';
 import { QueuedRevisionPreview } from './QueuedRevisionPreview';
 import { AiToolApprovalSummary } from './AiToolApprovalSummary';
 import { OriginWarnings, ViaAira } from './OriginNotice';
-import { SELF_DECISION_REASON_MIN, showsDecisionButtons, type DecisionAccess } from './decision-access';
+import { OwnConfirmNote } from './OwnConfirmNote';
+import { mayOnlyReject, SELF_DECISION_REASON_MIN, showsDecisionButtons, type DecisionAccess } from './decision-access';
 
 export interface ApprovalDetailDialogProps {
   request: ApprovalRequest | null;
@@ -38,6 +40,8 @@ export interface ApprovalDetailDialogProps {
   itemUnit: (id: string | null | undefined) => string;
   onResubmit?: (req: ApprovalRequest) => void;
   onViewDocument?: (req: ApprovalRequest) => void;
+  /** The requester runs their own request (`decision.kind` is `run`). */
+  onRun: (id: string) => void;
   onReject: (id: string) => void;
   onRevision: (id: string) => void;
   /** `notes` is the approval note; required as the variance reason when the context says so (E5-R11). */
@@ -67,6 +71,7 @@ function DetailContent({
   itemUnit,
   onResubmit,
   onViewDocument,
+  onRun,
   onReject,
   onRevision,
   onApprove,
@@ -77,6 +82,7 @@ function DetailContent({
   const isDO = detailReq.documentType === 'DeliveryOrder';
   const isPO = detailReq.documentType === 'PurchaseOrder';
   const isPurchaseReturn = detailReq.documentType === 'PurchaseReturn';
+  const isSalesReturn = detailReq.documentType === 'SalesReturn';
   const isEdit = isEditApprovalType(detailReq.documentType);
   const piItems: any[] = p.items ?? [];
   // Account of a purchase invoice line without item, or of biayaLain (E5-R10), from the context lookups.
@@ -95,7 +101,7 @@ function DetailContent({
   const basisLabel = (basis: unknown): string =>
     basis === 'InputQty' || basis === 'OutputQty' || basis === 'Fixed' ? t(`detail.basis.${basis}`) : String(basis ?? '');
   const fmtT = (v: any) => (v ? new Date(v).toLocaleString(LOCALE, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
-  const pi = isProd || isDO || isEdit || isPurchaseReturn || isAiToolApproval(detailReq.documentType) ? null : resolvePiTotals(detailCtx, p);
+  const pi = isProd || isDO || isEdit || isPurchaseReturn || isSalesReturn || isAiToolApproval(detailReq.documentType) ? null : resolvePiTotals(detailCtx, p);
   const piFromServer = !!detailCtx?.piTotals;
   const costSummary = isProd ? prodCostSummary(p, itemUnit, detailCtx?.costStandards) : null;
   const docLabel = approvalTypeLabel(detailReq.documentType);
@@ -200,7 +206,7 @@ function DetailContent({
         </div>}
 
         {isAi ? (
-          <AiToolApprovalSummary payload={detailReq.payload} status={detailReq.status} />
+          <AiToolApprovalSummary payload={detailReq.payload} status={detailReq.status} ownRun={detailReq.confirmMode === 'self'} />
         ) : isEdit ? (
           <>
             <EditComparisonView
@@ -219,6 +225,8 @@ function DetailContent({
           ) : null
         ) : isPurchaseReturn ? (
           <PurchaseReturnApprovalSummary payload={p} />
+        ) : isSalesReturn ? (
+          <SalesReturnApprovalSummary view={detailCtx?.salesReturn} loading={detailCtxLoading} amount={detailReq.amount == null ? null : Number(detailReq.amount)} />
         ) : isDO ? (
           <>
             {p.negativeStockReason && (
@@ -680,6 +688,17 @@ function DetailContent({
         {decision.kind === 'own' && <p className="mr-auto text-xs text-muted-foreground">{t('panel.decision.own')}</p>}
         {decision.kind === 'otherRole' && (
           <p className="mr-auto text-xs text-muted-foreground">{t('panel.decision.otherRole', { role: decision.requiredRole })}</p>
+        )}
+        <OwnConfirmNote request={detailReq} access={decision} className="mr-auto text-xs text-muted-foreground" />
+        {mayOnlyReject(decision) && (
+          <Button size="sm" variant="outline" className="text-danger-text hover:bg-danger-subtle" onClick={() => onReject(detailReq.id)}>
+            {t('actions.reject')}
+          </Button>
+        )}
+        {decision.kind === 'run' && !decision.expired && (
+          <Button size="sm" disabled={detailReq.originHeld} onClick={() => { onRun(detailReq.id); onClose(); }}>
+            <Play aria-hidden /> {t('actions.run')}
+          </Button>
         )}
         {canDecide && (
           <>

@@ -438,7 +438,7 @@ d('Option batas_pending', () => {
       await db.approvalRequest.createMany({ data: Array.from({ length: 19 }, () => ({ documentType: 'PurchaseInvoice', via: 'mcp', status: 'Pending', ...mine })) });
       // The option counts as on for these two transactions only; nothing is written to aira_switches.
       const submit = () => db.$transaction(async (tx) => {
-        const on = new Proxy(tx, { get: (t, k) => (k === 'airaSwitch' ? { findMany: async () => [{ key: 'batas_pending' }] } : Reflect.get(t, k)) });
+        const on = new Proxy(tx, { get: (t, k) => (k === 'airaSwitch' ? { findMany: async () => [{ key: 'batas_pending', enabled: true }] } : Reflect.get(t, k)) });
         await queueApproval(on, { documentType: 'PurchaseInvoice', payload: {}, amount: 1, ...mine, session: session(user.id) });
         await new Promise((r) => setTimeout(r, 200));
       });

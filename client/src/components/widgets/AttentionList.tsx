@@ -5,6 +5,7 @@ import { ArrowRight, BellRing, CheckCircle2, FileWarning, PackageX, ShieldCheck,
 import api from '../../lib/api';
 import { formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { decisionViewer, isOpenRequest, type DecisionTarget } from '../approvals/decision-access';
 import { WidgetCard } from '../dashboard-kit/WidgetCard';
 import { ScrollRegion } from '../dashboard-kit/ScrollRegion';
 import { useMaintenanceDashboard } from './maintenanceData';
@@ -77,7 +78,7 @@ export default function AttentionList({ canFinance, canApprovals, canMaintenance
     queryFn: async () => (await api.get('/dashboard/negative-stock')).data,
     refetchInterval: POLL_MS,
   });
-  const approvals = useQuery<unknown[]>({
+  const approvals = useQuery<DecisionTarget[]>({
     queryKey: ['dashboard-pending-approvals'],
     queryFn: async () => (await api.get('/approvals/requests', { params: { status: 'Pending' } })).data,
     enabled: canApprovals,
@@ -153,12 +154,14 @@ export default function AttentionList({ canFinance, canApprovals, canMaintenance
       href: '/delivery-orders',
     });
   }
-  if ((approvals.data?.length ?? 0) > 0) {
+  const viewer = decisionViewer();
+  const openRequests = (approvals.data ?? []).filter((r) => isOpenRequest(r, viewer)).length;
+  if (openRequests > 0) {
     rows.push({
       key: 'approval',
       icon: ShieldCheck,
       tone: 'info',
-      title: t('attentionList.approvals', { count: approvals.data?.length ?? 0 }),
+      title: t('attentionList.approvals', { count: openRequests }),
       detail: t('attentionList.approvalsDetail'),
       href: '/approvals',
     });

@@ -28,13 +28,16 @@ const FROM_AGENT = [{ via: 'mcp' }, { documentType: { startsWith: AI_TOOL_DOC_PR
 /** Added after the requester's name in the notification of a document. */
 export const viaAiraNote = (session: Pick<RequestSession, 'via'> | undefined): string => (session?.via === 'mcp' ? ' (diajukan lewat AIRA)' : '');
 
-async function assertRoomForRequest(tx: Tx, requestedBy: string): Promise<void> {
+async function assertRoomForRequest(tx: Tx, requestedBy: string, now: Date): Promise<void> {
   const { on, readable } = await readAiraSwitches(tx);
   if (!readable) throw new BusinessError(AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_GUARDS_UNREADABLE, 409);
   if (!on.has('batas_pending')) return;
   // Two requests at once take turns; the count is a statement of its own, so it sees the first one.
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('aira_batas_pending'), hashtext(${requestedBy}))`;
-  const waiting = await tx.approvalRequest.count({ where: { requestedBy, status: 'Pending', OR: FROM_AGENT } });
+  // One whose time to press has passed waits for nobody (confirm_mode, mcp/ownConfirm.ts).
+  const waiting = await tx.approvalRequest.count({
+    where: { requestedBy, status: 'Pending', AND: [{ OR: FROM_AGENT }, { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }] },
+  });
   if (waiting < PENDING_LIMIT) return;
   throw new BusinessError(
     `Tidak diajukan: Admin menyalakan pengaman "${AIRA_SWITCHES.batas_pending.name}", dan ${waiting} permintaan lewat AIRA masih menunggu keputusan. Ajukan lagi sesudah ada yang diputus di menu Persetujuan.`,
@@ -43,9 +46,9 @@ async function assertRoomForRequest(tx: Tx, requestedBy: string): Promise<void> 
 }
 
 /** Origin columns of a request made or resubmitted for `requestedBy` in `session`. Throws AIRA_PENDING_LIMIT (409). */
-export async function requestOriginInTx(tx: Tx, session: RequestSession | undefined, requestedBy: string): Promise<RequestOrigin> {
+export async function requestOriginInTx(tx: Tx, session: RequestSession | undefined, requestedBy: string, now = new Date()): Promise<RequestOrigin> {
   // A call approved by a person that asks for its document's own approval replaces the request it came from.
-  if (session?.via === 'mcp' && !session.mcpApprovalId) await assertRoomForRequest(tx, requestedBy);
+  if (session?.via === 'mcp' && !session.mcpApprovalId) await assertRoomForRequest(tx, requestedBy, now);
   return {
     via: session?.via ?? null,
     mcpTokenId: session?.mcpTokenId ?? null,

@@ -19,6 +19,9 @@ export function notificationLink(n: NotifItem, role: string | undefined): string
       // Pengaju non-admin → ke modul (tab approval ada di sana).
       return meta.documentType === 'ProductionRun' ? '/inventory' : '/purchase';
     }
+    // Only on /approvals does the requester find Jalankan, whatever their role.
+    case 'approval_confirm':
+      return meta.requestId ? `/approvals?request=${encodeURIComponent(meta.requestId)}` : '/approvals';
     case 'invoice_overdue':
       return meta.invoiceType === 'purchase' ? '/purchase' : '/sales';
     case 'low_stock':

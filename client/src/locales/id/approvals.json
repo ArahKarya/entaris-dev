@@ -39,6 +39,7 @@
   "actions": {
     "detail": "Detail",
     "approve": "Setuju",
+    "run": "Jalankan",
     "requestEdit": "Minta Edit",
     "reject": "Tolak",
     "editResubmit": "Edit & Ajukan Ulang",
@@ -66,6 +67,10 @@
       "approvedWithDocument": "Disetujui. {{number}} dibuat.",
       "approved": "Disetujui.",
       "approveFailed": "Gagal approve.",
+      "ran": "Dijalankan.",
+      "ranWithDocument": "Dijalankan. {{number}} dibuat.",
+      "runForwarded": "Dijalankan dan diteruskan ke persetujuan dokumen. Belum tercatat sampai pengajuan dokumennya disetujui.",
+      "runFailed": "Gagal menjalankan.",
       "rejected": "Pengajuan ditolak.",
       "rejectFailed": "Gagal reject.",
       "revisionRequested": "Dikembalikan ke staff untuk revisi.",
@@ -73,7 +78,8 @@
       "needsCheck": "Eksekusi AIRA terputus tanpa jawaban pasti. Pengajuan dipindah ke tab Perlu Cek.",
       "resolvedRecorded": "Ditandai sudah tercatat; tidak dijalankan ulang.",
       "resolvedNotRecorded": "Dikembalikan ke Menunggu. Setujui lagi untuk menjalankannya.",
-      "resolveFailed": "Gagal memproses Perlu Cek."
+      "resolveFailed": "Gagal memproses Perlu Cek.",
+      "forwarded": "Disetujui dan diteruskan ke persetujuan dokumen. Belum tercatat: setujui juga pengajuan dokumennya."
     },
     "needsCheckHint": "Eksekusi terputus dan mungkin sudah tercatat. Periksa datanya dulu: bila sudah ada, pilih Sudah Tercatat; bila belum, pilih Belum Tercatat lalu setujui lagi.",
     "reasonDialog": {
@@ -87,6 +93,12 @@
       "approveTitle": "Setujui Pengajuan Sendiri",
       "approveDescription": "Pengajuan disetujui dan dokumennya diproses.",
       "approvePlaceholder": "contoh: Belum ada penyetuju kedua, PO mendesak untuk produksi",
+      "recordedTitle": "Sudah Tercatat",
+      "recordedDescription": "Permintaan ditutup tanpa dijalankan ulang.",
+      "recordedPlaceholder": "contoh: Pembayarannya sudah ada di daftar",
+      "notRecordedTitle": "Belum Tercatat",
+      "notRecordedDescription": "Permintaan kembali ke Menunggu dan bisa dijalankan lagi.",
+      "notRecordedPlaceholder": "contoh: Pembayarannya tidak ada di daftar",
       "selfDescription": "Ini pengajuan Anda sendiri. Alasan minimal {{min}} karakter wajib diisi dan tercatat di jejak audit.",
       "selfReasonLabel": "Alasan memutus pengajuan sendiri (min {{min}} karakter)"
     },
@@ -217,6 +229,18 @@
       "reason": "Alasan:",
       "note": "Nilai perkiraan; dihitung ulang dari dokumen sumber saat disetujui."
     },
+    "salesReturn": {
+      "invoice": "Invoice",
+      "reason": "Alasan:",
+      "items": "Barang yang diretur",
+      "restock": "Masuk stok lagi",
+      "restockTo": "Masuk stok lagi: {{warehouse}}",
+      "otherWarehouse": "Berbeda dari gudang asal barang: {{warehouse}}",
+      "noRestock": "Tidak masuk stok",
+      "loading": "Memuat barang dan nilai retur…",
+      "unavailable": "Barang dan nilai retur ini tidak bisa dimuat. Tutup lalu buka lagi; bila tetap kosong, periksa Invoice asalnya sebelum memutus.",
+      "submittedValue": "Nilai saat diajukan: {{value}}."
+    },
     "selfDecision": {
       "title": "Pengajuan Anda sendiri",
       "description": "Menyetujui pengajuan sendiri wajib disertai alasan minimal {{min}} karakter. Alasan tercatat di jejak audit.",
@@ -233,7 +257,20 @@
     "heldAfterUncertain": "Panggilan AIRA sebelumnya ke tool ini hasilnya belum pasti, jadi permintaan ini menunggu Anda. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.",
     "arguments": "Argumen",
     "requesterFallback": "pengaju",
-    "runNote": "Saat disetujui, permintaan dijalankan sebagai {{actor}} (hak akses perannya + aturan persetujuan normal). Ditolak = tidak ada yang dijalankan."
+    "runNote": "Saat disetujui, permintaan dijalankan sebagai {{actor}} (hak akses perannya + aturan persetujuan normal). Ditolak = tidak ada yang dijalankan.",
+    "ownRunNote": "Saat Anda menekan Jalankan, permintaan dijalankan sebagai {{actor}} (hak akses perannya + aturan persetujuan normal). Sebelum itu tidak ada yang tercatat.",
+    "forwarded": "Diteruskan ke persetujuan dokumen. Belum ada yang tercatat sampai pengajuan dokumennya disetujui.",
+    "openForwarded": "Buka pengajuan dokumen"
+  },
+  "ownConfirm": {
+    "waiting": "Permintaan Anda lewat AIRA. Periksa isinya, lalu tekan Jalankan. Berlaku sampai {{until}}.",
+    "expired": "Kedaluwarsa {{until}}: tidak dijalankan dan tidak bisa dijalankan lagi. Minta AIRA mengajukannya lagi.",
+    "expiredAfterTry": "Kedaluwarsa {{until}}: tidak bisa dijalankan lagi. Percobaan sebelumnya gagal atau terputus, jadi pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.",
+    "byOther": "Menunggu {{name}} menekan Jalankan sendiri. Berlaku sampai {{until}}.",
+    "byOtherExpired": "Kedaluwarsa {{until}}: {{name}} tidak bisa menjalankannya lagi.",
+    "sameWaiting": "Ada permintaan lain yang sama persis, dibuat {{at}}, yang juga menunggu Anda. Jalankan keduanya hanya bila memang ada dua transaksi.",
+    "sameRan": "Permintaan yang sama persis sudah dijalankan {{at}}{{number}}. Jalankan yang ini hanya bila memang transaksi kedua.",
+    "sameUnsure": "Permintaan yang sama persis dari {{at}} belum pasti hasilnya dan mungkin sudah tercatat. Periksa datanya sebelum menekan Jalankan."
   },
   "origin": {
     "submitted": "Diajukan lewat AIRA",

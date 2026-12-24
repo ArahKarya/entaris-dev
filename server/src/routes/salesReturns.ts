@@ -169,7 +169,7 @@ router.post('/', async (req: AuthRequest, res) => {
       await notifyAdmins({
         type: 'approval_pending',
         title: '🔔 Persetujuan: Retur Penjualan',
-        message: `Retur Penjualan dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+        message: `Retur Penjualan senilai Rp ${Number(request.amount).toLocaleString('id-ID')} dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
         metadata: { kind: 'approval', requestId: request.id, documentType: 'SalesReturn' },
         excludeUserId: req.user!.userId,
       });

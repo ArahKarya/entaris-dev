@@ -66,10 +66,10 @@ export function inputSchemaFor(tool: ToolDef): JsonSchema {
   return schema;
 }
 
-export function descriptionFor(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>): string {
+export function descriptionFor(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>, waits: Parameters<typeof tierHint>[1] = {}): string {
   const parts = [tool.desc.trim()];
   if (tool.risk !== 'read' && tool.postingEffect) parts.push(`Efek: ${tool.postingEffect.trim()}`);
-  const hint = tierHint(decision);
+  const hint = tierHint(decision, waits);
   if (hint) parts.push(hint);
   return parts.join(' ');
 }
@@ -81,11 +81,11 @@ export interface McpToolDef {
   annotations: { title: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
 }
 
-export function toMcpTool(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>): McpToolDef {
+export function toMcpTool(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>, waits: Parameters<typeof tierHint>[1] = {}): McpToolDef {
   const method = tool.handler.split(' ')[0];
   return {
     name: tool.name,
-    description: descriptionFor(tool, decision),
+    description: descriptionFor(tool, decision, waits),
     inputSchema: { type: 'object', ...inputSchemaFor(tool) },
     annotations: {
       title: tool.name,

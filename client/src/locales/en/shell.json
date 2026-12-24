@@ -228,6 +228,7 @@
       "payment_received": "Payment",
       "low_stock": "Low stock",
       "approval_pending": "Pending approval",
+      "approval_confirm": "Waiting for you to run",
       "approval_approved": "Approved",
       "approval_rejected": "Rejected",
       "approval_revision": "Needs revision",

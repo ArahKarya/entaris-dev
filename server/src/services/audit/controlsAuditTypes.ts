@@ -72,6 +72,8 @@ export const CONTROLS_AUDIT_CSV_COLUMNS = ['section', 'cause', 'key', 'document'
 
 /** Required-role snapshot on the request (8.C1); without it the role comes from the active rules. */
 export const REQUIRED_ROLE_SNAPSHOT: ColumnRef = { table: 'approval_requests', column: 'required_role' };
+/** Requests their requester runs with one press (13.C2a): nobody else was ever to decide them. */
+export const OWN_CONFIRM: ColumnRef = { table: 'approval_requests', column: 'confirm_mode' };
 /** Payment request decisions, read by self-approved when the table is there. */
 export const PAYMENT_REQUEST_DECIDERS: ColumnRef = { table: 'payment_requests', column: 'director_approved_by' };
 /** Every settlement journal of a request (10.P1a); without it only the latest, settlement_journal_id. */

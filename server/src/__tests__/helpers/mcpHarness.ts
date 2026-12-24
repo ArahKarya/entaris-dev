@@ -24,10 +24,12 @@ import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import approvalsRouter from '../../routes/approvals';
 import coaRouter from '../../routes/coa';
+import deliveryOrdersRouter from '../../routes/deliveryOrders';
 import fiscalYearsRouter from '../../routes/fiscalYears';
 import materialRequestRouter from '../../routes/ga/materialRequest';
 import vehicleRouter from '../../routes/ga/vehicle';
 import goodsReceiptsRouter from '../../routes/goodsReceipts';
+import inventoryRouter from '../../routes/inventory';
 import journalsRouter from '../../routes/journals';
 import aiConfigRouter from '../../routes/ai/config';
 import mcpAdminRouter from '../../routes/ai/mcp';
@@ -38,6 +40,7 @@ import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import purchaseRouter from '../../routes/purchase';
 import purchaseOrdersRouter from '../../routes/purchaseOrders';
+import purchaseReturnsRouter from '../../routes/purchaseReturns';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
@@ -70,11 +73,14 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/journals', requirePerm('journal'), journalsRouter],
   ['/sales/invoices', requirePerm('sales_invoice'), salesRouter],
   ['/purchase/invoices', requirePerm('purchase_invoice'), purchaseRouter],
+  ['/purchase/returns', requirePerm('purchase_return'), purchaseReturnsRouter],
   ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
   ['/payments', requirePerm('payment'), paymentsRouter],
   ['/recurring', requirePerm('recurring'), recurringRouter],
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],
+  ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
+  ['/inventory', open, inventoryRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
   ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],
   ['/system-accounts', requireWrite('settings'), systemAccountsRouter],

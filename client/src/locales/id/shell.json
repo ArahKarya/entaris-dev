@@ -228,6 +228,7 @@
       "payment_received": "Pembayaran",
       "low_stock": "Stok Rendah",
       "approval_pending": "Menunggu Persetujuan",
+      "approval_confirm": "Menunggu Anda Jalankan",
       "approval_approved": "Disetujui",
       "approval_rejected": "Ditolak",
       "approval_revision": "Perlu Revisi",

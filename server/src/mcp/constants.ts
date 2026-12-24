@@ -44,6 +44,11 @@ export const AI_TOOL_NEEDS_CHECK = 'NeedsCheck';
 /** Idempotency-Key the execution of approval request `id` sends, so a second approve replays the first. */
 export const approvalIdempotencyKey = (id: string): string => `approval:${id}`;
 
+/** confirm_mode of an `ai_tool:*` request that only its requester runs, with one press in Entaris (mcp/ownConfirm.ts). */
+export const CONFIRM_SELF = 'self';
+/** How long that press is possible. */
+export const CONFIRM_SELF_HOURS = 24;
+
 /** Code of an answer that cannot say whether the data was recorded: the caller checks before repeating. */
 export const OUTCOME_UNCERTAIN = 'OUTCOME_UNCERTAIN';
 

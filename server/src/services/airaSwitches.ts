@@ -28,6 +28,7 @@ export const AIRA_SWITCHES = {
   kunci_auto: { kind: 'pengaman', name: 'Tool pembukuan tidak bisa disetel otomatis' },
   tahan_antrean_dicabut: { kind: 'pengaman', name: 'Tahan permintaan bila AIRA mati atau tokennya dicabut' },
   batas_pending: { kind: 'pengaman', name: 'Paling banyak 20 permintaan menunggu per orang' },
+  konfirmasi_sendiri: { kind: 'pengaman', name: 'Pengguna Langsung menekan Jalankan sendiri' },
   direct_limits: { kind: 'fitur', name: 'Posting langsung di bawah batas nominal' },
   cloud_oauth: { kind: 'fitur', name: 'Klien AI di cloud' },
   opening_tools: { kind: 'fitur', name: 'Tool saldo awal' },

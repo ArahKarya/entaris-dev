@@ -97,10 +97,11 @@ async function buildWorld(tx: Tx) {
   const ruleInactive = await rule(t2, 0, dec.role.key, false);
   const rulePo = await rule('PurchaseOrder', 999_999_999_999, dec.role.key);
 
-  const request = (n: string, data: { documentType: string; requestedBy: string; status?: string; amount?: number; approvedBy?: string; rejectedBy?: string; payload?: Prisma.InputJsonObject }) =>
+  const request = (n: string, data: { documentType: string; requestedBy: string; status?: string; amount?: number; approvedBy?: string; rejectedBy?: string; payload?: Prisma.InputJsonObject; confirmMode?: 'self' }) =>
     tx.approvalRequest.create({ data: {
       documentNumber: `REQ-${tag}-${n}`, documentType: data.documentType, requestedBy: data.requestedBy, status: data.status ?? 'Pending',
       amount: data.amount ?? 100, approvedBy: data.approvedBy, rejectedBy: data.rejectedBy, payload: data.payload,
+      ...(data.confirmMode ? { confirmMode: data.confirmMode, expiresAt: at('01-16') } : {}),
       decidedAt: data.approvedBy || data.rejectedBy ? at('02-01') : null, createdAt: at('01-15'),
     } });
   // approval-queue: T1 by the super-admin needs the director role nobody holds; by the decider the super-admin can decide.
@@ -118,6 +119,9 @@ async function buildWorld(tx: Tx) {
   const airaExecuting = await request('AE', { documentType: 'ai_tool:it_tool', requestedBy: uDec.id, status: 'Executing', payload: tool });
   const airaFailed = await request('AF', { documentType: 'ai_tool:it_tool', requestedBy: uDec.id, payload: { ...tool, lastError: 'timeout', lastErrorAt: `${Y}-01-15T01:00:00.000Z` } });
   const airaPending = await request('AP', { documentType: 'ai_tool:it_tool', requestedBy: uDec.id, payload: tool });
+  // Run, or to be run, with the requester's own press (13.C2a).
+  const ownRan = await request('OR', { documentType: 'ai_tool:it_tool', requestedBy: uDec.id, status: 'Approved', approvedBy: uDec.id, payload: tool, confirmMode: 'self' });
+  const ownWaits = await request('OW', { documentType: 'ai_tool:it_tool', requestedBy: uDec.id, payload: tool, confirmMode: 'self' });
 
   // Accounts.
   const cashId = await mappedAccountId(tx, 'CASH');
@@ -188,7 +192,7 @@ async function buildWorld(tx: Tx) {
 
   return {
     sa, dec, telegramOnly, director, ruleDirector, ruleGhost, ruleInactive, rulePo, selfOnly, saDecides, anyDecider, selfApproved, selfRejected,
-    selfRevision, othersApproved, airaExecuting, airaFailed, airaPending, paymentRequest, prJournal, settled, settledCancelled, logBilled, piBilled, directJournal, logCancelled,
+    selfRevision, othersApproved, airaExecuting, airaFailed, airaPending, ownRan, ownWaits, paymentRequest, prJournal, settled, settledCancelled, logBilled, piBilled, directJournal, logCancelled,
     cbAr, rowAr, rowTwin, rowNext, manual,
   };
 }
@@ -213,6 +217,7 @@ d('controls audit (read-only)', () => {
       expect(causesOf(results, 'self-approved', f.selfRejected.id)).toEqual(['self-rejected']);
       expect(causesOf(results, 'self-approved', f.selfRevision.id)).toEqual(['self-revision-requested']);
       expect(causesOf(results, 'self-approved', f.othersApproved.id)).toEqual([]);
+      expect(causesOf(results, 'self-approved', f.ownRan.id)).toEqual(['own-confirmation']);
       expect(causesOf(results, 'self-approved', f.paymentRequest.id)).toEqual(['payment-request-self-verified']);
       expect(rowOf(results, 'self-approved', f.selfApproved.id, 'self-approved')?.date).toBe(`${Y}-02-01`);
 
@@ -220,6 +225,7 @@ d('controls audit (read-only)', () => {
       expect(rowOf(results, 'approval-queue', f.selfOnly.id, 'self-only-with-reason')?.detail).toContain(f.director.role.key);
       expect(causesOf(results, 'approval-queue', f.saDecides.id)).toEqual([]);
       expect(causesOf(results, 'approval-queue', f.anyDecider.id)).toEqual([]);
+      expect(causesOf(results, 'approval-queue', f.ownWaits.id)).toEqual(['own-confirmation']);
 
       // approval-rules.
       expect(causesOf(results, 'approval-rules', f.ruleDirector.id)).toEqual(['rule-without-effect']);
