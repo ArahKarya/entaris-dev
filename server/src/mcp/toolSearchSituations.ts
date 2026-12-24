@@ -104,22 +104,40 @@ const madeFromGoods: Rule = ({ text, words, concepts }) => {
 
 const NO_LONGER = /(?<!yang )\b(?:sudah|udah) (?:tidak|bangkrut|dibuang|hilang)\b|\btidak (?:\S+ ){0,4}lagi\b|\bno longer\b|\bnot (?:\S+ ){0,4}anymore\b/;
 const CARDS = new Set([...MASTERS, 'contact', 'user']);
+/** What is no longer used or offered. Not "sudah tidak ada" (sold out) and not "tidak bisa dipakai" (broken). */
+const OUT_OF_USE = new RegExp(
+  '\\b(?:bangkrut|dibuang|hilang)\\b|\\b(?:tidak|no longer|not) (?:(?!bisa |can )\\S+ ){0,3}' +
+  '(?:dipakai|pakai|digunakan|berlaku|aktif|beroperasi|jual|dijual|ditawarkan|kerja sama|kerjasama|di daftar|used|use|active|valid|sell|sold|work with|buy from)\\b',
+);
 /** Questions about what somebody stopped doing: "siapa yang tidak pesan lagi". */
 const HABITS = setOf('order reorder payment unpaid');
 
 /** "sudah tidak dipakai, jangan ada di daftar lagi": take it out, also when no verb says so. */
 const offTheBooks: Rule = ({ text, words, concepts }) => {
-  if (hasAny(words, ASKS) || !NO_LONGER.test(text) || !hasAny(concepts, CARDS) || hasAny(concepts, HABITS)) return concepts;
+  if (hasAny(words, ASKS) || !NO_LONGER.test(text) || !OUT_OF_USE.test(text)) return concepts;
+  if (!hasAny(concepts, CARDS) || hasAny(concepts, HABITS)) return concepts;
+  // Goods that got lost are a stock movement; the item stays.
+  if (concepts.includes('goods') && words.includes('hilang')) return concepts;
   if (concepts.some((c) => ACTION_CONCEPTS.has(c) && c !== 'read' && c !== 'apply')) return concepts;
   return ['delete', 'update', ...without(concepts, setOf('read apply'))];
 };
 
-const FORBIDS = /\b(?:jangan|tidak (?:boleh|bisa)|must not|cannot|nobody|no one)\b/;
+const CHANGE = '(?:di|meng|me|nge|ng)?(?:ubah|rubah|edit|hapus|ganti|koreksi|revisi|utak|otak)\\w*|changed?|edit(?:ed)?|deleted?|modif(?:y|ied)|touch(?:ed)?';
+const ENTRY = '(?:di|meng|me|nge|ng)?(?:input|catat|posting|tambah)\\w*|transaksi baru|post|add|record|enter';
+/** The forbidding word must be about changing: "jangan diposting dulu" only says how to save. */
+const FORBIDS_CHANGE = new RegExp(`\\b(?:jangan|tidak (?:boleh|bisa)|must not|cannot|nobody|no one) (?:\\S+ ){0,5}(?:${CHANGE})\\b`);
+/** Entering is forbidden to everybody or not at all: "jangan ada yang input". */
+const FORBIDS_ENTRY = new RegExp(`\\b(?:jangan ada|tidak boleh ada|nobody|no one) (?:\\S+ ){0,5}(?:${ENTRY})\\b`);
+/** "tidak bisa diubah" is a complaint, unless it is what somebody wants: "supaya tidak bisa diubah". */
+const FAILS = /\b(?:tidak bisa|cannot)\b/;
+const PURPOSE = /\b(?:supaya|agar|biar|jangan|so that)\b/;
+const WHY = setOf('kenapa mengapa kok why');
 
 /** "data bulan lalu jangan diubah lagi": the period must be locked. */
 const frozenPeriod: Rule = ({ text, words, concepts }) => {
   const past = words.some((w) => TIME.has(w) || MONTHS.has(w));
-  if (!past || !FORBIDS.test(text) || !hasAny(concepts, setOf('update delete create'))) return concepts;
+  if (!past || !(FORBIDS_CHANGE.test(text) || FORBIDS_ENTRY.test(text))) return concepts;
+  if (hasAny(words, WHY) || concepts.includes('draft') || (FAILS.test(text) && !PURPOSE.test(text))) return concepts;
   return hasAny(concepts, MASTERS) ? concepts : ['lock', 'period', 'update'];
 };
 

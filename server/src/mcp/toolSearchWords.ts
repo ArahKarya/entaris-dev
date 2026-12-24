@@ -53,7 +53,7 @@ const SUBJECTS: Record<string, string> = {
   warehouse: 'warehouse|gudang|wh',
   delivery_note: 'surat jalan|sj|do|delivery order|delivery note|delivery|shipment|pengiriman|ekspedisi|kiriman',
   temporary_note: 'nota sementara|surat jalan sementara|sjs|temporary delivery note|tdn|sementara',
-  draft: 'simpan dulu|catat sementara|simpan sementara|input dulu|jangan post|belum post|tanpa post|without post|not post|belum final',
+  draft: 'draft|simpan dulu|catat sementara|simpan sementara|input dulu|jangan post|belum post|tanpa post|without post|not post|belum final',
   quotation: 'deal|kemahalan|harga cocok|cocok harga|jadi ambil|offer|quotation|quote|penawaran|quot|penawaran harga|tawar|tempat lain|kompetitor|saingan|competitor',
   inquiry: 'inquiry|inq|prospek|calon pelanggan|calon customer|calon pembeli|lead|prospect|tanya harga',
   proforma: 'proforma|pro forma|invoice dp|tagihan dp|invoice uang muka|tagihan uang muka',
@@ -149,6 +149,7 @@ const SUBJECTS: Record<string, string> = {
   rule: 'rule|aturan|ambang|wewenang|batas setuju|batas acc|limit',
   process: 'process|proc|proses|resep',
   trend: 'trend|tren|grafik|chart|perkembangan|naik|turun|bandingkan|dibanding|perbandingan|compare|versus',
+  bulk: 'bulk|massal',
   daily: 'daily|harian|kegiatan hari ini',
   monthly: 'monthly|bulanan|per bulan',
   history: 'history|riwayat|histori',
@@ -214,7 +215,7 @@ const CHAT = 'yg=yang|blm=belum|blum=belum|belom=belum|udah=sudah|udh=sudah|sdh=
 
 /** Words that carry no meaning for the search, in both languages. */
 const STOP_WORDS =
-  'dari daftar|di daftar|ke daftar|from the list|off the list|yang|dan|atau|di|bulk|draft|ke|dari|untuk|utk|buat apa|pada|dengan|dgn|oleh|per|ini|itu|tersebut|nya|saja|aja|sudah|akan|mau|ingin|pengen|pingin|tolong|tlg|mohon|bisa|dapat|perlu|harus|saya|aku|gue|kami|kita|anda|ada|adalah|sebagai|' +
+  'dari daftar|di daftar|ke daftar|from the list|off the list|yang|dan|atau|di|ke|dari|untuk|utk|buat apa|pada|dengan|dgn|oleh|per|ini|itu|tersebut|nya|saja|aja|sudah|akan|mau|ingin|pengen|pingin|tolong|tlg|mohon|bisa|dapat|perlu|harus|saya|aku|gue|kami|kita|anda|ada|adalah|sebagai|' +
   'masih|lagi|juga|agar|supaya|biar|semua|tiap|setiap|satu|a|b|no|tidak|jangan|dong|ya|yuk|nih|deh|sih|kok|pak|bu|bos|mas|mbak|pt|cv|toko|tuh|coba|jadi|karena|kalau|kalo|lebih|tapi|orang|punya|waktu|terus|langsung|' +
   'terlanjur|surat|dulu|yaitu|paling|sekali|banget|bagaimana|gimana|cara|apakah|apa ya|keluar|atas|nama|wants|' +
   'sekarang|hari|minggu|bulan|tahun|tanggal|akhir|awal|besok|lalu|depan|kemarin|tadi|nanti|barusan|terakhir|selama|sejak|sampai|today|yesterday|tomorrow|week|month|year|now|last|this|next|' +

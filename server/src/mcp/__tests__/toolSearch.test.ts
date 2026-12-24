@@ -114,8 +114,17 @@ describe('cari_tool: how it reads a request', () => {
     ['goods that become other goods', '10 ton gabah jadi 6 ton beras', ['production', 'create']],
     ['goods that are bought together', 'beli 5 ton gabah dan 2 ton jagung', ['purchase', 'goods', 'create']],
     ['out of the register', 'mesin ini sudah tidak dipakai lagi', ['delete', 'update', 'machine']],
+    ['broken is not out of use', 'mesin ini tidak bisa dipakai lagi', ['machine', 'apply']],
     ['a habit is no removal', 'pelanggan yang tidak pesan lagi', ['customer', 'order']],
+    ['goods that ran out stay in the register', 'stok beras di gudang sudah tidak ada lagi', ['stock', 'goods', 'warehouse']],
+    ['goods that got lost stay in the register', 'gula di gudang sudah hilang', ['goods', 'warehouse', 'hilang']],
     ['a period that must stay as it is', 'data bulan lalu jangan diubah', ['lock', 'period', 'update']],
+    ['nobody may add to a period', 'jangan ada yang input transaksi bulan lalu', ['lock', 'period', 'update']],
+    ['a purpose, not a complaint', 'supaya transaksi maret tidak bisa diedit', ['lock', 'period', 'update']],
+    ['save it without posting', 'input produksi hari ini, jangan diposting dulu', ['create', 'production', 'draft']],
+    ['a task that fails', 'tidak bisa buat surat jalan hari ini', ['create', 'delivery_note']],
+    ['a change that fails', 'invoice bulan lalu tidak bisa diubah', ['invoice', 'update']],
+    ['a question why', 'kenapa invoice bulan lalu tidak boleh diubah', ['read', 'invoice', 'boleh', 'update']],
   ])('%s: "%s"', (_rule, query, concepts) => {
     expect(requestOf(query)).toEqual(concepts);
   });
@@ -141,6 +150,43 @@ describe('cari_tool: how it searches', () => {
     for (const name of ['so_submit', 'pi_match_preview', 'kas_draft_posting']) expect(names(name)[0]).toBe(name);
     expect(names('payreq').every((n) => n.startsWith('payreq_'))).toBe(true);
     expect(names('penyusut').every((n) => n.startsWith('fa_'))).toBe(true);
+  });
+
+  it.each(['draft', 'bulk'])('"%s" alone finds every tool with that word in its name, those first', (word) => {
+    const named = listTools().map((t) => t.name).filter((n) => n.split('_').includes(word));
+    expect(named.length).toBeGreaterThan(1);
+    expect(names(word, named.length).sort()).toEqual([...named].sort());
+  });
+
+  it('a draft of a document is about that document', () => {
+    expect(names('invoice draft bulan ini').slice(0, 2).sort()).toEqual(['pi_list', 'si_list']);
+  });
+
+  it('a word of a name that means nothing by itself still finds the tool', () => {
+    expect(names('flow')).toContain('rpt_dash_cash_flow');
+    expect(names('sheet')).toContain('rpt_balance_sheet');
+  });
+
+  it.each(['kas_draft', 'prod_draft'])('half a name with "draft": %s', (half) => {
+    expect(names(half).every((n) => n.startsWith(half))).toBe(true);
+  });
+
+  it('"posting draft" offers the tools that post one', () => {
+    expect(names('posting draft')).toEqual(expect.arrayContaining(['kas_draft_posting', 'prod_draft_post']));
+  });
+
+  it.each([
+    ['input produksi hari ini, jangan diposting dulu', 'prod_draft_create'],
+    ['tidak bisa buat surat jalan hari ini', 'do_create'],
+    ['kenapa invoice bulan lalu tidak bisa diubah', 'si_list'],
+  ])('"%s" is not a request to lock a period', (query, tool) => {
+    expect(names(query)).toContain(tool);
+    expect(names(query)).not.toContain('period_lock_set');
+  });
+
+  it('goods that ran out: look or restock, never delete', () => {
+    const found = names('stok beras di gudang sudah tidak ada lagi');
+    expect(found.filter((n) => /_delete$|_update$/.test(n))).toEqual([]);
   });
 
   it('whole words: "so" is the sales order, not a part of "reason" or "person"', () => {

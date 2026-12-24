@@ -16,6 +16,8 @@ const EXTRA_NAME_WORD = 1.2;
 const EXTRA_NICHE = 2.5;
 /** Words of a name that say where the answer is shown, not what it is about. */
 const PLACE: ReadonlySet<string> = new Set(['report', 'dashboard']);
+/** A state or a way of working: "invoice yang masih draft" is about the invoice, so it weighs like a plain word. */
+const MANNER: ReadonlySet<string> = new Set(['draft', 'bulk']);
 /** Among tools that fit equally: starting or listing a document is asked more often than one detail or a total. */
 const USUAL: ReadonlyArray<readonly [RegExp, number]> = [[/_create$|_record$/, 1.5], [/_list$|s$|_search$|^get_/, 1], [/_get$/, 0.6]];
 /** The name does something else than was asked: "cancel" in a request for "terima pembayaran". */
@@ -31,6 +33,8 @@ const LATER_SUBJECT = 0.88;
 const MIN_PREFIX = 4;
 /** Only this much of a request is read: the work grows with every word, and /mcp accepts 256 kB. */
 export const MAX_QUERY = 500;
+/** "kas_draft": who writes an underscore means a tool name, so the tools with that piece come first. */
+const PIECE_OF_NAME = 50;
 /** A tool that matched stays in the result, however weak. */
 const MIN_SCORE = 0.01;
 
@@ -90,6 +94,11 @@ export interface Ranked<T> {
   score: number;
 }
 
+const pieceOfName = (tool: ToolDef, exact: string) => (exact.includes('_') && `_${tool.name}`.includes(`_${exact}`) ? PIECE_OF_NAME : 0);
+
+/** One word of a tool name that means nothing by itself: "flow", "sheet". */
+const hasInName = (tool: ToolDef, word: string) => tool.name.split('_').includes(word);
+
 /** Best first; an empty request keeps every tool, in name order. */
 export function rankTools<T extends { tool: ToolDef }>(items: T[], query: string): Ranked<T>[] {
   const byName = (x: Ranked<T>, y: Ranked<T>) => y.score - x.score || x.item.tool.name.localeCompare(y.item.tool.name);
@@ -102,10 +111,11 @@ export function rankTools<T extends { tool: ToolDef }>(items: T[], query: string
   const factors = factorsOf(wanted, entries.map((e) => e.profile));
   const exact = request.toLowerCase().trim();
 
-  return entries
-    .map(({ item, profile }) => ({ item, score: item.tool.name === exact ? Infinity : scoreOf(profile, wanted, factors) }))
-    .filter((x) => x.score > 0)
-    .sort(byName);
+  const found = entries
+    .map(({ item, profile }) => ({ item, score: item.tool.name === exact ? Infinity : scoreOf(profile, wanted, factors) + pieceOfName(item.tool, exact) }))
+    .filter((x) => x.score > 0);
+  const ranked = found.length > 0 ? found : items.filter(({ tool }) => hasInName(tool, exact)).map((item) => ({ item, score: MIN_SCORE }));
+  return ranked.sort(byName);
 }
 
 /** How much each wanted concept counts: a subject by its rarity and its place in the request, an action always 1. */
@@ -118,7 +128,7 @@ function factorsOf(wanted: string[], tools: Profile[]): Map<string, number> {
 }
 
 function weightOf(profile: Profile, concept: string): number {
-  const weight = isAction(concept) ? ACTION_WEIGHT : SUBJECT_CONCEPTS.has(concept) ? WEIGHT : PLAIN_WEIGHT;
+  const weight = isAction(concept) ? ACTION_WEIGHT : SUBJECT_CONCEPTS.has(concept) && !MANNER.has(concept) ? WEIGHT : PLAIN_WEIGHT;
   const field = fieldOf(profile, concept);
   const implied = profile.name.has(IMPLIED[concept]) ? weight.name * IMPLIED_SHARE : 0;
   return Math.max(field ? weight[field] : 0, implied);
@@ -126,10 +136,12 @@ function weightOf(profile: Profile, concept: string): number {
 
 /** What counts against a tool: words of its name that nobody asked for, and doing something else. */
 function mismatch(profile: Profile, wanted: string[]): number {
+  // "draft" alone names no subject and no task, so no tool with that word is about something else.
+  if (wanted.every((c) => MANNER.has(c))) return 0;
   const isAsked = (c: string) => wanted.includes(c) || wanted.some((w) => IMPLIED[w] === c);
   // A word with two meanings ("party" = customer or supplier) is asked for by either of them.
   const extra = profile.own.filter((concepts) => concepts.length > 0 && !concepts.some(isAsked));
-  const names = extra.filter((concepts) => !concepts.every((c) => isAction(c) || PLACE.has(c)))
+  const names = extra.filter((concepts) => !concepts.every((c) => isAction(c) || PLACE.has(c) || MANNER.has(c)))
     .reduce((sum, concepts) => sum + (concepts.some((c) => NICHE.has(c)) ? EXTRA_NICHE : EXTRA_NAME_WORD), 0);
   const other = extra.flat().some((c) => isAction(c) && c !== 'create' && c !== 'read') ? OTHER_ACTION : 0;
   const asked = wanted.filter(isAction);
