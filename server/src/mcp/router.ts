@@ -8,8 +8,9 @@ import { isAiraOn } from '../services/airaKillSwitch';
 import { MCP_BODY_LIMIT } from './constants';
 import { claimsOf } from './assertion';
 import { recordCall } from './callLog';
-import { resolveActor, type ActorContext } from './context';
+import { resolveActor, type ActorContext, resolveCloudActor } from './context';
 import { shownTools } from './listView';
+import { activeOauth, resourceMetadataUrl } from './oauth/metadata';
 import { checkRate, countWrongToken } from './rateLimit';
 import { AIRA_SWITCHES, readAiraSwitches } from '../services/airaSwitches';
 import { buildActorServer, buildAnonymousServer, isCompactMode } from './server';
@@ -85,10 +86,16 @@ function hasIncompleteIdentity(body: unknown): boolean {
   });
 }
 
-const DEAD_TOKEN_CODES = new Set<unknown>(['token_invalid', 'token_revoked', 'token_expired']);
+const DEAD_TOKEN_CODES = new Set<unknown>(['token_invalid', 'token_revoked', 'token_expired', 'oauth_token_invalid', 'oauth_token_expired', 'oauth_grant_revoked']);
+const OAUTH_UNKNOWN = 'oauth_token_invalid';
+/** Unknown tokens, which are what a guesser sends. */
+const WRONG_TOKEN_CODES = new Set<string>(['token_invalid', OAUTH_UNKNOWN]);
 
-function rpcError(res: Response, status: number, code: number, message: string, data?: Record<string, unknown>) {
-  if (status === 401) res.setHeader('WWW-Authenticate', `Bearer realm="entaris-mcp"${DEAD_TOKEN_CODES.has(data?.code) ? ', error="invalid_token"' : ''}`);
+function rpcError(res: Response, status: number, code: number, message: string, data?: Record<string, unknown>, metadataUrl?: string) {
+  if (status === 401) {
+    const dead = DEAD_TOKEN_CODES.has(data?.code) ? ', error="invalid_token"' : '';
+    res.setHeader('WWW-Authenticate', `Bearer realm="entaris-mcp"${dead}${metadataUrl ? `, resource_metadata="${metadataUrl}"` : ''}`);
+  }
   return res.status(status).json({ jsonrpc: '2.0', error: { code, message, ...(data ? { data } : {}) }, id: null });
 }
 
@@ -125,16 +132,20 @@ router.post('/', async (req: Request, res: Response) => {
     const auth = await authenticateBearer(req.headers.authorization);
     if (!auth.ok) {
       // Counted after the lookup, so a valid token from the same address always gets through.
-      const wrong = auth.code === 'token_invalid' ? countWrongToken(req.socket.remoteAddress) : null;
-      if (wrong && !wrong.ok) {
+      const wrong = WRONG_TOKEN_CODES.has(auth.code) ? countWrongToken(req.socket.remoteAddress) : null;
+      const overLimit = !!wrong && !wrong.ok;
+      const oauth = await activeOauth();
+      // The access token of a connection is unknown once it was cleaned up, and its client renews on a 401
+      // only. So while the feature is on it gets one over the limit too, without a line in the log.
+      if (overLimit && !(oauth && auth.code === OAUTH_UNKNOWN)) {
         res.setHeader('Retry-After', String(wrong.retryAfterSec));
         return rpcError(res, 429, -32003, `Terlalu banyak percobaan token MCP yang salah dari alamat ini. Periksa tokennya, lalu coba lagi dalam ${wrong.retryAfterSec} detik.`, { code: 'token_attempts_limited', retryAfterSec: wrong.retryAfterSec });
       }
       // Server log only: mcp_call_logs needs a known token. Attempts over the limit are not logged one by one.
-      logger.warn({ code: auth.code, ip: req.ip, socketAddress: req.socket.remoteAddress, ...(wrong?.remaining === 0 ? { limitReached: true } : {}) }, 'MCP: autentikasi token gagal');
-      return rpcError(res, 401, -32001, auth.message, { code: auth.code });
+      if (!overLimit) logger.warn({ code: auth.code, ip: req.ip, socketAddress: req.socket.remoteAddress, ...(wrong?.remaining === 0 ? { limitReached: true } : {}) }, 'MCP: autentikasi token gagal');
+      return rpcError(res, 401, -32001, auth.message, { code: auth.code }, oauth ? resourceMetadataUrl(oauth) : undefined);
     }
-    const { token } = auth;
+    const { token, connection } = auth;
 
     if (!(await isAiraOn())) {
       await recordCall({ tokenId: token.id, tool: '(gate)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: 503, durationMs: Date.now() - started, error: 'agentic_disabled' });
@@ -183,7 +194,9 @@ router.post('/', async (req: Request, res: Response) => {
     const headers = embedded && !hasHeaderAssertion
       ? { ...req.headers, 'x-entaris-actor': embedded.payload, 'x-entaris-actor-sig': embedded.sig }
       : req.headers;
-    const who = await resolveActor(headers, token, needsActor);
+    const who = connection
+      ? await resolveCloudActor(connection, token, hasHeaderAssertion || !!embedded || incomplete)
+      : await resolveActor(headers, token, needsActor);
     if (!who.ok) {
       await recordCall({ tokenId: token.id, tool: '(auth)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: who.status, durationMs: Date.now() - started, error: who.code });
       logger.warn({ token: token.name, code: who.code, ip: req.ip }, 'MCP: aktor ditolak');

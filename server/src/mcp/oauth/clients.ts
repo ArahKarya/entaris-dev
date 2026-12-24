@@ -12,6 +12,7 @@ import { BusinessError } from '../../utils/errors';
 import {
   ACTOR_NOT_REGISTERED, APPROVAL_REASON_MIN, CLIENT_ADDRESSES_DIFFER, CLIENT_ID_PREFIX, INVALID_CLIENT, INVALID_REDIRECT_URI, INVALID_REQUEST, PENDING_CLIENT_TTL_MS, REGISTRATION_CLOSED,
 } from './constants';
+import { isPrivilegedRole } from '../tokenLimits';
 import { activeOauth } from './metadata';
 import { openWindow, takeSlot } from './window';
 
@@ -62,6 +63,10 @@ export async function findClient(clientId: string, now: Date, db: Db = prisma): 
   if (!client || client.revokedAt || (!client.approvedAt && client.createdAt < staleBefore(now))) return null;
   return client;
 }
+
+/** Whether the client may act for this person by their role of now: someone with a high right only when a super-admin named them. */
+export const mayActFor = async (client: McpOauthClient, user: { id: string; role: string }, db?: Pick<Prisma.TransactionClient, 'role'>): Promise<boolean> =>
+  client.privilegedUserIds.includes(user.id) || !(await isPrivilegedRole(user.role, db));
 
 /** Registers a client that waits for a super-admin. Only while the window is open. */
 export async function registerClient(body: unknown, now: Date = new Date()): Promise<McpOauthClient> {

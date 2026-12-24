@@ -32,7 +32,8 @@ export function checkRate(tokenId: string, limitPerMin: number, now: number = Da
 /**
  * Counts one unknown token from `socketAddress`. The key is the TCP peer, not `req.ip`: a direct
  * caller can put any address in X-Forwarded-For. Behind a proxy all callers share the proxy's
- * count, which is harmless because a valid token is accepted whatever the count says.
+ * count, which is harmless because a valid token is accepted whatever the count says, and a cloud
+ * client gets the 401 it renews on (router.ts).
  */
 export function countWrongToken(socketAddress: string | undefined, now: number = Date.now()): RateResult {
   if (now - wrongTokenSweptAt >= WINDOW_MS) {

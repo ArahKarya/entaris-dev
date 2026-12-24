@@ -8,16 +8,19 @@
 //   setelan tool 'must_approve' (AiToolConfig) → selalu antrian; 'auto' → langsung bagi standard/direct
 //   chat grup (gf=true) → level 'direct' diturunkan menjadi 'standard' (lantai grup)
 //   token dengan batas level → level terendah dari orangnya dan tokennya
+//   batas 'confirm' (sambungan klien cloud) → yang langsung pada level 'direct' ditekan sendiri oleh orangnya
 
-import type { AiraTier } from './constants';
+import { CONFIRM_LEVEL, type AiraTier } from './constants';
 
 export type ToolDecision = 'execute' | 'queue' | 'deny';
+export type EffectiveTier = AiraTier | typeof CONFIRM_LEVEL;
 
 /** `maxTier`: the highest level of the token, null or left out = no limit. A limit this code does not know leaves reading only. */
-export function effectiveUserTier(tier: string | null | undefined, groupFloor: boolean, maxTier?: string | null): AiraTier {
+export function effectiveUserTier(tier: string | null | undefined, groupFloor: boolean, maxTier?: string | null): EffectiveTier {
   const own: AiraTier = tier === 'read' || tier === 'direct' ? tier : 'standard';
-  const t = maxTier == null || own === 'read' ? own : maxTier === 'standard' ? 'standard' : 'read';
-  return groupFloor && t === 'direct' ? 'standard' : t;
+  if (own === 'read' || (maxTier != null && maxTier !== 'standard' && maxTier !== CONFIRM_LEVEL)) return 'read';
+  if (own === 'standard' || maxTier === 'standard' || groupFloor) return 'standard';
+  return maxTier === CONFIRM_LEVEL ? CONFIRM_LEVEL : 'direct';
 }
 
 /** Teks tier untuk deskripsi tool (dibaca agen). */

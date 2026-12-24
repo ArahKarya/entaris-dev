@@ -1,13 +1,16 @@
 // Konteks per request MCP: identifikasi aktor dari actor assertion (atau aktor default token).
 //   assertion ada  → verifikasi HMAC + TTL + nonce sekali-pakai → user harus aktif & terdaftar AIRA
 //   assertion tak ada → pakai token.defaultActorUserId (token lama dan token satu orang); tanpa itu → 401
+//   sambungan klien cloud → orang yang memberi izin; identitas yang ikut dikirim ditolak
 // Token yang dibatasi hanya bertindak untuk orang yang dipilih (mcp/tokenLimits.ts) → selain itu 403.
 // Token jadwal hanya bertindak sebagai akun layanan, dan akun itu tidak menerima token lain.
 
 import type { McpToken } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { ASSERTION_FUTURE_SKEW_SEC, ASSERTION_TTL_SEC, type AssertionChannel } from './constants';
+import { ASSERTION_FUTURE_SKEW_SEC, ASSERTION_TTL_SEC, CLOUD_CHANNEL, type McpChannel } from './constants';
 import { verifyAssertion } from './assertion';
+import type { CloudConnection } from './oauth/access';
+import { mayActFor } from './oauth/clients';
 import { mayActUnsigned, personRefusal } from './tokenLimits';
 import { consumeNonce, getSigningSecret } from './tokenService';
 
@@ -18,7 +21,7 @@ export interface ActorContext {
   role: string;
   airaTier: string;
   airaJabatan: string | null;
-  channel: AssertionChannel | null;
+  channel: McpChannel | null;
   groupFloor: boolean;
   ref?: string;
   /** true bila identitas berasal dari assertion bertanda tangan; false = aktor default token. */
@@ -40,13 +43,21 @@ export type ActorResult = { ok: true; actor: ActorContext | null } | ContextErro
 const fail = (status: 401 | 403, code: string, message: string): ContextError => ({ ok: false, status, code, message });
 
 type TokenActor = ReturnType<typeof toActor>;
+type LoadedUser = ContextError | { ok: true; user: NonNullable<Awaited<ReturnType<typeof findUser>>> };
 
-/** Whom a token acts for when a call names this person. Reads only: also what the connection test asks (mcp/tokenCheck.ts). */
-export async function resolvePerson(userId: string, token: McpToken): Promise<ContextError | { ok: true; person: TokenActor }> {
+async function loadAiraUser(userId: string): Promise<LoadedUser> {
   const user = await findUser(userId);
   if (!user) return fail(403, 'actor_unknown', 'User aktor tidak dikenal di Entaris.');
   if (!user.isActive) return fail(403, 'actor_inactive', 'User aktor tidak aktif.');
   if (!user.airaEnabled) return fail(403, 'actor_not_registered', 'User belum diberi Akses AIRA (Manajemen Pengguna).');
+  return { ok: true, user };
+}
+
+/** Whom a token acts for when a call names this person. Reads only: also what the connection test asks (mcp/tokenCheck.ts). */
+export async function resolvePerson(userId: string, token: McpToken): Promise<ContextError | { ok: true; person: TokenActor }> {
+  const loaded = await loadAiraUser(userId);
+  if (!loaded.ok) return loaded;
+  const { user } = loaded;
   const refusal = await personRefusal(token, user);
   if (refusal === 'actor_service_account') return fail(403, refusal, `${user.fullName} adalah akun layanan: hanya token jadwal yang bisa memakainya, selama perannya bukan Admin.`);
   if (refusal === 'actor_not_allowed' && token.tokenKind === 'jadwal') return fail(403, refusal, `Token jadwal hanya bertindak sebagai akun layanan, bukan sebagai ${user.fullName}. Pakai token biasa untuk orang.`);
@@ -102,6 +113,23 @@ export async function resolveActor(
   }
   if (needsActor) return fail(401, 'actor_required', 'Actor assertion (X-Entaris-Actor + X-Entaris-Actor-Sig) wajib; token ini tidak punya aktor default.');
   return { ok: true, actor: null };
+}
+
+/**
+ * The person of a cloud connection, for every method. The connection already says who it is, so a
+ * request that names somebody (`namesActor`: headers or arguments) is refused, whomever it names. The
+ * person counts as they are now: someone who got a high right since waits until a super-admin names them
+ * on the client.
+ */
+export async function resolveCloudActor({ userId, client, level }: CloudConnection, token: McpToken, namesActor: boolean): Promise<ActorResult> {
+  if (namesActor) return fail(403, 'actor_not_allowed', 'Sambungan ini hanya berlaku untuk orang yang memberi izin. Jangan mengirim identitas aktor.');
+  const loaded = await loadAiraUser(userId);
+  if (!loaded.ok) return loaded;
+  const { user } = loaded;
+  if (!(await mayActFor(client, user))) {
+    return fail(403, 'actor_not_allowed', `${user.fullName} sekarang berhak tinggi. Klien ini hanya berlaku untuknya sesudah super-admin menambahkan namanya pada klien ini.`);
+  }
+  return { ok: true, actor: { ...toActor(user, token), channel: CLOUD_CHANNEL, groupFloor: false, viaAssertion: false, maxTier: level, toolsets: [] } };
 }
 
 function toActor(u: NonNullable<Awaited<ReturnType<typeof findUser>>>, token: McpToken) {

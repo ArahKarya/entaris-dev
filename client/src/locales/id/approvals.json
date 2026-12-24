@@ -433,12 +433,15 @@
     "submitted": "Diajukan lewat AIRA",
     "aira_mati": "AIRA sedang dimatikan.",
     "token_dicabut": "Token AIRA yang mengajukan ini sudah dicabut.",
+    "sambungan_dicabut": "Sambungan klien AI di cloud yang mengajukan ini sudah dicabut.",
+    "klien_belum_diizinkan": "Pengaju berhak tinggi, dan klien AI di cloud yang mengajukan ini belum diizinkan super-admin untuknya.",
     "tool_mati": "Tool AIRA yang dipakai untuk mengajukan ini sudah dimatikan.",
     "pengaju_nonaktif": "Akun pengaju sudah dinonaktifkan.",
     "akses_dicabut": "Akses AIRA pengaju sudah dicabut.",
     "baca_saja": "Level AIRA pengaju sekarang Baca saja.",
     "note": "Periksa apakah permintaan ini masih diinginkan sebelum menyetujuinya.",
     "held": "Belum bisa disetujui karena pengaman yang dinyalakan Admin di Pengaturan > AIRA (MCP). Permintaan ini masih bisa ditolak.",
+    "heldCloud": "Belum bisa disetujui: permintaan dari klien AI di cloud hanya dijalankan selama sambungannya berlaku. Permintaan ini masih bisa ditolak.",
     "unreadable": "Pilihan pengaman AIRA sedang tidak terbaca, jadi permintaan ini belum bisa disetujui. Coba lagi sebentar."
   },
   "comparison": {

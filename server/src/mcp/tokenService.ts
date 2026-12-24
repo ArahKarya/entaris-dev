@@ -14,6 +14,7 @@ import {
   sha256Hex,
   tokenPrefix,
 } from './crypto';
+import { authenticateAccessToken, isAccessToken, type AccessCode, type CloudConnection } from './oauth/access';
 import { OAUTH_TOKEN_KIND } from './oauth/constants';
 import { endGrantsInTx } from './oauth/grants';
 import {
@@ -133,8 +134,9 @@ export async function updateMcpToken(id: string, { name, rateLimitPerMin, listVi
 }
 
 export type BearerResult =
-  | { ok: true; token: McpToken }
-  | { ok: false; status: 401; code: 'token_missing' | 'token_invalid' | 'token_revoked' | 'token_expired'; message: string };
+  /** `connection`: the call came through a cloud client, for that person only. */
+  | { ok: true; token: McpToken; connection?: CloudConnection }
+  | { ok: false; status: 401; code: 'token_missing' | 'token_invalid' | 'token_revoked' | 'token_expired' | AccessCode; message: string };
 
 /** Why calls with this token are refused; null while it is active. */
 export function tokenRefusal(t: Pick<McpToken, 'revokedAt' | 'expiresAt'>, now: Date = new Date()): Extract<BearerResult, { ok: false }> | null {
@@ -144,16 +146,18 @@ export function tokenRefusal(t: Pick<McpToken, 'revokedAt' | 'expiresAt'>, now: 
   return null;
 }
 
-/** Autentikasi `Authorization: Bearer entmcp_…` → baris token aktif. */
+/** Autentikasi `Authorization: Bearer entmcp_…` (atau `entoat_…` dari sambungan cloud) → baris token aktif. */
 export async function authenticateBearer(authHeader: string | undefined, now: Date = new Date()): Promise<BearerResult> {
   const m = /^Bearer\s+(\S+)$/i.exec(authHeader ?? '');
   if (!m) return { ok: false, status: 401, code: 'token_missing', message: 'Header Authorization: Bearer <token MCP> wajib.' };
   const raw = m[1];
+  if (isAccessToken(raw) && raw.length <= 200) return authenticateAccessToken(raw, now);
   if (!raw.startsWith(TOKEN_PREFIX) || raw.length > 200) {
     return { ok: false, status: 401, code: 'token_invalid', message: 'Token MCP tidak dikenal.' };
   }
   const found = await prisma.mcpToken.findUnique({ where: { tokenHash: sha256Hex(raw) } });
-  if (!found) return { ok: false, status: 401, code: 'token_invalid', message: 'Token MCP tidak dikenal.' };
+  // The ordinary token of a cloud connection was never given out: its access tokens are the only way in.
+  if (!found || found.tokenKind === OAUTH_TOKEN_KIND) return { ok: false, status: 401, code: 'token_invalid', message: 'Token MCP tidak dikenal.' };
   const row = asHeld(found);
   return tokenRefusal(row, now) ?? { ok: true, token: row };
 }

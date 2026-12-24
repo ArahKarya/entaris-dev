@@ -47,14 +47,14 @@ const ROLE_RIGHTS = {
   key: true, isSuperAdmin: true, isActive: true, capabilities: { select: { capability: true } }, permissions: { where: { module: 'settings' }, select: { canEdit: true } },
 } satisfies Prisma.RoleSelect;
 type RoleRights = Prisma.RoleGetPayload<{ select: typeof ROLE_RIGHTS }>;
-const roleRights = (key: string, db: Db): Promise<RoleRights | null> => db.role.findUnique({ where: { key }, select: ROLE_RIGHTS });
+const roleRights = (key: string, db: Pick<Db, 'role'>): Promise<RoleRights | null> => db.role.findUnique({ where: { key }, select: ROLE_RIGHTS });
 
 /** A role that is not there counts as a high one. */
 const isPrivileged = (role: RoleRights | null | undefined): boolean =>
   !role || role.isSuperAdmin || role.capabilities.some((c) => (PRIVILEGED_CAPS as readonly string[]).includes(c.capability));
 
 /** Whether this role is a high one now (plan step 13 §2.4). */
-export const isPrivilegedRole = async (key: string, db: Db = prisma): Promise<boolean> => isPrivileged(await roleRights(key, db));
+export const isPrivilegedRole = async (key: string, db: Pick<Db, 'role'> = prisma): Promise<boolean> => isPrivileged(await roleRights(key, db));
 export type PersonRefusal = 'actor_not_allowed' | 'actor_not_confirmed' | 'actor_privileged' | 'actor_service_account';
 
 /**

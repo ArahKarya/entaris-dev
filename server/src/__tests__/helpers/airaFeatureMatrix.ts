@@ -8,7 +8,8 @@ import { createHash } from 'node:crypto';
 import { expect } from 'vitest';
 import { sha256Hex } from '../../mcp/crypto';
 import { openRegistration } from '../../mcp/oauth/clients';
-import type { AiraFeatureKey } from '../../services/airaFeatures';
+import { AIRA_FEATURES, type AiraFeatureKey } from '../../services/airaFeatures';
+import { setAiraSwitch } from '../../services/airaSwitches';
 import type { McpHarness, McpToken, Person } from './mcpHarness';
 import type { Tx } from './routeHarness';
 
@@ -50,6 +51,9 @@ async function cloudConnection({ tx, admin }: FeatureWorld, { client_id: clientI
   };
 }
 
+const atMcp = ({ mcp }: FeatureWorld, token: string) =>
+  mcp.open('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'ping' }, { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' });
+
 const CLOUD_OFF: readonly OffProbe[] = [
   {
     row: 'M4', name: 'every address answers 404 JSON, a static token still works',
@@ -79,7 +83,30 @@ const CLOUD_OFF: readonly OffProbe[] = [
         expect({ path, status: answer.status, body: answer.body }).toEqual({ path, status: 404, body: { error: 'not_found' } });
       }
       expect(await before.state()).toEqual(kept);
-      expect((await w.mcp.rpc({ ...w.token, token: before.access }, { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(401);
+      const refused = await atMcp(w, before.access);
+      expect([refused.status, refused.body.error.data.code, refused.headers.get('www-authenticate')]).toEqual([401, 'oauth_token_invalid', 'Bearer realm="entaris-mcp", error="invalid_token"']);
+    },
+  },
+  {
+    row: 'M10', name: 'off, on, off, on: a connection from before opens nothing again',
+    check: async (w) => {
+      const shipped = AIRA_FEATURES.cloud_oauth.installed;
+      const turn = (enabled: boolean) => setAiraSwitch({ key: 'cloud_oauth', enabled, reason: 'Uji sakelar fitur', actor: w.admin });
+      AIRA_FEATURES.cloud_oauth.installed = true;
+      try {
+        await turn(true);
+        const before = await cloudConnection(w, await cloudRequest(w));
+        expect((await atMcp(w, before.access)).status).toBe(200);
+        for (const [enabled, code] of [[false, 'oauth_token_invalid'], [true, 'oauth_grant_revoked']] as const) {
+          await turn(enabled);
+          expect((await atMcp(w, before.access)).body.error.data.code).toBe(code);
+        }
+        expect(await w.mcp.form('/oauth/token', before.refresh)).toMatchObject({ status: 401, body: { error: 'invalid_client' } });
+        expect(await w.tx.mcpOauthGrant.findUniqueOrThrow({ where: { id: before.grantId } })).toMatchObject({ revokedAt: expect.any(Date), revokedReason: 'feature_switched' });
+        await turn(false);
+      } finally {
+        AIRA_FEATURES.cloud_oauth.installed = shipped;
+      }
     },
   },
   {

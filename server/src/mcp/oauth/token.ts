@@ -13,11 +13,12 @@ import { logger } from '../../lib/logger';
 import { prisma } from '../../lib/prisma';
 import { generateSecret, sha256Hex } from '../crypto';
 import { createMcpToken } from '../tokenService';
+import { connectionLevel } from './access';
 import { standingOf } from './authorize';
 import { OauthError, findClient } from './clients';
 import {
   ACCESS_TOKEN_PREFIX, ACCESS_TOKEN_TTL_MS, GRANT_TTL_MS, INVALID_CLIENT, INVALID_GRANT, INVALID_REQUEST, INVALID_SCOPE, INVALID_TARGET, OAUTH_TOKEN_KIND, REFRESH_TOKEN_PREFIX,
-  REFRESH_TOKEN_TTL_MS, SCOPE_WRITE, UNSUPPORTED_GRANT_TYPE,
+  REFRESH_TOKEN_TTL_MS, UNSUPPORTED_GRANT_TYPE,
 } from './constants';
 import { endGrantsInTx } from './grants';
 import type { OauthAddresses } from './metadata';
@@ -96,7 +97,7 @@ async function exchangeCode(tx: Prisma.TransactionClient, params: unknown, { cli
     name: `Klien cloud: ${client.name}`, createdById: userId,
     limits: {
       tokenKind: OAUTH_TOKEN_KIND, defaultActorUserId: null, expiresAt, allUsers: false, allowPrivileged: false, allowedUserIds: [userId],
-      confirmedUserIds: client.privilegedUserIds.includes(userId) ? [userId] : [], maxTier: scope.split(' ').includes(SCOPE_WRITE) ? 'confirm' : 'read', allowedToolsets: [],
+      confirmedUserIds: client.privilegedUserIds.includes(userId) ? [userId] : [], maxTier: connectionLevel(scope), allowedToolsets: [],
     },
   }, tx);
   const grant = await tx.mcpOauthGrant.create({ data: { id: grantId, clientId, userId, mcpTokenId: record.id, resource, scope, createdAt: now, expiresAt } });

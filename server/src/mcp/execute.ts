@@ -157,7 +157,8 @@ export async function callHandler(input: HandlerCallInput): Promise<HandlerResul
     headers: {
       authorization: `Bearer ${jwt}`,
       accept: 'application/json',
-      'user-agent': `entaris-mcp/1 (${input.tokenName})`,
+      // A cloud client writes its own name, and a header takes no characters beyond Latin-1.
+      'user-agent': `entaris-mcp/1 (${input.tokenName.replace(/[^\x20-\x7e\xa0-\xff]/g, '?')})`,
       ...(req.body ? { 'content-type': 'application/json' } : {}),
       // express `trust proxy: 1` → req.ip = IP klien MCP asli (audit + rate limit per klien, bukan 127.0.0.1)
       ...(input.clientIp ? { 'x-forwarded-for': input.clientIp } : {}),

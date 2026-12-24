@@ -36,7 +36,9 @@ export interface ApprovalRequest {
   rejecter?: { fullName: string } | null;
   /** 'mcp': an agent submitted it through AIRA. */
   via?: string | null;
-  /** On a waiting request of an agent: what changed since, and whether an Admin option holds it. */
+  /** Where the agent was used; 'cloud': a client connected through OAuth. */
+  channel?: string | null;
+  /** On a waiting request of an agent: what changed since, and whether that holds it. */
   originWarnings?: { code: OriginWarningCode }[];
   originHeld?: boolean;
   /** 'self': the requester runs it with one press, until expiresAt. */

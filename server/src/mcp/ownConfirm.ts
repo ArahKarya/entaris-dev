@@ -1,4 +1,4 @@
-// The press on "Jalankan" (plan step 13 §2.2, option konfirmasi_sendiri): a request with confirm_mode
+// The press on "Jalankan" (plan step 13 §2.2, option konfirmasi_sendiri and cloud connections): a request with confirm_mode
 // 'self' is run by the person it was made for, and by nobody else. The run itself is the one of an
 // approved request (mcp/approve.ts), so claim, fixed key and Perlu Cek hold here too. A press may do no
 // more than a call of that person could do now, so the call is decided again.
@@ -8,7 +8,7 @@ import { prisma } from '../lib/prisma';
 import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES } from '../services/airaSwitches';
 import { APPROVAL_ROLE_REQUIRED, canRunOwnRequests, requiredRoleOf, requiredRoleMessage } from '../services/approvalAuthority';
 import { BusinessError } from '../utils/errors';
-import { CONFIRM_SELF } from './constants';
+import { CLOUD_CHANNEL, CONFIRM_LEVEL, CONFIRM_SELF } from './constants';
 import type { QueuedToolPayload } from './queue';
 import { decideCall, loadTools } from './toolAccess';
 
@@ -48,7 +48,9 @@ export async function assertMayConfirm(request: ApprovalRequest, actorUserId: st
 
   const entry = (await loadTools()).find((e) => e.tool.name === payload?.tool);
   // Never from a group chat: there level Langsung counts as Standar and the request goes to somebody else.
-  const verdict = entry && await decideCall(entry, { ...actor, groupFloor: false }, payload?.args ?? {});
+  // A request of a cloud client keeps its ceiling, so a tool set to auto does not let a lowered level press.
+  const maxTier = request.channel === CLOUD_CHANNEL ? CONFIRM_LEVEL : null;
+  const verdict = entry && await decideCall(entry, { ...actor, groupFloor: false, maxTier }, payload?.args ?? {});
   if (verdict?.decision === 'retry') throw new BusinessError(AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_GUARDS_UNREADABLE, 409);
   if (verdict?.decision === 'execute' || (verdict?.decision === 'queue' && verdict.confirmSelf)) return;
   if (verdict?.decision === 'queue' && verdict.heldBy === 'tahan_sesudah_tak_pasti') throw refuse(HELD);

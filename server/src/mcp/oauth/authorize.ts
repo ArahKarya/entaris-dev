@@ -9,8 +9,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { BusinessError } from '../../utils/errors';
 import { generateSecret, sha256Hex } from '../crypto';
-import { isPrivilegedRole } from '../tokenLimits';
-import { findClient } from './clients';
+import { findClient, mayActFor } from './clients';
 import {
   ACCESS_DENIED, ACTOR_NOT_REGISTERED, CLIENT_PENDING, CODE_PREFIX, CODE_TTL_MS, INVALID_CLIENT, INVALID_REDIRECT_URI, INVALID_REQUEST, INVALID_SCOPE, OAUTH_SCOPES,
   PRIVILEGED_USER, SCOPE_READ, SCOPE_WRITE,
@@ -71,8 +70,8 @@ export async function standingOf(userId: string, client: McpOauthClient, db: Pic
   }
   const { passwordHash } = user;
   if (!client.approvedAt) return { passwordHash, refusal: pending() };
-  const named = client.privilegedUserIds.includes(userId) || !(await isPrivilegedRole(user.role, db));
-  return { passwordHash, refusal: named ? null : new BusinessError('Akun berhak tinggi hanya bisa dipakai klien ini sesudah super-admin menambahkan namanya.', PRIVILEGED_USER, 403) };
+  const allowed = await mayActFor(client, { id: userId, role: user.role }, db);
+  return { passwordHash, refusal: allowed ? null : new BusinessError('Akun berhak tinggi hanya bisa dipakai klien ini sesudah super-admin menambahkan namanya.', PRIVILEGED_USER, 403) };
 }
 
 /** What the consent screen shows; `refusal` is the code giveConsent would answer. */

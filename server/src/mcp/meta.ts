@@ -4,6 +4,7 @@
 import { TOOLSETS } from '../ai/types';
 import { summarizeToolsets, tierMeaning } from '../ai/identityBlock';
 import { GROUP_MEANING } from './groupAnswer';
+import { CLOUD_CHANNEL } from './constants';
 import { effectiveUserTier } from './policy';
 import { getTool } from '../ai/registry';
 import { docForTool, docForToolset, openToolsets } from './catalogDocs';
@@ -169,7 +170,7 @@ export function whoami(actor: ActorContext, tokenName: string, allowed: AllowedT
       ref: actor.ref ?? null,
       token: tokenName,
       ...(actor.maxTier || actor.toolsets?.length ? { batas_token: { level: actor.maxTier ?? null, toolset: actor.toolsets ?? [] } } : {}),
-      identitas_dari: actor.viaAssertion ? 'actor_assertion' : 'aktor_default_token',
+      identitas_dari: actor.viaAssertion ? 'actor_assertion' : actor.channel === CLOUD_CHANNEL ? 'sambungan_cloud' : 'aktor_default_token',
       toolset: summarizeToolsets(allowed),
       total_tool: allowed.length,
       ...(identityPrompt ? { identity_prompt: identityPrompt } : {}),

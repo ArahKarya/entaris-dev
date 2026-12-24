@@ -172,6 +172,16 @@ describe('ApprovalPanel decision buttons', () => {
     expect(screen.getByText('Diteruskan ke persetujuan dokumen')).toBeInTheDocument();
   });
 
+  it('a request held because its cloud connection ended does not blame an option of the Admin', async () => {
+    stubUser(decider);
+    renderPanel([{ ...pending('awan', 'u-staff'), via: 'mcp', channel: 'cloud', originWarnings: [{ code: 'sambungan_dicabut' }], originHeld: true }]);
+    expect(await screen.findByText('Sambungan klien AI di cloud yang mengajukan ini sudah dicabut.')).toBeInTheDocument();
+    expect(screen.getByText(/hanya dijalankan selama sambungannya berlaku/)).toBeInTheDocument();
+    expect(screen.queryByText(/pengaman yang dinyalakan Admin/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Setuju/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Tolak/ })).toBeEnabled();
+  });
+
   it('asks a super-admin for a reason before approving their own request', async () => {
     stubUser({ id: 'u-admin', role: 'Admin', isSuperAdmin: true });
     renderPanel([pending('own-po', 'u-admin')]);
