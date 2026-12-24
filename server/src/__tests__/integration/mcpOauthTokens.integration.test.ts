@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import { inspect } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import bcrypt from 'bcrypt';
 import type { PrismaClient } from '@prisma/client';
 import { exchangeAuthorization, refreshAuthorization } from '@modelcontextprotocol/sdk/client/auth.js';
 import { callRoute, txOrRealPrisma, type Tx } from '../helpers/routeHarness';
@@ -20,6 +21,7 @@ vi.mock('../../lib/prisma', async () => {
 import { translateMessage } from '../../i18n/translateMessage';
 import { logger } from '../../lib/logger';
 import { sha256Hex } from '../../mcp/crypto';
+import { giveConsent } from '../../mcp/oauth/authorize';
 import { clearCloudOauthInTx } from '../../mcp/oauth/clear';
 import { purgeExpiredOauth } from '../../mcp/oauth/grants';
 import { authorizationServerMetadata } from '../../mcp/oauth/metadata';
@@ -28,6 +30,7 @@ import { answerTokenRequest } from '../../mcp/oauth/token';
 import usersRouter from '../../routes/users';
 import { AIRA_FEATURES } from '../../services/airaFeatures';
 import { setAiraSwitch } from '../../services/airaSwitches';
+import { generateToken } from '../../utils/auth';
 import { McpHarness, airaAdmin, inRollback, type Person } from '../helpers/mcpHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 
@@ -37,6 +40,7 @@ const RESOURCE = `${ISSUER}/mcp`;
 const ADDRESSES = { issuer: ISSUER, resource: RESOURCE };
 const CALLBACK = 'https://klien.example.test/cb';
 const VERIFIER = 'pembukti-uji-0123456789-0123456789-0123456789';
+const PASSWORD = 'Sandi-uji-lama-1!';
 const DAY = 24 * 60 * 60_000;
 const s256 = (text: string) => createHash('sha256').update(text).digest('base64url');
 const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -63,20 +67,23 @@ const addClient = (tx: Tx, privilegedUserIds: string[] = []) => tx.mcpOauthClien
   data: { clientId: `entcli_uji-${tag()}`, name: 'Klien Uji', redirectUris: [CALLBACK], approvedAt: new Date(), approvedBy: 'it', privilegedUserIds },
 }).then((c) => c.clientId);
 
+/** AIRA access and PASSWORD, which giving permission asks for. */
+const enable = async (tx: Tx, { userId }: Person) => tx.user.update({ where: { id: userId }, data: { airaEnabled: true, airaTier: 'direct', passwordHash: await bcrypt.hash(PASSWORD, 4) } });
+
 interface World { tx: Tx; admin: Person; user: Person; clientId: string }
 /** The feature on, an approved client, and `user`: AIRA access, no high right. */
 const whileOn = (fn: (w: World) => Promise<void>) => () => inRollback(state, async (tx) => {
   const admin = await airaAdmin(tx, 'direct');
   const user = await createCapUser(tx, [], { perms: { payment: 'edit' } });
-  await tx.user.update({ where: { id: user.userId }, data: { airaEnabled: true, airaTier: 'direct' } });
+  await enable(tx, user);
   await setAiraSwitch({ key: 'cloud_oauth', enabled: true, reason: 'Uji klien di cloud', actor: admin });
   await fn({ tx, admin, user, clientId: await addClient(tx) });
 });
 
+const requestOf = (clientId: string, scope = 'entaris.baca entaris.tulis') => ({ response_type: 'code', client_id: clientId, redirect_uri: CALLBACK, code_challenge: s256(VERIFIER), code_challenge_method: 'S256', resource: RESOURCE, scope });
 /** A code from the consent address, as a person gives it. */
-async function codeFor({ user, clientId }: Pick<World, 'user' | 'clientId'>, scope = 'entaris.baca entaris.tulis'): Promise<string> {
-  const request = { response_type: 'code', client_id: clientId, redirect_uri: CALLBACK, code_challenge: s256(VERIFIER), code_challenge_method: 'S256', resource: RESOURCE, scope };
-  const { status, body } = await mcp.browser(user, 'POST', '/oauth/consent', { request, allow: true });
+async function codeFor({ user, clientId }: Pick<World, 'user' | 'clientId'>, scope?: string): Promise<string> {
+  const { status, body } = await mcp.browser(user, 'POST', '/oauth/consent', { request: requestOf(clientId, scope), allow: true, password: PASSWORD });
   expect(status, JSON.stringify(body)).toBe(200);
   return new URL(body.redirectTo).searchParams.get('code')!;
 }
@@ -139,7 +146,7 @@ d('cloud clients: from a code to a connection', () => {
     await token({ ...exchangeOf(clientId, code), code_verifier: `${VERIFIER}x` }); // used again: logged
     const all = JSON.stringify([stored, row, grant, await tx.mcpOauthCode.findMany(), await tx.auditLog.findMany({ where: { userId: user.userId } }), logged]);
     expect(logged.length).toBeGreaterThan(0);
-    for (const secret of [code, VERIFIER, first.access_token, first.refresh_token!, second.access_token, second.refresh_token!]) expect(all).not.toContain(secret);
+    for (const secret of [code, VERIFIER, PASSWORD, first.access_token, first.refresh_token!, second.access_token, second.refresh_token!]) expect(all).not.toContain(secret);
   }), 60_000);
 
   it('refuses a code that is unknown, expired, of another client, or without its proof, and leaves it unused', whileOn(async (w) => {
@@ -169,7 +176,7 @@ d('cloud clients: from a code to a connection', () => {
       [400, 'invalid_request', {}], [400, 'invalid_request', without(good, 'code')], [400, 'invalid_request', without(good, 'code_verifier')], [400, 'invalid_request', without(good, 'client_id')],
       [400, 'invalid_request', [...Object.entries(good), ['code', good.code]]], [400, 'invalid_request', Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`p${i}`, '1']))],
       [400, 'unsupported_grant_type', { ...good, grant_type: 'client_credentials' }], [400, 'unsupported_grant_type', { ...good, grant_type: 'password' }],
-      [401, 'invalid_client', { ...good, client_id: 'entcli_lain' }],
+      [401, 'invalid_client', { ...good, client_id: 'entcli_lain' }], [401, 'invalid_client', { ...good, client_id: 'a\u0000' }], [401, 'invalid_client', { ...good, client_id: `${w.clientId}\u0000` }],
       [400, 'invalid_target', without(good, 'resource')], [400, 'invalid_target', { ...good, resource: 'https://lain.test/mcp' }], [400, 'invalid_target', { ...good, resource: `${RESOURCE}/` }],
       [413, 'invalid_request', { ...good, x: 'x'.repeat(17 * 1024) }],
     ];
@@ -263,7 +270,7 @@ d('cloud clients: what ends a connection', () => {
     const tokens = await connect(w);
     const waiting = await codeFor(w);
     const other = await createCapUser(tx, []);
-    await tx.user.update({ where: { id: other.userId }, data: { airaEnabled: true } });
+    await enable(tx, other);
     const theirs = await connect({ user: other, clientId });
     const { status } = await change(w);
     expect(status).toBe(200);
@@ -282,12 +289,22 @@ d('cloud clients: what ends a connection', () => {
     await tx.user.update({ where: { id: user.userId }, data: { isActive: false } });
     expect((await mcp.api(admin, 'PATCH', `/users/${user.userId}/toggle`)).body).toMatchObject({ isActive: true });
     await expectAlive(w, tokens);
-    expect((await edit(w, { password: 'Sandi-uji-lama-1!' })).status).toBe(200);
+    expect((await edit(w, { password: PASSWORD })).status).toBe(200);
     const again = await connect(w);
     expect((await mcp.api(user, 'PUT', '/users/me/password', { currentPassword: 'salah', newPassword: NEW_PASSWORD })).status).toBe(400);
     await expectAlive(w, again);
-    expect((await mcp.api(user, 'PUT', '/users/me/password', { currentPassword: 'Sandi-uji-lama-1!', newPassword: NEW_PASSWORD })).status).toBe(200);
+    expect((await mcp.api(user, 'PUT', '/users/me/password', { currentPassword: PASSWORD, newPassword: NEW_PASSWORD })).status).toBe(200);
     await expectDead(w, again, 'password_changed');
+  }), 60_000);
+
+  it('a session from before the password changed makes no new connection, without a password or with the old one', whileOn(async (w) => {
+    const { tx, user, clientId } = w;
+    const cookie = `token=${generateToken(user)}; csrf-token=uji-csrf`;
+    const consent = (password?: string) => mcp.browser(user, 'POST', '/oauth/consent', { request: requestOf(clientId), allow: true, password }, { headers: { cookie } });
+    expect((await edit(w, { password: NEW_PASSWORD })).status).toBe(200);
+    for (const password of [undefined, PASSWORD]) expect(await consent(password)).toMatchObject({ status: 403, body: { code: 'access_denied' } });
+    expect(await tx.mcpOauthCode.count()).toBe(0);
+    expect((await consent(NEW_PASSWORD)).status).toBe(200);
   }), 60_000);
 
   it('the token routes only revoke its row, also for an Admin, and that ends the connection', whileOn(async (w) => {
@@ -312,7 +329,7 @@ d('cloud clients: what ends a connection', () => {
     for (const kind of ['access_token', 'refresh_token'] as const) {
       const tokens = await connect(w);
       expect(await revoke(await addClient(w.tx), tokens[kind])).toMatchObject(refused(400, 'invalid_grant'));
-      expect(await revoke('entcli_lain', tokens[kind])).toMatchObject(refused(401, 'invalid_client'));
+      for (const id of ['entcli_lain', 'a\u0000']) expect(await revoke(id, tokens[kind])).toMatchObject(refused(401, 'invalid_client'));
       await expectAlive(w, tokens);
       const answer = await revoke(w.clientId, tokens[kind]);
       expect([answer.status, answer.headers.get('cache-control')]).toEqual([200, 'no-store']);
@@ -360,7 +377,7 @@ d('cloud clients: requests at the same moment (committed rows, separate connecti
     const user = await createCapUser(db, [], { perms: { users: 'edit' } });
     const clientId = await addClient(db);
     try {
-      await db.user.update({ where: { id: user.userId }, data: { airaEnabled: true } });
+      await enable(db, user);
       const code = `entoac_uji-${tag()}`;
       await db.mcpOauthCode.create({ data: { codeHash: sha256Hex(code), clientId, userId: user.userId, redirectUri: CALLBACK, codeChallenge: s256(VERIFIER), resource: RESOURCE, scope: 'entaris.baca', expiresAt: new Date(Date.now() + 60_000) } });
       await fn({ db, user, clientId, code, exchange: () => answerTokenRequest(exchangeOf(clientId, code), ADDRESSES) });
@@ -428,5 +445,31 @@ d('cloud clients: requests at the same moment (committed rows, separate connecti
   it.each(offs)('%s is switched off just before a code is claimed: no connection', (_name, _reason, off) => committed(async (c) => {
     expect(verdicts(await heldUp<unknown>(codeLock(c.code), [() => off(c), c.exchange]))).toEqual(['invalid_grant', 'ok']);
     expect(await c.db.mcpOauthGrant.count({ where: { clientId: c.clientId } })).toBe(0);
+  }), 60_000);
+
+  const NEW_PASSWORD = 'Sandi-uji-baru-9!';
+  const changePassword = async ({ user }: Committed) => {
+    const answer = await callRoute(usersRouter, 'put', '/me/password', { body: { currentPassword: PASSWORD, newPassword: NEW_PASSWORD }, userId: user.userId, role: user.role });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+  };
+  const consent = ({ user, clientId }: Committed) => giveConsent({ params: requestOf(clientId), allow: true, password: PASSWORD, userId: user.userId }, ADDRESSES);
+  const codesLeft = ({ db, user }: Committed) => db.mcpOauthCode.count({ where: { userId: user.userId } });
+
+  it('the password changes after consent has compared the old one: no code is left', () => committed(async (c) => {
+    const compare = bcrypt.compare.bind(bcrypt) as (data: string, hash: string) => Promise<boolean>;
+    const spy = vi.spyOn(bcrypt, 'compare') as unknown as { mockImplementationOnce(fn: typeof compare): unknown };
+    spy.mockImplementationOnce(async (data, hash) => {
+      const same = await compare(data, hash);
+      await changePassword(c);
+      return same;
+    });
+    await expect(consent(c)).rejects.toMatchObject({ status: 403, code: 'access_denied' });
+    expect(await codesLeft(c)).toBe(0);
+  }), 60_000);
+
+  it('the password changes while consent is storing its code: the change waits, then deletes it', () => committed(async (c) => {
+    const noNewCodes = (tx: Tx) => tx.$executeRaw`LOCK TABLE mcp_oauth_codes IN SHARE MODE`;
+    expect(verdicts(await heldUp<unknown>(noNewCodes, [() => consent(c), () => changePassword(c)]))).toEqual(['ok', 'ok']);
+    expect(await codesLeft(c)).toBe(0);
   }), 60_000);
 });

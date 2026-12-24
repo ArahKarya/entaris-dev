@@ -52,8 +52,12 @@ export async function purgePendingClients(now: Date = new Date(), db: Db = prism
   return (await db.mcpOauthClient.deleteMany({ where: { approvedAt: null, createdAt: { lt: staleBefore(now) } } })).count;
 }
 
+/** What registerClient makes. Anything else is no client, and never reaches the database, which fails on some characters. */
+const CLIENT_ID = new RegExp(`^${CLIENT_ID_PREFIX}[\\w-]{1,100}$`);
+
 /** A client that can still be used or approved. */
 export async function findClient(clientId: string, now: Date, db: Db = prisma): Promise<McpOauthClient | null> {
+  if (!CLIENT_ID.test(clientId)) return null;
   const client = await db.mcpOauthClient.findUnique({ where: { clientId } });
   if (!client || client.revokedAt || (!client.approvedAt && client.createdAt < staleBefore(now))) return null;
   return client;

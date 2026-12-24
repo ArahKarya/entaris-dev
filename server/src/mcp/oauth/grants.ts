@@ -24,8 +24,9 @@ export async function endGrantsInTx(tx: Prisma.TransactionClient, where: Prisma.
 
 /**
  * Ends everything cloud clients hold for this person, codes not exchanged yet included. Call it in the
- * transaction that changes the account. Codes go first: an exchange that is running has claimed its code
- * (token.ts), so the delete waits for it, and the connection it made is there to end.
+ * transaction that changes the account, after the change: a consent that is running holds the person
+ * (authorize.ts), so the change waits for its code. Codes go first: an exchange that is running has
+ * claimed its code (token.ts), so the delete waits for it, and the connection it made is there to end.
  */
 export async function revokeOauthGrantsForUser(tx: Prisma.TransactionClient, userId: string, reason: GrantEnd): Promise<void> {
   await tx.mcpOauthCode.deleteMany({ where: { userId, usedAt: null } });
