@@ -272,6 +272,7 @@
       "keluar": "Uang keluar dari"
     },
     "bankAccount": "Rekening tujuan",
+    "typedBankAccount": "Rekening seperti diketik pengaju",
     "payee": "Penerima, rekening, dan keperluan (ketikan pengaju)",
     "warehouse": "Gudang: {{name}}",
     "account": "Akun: {{name}}",
@@ -324,7 +325,7 @@
       "satuan_beda": "Satuan yang ditulis agen berbeda dari satuan barangnya. Jumlah dihitung dalam satuan barang.",
       "tanggal_tidak_baku": "Agen tidak menulis tanggal sebagai YYYY-MM-DD. Tanggal di bawah adalah yang akan dipakai dokumennya: pastikan benar.",
       "akun_pendapatan_lain": "Ada baris dengan akun pendapatan yang dipilih agen, bukan akun bawaannya. Periksa akun di tiap baris.",
-      "rekening_tidak_tampil": "Nomor rekening di pengajuan bukan angka saja. Periksa bagian penerima dan rekening di bawah.",
+      "rekening_tidak_tampil": "Nomor rekening di pengajuan bukan angka saja. Cocokkan rekening yang diketik pengaju di bawah, atau buka pengajuan pembayarannya.",
       "penerima_beda": "Nama penerima atau pemilik rekening di pengajuan berbeda dari nama Supplier atau karyawannya.",
       "tidak_seimbang": "Debit dan kredit tidak sama.",
       "kemungkinan_tagihan_ganda": "Kemungkinan tagihan ganda. Periksa Invoice Pembelian Supplier ini sebelum membayar.",

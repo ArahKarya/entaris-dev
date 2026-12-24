@@ -272,6 +272,7 @@
       "keluar": "Money comes from"
     },
     "bankAccount": "Destination bank account",
+    "typedBankAccount": "Bank account as the requester typed it",
     "payee": "Payee, bank account and purpose (typed by the requester)",
     "warehouse": "Warehouse: {{name}}",
     "account": "Account: {{name}}",
@@ -324,7 +325,7 @@
       "satuan_beda": "The unit the agent wrote differs from the unit of the item. The quantity counts in the unit of the item.",
       "tanggal_tidak_baku": "The agent did not write the date as YYYY-MM-DD. The date below is the one the document will get: make sure it is right.",
       "akun_pendapatan_lain": "A line has a revenue account the agent chose instead of its own one. Check the account of each line.",
-      "rekening_tidak_tampil": "The account number on the payment request is not digits only. Check the payee and bank account below.",
+      "rekening_tidak_tampil": "The account number on the payment request is not digits only. Check the account the requester typed below, or open the payment request.",
       "penerima_beda": "The payee or account holder on the payment request differs from the name of the Supplier or employee.",
       "tidak_seimbang": "Debit and credit are not equal.",
       "kemungkinan_tagihan_ganda": "Possible duplicate bill. Check the Purchase Invoices of this Supplier before paying.",

@@ -66,7 +66,7 @@ const SHAPES: Shape[] = [
     summary: {
       ...base, judul: 'BAYAR', total: '250000.00', rekeningTujuan: '123 456 7890', penerima: 'Budi · BCA', lampiran: 2, peringatan: [{ code: 'rekening_tidak_tampil', message: 'baca di layar Persetujuan' }, { code: 'kode_baru', message: 'Peringatan yang belum dikenal layar ini.' }],
     },
-    shown: ['123 456 7890', 'Penerima, rekening, dan keperluan (ketikan pengaju)', '2 lampiran', 'Periksa bagian penerima', 'Peringatan yang belum dikenal'], en: ['Destination bank account', '2 attachments'],
+    shown: ['123 456 7890', 'Penerima, rekening, dan keperluan (ketikan pengaju)', '2 lampiran', 'Cocokkan rekening yang diketik pengaju', 'Peringatan yang belum dikenal'], en: ['Destination bank account', '2 attachments'],
   },
 ];
 
@@ -115,6 +115,13 @@ describe('AiToolApprovalSummary: what an approver reads', () => {
     cleanup();
     show('si_create', 'rupiah', SHAPES[2].summary);
     expect(screen.getByText(CLAIM, { ignore: 'pre' }).parentElement).toHaveTextContent(`Ditulis agen atau pengaju: ${CLAIM}`);
+  });
+
+  it('shows an account that is not only digits on its own, however long the payee name is', () => {
+    const account = '8820-1234567 a/n Budi';
+    const root = show('payreq_pay', 'rupiah', { ...SHAPES[6].summary, rekeningTujuan: undefined, rekeningKetikan: account, penerima: `PT Sumber Padi ${'.'.repeat(80)}…` });
+    expect(screen.getByText(account).closest('div')).toHaveTextContent(`Rekening seperti diketik pengaju${account}`);
+    expect(readable(root)).not.toContain('Rekening tujuan');
   });
 
   it('says the value is unknown, once, and opens the arguments', () => {

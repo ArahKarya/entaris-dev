@@ -77,7 +77,9 @@ export interface RequestSummary {
   rujukan?: { jenis: string; nomor: string; jumlah?: string }[];
   /** Account number the money goes to, when it is only digits. */
   rekeningTujuan?: string;
-  /** Payee, bank and purpose as typed on the payment request; like teksAgen not for a title or Telegram. */
+  /** The account number as typed, when it is not only digits; like teksAgen not for a title or Telegram. */
+  rekeningKetikan?: string;
+  /** Payee, bank and purpose as typed on the payment request; the same goes for it. */
   penerima?: string;
   lampiran?: number;
   /** Arguments that hold no free text and that nothing above states. */

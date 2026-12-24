@@ -33,6 +33,8 @@ export interface AiRequestSummary {
   akun?: { akun: string; arah: 'masuk' | 'keluar' }[];
   rujukan?: { jenis: string; nomor: string; jumlah?: string }[];
   rekeningTujuan?: string;
+  /** The account as typed, when it is not only digits. */
+  rekeningKetikan?: string;
   penerima?: string;
   lampiran?: number;
   kolom?: { nama: string; nilai: string }[];

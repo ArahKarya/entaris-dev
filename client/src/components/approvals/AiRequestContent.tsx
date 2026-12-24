@@ -118,6 +118,7 @@ export function AiRequestContent({ summary, amountState }: { summary: AiRequestS
           <Fact key={i} label={referenceLabel(r.jenis)}>{r.nomor}{r.jumlah && <span className="font-normal text-muted-foreground"> · {exactRupiah(r.jumlah)}</span>}</Fact>
         ))}
         {summary.rekeningTujuan && <Fact label={t('aiTool.bankAccount')}><span className="font-mono">{summary.rekeningTujuan}</span></Fact>}
+        {summary.rekeningKetikan && <Fact label={t('aiTool.typedBankAccount')}><span className="font-mono font-normal">{summary.rekeningKetikan}</span></Fact>}
         {summary.penerima && <Fact label={t('aiTool.payee')}><span className="font-normal">{summary.penerima}</span></Fact>}
         {(summary.kolom ?? []).map((k) => <Fact key={k.nama} label={fieldLabel(k.nama)}>{fieldValue(k.nilai)}</Fact>)}
       </dl>
