@@ -24,6 +24,7 @@ import { STALE_STATUS } from '../utils/cancelClaim';
 import { assertCanDecide, assertPersonDecides, SELF_DECISION_AUDIT_ACTION } from './approvalAuthority';
 import { isFromAgent } from './approvalOrigin';
 import type { OriginWarning } from '../mcp/originState';
+import type { EarlierRun } from '../mcp/requestFate';
 import {
   APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, isDatabaseAnswer, isTransactionBusyError,
 } from './approvalClaim';
@@ -46,6 +47,9 @@ export interface DecideApprovalResult {
   documentType?: string;
   /** Revision asked of a type that cannot be sent in again: the request is closed, the requester makes a new one. */
   newRequestNeeded?: true;
+  /** A closed AIRA request ran before, or may have: `message` says what that left, and nobody should send it in again. */
+  alreadyRan?: true;
+  message?: string;
   /** An AIRA request whose route made this request for the document: that one is still to be decided. */
   forwardedTo?: string;
   error?: string;
@@ -66,7 +70,9 @@ const DECISION_TX_TIMEOUT_MS = 30_000;
  * an atomic claim inside the decision's transaction, so two decisions on one request (double click,
  * web + Telegram) never both take effect: the loser gets STALE_STATUS and nothing moves. Approve runs
  * the stored submit payload (effects happen only now); revise requires `note`, and closes a request
- * that cannot be resubmitted as Rejected (`newRequestNeeded`). The requester is
+ * that cannot be resubmitted as Rejected (`newRequestNeeded`). An AIRA request that already ran is not
+ * sent back to be made again: a person is refused (AIRA_REQUEST_ALREADY_RAN) and presses approve, which
+ * replays that run; an agent's decision goes through and says so (`alreadyRan`). The requester is
  * notified after commit; a failure there no longer turns a committed decision into ok:false.
  * Who may decide is checked first (approvalAuthority.assertCanDecide): a refusal is ok:false with an
  * APPROVAL_* code that the route answers with 403.
@@ -111,10 +117,15 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
       return { ok: true, status: 'Approved', docNumber: createdDoc?.number, documentType: request.documentType, ...told };
     }
 
-    const decided = await rejectInTx(request, action, actorUserId, note, progress);
+    const ran = await earlierRunToTell(request, action, input.via);
+    const decided = await rejectInTx(request, action, actorUserId, ran ? [note, ran.closed.message].filter(Boolean).join(' · ') : note, progress, !!ran);
     await recordSelf(decided.status);
-    await afterDecision(() => afterReject(request, action, decided, actorUserId, note));
-    return { ok: true, status: decided.status, documentType: request.documentType, ...(decided.newRequestNeeded ? { newRequestNeeded: true } : {}) };
+    await afterDecision(() => afterReject(request, action, decided, actorUserId));
+    return {
+      ok: true, status: decided.status, documentType: request.documentType,
+      ...(decided.newRequestNeeded ? { newRequestNeeded: true } : {}),
+      ...(ran ? { alreadyRan: true, ...ran.closed } : {}),
+    };
   } catch (error: any) {
     logger.error({ err: error, requestId, action }, 'decideApproval error');
     if (isTransactionBusyError(error)) return { ok: false, error: APPROVAL_BUSY_MESSAGE, code: APPROVAL_BUSY };
@@ -134,6 +145,17 @@ async function warningsBeforeApproval(request: ApprovalRequest): Promise<OriginW
   if (!isFromAgent(request)) return [];
   const { assertMayApproveNow } = await import('../mcp/originState');
   return assertMayApproveNow(request);
+}
+
+// Read before the claim: a run in between ends Approved, or Pending with another payload, and either makes
+// the claim fail. Loaded on demand like mcp/approve.
+async function earlierRunToTell(request: ApprovalRequest, action: 'reject' | 'revise', via: string | undefined): Promise<EarlierRun | null> {
+  if (!isAiToolDocumentType(request.documentType)) return null;
+  const { AIRA_REQUEST_ALREADY_RAN, earlierRunOf } = await import('../mcp/requestFate');
+  const ran = await earlierRunOf(request);
+  // Plan step 13 §2.11: an agent that decides gets no refusal it did not have before.
+  if (ran && action === 'revise' && via !== 'mcp') throw new BusinessError(ran.refusal.message, AIRA_REQUEST_ALREADY_RAN);
+  return ran;
 }
 
 // Approve: claim → execute the document → store its id/number, all in one transaction.
@@ -262,22 +284,22 @@ async function executeApprovedDocument(
   throw new Error('Tipe dokumen tidak didukung untuk eksekusi: ' + request.documentType);
 }
 
-type RejectOutcome = { status: 'Rejected' | 'NeedsRevision'; draftReturned: boolean; newRequestNeeded: boolean };
+type RejectOutcome = { status: 'Rejected' | 'NeedsRevision'; draftReturned: boolean; newRequestNeeded: boolean; note: string };
 
 // Reject / minta-revisi in one transaction: claim, then a PO goes back to Draft and a linked
 // production draft back to Draft (with the note) so it can be fixed and posted again.
 // Revise on a draft-linked request is final (Rejected): the draft is the edit surface. So it is on a
 // type that cannot be resubmitted: the requester makes a new request.
 async function rejectInTx(
-  request: ApprovalRequest, action: 'reject' | 'revise', actorUserId: string, note: string, progress: { committing: boolean },
+  request: ApprovalRequest, action: 'reject' | 'revise', actorUserId: string, note: string, progress: { committing: boolean }, ranBefore: boolean,
 ): Promise<RejectOutcome> {
   return prisma.$transaction(async (tx) => {
     // Read before the claim: the only other writer of a linked draft is a decision on this same
     // request, and that one loses the claim.
     const hasDraft = request.documentType === 'ProductionRun'
       && (await tx.productionRunDraft.count({ where: { approvalRequestId: request.id, status: 'PendingApproval' } })) > 0;
-    const newRequestNeeded = action === 'revise' && !comesBackAfterRevision(request.documentType);
-    const status = action === 'reject' || hasDraft || newRequestNeeded ? 'Rejected' : 'NeedsRevision';
+    const closes = action === 'revise' && !comesBackAfterRevision(request.documentType);
+    const status = action === 'reject' || hasDraft || closes ? 'Rejected' : 'NeedsRevision';
     await claimApprovalDecision(tx, request, {
       status,
       rejectedBy: actorUserId, // NeedsRevision: reuse kolom utk catat siapa minta revisi
@@ -292,7 +314,7 @@ async function rejectInTx(
       if (!returned) throw new BusinessError(NOT_POSTABLE, NOT_POSTABLE_CODE);
     }
     progress.committing = true;
-    return { status, draftReturned: hasDraft, newRequestNeeded };
+    return { status, draftReturned: hasDraft, newRequestNeeded: closes && !ranBefore, note };
   }, { timeout: DECISION_TX_TIMEOUT_MS });
 }
 
@@ -356,21 +378,22 @@ async function afterApprove(request: ApprovalRequest, createdDoc: CreatedDoc | n
   logger.info({ requestId: request.id, documentType: request.documentType, createdDoc, approvedBy: actorUserId }, 'Approval approved + document executed');
 }
 
-function rejectedMessage(decided: RejectOutcome, action: 'reject' | 'revise', note: string): string {
+function rejectedMessage(decided: RejectOutcome, action: 'reject' | 'revise'): string {
+  const { note } = decided;
   if (decided.draftReturned) return `Pengajuan ${action === 'revise' ? 'perlu revisi' : 'ditolak'}: ${note || '-'}. Draft dikembalikan. Perbaiki lalu posting ulang.`;
   if (decided.newRequestNeeded) return `Pengajuan perlu diperbaiki: ${note}. Pengajuan ini ditutup; ajukan yang baru sesudah diperbaiki.`;
   return `Pengajuan ditolak: ${note || '-'}`;
 }
 
 async function afterReject(
-  request: ApprovalRequest, action: 'reject' | 'revise', decided: RejectOutcome, actorUserId: string, note: string,
+  request: ApprovalRequest, action: 'reject' | 'revise', decided: RejectOutcome, actorUserId: string,
 ): Promise<void> {
   if (decided.status === 'Rejected') {
     await notifyUsers(prisma, {
       userIds: [request.requestedBy],
       type: 'approval_rejected',
       title: 'Pengajuan ditolak',
-      message: rejectedMessage(decided, action, note),
+      message: rejectedMessage(decided, action),
       metadata: { kind: 'approval', requestId: request.id, documentType: request.documentType },
     });
     logger.info({ requestId: request.id, by: actorUserId }, 'Approval rejected');
@@ -380,7 +403,7 @@ async function afterReject(
     userIds: [request.requestedBy],
     type: 'approval_revision',
     title: 'Pengajuan perlu revisi',
-    message: `Pengajuan perlu revisi: ${note}`,
+    message: `Pengajuan perlu revisi: ${decided.note}`,
     metadata: { kind: 'approval', requestId: request.id, documentType: request.documentType },
   });
   logger.info({ requestId: request.id, by: actorUserId }, 'Approval request-revision');

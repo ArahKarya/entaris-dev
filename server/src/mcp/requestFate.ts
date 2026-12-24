@@ -1,0 +1,86 @@
+// What became of a request an agent queued (PR-13.A2): whether a request that waits (again) already ran,
+// so nobody is told to make it once more, and what a repeated key hears about a request decided since.
+
+import type { ApprovalRequest } from '@prisma/client';
+import { prisma } from '../lib/prisma';
+import { comesBackAfterRevision } from '../services/approvalResubmit';
+import { AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIdempotencyKey, isAiToolDocumentType } from './constants';
+import { findAuditedAnswer, type QueuedToolPayload } from './queue';
+import { documentRequestOf } from './resultFormat';
+import { documentNumberIn } from './retry';
+
+/** A person asked for a revision of an AIRA request that already ran: a new request would post it twice. */
+export const AIRA_REQUEST_ALREADY_RAN = 'AIRA_REQUEST_ALREADY_RAN';
+
+type Told = { message: string };
+export interface EarlierRun {
+  /** Instead of asking for a revision: Setuju answers from that run and posts nothing. */
+  refusal: Told;
+  /** Once the request is closed anyway. */
+  closed: Told;
+}
+
+const recorded = (number?: string): EarlierRun => (number
+  ? {
+    refusal: { message: `Permintaan ini sudah dijalankan dan tercatat (${number}). Tekan Setuju untuk menutupnya tanpa menjalankannya lagi, atau Tolak.` },
+    closed: { message: `Permintaan ini sudah dijalankan dan tercatat (${number}). Jangan mengajukannya lagi.` },
+  }
+  : {
+    refusal: { message: 'Permintaan ini sudah dijalankan dan tercatat. Tekan Setuju untuk menutupnya tanpa menjalankannya lagi, atau Tolak.' },
+    closed: { message: 'Permintaan ini sudah dijalankan dan tercatat. Jangan mengajukannya lagi.' },
+  });
+const PASSED_ON: EarlierRun = {
+  refusal: { message: 'Permintaan ini sudah dijalankan dan diteruskan ke persetujuan dokumen. Tekan Setuju untuk menutupnya tanpa menjalankannya lagi, atau Tolak.' },
+  closed: { message: 'Permintaan ini sudah dijalankan dan diteruskan ke persetujuan dokumen. Jangan mengajukannya lagi.' },
+};
+const UNKNOWN: EarlierRun = {
+  refusal: { message: 'Permintaan ini pernah dijalankan dan mungkin sudah tercatat. Tekan Setuju untuk menandainya Perlu Cek tanpa menjalankannya lagi, atau Tolak.' },
+  closed: { message: 'Permintaan ini pernah dijalankan dan mungkin sudah tercatat. Periksa datanya sebelum mengajukan lagi.' },
+};
+
+/**
+ * The run of an AIRA request that was put back to Pending without its answer: its claim is still there
+ * (needsCheck.resolveNeedsCheck keeps a done one), or a version 4.2.x audited it. null = it never ran,
+ * or was refused, which releases the claim.
+ */
+export async function earlierRunOf(request: Pick<ApprovalRequest, 'id' | 'documentType' | 'requestedBy'>): Promise<EarlierRun | null> {
+  if (!isAiToolDocumentType(request.documentType)) return null;
+  const run = await prisma.idempotencyKey.findUnique({
+    where: { userId_key: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id) } },
+    select: { status: true, responseBody: true },
+  });
+  if (run && run.status !== 'done') return UNKNOWN;
+  const answer = run ? run.responseBody : (await findAuditedAnswer(request.requestedBy, 'approvalId', request.id))?.newValues;
+  if (answer === undefined) return null;
+  return documentRequestOf(answer) ? PASSED_ON : recorded(documentNumberIn(answer));
+}
+
+const CLOSED: Told = { message: 'Pengajuan ini sudah ditutup dan tidak ada yang dijalankan. Baca alasannya. Bila pengguna masih menginginkannya, perbaiki lalu panggil lagi dengan idempotencyKey baru; dengan kunci yang sama tidak ada yang diajukan.' };
+
+/**
+ * What the agent hears about its request besides the answer stored when it was queued, which says for
+ * ever that it waits. Fields are only added; `message` changes once the request no longer waits.
+ */
+export async function requestNow(approvalId: string, actorUserId: string): Promise<Record<string, unknown>> {
+  const request = await prisma.approvalRequest.findFirst({ where: { id: approvalId, requestedBy: actorUserId } });
+  if (!request) return {};
+  const { status, documentType, documentNumber, notes } = request;
+  const payload = request.payload as Partial<QueuedToolPayload> | null;
+  // A rejection without a reason leaves the title the request was queued with.
+  const alasan = notes && notes !== payload?.confirm ? { alasan: notes } : {};
+  const now = { status_pengajuan: status };
+
+  if (status === 'Rejected' || (status === 'NeedsRevision' && !comesBackAfterRevision(documentType))) {
+    const ran = await earlierRunOf(request);
+    return { ...now, ...alasan, ...(ran ? ran.closed : CLOSED) };
+  }
+  if (status === 'NeedsRevision') return { ...now, ...alasan, message: 'Penyetuju meminta pengajuan ini diperbaiki. Baca alasannya, lalu ajukan ulang dengan appr_resubmit; Purchase Order diperbaiki sebagai draf lalu diajukan lagi.' };
+  if (status === 'Approved') {
+    const next = payload?.result?.approvalId;
+    return next
+      ? { ...now, message: `Pengajuan ini sudah disetujui dan diteruskan ke persetujuan dokumen (${next}); dokumennya belum tercatat sampai itu disetujui. Lihat dengan appr_request_get.` }
+      : { ...now, message: `Pengajuan ini sudah disetujui dan dijalankan${documentNumber ? ` (${documentNumber})` : ''}. Jangan mengajukannya lagi.` };
+  }
+  if (status === AI_TOOL_EXECUTING || status === AI_TOOL_NEEDS_CHECK) return { ...now, message: 'Pengajuan ini sudah disetujui, tetapi hasilnya belum pasti. Tunggu sampai orang memeriksanya; jangan mengajukannya lagi.' };
+  return now;
+}

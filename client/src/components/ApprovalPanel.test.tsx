@@ -145,6 +145,19 @@ describe('ApprovalPanel decision buttons', () => {
     toasted.mockRestore();
   });
 
+  it('a rejection of an AIRA request that already ran shows what the server says about it', async () => {
+    stubUser(decider);
+    renderPanel([{ ...pending('r1', 'u-staff'), documentType: 'ai_tool:pay_record' }]);
+    const message = 'Permintaan ini sudah dijalankan dan tercatat (PAY-9). Jangan mengajukannya lagi.';
+    post.mockResolvedValue({ data: { ok: true, status: 'Rejected', alreadyRan: true, message } });
+    const warned = vi.spyOn(toast, 'warning');
+    fireEvent.click(await screen.findByRole('button', { name: /Tolak/ }));
+    fireEvent.change(await screen.findByLabelText(/Alasan/), { target: { value: 'Tidak jadi' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Tolak/ }).at(-1)!);
+    await waitFor(() => expect(warned).toHaveBeenCalledWith(`Pengajuan ditolak. ${message}`));
+    warned.mockRestore();
+  });
+
   it('shows the value of an AIRA request in the list, or that it is unknown, and one passed on as such', async () => {
     stubUser(decider);
     const ai = (id: string, over: Partial<ApprovalRequest>) => ({ ...pending(id, 'u-staff'), documentType: 'ai_tool:pay_record', ...over });

@@ -20,6 +20,7 @@ import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './me
 import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
+import { requestNow } from './requestFate';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
 import { neutralizeDeep } from './resultSource';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
@@ -265,7 +266,8 @@ async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' 
     await settleRecorded(claim.row, { ...fate, result });
     stored = result.structured;
   }
-  const body = { ...(stored ?? { ok: true }), replayed: true };
+  const now = typeof stored?.approvalId === 'string' && claim.row.actorUserId ? await requestNow(stored.approvalId, claim.row.actorUserId) : {};
+  const body = { ...(stored ?? { ok: true }), ...now, replayed: true };
   return { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: 'idempotent_replay' };
 }
 

@@ -187,7 +187,11 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
 
   const rejectMut = useMutation({
     mutationFn: async ({ id, notes }: { id: string; notes: string }) => (await api.post(`/approvals/requests/${id}/reject`, { notes })).data,
-    onSuccess: () => { toast.success(t('panel.toast.rejected')); invalidateAll(); },
+    onSuccess: (data: { alreadyRan?: boolean; message?: string }) => {
+      if (data?.alreadyRan && data.message) toast.warning(`${t('panel.toast.rejected')} ${data.message}`);
+      else toast.success(t('panel.toast.rejected'));
+      invalidateAll();
+    },
     onError: (e: any) => toast.error(e?.response?.data?.error || t('panel.toast.rejectFailed')),
   });
 

@@ -16,6 +16,7 @@ vi.mock('../../lib/prisma', async () => {
 
 import { translateMessage } from '../../i18n/translateMessage';
 import { createFiscalYear } from '../helpers/periodFixture';
+import { requestNow } from '../../mcp/requestFate';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type Person } from '../helpers/mcpHarness';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -100,5 +101,116 @@ d('an agent whose request was sent back', () => {
     const { id } = await waiting(c, 'SalesReturn');
     const { body } = await mcp.call(await mcpToken(direct), 'appr_request_revision', { id, notes: REASON });
     expect(body).toMatchObject({ ok: true, status: 200, data: { status: 'Rejected', newRequestNeeded: true } });
+  }));
+});
+
+/** A request the agent queued through /mcp, whose approved run got no answer, sent back as "belum tercatat". */
+async function ranUnnoticed(c: World) {
+  await c.tx.aiToolConfig.create({ data: { toolName: 'party_create', tier: 'must_approve' } });
+  const token = await mcpToken(c.requester);
+  const name = `IT-13A2 Supplier ${Date.now()}`;
+  const { body } = await mcp.call(token, 'party_create', { name, partyType: 'Supplier' });
+  expect(body).toMatchObject({ ok: true, status: 'pending_approval' });
+  const id = body.approvalId as string;
+  mcp.fault = { kind: 'lost', path: '/parties' };
+  expect(await decide(c, id, 'approve')).toMatchObject({ status: 409, body: { code: 'AIRA_NEEDS_CHECK' } });
+  expect((await mcp.api(c.approver, 'POST', `/approvals/requests/${id}/resolve-check`, { outcome: 'belum_tercatat' })).body).toMatchObject({ ok: true, status: 'Pending' });
+  return { id, token, made: () => c.tx.party.count({ where: { name } }) };
+}
+const decide = (c: World, id: string, action: 'approve' | 'reject') => mcp.api(c.approver, 'POST', `/approvals/requests/${id}/${action}`, action === 'reject' ? { notes: REASON } : {});
+const noticeOf = async (c: World) => (await c.tx.notification.findFirstOrThrow({ where: { userId: c.requester.userId, type: 'approval_rejected' } })).message;
+
+d('a waiting AIRA request that already ran is not sent back to be made again', () => {
+  it('Minta Revisi is refused and points at Setuju, which makes nothing twice', () => withWorld(async (c) => {
+    const { id, made } = await ranUnnoticed(c);
+    const { status, body } = await askRevision(c, id);
+    expect({ status, body }).toMatchObject({ status: 409, body: { code: 'AIRA_REQUEST_ALREADY_RAN', error: expect.stringMatching(/sudah dijalankan dan tercatat.*Tekan Setuju/) } });
+    expect(translateMessage(body.error, 'en')).toMatch(/already ran and is recorded\..*Press Approve/);
+    expect((await rowOf(c, id)).status).toBe('Pending');
+    expect((await decide(c, id, 'approve')).body).toMatchObject({ ok: true, status: 'Approved' });
+    expect(await made()).toBe(1);
+  }));
+
+  it('a rejection goes through and tells the approver, the requester and the agent that it is recorded', () => withWorld(async (c) => {
+    const { id, token } = await ranUnnoticed(c);
+    const { status, body } = await decide(c, id, 'reject');
+    expect({ status, body }).toMatchObject({ status: 200, body: { ok: true, status: 'Rejected', alreadyRan: true, message: expect.stringContaining('Jangan mengajukannya lagi') } });
+    expect(await noticeOf(c)).toContain('Jangan mengajukannya lagi');
+    expect(translateMessage(await noticeOf(c), 'en')).toMatch(/^Request rejected: .*Do not submit it again/);
+    expect((await mcp.call(token, 'appr_request_get', { id })).body.data.notes).toMatch(new RegExp(`^${REASON}.*Jangan mengajukannya lagi`));
+  }));
+
+  it.each([
+    ['done', { responseStatus: 201, responseBody: { id: 'x', documentNumber: 'PAY-9' } }, /tercatat \(PAY-9\)\. Jangan mengajukannya lagi/],
+    ['done', { responseStatus: 202, responseBody: { pendingApproval: true, request: { id: 'r-9' } } }, /diteruskan ke persetujuan dokumen\. Jangan mengajukannya lagi/],
+    ['abandoned', {}, /mungkin sudah tercatat\. Periksa datanya sebelum mengajukan lagi/],
+  ])('an agent that decides is never refused, and hears what the run (%s %o) left', (status, answer, told) => withWorld(async (c) => {
+    const direct = await airaAdmin(c.tx, 'direct');
+    const { id } = await waiting(c, 'ai_tool:pay_record');
+    await c.tx.idempotencyKey.create({
+      data: { userId: c.requester.userId, key: `approval:${id}`, method: 'POST', path: '/payments', requestHash: 'x', status, ...answer },
+    });
+    const { body } = await mcp.call(await mcpToken(direct), 'appr_request_revision', { id, notes: REASON });
+    expect(body).toMatchObject({ ok: true, status: 200, data: { status: 'Rejected', alreadyRan: true, message: expect.stringMatching(told) } });
+    expect(body.data).not.toHaveProperty('newRequestNeeded');
+    expect((await rowOf(c, id)).notes).toMatch(told);
+  }));
+
+  it('the audit row of a run by version 4.2.x counts, a refused one does not', () => withWorld(async (c) => {
+    for (const [status, answered] of [[201, 409], [400, 200]]) {
+      const { id } = await waiting(c, 'ai_tool:pay_record');
+      await c.tx.auditLog.create({
+        data: { userId: c.requester.userId, action: 'CREATE', entityType: 'payments', entityId: 'x', via: 'mcp', viaMeta: { approvalId: id, status }, newValues: { id: 'x' } },
+      });
+      expect((await askRevision(c, id)).status).toBe(answered);
+    }
+  }));
+});
+
+d('a repeated call with the key of a request that was decided', () => {
+  it('hears the status of now and to use a new key', () => withWorld(async (c) => {
+    const token = await mcpToken(c.requester);
+    const party = await c.tx.party.create({ data: { name: 'IT-13A2 Customer', partyType: 'Customer' } });
+    const ask = async (idempotencyKey: string) => (await mcp.call(token, 'party_update', { id: party.id, address: 'Jalan Gudang 2', idempotencyKey })).body;
+    const { approvalId } = await ask('it-13a2');
+    expect(await ask('it-13a2')).toMatchObject({ replayed: true, approvalId, status_pengajuan: 'Pending', message: expect.stringContaining('menunggu persetujuan manusia') });
+    await askRevision(c, approvalId);
+    expect(await ask('it-13a2')).toMatchObject({
+      ok: true, status: 'pending_approval', replayed: true, approvalId, status_pengajuan: 'Rejected', alasan: REASON, message: expect.stringMatching(/ditutup.*idempotencyKey baru/),
+    });
+    const next = await ask('it-13a2-b');
+    expect(next).toMatchObject({ status: 'pending_approval' });
+    expect(next.approvalId).not.toBe(approvalId);
+    await decide(c, next.approvalId, 'approve');
+    expect(await ask('it-13a2-b')).toMatchObject({ approvalId: next.approvalId, status_pengajuan: 'Approved', message: expect.stringContaining('sudah disetujui') });
+  }));
+
+  it.each([
+    ['PurchaseInvoice', { status: 'NeedsRevision', notes: REASON }, { alasan: REASON, message: expect.stringContaining('appr_resubmit') }],
+    ['ai_tool:pay_record', { status: 'NeedsRevision', notes: REASON }, { alasan: REASON, message: expect.stringContaining('idempotencyKey baru') }],
+    ['ai_tool:pay_record', { status: 'NeedsCheck' }, { message: expect.stringContaining('belum pasti') }],
+    ['ai_tool:do_create', { status: 'Approved', payload: { result: { status: 202, approvalId: 'r-9' } } }, { message: expect.stringMatching(/diteruskan ke persetujuan dokumen \(r-9\).*belum tercatat/) }],
+    ['ai_tool:pay_record', { status: 'Approved', documentNumber: 'PAY-9' }, { message: expect.stringContaining('disetujui dan dijalankan (PAY-9)') }],
+    // Rejected without a reason: `notes` still holds the title it was queued with.
+    ['ai_tool:pay_record', { status: 'Rejected', notes: 'Catat pembayaran', payload: { confirm: 'Catat pembayaran' } }, { message: expect.stringContaining('idempotencyKey baru') }],
+  ])('%s %o', (documentType, data, told) => withWorld(async (c) => {
+    const { id } = await waiting(c, documentType);
+    await c.tx.approvalRequest.update({ where: { id }, data });
+    expect(await requestNow(id, c.requester.userId)).toEqual({ status_pengajuan: data.status, ...told });
+    expect(await requestNow(id, c.approver.userId)).toEqual({});
+  }));
+
+  it('does not tell to submit again what already ran', () => withWorld(async (c) => {
+    const token = await mcpToken(c.requester);
+    const party = await c.tx.party.create({ data: { name: 'IT-13A2 Customer', partyType: 'Customer' } });
+    const ask = async () => (await mcp.call(token, 'party_update', { id: party.id, address: 'Jalan Gudang 2', idempotencyKey: 'it-13a2' })).body;
+    const { approvalId } = await ask();
+    await c.tx.idempotencyKey.create({
+      data: { userId: c.requester.userId, key: `approval:${approvalId}`, method: 'PUT', path: `/parties/${party.id}`, requestHash: 'x', status: 'done', responseStatus: 200, responseBody: { id: party.id } },
+    });
+    await decide(c, approvalId, 'reject');
+    const { message } = await ask();
+    expect(message).toContain('Jangan mengajukannya lagi');
+    expect(message).not.toContain('idempotencyKey baru');
   }));
 });

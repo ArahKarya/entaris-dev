@@ -109,6 +109,12 @@ export function needsCheckResult({ error, readTool, keyed, extra, lead = 'Data m
   };
 }
 
+/** Number of the document in a route's answer, whatever the document calls it. */
+export function documentNumberIn(data: unknown): string | undefined {
+  const { number } = pickRef(data);
+  return number ?? Object.entries(data ?? {}).find((e): e is [string, string] => e[0].endsWith('Number') && typeof e[1] === 'string')?.[1];
+}
+
 interface Left { status: 'tercatat' | 'diajukan'; id?: string; nomor?: string; approvalId?: string }
 
 /** What a finished call left behind: a document, or only a request for approval (202 of the route, or an AIRA request), which posted nothing. */
@@ -120,9 +126,9 @@ function leftBy(result: Record<string, unknown> | null): Left {
     const approvalId = typeof result?.approvalId === 'string' ? result.approvalId : documentRequestOf(data);
     return { status: 'diajukan', ...(approvalId ? { approvalId } : {}) };
   }
-  const { id, number } = pickRef(data);
-  const nomor = number ?? Object.entries(data).find(([k, v]) => k.endsWith('Number') && typeof v === 'string')?.[1];
-  return { status: 'tercatat', ...(id ? { id } : {}), ...(nomor ? { nomor: String(nomor) } : {}) };
+  const { id } = pickRef(data);
+  const nomor = documentNumberIn(data);
+  return { status: 'tercatat', ...(id ? { id } : {}), ...(nomor ? { nomor } : {}) };
 }
 
 const describeLeft = ({ status, nomor }: Left): string => (status === 'diajukan' ? 'sudah diajukan untuk persetujuan' : `sudah tercatat${nomor ? ` (${nomor})` : ''}`);
