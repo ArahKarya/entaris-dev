@@ -4,7 +4,7 @@
 
 import type { McpCallLog, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { listTools } from '../ai/registry';
+import { getTool, listTools } from '../ai/registry';
 import type { ToolDef } from '../ai/types';
 import { APPROVAL_NOT_PERMITTED, canDecideApprovals } from '../services/approvalAuthority';
 import { businessMinuteOfDay } from '../utils/businessDate';
@@ -21,21 +21,23 @@ export type CallFate =
   | { kind: 'running' }
   | { kind: 'unknown' };
 
-const recorded = (status: number, data: unknown): CallFate => ({
-  kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
-});
+function recorded(tool: ToolDef | undefined, status: number, data: unknown): CallFate {
+  const result = formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }, undefined, tool && { tool, args: {} });
+  return { kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result };
+}
 
 /** What the claim of a route's Idempotency-Key says; null when it says nothing. */
-async function claimFate(userId: string, key: string): Promise<CallFate | null> {
+async function claimFate(userId: string, key: string, tool: ToolDef | undefined): Promise<CallFate | null> {
   const run = await prisma.idempotencyKey.findUnique({ where: { userId_key: { userId, key } } });
-  if (run?.status === 'done') return recorded(run.responseStatus ?? 200, run.responseBody);
+  if (run?.status === 'done') return recorded(tool, run.responseStatus ?? 200, run.responseBody);
   return run?.status === 'inflight' ? { kind: 'running' } : null;
 }
 
 /** What became of a call: its route's Idempotency-Key, the request it queued, or the audit row of a hotfix version (4.2.6). */
 export async function fateOf(row: McpCallLog): Promise<CallFate> {
   if (!row.actorUserId) return { kind: 'unknown' };
-  const claim = await claimFate(row.actorUserId, routeKeyOf(row));
+  const tool = getTool(row.tool);
+  const claim = await claimFate(row.actorUserId, routeKeyOf(row), tool);
   if (claim) return claim;
   if (!row.idempotencyKey) return { kind: 'unknown' };
   const agentKey = row.idempotencyKey.replace(`${row.actorUserId}:`, '');
@@ -52,23 +54,23 @@ export async function fateOf(row: McpCallLog): Promise<CallFate> {
     return { kind: 'recorded', decision: 'queued', approvalId: queued.id, result };
   }
   const audited = await findAuditedAnswer(row.actorUserId, 'callId', row.id);
-  return audited ? recorded(200, audited.newValues) : { kind: 'unknown' };
+  return audited ? recorded(tool, 200, audited.newValues) : { kind: 'unknown' };
 }
 
 /** What the person's own press on Jalankan came to (mcp/ownConfirm.ts); null for any other request, and before the press. */
-async function pressFate(approvalId: string | null | undefined): Promise<CallFate | null> {
+async function pressFate(approvalId: string | null | undefined, tool: ToolDef | undefined): Promise<CallFate | null> {
   const request = approvalId ? await prisma.approvalRequest.findUnique({ where: { id: approvalId } }) : null;
   if (!request?.confirmMode) return null;
   const closed = request.status === 'Approved';
   if (!closed && request.status !== AI_TOOL_NEEDS_CHECK) return null;
-  const claim = await claimFate(request.requestedBy, approvalIdempotencyKey(request.id));
-  return claim ?? (closed ? recorded(200, { id: request.documentId, documentNumber: request.documentNumber }) : { kind: 'unknown' });
+  const claim = await claimFate(request.requestedBy, approvalIdempotencyKey(request.id), tool);
+  return claim ?? (closed ? recorded(tool, 200, { id: request.documentId, documentNumber: request.documentNumber }) : { kind: 'unknown' });
 }
 
 /** `call`: fateOf, unknown when the row itself says all there is; `press`: what the person's own press on its request came to. */
 async function fatesOf(row: McpCallLog): Promise<{ call: CallFate; press: CallFate | null }> {
   const call: CallFate = row.error === CLOSED_AS_RECORDED || row.decision === 'queued' ? { kind: 'unknown' } : await fateOf(row);
-  return { call, press: await pressFate(row.approvalId ?? (call.kind === 'recorded' ? call.approvalId : null)) };
+  return { call, press: await pressFate(row.approvalId ?? (call.kind === 'recorded' ? call.approvalId : null), getTool(row.tool)) };
 }
 
 /** Stores the answer that was lost, so the row says what happened. */

@@ -32,6 +32,9 @@ export const SECRET_PREFIX = 'entsig_';
 export const AI_TOOL_DOC_PREFIX = 'ai_tool:';
 export const isAiToolDocumentType = (t: string): boolean => t.startsWith(AI_TOOL_DOC_PREFIX);
 
+/** Shown for an explicit null on a `nullable` param, which clears the field. */
+export const CLEARED = '(dikosongkan)';
+
 /** Status of an `ai_tool:*` request claimed for execution (Pending -> Executing -> Approved/Pending/NeedsCheck). */
 export const AI_TOOL_EXECUTING = 'Executing';
 /**

@@ -91,7 +91,7 @@ router.get('/', async (req, res) => {
     const [parties, total] = await Promise.all([
       prisma.party.findMany({
         where,
-        orderBy: { name: 'asc' },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
         skip,
         take,
       }),
