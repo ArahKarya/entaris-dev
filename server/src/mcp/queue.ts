@@ -13,7 +13,7 @@ import { canRunOwnRequests, HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '.
 import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
 import { notifyAdmins, notifyUsers } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
-import { clearedText, toolShape } from './args';
+import { toolShape } from './args';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
