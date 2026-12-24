@@ -20,7 +20,7 @@ import { voidJournalByIdInTx } from '../utils/journalCancel';
 import { cancelTrail, claimCancel } from '../utils/cancelClaim';
 import { assertPeriodOpen } from '../utils/periodGuard';
 import {
-  createGuaranteeInTx, recomputeGuaranteeStatusInTx, settleGuaranteeInTx, sumSettled,
+  cancelGuaranteeInTx, createGuaranteeInTx, recomputeGuaranteeStatusInTx, settleGuaranteeInTx, sumSettled,
 } from '../services/guarantees/guaranteePosting';
 import { registerExistingGuaranteeInTx } from '../services/guarantees/guaranteeOpening';
 import { guaranteeHoldingAccount, type GuaranteeStanding } from '../services/guarantees/guaranteeAsOf';
@@ -325,29 +325,7 @@ router.patch('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, r
   if (!body) return;
   const trail = cancelTrail(req.user!.userId, body.reason);
   try {
-    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const guaranteeId = req.params.id as string;
-      // cancelledAt has to order the void and a role move: the register reads what the move took along.
-      await holdRemaps(tx);
-      await tx.$queryRaw`SELECT id FROM project_guarantees WHERE id = ${guaranteeId} FOR UPDATE`;
-
-      const guarantee = await tx.projectGuarantee.findUnique({
-        where: { id: guaranteeId },
-        include: { settlements: { where: { isCancelled: false } } },
-      });
-      if (!guarantee) throw new BusinessError('Uang jaminan tidak ditemukan.');
-      if (guarantee.status === 'Dibatalkan') throw new BusinessError('Uang jaminan sudah dibatalkan.');
-      await claimCancel(tx.projectGuarantee, guaranteeId, { status: 'Dibatalkan', cancelledAt: new Date(), ...trail });
-      if (guarantee.settlements.length > 0) {
-        throw new BusinessError('Sudah ada settlement aktif. Batalkan settlement terlebih dahulu.');
-      }
-      // Without a journal only the register changes: the year must be open, the monthly lock does not apply.
-      await assertPeriodOpen(tx, { fiscalYearId: guarantee.fiscalYearId, date: guarantee.date }, 'uang jaminan', { ignoreLock: guarantee.isOpening });
-
-      if (guarantee.journalEntryId) {
-        await voidJournalByIdInTx(tx, guarantee.journalEntryId, 'uang jaminan', trail);
-      }
-    });
+    await prisma.$transaction((tx: Prisma.TransactionClient) => cancelGuaranteeInTx(tx, req.params.id as string, trail));
 
     return res.json({ message: 'Uang jaminan dibatalkan.' });
   } catch (error) {

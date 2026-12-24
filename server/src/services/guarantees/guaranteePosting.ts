@@ -19,8 +19,10 @@ import Decimal from 'decimal.js';
 import type { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { businessDay, assertPeriodOpen } from '../../utils/periodGuard';
+import { claimCancel, type CancelTrail } from '../../utils/cancelClaim';
 import { generateDocumentNumber } from '../../utils/documentNumber';
 import { BusinessError } from '../../utils/errors';
+import { voidJournalByIdInTx } from '../../utils/journalCancel';
 import type { JournalLineInput } from '../../utils/journalLineRules';
 import type { CreateProjectGuaranteeSchema, SettleProjectGuaranteeSchema } from '../../utils/schemas';
 import { roundingAccount } from '../arAdjustment';
@@ -254,4 +256,30 @@ export async function recomputeGuaranteeStatusInTx(tx: Tx, guaranteeId: string):
   const status: GuaranteeStatus = outstanding.gt(0) ? 'Disetor' : 'Selesai';
   if (status !== guarantee.status) await tx.projectGuarantee.update({ where: { id: guaranteeId }, data: { status } });
   return { status, outstanding };
+}
+
+/**
+ * Cancels a guarantee without active settlements: voids its deposit journal, or only takes it out of the
+ * register when it was registered without one. The caller holds the right to cancel and owns the transaction.
+ */
+export async function cancelGuaranteeInTx(tx: Tx, guaranteeId: string, trail: CancelTrail): Promise<void> {
+  // cancelledAt has to order the void and a role move, so it is taken after the wait: the register reads
+  // what the move took along.
+  await holdRemaps(tx);
+  await tx.$queryRaw`SELECT id FROM project_guarantees WHERE id = ${guaranteeId} FOR UPDATE`;
+
+  const guarantee = await tx.projectGuarantee.findUnique({
+    where: { id: guaranteeId },
+    include: { settlements: { where: { isCancelled: false } } },
+  });
+  if (!guarantee) throw new BusinessError('Uang jaminan tidak ditemukan.');
+  if (guarantee.status === 'Dibatalkan') throw new BusinessError('Uang jaminan sudah dibatalkan.');
+  await claimCancel(tx.projectGuarantee, guaranteeId, { status: 'Dibatalkan', cancelledAt: new Date(), ...trail });
+  if (guarantee.settlements.length > 0) {
+    throw new BusinessError('Sudah ada settlement aktif. Batalkan settlement terlebih dahulu.');
+  }
+  // Without a journal only the register changes: the year must be open, the monthly lock does not apply.
+  await assertPeriodOpen(tx, { fiscalYearId: guarantee.fiscalYearId, date: guarantee.date }, 'uang jaminan', { ignoreLock: guarantee.isOpening });
+
+  if (guarantee.journalEntryId) await voidJournalByIdInTx(tx, guarantee.journalEntryId, 'uang jaminan', trail);
 }
