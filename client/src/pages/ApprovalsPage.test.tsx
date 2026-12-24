@@ -67,7 +67,7 @@ describe('ApprovalsPage rules tab', () => {
     const docTypes = (await screen.findAllByRole('option')).map((o) => o.textContent);
     expect(docTypes).toEqual([
       'Purchase Order', 'Pengajuan Pembayaran (tahap Direktur)', 'Invoice Pembelian', 'Revisi Harga Invoice Pembelian',
-      'Retur Pembelian', 'Data Produksi', 'Edit Data Produksi', 'Surat Jalan', 'Retur Penjualan',
+      'Retur Pembelian', 'Data Produksi', 'Edit Data Produksi', 'Surat Jalan', 'Retur Penjualan', 'Permintaan AIRA',
     ]);
     fireEvent.click(screen.getByRole('option', { name: 'Purchase Order' }));
 
@@ -81,7 +81,27 @@ describe('ApprovalsPage rules tab', () => {
     await vi.waitFor(() =>
       expect(post).toHaveBeenCalledWith('/approvals/rules', { documentType: 'PurchaseOrder', minAmount: 50_000_000, requiredRole: 'Direktur' }),
     );
-  });
+  }, 20_000);
+
+  it('makes a rule for requests of AIRA and says what it covers', async () => {
+    stubUser({ id: 'u1', role: 'RuleKeeper', permissions: approvals, caps: ['approval.manage_rules'] });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Tambah Aturan/ }));
+    const dialog = await screen.findByRole('dialog');
+    const hint = /seperti pada level Langsung, tidak menunggu dan tidak terkena aturan ini.*Bila nilainya tidak diketahui, dipakai aturan dengan batas tertinggi/;
+    expect(within(dialog).queryByText(hint)).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('combobox', { name: /Tipe Dokumen/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Permintaan AIRA' }));
+    expect(within(dialog).getByText(hint)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByPlaceholderText('Mis: 10000000'), { target: { value: '0' } });
+    fireEvent.click(within(dialog).getByRole('combobox', { name: /Role yang Dibutuhkan/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Direktur Utama (Direktur)' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+    await vi.waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/approvals/rules', { documentType: 'AiraRequest', minAmount: 0, requiredRole: 'Direktur' }),
+    );
+  }, 20_000);
 
   it('does not save without a role', async () => {
     stubUser({ id: 'u1', role: 'RuleKeeper', permissions: approvals, caps: ['approval.manage_rules'] });

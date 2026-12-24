@@ -23,7 +23,8 @@
     "PurchaseReturn": "Purchase Return",
     "ProductionRunEdit": "Production Data Edit",
     "DeliveryOrder": "Delivery Order",
-    "SalesReturn": "Sales Return"
+    "SalesReturn": "Sales Return",
+    "AiraRequest": "AIRA requests"
   },
   "lookup": {
     "partyFallback": "(partner {{id}})",
@@ -382,6 +383,7 @@
       "title": "Add approval rule",
       "description": "Requests with an amount at or above this threshold can only be decided by the chosen role. Purchase Orders with that amount must also be approved before they are processed.",
       "documentType": "Document type",
+      "airaHint": "For every AIRA request that waits for approval, whatever its document. Calls that run directly, as on the Direct level, do not wait and are not affected. When the amount is not known, the rule with the highest threshold applies; a request without an amount (e.g. a Delivery Order or master data) follows the rule at 0.",
       "minAmount": "Min. amount (Rp)",
       "minAmountPlaceholder": "e.g. 10000000",
       "minAmountError": "Enter a minimum amount (0 or more).",

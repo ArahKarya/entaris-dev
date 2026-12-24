@@ -23,7 +23,8 @@
     "PurchaseReturn": "Retur Pembelian",
     "ProductionRunEdit": "Edit Data Produksi",
     "DeliveryOrder": "Surat Jalan",
-    "SalesReturn": "Retur Penjualan"
+    "SalesReturn": "Retur Penjualan",
+    "AiraRequest": "Permintaan AIRA"
   },
   "lookup": {
     "partyFallback": "(pihak {{id}})",
@@ -382,6 +383,7 @@
       "title": "Tambah Aturan Approval",
       "description": "Pengajuan dengan nominal sama atau di atas batas ini hanya bisa diputus oleh role yang dipilih. Purchase Order dengan nominal itu juga wajib disetujui sebelum diproses.",
       "documentType": "Tipe Dokumen",
+      "airaHint": "Untuk semua permintaan AIRA yang menunggu persetujuan, apa pun dokumennya. Panggilan yang berjalan langsung, seperti pada level Langsung, tidak menunggu dan tidak terkena aturan ini. Bila nilainya tidak diketahui, dipakai aturan dengan batas tertinggi; permintaan tanpa nilai (mis. Surat Jalan atau data master) memakai aturan dengan batas 0.",
       "minAmount": "Min. Nominal (Rp)",
       "minAmountPlaceholder": "Mis: 10000000",
       "minAmountError": "Isi nominal minimal (0 atau lebih).",

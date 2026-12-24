@@ -48,14 +48,17 @@ type Tab = 'requests' | 'rules';
 
 const TAB_PARAM = 'tab';
 
+const AIRA_RULE_TYPE = 'AiraRequest';
+
 /**
  * Document types a rule can target (owner decision #27), the same list as the server's
- * APPROVAL_RULE_DOCUMENT_TYPES (utils/approvalRuleSchemas.ts): the types that make an approval request
- * and the director step of a payment request. Labels live in `approvals:ruleDocTypes.*`.
+ * APPROVAL_RULE_DOCUMENT_TYPES (utils/approvalRuleSchemas.ts): the types that make an approval request,
+ * the director step of a payment request, and the waiting calls of AIRA (`ai_tool:*`) as one type.
+ * Labels live in `approvals:ruleDocTypes.*`.
  */
 const DOC_TYPES = [
   'PurchaseOrder', 'PaymentRequest', 'PurchaseInvoice', 'PurchaseInvoiceRevisePrice', 'PurchaseReturn',
-  'ProductionRun', 'ProductionRunEdit', 'DeliveryOrder', 'SalesReturn',
+  'ProductionRun', 'ProductionRunEdit', 'DeliveryOrder', 'SalesReturn', AIRA_RULE_TYPE,
 ] as const;
 /** Types older rules may still carry; no request uses them, so the rule has no effect. Shown, never offered. */
 const UNUSED_DOC_TYPES = ['SalesInvoice', 'Payment', 'JournalEntry'] as const;
@@ -358,7 +361,7 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
           </DialogHeader>
 
           <div className="grid gap-3">
-            <Field label={t('page.form.documentType')} required>
+            <Field label={t('page.form.documentType')} required hint={documentType === AIRA_RULE_TYPE ? t('page.form.airaHint') : undefined}>
               {(control) => (
                 <Select value={documentType} onValueChange={setDocumentType}>
                   <SelectTrigger {...control}>
