@@ -266,7 +266,8 @@
         "uncertain": "Calls without a certain outcome",
         "surge": "Direct postings today",
         "tokens": "Tokens about to expire",
-        "pdf": "Document PDFs for agents"
+        "pdf": "Document PDFs for agents",
+        "events": "Events to the AIRA engine"
       },
       "registryLoaded": "{{total}} tools",
       "registryEmpty": "Not readable",
@@ -280,7 +281,13 @@
       "tokenUntil": "{{name}} until {{date}}",
       "pdfYes": "Available",
       "pdfNo": "Not available",
-      "pdfHint": "The PDF bundle is missing on the server, so agents cannot send PDFs. Install again with the build:pdf step."
+      "pdfHint": "The PDF bundle is missing on the server, so agents cannot send PDFs. Install again with the build:pdf step.",
+      "eventsOff": "Not used",
+      "eventsOn": "Active",
+      "eventsNotSent": "Not sent",
+      "eventsBadAddress": "The address in AIRA_EVENTS_URL is wrong: it must be http or https, without credentials, a question mark or a hash.",
+      "eventsNoSecret": "The secret AIRA_ENGINE_TURN_SECRET is empty, so nothing is sent.",
+      "eventsCount": "{{waiting}} waiting to be sent, {{failed}} failed after 3 days of attempts."
     },
     "status": {
       "enabled": "AIRA (MCP) enabled.",

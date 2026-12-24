@@ -266,7 +266,8 @@
         "uncertain": "Panggilan belum pasti",
         "surge": "Posting langsung hari ini",
         "tokens": "Token hampir habis",
-        "pdf": "PDF dokumen untuk agen"
+        "pdf": "PDF dokumen untuk agen",
+        "events": "Kejadian ke engine AIRA"
       },
       "registryLoaded": "{{total}} tool",
       "registryEmpty": "Tidak terbaca",
@@ -280,7 +281,13 @@
       "tokenUntil": "{{name}} sampai {{date}}",
       "pdfYes": "Tersedia",
       "pdfNo": "Tidak tersedia",
-      "pdfHint": "Bundel PDF tidak ada di server, jadi agen tidak bisa mengirim PDF. Pasang ulang dengan langkah build:pdf."
+      "pdfHint": "Bundel PDF tidak ada di server, jadi agen tidak bisa mengirim PDF. Pasang ulang dengan langkah build:pdf.",
+      "eventsOff": "Tidak dipakai",
+      "eventsOn": "Aktif",
+      "eventsNotSent": "Tidak dikirim",
+      "eventsBadAddress": "Alamat di AIRA_EVENTS_URL salah: harus http atau https, tanpa kredensial, tanda tanya, atau tanda pagar.",
+      "eventsNoSecret": "Rahasia AIRA_ENGINE_TURN_SECRET kosong, jadi tidak ada yang dikirim.",
+      "eventsCount": "{{waiting}} menunggu dikirim, {{failed}} gagal sesudah dicoba 3 hari."
     },
     "status": {
       "enabled": "AIRA (MCP) diaktifkan.",
