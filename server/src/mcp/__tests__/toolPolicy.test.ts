@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { getTool, listTools, riskToTier } from '../../ai/registry';
 import type { ToolDef, ToolTier } from '../../ai/types';
 import type { AiraSwitchKey } from '../../services/airaSwitches';
+import { GROUP_TOOL_NAMES } from '../groupAnswer';
 import { CONTROL_TOOLS, decideTool, DOCUMENT_APPROVAL_TOOLS, humanOnlyLock, isAutoOnBooks, toolClass } from '../toolPolicy';
 
 const names = (text: string): string[] => text.trim().split(/\s+/);
@@ -157,6 +158,19 @@ describe('decideTool with the options on', () => {
       expect(outcome(name, 'direct', { args: { [arg]: true } }), name).toBe('execute');
     }
     expect(humanOnlyLock('constructor')).toBeUndefined();
+  });
+
+  it('grup_ringkas leaves a group chat seven reads at any level and setting, and never touches a private chat', () => {
+    const on: AiraSwitchKey[] = ['grup_ringkas'];
+    for (const t of tools) for (const level of LEVELS) for (const setting of [undefined, 'auto', 'must_approve'] as const) {
+      const want = GROUP_TOOL_NAMES.includes(t.name) ? { decision: 'execute', brief: true } : { decision: 'deny', reason: 'group' };
+      expect(decide(t, level, { on, group: true, setting }), t.name).toEqual(want);
+      expect(decide(t, level, { on, setting }), t.name).toEqual(decide(t, level, { setting }));
+    }
+    // A listed tool that starts to write is no longer one of them.
+    expect(decide({ ...getTool('so_get')!, risk: 'write' }, 'direct', { on, group: true })).toEqual({ decision: 'deny', reason: 'group' });
+    // Row 1 of the table comes first.
+    expect(decide(getTool('fy_close')!, 'direct', { on: ['grup_ringkas', 'kendali_oleh_orang'], group: true })).toMatchObject({ reason: 'human_only' });
   });
 
   it('kunci_auto ignores auto on classes uang and kendali, and never holds level Langsung', () => {

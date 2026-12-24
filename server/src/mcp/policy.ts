@@ -7,13 +7,16 @@
 //   direct   → semua langsung sebagai aktor (tetap RBAC + gate normal handler)
 //   setelan tool 'must_approve' (AiToolConfig) → selalu antrian; 'auto' → langsung bagi standard/direct
 //   chat grup (gf=true) → level 'direct' diturunkan menjadi 'standard' (lantai grup)
+//   token dengan batas level → level terendah dari orangnya dan tokennya
 
 import type { AiraTier } from './constants';
 
 export type ToolDecision = 'execute' | 'queue' | 'deny';
 
-export function effectiveUserTier(tier: string | null | undefined, groupFloor: boolean): AiraTier {
-  const t: AiraTier = tier === 'read' || tier === 'direct' ? tier : 'standard';
+/** `maxTier`: the highest level of the token, null or left out = no limit. A limit this code does not know leaves reading only. */
+export function effectiveUserTier(tier: string | null | undefined, groupFloor: boolean, maxTier?: string | null): AiraTier {
+  const own: AiraTier = tier === 'read' || tier === 'direct' ? tier : 'standard';
+  const t = maxTier == null || own === 'read' ? own : maxTier === 'standard' ? 'standard' : 'read';
   return groupFloor && t === 'direct' ? 'standard' : t;
 }
 

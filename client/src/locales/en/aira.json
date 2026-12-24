@@ -209,6 +209,14 @@
         "konfirmasi_sendiri": {
           "name": "Direct users press Run themselves",
           "effect": "Agents of users on the Direct level no longer post on their own: each write call, other than drafts and light steps, waits for that person to press Run in the Approvals menu. Nobody else can press it, only reject it. In a group chat somebody else decides such a call, also when the tool is set to automatic. A request not pressed within 24 hours does not run. The user needs the edit right on Approval in their role. The user's level does not change."
+        },
+        "grup_ringkas": {
+          "name": "Group chats only get stock and document status",
+          "effect": "In a group chat agents only read stock and Sales Orders, Purchase Orders and Delivery Orders: number, date, status, item and quantity, without prices, COGS, totals or the names of Customers and Suppliers. Other tools and everything that records are refused there, on every level; private chats are not affected. A request that mixes calls from a group chat and a private chat is refused as a whole. Only the AIRA engine says that a chat is a group, and Entaris cannot check who reads it."
+        },
+        "satu_panggilan": {
+          "name": "One tool call per request",
+          "effect": "A request with more than one tool call is refused as a whole, on every level, so every call counts towards the calls per minute. If the AIRA engine sends several calls at once, they fail until it sends them one by one."
         }
       }
     },
@@ -299,11 +307,10 @@
       "createFailed": "Could not create the token.",
       "nameRequired": "Token name is required.",
       "createTitle": "Create MCP token",
-      "createDescription": "One token per AIRA engine profile (for example aira-dev). The token and signing secret are shown once after creation.",
+      "createDescription": "A new token only works for the people you choose. The token and signing secret are shown once after creation.",
       "nameLabel": "Name / label",
       "nameHint": "For example aira-dev.",
-      "defaultActorOptional": "Default actor (optional)",
-      "defaultActorHint": "Used when a call has no actor assertion (CLI / testing). Empty = assertion required. Only users granted AIRA access.",
+      "defaultActorHint": "This older token uses it for calls without an actor assertion. The person must be among those chosen above.",
       "noActor": "None (assertion required)",
       "expiresOptional": "Expires (optional)",
       "expiresHint": "Empty = never expires.",
@@ -334,7 +341,54 @@
       "rotateDescription": "The old secret stops working immediately; actor assertions signed with the old secret are rejected until the AIRA engine uses the new secret.",
       "revokeTitle": "Revoke token \"{{name}}\"?",
       "revokeDescription": "The token can no longer be used and revocation cannot be undone. Create a new token if the AIRA engine still needs to connect.",
-      "revokeConfirm": "Revoke token"
+      "revokeConfirm": "Revoke token",
+      "edit": "Edit",
+      "editTitle": "Edit token \"{{name}}\"",
+      "limitToken": "Limit this token",
+      "limitTitle": "Limit token \"{{name}}\"",
+      "limitDescription": "This token was created before limits existed, so it works for all AIRA users. Choose the people. The limit counts from the next call; anyone else is refused.",
+      "unlimited": "Not limited yet",
+      "save": "Save",
+      "saved": "Token saved.",
+      "saveFailed": "Could not save the token.",
+      "kind": "Token type",
+      "kinds": {
+        "banyak_orang": "Several people (AIRA engine)",
+        "satu_orang": "One person (personal AI client)"
+      },
+      "kindHint": {
+        "banyak_orang": "Every call must be signed with the signing secret and name the person.",
+        "satu_orang": "No signature: whoever holds this token works as that person."
+      },
+      "people": "May act for",
+      "person": "Acts as",
+      "allUsers": "All AIRA users",
+      "allowPrivileged": "Include high-right people (Admins, and roles that may bypass approval, lock periods, manage roles or post to control accounts)",
+      "peopleHint": "The token follows each person's AIRA level and role rights: a Direct user stays direct. The copy button gives the user ID for the engine.",
+      "superAdminOnly": "Only a super-admin can choose a super-admin or include high-right people.",
+      "peopleLoading": "Loading AIRA users…",
+      "peopleFailed": "Could not load the AIRA users. Close this form, then try again.",
+      "peopleEmpty": "No user has AIRA access yet. Turn it on in User Management.",
+      "peopleRequired": "Choose at least one person, or tick \"All AIRA users\".",
+      "privileged": "High rights",
+      "noAccess": "No AIRA access",
+      "userIdWhat": "user ID of {{name}}",
+      "actsAsSuperAdmin": "Acts as a super-admin",
+      "needsConfirm": "Needs a super-admin to confirm",
+      "confirmBySaving": "{{names}} became a super-admin after being chosen, so this token does not act for them yet. Saving allows this token to act as a super-admin. Untick the name if it should not.",
+      "askConfirm": "{{names}} became a super-admin after being chosen, so this token does not act for them yet. Ask a super-admin to open this token and save it.",
+      "createdBy": "Created by",
+      "actsFor": "Works for",
+      "everybody": "All AIRA users",
+      "everybodyButHigh": "All AIRA users except those with high rights",
+      "maxTier": "Level limit",
+      "maxTierNone": "Follows the person's level",
+      "maxTierHint": "When set, an agent with this token never goes above this level, also for Direct users.",
+      "toolsets": "Toolsets",
+      "toolsetsAll": "all",
+      "dateIncomplete": "The expiry date is incomplete.",
+      "onePersonExpiry": "Required, at most {{days}} days.",
+      "config": "MCP client configuration"
     }
   },
   "confirm": {

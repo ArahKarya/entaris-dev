@@ -4,7 +4,8 @@
 // migration, seed, boot code, environment variable or other settings route; airaSwitches.test.ts scans).
 //
 // Readers fail to the safe side: a feature that cannot be read is off, and while the guards cannot be
-// read a write call of an agent answers "try again" without running (mcp/toolAccess.decideCall).
+// read a write call of an agent answers "try again" without running (mcp/toolAccess.decideCall). Reads
+// go on, so a group chat gets full answers for as long as that lasts.
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -23,6 +24,8 @@ export const AIRA_SWITCHES = {
   tahan_antrean_dicabut: { kind: 'pengaman', name: 'Tahan permintaan bila AIRA mati atau tokennya dicabut' },
   batas_pending: { kind: 'pengaman', name: 'Paling banyak 20 permintaan menunggu per orang' },
   konfirmasi_sendiri: { kind: 'pengaman', name: 'Pengguna Langsung menekan Jalankan sendiri' },
+  grup_ringkas: { kind: 'pengaman', name: 'Chat grup hanya stok dan status dokumen' },
+  satu_panggilan: { kind: 'pengaman', name: 'Satu panggilan tool per kiriman' },
 } as const satisfies Record<string, { kind: AiraSwitchKind; name: string }>;
 
 export type AiraSwitchKey = keyof typeof AIRA_SWITCHES;

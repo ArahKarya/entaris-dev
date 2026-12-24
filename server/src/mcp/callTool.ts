@@ -14,6 +14,7 @@ import {
 } from './callLog';
 import type { ActorContext } from './context';
 import { callHandler, ArgsError, missingRequired, validateArgs } from './execute';
+import { GROUP_NOTE, GROUP_TOOL_NAMES, groupAnswer, groupArgsProblem } from './groupAnswer';
 import { findBadIds, formatBadIds } from './idShape';
 import { findMissingIds, formatMissingIds } from './idExists';
 import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './meta';
@@ -23,7 +24,7 @@ import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
-import { allowedToolsFor, asksDocumentApproval, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
+import { allowedToolsFor, asksDocumentApproval, decideCall, isGroupLimited, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
 import { entarisLink } from '../services/approvalGate';
@@ -34,6 +35,8 @@ export interface CallContext {
   token: McpToken;
   actor: ActorContext;
   clientIp?: string;
+  /** The router could not read the options that apply to the request as a whole, so none of its writes may run. */
+  guardsUnreadable?: boolean;
 }
 
 interface Outcome {
@@ -141,12 +144,13 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
 }
 
 async function runMeta(ctx: CallContext, name: string, args: Record<string, unknown>): Promise<AgentResult> {
-  const allowed = await allowedToolsFor({ role: ctx.actor.role, airaTier: ctx.actor.airaTier, groupFloor: ctx.actor.groupFloor });
+  const allowed = await allowedToolsFor(ctx.actor);
   if (name === 'cari_tool') return fromMeta(cariTool(allowed, args));
   if (name === 'dokumen_tool') return fromMeta(dokumenTool(args, new Set(allowed.map((a) => a.tool.name))));
   const channel: IdentityChannel = ctx.actor.channel ?? 'cli';
-  const identity = await buildIdentityBlock(ctx.actor.id, { channel, groupFloor: ctx.actor.groupFloor }).catch(() => null);
-  return fromMeta(whoami(ctx.actor, ctx.token.name, allowed, identity?.text));
+  const { groupFloor, maxTier, toolsets } = ctx.actor;
+  const identity = await buildIdentityBlock(ctx.actor.id, { channel, groupFloor, maxTier, toolsets }).catch(() => null);
+  return fromMeta(whoami(ctx.actor, ctx.token.name, allowed, identity?.text, await isGroupLimited(ctx.actor)));
 }
 
 interface CheckedCall {
@@ -165,6 +169,12 @@ function humanOnlyOutcome({ option, screen }: HumanOnlyLock): Outcome {
   return { result: errorResult(message, { code: HUMAN_ONLY, layar: link }), decision: 'denied', httpStatus: 403, error: 'human_only' };
 }
 
+/** Refusal of a tool that `grup_ringkas` keeps out of group chats. */
+function groupOutcome(name: string): Outcome {
+  const message = `Tidak dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES.grup_ringkas.name}", jadi '${name}' tidak tersedia di chat grup. Yang bisa di sini: ${GROUP_TOOL_NAMES.join(', ')}. Minta pengguna melanjutkan di chat pribadi.`;
+  return { result: errorResult(message, { code: 'GROUP_LIMITED' }), decision: 'denied', httpStatus: 403, error: 'group_limited' };
+}
+
 /** Tool aktif, tier + RBAC, argumen wajib dan valid: sama untuk panggilan dan pratinjau. */
 async function checkDomainCall(
   ctx: CallContext,
@@ -180,12 +190,17 @@ async function checkDomainCall(
     };
   }
   const { tool } = entry;
-  const verdict = await decideCall(entry, ctx.actor, rawArgs);
+  const verdict = await decideCall(entry, ctx.actor, rawArgs, ctx.guardsUnreadable);
   if (verdict.decision === 'deny') {
     if (verdict.reason === 'human_only') return { ok: false, risk: tool.risk, outcome: humanOnlyOutcome(verdict.lock) };
+    if (verdict.reason === 'group') return { ok: false, risk: tool.risk, outcome: groupOutcome(name) };
+    const { airaTier, groupFloor, maxTier, toolsets = [] } = ctx.actor;
+    const byToken = airaTier !== 'read' && maxTier === 'read' ? ', dibatasi oleh token ini' : '';
     const msg = verdict.reason === 'tier'
-      ? `Level akses AIRA Anda (${effectiveUserTier(ctx.actor.airaTier, ctx.actor.groupFloor)}) hanya mengizinkan tool baca. Tool '${name}' bersifat ${tool.risk}.`
-      : `Akses ditolak: peran ${ctx.actor.role} tidak memiliki izin untuk '${name}' (modul ${tool.module}).`;
+      ? `Level akses AIRA Anda (${effectiveUserTier(airaTier, groupFloor, maxTier)}${byToken}) hanya mengizinkan tool baca. Tool '${name}' bersifat ${tool.risk}.`
+      : verdict.reason === 'toolset'
+        ? `Token ini hanya boleh memakai toolset ${toolsets.join(', ')}. Tool '${name}' ada di toolset ${tool.toolset ?? 'lain'}. Beri tahu pengguna; Admin bisa mengubah batas token di Pengaturan > AIRA (MCP).`
+        : `Akses ditolak: peran ${ctx.actor.role} tidak memiliki izin untuk '${name}' (modul ${tool.module}).`;
     return { ok: false, risk: tool.risk, outcome: { result: errorResult(msg), decision: 'denied', error: verdict.reason } };
   }
   if (verdict.decision === 'retry') {
@@ -201,7 +216,8 @@ async function checkDomainCall(
     return { ok: false, risk: tool.risk, outcome: { result: errorResult(`Argumen wajib belum diisi: ${missing.join(', ')}. Lihat dokumen_tool(name="${name}").`), decision: 'error', httpStatus: 400, error: 'missing_args' } };
   }
 
-  const invalid = validateArgs(tool, args);
+  const groupProblem = verdict.brief ? groupArgsProblem(name, args) : undefined;
+  const invalid = [...validateArgs(tool, args), ...(groupProblem ? [groupProblem] : [])];
   if (invalid.length) {
     return { ok: false, risk: tool.risk, outcome: { result: errorResult(`Argumen tidak valid: ${invalid.join('; ')}.`), decision: 'error', httpStatus: 400, error: 'invalid_args' } };
   }
@@ -231,7 +247,7 @@ async function previewDomainTool(ctx: CallContext, rawArgs: Record<string, unkno
   const { entry, verdict, args } = checked.call;
   const missing = await missingIdOutcome(entry, args);
   if (missing) return missing;
-  const structured = (await buildPreview(entry.tool, verdict.awaitsDocument ? 'queue' : verdict.decision, args)) as unknown as Record<string, unknown>;
+  const structured = (await buildPreview(entry.tool, verdict.awaitsDocument ? 'queue' : verdict.decision, args, verdict.brief)) as unknown as Record<string, unknown>;
   return { result: { isError: false, structured, text: JSON.stringify(structured) }, decision: 'allowed' };
 }
 
@@ -239,6 +255,8 @@ function withFields(result: AgentResult, fields: Record<string, unknown>): Agent
   const structured = { ...result.structured, ...fields };
   return { ...result, structured, text: JSON.stringify(structured) };
 }
+
+const withGroupNote = (result: AgentResult): AgentResult => (result.isError ? result : withFields(result, { ringkasan_grup: GROUP_NOTE }));
 
 /** Answer to a key that was used before. Nothing runs. */
 async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' }>, name: string, readTool: string): Promise<Outcome> {
@@ -399,7 +417,7 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
       actor: { id: ctx.actor.id, role: ctx.actor.role },
       tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, idempotencyKey: routeKey,
     });
-    const formatted = formatHandlerResult(res);
+    const formatted = verdict.brief ? withGroupNote(formatHandlerResult(groupAnswer(tool.name, res))) : formatHandlerResult(res);
     const error = res.ok ? undefined : String(formatted.structured.error ?? '');
     const code = res.body.kind === 'json' && isPlainObject(res.body.data) ? res.body.data.code : undefined;
     if (tool.risk !== 'read' && !res.ok && isUncertainFailure(res.status, typeof code === 'string' ? code : undefined)) {
