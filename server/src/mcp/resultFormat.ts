@@ -85,6 +85,16 @@ export function documentRequestOf(data: unknown): string | undefined {
   return pendingApproval === true && typeof request?.id === 'string' ? request.id : undefined;
 }
 
+/**
+ * Request a document still waits on, from a tool's answer (structuredContent): `approvalRequestId` in
+ * the document, or the 202 above. A posted production draft keeps the id of the request that posted it.
+ */
+export function waitingDocumentRequest(answer: Record<string, unknown>): string | undefined {
+  const data = answer.data && typeof answer.data === 'object' ? answer.data as Record<string, unknown> : {};
+  if (typeof data.approvalRequestId === 'string' && data.approvalRequestId && data.status !== 'Posted') return data.approvalRequestId;
+  return answer.diteruskan_ke_persetujuan === true && typeof answer.approvalId === 'string' ? answer.approvalId : undefined;
+}
+
 export function formatHandlerResult(res: HandlerResult, maxChars: number = MAX_RESULT_CHARS): AgentResult {
   const b = res.body;
   let data: unknown;

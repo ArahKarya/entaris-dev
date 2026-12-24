@@ -4,6 +4,7 @@ vi.hoisted(() => { process.env.JWT_SECRET = 'unit-test-jwt-secret-value-01234567
 vi.mock('../../lib/prisma', () => ({ prisma: { aiToolConfig: { findMany: async () => { throw new Error('no database'); } } } }));
 
 import { getTool } from '../../ai/registry';
+import type { Resent } from '../resentCalls';
 import { FLOWS, nextStepsFor, suggestedSteps, type NextStep } from '../nextSteps';
 
 const actor = { id: 'u1', role: 'Accountant', airaTier: 'standard' as const, groupFloor: false };
@@ -31,6 +32,7 @@ describe('suggestedSteps', () => {
   it('a draft PO is submitted; one that is ordered is received; one that waits is looked up', () => {
     expect(tools(after('po_create', { data: { id: 'd1', status: 'Draft' } }))).toEqual(['po_submit']);
     expect(after('po_create', { data: { id: 'd1', status: 'Submitted', partyId: null } })[1]).toMatchObject({ tool: 'gr_create', args: { purchaseOrderId: 'd1' } });
+    expect(after('prod_draft_get', { data: { id: 'd1', status: 'Posted', approvalRequestId: 'r1' } })).toEqual([]);
     expect(after('po_submit', { data: { id: 'd1', status: 'Draft', approvalRequestId: 'r1' } })).toMatchObject([{ tool: 'appr_request_get', args: { id: 'r1' } }]);
   });
 
@@ -60,6 +62,12 @@ describe('suggestedSteps', () => {
   it('one sent back for revision is resubmitted, or called again when it cannot be', () => {
     for (const documentType of ['PurchaseInvoice', 'PurchaseReturn', 'ProductionRun']) expect(request({ status: 'NeedsRevision', documentType })).toMatchObject([{ tool: 'appr_resubmit', args: { id: 'r1' } }]);
     expect(request({ status: 'NeedsRevision' })).toMatchObject([{ tool: 'gr_create', args: {} }]);
+    // Sent again since: the write tool is not named, only where to look.
+    const decidedAt = '2609-03-04T17:00:00.000Z';
+    const resent = (r: Resent) => suggestedSteps({ actor, tool: 'appr_request_get', args: {}, resent: r, answer: { ok: true, data: { id: 'r1', requestedBy: 'u1', documentType: 'ai_tool:gr_create', status: 'NeedsRevision', decidedAt } } });
+    expect(resent({ requests: ['r2'], ran: false })).toMatchObject([{ tool: 'appr_request_get', args: { id: 'r2' } }]);
+    expect(resent({ requests: ['r2', 'r3'], ran: false })).toMatchObject([{ tool: 'appr_requests_list', args: { mine: true, sejak: '2609-03-05' } }]);
+    expect(resent({ requests: ['r2'], ran: true })).toMatchObject([{ tool: 'gr_list' }, { tool: 'appr_request_get' }]);
     expect(request({ status: 'NeedsRevision', documentType: 'SalesReturn' })).toEqual([]);
     expect(request({ status: 'Rejected' })).toEqual([]);
   });

@@ -6,9 +6,13 @@
 import { logger } from '../lib/logger';
 import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, isAiToolDocumentType } from './constants';
 import type { ActorContext } from './context';
-import { APPROVAL_LIST_TOOL } from './retry';
+import { resentSince, type Resent } from './resentCalls';
+import { waitingDocumentRequest } from './resultFormat';
+import { APPROVAL_LIST_TOOL, readToolFor } from './retry';
 import { allowedToolsFor, loadActiveTools } from './toolAccess';
+import { getTool } from '../ai/registry';
 import { APPROVAL_LIST_LIMIT } from '../services/approvalRequestList';
+import { businessDayOf } from '../utils/businessDate';
 
 export interface NextStep {
   tool: string;
@@ -98,8 +102,32 @@ const DOCUMENT_TOOLS: Readonly<Record<string, string>> = { PurchaseInvoice: 'pi_
 /** What appr_resubmit accepts (services/approvalResubmit.ts). */
 const RESUBMITTABLE = new Set(['PurchaseInvoice', 'PurchaseReturn', 'ProductionRun']);
 
+/** The own `ai_tool:*` request this answer shows as sent back for revision, with the time of that decision. */
+function sentBack({ actor, tool, answer }: AnsweredCall): Parameters<typeof resentSince>[0] | undefined {
+  const r = rec(answer.data);
+  const [id, documentType, decidedAt] = [str(r.id), str(r.documentType), str(r.decidedAt)];
+  if (tool !== REQUEST_TOOL || r.status !== 'NeedsRevision' || r.requestedBy !== actor.id || !id || !documentType || !decidedAt) return undefined;
+  return isAiToolDocumentType(documentType) ? { id, requestedBy: actor.id, documentType, since: new Date(decidedAt) } : undefined;
+}
+
+const NOT_THE_CORRECTION = 'Bila ternyata transaksi lain, tanyakan kepada pengguna sebelum mengirim perbaikannya.';
+
+/** The corrected call of a request sent back: to be made once, so after any later call only where to look is named. */
+function afterSentBack(tool: string, r: Rec, resent?: Resent): NextStep[] {
+  const { requests, ran } = resent ?? { requests: [], ran: false };
+  if (!ran && requests.length === 0) {
+    return [step(tool, {}, 'Hanya bila perbaikannya belum pernah dikirim: perbaiki argumennya (payload.args) menurut catatan pemutus (notes), lalu panggil dengan idempotencyKey baru. Permintaan lama tidak akan dijalankan.')];
+  }
+  const def = getTool(tool);
+  const inData = ran && def ? [step(readToolFor(def), {}, `Sesudah diminta revisi, ${tool} sudah dipanggil lagi tanpa menunggu persetujuan. Cek apakah perbaikannya sudah tercatat. ${NOT_THE_CORRECTION}`)] : [];
+  if (requests.length === 0) return inData;
+  if (requests.length === 1) return [...inData, ...lookAt(requests[0], `Sudah ada permintaan yang lebih baru ke ${tool}, mungkin perbaikannya: cek isi dan hasilnya. ${NOT_THE_CORRECTION}`)];
+  const decidedAt = str(r.decidedAt);
+  return [...inData, step(APPROVAL_LIST_TOOL, { mine: true, sejak: decidedAt && businessDayOf(new Date(decidedAt)) }, `Sudah ada beberapa permintaan yang lebih baru ke ${tool}: cari perbaikannya di sini. ${NOT_THE_CORRECTION}`)];
+}
+
 /** After reading one's own request: what its status asks for. Nothing for someone else's: that person's agent goes on. */
-function afterRequest(r: Rec, actorId: string): NextStep[] {
+function afterRequest(r: Rec, actorId: string, resent?: Resent): NextStep[] {
   const [id, documentType] = [str(r.id), str(r.documentType)];
   if (!id || !documentType || r.requestedBy !== actorId) return [];
   const payload = rec(r.payload);
@@ -116,7 +144,7 @@ function afterRequest(r: Rec, actorId: string): NextStep[] {
       return lookAt(id, 'Hasilnya belum pasti: orang di Entaris sedang memeriksa apakah sudah tercatat. Cek lagi nanti, dan jangan mengirim ulang panggilannya.');
     case 'NeedsRevision':
       if (RESUBMITTABLE.has(documentType)) return [step('appr_resubmit', { id }, 'Perbaiki isinya menurut catatan pemutus (notes), lalu ajukan lagi.')];
-      return fromAgent && tool ? [step(tool, {}, 'Perbaiki argumennya (payload.args) menurut catatan pemutus (notes), lalu panggil lagi dengan idempotencyKey baru. Permintaan lama tidak akan dijalankan.')] : [];
+      return fromAgent && tool ? afterSentBack(tool, r, resent) : [];
     case 'Approved': {
       const result = rec(payload.result);
       const passedOn = fromAgent ? str(result.approvalId) : undefined;
@@ -144,16 +172,18 @@ export interface AnsweredCall {
   args: Rec;
   /** structuredContent of the answer. */
   answer: Rec;
+  /** What followed the request this answer shows as sent back for revision. */
+  resent?: Resent;
 }
 
 /** Every step this answer suggests, whoever asks. */
-export function suggestedSteps({ actor, tool, args, answer }: AnsweredCall): NextStep[] {
+export function suggestedSteps({ actor, tool, args, answer, resent }: AnsweredCall): NextStep[] {
   if (answer.ok !== true) return [];
   if (answer.status === 'pending_approval') return lookAt(String(answer.approvalId), CALL_WAITS);
   const data = rec(answer.data);
-  const requestId = str(data.approvalRequestId) ?? (answer.diteruskan_ke_persetujuan === true ? str(answer.approvalId) : undefined);
+  const requestId = waitingDocumentRequest(answer);
   if (requestId) return lookAt(requestId, DOCUMENT_WAITS);
-  if (tool === REQUEST_TOOL) return afterRequest(data, actor.id);
+  if (tool === REQUEST_TOOL) return afterRequest(data, actor.id, resent);
   if (tool === APPROVAL_LIST_TOOL) return restOfRequests(args, answer);
   if (!Object.hasOwn(FLOWS, tool) || !(str(data.id) ?? str(rec(data.draft).id))) return [];
   return FLOWS[tool](data);
@@ -161,9 +191,10 @@ export function suggestedSteps({ actor, tool, args, answer }: AnsweredCall): Nex
 
 /** The steps this person may take. None when the goal itself is not allowed. Never throws: the call it follows is done. */
 export async function nextStepsFor(call: AnsweredCall): Promise<NextStep[]> {
-  const steps = suggestedSteps(call);
-  if (steps.length === 0) return [];
   try {
+    const revised = sentBack(call);
+    const steps = suggestedSteps(revised ? { ...call, resent: await resentSince(revised) } : call);
+    if (steps.length === 0) return [];
     const named = new Set(steps.map((s) => s.tool));
     const entries = (await loadActiveTools()).filter((e) => named.has(e.tool.name));
     const allowed = new Set((await allowedToolsFor(call.actor, entries)).map((a) => a.tool.name));

@@ -18,6 +18,7 @@ import { findBadIds, formatBadIds } from './idShape';
 import { findMissingIds, formatMissingIds } from './idExists';
 import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './meta';
 import { nextStepsFor } from './nextSteps';
+import { IDEMPOTENT_REPLAY } from './resentCalls';
 import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
@@ -260,7 +261,7 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
     stored = result.structured;
   }
   const body = { ...(stored ?? { ok: true }), replayed: true };
-  return { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: 'idempotent_replay' };
+  return { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: IDEMPOTENT_REPLAY };
 }
 
 interface LookBack {

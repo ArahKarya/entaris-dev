@@ -12,8 +12,15 @@ vi.mock('../../lib/prisma', async () => {
   state.real = (await vi.importActual<typeof import('../../lib/prisma')>('../../lib/prisma')).prisma;
   return { prisma: txOrRealPrisma(state) };
 });
+const telegram = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock('../../services/telegramService', async (orig) => ({
+  ...(await orig<typeof import('../../services/telegramService')>()),
+  isPersonalTelegramOn: async () => true, pushTelegram: async () => undefined, pushTelegramToUser: telegram.push,
+}));
 
 import type { NextStep } from '../../mcp/nextSteps';
+import { notifyUsers } from '../../services/notificationService';
+import { businessDayOf } from '../../utils/businessDate';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpAnswer, type McpToken, type Person } from '../helpers/mcpHarness';
 import { createPurchaseFlowWorld, invoicePayload, receiveGoods, type PurchaseFlowWorld } from '../helpers/purchaseFlowFixture';
@@ -141,6 +148,58 @@ d('langkah_berikutnya', () => {
   ), 60_000);
 });
 
+d('A request sent back for revision', () => {
+  const revise = async (c: World, id: string) => {
+    expect((await mcp.api(c.approver, 'POST', `/approvals/requests/${id}/request-revision`, { notes: 'Tanggal salah' })).body).toMatchObject({ ok: true, status: 'NeedsRevision' });
+  };
+  const read = async (c: World, id: string) => stepsOf(await mcp.call(c.token, 'appr_request_get', { id }));
+
+  it('asks for the corrected call only until one was sent, whatever became of that one', () => withWorld((tx) => airaAccountant(tx, 'standard'), async (c) => {
+    const send = async (quantity: number, idempotencyKey: string) => (await mcp.call(c.token, 'gr_create', { ...receipt(c.w, quantity), idempotencyKey })).body;
+    const first = (await send(100, 'k1')).approvalId;
+    await revise(c, first);
+    // Hearing the old answer again sends nothing.
+    expect(await send(100, 'k1')).toMatchObject({ replayed: true });
+    expect(await read(c, first)).toMatchObject([{ tool: 'gr_create', args: {}, untuk: expect.stringMatching(/^Hanya bila perbaikannya belum pernah dikirim/) }]);
+
+    const second = (await send(90, 'k2')).approvalId;
+    expect(await read(c, first)).toMatchObject([{ tool: 'appr_request_get', args: { id: second }, untuk: expect.stringContaining('mungkin perbaikannya') }]);
+    expect((await approve(c, second)).body).toMatchObject({ ok: true });
+    expect(await read(c, first)).toMatchObject([{ tool: 'appr_request_get', args: { id: second } }]);
+
+    // Two later ones: which of them is the correction is for the agent to see.
+    await send(80, 'k3');
+    const { decidedAt } = await c.tx.approvalRequest.findUniqueOrThrow({ where: { id: first } });
+    expect(await read(c, first)).toMatchObject([{ tool: 'appr_requests_list', args: { mine: true, sejak: businessDayOf(decidedAt!) } }]);
+  }), 90_000);
+
+  it('a correction that ran without a request, after the level became Langsung, is looked up in the data', () => withWorld((tx) => airaAccountant(tx, 'standard'), async (c) => {
+    const first = (await mcp.call(c.token, 'gr_create', receipt(c.w))).body.approvalId;
+    await revise(c, first);
+    await c.tx.user.update({ where: { id: c.person.userId }, data: { airaTier: 'direct' } });
+    expect((await mcp.call(c.token, 'gr_create', receipt(c.w, 90))).body).toMatchObject({ ok: true, status: 201 });
+    expect(await read(c, first)).toMatchObject([{ tool: 'gr_list', untuk: expect.stringContaining('sudah tercatat') }]);
+  }), 90_000);
+});
+
+d('A production draft', () => {
+  it('is waiting while its request waits, and not once it is posted', () => withWorld((tx) => airaAdmin(tx, 'direct'), async (c) => {
+    const request = await c.tx.approvalRequest.create({ data: { documentType: 'ProductionRun', status: 'Pending', requestedBy: c.person.userId } });
+    const draft = await c.tx.productionRunDraft.create({
+      data: { draftNumber: 'IT-13N1A', date: new Date(day('02-01')), payload: {}, status: 'PendingApproval', createdById: c.person.userId, approvalRequestId: request.id },
+    });
+    const waits = await mcp.call(c.token, 'prod_draft_get', { id: draft.id });
+    expect(stepsOf(waits)).toMatchObject([{ tool: 'appr_request_get', args: { id: request.id } }]);
+    expect(waits.body.card).toMatchObject({ kind: 'approval' });
+
+    await c.tx.productionRunDraft.update({ where: { id: draft.id }, data: { status: 'Posted', postedRunNumber: 'PR-IT-13N1A' } });
+    const posted = await mcp.call(c.token, 'prod_draft_get', { id: draft.id });
+    expect(posted.body.data).toMatchObject({ status: 'Posted', approvalRequestId: request.id });
+    expect(posted.body).not.toHaveProperty('langkah_berikutnya');
+    expect(posted.body).not.toHaveProperty('card');
+  }), 60_000);
+});
+
 d('appr_requests_list', () => {
   const old = (minutes: number) => new Date(Date.UTC(Y, 0, 5) + minutes * 60_000);
   const list = async (token: McpToken, args: Args = {}) => (await mcp.call(token, 'appr_requests_list', args)).body;
@@ -229,6 +288,25 @@ d('An approved request that cannot be carried out', () => {
     expect((await approve(c, approvalId)).body).toMatchObject({ ok: true, status: 'Approved' });
     expect(await c.tx.goodsReceipt.count({ where: { partyId: c.w.supplierA.id } })).toBe(1);
     expect(await failedNotices(c)).toHaveLength(1);
+  }), 90_000);
+
+  it('a person whose account was closed hears nothing, in Entaris or in Telegram', () => withWorld((tx) => airaAccountant(tx, 'standard'), async (c) => {
+    const chat = `it-${c.person.userId}`;
+    const pushedTo = (chatId: string) => telegram.push.mock.calls.filter(([p]) => p.chatId === chatId).map(([p]) => p.type);
+    await c.tx.user.update({ where: { id: c.person.userId }, data: { telegramChatId: chat } });
+    await c.tx.user.update({ where: { id: c.approver.userId }, data: { telegramChatId: `${chat}-approver` } });
+    const { approvalId } = (await mcp.call(c.token, 'gr_create', receipt(c.w))).body;
+    await supplierActive(c, false);
+    await approve(c, approvalId);
+    await vi.waitFor(() => expect(pushedTo(chat)).toEqual(['approval_failed']));
+
+    await c.tx.user.update({ where: { id: c.person.userId }, data: { isActive: false } });
+    expect((await approve(c, approvalId)).body.error).toContain('Pengaju sudah tidak aktif');
+    expect(await failedNotices(c)).toHaveLength(1);
+    // Nor any other notice in Telegram; the one to the approver shows that this one was sent.
+    await notifyUsers(c.tx, { userIds: [c.person.userId, c.approver.userId], type: 'approval_rejected', title: 'IT', message: 'IT' });
+    await vi.waitFor(() => expect(pushedTo(`${chat}-approver`)).toContain('approval_rejected'));
+    expect(pushedTo(chat)).toEqual(['approval_failed']);
   }), 90_000);
 
   it('also for the approval of a document an agent asked for, not for one from the screen', () => withWorld((tx) => airaAccountant(tx, 'direct'), async (c) => {
