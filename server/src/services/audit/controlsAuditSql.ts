@@ -3,8 +3,8 @@
 // SELECT whose columns are a RawAuditRow (key, document, date, who, amount, cause, detail). Pure:
 // nothing here touches the database.
 //
-// "Legal decider" is the rule 8.C1 brings (plan §2.11, decisions #24-#27): an active user other than
-// the requester and the maker of the schedule it came from, whose active role is super-admin, or holds approval.decide with the approvals edit
+// "Legal decider" is the rule 8.C1 brings (plan §2.11, decisions #24-#27): an active person (not the
+// service account) other than the requester and the maker of the schedule it came from, whose active role is super-admin, or holds approval.decide with the approvals edit
 // right and, when the request has a required role, is that role. The required role is the snapshot
 // 8.C1 stores on the request, or else the active rule of the document type with the highest
 // minimum at or below the amount (the director rule of payment requests, paymentRequestRules.ts).
@@ -17,6 +17,9 @@ import { APPROVALS_MODULE, DECIDE_CAP, OPEN_REQUEST_STATUSES } from './controlsA
 const list = (values: readonly string[]) => Prisma.join(values.map((v) => Prisma.sql`${v}`));
 const openStatuses = list(OPEN_REQUEST_STATUSES);
 const AI_TOOL_TYPES = 'ai_tool:%';
+
+/** Not the service account, which never decides. Read this way because the audit also runs on a database without the column. */
+const isPerson = (user: string) => Prisma.sql`NOT COALESCE((to_jsonb(${Prisma.raw(user)}) ->> 'is_service_account')::boolean, false)`;
 
 /** Document types whose rules take effect today: the PO (whether it needs approval) and the payment request director step. */
 export const RULE_TYPES_IN_EFFECT = ['PurchaseOrder', PR_APPROVAL_DOC_TYPE] as const;
@@ -96,7 +99,7 @@ export function approvalQueueSql(opts: { snapshot: boolean }): Prisma.Sql {
       LEFT JOIN roles rq ON rq.key = u.role
      WHERE NOT EXISTS (
        SELECT 1 FROM users d JOIN roles r ON r.key = d.role
-        WHERE d.is_active AND d.id <> q.requested_by AND d.id IS DISTINCT FROM q.scheduled_by AND ${decides('r', Prisma.sql`q.required_role`)}
+        WHERE d.is_active AND ${isPerson('d')} AND d.id <> q.requested_by AND d.id IS DISTINCT FROM q.scheduled_by AND ${decides('r', Prisma.sql`q.required_role`)}
      )`]);
 }
 
@@ -133,7 +136,7 @@ export function decidersSql(): Prisma.Sql {
            format('%s active user(s): %s', us.n, COALESCE(us.names, '-')) AS detail
       FROM roles r
       CROSS JOIN LATERAL (
-        SELECT count(*) AS n, string_agg(u.full_name, ', ' ORDER BY u.full_name) AS names FROM users u WHERE u.role = r.key AND u.is_active
+        SELECT count(*) AS n, string_agg(u.full_name, ', ' ORDER BY u.full_name) AS names FROM users u WHERE u.role = r.key AND u.is_active AND ${isPerson('u')}
       ) us
       CROSS JOIN LATERAL (VALUES
         (CASE WHEN r.is_super_admin THEN 'super-admin' WHEN NOT ${editsApprovals('r')} THEN 'decider-without-approvals-edit' ELSE 'decider' END),

@@ -84,8 +84,11 @@ async function buildWorld(tx: Tx) {
   const director = await roleWithUser(tx, 'dir', { caps: ['approval.decide'], approvalsEdit: true, user: false });
   const uSa = sa.user!;
   const uDec = dec.user!;
+  // May decide by its role, but its only user is the service account, which decides nothing.
+  const robot = await roleWithUser(tx, 'svc', { caps: ['approval.decide'], approvalsEdit: true });
+  await tx.user.update({ where: { id: robot.user!.id }, data: { isServiceAccount: true, airaTier: 'standard' } });
   // Only fixture users are active from here on (rolled back with the fixture).
-  await tx.user.updateMany({ where: { isActive: true, id: { notIn: [uSa.id, uDec.id, telegramOnly.user!.id] } }, data: { isActive: false } });
+  await tx.user.updateMany({ where: { isActive: true, id: { notIn: [uSa.id, uDec.id, telegramOnly.user!.id, robot.user!.id] } }, data: { isActive: false } });
 
   // Rules: T1 needs the director role (no user holds it) from 0, and an unknown role from 1.000.000; T2 only has an inactive rule.
   const t1 = `IT-CA-T1-${tag}`;
@@ -110,6 +113,9 @@ async function buildWorld(tx: Tx) {
   const saScheduled = await request('SM', { documentType: t1, requestedBy: uDec.id, scheduledBy: uSa.id });
   // T2 (inactive rule only) by the super-admin: the decider holds approvals edit, the Telegram-only role does not count.
   const anyDecider = await request('AD', { documentType: t2, requestedBy: uSa.id });
+  const t3 = `IT-CA-T3-${tag}`;
+  await rule(t3, 0, robot.role.key);
+  const robotOnly = await request('SV', { documentType: t3, requestedBy: uSa.id });
   // self-approved.
   const selfApproved = await request('SA', { documentType: t2, requestedBy: uDec.id, status: 'Approved', approvedBy: uDec.id });
   const selfRejected = await request('SR', { documentType: t2, requestedBy: uDec.id, status: 'Rejected', rejectedBy: uDec.id });
@@ -189,7 +195,7 @@ async function buildWorld(tx: Tx) {
   }
 
   return {
-    sa, dec, telegramOnly, director, ruleDirector, ruleGhost, ruleInactive, rulePo, selfOnly, saDecides, saScheduled, anyDecider, selfApproved, selfRejected,
+    sa, dec, telegramOnly, director, ruleDirector, ruleGhost, ruleInactive, rulePo, selfOnly, saDecides, saScheduled, anyDecider, robot, robotOnly, selfApproved, selfRejected,
     selfRevision, othersApproved, airaExecuting, airaFailed, airaPending, paymentRequest, prJournal, settled, settledCancelled, logBilled, piBilled, directJournal, logCancelled,
     cbAr, rowAr, rowTwin, rowNext, manual,
   };
@@ -223,6 +229,7 @@ d('controls audit (read-only)', () => {
       expect(causesOf(results, 'approval-queue', f.saDecides.id)).toEqual([]);
       expect(causesOf(results, 'approval-queue', f.saScheduled.id)).toEqual(['no-decider']);
       expect(causesOf(results, 'approval-queue', f.anyDecider.id)).toEqual([]);
+      expect(causesOf(results, 'approval-queue', f.robotOnly.id)).toEqual(['self-only-with-reason']);
 
       // approval-rules.
       expect(causesOf(results, 'approval-rules', f.ruleDirector.id)).toEqual(['rule-without-effect']);
@@ -235,7 +242,7 @@ d('controls audit (read-only)', () => {
       expect(causesOf(results, 'deciders', f.sa.role.id)).toEqual(['super-admin']);
       expect(causesOf(results, 'deciders', f.dec.role.id)).toEqual(['decider']);
       expect(causesOf(results, 'deciders', f.telegramOnly.role.id)).toEqual(['decider-without-approvals-edit']);
-      expect(causesOf(results, 'deciders', f.director.role.id)).toEqual(['decider', 'decider-without-active-user']);
+      for (const { role } of [f.director, f.robot]) expect(causesOf(results, 'deciders', role.id)).toEqual(['decider', 'decider-without-active-user']);
 
       // aira-executing.
       expect(causesOf(results, 'aira-executing', f.airaExecuting.id)).toEqual(['aira-executing']);
