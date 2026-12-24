@@ -90,7 +90,19 @@ export interface McpToolDef {
   description: string;
   inputSchema: JsonSchema;
   annotations: { title: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
+  outputSchema?: JsonSchema;
 }
+
+/**
+ * Schema of every result: the envelope only, and nothing required. A client refuses a result that does
+ * not match, so this promises no more than what holds for each answer (a queued call has a text status).
+ * What `data` holds is described in dokumen_tool. Kept short: it is repeated for every listed tool.
+ */
+export const RESULT_ENVELOPE: JsonSchema = {
+  type: 'object',
+  properties: { ok: { type: 'boolean' }, status: { type: ['integer', 'string'] }, data: {}, pagination: { type: 'object' }, error: { type: 'string' } },
+  additionalProperties: true,
+};
 
 /** Handler paths that undo or remove a record without the DELETE method. */
 const REMOVAL_PATH = /\/(delete|cancel(-[a-z-]+)?|discard|unmatch)$/;
@@ -115,5 +127,6 @@ export function toMcpTool(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>
       idempotentHint: tool.risk === 'read' || method === 'PUT' || method === 'DELETE',
       openWorldHint: false,
     },
+    outputSchema: RESULT_ENVELOPE,
   };
 }

@@ -12,8 +12,11 @@ const m = vi.hoisted(() => {
     user: { findUnique: vi.fn().mockResolvedValue({ id: 'u1', fullName: 'Budi', email: 'b@x', role: 'Admin', isActive: true, airaEnabled: true, airaTier: 'direct', airaJabatan: null }) },
     aiSetting: { findFirst: vi.fn().mockResolvedValue({ agenticEnabled: true }) },
     mcpToken: { findUnique: vi.fn(), update: vi.fn().mockResolvedValue({}) },
-    mcpCallLog: { create: vi.fn().mockResolvedValue({ id: 'log' }) },
+    mcpCallLog: {
+      create: vi.fn().mockResolvedValue({ id: 'log' }), update: vi.fn().mockResolvedValue({}), findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null),
+    },
     aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
+    airaSwitch: { findMany: vi.fn().mockResolvedValue([]) },
   };
 });
 vi.mock('../../lib/prisma', () => ({ prisma: m }));
@@ -28,7 +31,7 @@ let savedPort: string | undefined;
 
 beforeAll(async () => {
   savedPort = process.env.PORT;
-  m.mcpToken.findUnique.mockResolvedValue({ id: 't1', name: 'aira', defaultActorUserId: 'u1', expiresAt: null, revokedAt: null, rateLimitPerMin: 1000 });
+  m.mcpToken.findUnique.mockResolvedValue({ id: 't1', name: 'aira', defaultActorUserId: 'u1', expiresAt: null, revokedAt: null, rateLimitPerMin: 1000, tokenKind: null, allUsers: true, allowPrivileged: true, allowedUserIds: [], confirmedUserIds: [], maxTier: null, allowedToolsets: [] });
   const app = express();
   app.use('/mcp', router);
   app.use('/api', (_req, res) => res.status(upstream.status).json(upstream.body));

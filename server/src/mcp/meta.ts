@@ -1,17 +1,17 @@
-// Meta tool MCP: cari_tool, dokumen_tool, whoami (+ panggil_tool untuk mode ringkas).
+// Meta tool MCP: cari_tool, dokumen_tool, whoami (+ baca_tool dan panggil_tool untuk mode ringkas).
 // Hanya membaca registry/katalog — tidak menyentuh data bisnis.
 
 import { TOOLSETS } from '../ai/types';
 import { summarizeToolsets, tierMeaning } from '../ai/identityBlock';
 import { effectiveUserTier } from './policy';
 import { getTool } from '../ai/registry';
-import { docForTool, docForToolset } from './catalogDocs';
+import { docForTool, docForToolset, openToolsets } from './catalogDocs';
 import { MAX_QUERY, rankTools } from './toolSearch';
 import type { AllowedTool } from './toolAccess';
 import type { ActorContext } from './context';
-import { inputSchemaFor, type McpToolDef } from './schema';
+import { inputSchemaFor, RESULT_ENVELOPE, type McpToolDef } from './schema';
 
-export const META_TOOL_NAMES = ['cari_tool', 'dokumen_tool', 'whoami', 'pratinjau_tool', 'panggil_tool'] as const;
+export const META_TOOL_NAMES = ['cari_tool', 'dokumen_tool', 'whoami', 'pratinjau_tool', 'baca_tool', 'panggil_tool'] as const;
 export type MetaToolName = (typeof META_TOOL_NAMES)[number];
 export const isMetaTool = (n: string): n is MetaToolName => (META_TOOL_NAMES as readonly string[]).includes(n);
 
@@ -67,6 +67,18 @@ export function metaToolDefs(compact: boolean): McpToolDef[] {
   ];
   if (compact) {
     defs.push({
+      name: 'baca_tool',
+      description: 'Jalankan tool BACA (risk read) berdasarkan nama, dengan {tool, args}. Tidak pernah mengubah data: tool tulis dan kritis ditolak di sini dan dipanggil lewat panggil_tool.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          tool: { type: 'string', description: 'Nama tool baca dari cari_tool (risk: read).' },
+          args: { type: 'object', additionalProperties: true, description: 'Argumen tool.' },
+        },
+        required: ['tool'],
+      },
+      annotations: ro('Baca data'),
+    }, {
       name: 'panggil_tool',
       description: 'Panggil tool Entaris berdasarkan nama (mode ringkas). Cari dulu dengan cari_tool, baca dokumen_tool, lalu panggil di sini dengan {tool, args}. Aturan tier/persetujuan sama persis dengan memanggil tool langsung.',
       inputSchema: {
@@ -80,7 +92,7 @@ export function metaToolDefs(compact: boolean): McpToolDef[] {
       annotations: { title: 'Panggil tool', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     });
   }
-  return defs;
+  return defs.map((def) => ({ ...def, outputSchema: RESULT_ENVELOPE }));
 }
 
 export interface MetaResult {
@@ -124,18 +136,19 @@ export function cariTool(allowed: AllowedTool[], args: Record<string, unknown>):
   };
 }
 
-export function dokumenTool(args: Record<string, unknown>, allowedNames: Set<string>): MetaResult {
+/** `hidden`: tools that do not exist for this caller (toolAccess.describedToolsFor); neither they nor their mentions are shown. */
+export function dokumenTool(args: Record<string, unknown>, allowedNames: ReadonlySet<string>, hidden: ReadonlySet<string> = new Set()): MetaResult {
   const name = typeof args.name === 'string' ? args.name : undefined;
   const toolset = typeof args.toolset === 'string' ? args.toolset : undefined;
   if (!name && !toolset) return { isError: true, structured: { ok: false, error: 'Isi salah satu: name (tool) atau toolset.' } };
   if (name) {
-    const tool = getTool(name);
-    const doc = docForTool(name);
+    const tool = hidden.has(name) ? undefined : getTool(name);
+    const doc = tool && docForTool(name, hidden);
     if (!tool || !doc) return { isError: true, structured: { ok: false, error: `Tool '${name}' tidak ditemukan. Gunakan cari_tool.` } };
     return { isError: false, structured: { name, boleh_dipakai: allowedNames.has(name), markdown: doc, inputSchema: inputSchemaFor(tool) } };
   }
-  const doc = docForToolset(toolset as string);
-  if (!doc) return { isError: true, structured: { ok: false, error: `Toolset '${toolset}' tidak dikenal. Pilihan: ${TOOLSETS.join(', ')}.` } };
+  const doc = docForToolset(toolset as string, hidden);
+  if (!doc) return { isError: true, structured: { ok: false, error: `Toolset '${toolset}' tidak dikenal atau tidak tersedia. Pilihan: ${openToolsets(hidden).join(', ')}.` } };
   return { isError: false, structured: { toolset, markdown: doc } };
 }
 

@@ -42,7 +42,7 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Argumen wajib belum diisi: {0}.": "Required arguments are missing: {0}.",
   "Isi salah satu: name (tool) atau toolset.": "Fill in one of: name (tool) or toolset.",
   "Tool '{0}' tidak ditemukan. Gunakan cari_tool.": "Tool '{0}' not found. Use cari_tool.",
-  "Toolset '{0}' tidak dikenal. Pilihan: {1}.": "Unknown toolset '{0}'. Options: {1}.",
+  "Toolset '{0}' tidak dikenal atau tidak tersedia. Pilihan: {1}.": "Toolset '{0}' is unknown or not available. Options: {1}.",
   "Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.\n\n{0} (via AIRA/{1}) meminta: {2}{3}": "The outcome of an earlier AIRA call to this tool is uncertain. Before approving, check whether the transaction is already recorded.\n\n{0} (via AIRA/{1}) requests: {2}{3}",
   "{0} (via AIRA/{1}) meminta: {2}{3}": "{0} (via AIRA/{1}) requests: {2}{3}",
   "Payload pengajuan AIRA tidak valid.": "Invalid AIRA request payload.",
@@ -104,6 +104,8 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Gagal mengambil daftar token.": "Failed to load tokens.",
   "Gagal membuat token MCP.": "Failed to create the MCP token.",
   "Token sudah dicabut dan tidak dapat diubah.": "Token has been revoked and cannot be changed.",
+  // list view of a token (13.S3a)
+  "Pilih minimal satu toolset untuk ditampilkan.": "Choose at least one toolset to show.",
   // token limits (13.T1)
   "Token satu orang harus menunjuk tepat satu pengguna.": "A one-person token must name exactly one user.",
   "Token satu orang wajib punya tanggal kedaluwarsa, paling lama {0} hari dari sekarang.": "A one-person token needs an expiry date, at most {0} days from now.",

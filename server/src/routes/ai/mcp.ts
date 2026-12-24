@@ -23,6 +23,7 @@ import {
   type PublicMcpToken,
 } from '../../mcp/tokenService';
 import { listTokenPeople, reachesSuperAdmin, superAdminsAmong, unconfirmedSuperAdmins } from '../../mcp/tokenLimits';
+import { LIST_VIEWS } from '../../mcp/listView';
 import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
 import { resolveUncertainCall } from '../../mcp/retry';
 import { listAiraSwitches, maySetAiraSwitch, setAiraSwitch } from '../../services/airaSwitches';
@@ -112,8 +113,8 @@ const futureDate = z
   .refine((v) => new Date(v).getTime() > Date.now(), { message: 'Tanggal kedaluwarsa harus di masa depan.' });
 
 const userId = z.string().min(1).max(64);
-/** What both forms may send (mcp/tokenLimits.ts); a field left out keeps its value or gets the default of a new token. */
-const limitFields = {
+/** What both forms may send (limits: mcp/tokenLimits.ts); a field left out keeps its value or gets the default of a new token. */
+const tokenFields = {
   defaultActorUserId: userId.nullable().optional(),
   expiresAt: futureDate.transform((v) => new Date(v)).nullable().optional(),
   allUsers: z.boolean().optional(),
@@ -122,16 +123,19 @@ const limitFields = {
   maxTier: z.enum(['read', 'standard']).nullable().optional(),
   allowedToolsets: z.array(z.enum(TOOLSETS)).max(TOOLSETS.length).optional(),
   rateLimitPerMin: z.number().int().min(1).max(6000).optional(),
+  // Only what tools/list shows (mcp/listView.ts), not a limit.
+  listView: z.enum(LIST_VIEWS).optional(),
+  listToolsets: z.array(z.enum(TOOLSETS)).max(TOOLSETS.length).optional(),
 };
 
 const CreateTokenSchema = z.object({
   name: z.string().trim().min(1, 'Nama token wajib diisi.').max(80),
   tokenKind: z.enum(['banyak_orang', 'satu_orang']).optional(),
-  ...limitFields,
+  ...tokenFields,
 });
 
 const PatchTokenSchema = z
-  .object({ name: z.string().trim().min(1).max(80).optional(), ...limitFields })
+  .object({ name: z.string().trim().min(1).max(80).optional(), ...tokenFields })
   .refine((b) => Object.keys(b).length > 0, { message: 'Minimal satu field harus diisi.' });
 
 /** With names, whether the token acts as a super-admin, and who on it waits for a super-admin to confirm; by the roles of today. */

@@ -23,7 +23,7 @@ import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
 import { neutralizeDeep } from './resultSource';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
-import { allowedToolsFor, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
+import { allowedToolsFor, decideCall, describedToolsFor, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
 import { entarisLink } from '../services/approvalGate';
@@ -82,19 +82,19 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
   let risk = 'read';
   let out: Outcome;
   const ref = ctx.actor.ref;
-  if (ref) emitCall({ phase: 'start', ref, tool: name === 'panggil_tool' && typeof args.tool === 'string' ? args.tool : name });
+  if (ref) emitCall({ phase: 'start', ref, tool: (name === 'panggil_tool' || name === 'baca_tool') && typeof args.tool === 'string' ? args.tool : name });
 
   try {
-    // Mode ringkas: panggil_tool membungkus tool domain; riwayat dicatat atas nama tool dalam.
-    if (name === 'panggil_tool') {
+    // Mode ringkas: panggil_tool dan baca_tool membungkus tool domain; riwayat dicatat atas nama tool dalam.
+    if (name === 'panggil_tool' || name === 'baca_tool') {
       const inner = typeof args.tool === 'string' ? args.tool : '';
       if (!inner || isMetaTool(inner)) {
-        out = { result: errorResult(inner ? `'${inner}' dipanggil langsung, bukan lewat panggil_tool.` : 'Argumen tool wajib diisi.'), decision: 'denied' };
-        toolName = 'panggil_tool';
+        out = { result: errorResult(inner ? `'${inner}' dipanggil langsung, bukan lewat ${name}.` : 'Argumen tool wajib diisi.'), decision: 'denied' };
+        toolName = name;
       } else {
         toolName = inner;
         args = innerArgs(args);
-        const r = await runDomainTool(ctx, toolName, args);
+        const r = await runDomainTool(ctx, toolName, args, name === 'baca_tool');
         out = r.outcome;
         risk = r.risk;
       }
@@ -142,9 +142,12 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
 }
 
 async function runMeta(ctx: CallContext, name: string, args: Record<string, unknown>): Promise<AgentResult> {
+  if (name === 'dokumen_tool') {
+    const { allowed, hidden } = await describedToolsFor(ctx.actor);
+    return fromMeta(dokumenTool(args, allowed, hidden));
+  }
   const allowed = await allowedToolsFor(ctx.actor);
   if (name === 'cari_tool') return fromMeta(cariTool(allowed, args));
-  if (name === 'dokumen_tool') return fromMeta(dokumenTool(args, new Set(allowed.map((a) => a.tool.name))));
   const channel: IdentityChannel = ctx.actor.channel ?? 'cli';
   const { groupFloor, maxTier, toolsets } = ctx.actor;
   const identity = await buildIdentityBlock(ctx.actor.id, { channel, groupFloor, maxTier, toolsets }).catch(() => null);
@@ -172,6 +175,7 @@ async function checkDomainCall(
   ctx: CallContext,
   name: string,
   rawArgs: Record<string, unknown>,
+  readOnly = false,
 ): Promise<{ ok: true; call: CheckedCall } | { ok: false; risk: string; outcome: Outcome }> {
   const entry = (await loadActiveTools()).find((e) => e.tool.name === name);
   if (!entry) {
@@ -182,6 +186,10 @@ async function checkDomainCall(
     };
   }
   const { tool } = entry;
+  if (readOnly && tool.risk !== 'read') {
+    const message = `Tidak dijalankan: '${name}' mengubah data (${tool.risk}), sedangkan baca_tool hanya menjalankan tool baca. Panggil lewat panggil_tool.`;
+    return { ok: false, risk: tool.risk, outcome: { result: errorResult(message, { code: 'READ_TOOL_ONLY' }), decision: 'denied', error: 'read_tool_only' } };
+  }
   const verdict = await decideCall(entry, ctx.actor, rawArgs);
   if (verdict.decision === 'deny') {
     if (verdict.reason === 'human_only') return { ok: false, risk: tool.risk, outcome: humanOnlyOutcome(verdict.lock) };
@@ -298,9 +306,10 @@ async function lookBack(q: Parameters<typeof findEarlierCalls>[0], checked: bool
 
 type DomainRun = { outcome: Outcome; risk: string };
 
-async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<string, unknown>): Promise<DomainRun> {
+/** `readOnly`: the caller promised its client that nothing changes (baca_tool). */
+async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<string, unknown>, readOnly = false): Promise<DomainRun> {
   const started = Date.now();
-  const checked = await checkDomainCall(ctx, name, rawArgs);
+  const checked = await checkDomainCall(ctx, name, rawArgs, readOnly);
   if (!checked.ok) return { risk: checked.risk, outcome: checked.outcome };
   const { entry, args, idempotencyKey } = checked.call;
   const { tool } = entry;

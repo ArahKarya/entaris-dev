@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { logger } from '../lib/logger';
 import { getTool, listTools } from '../ai/registry';
-import type { ToolDef, ToolParam } from '../ai/types';
+import { TOOLSETS, type ToolDef, type ToolParam } from '../ai/types';
 
 interface CatalogFile {
   tools: Array<{ name: string; doc?: string }>;
@@ -64,18 +64,36 @@ export function docFromRegistry(t: ToolDef): string {
   return lines.join('\n');
 }
 
-export function docForTool(name: string): string | null {
-  const t = getTool(name);
-  if (!t) return null;
-  return load()?.docs.get(name) ?? docFromRegistry(t);
+const NONE: ReadonlySet<string> = new Set();
+const ABSENT = '(tool tidak tersedia)';
+/** The tools a table row or bullet is about: the names it starts with. */
+const SUBJECT = /^\s*[|*-]\s*((?:`\w+[^`]*`(?:\s*(?:[,/+→]|dan|atau)\s*)?)+)/;
+
+/** Documentation without these tools: a row or bullet about them goes, a mention elsewhere loses the name and keeps its sentence. */
+export function withoutTools(markdown: string, hidden: ReadonlySet<string>): string {
+  if (hidden.size === 0) return markdown;
+  const isGone = (line: string): boolean => {
+    const subject = [...(SUBJECT.exec(line)?.[1] ?? '').matchAll(/`(\w+)[^`]*`/g)];
+    return subject.length > 0 && subject.every(([, name]) => hidden.has(name));
+  };
+  return markdown.split('\n').filter((line) => !isGone(line)).join('\n')
+    .replace(/\[`(\w+)`\]\([^)]*\)|`(\w+)`|\b(\w+)\b/g, (text, link?: string, code?: string, word?: string) => (hidden.has(link ?? code ?? word ?? '') ? ABSENT : text));
 }
 
-export function docForToolset(id: string): string | null {
-  const fromCatalog = load()?.toolsets.get(id);
-  if (fromCatalog) return fromCatalog;
-  const tools = listTools().filter((t) => t.toolset === id);
-  if (tools.length === 0) return null;
-  return [`# Toolset ${id}`, '', ...tools.map((t) => `- \`${t.name}\` (${t.risk}) — ${t.desc}`)].join('\n');
+/** Toolsets with at least one tool left. */
+export const openToolsets = (hidden: ReadonlySet<string>): string[] =>
+  TOOLSETS.filter((id) => listTools().some((t) => t.toolset === id && !hidden.has(t.name)));
+
+export function docForTool(name: string, hidden = NONE): string | null {
+  const t = getTool(name);
+  if (!t) return null;
+  return withoutTools(load()?.docs.get(name) ?? docFromRegistry(t), hidden);
+}
+
+export function docForToolset(id: string, hidden = NONE): string | null {
+  if (!openToolsets(hidden).includes(id)) return null;
+  const fromRegistry = () => [`# Toolset ${id}`, '', ...listTools().filter((t) => t.toolset === id).map((t) => `- \`${t.name}\` (${t.risk}) — ${t.desc}`)].join('\n');
+  return withoutTools(load()?.toolsets.get(id) || fromRegistry(), hidden);
 }
 
 export function resetCatalogCache(): void {
