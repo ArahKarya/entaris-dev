@@ -175,6 +175,19 @@ export async function findApprovedRuns(db: Db, approvalHash: string): Promise<Ap
      ORDER BY MIN(run.created_at)`;
 }
 
+/** Runs of a script without an end, oldest first: one is active, or it stopped and waits for --resume, --undo or --close. */
+export async function findUnfinishedRuns(db: Db, script: string): Promise<string[]> {
+  const rows = await db.$queryRaw<{ runId: string }[]>`
+    SELECT run.entity_id AS "runId"
+      FROM audit_trail run
+     WHERE run.entity_type = ${REPAIR_RUN_ENTITY} AND run.action = ${REPAIR_RUN} AND run.via_meta->>'script' = ${script}
+       AND NOT EXISTS (SELECT 1 FROM audit_trail fin
+                        WHERE fin.entity_type = ${REPAIR_RUN_ENTITY} AND fin.entity_id = run.entity_id
+                          AND fin.action IN (${REPAIR_RUN_END}, ${REPAIR_UNDO}))
+     ORDER BY run.created_at`;
+  return rows.map((r) => r.runId);
+}
+
 /** The first attempt whose hash no run has used, for the manifest of a dry run. */
 export async function nextAttempt(db: Db, planHash: string, decisions: readonly RepairDecision[]): Promise<number> {
   let attempt = 0;

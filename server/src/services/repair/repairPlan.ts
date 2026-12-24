@@ -85,7 +85,7 @@ const sha256 = (text: string): string => createHash('sha256').update(text).diges
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** JSON with sorted object keys; Decimals and dates in their JSON form. Array order counts: sort lists first. */
-function canonicalJson(value: unknown): string {
+export function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) => {
     if (typeof v === 'bigint') return v.toString();
     if (v === null || typeof v !== 'object' || Array.isArray(v)) return v;

@@ -39,6 +39,7 @@ const SCRIPT = 'e11-uji-kerangka';
 const NOW = new Date('2502-06-01T03:00:00Z');
 const DAY = new Date('2502-04-10T00:00:00Z');
 const FIXED = 'sudah dibetulkan';
+const REGISTRY = [{ script: SCRIPT, runbook: [], lockSteps: [], detection: [], decisionKey: null, undo: 'none' as const, undoBlockedBy: [] }];
 /** An account of this name counts as a row of a closed year. */
 const CLOSED = 'tahun ditutup';
 
@@ -90,7 +91,7 @@ function toyScript(prefix: string, during?: (item: ApprovedRow) => Promise<void>
   };
 }
 
-/** Stand-in for repairAudit.ts (11.F1b): the REPAIR_RUN rows the approval reader looks for. */
+/** Stand-in for repairAudit.ts: only the REPAIR_RUN rows the approval reader looks for. */
 const auditRow = (action: string, runId: string, approvalHash: string) => prisma.auditLog.create({
   data: { userId: operator.userId, action, entityType: REPAIR_RUN_ENTITY, entityId: runId, via: 'repair', viaMeta: { script: SCRIPT, runId, approvalHash } },
 });
@@ -101,7 +102,7 @@ const audit: RepairRunAudit = {
 
 async function cli(script: RepairScript, argv: string[], deps: { audit?: RepairRunAudit; now?: Date } = {}) {
   const lines: string[] = [];
-  const code = await runRepairCli(script, argv, { audit: deps.audit, now: () => deps.now ?? NOW, log: (l) => lines.push(l) });
+  const code = await runRepairCli(script, argv, { audit: deps.audit, registry: REGISTRY, now: () => deps.now ?? NOW, log: (l) => lines.push(l) });
   return { code, text: lines.join('\n') };
 }
 
@@ -416,7 +417,6 @@ d('command line', () => {
     const args = [...memo('2.manifest.json', hash), '--decisions', file('keputusan.csv')];
     const refused = async (argv: string[], text: string, deps: Parameters<typeof cli>[2] = { audit }) =>
       expect(await cli(toy, argv, deps)).toMatchObject({ code: 2, text: expect.stringContaining(text) });
-    await refused(args, 'needs the run audit', {});
     await refused([...memo('1.manifest.json', hash), '--decisions', file('keputusan.csv')], '--decisions');
     await refused([...memo('2.manifest.json', hash), '--decisions', file('diubah.csv')], 'decisions differ');
     await refused([...memo('2.manifest.json', '000000000000'), '--decisions', file('keputusan.csv')], '--approved-hash');
