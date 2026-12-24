@@ -18,11 +18,11 @@ import { REVISION_PREVIEW_MISSING, revisePurchaseInvoiceInTx } from './purchaseI
 import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, returnDraftToEditable } from './productionRunDraft';
 import { isEditDocumentType, splitStoredPayload } from './approvalEditRequests';
 import { closeInvoiceRemainderInTx } from './arAdjustment';
-import { isAiToolDocumentType } from '../mcp/constants';
+import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from './approvalAuthority';
 import {
-  APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, isTransactionBusyError,
+  APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, isDatabaseAnswer, isTransactionBusyError,
 } from './approvalClaim';
 
 export type ApprovalAction = 'approve' | 'reject' | 'revise';
@@ -40,7 +40,7 @@ export interface DecideApprovalResult {
   docNumber?: string;
   documentType?: string;
   error?: string;
-  /** BusinessError code of a failed execution (e.g. PERIOD_CLOSED); the request stays Pending. */
+  /** BusinessError code of a failed execution (e.g. PERIOD_CLOSED); the request stays Pending. OUTCOME_UNCERTAIN: the COMMIT got no answer. */
   code?: string;
 }
 
@@ -62,6 +62,7 @@ const DECISION_TX_TIMEOUT_MS = 30_000;
 export async function decideApproval(input: DecideApprovalInput): Promise<DecideApprovalResult> {
   const { requestId, action, actorUserId } = input;
   const note = (input.note ?? '').trim();
+  const progress = { committing: false };
   try {
     const request = await prisma.approvalRequest.findUnique({ where: { id: requestId } });
     if (!request) return { ok: false, error: 'Pengajuan tidak ditemukan.' };
@@ -85,19 +86,25 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     }
 
     if (action === 'approve') {
-      const createdDoc = await approveInTx(request, actorUserId, note);
+      const createdDoc = await approveInTx(request, actorUserId, note, progress);
       await recordSelf('Approved');
       await afterDecision(() => afterApprove(request, createdDoc, actorUserId));
       return { ok: true, status: 'Approved', docNumber: createdDoc?.number, documentType: request.documentType };
     }
 
-    const decided = await rejectInTx(request, action, actorUserId, note);
+    const decided = await rejectInTx(request, action, actorUserId, note, progress);
     await recordSelf(decided.status);
     await afterDecision(() => afterReject(request, action, decided, actorUserId, note));
     return { ok: true, status: decided.status, documentType: request.documentType };
   } catch (error: any) {
     logger.error({ err: error, requestId, action }, 'decideApproval error');
     if (isTransactionBusyError(error)) return { ok: false, error: APPROVAL_BUSY_MESSAGE, code: APPROVAL_BUSY };
+    if (progress.committing && !isDatabaseAnswer(error)) {
+      return {
+        ok: false, code: OUTCOME_UNCERTAIN,
+        error: 'Koneksi terputus saat menyimpan, jadi hasil keputusan ini belum pasti. Muat ulang pengajuannya: bila statusnya sudah berubah, keputusan dan dokumennya tercatat; bila masih menunggu, belum tercatat.',
+      };
+    }
     const code = error instanceof BusinessError ? error.code : undefined;
     return { ok: false, error: error?.message || 'Gagal memproses keputusan approval.', ...(code ? { code } : {}) };
   }
@@ -105,7 +112,7 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
 
 // Approve: claim → execute the document → store its id/number, all in one transaction.
 // A failed execution rolls the claim back too, so the request stays Pending and can be approved again.
-async function approveInTx(request: ApprovalRequest, actorUserId: string, note: string): Promise<CreatedDoc | null> {
+async function approveInTx(request: ApprovalRequest, actorUserId: string, note: string, progress: { committing: boolean }): Promise<CreatedDoc | null> {
   return prisma.$transaction(async (tx) => {
     await claimApprovalDecision(tx, request, {
       status: 'Approved',
@@ -120,6 +127,7 @@ async function approveInTx(request: ApprovalRequest, actorUserId: string, note: 
         data: { documentId: createdDoc.id, documentNumber: createdDoc.number },
       });
     }
+    progress.committing = true;
     return createdDoc;
   }, { timeout: DECISION_TX_TIMEOUT_MS });
 }
@@ -226,7 +234,7 @@ type RejectOutcome = { status: 'Rejected' | 'NeedsRevision'; draftReturned: bool
 // production draft back to Draft (with the note) so it can be fixed and posted again.
 // Revise on a draft-linked request is final (Rejected): the draft is the edit surface.
 async function rejectInTx(
-  request: ApprovalRequest, action: 'reject' | 'revise', actorUserId: string, note: string,
+  request: ApprovalRequest, action: 'reject' | 'revise', actorUserId: string, note: string, progress: { committing: boolean },
 ): Promise<RejectOutcome> {
   return prisma.$transaction(async (tx) => {
     // Read before the claim: the only other writer of a linked draft is a decision on this same
@@ -247,6 +255,7 @@ async function rejectInTx(
       const returned = await returnDraftToEditable(tx, request.id, note, action === 'reject' ? 'Ditolak' : 'Perlu revisi');
       if (!returned) throw new BusinessError(NOT_POSTABLE, NOT_POSTABLE_CODE);
     }
+    progress.committing = true;
     return { status, draftReturned: hasDraft };
   }, { timeout: DECISION_TX_TIMEOUT_MS });
 }

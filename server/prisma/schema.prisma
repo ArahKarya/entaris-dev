@@ -1223,7 +1223,7 @@ model AuditLog {
   newValues  Json?    @map("new_values")
   ipAddress  String?  @map("ip_address")
   userAgent  String?  @map("user_agent")
-  /// 'mcp' bila aksi dijalankan agen lewat MCP (viaMeta = { token, channel, tool, approvalId? }); 'demo' bila dibuat generator data uji coba; 'repair' bila ditulis skrip perbaikan data (viaMeta = { script, approvedBy }).
+  /// 'mcp' bila aksi dijalankan agen lewat MCP (viaMeta = { token, channel, tool, approvalId?, callId? }); 'demo' bila dibuat generator data uji coba; 'repair' bila ditulis skrip perbaikan data (viaMeta = { script, approvedBy }).
   via        String?
   viaMeta    Json?    @map("via_meta")
   createdAt  DateTime @default(now()) @map("created_at")
@@ -4233,7 +4233,7 @@ model McpToken {
   @@map("mcp_tokens")
 }
 
-/// Riwayat panggilan MCP (satu baris per tools/call). idempotencyKey unik per token (replay).
+/// Riwayat panggilan MCP (satu baris per tools/call). idempotencyKey = `<actorUserId>:<kunci agen>`, unik per token (replay).
 model McpCallLog {
   id             String   @id @default(uuid())
   tokenId        String   @map("token_id")
@@ -4243,19 +4243,23 @@ model McpCallLog {
   tool           String
   risk           String
   argsHash       String   @map("args_hash")
-  /// allowed | queued | denied | error | inflight
+  /// allowed | queued | denied | error | inflight | uncertain (outcome unknown; its key never runs again)
   decision       String
   httpStatus     Int?     @map("http_status")
   durationMs     Int      @default(0) @map("duration_ms")
   approvalId     String?  @map("approval_id")
   error          String?
   idempotencyKey String?  @map("idempotency_key")
-  /// hasil pertama (untuk replay idempotency); hanya diisi bila idempotencyKey ada
+  /// hasil pertama (untuk replay idempotency); diisi bila idempotencyKey ada, atau bila jawaban yang hilang ditemukan lagi
   resultJson     Json?    @map("result_json")
   /// `ref` dari actor assertion (panel chat: `<sessionId>:<turnId>`), untuk korelasi panggilan per giliran
   ref            String?
   /// petunjuk kartu hasil (kind/title/href/summary) yang diturunkan dari hasil tool; bukan hasil mentah
   card           Json?
+  /// Document of a successful write, from the route's answer (mcp/postedFacts.ts); NULL = not known. amount 0 without a document = nothing was posted
+  docId          String?  @map("doc_id")
+  docNumber      String?  @map("doc_number")
+  amount         Decimal? @db.Decimal(20, 2)
   createdAt      DateTime @default(now()) @map("created_at")
 
   @@unique([tokenId, idempotencyKey])

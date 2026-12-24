@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { submitRun, markPosted, returnDraft, notify, db, tx, txLog } = vi.hoisted(() => {
+const { submitRun, markPosted, returnDraft, notify, db, tx, txLog, commitError } = vi.hoisted(() => {
   // Writes inside the decision's transaction go to `tx`; `txLog` records whether each transaction
   // committed or rolled back. Nothing may write through `db` outside a transaction.
   const tx: any = {
@@ -8,12 +8,14 @@ const { submitRun, markPosted, returnDraft, notify, db, tx, txLog } = vi.hoisted
     productionRunDraft: { count: vi.fn() },
   };
   const txLog: Array<'commit' | 'rollback'> = [];
+  const commitError: { current: Error | null } = { current: null };
   const db: any = {
     approvalRequest: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     transactionAttachment: { updateMany: vi.fn() },
     $transaction: async (fn: (t: any) => Promise<unknown>) => {
       try {
         const r = await fn(tx);
+        if (commitError.current) throw commitError.current;
         txLog.push('commit');
         return r;
       } catch (e) {
@@ -22,7 +24,7 @@ const { submitRun, markPosted, returnDraft, notify, db, tx, txLog } = vi.hoisted
       }
     },
   };
-  return { submitRun: vi.fn(), markPosted: vi.fn(), returnDraft: vi.fn(), notify: vi.fn(), db, tx, txLog };
+  return { submitRun: vi.fn(), markPosted: vi.fn(), returnDraft: vi.fn(), notify: vi.fn(), db, tx, txLog, commitError };
 });
 vi.mock('../notificationService', () => ({ notifyAdmins: vi.fn(), notifyUsers: (...a: unknown[]) => notify(...a) }));
 vi.mock('../productionRunSubmit', () => ({ submitProductionRunInTx: (...a: unknown[]) => submitRun(...a) }));
@@ -140,6 +142,19 @@ describe('decideApproval x production draft', () => {
     tx.approvalRequest.updateMany.mockRejectedValue(Object.assign(new Error('Transaction already closed'), { code: 'P2028' }));
     const r = await decideApproval({ requestId: 'req-1', action: 'approve', actorUserId: 'admin' });
     expect(r).toEqual({ ok: false, error: 'Pengajuan sedang diproses, coba lagi.', code: 'APPROVAL_BUSY' });
+  });
+
+  it('a connection lost at COMMIT is uncertain (503), a refusal of the database at COMMIT keeps its reason', async () => {
+    commitError.current = new Error('Connection terminated unexpectedly');
+    const lost = await decideApproval({ requestId: 'req-1', action: 'approve', actorUserId: 'admin' });
+    expect(lost).toMatchObject({ ok: false, code: 'OUTCOME_UNCERTAIN' });
+    expect(lost.error).not.toContain('Connection');
+    commitError.current = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+    expect(await decideApproval({ requestId: 'req-1', action: 'approve', actorUserId: 'admin' })).toMatchObject({ code: 'OUTCOME_UNCERTAIN' });
+    commitError.current = Object.assign(new Error('Journal entry is unbalanced: debit=2, credit=1'), { cause: { code: '23514' } });
+    const refused = await decideApproval({ requestId: 'req-1', action: 'approve', actorUserId: 'admin' });
+    expect(refused).toEqual({ ok: false, error: 'Journal entry is unbalanced: debit=2, credit=1' });
+    commitError.current = null;
   });
 
   it('legacy approval (no draft linked) still approves and creates the run', async () => {

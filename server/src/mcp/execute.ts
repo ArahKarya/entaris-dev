@@ -110,6 +110,10 @@ export interface HandlerCallInput {
   tokenName: string;
   channel?: string | null;
   approvalId?: string;
+  /** Row of a direct write in the call history, stored with its audit row. */
+  callId?: string;
+  /** Idempotency-Key of a direct write (callLog.routeKeyOf); an approved request has its own. */
+  idempotencyKey?: string;
   clientIp?: string;
   /** Referensi opak chat/sesi (actor assertion `ref`). */
   ref?: string;
@@ -134,12 +138,16 @@ export async function callHandler(input: HandlerCallInput): Promise<HandlerResul
       mcpChannel: input.channel ?? undefined,
       mcpTool: input.tool.name,
       mcpApprovalId: input.approvalId,
+      ...(input.callId ? { mcpCallId: input.callId } : {}),
       ...(input.ref ? { mcpRef: input.ref.slice(0, 200) } : {}),
     },
     INTERNAL_JWT_TTL_SEC,
   );
   const port = process.env.PORT || 3001;
   const url = `http://127.0.0.1:${port}${req.path}${req.query ? `?${req.query}` : ''}`;
+  // An approved request always runs under the same key: approving it again after an uncertain
+  // end replays the recorded answer instead of posting twice (E7-R4).
+  const idempotencyKey = input.approvalId ? approvalIdempotencyKey(input.approvalId) : input.idempotencyKey;
   const res = await fetch(url, {
     method: req.method,
     redirect: 'manual',
@@ -151,9 +159,7 @@ export async function callHandler(input: HandlerCallInput): Promise<HandlerResul
       ...(req.body ? { 'content-type': 'application/json' } : {}),
       // express `trust proxy: 1` → req.ip = IP klien MCP asli (audit + rate limit per klien, bukan 127.0.0.1)
       ...(input.clientIp ? { 'x-forwarded-for': input.clientIp } : {}),
-      // An approved request always runs under the same key: approving it again after an uncertain
-      // end replays the recorded answer instead of posting twice (E7-R4).
-      ...(input.approvalId ? { 'idempotency-key': approvalIdempotencyKey(input.approvalId) } : {}),
+      ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
     },
     body: req.body ? JSON.stringify(req.body) : undefined,
   });

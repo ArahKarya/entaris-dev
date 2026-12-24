@@ -13,7 +13,8 @@ import { redactSecrets } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
-import { formatHandlerResult } from './resultFormat';
+import { formatHandlerResult, type AgentResult } from './resultFormat';
+import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from './constants';
 
 export { AI_TOOL_DOC_PREFIX, isAiToolDocumentType };
@@ -30,7 +31,7 @@ export interface QueuedToolPayload {
   channel: string | null;
   ref?: string;
   idempotencyKey?: string;
-  result?: { status: number; at: string; summary: unknown };
+  result?: { status: number; at: string; summary: unknown; facts?: PostedFacts };
 }
 
 /** Render confirm_template dengan args (`{id}` → nilai; yang tak ada dibiarkan). */
@@ -99,6 +100,18 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
   return { approvalId: req.id, confirm };
 }
 
+/** Answer to a call that waits for a person. */
+export function pendingApproval(approvalId: string, confirm: string): AgentResult {
+  const structured = {
+    ok: true,
+    status: 'pending_approval',
+    approvalId,
+    confirm,
+    message: 'Belum dijalankan. Permintaan menunggu persetujuan manusia di Entaris (menu Persetujuan). Beritahu pengguna bahwa permintaan sudah diajukan; hasilnya akan diproses setelah disetujui.',
+  };
+  return { isError: false, structured, text: JSON.stringify(structured) };
+}
+
 export interface ApprovedExecution {
   ok: boolean;
   status?: number;
@@ -135,12 +148,24 @@ export function pickRef(data: unknown): { id?: string; number?: string } {
 }
 
 /**
+ * The audit row of an agent call that versions 4.2.x carried out for this approval request or call log
+ * row. Those versions audit refused answers too, so only a stored 2xx status proves that it ran; rows
+ * without a status prove nothing.
+ */
+export function findAuditedAnswer(userId: string, by: 'approvalId' | 'callId', id: string): Promise<{ newValues: Prisma.JsonValue } | null> {
+  return prisma.auditLog.findFirst({
+    where: { userId, via: 'mcp', AND: [{ viaMeta: { path: [by], equals: id } }, { viaMeta: { path: ['status'], gte: 200, lt: 300 } }] },
+    select: { newValues: true },
+  });
+}
+
+/**
  * Jalankan panggilan tersimpan sebagai aktor asli. Dipanggil approvalDecision pada approve.
  * Gagal pasti (4xx / aktor tak valid / argumen) → {ok:false,error}; pemanggil mengembalikan
  * pengajuan ke Pending agar approver bisa menolak / mencoba lagi. Gagal tidak pasti (timeout,
  * abort, jaringan, 5xx, 409 IDEMPOTENCY_NEEDS_CHECK/IN_FLIGHT) → {ok:false, uncertain:true}: NeedsCheck.
  */
-export async function executeApprovedToolCall(request: ApprovalRequest, deps: { call?: typeof callHandler } = {}): Promise<ApprovedExecution & { payload?: QueuedToolPayload; documentId?: string }> {
+export async function executeApprovedToolCall(request: ApprovalRequest, deps: { call?: typeof callHandler } = {}): Promise<ApprovedExecution & { payload?: QueuedToolPayload; documentId?: string; answer?: unknown }> {
   const payload = request.payload as unknown as QueuedToolPayload | null;
   if (!payload?.tool) return { ok: false, error: 'Payload pengajuan AIRA tidak valid.' };
   const tool = getTool(payload.tool);
@@ -152,7 +177,9 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
 
   let res: HandlerResult;
   try {
-    res = await (deps.call ?? callHandler)({
+    // Run by an earlier version that lost its answer and put the request back to Pending: never a second time.
+    const before = await findAuditedAnswer(actor.id, 'approvalId', request.id);
+    res = before ? { status: 200, ok: true, body: { kind: 'json', data: before.newValues } } : await (deps.call ?? callHandler)({
       tool,
       args: payload.args ?? {},
       actor: { id: actor.id, role: actor.role },
@@ -179,10 +206,11 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
       ...(isUncertainFailure(res.status, code) ? { uncertain: true } : {}),
     };
   }
-  const ref = pickRef(res.body.kind === 'json' ? res.body.data : null);
+  const answer = res.body.kind === 'json' ? res.body.data : null;
+  const ref = pickRef(answer);
   const next: QueuedToolPayload = {
     ...payload,
     result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data) },
   };
-  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, payload: next };
+  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, payload: next, answer };
 }

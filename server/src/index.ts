@@ -9,6 +9,7 @@ import { authMiddleware, requireAnyPerm, requirePerm, requireWrite } from './mid
 import { auditTrailMiddleware } from './middleware/auditTrail';
 import { drainPendingSettles, idempotencyMiddleware, releaseOrphanedClaims } from './middleware/idempotency';
 import { sweepStaleExecuting } from './mcp/needsCheck';
+import { sweepStaleCalls } from './mcp/callLog';
 import { responseLanguage } from './middleware/responseLanguage';
 import { logger } from './lib/logger';
 
@@ -371,6 +372,10 @@ const httpServer = app.listen(port, () => {
   // off and may have committed, so a person checks it (NeedsCheck, E7-R4).
   sweepStaleExecuting(PROCESS_STARTED_AT).catch((err) => {
     logger.error({ err }, 'sweepStaleExecuting failed');
+  });
+
+  sweepStaleCalls(PROCESS_STARTED_AT).catch((err) => {
+    logger.error({ err }, 'sweepStaleCalls failed');
   });
 
   // All background jobs go through the central scheduler; Postgres advisory locks let only one replica run each tick.
