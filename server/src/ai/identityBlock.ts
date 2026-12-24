@@ -4,6 +4,7 @@
 
 import { createHash } from 'node:crypto';
 import { prisma } from '../lib/prisma';
+import { CONFIRM_LEVEL, type McpChannel } from '../mcp/constants';
 import { effectiveUserTier } from '../mcp/policy';
 import { allowedToolsFor, type AllowedTool } from '../mcp/toolAccess';
 import { hasCap } from '../services/permissionService';
@@ -35,13 +36,14 @@ const CAPABILITY_LABELS: Record<string, string> = {
   'rbac.manage': 'dapat mengelola pengguna, peran, dan token AIRA',
 };
 
-export type IdentityChannel = 'panel' | 'whatsapp' | 'telegram' | 'cli';
+export type IdentityChannel = McpChannel;
 
 const CHANNEL_TEXT: Record<IdentityChannel, string> = {
   panel: 'panel chat Entaris, percakapan pribadi',
   whatsapp: 'WhatsApp',
   telegram: 'Telegram',
   cli: 'antarmuka baris perintah (CLI)',
+  cloud: 'aplikasi AI di cloud yang disambungkan pengguna ini, percakapan pribadi',
 };
 
 export interface ToolsetSummary {
@@ -66,12 +68,14 @@ export function summarizeToolsets(allowed: ReadonlyArray<Pick<AllowedTool, 'tool
 }
 
 export function tierLabel(tier: string): string {
+  if (tier === CONFIRM_LEVEL) return 'Konfirmasi sendiri';
   return tier === 'read' ? 'Baca saja' : tier === 'direct' ? 'Langsung' : 'Standar';
 }
 
 /** Arti satu baris dari level AIRA efektif (dipakai `whoami.aira.arti` dan blok identitas). */
 export function tierMeaning(effective: string, groupFloor = false): string {
   if (effective === 'read') return 'Hanya tool baca.';
+  if (effective === CONFIRM_LEVEL) return 'Tool baca, draft, dan langkah ringan langsung; tulis lain dan kritis menunggu Anda menekan Jalankan di Entaris (menu Persetujuan).';
   if (effective === 'direct') return 'Tool tulis/kritis dijalankan langsung atas nama Anda (tetap tunduk pada RBAC).';
   if (groupFloor) return 'Tool baca & draft langsung; di chat grup langkah ringan, tulis lain, dan kritis menunggu persetujuan manusia.';
   return 'Tool baca, draft, dan langkah ringan tanpa pengaruh ke angka (mis. mengajukan Sales Order, mengirim penawaran, membuat Customer) langsung; tulis lain dan kritis menunggu persetujuan manusia.';

@@ -89,8 +89,10 @@ describe('effectiveUserTier with a token limit', () => {
   it.each([
     ['direct', null, false, 'direct'], ['direct', 'standard', false, 'standard'], ['direct', 'read', false, 'read'], ['standard', 'read', false, 'read'],
     ['read', 'standard', false, 'read'], ['direct', null, true, 'standard'], ['direct', 'read', true, 'read'],
+    // Between Standar and Langsung: it only lowers a direct level, and in a group chat that is Standar already.
+    ['direct', 'confirm', false, 'confirm'], ['standard', 'confirm', false, 'standard'], ['read', 'confirm', false, 'read'], ['direct', 'confirm', true, 'standard'],
     // A limit this code does not know never gives more than reading.
-    ['direct', 'confirm', false, 'read'],
+    ['direct', 'lain', false, 'read'],
   ])('%s with limit %s (group %s) is %s', (tier, limit, group, want) => {
     expect(effectiveUserTier(tier, group, limit)).toBe(want);
   });

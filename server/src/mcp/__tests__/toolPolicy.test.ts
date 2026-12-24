@@ -73,9 +73,9 @@ describe('tool classes', () => {
 });
 
 const LEVELS = ['read', 'standard', 'direct'] as const;
-interface Call { setting?: ToolTier; group?: boolean; on?: AiraSwitchKey[]; args?: Record<string, unknown>; documentApproval?: boolean }
-const decide = (tool: ToolDef, airaTier: string, { setting, group = false, on = [], args, documentApproval }: Call = {}) =>
-  decideTool({ tool: { ...tool, tier: setting ?? riskToTier(tool.risk) }, pinned: setting !== undefined, airaTier, groupFloor: group, documentApproval, guards: new Set(on), args });
+interface Call { setting?: ToolTier; group?: boolean; on?: AiraSwitchKey[]; args?: Record<string, unknown>; documentApproval?: boolean; maxTier?: string }
+const decide = (tool: ToolDef, airaTier: string, { setting, group = false, on = [], args, documentApproval, maxTier }: Call = {}) =>
+  decideTool({ tool: { ...tool, tier: setting ?? riskToTier(tool.risk) }, pinned: setting !== undefined, airaTier, groupFloor: group, documentApproval, maxTier, guards: new Set(on), args });
 const outcome = (name: string, level: string, call?: Call) => decide(getTool(name)!, level, call).decision;
 
 describe('decideTool', () => {
@@ -125,6 +125,27 @@ describe('decideTool', () => {
       expect(decide(tool, 'read', { documentApproval }), name).toEqual({ decision: 'deny', reason: 'tier' });
       expect(outcome(name, 'standard', { documentApproval, on: ['kunci_auto'], setting: 'auto' }), name).toBe('execute');
     }
+  });
+
+  it('row 5a: under the limit confirm only class bebas and the approval of a document go on; the rest is one press on level Langsung and a decision on Standar', () => {
+    const maxTier = 'confirm';
+    const press = { decision: 'queue', confirmSelf: true };
+    for (const t of writes) {
+      const free = WRITES.bebas.includes(t.name);
+      for (const setting of [undefined, 'auto'] as const) {
+        expect(decide(t, 'direct', { maxTier, setting }), t.name).toEqual(free ? { decision: 'execute' } : press);
+        expect(decide(t, 'standard', { maxTier, setting }), t.name).toEqual({ decision: free ? 'execute' : 'queue' });
+      }
+      expect(decide(t, 'direct', { maxTier, setting: 'must_approve' }), t.name).toEqual({ decision: 'queue' });
+      expect(decide(t, 'read', { maxTier }), t.name).toEqual({ decision: 'deny', reason: 'tier' });
+      // In a group chat level Langsung counts as Standar, so somebody else decides.
+      expect(decide(t, 'direct', { maxTier, group: true }), t.name).toEqual({ decision: free && !LIGHT.includes(t.name) ? 'execute' : 'queue' });
+    }
+    for (const name of DOCUMENT_APPROVAL_TOOLS) {
+      for (const level of ['standard', 'direct']) expect(decide(getTool(name)!, level, { maxTier, documentApproval: true }), name).toEqual({ decision: 'execute', awaitsDocument: true });
+    }
+    expect(decide(getTool('appr_approve')!, 'direct', { maxTier, on: ['putusan_oleh_orang'] })).toMatchObject({ decision: 'deny', reason: 'human_only' });
+    expect(outcome('coa_list', 'direct', { maxTier })).toBe('execute');
   });
 
   it('does not depend on what the documentation says', () => {

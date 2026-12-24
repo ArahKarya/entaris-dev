@@ -7,6 +7,7 @@
 
 import type { EffectiveTool } from '../ai/types';
 import type { AiraSwitchKey } from '../services/airaSwitches';
+import { CONFIRM_LEVEL } from './constants';
 import { effectiveUserTier } from './policy';
 
 /** kendali: decides approvals or controls the books. bebas: runs at once on level Standar. biasa: no effect on figures. uang: all others. */
@@ -129,7 +130,7 @@ export interface PolicyInput {
 
 export type PolicyVerdict =
   /** `awaitsDocument`: it runs because its route makes the one request a person decides (rows 5 and 7). */
-  /** `confirmSelf`: it waits for one press of the person it is for, not for somebody else (row 6). */
+  /** `confirmSelf`: it waits for one press of the person it is for, not for somebody else (rows 5a and 6). */
   /** `heldBy`: it waits only because of this option, so a person decides it, never an agent. */
   | { decision: 'execute' | 'queue'; awaitsDocument?: true; confirmSelf?: true; heldBy?: AiraSwitchKey }
   | { decision: 'deny'; reason: 'tier' | 'toolset' }
@@ -152,6 +153,13 @@ export function decideTool({ tool, pinned, airaTier, groupFloor, maxTier, toolse
   const awaitsDocument = !!documentApproval && !groupFloor;
   // 5 (the approval of the document is the one must_approve asks for)
   if (pinned && tool.tier === 'must_approve') return awaitsDocument ? { decision: 'execute', awaitsDocument } : { decision: 'queue' };
+  const free = toolClass(tool) === 'bebas' && !(groupFloor && LIGHT_STEPS.has(tool.name));
+  // 5a (a cloud connection, or a token limited to this level): nothing below counts, so neither does the setting 'auto'
+  if (maxTier === CONFIRM_LEVEL) {
+    if (awaitsDocument) return { decision: 'execute', awaitsDocument };
+    if (free) return { decision: 'execute' };
+    return level === CONFIRM_LEVEL ? { decision: 'queue', confirmSelf: true } : { decision: 'queue' };
+  }
   // 6 ('draft' on a critical tool that is draftCapable has always meant: run it)
   const auto = pinned && (tool.tier === 'auto' || (tool.tier === 'draft' && !!tool.draftCapable)) && !(guards.has('kunci_auto') && isAutoOnBooks(tool, tool.tier));
   if (level === 'direct' || auto) {
@@ -162,7 +170,7 @@ export function decideTool({ tool, pinned, airaTier, groupFloor, maxTier, toolse
   // 7
   if (awaitsDocument) return { decision: 'execute', awaitsDocument };
   // 8
-  if (toolClass(tool) === 'bebas' && !(groupFloor && LIGHT_STEPS.has(tool.name))) return { decision: 'execute' };
+  if (free) return { decision: 'execute' };
   // 10
   return { decision: 'queue' };
 }

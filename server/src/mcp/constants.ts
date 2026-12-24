@@ -9,10 +9,15 @@ export const NONCE_RETENTION_SEC = ASSERTION_TTL_SEC + ASSERTION_FUTURE_SKEW_SEC
 
 export const ASSERTION_CHANNELS = ['whatsapp', 'telegram', 'panel', 'cli'] as const;
 export type AssertionChannel = (typeof ASSERTION_CHANNELS)[number];
+/** Calls through a connection of a cloud client (mcp/oauth). Not a channel an assertion may name. */
+export const CLOUD_CHANNEL = 'cloud';
+export type McpChannel = AssertionChannel | typeof CLOUD_CHANNEL;
 
 /** Level AIRA per user. */
 export const AIRA_TIERS = ['read', 'standard', 'direct'] as const;
 export type AiraTier = (typeof AIRA_TIERS)[number];
+/** Highest level of a cloud connection: what would run directly waits for one press of the person. Never a level of a person. */
+export const CONFIRM_LEVEL = 'confirm';
 
 /** Batas ukuran body JSON-RPC (cukup untuk jurnal ratusan baris, menolak payload liar). */
 export const MCP_BODY_LIMIT = '256kb';
