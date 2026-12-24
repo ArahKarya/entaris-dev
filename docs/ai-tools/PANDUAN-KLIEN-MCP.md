@@ -52,7 +52,9 @@ curl -s ENTARIS_URL/mcp -H "Authorization: Bearer entmcp_..." \
 
 ### Mode ringkas (compact)
 
-`tools/list` penuh untuk Admin sekitar 445 KB (+-465 definisi), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool`, lalu memanggilnya lewat `panggil_tool`.
+`tools/list` penuh untuk Admin sekitar 445 KB (+-465 definisi), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
+
+`cari_tool` menerima permintaan sehari-hari dalam bahasa Indonesia atau Inggris, mis. "buat faktur penjualan". Yang dibandingkan kata utuh beserta padanannya (faktur = invoice, pemasok = supplier); yang disebut lebih dulu dan yang ada di nama tool berbobot lebih besar. Pencarian bisa meleset: bila tool yang dicari tidak ada di hasil teratas, sebut tindakan dan nama dokumennya atau isi `toolset`.
 
 ## 3. Actor assertion (spesifikasi v1)
 

@@ -1,5 +1,6 @@
 // The 20 held-out requests. The score of cari_tool comes from these alone, so never tune the ranking,
-// its word lists or this file to them: add new requests to toolSearchRequests.ts instead.
+// its word lists or this file to them, and do not look up which ones it misses: add new requests to
+// toolSearchRequests.ts instead. Every score taken so far: 3 (old ranking), 13, 12, 11, 12.
 // Written together with that file, before the ranking was changed; the owner supplied none of them.
 
 import type { SearchRequest } from './toolSearchRequests';
