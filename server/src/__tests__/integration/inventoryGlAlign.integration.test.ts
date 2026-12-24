@@ -501,6 +501,28 @@ d('e11-inventory-gl-align', () => {
     expect(await plannedRows(tx, w)).toEqual({ 'unexplained-before': `${APPLY} 70000` });
   }), 180_000);
 
+  it.each([[OLD, 'before'], [NEW, 'after']])('a price revision of %s skipped in 11.S4, which no average holds, is not swept: voided later, it leaves no gap', (day, side) => inWorld(async (tx, w) => {
+    const { journalId } = await activeRevisionOfCancelledInvoice(tx, bookOf(w, day), {
+      partyId: w.supplier.id, day, total: JT, delta: 500_000, inventoryAccountId: w.accounts.inventory.id, payableAccountId: (await mappedAccount(tx, 'AP')).id,
+    });
+    await ledgerOnly(tx, w, OLD, 70_000);
+    const revisions = cancelledPiRevisionsScript({ journalIds: [journalId] });
+    await run(tx, revisions, { [`JV-${journalId}`]: 'skip' });
+    const { approved } = await run(tx, align(w));
+    expect(rowsOf(approved, w)).toEqual({ 'unexplained-before': `${APPLY} 70000`, [`skipped-revision-${side}`]: 'handled-elsewhere 500000' });
+    expect([await gap(tx, w), await plannedRows(tx, w)]).toEqual([500_000, { [`skipped-revision-${side}`]: 'handled-elsewhere 500000' }]);
+    await run(tx, revisions, { [`JV-${journalId}`]: 'void-only' });
+    expect([await gap(tx, w), await plannedRows(tx, w)]).toEqual([0, {}]);
+  }), 180_000);
+
+  it('a skipped price revision that the average holds explains no gap', () => inWorld(async (tx, w) => {
+    const { journalId } = await revision(tx, w, OLD);
+    await run(tx, cancelledPiRevisionsScript({ journalIds: [journalId] }), { [`JV-${journalId}`]: 'skip' });
+    expect([await gap(tx, w), await plannedRows(tx, w)]).toEqual([0, {}]);
+    await ledgerOnly(tx, w, OLD, -70_000);
+    expect(await plannedRows(tx, w)).toMatchObject({ 'unexplained-before': `${APPLY} -70000` });
+  }), 180_000);
+
   it.each([[80_000], [100_000], [60_000]])('a service line posted to stock in an open year needs an account from the accountant; revised to %d since, the ledger still holds 80.000', (stored) => inWorld(async (tx, w) => {
     await mapInventory(tx, w);
     const { number } = await oldPurchaseInvoice(tx, w, NEW, stored);

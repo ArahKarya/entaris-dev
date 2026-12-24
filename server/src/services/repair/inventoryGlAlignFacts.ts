@@ -17,7 +17,7 @@ import { inventoryAccountFor } from '../inventory/itemMasterGuard';
 import { COGS_QUEUE_SCRIPT, type LegacyCogsScope } from '../inventory/legacyCogsQueue';
 import { findStockDrift } from '../inventory/stockDriftRepair';
 import { groupHoldsRole } from '../ledger/accountGuard';
-import { CANCELLED_PI_REVISIONS_SCRIPT, revisionJournalKey, type RevisionScope } from './cancelledPiRevisionFacts';
+import { CANCELLED_PI_REVISIONS_SCRIPT, revisionJournalId, revisionJournalKey, type RevisionScope } from './cancelledPiRevisionFacts';
 import { planCancelledPiRevisions } from './cancelledPiRevisions';
 import { planCogsQueueLegacy } from './cogsQueueLegacy';
 import { itemAccounts, loadNotes, unbilledLines, unpostedCost } from './deliveryOrderFacts';
@@ -36,12 +36,12 @@ export type Side = 'before' | 'after';
 
 /** Documents that explain a part of the gap, in the order they are written. */
 export const EXPLAINED = [
-  'partly-billed-note', 'skipped-cogs-journal', 'legacy-stt-cancel', // left to the script that owns them
+  'partly-billed-note', 'skipped-cogs-journal', 'skipped-revision', 'legacy-stt-cancel', // left to the script that owns them
   'accepted-note', 'cogs-journal', 'service-line', 'batch-cost-run', 'run-cancelled',
 ] as const;
 export type ExplainedCause = (typeof EXPLAINED)[number];
-/** Settlement journals: the value book may hold their amount too, so only the gap shows what is due. All others are in the gap in full. */
-export const MAY_BE_IN_BOOK: readonly ExplainedCause[] = ['skipped-cogs-journal', 'cogs-journal'];
+/** Settlement journals and price revisions: the value book may hold their amount too, so only the gap shows what is due. All others are in the gap in full. */
+export const MAY_BE_IN_BOOK: readonly ExplainedCause[] = ['skipped-cogs-journal', 'skipped-revision', 'cogs-journal'];
 
 export interface AlignPart {
   accountId: string;
@@ -212,6 +212,31 @@ function cogsJournalParts(rows: readonly RepairPlanRow[], decisions: Decisions, 
   });
 }
 
+/** Revisions whose journal another journal or a value row of its own already answers. */
+const REVISION_SETTLED: readonly (string | undefined)[] = ['already-reversed', 'value-ledger-revision'];
+
+/**
+ * What the skipped price revisions of cancelled invoices still hold on the ledger. 11.S4 can void them later,
+ * which takes that amount off inventory, so it must not be swept here before. Not those of a closed year: their
+ * correction leaves the ledger and the value book as far apart as they are.
+ */
+async function revisionParts(
+  tx: Tx, rows: readonly RepairPlanRow[], decisions: Decisions, gaps: readonly InventoryAccountGap[], revisedJournals: readonly RevisionInBaseline[],
+): Promise<AlignPart[]> {
+  const skipped = rows.filter((r) => !r.yearClosed && !REVISION_SETTLED.includes(r.cause) && decisions.get(r.key)?.decision === 'skip');
+  const journals = new Map(skipped.map((r) => [revisionJournalId(r.key), { reference: String(r.detail.document), date: new Date(String(r.detail.date)) }]));
+  const baselineOf = new Map(gaps.map((g) => [g.accountId, g.baselineDay]));
+  const ledger = await tx.accountingLedgerEntry.groupBy({
+    by: ['referenceId', 'accountId'], _sum: { debit: true, credit: true },
+    where: { referenceType: 'JournalEntry', referenceId: { in: [...journals.keys()] }, isCancelled: false, accountId: { in: [...baselineOf.keys()] } },
+  });
+  return ledger.map(({ referenceId, accountId, _sum }) => {
+    const { reference, date } = journals.get(referenceId)!;
+    const baselineDay = revisedJournals.some((r) => r.journalId === referenceId && r.accountId === accountId) ? baselineOf.get(accountId) : null;
+    return { accountId, cause: 'skipped-revision', reference, date: baselineDay ? new Date(baselineDay) : date, originDate: date, amount: dec(_sum.debit ?? 0).minus((_sum.credit ?? 0).toString()) };
+  });
+}
+
 const AUDITED: Partial<Record<InventoryComponentCause, ExplainedCause>> = {
   'class-b-legacy-stt-cancel': 'legacy-stt-cancel', 'cause-pi-service-line': 'service-line',
   'cause-batch-cost-run': 'batch-cost-run', 'cause-run-cancelled-or-edited': 'run-cancelled',
@@ -304,7 +329,8 @@ export async function loadAlignFacts(tx: Tx, now: Date, { accountIds }: AlignSco
     gaps, findings, effects, mixedGroup: await accountsInMixedGroups(tx, accounts),
     revised: revisedJournals.reduce((all, r) => addTo(all, r.accountId, r.amount), new Map<string, Decimal>()),
     parts: [
-      ...(await noteParts(tx, notes.rows, notes.decisions)), ...cogsJournalParts(cogs.rows, cogs.decisions, idByNumber), ...auditedParts(findings, gaps),
+      ...(await noteParts(tx, notes.rows, notes.decisions)), ...cogsJournalParts(cogs.rows, cogs.decisions, idByNumber),
+      ...(await revisionParts(tx, revisions.rows, revisions.decisions, gaps, revisedJournals)), ...auditedParts(findings, gaps),
     ].filter((p) => inScope(p.accountId) && !p.amount.isZero()),
     yearOf: (date) => {
       const day = businessDay(date);

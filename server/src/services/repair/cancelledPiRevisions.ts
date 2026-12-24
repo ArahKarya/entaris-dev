@@ -221,7 +221,7 @@ function detailOf(facts: RevisionFacts, verdict: RevisionVerdict, refusedBy: str
     document: journal.entryNumber, date: businessDay(journal.date), party: invoice?.supplier.name ?? null,
     accounts: [...new Set(journal.items.map((l) => l.account.accountNumber))].join(' '),
     invoice: invoice ? `${invoice.invoiceNumber} ${invoice.status}` : null,
-    // What a later alignment (11.I2) still finds on each inventory account when the row is skipped.
+    // What the journal holds on each inventory account; e11-inventory-gl-align leaves it alone while the row is skipped.
     inventory_delta: byAccount(stock), items: shares.map(shareText).join(' | ') || null,
     in_stock: total((s) => s.inStock), sold: total((s) => s.sold), used: usedByText(shares) && total((s) => s.used), used_by: usedByText(shares),
     manual_journals: manual.map((m) => `${m.entryNumber} ${businessDay(m.date)} ${m.amount.toFixed(2)}`).join(', ') || null,

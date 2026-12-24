@@ -3,7 +3,7 @@
 //
 // Target: what the balance sheet shows on an inventory account = value of its items + goods delivered and
 // not invoiced yet. The gap splits at the account's valuation baseline. On each side the documents that
-// explain it come off with their full amount, old settlement journals only as far as what is left goes their
+// explain it come off with their full amount, old settlement journals and skipped price revisions only as far as what is left goes their
 // way: beyond that the value book holds them as well. What remains before the baseline goes to Retained
 // Earnings; what remains after it has a cause that may still be at work, so it is written only against an
 // account the accountant names (open question #6). The stock is never touched.
@@ -45,6 +45,7 @@ const money = (v: Decimal): Prisma.Decimal => new Prisma.Decimal(v.toFixed(2));
 const OWNER: Partial<Record<AlignCause, string>> = {
   'partly-billed-note': 'skipped or undecided in e11-delivery-order-split, so its cost stays where it is',
   'skipped-cogs-journal': 'skipped in e11-cogs-queue-legacy, undo that run to decide it again; an unknown difference of the same direction may be in the amount',
+  'skipped-revision': 'a price revision of a cancelled invoice, skipped in e11-cancelled-pi-revisions: decide it there (void-only when the item average never held the amount); an unknown difference of the same direction may be in the amount',
   'legacy-stt-cancel': 'an old STT cancel with its -CXL journal: e1-stt-cancel-model',
 };
 /** Account a component of an open year goes to; one of a closed year or of no known year takes Retained Earnings (#17). */
