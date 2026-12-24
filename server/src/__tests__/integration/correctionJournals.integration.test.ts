@@ -590,7 +590,8 @@ d('e11-correction-journals', () => {
         await user.query('BEGIN');
         await lockOne(ar.id);
         const { rows: [{ pid }] } = await user.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
-        const locking = correctionJournalsUndo['void-journal']!.lock!(tx, [{ entityId: journal.id } as RepairItemRecord]);
+        const items = [{ entityId: journal.id } as RepairItemRecord];
+        const locking = correctionJournalsUndo['void-journal']!.lock!(tx, items, items);
         try {
           await vi.waitFor(async () => {
             const { rows } = await pool.query('SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [pid]);
