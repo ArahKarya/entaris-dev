@@ -212,3 +212,18 @@ export const EVERY_TENTH_TOOL: SearchRequest[] = [
   { query: 'sisa uang muka di supplier ini', tools: ['vdep_balance', 'vdep_list'] },
   { query: 'isi gudang utama', tools: ['wh_get', 'wh_stock_snapshot'] },
 ];
+
+/**
+ * From the review: a request in the passive ("dibatalkan") still names the action, and a posted document
+ * that has no *_delete tool is removed by cancelling it. The named tool comes first, not only in the five.
+ */
+export const PASSIVE_AND_DELETE: SearchRequest[] = [
+  { query: 'invoice penjualan dibatalkan', tools: ['si_cancel'] },
+  { query: 'sales invoice must be cancelled', tools: ['si_cancel'] },
+  { query: 'pengajuan dana ditolak', tools: ['payreq_reject'] },
+  { query: 'hapus invoice penjualan', tools: ['si_cancel'] },
+  { query: 'delete a purchase invoice', tools: ['pi_cancel'] },
+  { query: 'invoice penjualan ini harus dihapus', tools: ['si_cancel'] },
+  { query: 'hapus purchase order', tools: ['po_delete'] },
+  { query: 'tahun buku ditutup', tools: ['fy_close'] },
+];

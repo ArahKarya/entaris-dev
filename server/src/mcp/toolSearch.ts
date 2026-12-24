@@ -14,11 +14,13 @@ const EXTRA_NAME_WORD = 0.8;
 const DEFAULT_ACTIONS: Record<string, number> = { create: 1.5, read: 1 };
 /** The name does something else than was asked: "cancel" in a request for "terima pembayaran". */
 const OTHER_ACTION = 5;
-/** Share of the weight when only the implied concept is there: "supplier" for a purchase invoice. */
+/** Share of the weight when only the implied concept is there: "supplier" for a purchase invoice, "hapus" for a cancel. */
 const IMPLIED_SHARE = 0.9;
 /** What a request names first is what it is about; each next subject counts a little less. */
 const LATER_SUBJECT = 0.85;
 const MIN_PREFIX = 4;
+/** Only this much of a request is read: the work grows with every word, and /mcp accepts 256 kB. */
+export const MAX_QUERY = 500;
 /** A tool that matched stays in the result, however weak. */
 const MIN_SCORE = 0.01;
 
@@ -75,6 +77,8 @@ function cachedProfile(tool: ToolDef): Profile {
   return profile;
 }
 
+const isAction = (concept: string) => ACTION_CONCEPTS.has(concept);
+
 const fieldOf = (p: Profile, concept: string): Field | undefined =>
   (['name', 'lead', 'rest'] as const).find((f) => p[f].has(concept));
 
@@ -95,42 +99,43 @@ export function rankTools<T extends { tool: ToolDef }>(items: T[], query: string
   const byName = (x: Ranked<T>, y: Ranked<T>) => y.score - x.score || x.item.tool.name.localeCompare(y.item.tool.name);
   if (!query.trim()) return items.map((item) => ({ item, score: 1 })).sort(byName);
 
+  const request = query.slice(0, MAX_QUERY);
   const entries = items.map((item) => ({ item, profile: cachedProfile(item.tool) }));
   const vocabulary = new Set(entries.flatMap(({ profile }) => [...profile.name, ...profile.lead, ...profile.rest]));
-  const wanted = [...new Set(conceptsOf(query).flatMap((c) => (vocabulary.has(c) ? [c] : completions(c, vocabulary))))];
-  const rarity = rarityOf(wanted, entries.map((e) => e.profile));
-  const exact = query.toLowerCase().trim();
+  const wanted = [...new Set(conceptsOf(request).flatMap((c) => (vocabulary.has(c) ? [c] : completions(c, vocabulary))))];
+  const factors = factorsOf(wanted, entries.map((e) => e.profile));
+  const exact = request.toLowerCase().trim();
 
   return entries
-    .map(({ item, profile }) => ({ item, score: item.tool.name === exact ? Infinity : scoreOf(profile, wanted, rarity) }))
+    .map(({ item, profile }) => ({ item, score: item.tool.name === exact ? Infinity : scoreOf(profile, wanted, factors) }))
     .filter((x) => x.score > 0)
     .sort(byName);
 }
 
-function rarityOf(concepts: string[], tools: Profile[]): Map<string, number> {
-  return new Map(concepts.map((c) => {
+/** How much each wanted concept counts: a subject by its rarity and its place in the request, an action always 1. */
+function factorsOf(wanted: string[], tools: Profile[]): Map<string, number> {
+  const subjects = wanted.filter((c) => !isAction(c)).map((c, place): [string, number] => {
     const holders = tools.filter((p) => p.name.has(c) || p.lead.has(c)).length;
-    return [c, Math.log(1 + tools.length / (1 + holders))];
-  }));
+    return [c, LATER_SUBJECT ** place * Math.log(1 + tools.length / (1 + holders))];
+  });
+  return new Map([...wanted.filter(isAction).map((c): [string, number] => [c, 1]), ...subjects]);
 }
 
-function weightOf(profile: Profile, concept: string, rarity: Map<string, number>): number {
+function weightOf(profile: Profile, concept: string): number {
+  const weight = isAction(concept) ? ACTION_WEIGHT : WEIGHT;
   const field = fieldOf(profile, concept);
-  if (ACTION_CONCEPTS.has(concept)) return field ? ACTION_WEIGHT[field] : 0;
-  const own = field ? WEIGHT[field] : 0;
-  const implied = profile.name.has(IMPLIED[concept]) ? WEIGHT.name * IMPLIED_SHARE : 0;
-  return Math.max(own, implied) * rarity.get(concept)!;
+  const implied = profile.name.has(IMPLIED[concept]) ? weight.name * IMPLIED_SHARE : 0;
+  return Math.max(field ? weight[field] : 0, implied);
 }
 
-function scoreOf(profile: Profile, wanted: string[], rarity: Map<string, number>): number {
-  const subjects = wanted.filter((c) => !ACTION_CONCEPTS.has(c));
-  const share = (c: string) => (ACTION_CONCEPTS.has(c) ? 1 : LATER_SUBJECT ** subjects.indexOf(c));
-  const score = wanted.reduce((sum, c) => sum + share(c) * weightOf(profile, c, rarity), 0);
+function scoreOf(profile: Profile, wanted: string[], factors: Map<string, number>): number {
+  const score = wanted.reduce((sum, c) => sum + factors.get(c)! * weightOf(profile, c), 0);
   if (score === 0) return 0;
   const extra = [...profile.name].filter((c) => !wanted.includes(c));
-  const extraActions = extra.filter((c) => ACTION_CONCEPTS.has(c));
-  const asked = wanted.some((c) => ACTION_CONCEPTS.has(c));
+  const extraActions = extra.filter(isAction);
+  const unasked = extraActions.filter((c) => !wanted.some((w) => IMPLIED[w] === c));
+  const asked = wanted.some(isAction);
   const usual = asked ? 0 : Math.max(0, ...extraActions.map((c) => DEFAULT_ACTIONS[c] ?? 0));
-  const other = extraActions.some((c) => !(c in DEFAULT_ACTIONS)) ? OTHER_ACTION : 0;
+  const other = unasked.some((c) => !(c in DEFAULT_ACTIONS)) ? OTHER_ACTION : 0;
   return Math.max(MIN_SCORE, score + usual - other - EXTRA_NAME_WORD * (extra.length - extraActions.length));
 }

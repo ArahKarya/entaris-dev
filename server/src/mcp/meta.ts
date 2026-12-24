@@ -6,7 +6,7 @@ import { summarizeToolsets, tierMeaning } from '../ai/identityBlock';
 import { effectiveUserTier } from './policy';
 import { getTool } from '../ai/registry';
 import { docForTool, docForToolset } from './catalogDocs';
-import { rankTools } from './toolSearch';
+import { MAX_QUERY, rankTools } from './toolSearch';
 import type { AllowedTool } from './toolAccess';
 import type { ActorContext } from './context';
 import { inputSchemaFor, type McpToolDef } from './schema';
@@ -25,7 +25,7 @@ export function metaToolDefs(compact: boolean): McpToolDef[] {
       inputSchema: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: 'Tindakan dan dokumennya, mis. "buat invoice penjualan", atau nama tool.' },
+          query: { type: 'string', description: `Tindakan dan dokumennya, mis. "buat invoice penjualan", atau nama tool. Hanya ${MAX_QUERY} karakter pertama yang dibaca.` },
           toolset: { type: 'string', enum: [...TOOLSETS], description: 'Batasi ke satu toolset.' },
           risk: { type: 'string', enum: ['read', 'write', 'critical'], description: 'Batasi ke tingkat risiko.' },
           limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maksimal hasil (default 20).' },
@@ -100,6 +100,11 @@ export function cariTool(allowed: AllowedTool[], args: Record<string, unknown>):
 
   const inScope = allowed.filter((a) => (!toolset || a.tool.toolset === toolset) && (!risk || a.tool.risk === risk));
   const ranked = rankTools(inScope, query);
+  const hints = [
+    ...(query.length > MAX_QUERY ? [`Hanya ${MAX_QUERY} karakter pertama dari query yang dibaca.`] : []),
+    ...(ranked.length > limit ? [`Ada ${ranked.length - limit} hasil lagi; persempit query/toolset/risk.`] : []),
+    ...(ranked.length === 0 ? [NOTHING_FOUND] : []),
+  ];
 
   return {
     isError: false,
@@ -114,8 +119,7 @@ export function cariTool(allowed: AllowedTool[], args: Record<string, unknown>):
         desc: short(a.tool.desc),
         wajib: (a.tool.params ?? []).filter((p) => p.required).map((p) => p.name),
       })),
-      ...(ranked.length > limit ? { hint: `Ada ${ranked.length - limit} hasil lagi; persempit query/toolset/risk.` } : {}),
-      ...(ranked.length === 0 ? { hint: NOTHING_FOUND } : {}),
+      ...(hints.length > 0 ? { hint: hints.join(' ') } : {}),
     },
   };
 }

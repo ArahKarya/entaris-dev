@@ -3,7 +3,10 @@
 // more than one concept (PO = order + purchase). Words come from the glossary, the registry, the texts of
 // the screens and the requests in __tests__/fixtures/toolSearchRequests.ts, never from the held-out ones.
 
-/** What a tool does. Weighs differently from what it is about. */
+/**
+ * What a tool does. Weighs differently from what it is about. The passive asks for the action ("invoice ini
+ * dibatalkan"); after "sudah" or "yang" it is a state of the document and stands under SUBJECTS only.
+ */
 const ACTIONS: Record<string, string> = {
   create: 'create|buat|bikin|membuat|buatkan|add|tambah|menambah|tambahkan|new|baru|input|masukkan|record|catat|mencatat|mencatatkan|post|posting|memposting|generate',
   read: 'list|get|detail|rincian|daftar|lihat|melihat|show|tampilkan|cari|mencari|search|find|belum|berapa|siapa|mana|apa saja|see|view|how much|how many|what|who',
@@ -11,12 +14,12 @@ const ACTIONS: Record<string, string> = {
   export: 'export|ekspor|mengekspor',
   link: 'link|tautkan|menautkan',
   update: 'update|perubahan|changed|ubah|diubah|mengubah|edit|ganti|mengganti|perbarui|memperbarui|change',
-  delete: 'delete|hapus|menghapus|remove|buang',
-  cancel: 'cancel|batal|batalkan|membatalkan|pembatalan|void',
-  close: 'close|tutup|menutup|penutupan|closing|tutup buku',
+  delete: 'delete|hapus|menghapus|dihapus|be deleted|remove|buang',
+  cancel: 'cancel|batal|batalkan|membatalkan|pembatalan|void|dibatalkan|be cancelled',
+  close: 'close|ditutup|be closed|tutup|menutup|penutupan|closing|tutup buku',
   reopen: 'reopen|buka|membuka',
-  approve: 'approve|setujui|menyetujui',
-  reject: 'reject|tolak|menolak',
+  approve: 'approve|setujui|menyetujui|disetujui|be approved',
+  reject: 'reject|tolak|menolak|ditolak|be rejected',
   send: 'send|kirim|kirimkan|mengirim|ship|deliver',
   match: 'match|cocokkan|mencocokkan|pencocokan',
   download: 'download|unduh|mengunduh|cetak|print',
@@ -93,9 +96,10 @@ const SUBJECTS: Record<string, string> = {
   guarantee: 'guarantee|jaminan|uang jaminan|pg',
   request: 'request|minta|diminta|pengajuan|pengajuan dana|ajukan|mengajukan|permintaan|payreq|appr|gmr|reimburse|reimbursement',
   approval: 'approval|persetujuan|appr|approve|setujui|menyetujui|perlu saya setujui|perlu disetujui',
-  approved: 'approved|disetujui',
-  rejected: 'rejected|ditolak',
-  cancelled: 'cancelled|dibatalkan',
+  approved: 'approved|disetujui|sudah disetujui|yang disetujui',
+  rejected: 'rejected|ditolak|sudah ditolak|yang ditolak',
+  cancelled: 'cancelled|deleted|dibatalkan|sudah dibatalkan|yang dibatalkan|sudah dihapus|yang dihapus',
+  closed: 'closed|sudah ditutup|yang ditutup',
   sent: 'sent|delivered|terkirim|dikirim',
   pending: 'pending|open|waiting|awaiting|menunggu|belum selesai|perlu saya setujui|perlu disetujui',
   recurring: 'recurring|berulang|rutin|rec',
@@ -150,8 +154,11 @@ const SUBJECTS: Record<string, string> = {
   employee: 'employee|karyawan|kasbon|pegawai|staf',
 };
 
-/** The side of the business a party stands for: a bill of a supplier is a purchase invoice. */
-export const IMPLIED: Readonly<Record<string, string>> = { supplier: 'purchase', customer: 'sales' };
+/**
+ * What a concept also stands for. The side of the business of a party: a bill of a supplier is a purchase
+ * invoice. And a posted document has no delete tool: it is removed by cancelling it.
+ */
+export const IMPLIED: Readonly<Record<string, string>> = { supplier: 'purchase', customer: 'sales', delete: 'cancel' };
 
 /** Words that carry no meaning for the search, in both languages. */
 const STOP_WORDS =

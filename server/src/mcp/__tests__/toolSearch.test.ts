@@ -8,11 +8,11 @@ import { CONCEPTS_OF_WORD, STOP } from '../toolSearchWords';
 import type { AllowedTool } from '../toolAccess';
 import type { EffectiveTool } from '../../ai/types';
 import {
-  EVERY_TENTH_TOOL, KNOWN_MISSES, MORE_REQUESTS, THIRD_BATCH, TUNING_REQUESTS, type SearchRequest,
+  EVERY_TENTH_TOOL, KNOWN_MISSES, MORE_REQUESTS, PASSIVE_AND_DELETE, THIRD_BATCH, TUNING_REQUESTS, type SearchRequest,
 } from './fixtures/toolSearchRequests';
 import { HELD_OUT_REQUESTS } from './fixtures/toolSearchHeldOut';
 
-const TUNED = [...TUNING_REQUESTS, ...MORE_REQUESTS, ...THIRD_BATCH, ...EVERY_TENTH_TOOL];
+const TUNED = [...TUNING_REQUESTS, ...MORE_REQUESTS, ...THIRD_BATCH, ...EVERY_TENTH_TOOL, ...PASSIVE_AND_DELETE];
 
 /** Every registry tool, as an Admin at level Langsung sees them. */
 const ALL: AllowedTool[] = listTools().map((t) => ({
@@ -46,10 +46,31 @@ describe('cari_tool: the right tool in the first five', () => {
     expect(missed(requests).length).toBeLessThanOrEqual(requests.length / 10);
   });
 
-  // NOT MET: 12 of 20. `fails` keeps the bar where the plan put it and turns red once it is reached;
-  // make it a plain `it` then. A count only, so that a run does not show which requests were missed.
-  it.fails('at least 18 of the 20 held-out requests', () => {
-    expect(HELD_OUT_REQUESTS.length - missed(HELD_OUT_REQUESTS).length).toBeGreaterThanOrEqual(18);
+  it.each(PASSIVE_AND_DELETE)('"$query" puts the tool that does it first', ({ query, tools }) => {
+    expect(names(query)[0]).toBe(tools[0]);
+  });
+
+  it('"disetujui" can mean approve it or pay what was approved: both are offered', () => {
+    expect(names('pengajuan dana disetujui')).toEqual(expect.arrayContaining(['payreq_approve', 'payreq_pay']));
+  });
+
+  it.each(['invoice penjualan yang sudah dibatalkan', 'invoice penjualan yang dibatalkan', 'cancelled sales invoices'])(
+    '"%s" asks which ones were cancelled, not to cancel one', (query) => {
+      expect(names(query)).toContain('si_list');
+      expect(names(query)[0]).not.toMatch(/_cancel$/);
+    });
+
+  // Counts only, so that a run does not show which held-out requests were missed.
+  const heldOutFound = () => HELD_OUT_REQUESTS.length - missed(HELD_OUT_REQUESTS).length;
+
+  it('the held-out score does not drop below what was reached: 12 of 20', () => {
+    expect(heldOutFound()).toBeGreaterThanOrEqual(12);
+  });
+
+  // OPEN GATE, not accepted: the plan asks for 18 of 20. `fails` keeps the bar where the plan put it and
+  // turns red once it is reached; make it a plain `it` then.
+  it.fails('OPEN GATE: at least 18 of the 20 held-out requests', () => {
+    expect(heldOutFound()).toBeGreaterThanOrEqual(18);
   });
 });
 
@@ -97,6 +118,16 @@ describe('cari_tool: how it searches', () => {
     expect(reads[0].name).toMatch(/^si_/);
     expect(reads.every((t) => t.risk === 'read')).toBe(true);
     expect(search({}).total).toBe(ALL.length);
+  });
+
+  it('only the start of a very long request counts, and the answer says so', () => {
+    const filler = 'zzzz '.repeat(200);
+    const long = search({ query: `invoice penjualan ${filler} gudang`, limit: 5 });
+    expect(long.tools.map((t) => t.name)).toEqual(names('invoice penjualan'));
+    expect(long.total).toBe(search({ query: 'invoice penjualan' }).total);
+    expect(long.hint).toContain('500');
+    expect(search({ query: 'z'.repeat(5000) })).toMatchObject({ total: 0, hint: expect.stringContaining('500') });
+    expect(search({ query: 'invoice penjualan' }).hint ?? '').not.toContain('500');
   });
 
   it('nothing found: says what to try, and common words alone find nothing', () => {
