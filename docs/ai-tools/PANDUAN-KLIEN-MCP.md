@@ -189,7 +189,7 @@ export async function mcpRequest({ baseUrl, token, signingSecret, actor, method,
 }
 ```
 
-Hasil tool yang menunggu persetujuan berbentuk `{"status":"pending_approval","approvalId":...,"confirm":"..."}`: tampilkan teks `confirm` ke pengguna. Hasil `{"ok":true,"status":202,"diteruskan_ke_persetujuan":true,"approvalId":...}` berarti rutenya mengajukan persetujuan dokumen (mis. Invoice Pembelian atau retur dari peran non-Admin): belum ada yang tercatat; sampaikan bahwa dokumennya menunggu persetujuan, dan jangan mengirim ulang.
+Hasil tool yang menunggu persetujuan berbentuk `{"status":"pending_approval","approvalId":...,"confirm":"..."}`: tampilkan teks `confirm` ke pengguna. Yang diketik agen sendiri (nama baru, keterangan, alasan) muncul di sana sebagai `[teks agen]`; pemutus membacanya terpisah dari judul. Jangan mengubah draf selagi permintaan postingnya menunggu: permintaan itu tidak akan dijalankan dan harus diajukan lagi. Hasil `{"ok":true,"status":202,"diteruskan_ke_persetujuan":true,"approvalId":...}` berarti rutenya mengajukan persetujuan dokumen (mis. Invoice Pembelian atau retur dari peran non-Admin): belum ada yang tercatat; sampaikan bahwa dokumennya menunggu persetujuan, dan jangan mengirim ulang.
 
 ## 5. Contoh curl (token + assertion)
 
