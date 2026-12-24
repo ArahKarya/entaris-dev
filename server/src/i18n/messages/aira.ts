@@ -91,7 +91,6 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Panggilan tulis wajib membawa kunci pengulangan": "Write calls must carry a retry key",
   "Tahan transaksi berikutnya sesudah hasil tak pasti": "Hold the next transaction after an uncertain outcome",
   "Chat grup hanya stok dan status dokumen": "Group chats only get stock and document status",
-  "Tolak nama argumen yang salah": "Refuse wrong argument names",
   "Satu panggilan tool per kiriman": "One tool call per request",
   "Posting langsung di bawah batas nominal": "Direct posting below an amount limit",
   "Klien AI di cloud": "AI clients in the cloud",

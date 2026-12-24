@@ -158,6 +158,12 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
         where: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id), status: 'abandoned' },
       });
     }
+    // The agent has not heard of this yet: recorded holds its next identical call once (mcp/callLog.ts), not recorded lets it go.
+    if (request.confirmMode) {
+      await tx.mcpCallLog.updateMany({
+        where: { approvalId: request.id, decision: 'queued', actorUserId: request.requestedBy }, data: { error: status === 'Approved' ? CLOSED_AS_RECORDED : null },
+      });
+    }
     const audit = {
       outcome: input.outcome, status, note: note || null,
       documentType: request.documentType, tool: stored?.tool ?? null,

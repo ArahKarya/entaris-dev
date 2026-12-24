@@ -16,7 +16,6 @@ const m = vi.hoisted(() => {
     user: { findUnique: vi.fn(), findMany: vi.fn() },
     role: { findUnique: vi.fn(), findMany: vi.fn() },
     $queryRaw: vi.fn(),
-    $transaction: vi.fn(),
     hasCap: vi.fn(),
   };
 });
@@ -60,7 +59,7 @@ beforeEach(() => {
   m.user.findUnique.mockResolvedValue({ role: 'Admin', isActive: true, airaEnabled: true, fullName: 'Budi' });
   m.role.findUnique.mockResolvedValue({ isSuperAdmin: true, isActive: true });
   m.role.findMany.mockResolvedValue([]);
-  m.$transaction.mockImplementation((fn: (tx: typeof m) => unknown) => fn(m));
+  m.$transaction.mockImplementation(async (work) => work(m));
   m.aiToolConfig.findMany.mockResolvedValue([]);
 });
 

@@ -31,7 +31,10 @@ let savedPort: string | undefined;
 
 beforeAll(async () => {
   savedPort = process.env.PORT;
-  m.mcpToken.findUnique.mockResolvedValue({ id: 't1', name: 'aira', defaultActorUserId: 'u1', expiresAt: null, revokedAt: null, rateLimitPerMin: 1000 });
+  m.mcpToken.findUnique.mockResolvedValue({
+    id: 't1', name: 'aira', defaultActorUserId: 'u1', expiresAt: null, revokedAt: null, rateLimitPerMin: 1000,
+    tokenKind: null, allUsers: true, allowPrivileged: true, allowedUserIds: [], confirmedUserIds: [], maxTier: null, allowedToolsets: [],
+  });
   const app = express();
   app.use('/mcp', router);
   app.use('/api', (_req, res) => res.status(upstream.status).json(upstream.body));
@@ -76,7 +79,9 @@ describe('P10: old answer fields are unchanged for level Langsung', () => {
       card: { kind: 'approval', title: 'Menunggu persetujuan', summary: 'Menunggu persetujuan.', href: '/approvals', status: 'Pending', entityId: 'apr-1' },
     };
     expect(r.isError).toBe(false);
-    expect(r.structuredContent).toEqual({ ...before, sumber: 'luar' });
+    expect(r.structuredContent).toEqual({
+      ...before, sumber: 'luar', langkah_berikutnya: [{ tool: 'appr_request_get', args: { id: 'apr-1' }, untuk: expect.stringContaining('menunggu persetujuan') }],
+    });
   });
 
   it('4xx', async () => {
