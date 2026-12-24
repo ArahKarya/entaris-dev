@@ -92,6 +92,12 @@ export const DENY_RULES: DenyRule[] = [
       'Router/konfigurasi/chat AIRA itu sendiri (whitelist, enable-tool, service token, invoke). Agen tidak boleh mengubah kontrol atas dirinya (rekursi & eskalasi); chat panel dipanggil UI, bukan tool.',
   },
   {
+    id: 'oauth-consent',
+    category: 'kredensial-akses',
+    pathPrefix: '/api/oauth',
+    reason: 'Menyetujui klien AI di cloud dan memberinya izin bekerja atas nama seseorang. Memberi akses adalah keputusan manusia, dari sesinya sendiri.',
+  },
+  {
     id: 'telegram',
     category: 'integrasi-eksternal',
     pathPrefix: '/api/telegram',

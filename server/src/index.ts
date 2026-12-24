@@ -41,7 +41,9 @@ import aiMcpAdminRoutes from './routes/ai/mcp';
 import aiChatRoutes from './routes/ai/chat';
 import chatHistoryRoutes from './routes/chatHistory';
 import mcpRouter from './mcp/router';
+import { oauthDiscovery, oauthEndpoints } from './mcp/oauth/routes';
 import { wellKnownNotFound } from './mcp/wellKnown';
+import oauthConsentRoutes from './routes/oauthConsent';
 import settingsRoutes from './routes/settings';
 import fiscalYearRoutes from './routes/fiscalYears';
 import periodLockRoutes from './routes/periodLock';
@@ -172,6 +174,9 @@ app.use(
 // Stateless MCP endpoint for the AIRA engine. It has its own auth (MCP bearer token + actor assertion) and body limit,
 // so it mounts before the global body parser and /api auth.
 app.use('/mcp', mcpRouter);
+// Login for AI clients in the cloud (feature cloud_oauth): 404 while it is off. Own body parser, outside /api.
+app.use('/.well-known', oauthDiscovery);
+app.use('/oauth', oauthEndpoints);
 // MCP clients look for login metadata here; without this the SPA fallback would answer index.html with 200.
 app.use('/.well-known', wellKnownNotFound);
 
@@ -300,6 +305,7 @@ app.use('/api/payment-requests', paymentRequestRoutes);    // semua user login; 
 app.use('/api/ai/config', requirePerm('settings'), aiConfigRoutes);
 app.use('/api/ai/mcp', requirePerm('settings'), aiMcpAdminRoutes);
 app.use('/api/ai/chat', aiChatRoutes);          // panel chat: sesi/pesan disimpan Entaris, agen via API engine
+app.use('/api/oauth', oauthConsentRoutes);       // cloud clients: approve and give permission, own session only (gates in the file)
 app.use('/api/chat-history', chatHistoryRoutes);  // dipakai tool MCP chat_* (hanya sesi milik aktor)
 
 // The client requests /uploads/<...> directly, so it must be served before the SPA fallback.

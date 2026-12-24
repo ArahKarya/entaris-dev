@@ -48,6 +48,9 @@ const roleRights = (key: string, db: Db): Promise<RoleRights | null> => db.role.
 const isPrivileged = (role: RoleRights | null | undefined): boolean =>
   !role || role.isSuperAdmin || role.capabilities.some((c) => (PRIVILEGED_CAPS as readonly string[]).includes(c.capability));
 
+/** Whether this role is a high one now (plan step 13 §2.4). */
+export const isPrivilegedRole = async (key: string, db: Db = prisma): Promise<boolean> => isPrivileged(await roleRights(key, db));
+
 export type PersonRefusal = 'actor_not_allowed' | 'actor_not_confirmed' | 'actor_privileged';
 
 /**
