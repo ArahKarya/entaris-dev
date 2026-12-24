@@ -59,8 +59,8 @@ export interface RepairScript {
   /** Flags of this script without a value, e.g. ['prune']. */
   switches?: readonly string[];
   plan(tx: Tx, input: PlanInput): Promise<RepairPlanRow[]>;
-  /** Why nothing may be applied yet, e.g. an earlier script is not finished. A dry run names them, an apply is refused before its run starts. */
-  blockers?(tx: Tx, input: PlanInput): Promise<string[]>;
+  /** Why nothing may be applied yet, e.g. an earlier script is not finished. A dry run names them, an apply is refused before its run starts, or resumed. */
+  blockers?(tx: Tx, input: PlanInput & { resumeRunId?: string | null }): Promise<string[]>;
   /** Journal lines the row would post under its decision, for the effective CSV. */
   preview?(tx: Tx, item: ApprovedRow, input: PlanInput): Promise<EffectiveLine[]>;
   /**
@@ -386,7 +386,7 @@ async function apply(s: Session, audit: RepairRunAudit): Promise<number> {
     const reuse = reuseProblem(await findApprovedRuns(prisma, approvalHash), args.resumeRunId);
     if (reuse) refuse([reuse]);
     logUnfinished(s, (await findUnfinishedRuns(prisma, script.name)).filter((id) => id !== args.resumeRunId));
-    refuse(await readPlanTx(async (tx) => (await script.blockers?.(tx, inputOf(s))) ?? [], { timeoutMs: args.timeoutMs }));
+    refuse(await readPlanTx(async (tx) => (await script.blockers?.(tx, { ...inputOf(s), resumeRunId: args.resumeRunId })) ?? [], { timeoutMs: args.timeoutMs }));
     const plan = await readPlanTx((tx) => planNow(tx, script, inputOf(s)), { timeoutMs: args.timeoutMs });
     const ctx: RepairRunContext = {
       script: script.name, version: script.version, runId: args.resumeRunId ?? randomUUID(), planHash: manifest.planHash, approvalHash,

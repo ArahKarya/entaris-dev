@@ -52,6 +52,8 @@ export interface RepairStep {
   lock(tx: Tx, items: readonly ApprovedRow[]): Promise<void>;
   /** key -> RepairPlanRow.fingerprint read again after the locks; a missing key is a row that is gone. */
   current(tx: Tx, items: readonly ApprovedRow[], ctx: RepairRunContext): Promise<ReadonlyMap<string, string>>;
+  /** Rows it names alike are written in one batch or not at all, also past the batch size; each row on its own without it. */
+  together?(item: ApprovedRow): string;
   /** Existing journals the row touches (their causes are compared before and after). */
   journalIds?(item: ApprovedRow): readonly string[];
   /** Writes one row and records every change with recordRepairItem, passing on this `ctx` (it names the row). */
@@ -224,6 +226,19 @@ async function withRetry<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** The rows in batches of `size`, in order; rows of one group (RepairStep.together) are not split. */
+export function batchesOf(rows: readonly ApprovedRow[], size: number, together: (item: ApprovedRow) => string = (i) => i.row.key): ApprovedRow[][] {
+  const groups = new Map<string, ApprovedRow[]>();
+  for (const row of rows) groups.set(together(row), [...(groups.get(together(row)) ?? []), row]);
+  const batches: ApprovedRow[][] = [];
+  for (const group of groups.values()) {
+    const last = batches.at(-1);
+    if (last && last.length + group.length <= size) last.push(...group);
+    else batches.push([...group]);
+  }
+  return batches;
+}
+
 /**
  * Applies the approved rows in batches, each in its own transaction: locks, then the fingerprints read
  * again and compared, the step, and the postconditions. A row that changed is left alone. A failing
@@ -234,8 +249,7 @@ export async function withRepairBatch(ctx: RepairRunContext, rows: readonly Appr
   if (unapproved.length > 0) throw new Error(`Rows without an approval reached the batch: ${unapproved.map((r) => r.row.key).join(', ')}`);
   const frozen = rows.some((r) => r.row.cls === 'irreversible');
   let outcomes: readonly RowOutcome[] = [];
-  for (let at = 0; at < rows.length; at += ctx.batchSize) {
-    const items = rows.slice(at, at + ctx.batchSize);
+  for (const items of batchesOf(rows, ctx.batchSize, step.together)) {
     try {
       outcomes = [...outcomes, ...(await runBatch(ctx, items, step, frozen))];
     } catch (e) {

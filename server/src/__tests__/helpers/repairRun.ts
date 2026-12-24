@@ -101,7 +101,7 @@ async function apply(script: RepairScript, args: ApplyArgs, tx: Tx): Promise<App
   }));
   const reuse = reuseProblem(await findApprovedRuns(tx, approvalHash), resumeRunId);
   if (reuse) refuse([reuse]);
-  refuse(await readOnly(tx, async () => (await script.blockers?.(tx, { now, options: manifest.options })) ?? []));
+  refuse(await readOnly(tx, async () => (await script.blockers?.(tx, { now, options: manifest.options, resumeRunId })) ?? []));
   const plan = await readOnly(tx, async () => buildRepairPlan(name, version, await script.plan(tx, { now, options: manifest.options })));
   const matches = matchApproval(plan, manifest, decisions);
   const rows = matches.flatMap((m): ApprovedRow[] => (m.status === 'apply' && m.row ? [{ row: m.row, decision: m.decision, counter: m.counter }] : []));

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BusinessError, STOCK_BUSY } from '../../../utils/errors';
 import { PERIOD_BUSY, PERIOD_CLOSED } from '../../../utils/periodGuard';
-import { runLimitedTx } from '../repairBatch';
+import type { ApprovedRow } from '../repairApproval';
+import { batchesOf, runLimitedTx } from '../repairBatch';
 import type { Tx } from '../repairPlan';
 
 const tx = { $queryRaw: async () => [] } as unknown as Tx;
@@ -17,6 +18,22 @@ async function attempt(error: Error, failures: number) {
   await vi.runAllTimersAsync();
   return { result: await result, attempts: body.mock.calls.length };
 }
+
+describe('batchesOf', () => {
+  const rows = ['a1', 'a2', 'b1', 'c1', 'c2', 'c3', 'd1'].map((key) => ({ row: { key } }) as ApprovedRow);
+  const keys = (batches: ApprovedRow[][]) => batches.map((b) => b.map((i) => i.row.key).join(' '));
+
+  it('cuts the rows by size, in order', () => {
+    expect(keys(batchesOf(rows, 3))).toEqual(['a1 a2 b1', 'c1 c2 c3', 'd1']);
+    expect(batchesOf([], 3)).toEqual([]);
+  });
+
+  it('never splits rows that belong together, also past the size', () => {
+    const together = ({ row }: ApprovedRow) => row.key[0];
+    expect(keys(batchesOf(rows, 2, together))).toEqual(['a1 a2', 'b1', 'c1 c2 c3', 'd1']);
+    expect(keys(batchesOf(rows, 3, together))).toEqual(['a1 a2 b1', 'c1 c2 c3', 'd1']);
+  });
+});
 
 describe('retry of a batch transaction', () => {
   beforeEach(() => { vi.useFakeTimers(); });
