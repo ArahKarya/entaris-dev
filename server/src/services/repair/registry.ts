@@ -44,7 +44,8 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     detection: ['ALE vs Fiscal Year', 'e2-ledger-audit --section aleGroups'], decisionKey: 'JE-<journalId>', undo: 'full', undoBlockedBy: [],
   },
   {
-    script: 'e11-cogs-queue-legacy', runbook: [{ stage: 'R5', order: 3 }], lockSteps: [1, 2, 3, 4], detection: ['Legacy COGS Queue', 'Inventory vs GL'],
+    // Twice: ITEM- rows wait for the value corrections of 11.I3 and 11.S4, which change the average they settle at.
+    script: 'e11-cogs-queue-legacy', runbook: [{ stage: 'R5', order: 3 }, { stage: 'R5', order: 6 }], lockSteps: [1, 2, 3, 4], detection: ['Legacy COGS Queue', 'Inventory vs GL'],
     // 11.I2 reads JV-: 'accept' on cause cancelled-jv-unbacked, and on cancelled-jv-shared with value_row 'no'.
     decisionKey: 'ITEM-<inventoryItemId>,JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
@@ -62,13 +63,13 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     decisionKey: 'JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
   {
-    script: 'e11-delivery-order-split', runbook: [{ stage: 'R5', order: 6 }], lockSteps: [1, 3],
+    script: 'e11-delivery-order-split', runbook: [{ stage: 'R5', order: 7 }], lockSteps: [1, 3],
     detection: ['e8-sales-payment-audit --section delivery-billing', 'Inventory vs GL'],
     // 11.I2 reads 'accept': its detail.lines are AcceptedLine[] (deliveryOrderSplit.ts).
     decisionKey: 'DO-<deliveryOrderId>', undo: 'full', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
   {
-    script: INVENTORY_ALIGN_SCRIPT, runbook: [{ stage: 'R5', order: 7 }], lockSteps: [2, 3, 4], detection: ['Inventory vs GL', 'e11-legacy-inventory-audit --section inventory-components'],
+    script: INVENTORY_ALIGN_SCRIPT, runbook: [{ stage: 'R5', order: 8 }], lockSteps: [2, 3, 4], detection: ['Inventory vs GL', 'e11-legacy-inventory-audit --section inventory-components'],
     decisionKey: '<accountId>-<cause>-<side>-<fiscalYearId>', undo: 'full', undoBlockedBy: [],
   },
   {

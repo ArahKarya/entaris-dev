@@ -17,6 +17,7 @@ import { txPrismaProxy, type Tx } from '../helpers/routeHarness';
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
+import { cogsQueueLegacyScript } from '../../scripts/repair/e11-cogs-queue-legacy';
 import { inventoryValueCorrectionScript } from '../../scripts/repair/e11-inventory-value-correction';
 import { findInventoryGlDiffs } from '../../services/inventory/inventoryGlCheck';
 import { REVERSAL_NEEDS_TRUE_UP, postInbound, postOutbound } from '../../services/inventory/inventoryLedger';
@@ -27,7 +28,7 @@ import type { RepairPlan } from '../../services/repair/repairPlan';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { createFiscalYear } from '../helpers/periodFixture';
-import { closeFixtureYear, insertRow, legacyJournal } from '../helpers/repairFixture';
+import { closeFixtureYear, insertRow, legacyCogsQueue, legacyJournal } from '../helpers/repairFixture';
 import {
   assertClosedYearUntouched, assertDryRunWritesNothing, assertImpactNotWorse, assertRepairIdempotent, assertUndoRestores, runRepairInTx, type Decisions,
 } from '../helpers/repairRun';
@@ -240,6 +241,22 @@ d('production output above its cost (E6-R7)', () => {
       await assertRepairIdempotent(scriptOf(w), { now: NOW, options: { plan } }, tx);
       // The same key with another amount is not taken for the correction that is there.
       expect(causes((await dryRun(tx, w, planFile(w, [{ key, amount: -4 * JT }]))).plan)).toEqual([[key, 'review corrected-otherwise', -4 * JT]]);
+    });
+  });
+
+  it('an open COGS queue of the item is not settled at that average by default: e11-cogs-queue-legacy asks until it is corrected', async () => {
+    await inWorld(async (tx, w) => {
+      await oldRun(tx, w, `${Y}-02-10`);
+      await legacyCogsQueue(tx, bookOf(w, `${Y}-02-20`), {
+        partyId: w.customer.id, day: `${Y}-02-20`, itemId: w.item.id, revenueAccountId: (await mappedAccount(tx, 'SALES')).id, qty: 100, costAtSale: 9_500,
+      });
+      const queue = async () => {
+        const { plan } = await assertDryRunWritesNothing(cogsQueueLegacyScript({ itemIds: [w.item.id] }), { now: NOW }, tx);
+        return plan.rows.map((r) => [r.cls, r.choices, r.amount?.toNumber(), String(r.detail.settle_refused).includes(VALUE_CORRECTION_SCRIPT)]);
+      };
+      expect(await queue()).toEqual([['review', ['skip', 'settle', 'close'], 50_000, true]]);
+      await repair(tx, w, decided(await suggest(tx, w)));
+      expect(await queue()).toEqual([['repair', ['settle', 'close'], 0, false]]);
     });
   });
 

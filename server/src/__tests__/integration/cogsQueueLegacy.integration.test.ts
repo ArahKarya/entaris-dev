@@ -15,6 +15,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import cogsBackfillRouter from '../../routes/cogsBackfill';
 import { checkLegacyCogsQueue } from '../../routes/health/inventoryChecks';
+import { cancelledPiRevisionsScript } from '../../scripts/repair/e11-cancelled-pi-revisions';
 import { cogsQueueLegacyScript } from '../../scripts/repair/e11-cogs-queue-legacy';
 import { closeCogsBackfillForSalesInvoice } from '../../services/cogsBackfillReverse';
 import { settleCogsBackfillForItem } from '../../services/cogsBackfillService';
@@ -28,7 +29,7 @@ import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { seedStock } from '../helpers/inventoryFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { createFiscalYear } from '../helpers/periodFixture';
-import { closeFixtureYear, legacyCogsQueue, legacyJournal, legacyLedger } from '../helpers/repairFixture';
+import { activeRevisionOfCancelledInvoice, closeFixtureYear, legacyCogsQueue, legacyJournal, legacyLedger } from '../helpers/repairFixture';
 import {
   assertClosedYearUntouched, assertDryRunWritesNothing, assertImpactNotWorse, assertRepairIdempotent, assertUndoRestores, runRepairInTx, type Decisions,
 } from '../helpers/repairRun';
@@ -475,6 +476,32 @@ d('open queue rows', () => {
       expect([await valueOf(tx, w), await queueOf(tx, queueId)]).toEqual([4 * JT, 'Pending 100']);
       expect(causes((await repair(tx, w)).approved)).toEqual({ [key]: 'repair open-post-baseline' });
       expect([await valueOf(tx, w), await gap(tx, w), await queueOf(tx, queueId), await health(w)]).toEqual([3 * JT, 0, 'Settled 0', ['ok']]);
+    });
+  });
+
+  it.each([
+    // 100 kg at 10.000 and 1.000.000 of a revision on top; the 20 kg owed cost 10.000 each when they were sold.
+    ['voided', 'void-split', 0, JT], ['skipped', 'skip', 200_000, 1_800_000],
+  ])('a price revision of a cancelled invoice in the average is decided first (%s): it does not go to COGS with the settlement', async (_what, decision, settled, value) => {
+    await inWorld(async (tx, w) => {
+      await stock(tx, w, 100, 10_000);
+      const { id: receiptMovementId } = await tx.stockMovement.findFirstOrThrow({ where: { itemId: w.item.id } });
+      const { journalId } = await activeRevisionOfCancelledInvoice(tx, bookOf(w, `${Y}-01-15`), {
+        partyId: w.supplier.id, day: `${Y}-01-15`, total: JT, delta: JT, inventoryAccountId: w.accounts.inventory.id, payableAccountId: (await mappedAccount(tx, 'AP')).id,
+        items: [{ itemId: w.item.id, receiptMovementId, delta: JT }],
+      });
+      const { queueId } = await queue(tx, w, `${Y}-02-10`, { qty: 20 });
+      const held = await repair(tx, w);
+      expect(held.approved.plan.rows.map((r) => [r.key, r.cls, r.choices])).toEqual([[`ITEM-${w.item.id}`, 'review', ['skip', 'close']]]);
+      expect(held.approved.plan.rows[0].detail.settle_refused).toContain('e11-cancelled-pi-revisions first');
+      expect([await valueOf(tx, w), await queueOf(tx, queueId)]).toEqual([2 * JT, 'Pending 20']);
+
+      const revisions = cancelledPiRevisionsScript({ journalIds: [journalId] });
+      const approved = await runRepairInTx(revisions, { mode: 'dry-run', now: NOW, decisions: { [`JV-${journalId}`]: decision } }, tx);
+      await runRepairInTx(revisions, { mode: 'apply', now: NOW, approved }, tx);
+      const { approved: last } = await repair(tx, w);
+      expect(last.plan.rows.map((r) => [r.cls, r.choices, r.amount?.toNumber()])).toEqual([['repair', ['settle', 'close'], settled]]);
+      expect([await valueOf(tx, w), await gap(tx, w), await queueOf(tx, queueId)]).toEqual([value, 0, 'Settled 0']);
     });
   });
 

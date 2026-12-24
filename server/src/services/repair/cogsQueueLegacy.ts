@@ -6,8 +6,9 @@
 //                     stock at its average and the difference is part of ledger versus value book (11.I2)
 //   ITEM-<item>       the open rows of valid invoices sold since: settled at today's average, or closed.
 //                     One row per item, because settleCogsBackfillForItem takes every open row of it; the
-//                     item's rows from before the baseline are closed along with it. It waits while a
-//                     settlement journal of the item is still to be corrected: that changes the average
+//                     item's rows from before the baseline are closed along with it. It waits while the average
+//                     still holds an error: a settlement journal corrected here, a price revision of 11.S4 or a
+//                     value 11.I3 corrects. Settled at that average, the part taken along would come off twice
 //   JV-<journal>      an active settlement journal of a cancelled invoice: voided with its value row in an
 //                     open year, corrected today against Retained Earnings in a closed one. With a value row
 //                     only while no goods went out since: what was sold took its part of the amount along
@@ -28,6 +29,9 @@ import {
 } from '../inventory/legacyCogsQueue';
 import { valuationBaselineDays } from '../inventory/stockAsOf';
 import { postableMappedAccount } from '../ledger/systemRoleAccounts';
+import { CANCELLED_PI_REVISIONS_SCRIPT, loadRevisionFacts, revisionJournalKey } from './cancelledPiRevisionFacts';
+import { VALUE_CORRECTION_SCRIPT } from './inventoryValueCorrection';
+import { suggestValueCorrections } from './inventoryValueFindings';
 import type { CorrectionLine } from './repairCorrections';
 import { loadRepairDecisions } from './repairDecisions';
 import { checkRepairJournal, type RepairJournalLine } from './repairJournal';
@@ -97,17 +101,42 @@ async function settleRefusal(tx: Tx, rows: readonly LegacyQueueRow[]): Promise<s
   return sales.yearClosed ? 'sold in a closed year' : null;
 }
 
+/** Why the average of an item is not final yet. The accountant may settle against `open` once 11.I3 is not to correct it. */
+type AverageHold = { reason: string; open?: boolean };
+type AverageHolds = ReadonlyMap<string, AverageHold>;
+
+/**
+ * Items whose average a later script of this stage still corrects: a price revision of a cancelled invoice
+ * without a decision (11.S4), or output valued above its cost (11.I3). The other findings of 11.I3 come from
+ * the audit file the accountant gives that script, so they do not show here.
+ */
+async function openValueErrors(tx: Tx, itemIds: readonly string[]): Promise<AverageHolds> {
+  if (itemIds.length === 0) return new Map();
+  const decided = await loadRepairDecisions(tx, CANCELLED_PI_REVISIONS_SCRIPT, { unfinished: 'ignore' });
+  const revisions = (await loadRevisionFacts(tx)).filter((f) => !decided.has(revisionJournalKey(f.journal.id)))
+    // Known to have left the stock whole: no void changes the average.
+    .filter((f) => f.doubt !== null || f.unknown !== null || f.shares.some((s) => !s.inStock.isZero()));
+  const outputs = (await suggestValueCorrections(tx, VALUE_CORRECTION_SCRIPT, null, { itemIds })).filter((r) => r.amount && !r.amount.isZero());
+  const output: AverageHold = { reason: `production output of the item is valued above its cost: ${VALUE_CORRECTION_SCRIPT} first, or settle when that is not to be corrected`, open: true };
+  return new Map([
+    ...itemIds.filter((id) => outputs.some((r) => r.key.startsWith(`OUT-${id}-`))).map((id): [string, AverageHold] => [id, output]),
+    ...revisions.flatMap((f) => (f.journal.purchaseInvoiceRevision?.purchaseInvoice.items ?? []).flatMap(({ inventoryItem }): [string, AverageHold][] => (inventoryItem
+      ? [[inventoryItem.id, { reason: `price revision ${f.journal.entryNumber} of a cancelled invoice has no decision: ${CANCELLED_PI_REVISIONS_SCRIPT} first` }]] : []))),
+  ]);
+}
+
 /** Rows of one item's valid invoices. When it cannot be settled, its rows from before the baseline are closed on their own. */
-async function itemRows(tx: Tx, rows: readonly LegacyQueueRow[], baseline: string | undefined, averageMoves: boolean): Promise<RepairPlanRow[]> {
+async function itemRows(tx: Tx, rows: readonly LegacyQueueRow[], baseline: string | undefined, hold: AverageHold | undefined): Promise<RepairPlanRow[]> {
   const { before, since } = splitAtBaseline(rows, baseline);
   if (since.length === 0) return before.map((r) => queueRow(r, baseline));
   const { item, qty, differential, valueAfter } = settlementOf(since);
-  const refusal = averageMoves ? 'a settlement journal of the item is corrected first' : await settleRefusal(tx, since);
+  const unsettled = await settleRefusal(tx, since);
+  const refusal = hold?.open ? unsettled ?? hold.reason : hold?.reason ?? unsettled;
   const taken = refusal ? since : [...before, ...since];
   const { fiscalYear } = since[0];
   const row = planRow({
     key: `ITEM-${item.id}`, cls: refusal ? 'review' : 'repair', action: 'settle-item', cause: 'open-post-baseline',
-    choices: refusal ? ['skip', 'close'] : ['settle', 'close'], amount: differential,
+    choices: !refusal ? ['settle', 'close'] : hold?.open && !unsettled ? ['skip', 'settle', 'close'] : ['skip', 'close'], amount: differential,
     facts: [taken.map(soldFacts), since.length, [item.currentStock, item.averageCost, item.stockValue].map(String)],
     period: { fiscalYear: fiscalYear.name, yearClosed: fiscalYear.isClosed },
     detail: {
@@ -337,8 +366,9 @@ export async function journalRows(tx: Tx, journals: readonly LegacySettleJournal
 }
 
 /** Items whose average changes when a settlement journal is corrected, now or once its period is unlocked. */
-function itemsToRevalue(rows: readonly RepairPlanRow[]): ReadonlySet<unknown> {
-  return new Set(rows.filter((r) => r.detail.value_row === 'yes' && (isWritten(r) || r.cls === 'period-locked')).map((r) => r.detail.item_id));
+function itemsToRevalue(rows: readonly RepairPlanRow[]): AverageHolds {
+  return new Map(rows.filter((r) => r.detail.value_row === 'yes' && (isWritten(r) || r.cls === 'period-locked'))
+    .map((r) => [String(r.detail.item_id), { reason: 'a settlement journal of the item is corrected first' }]));
 }
 
 /** The open rows of valid invoices per item. */
@@ -353,8 +383,10 @@ export async function planCogsQueueLegacy(tx: Tx, scope: LegacyCogsScope = {}): 
   const baselines = await valuationBaselineDays(tx, [...new Set(queues.map((q) => q.inventoryItemId))]);
   const cancelled = queues.filter(isInvoiceCancelled).map((q) => queueRow(q, baselines.get(q.inventoryItemId)));
   const journals = await journalRows(tx, await findCancelledSettleJournals(tx, scope));
-  const revalued = itemsToRevalue(journals);
+  const items = byItem(queues);
+  const settling = [...items].filter(([itemId, rows]) => splitAtBaseline(rows, baselines.get(itemId)).since.length > 0).map(([itemId]) => itemId);
+  const holds = new Map([...await openValueErrors(tx, settling), ...itemsToRevalue(journals)]);
   const open: RepairPlanRow[] = [];
-  for (const [itemId, rows] of byItem(queues)) open.push(...await itemRows(tx, rows, baselines.get(itemId), revalued.has(itemId)));
+  for (const [itemId, rows] of items) open.push(...await itemRows(tx, rows, baselines.get(itemId), holds.get(itemId)));
   return [...cancelled, ...open, ...journals];
 }
