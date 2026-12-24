@@ -2,10 +2,10 @@
 // jalur salin-dari-lampiran-chat (MCP). Satu pintu validasi supaya aturan tidak bercabang.
 
 import fs from 'node:fs/promises';
-import type { PaymentRequestAttachment } from '@prisma/client';
+import type { PaymentRequestAttachment, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { BusinessError } from '../utils/errors';
-import { ATTACHMENT_MIME, detectMimeFromMagicBytes, getFullPath, saveAttachment } from '../utils/fileStorage';
+import { ATTACHMENT_MIME, deleteAttachment, detectMimeFromMagicBytes, getFullPath, saveAttachment } from '../utils/fileStorage';
 
 export const PR_MAX_FILE_SIZE = 5 * 1024 * 1024;
 export const PR_MAX_FILES_PER_REQUEST = 10;
@@ -26,6 +26,33 @@ export function cleanFileName(name: string): string {
   return (clean || 'lampiran').slice(0, 255);
 }
 
+/** Writes the audit row of a new attachment in the transaction that records it. */
+export type AttachmentAudit<T> = (tx: Prisma.TransactionClient, row: T) => Promise<unknown>;
+type StoredFile = Awaited<ReturnType<typeof saveAttachment>>;
+
+/**
+ * Stores a file and records it, together with its audit row when the caller brings one. The file is
+ * written before the transaction (compressing a photo takes seconds) and removed again when it fails.
+ */
+export async function storeAndRecord<T>(
+  file: IncomingPrFile,
+  record: (db: Prisma.TransactionClient, saved: StoredFile) => Promise<T>,
+  audit?: AttachmentAudit<T>,
+): Promise<T> {
+  const saved = await saveAttachment(file.buffer, file.originalname, file.mimetype);
+  try {
+    if (!audit) return await record(prisma, saved);
+    return await prisma.$transaction(async (tx) => {
+      const row = await record(tx, saved);
+      await audit(tx, row);
+      return row;
+    });
+  } catch (err) {
+    await deleteAttachment(saved.filePath);
+    throw err;
+  }
+}
+
 /**
  * Validasi (jumlah, ukuran, jenis via magic byte) lalu simpan. Pemanggil sudah memeriksa hak akses &
  * status editable. Melempar BusinessError (400) bila ada yang tidak valid; tidak menyimpan apa pun bila gagal.
@@ -35,6 +62,7 @@ export async function addPaymentRequestAttachments(
   scope: AttachmentScope,
   uploadedBy: string,
   files: IncomingPrFile[],
+  audit?: AttachmentAudit<PaymentRequestAttachment>,
 ): Promise<PaymentRequestAttachment[]> {
   if (files.length === 0) throw new BusinessError('Tidak ada file yang diupload.');
   const existing = await prisma.paymentRequestAttachment.count({ where: { paymentRequestId, scope } });
@@ -51,9 +79,8 @@ export async function addPaymentRequestAttachments(
   }
   const created: PaymentRequestAttachment[] = [];
   for (const f of files) {
-    const saved = await saveAttachment(f.buffer, f.originalname, f.mimetype);
     created.push(
-      await prisma.paymentRequestAttachment.create({
+      await storeAndRecord(f, (db, saved) => db.paymentRequestAttachment.create({
         data: {
           paymentRequestId,
           fileName: cleanFileName(f.originalname),
@@ -64,7 +91,7 @@ export async function addPaymentRequestAttachments(
           uploadedBy,
           scope,
         },
-      }),
+      }), audit),
     );
   }
   return created;
