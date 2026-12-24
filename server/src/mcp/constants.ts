@@ -7,7 +7,8 @@ export const ASSERTION_FUTURE_SKEW_SEC = 30;
 /** Nonce disimpan sampai ts + TTL + skew supaya replay di dalam jendela tetap tertolak. */
 export const NONCE_RETENTION_SEC = ASSERTION_TTL_SEC + ASSERTION_FUTURE_SKEW_SEC;
 
-export const ASSERTION_CHANNELS = ['whatsapp', 'telegram', 'panel', 'cli'] as const;
+/** jadwal: a call no person is chatting for. A label from the engine, except on a token of kind jadwal, which always has it. */
+export const ASSERTION_CHANNELS = ['whatsapp', 'telegram', 'panel', 'cli', 'jadwal'] as const;
 export type AssertionChannel = (typeof ASSERTION_CHANNELS)[number];
 
 /** Level AIRA per user. */
@@ -24,6 +25,8 @@ export const HANDLER_TIMEOUT_MS = 60_000;
 export const INTERNAL_JWT_TTL_SEC = 120;
 /** Default batas panggilan per menit per token. */
 export const DEFAULT_RATE_LIMIT_PER_MIN = 120;
+/** Unknown tokens answered 401 per address and minute; further ones get 429. A valid token is never counted. */
+export const WRONG_TOKEN_LIMIT_PER_MIN = 20;
 
 export const TOKEN_PREFIX = 'entmcp_';
 export const SECRET_PREFIX = 'entsig_';

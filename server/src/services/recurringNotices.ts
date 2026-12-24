@@ -10,6 +10,7 @@ import { BusinessError } from '../utils/errors';
 import { businessToday } from '../utils/businessDate';
 import { RECURRING_BACKLOG } from '../utils/recurringRules';
 import { notifyUsers } from './notificationService';
+import { PEOPLE_ONLY } from './serviceAccount';
 
 /** Notification types (client labels: shell notifications.types). */
 export const RECURRING_FAILED_NOTIFICATION = 'recurring_failed';
@@ -25,7 +26,7 @@ export interface PostedDueDay {
 
 async function financeUserIds(): Promise<string[]> {
   const users = await prisma.user.findMany({
-    where: { isActive: true, role: { in: ['Admin', 'Accountant'] } },
+    where: { ...PEOPLE_ONLY, isActive: true, role: { in: ['Admin', 'Accountant'] } },
     select: { id: true },
   });
   return users.map((u) => u.id);

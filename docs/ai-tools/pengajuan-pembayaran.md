@@ -26,7 +26,7 @@ Siapa yang memutuskan per tahap:
 - `SUBMITTED`: atasan langsung pengaju (snapshot `supervisorId`).
 - `PENDING_FINANCE`: user dengan izin `payment_request` edit (Keuangan). Pada tahap ini Keuangan menetapkan akun biaya per baris (`payreq_set_accounts` atau `lineAccounts` saat approve). Saat Keuangan menyetujui, sistem mencari aturan approval aktif documentType `PaymentRequest` dengan `minAmount` tertinggi yang ≤ total; ada → `PENDING_DIRECTOR` (`directorRole` dari aturan), tidak ada → `APPROVED`.
 - `PENDING_DIRECTOR`: role dari aturan (atau super-admin).
-- Tidak seorang pun, termasuk super-admin, boleh memproses pengajuannya sendiri.
+- Tidak seorang pun, termasuk super-admin, boleh memproses pengajuannya sendiri. Jadwal (AIRA Otomatis) tidak bisa membuat, memutus, membayar, atau mengatur akun pengajuan dana siapa pun: 403 `SERVICE_ACCOUNT_FIXED`.
 
 **Langkah AIRA yang umum:** `payreqtype_list` (pilih jenis) → `payreq_create` (draf) → `payreq_update` bila perlu → `payreq_submit` → pemantauan `payreq_get`/`payreq_list scope=approvals` → penyetuju `payreq_approve` / `payreq_reject` / `payreq_return` → Keuangan `payreq_pay`.
 
@@ -574,6 +574,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - 400 PR_INVOICE_NOT_OPEN: Invoice Pembelian tidak ditemukan, sudah lunas, draf, atau dibatalkan; kembalikan atau tolak pengajuannya
 - 400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya); kembalikan untuk direvisi (payreq_return)
 - 400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka
+- 403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal
 
 **Tool terkait:** [`payreq_reject`](#payreq_reject), [`payreq_return`](#payreq_return), [`payreq_set_accounts`](#payreq_set_accounts), [`payreq_pay`](#payreq_pay)
 
@@ -908,6 +909,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - 400 PR_INVOICE_REQUEST_INVALID: purchaseInvoiceId hanya untuk jenis VENDOR_PAYMENT, Supplier Invoice yang sama, invoiceAmount > 0, dan lines kosong
 - 400 PR_INVOICE_NOT_OPEN: Invoice Pembelian tidak ditemukan, sudah lunas, draf, atau dibatalkan
 - 400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya)
+- 403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa mengajukan dana; pengajuannya harus atas nama orang yang mempertanggungjawabkannya
 - 403 PR_INVOICE_FORBIDDEN: purchaseInvoiceId butuh izin melihat Invoice Pembelian (purchase_invoice view)
 - 400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka
 
@@ -1122,6 +1124,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - 400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya); ajukan ulang sebesar sisanya
 - 400 PAYMENT_ALLOCATION_AFTER_PAYMENT: paymentDate sebelum tanggal Invoice Pembelian
 - 400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka
+- 403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal
 
 **Tool terkait:** [`payreq_set_accounts`](#payreq_set_accounts), [`payreq_cancel_payment`](#payreq_cancel_payment), [`coa_flat`](akuntansi.md#coa_flat)
 
@@ -1177,6 +1180,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 - 400: Alasan wajib diisi (minimal 3 karakter)
 - 400: tidak berwenang / pengajuan sendiri
+- 403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal
 
 **Tool terkait:** [`payreq_approve`](#payreq_approve), [`payreq_return`](#payreq_return)
 
@@ -1232,6 +1236,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 - 400: Alasan wajib diisi
 - 400: tidak berwenang / pengajuan sendiri
+- 403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal
 
 **Tool terkait:** [`payreq_update`](#payreq_update), [`payreq_submit`](#payreq_submit)
 
@@ -1297,6 +1302,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - 400: akun bukan akun detail aktif
 - 400 PR_ACCRUED: beban sudah dibukukan; batalkan pengajuannya lalu ajukan ulang
 - 400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka
+- 403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal
 
 **Tool terkait:** [`coa_flat`](akuntansi.md#coa_flat), [`payreq_approve`](#payreq_approve), [`payreq_pay`](#payreq_pay)
 
@@ -1354,6 +1360,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 - 400: Tahap Keuangan diselesaikan dengan memposting
 - 400: bukan atasan yang berwenang / pertanggungjawaban sendiri
+- 403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal
 
 **Tool terkait:** [`payreq_settlement_return`](#payreq_settlement_return), [`payreq_settlement_post`](#payreq_settlement_post)
 
@@ -1486,6 +1493,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - 400 FISCAL_YEAR_MISSING: belum ada tahun buku untuk bulan belanja atau settlementDate
 - 400 PERIOD_LOCKED: settlementDate belum tiba, atau hari pertama periode terbuka belum tiba (period_lock_get)
 - 400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka
+- 403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal
 
 **Tool terkait:** [`payreq_settlement_preview`](#payreq_settlement_preview), [`payreq_settlement_cancel_posting`](#payreq_settlement_cancel_posting)
 
@@ -1582,6 +1590,10 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 **Efek pembukuan/stok:** Tidak ada efek GL/stok.
 
 **Teks konfirmasi:** KEMBALIKAN pertanggungjawaban uang muka {id}? Alasan: {reason}
+
+**Error umum**
+
+- 403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun pengajuan dana; itu harus dilakukan orang. Jangan dipanggil dari jadwal
 
 **Tool terkait:** [`payreq_settlement_save`](#payreq_settlement_save)
 

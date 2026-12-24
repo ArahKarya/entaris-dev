@@ -46,7 +46,7 @@ export const PARITY_TOOLS = {
     stf_mark_printed stf_update svc_create svc_delete svc_update tax_create_config tax_update_config tdn_link wh_create wh_update
   `),
   writeDraft: names(`
-    appr_request_create appr_resubmit att_upload crm_activity_create crm_contact_create crm_contact_update crm_followup_settle crm_party_profile_update ga_veh_create_service_request ga_veh_create_tax_request
+    appr_request_create appr_resubmit appr_withdraw att_upload crm_activity_create crm_contact_create crm_contact_update crm_followup_settle crm_party_profile_update ga_veh_create_service_request ga_veh_create_tax_request
     gm_wo_create gmr_create gmr_create_from_wo gmr_submit gmr_update inq_create inq_update kas_buat_draft_dari_baris kas_draft_buang kas_draft_tambah_baris kas_draft_ubah_baris kas_draft_ubah_header
     payreq_attachment_add payreq_create payreq_settlement_save payreq_settlement_submit payreq_submit payreq_update po_create po_delete po_submit po_update prod_draft_create prod_draft_delete prod_draft_update
     proforma_create proforma_update quot_create quot_update recon_add_items recon_create recon_delete recon_match recon_unmatch so_create so_update tdn_create tdn_update

@@ -6,13 +6,15 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
 import { submitPurchaseInvoiceInTx } from './purchaseInvoiceSubmit';
+import { PI_MATCH_APPROVAL_NOTE_REQUIRED } from './purchaseInvoiceMatch';
 import { submitProductionRunInTx } from './productionRunSubmit';
 import { submitSalesReturnInTx } from './salesReturnSubmit';
 import { submitDeliveryOrderInTx } from './deliveryOrderSubmit';
 import { submitPurchaseReturnInTx } from './purchaseReturnSubmit';
 import { applyPurchaseOrderApprovalDecisionInTx } from './purchaseOrderSubmit';
 import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesReturnSchema, CreateDeliveryOrderSchema, UpdateProductionRunSchema, RevisePurchaseInvoiceSchema, CreatePurchaseReturnSchema, CloseInvoiceRemainderSchema } from '../utils/schemas';
-import { notifyUsers } from './notificationService';
+import { notifyApprovalFailed } from './approvalFailureNotice';
+import { GATED_LABELS } from './approvalGate';
 import { editProductionRunInTx } from './productionRunEdit';
 import { REVISION_PREVIEW_MISSING, revisePurchaseInvoiceInTx } from './purchaseInvoiceRevise';
 import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, recordDraftError, returnDraftToEditable } from './productionRunDraft';
@@ -21,6 +23,7 @@ import { closeInvoiceRemainderInTx } from './arAdjustment';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { assertCanDecide, assertPersonDecides, SELF_DECISION_AUDIT_ACTION } from './approvalAuthority';
+import { notifyRequester } from './approvalNotice';
 import { isFromAgent } from './approvalOrigin';
 import type { OriginWarning } from '../mcp/originState';
 import {
@@ -79,7 +82,7 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     assertPersonDecides(request, input.via);
     // E7-R2: who may decide, before the AIRA branch, the claim and any document lock. The note is the
     // reason a super-admin gives to decide their own request.
-    const { selfDecisionReason } = await assertCanDecide(prisma, request, actorUserId, { reason: note });
+    const { selfDecisionReason } = await assertCanDecide(prisma, request, actorUserId, { reason: note, refuses: action !== 'approve' });
     const recordSelf = (status: string) => (selfDecisionReason
       ? afterDecision(() => recordSelfDecision(request, action, status, actorUserId, selfDecisionReason))
       : Promise.resolve());
@@ -100,6 +103,7 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     if (action === 'approve') {
       const createdDoc = await approveInTx(request, actorUserId, note, progress).catch(async (error: unknown) => {
         await keepDraftError(request, error);
+        await tellAgentsRequester(request, error);
         throw error;
       });
       await recordSelf('Approved');
@@ -160,6 +164,14 @@ async function keepDraftError(request: ApprovalRequest, error: unknown): Promise
   if (request.documentType !== 'ProductionRun' || !(error instanceof BusinessError) || error.code === STALE_STATUS) return;
   await recordDraftError(prisma, { approvalRequestId: request.id }, error.message)
     .catch((err) => logger.error({ err, requestId: request.id }, 'decideApproval: reason not stored on the production draft'));
+}
+
+// The same reason for the person whose agent asked for the document: nobody watches an agent's screen.
+// Not told: a lost claim, and what the approver settles (a right they lack, the note the price match asks for).
+async function tellAgentsRequester(request: ApprovalRequest, error: unknown): Promise<void> {
+  if (!isFromAgent(request) || !(error instanceof BusinessError)) return;
+  if (error.status === 403 || [STALE_STATUS, PI_MATCH_APPROVAL_NOTE_REQUIRED].includes(error.code ?? '')) return;
+  await notifyApprovalFailed(request, `Pengajuan ${(GATED_LABELS as Record<string, string>)[request.documentType] ?? 'dokumen'}`, error.message);
 }
 
 // Document effects of an approval. null = status-only request (no payload, no PO).
@@ -336,8 +348,7 @@ async function afterApprove(request: ApprovalRequest, createdDoc: CreatedDoc | n
     }
   }
 
-  await notifyUsers(prisma, {
-    userIds: [request.requestedBy],
+  await notifyRequester(request, {
     type: 'approval_approved',
     title: 'Pengajuan Anda disetujui',
     message: createdDoc && isEditDocumentType(request.documentType)
@@ -354,8 +365,7 @@ async function afterReject(
   request: ApprovalRequest, action: 'reject' | 'revise', decided: RejectOutcome, actorUserId: string, note: string,
 ): Promise<void> {
   if (decided.status === 'Rejected') {
-    await notifyUsers(prisma, {
-      userIds: [request.requestedBy],
+    await notifyRequester(request, {
       type: 'approval_rejected',
       title: 'Pengajuan ditolak',
       message: decided.draftReturned
@@ -366,8 +376,7 @@ async function afterReject(
     logger.info({ requestId: request.id, by: actorUserId }, 'Approval rejected');
     return;
   }
-  await notifyUsers(prisma, {
-    userIds: [request.requestedBy],
+  await notifyRequester(request, {
     type: 'approval_revision',
     title: 'Pengajuan perlu revisi',
     message: `Pengajuan perlu revisi: ${note}`,

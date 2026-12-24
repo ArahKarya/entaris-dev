@@ -128,6 +128,16 @@ export function documentRequestOf(data: unknown): string | undefined {
 }
 
 /**
+ * Request a document still waits on, from a tool's answer (structuredContent): `approvalRequestId` in
+ * the document, or the 202 above. A posted production draft keeps the id of the request that posted it.
+ */
+export function waitingDocumentRequest(answer: Record<string, unknown>): string | undefined {
+  const data = answer.data && typeof answer.data === 'object' ? answer.data as Record<string, unknown> : {};
+  if (typeof data.approvalRequestId === 'string' && data.approvalRequestId && data.status !== 'Posted') return data.approvalRequestId;
+  return answer.diteruskan_ke_persetujuan === true && typeof answer.approvalId === 'string' ? answer.approvalId : undefined;
+}
+
+/**
  * `complete: false` marks an answer that was cut. `ulangi_dengan` holds the only arguments to change to
  * read on, after a cut and after a full page alike.
  */

@@ -11,16 +11,19 @@ import { validateBody } from '../../utils/validate';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { localDayRange } from '../../utils/listQuery';
 import { listTools } from '../../ai/registry';
-import { DEFAULT_RATE_LIMIT_PER_MIN } from '../../mcp/constants';
+import { TOOLSETS } from '../../ai/types';
 import { getEngineConfig } from '../../services/chat/config';
 import { signConsoleTicket } from '../../services/chat/consoleTicket';
 import {
-  assertRegisteredActor,
-  createMcpToken,
+  issueMcpToken,
   revokeMcpToken,
   rotateSigningSecret,
   toPublicToken,
+  updateMcpToken,
+  type PublicMcpToken,
 } from '../../mcp/tokenService';
+import { rejectRequestsOfToken, waitingRequestsByToken } from '../../mcp/tokenRequests';
+import { listTokenPeople, reachesSuperAdmin, superAdminsAmong, unconfirmedSuperAdmins } from '../../mcp/tokenLimits';
 import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
 import { resolveUncertainCall } from '../../mcp/retry';
 import { listAiraSwitches, maySetAiraSwitch, setAiraSwitch } from '../../services/airaSwitches';
@@ -109,33 +112,59 @@ const futureDate = z
   .datetime({ offset: true })
   .refine((v) => new Date(v).getTime() > Date.now(), { message: 'Tanggal kedaluwarsa harus di masa depan.' });
 
+const userId = z.string().min(1).max(64);
+/** What both forms may send (mcp/tokenLimits.ts); a field left out keeps its value or gets the default of a new token. */
+const limitFields = {
+  defaultActorUserId: userId.nullable().optional(),
+  expiresAt: futureDate.transform((v) => new Date(v)).nullable().optional(),
+  allUsers: z.boolean().optional(),
+  allowPrivileged: z.boolean().optional(),
+  allowedUserIds: z.array(userId).max(500).optional(),
+  maxTier: z.enum(['read', 'standard']).nullable().optional(),
+  allowedToolsets: z.array(z.enum(TOOLSETS)).max(TOOLSETS.length).optional(),
+  rateLimitPerMin: z.number().int().min(1).max(6000).optional(),
+};
+
 const CreateTokenSchema = z.object({
   name: z.string().trim().min(1, 'Nama token wajib diisi.').max(80),
-  defaultActorUserId: z.string().min(1).max(64).nullish(),
-  expiresAt: futureDate.nullish(),
-  rateLimitPerMin: z.number().int().min(1).max(6000).optional(),
+  tokenKind: z.enum(['banyak_orang', 'satu_orang', 'jadwal']).optional(),
+  ...limitFields,
 });
 
 const PatchTokenSchema = z
-  .object({
-    name: z.string().trim().min(1).max(80).optional(),
-    defaultActorUserId: z.string().min(1).max(64).nullable().optional(),
-    expiresAt: futureDate.nullable().optional(),
-    rateLimitPerMin: z.number().int().min(1).max(6000).optional(),
-  })
+  .object({ name: z.string().trim().min(1).max(80).optional(), ...limitFields })
   .refine((b) => Object.keys(b).length > 0, { message: 'Minimal satu field harus diisi.' });
 
-const withActorName = async <T extends { defaultActorUserId: string | null }>(rows: T[]) => {
-  const ids = [...new Set(rows.map((r) => r.defaultActorUserId).filter((x): x is string => !!x))];
+/** With names, whether the token acts as a super-admin, and who on it waits for a super-admin to confirm; by the roles of today. */
+const withNames = async (rows: PublicMcpToken[]) => {
+  const ids = [...new Set(rows.flatMap((r) => [r.createdById, ...r.allowedUserIds, ...(r.defaultActorUserId ? [r.defaultActorUserId] : [])]))];
   const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } }) : [];
+  const superAdmins = await superAdminsAmong(ids, prisma);
   const names = new Map(users.map((u) => [u.id, u.fullName]));
-  return rows.map((r) => ({ ...r, defaultActorName: r.defaultActorUserId ? (names.get(r.defaultActorUserId) ?? null) : null }));
+  return rows.map((r) => ({
+    ...r,
+    actsAsSuperAdmin: reachesSuperAdmin(r, superAdmins),
+    unconfirmedSuperAdmins: unconfirmedSuperAdmins(r, superAdmins).map((id) => names.get(id) ?? id),
+    createdByName: names.get(r.createdById) ?? null,
+    defaultActorName: r.defaultActorUserId ? (names.get(r.defaultActorUserId) ?? null) : null,
+    allowedUsers: r.allowedUserIds.map((id) => ({ id, fullName: names.get(id) ?? null })),
+  }));
 };
+
+// Whom a token can be made for, and whether this person may choose a super-admin among them.
+router.get('/token-people', async (req: AuthRequest, res) => {
+  try {
+    return res.json({ data: await listTokenPeople(), canChooseSuperAdmin: await maySetAiraSwitch(req.user!) });
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /ai/mcp/token-people', 'Gagal mengambil daftar pengguna AIRA.');
+  }
+});
 
 router.get('/tokens', async (_req, res) => {
   try {
     const rows = await prisma.mcpToken.findMany({ orderBy: { createdAt: 'desc' } });
-    return res.json(await withActorName(rows.map(toPublicToken)));
+    const waiting = await waitingRequestsByToken(rows.map((r) => r.id));
+    return res.json((await withNames(rows.map(toPublicToken))).map((r) => ({ ...r, waitingRequests: waiting.get(r.id) ?? 0 })));
   } catch (error) {
     return handleRouteError(res, error, 'GET /ai/mcp/tokens', 'Gagal mengambil daftar token.');
   }
@@ -145,45 +174,34 @@ router.post('/tokens', async (req: AuthRequest, res) => {
   const body = validateBody(CreateTokenSchema, req.body, res);
   if (!body) return;
   try {
-    const created = await createMcpToken({
-      name: body.name,
-      defaultActorUserId: body.defaultActorUserId ?? null,
-      expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
-      rateLimitPerMin: body.rateLimitPerMin ?? DEFAULT_RATE_LIMIT_PER_MIN,
-      createdById: req.user!.userId,
-    });
+    const created = await issueMcpToken(body, req.user!);
     // token + signingSecret: ditampilkan SEKALI. Tidak disimpan dalam bentuk terbaca.
-    return res.status(201).json({ ...created.record, token: created.token, signingSecret: created.signingSecret });
+    return res.status(201).json({ ...(await withNames([created.record]))[0], token: created.token, signingSecret: created.signingSecret });
   } catch (error) {
     return handleRouteError(res, error, 'POST /ai/mcp/tokens', 'Gagal membuat token MCP.');
   }
 });
 
-router.patch('/tokens/:id', async (req, res) => {
+router.patch('/tokens/:id', async (req: AuthRequest, res) => {
   const body = validateBody(PatchTokenSchema, req.body, res);
   if (!body) return;
   try {
-    const id = req.params.id as string;
-    const existing = await prisma.mcpToken.findUnique({ where: { id } });
-    if (!existing) throw new BusinessError('Token MCP tidak ditemukan.');
-    if (existing.revokedAt) throw new BusinessError('Token sudah dicabut dan tidak dapat diubah.');
-    if (body.defaultActorUserId) await assertRegisteredActor(body.defaultActorUserId);
-    const data: Prisma.McpTokenUncheckedUpdateInput = {
-      ...(body.name !== undefined && { name: body.name }),
-      ...(body.defaultActorUserId !== undefined && { defaultActorUserId: body.defaultActorUserId }),
-      ...(body.expiresAt !== undefined && { expiresAt: body.expiresAt ? new Date(body.expiresAt) : null }),
-      ...(body.rateLimitPerMin !== undefined && { rateLimitPerMin: body.rateLimitPerMin }),
-    };
-    const saved = await prisma.mcpToken.update({ where: { id }, data });
-    return res.json((await withActorName([toPublicToken(saved)]))[0]);
+    return res.json((await withNames([await updateMcpToken(req.params.id as string, body, req.user!)]))[0]);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ai/mcp/tokens/:id', 'Gagal mengubah token MCP.');
   }
 });
 
+const RevokeSchema = z.object({ rejectRequests: z.boolean().optional() });
+
+// With `rejectRequests`, also rejects what the token asked for and still waits. The token is revoked
+// first, and stays so whatever becomes of the requests: `requests.failed` names those left.
 const revoke = async (req: AuthRequest, res: import('express').Response) => {
+  const body = validateBody(RevokeSchema, req.body ?? {}, res);
+  if (!body) return;
   try {
-    return res.json(await revokeMcpToken(req.params.id as string));
+    const token = await revokeMcpToken(req.params.id as string);
+    return res.json(body.rejectRequests ? { ...token, requests: await rejectRequestsOfToken(token, req.user!) } : token);
   } catch (error) {
     return handleRouteError(res, error, 'revoke /ai/mcp/tokens/:id', 'Gagal mencabut token MCP.');
   }
@@ -191,9 +209,9 @@ const revoke = async (req: AuthRequest, res: import('express').Response) => {
 router.delete('/tokens/:id', revoke);
 router.post('/tokens/:id/revoke', revoke);
 
-router.post('/tokens/:id/rotate-secret', async (req, res) => {
+router.post('/tokens/:id/rotate-secret', async (req: AuthRequest, res) => {
   try {
-    const r = await rotateSigningSecret(req.params.id as string);
+    const r = await rotateSigningSecret(req.params.id as string, req.user!);
     return res.json({ ...r.record, signingSecret: r.signingSecret });
   } catch (error) {
     return handleRouteError(res, error, 'POST /ai/mcp/tokens/:id/rotate-secret', 'Gagal memutar signing secret.');

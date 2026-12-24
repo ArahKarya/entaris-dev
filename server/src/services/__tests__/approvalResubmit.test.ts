@@ -158,7 +158,7 @@ describe('resubmitAmount', () => {
 });
 
 describe('applyResubmit', () => {
-  const ORIGIN = { via: null, mcpTokenId: null, mcpTool: null, channel: null, ref: null };
+  const ORIGIN = { via: null, mcpTokenId: null, mcpTool: null, channel: null, ref: null, scheduledBy: null };
   const fakeDb = (count: number, row: unknown = { id: 'req-1', status: 'Pending' }) => {
     const updateMany = vi.fn(async () => ({ count }));
     const findUniqueOrThrow = vi.fn(async () => row);

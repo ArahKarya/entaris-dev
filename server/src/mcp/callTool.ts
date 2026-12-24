@@ -14,15 +14,19 @@ import {
 } from './callLog';
 import type { ActorContext } from './context';
 import { callHandler, ArgsError, missingRequired, validateArgs } from './execute';
-import { findBadIds, formatBadIds } from './idShape';
+import { findBadIds, formatBadIds, isEntityId } from './idShape';
 import { findMissingIds, formatMissingIds } from './idExists';
 import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './meta';
+import { nextStepsFor } from './nextSteps';
+import { IDEMPOTENT_REPLAY } from './resentCalls';
 import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
+import { closeBeforeRun, reopenAfterRefusal, replaceLate } from './replaceCall';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
 import { neutralizeDeep } from './resultSource';
-import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
+import { APPROVAL_LIST_TOOL, approvedTwinWarning, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, replacedBy, sameRequestMessage, settleRecorded, warningFor } from './retry';
+import { takesReplaces } from './schema';
 import { allowedToolsFor, asksDocumentApproval, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
@@ -43,6 +47,8 @@ interface Outcome {
   approvalId?: string;
   error?: string;
   card?: CardHint;
+  /** For `peringatan`. */
+  warning?: string;
   /** id baris mcp_call_logs bila sudah ditulis runDomainTool. */
   logId?: string;
 }
@@ -60,12 +66,13 @@ function toCallToolResult(r: AgentResult): CallToolResult {
 const isUsableKey = (v: unknown): v is string => typeof v === 'string' && v.length >= 1 && v.length <= 100;
 
 /**
- * Arguments of a tool in panggil_tool; the two retry arguments also count beside `args`. A key there
+ * Arguments of a tool in panggil_tool; those about the call itself also count beside `args`. A key there
  * that cannot be used is ignored, as before it counted: some engines fill unused fields with null.
  */
 function innerArgs(outer: Record<string, unknown>): Record<string, unknown> {
-  const { idempotencyKey, sudahDicek } = outer;
-  return { ...(isUsableKey(idempotencyKey) ? { idempotencyKey } : {}), ...(sudahDicek === undefined ? {} : { sudahDicek }), ...(isPlainObject(outer.args) ? outer.args : {}) };
+  const { idempotencyKey, sudahDicek, menggantikan, memangKembar } = outer;
+  const aboutCall = Object.fromEntries(Object.entries({ sudahDicek, menggantikan, memangKembar }).filter(([, v]) => v !== undefined));
+  return { ...(isUsableKey(idempotencyKey) ? { idempotencyKey } : {}), ...aboutCall, ...(isPlainObject(outer.args) ? outer.args : {}) };
 }
 
 /** The result as the agent may read it: text from the data cannot pose as an identity block or turn marker. */
@@ -143,11 +150,12 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
 }
 
 async function runMeta(ctx: CallContext, name: string, args: Record<string, unknown>): Promise<AgentResult> {
-  const allowed = await allowedToolsFor({ role: ctx.actor.role, airaTier: ctx.actor.airaTier, groupFloor: ctx.actor.groupFloor });
+  const allowed = await allowedToolsFor(ctx.actor);
   if (name === 'cari_tool') return fromMeta(cariTool(allowed, args));
   if (name === 'dokumen_tool') return fromMeta(dokumenTool(args, new Set(allowed.map((a) => a.tool.name))));
   const channel: IdentityChannel = ctx.actor.channel ?? 'cli';
-  const identity = await buildIdentityBlock(ctx.actor.id, { channel, groupFloor: ctx.actor.groupFloor }).catch(() => null);
+  const { groupFloor, maxTier, toolsets } = ctx.actor;
+  const identity = await buildIdentityBlock(ctx.actor.id, { channel, groupFloor, maxTier, toolsets }).catch(() => null);
   return fromMeta(whoami(ctx.actor, ctx.token.name, allowed, identity?.text));
 }
 
@@ -158,6 +166,10 @@ interface CheckedCall {
   idempotencyKey?: string;
   /** The agent says it checked the data of an earlier uncertain call. */
   checked: boolean;
+  /** `menggantikan`: the person's own request this call takes the place of. */
+  replaces?: string;
+  /** `memangKembar`: an identical request on purpose. */
+  intendedTwin: boolean;
 }
 
 /** Refusal of something an option of the Admin leaves to people, with the screen where they do it. */
@@ -185,18 +197,29 @@ async function checkDomainCall(
   const verdict = await decideCall(entry, ctx.actor, rawArgs);
   if (verdict.decision === 'deny') {
     if (verdict.reason === 'human_only') return { ok: false, risk: tool.risk, outcome: humanOnlyOutcome(verdict.lock) };
+    const { airaTier, groupFloor, maxTier, toolsets = [] } = ctx.actor;
+    const byToken = airaTier !== 'read' && maxTier === 'read' ? ', dibatasi oleh token ini' : '';
     const msg = verdict.reason === 'tier'
-      ? `Level akses AIRA Anda (${effectiveUserTier(ctx.actor.airaTier, ctx.actor.groupFloor)}) hanya mengizinkan tool baca. Tool '${name}' bersifat ${tool.risk}.`
-      : `Akses ditolak: peran ${ctx.actor.role} tidak memiliki izin untuk '${name}' (modul ${tool.module}).`;
+      ? `Level akses AIRA Anda (${effectiveUserTier(airaTier, groupFloor, maxTier)}${byToken}) hanya mengizinkan tool baca. Tool '${name}' bersifat ${tool.risk}.`
+      : verdict.reason === 'toolset'
+        ? `Token ini hanya boleh memakai toolset ${toolsets.join(', ')}. Tool '${name}' ada di toolset ${tool.toolset ?? 'lain'}. Beri tahu pengguna; Admin bisa mengubah batas token di Pengaturan > AIRA (MCP).`
+        : `Akses ditolak: peran ${ctx.actor.role} tidak memiliki izin untuk '${name}' (modul ${tool.module}).`;
     return { ok: false, risk: tool.risk, outcome: { result: errorResult(msg), decision: 'denied', error: verdict.reason } };
   }
   if (verdict.decision === 'retry') {
     return { ok: false, risk: tool.risk, outcome: { result: errorResult('Tidak dijalankan: pilihan pengaman AIRA sedang tidak terbaca. Coba lagi sebentar; bila berulang hubungi admin.'), decision: 'error', httpStatus: 503, error: 'guards_unreadable' } };
   }
 
-  const { idempotencyKey, sudahDicek, ...args } = rawArgs;
+  const { idempotencyKey, sudahDicek, menggantikan, memangKembar, ...args } = rawArgs;
   if (idempotencyKey !== undefined && !isUsableKey(idempotencyKey)) {
     return { ok: false, risk: tool.risk, outcome: { result: errorResult('idempotencyKey harus teks 1-100 karakter.'), decision: 'error', httpStatus: 400, error: 'bad_idempotency_key' } };
+  }
+  const replaces = tool.risk === 'read' || menggantikan === null || menggantikan === '' ? undefined : menggantikan;
+  if (replaces !== undefined && !(typeof replaces === 'string' && isEntityId(replaces))) {
+    return { ok: false, risk: tool.risk, outcome: { result: errorResult('menggantikan harus approvalId permintaan Anda sendiri (lihat appr_requests_list dengan mine: true).'), decision: 'error', httpStatus: 400, error: 'bad_replaced_id' } };
+  }
+  if (replaces !== undefined && !takesReplaces(tool)) {
+    return { ok: false, risk: tool.risk, outcome: { result: errorResult(`Tidak dijalankan: ${name} tidak menerima menggantikan, dan tidak ada permintaan yang ditutup. Kirim lagi tanpa argumen itu; permintaan sendiri yang batal ditarik dengan appr_withdraw.`), decision: 'error', httpStatus: 400, error: 'replaces_not_allowed' } };
   }
   const missing = missingRequired(tool, args);
   if (missing.length) {
@@ -213,7 +236,13 @@ async function checkDomainCall(
   if (badIds.length) {
     return { ok: false, risk: tool.risk, outcome: { result: errorResult(`Argumen tidak valid: ${formatBadIds(badIds)}.`), decision: 'error', httpStatus: 400, error: 'invalid_id' } };
   }
-  return { ok: true, call: { entry, verdict, args, idempotencyKey: tool.risk === 'read' ? undefined : idempotencyKey, checked: String(sudahDicek) === 'true' } };
+  return {
+    ok: true,
+    call: {
+      entry, verdict, args, idempotencyKey: tool.risk === 'read' ? undefined : idempotencyKey, checked: String(sudahDicek) === 'true',
+      replaces, intendedTwin: String(memangKembar) === 'true',
+    },
+  };
 }
 
 /** Separate from checkDomainCall: a repeated delete gets its first answer, not "ID not found". */
@@ -243,7 +272,7 @@ function withFields(result: AgentResult, fields: Record<string, unknown>): Agent
 }
 
 /** Answer to a key that was used before. Nothing runs. */
-async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' }>, name: string, readTool: string): Promise<Outcome> {
+async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, { kind: 'claimed' }>, { name, args, readTool, replaces }: { name: string; args: Record<string, unknown>; readTool: string; replaces?: string }): Promise<Outcome> {
   if (claim.kind === 'reused') {
     const message = 'idempotencyKey ini sudah Anda pakai untuk tool atau argumen lain. Tidak ada yang dijalankan. Pakai kunci baru untuk transaksi baru, atau kirim ulang panggilan lama persis seperti semula.';
     return { result: errorResult(message, { code: 'IDEMPOTENCY_KEY_REUSED' }), decision: 'denied', httpStatus: 409, error: 'idempotency_key_reused' };
@@ -261,12 +290,22 @@ async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' 
       if (claim.row.decision === 'inflight') await finishClaimed(claim.row.id, { decision: 'uncertain', durationMs: claim.row.durationMs, error: PROCESS_LOST });
       return { result: needsCheckResult({ error: 'Hasil panggilan ini belum pasti; tidak dijalankan lagi.', readTool, keyed: true }), decision: 'error', httpStatus: 409, error: 'needs_check' };
     }
-    const { result } = withCard(name, { result: fate.result, decision: fate.decision });
+    const { result } = await withExtras(ctx, name, args, { result: fate.result, decision: fate.decision });
     await settleRecorded(claim.row, { ...fate, result });
-    stored = result.structured;
+    stored = { ...result.structured, ...replacedBy(claim.row.resultJson) };
+  }
+  if (replaces && stored?.menggantikan !== replaces) {
+    const first = typeof stored?.approvalId === 'string' ? stored.approvalId : claim.row.approvalId;
+    try {
+      stored = await replaceLate(ctx, name, { rowId: claim.row.id, stored: stored ?? { ok: true }, first, replaces });
+    } catch (err) {
+      if (!(err instanceof BusinessError)) throw err;
+      const message = `${err.message} Panggilan pertama dengan idempotencyKey ini tetap berlaku${first ? ` (approvalId ${first}); bila tidak diperlukan, tarik dengan appr_withdraw` : ''}.`;
+      return { result: errorResult(message, { code: err.code, ...(first ? { approvalId: first } : {}) }), decision: 'denied', httpStatus: err.status, error: err.code ?? err.message };
+    }
   }
   const body = { ...(stored ?? { ok: true }), replayed: true };
-  return { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: 'idempotent_replay' };
+  return { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: IDEMPOTENT_REPLAY };
 }
 
 interface LookBack {
@@ -298,10 +337,10 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
   const started = Date.now();
   const checked = await checkDomainCall(ctx, name, rawArgs);
   if (!checked.ok) return { risk: checked.risk, outcome: checked.outcome };
-  const { entry, args, idempotencyKey } = checked.call;
+  const { entry, args, idempotencyKey, replaces } = checked.call;
   const { tool } = entry;
   if (tool.risk === 'read') {
-    return { risk: tool.risk, outcome: withCard(name, (await missingIdOutcome(entry, args)) ?? (await execute(ctx, checked.call))) };
+    return { risk: tool.risk, outcome: await withExtras(ctx, name, args, (await missingIdOutcome(entry, args)) ?? (await execute(ctx, checked.call))) };
   }
 
   if (checked.call.verdict.keyRequired && !idempotencyKey) {
@@ -320,16 +359,17 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
     ref: ctx.actor.ref ?? null,
   };
   // What such a route records first is a request for approval, not the document.
-  const readTool = (await asksDocumentApproval(ctx.actor.role, name)) ? APPROVAL_LIST_TOOL : readToolFor(tool);
+  const documentRequest = await asksDocumentApproval(ctx.actor.role, name);
+  const readTool = documentRequest ? APPROVAL_LIST_TOOL : readToolFor(tool);
   let rowId: string | undefined;
   if (idempotencyKey) {
-    const claim = await claimIdempotency({ ...log, decision: 'inflight', idempotencyKey });
-    if (claim.kind !== 'claimed') return { risk: tool.risk, outcome: await answerSeenKey(claim, name, readTool) };
+    const claim = await claimIdempotency({ ...log, decision: 'inflight', idempotencyKey, ...(replaces ? { resultJson: { menggantikan: replaces } } : {}) });
+    if (claim.kind !== 'claimed') return { risk: tool.risk, outcome: await answerSeenKey(ctx, claim, { name, args, readTool, replaces }) };
     rowId = claim.logId;
   }
 
   const finish = async (raw: Outcome): Promise<DomainRun> => {
-    const o = withCard(name, raw);
+    const o = await withExtras(ctx, name, args, raw);
     if (rowId && idempotencyKey && o.result.isError && o.decision !== 'uncertain') {
       // Penolakan pasti: lepas klaim, catat sebagai baris biasa.
       await releaseClaim(rowId);
@@ -360,28 +400,48 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
 
   if (!rowId && checked.call.verdict.decision === 'execute') rowId = await openCall({ ...log, decision: 'inflight' });
   const routeKey = rowId && routeKeyOf({ id: rowId, actorUserId: ctx.actor.id, idempotencyKey: idempotencyKey ?? null });
-  const outcome = await execute(ctx, checked.call, { routeKey, readTool });
-  const peringatan = outcome.result.isError ? undefined : [past.afterCheck, warningFor(past.earlier, readTool)].filter(Boolean).join(' ');
+  const outcome = await execute(ctx, checked.call, { routeKey, readTool, documentRequest });
+  const peringatan = outcome.result.isError ? undefined : [past.afterCheck, warningFor(past.earlier, readTool), outcome.warning].filter(Boolean).join(' ');
   return finish(peringatan ? { ...outcome, result: withFields(outcome.result, { peringatan }) } : outcome);
 }
 
-/** The outcome as the agent may read it, with its card. */
-function withCard(name: string, o: Outcome): Outcome {
-  const result = neutralized(o.result);
-  const card = result.isError ? null : buildCard(name, result.structured);
-  return card ? { ...o, card, result: withFields(result, { card }) } : { ...o, result };
+/** The outcome as the agent may read it; one that is not a refusal also gets its card and `langkah_berikutnya`. */
+async function withExtras(ctx: CallContext, name: string, args: Record<string, unknown>, raw: Outcome): Promise<Outcome> {
+  const o = { ...raw, result: neutralized(raw.result) };
+  if (o.result.isError) return o;
+  const card = buildCard(name, o.result.structured);
+  const steps = await nextStepsFor({ actor: ctx.actor, tool: name, args, answer: o.result.structured });
+  if (!card && steps.length === 0) return o;
+  const fields = { ...(card ? { card } : {}), ...(steps.length ? { langkah_berikutnya: steps } : {}) };
+  return { ...o, ...(card ? { card } : {}), result: withFields(o.result, fields) };
+}
+
+const CLOSED_ALREADY = 'Permintaan lama yang digantikan sudah ditarik. Perbaiki panggilan ini lalu kirim lagi.';
+
+interface RunOptions {
+  routeKey?: string;
+  readTool?: string;
+  /** The route makes a request for the document, and closes the replaced one in the same transaction. */
+  documentRequest?: boolean;
 }
 
 /** Queues the call or runs its route. Never throws; an outcome nobody knows is `uncertain`. */
-async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idempotencyKey }: CheckedCall, { routeKey, readTool }: { routeKey?: string; readTool?: string } = {}): Promise<Outcome> {
+async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idempotencyKey, replaces, intendedTwin }: CheckedCall, { routeKey, readTool, documentRequest }: RunOptions = {}): Promise<Outcome> {
   const queued = verdict.decision === 'queue';
   const uncertain = (error: string, res?: { status: number; structured: Record<string, unknown> }): Outcome => ({
     result: needsCheckResult({
-      error, readTool: queued ? APPROVAL_LIST_TOOL : readTool ?? readToolFor(tool), keyed: !!idempotencyKey, extra: res?.structured,
+      error, readTool: queued ? APPROVAL_LIST_TOOL : readTool ?? readToolFor(tool), keyed: !!idempotencyKey, extra: { ...res?.structured, ...(replaces ? { menggantikan: replaces } : {}) },
       ...(queued || res ? {} : { lead: MAY_STILL_RUN }),
     }),
     decision: 'uncertain', httpStatus: res?.status, error,
   });
+  const closedBefore = !!replaces && !queued && !documentRequest;
+  let tookPlace = false;
+  // The replaced request stays closed after a sure refusal, and the answer says so.
+  const refusedAfterClosing = async (r: AgentResult): Promise<AgentResult> => {
+    if (tookPlace) await reopenAfterRefusal(replaces!);
+    return { ...r, structured: { ...r.structured, menggantikan: replaces, petunjuk: CLOSED_ALREADY }, text: `${r.text} ${CLOSED_ALREADY}` };
+  };
   try {
     if (queued) {
       const q = await queueToolCall({
@@ -390,29 +450,41 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
         tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, ref: ctx.actor.ref,
         ...(idempotencyKey ? { idempotencyKey } : {}),
         ...(verdict.heldBy ? { heldBy: verdict.heldBy } : {}),
+        ...(replaces ? { replaces } : {}),
+        ...(intendedTwin ? { intendedTwin } : {}),
       });
-      return { result: pendingApproval(q.approvalId, q.confirm, verdict.heldBy), decision: 'queued', approvalId: q.approvalId };
+      const result = withFields(pendingApproval(q.approvalId, q.confirm, q.heldBy), {
+        ...(q.expiresAt ? { berlaku_sampai: q.expiresAt } : {}),
+        ...(replaces ? { menggantikan: replaces } : {}),
+        ...(q.sameAs ? { sudah_diajukan: true, message: sameRequestMessage(q.sameAs) } : {}),
+      });
+      return { result, decision: 'queued', approvalId: q.approvalId, ...(q.approvedTwin ? { warning: approvedTwinWarning(q.approvedTwin) } : {}) };
     }
+
+    if (closedBefore) tookPlace = await closeBeforeRun(ctx, tool.name, replaces);
 
     const res = await callHandler({
       tool, args,
       actor: { id: ctx.actor.id, role: ctx.actor.role },
       tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, idempotencyKey: routeKey,
+      replaces: documentRequest ? replaces : undefined,
     });
-    const formatted = formatHandlerResult(res, undefined, { tool, args });
-    const error = res.ok ? undefined : String(formatted.structured.error ?? '');
+    const answer = formatHandlerResult(res, undefined, { tool, args });
+    const error = res.ok ? undefined : String(answer.structured.error ?? '');
     const code = res.body.kind === 'json' && isPlainObject(res.body.data) ? res.body.data.code : undefined;
     if (tool.risk !== 'read' && !res.ok && isUncertainFailure(res.status, typeof code === 'string' ? code : undefined)) {
-      return uncertain(error ?? '', { status: res.status, structured: formatted.structured });
+      return uncertain(error ?? '', { status: res.status, structured: answer.structured });
     }
+    const formatted = !replaces ? answer : res.ok ? withFields(answer, { menggantikan: replaces }) : closedBefore ? await refusedAfterClosing(answer) : answer;
     const decision: CallDecision = res.status === 401 || res.status === 403 ? 'denied' : res.status >= 500 ? 'error' : 'allowed';
     const { approvalId } = formatted.structured;
     return { result: formatted, decision, httpStatus: res.status, error, ...(typeof approvalId === 'string' ? { approvalId } : {}) };
   } catch (err) {
     if (err instanceof ArgsError) {
-      return { result: errorResult(err.message), decision: 'error', httpStatus: 400, error: err.message };
+      const refused = errorResult(err.message);
+      return { result: closedBefore ? await refusedAfterClosing(refused) : refused, decision: 'error', httpStatus: 400, error: err.message };
     }
-    // Only queueToolCall throws one: the request was refused and nothing was recorded.
+    // From making a request or closing the replaced one: refused, and nothing was recorded or run.
     if (err instanceof BusinessError) {
       return { result: errorResult(err.message, { code: err.code }), decision: 'denied', httpStatus: err.status, error: err.code ?? err.message };
     }

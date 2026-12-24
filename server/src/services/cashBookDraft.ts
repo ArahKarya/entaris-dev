@@ -34,6 +34,7 @@ import {
   type TxnType,
 } from '../utils/cashBookRules';
 import { assertCashAccount, resolveAdvanceAccountId } from './paymentRequestService';
+import { PEOPLE_ONLY } from './serviceAccount';
 import { ACCOUNT_CONTROL, cashBookRule, EMPLOYEE_REGISTER_RULE, findAccountProblems, type AccountProblem, type PostableRule } from './ledger/accountGuard';
 import { REGISTER_HINTS } from './ledger/registerRoles';
 import {
@@ -711,7 +712,7 @@ export async function getCashBookDraftDetail(db: Tx | typeof import('../lib/pris
   const ackUserIds = [...new Set(draft.rows.map((r) => r.duplicateAckBy).filter((u): u is string => !!u))];
   const employeeRefs = await loadEmployeeRefs(db, draft.rows.map((r) => r.employeeId), draft.rows.map((r) => r.paymentRequestId));
   const needsEmployee = (r: (typeof draft.rows)[number]): boolean => isAdvanceRow(r) && !r.employeeId && !r.journalEntryId && !r.skip;
-  const candidates = draft.rows.some(needsEmployee) ? await db.user.findMany({ select: { id: true, fullName: true } }) : [];
+  const candidates = draft.rows.some(needsEmployee) ? await db.user.findMany({ where: PEOPLE_ONLY, select: { id: true, fullName: true } }) : [];
   const [cash, creator, ackUsers] = await Promise.all([
     db.account.findUnique({ where: { id: draft.cashAccountId }, select: { id: true, accountNumber: true, name: true } }),
     db.user.findUnique({ where: { id: draft.createdById }, select: { id: true, fullName: true } }),

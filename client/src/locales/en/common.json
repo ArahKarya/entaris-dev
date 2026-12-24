@@ -74,6 +74,7 @@
     "quoted": "Quoted",
     "needsRevision": "Needs revision",
     "needsCheck": "Needs check",
+    "withdrawn": "Withdrawn",
     "executing": "Running",
     "partiallyPosted": "Partially posted",
     "completed": "Completed",

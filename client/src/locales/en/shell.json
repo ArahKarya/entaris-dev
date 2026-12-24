@@ -231,6 +231,8 @@
       "approval_approved": "Approved",
       "approval_rejected": "Rejected",
       "approval_revision": "Needs revision",
+      "approval_failed": "Could not be carried out",
+      "approval_expired": "Expired",
       "quotation_expiring": "Quotation expiring",
       "guarantee_due": "Guarantee due",
       "po_overdue": "Late PO",

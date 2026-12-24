@@ -33,7 +33,12 @@ export interface ActorForAccess {
   role: string;
   airaTier: string;
   groupFloor: boolean;
+  /** Limits of the token the call came with; none outside /mcp. */
+  maxTier?: string | null;
+  toolsets?: readonly string[];
 }
+
+const levelOf = ({ airaTier, groupFloor, maxTier, toolsets }: ActorForAccess) => ({ airaTier, groupFloor, maxTier, toolsets });
 
 export async function roleMayCall(role: string, tool: EffectiveTool): Promise<boolean> {
   if (!OPEN_MODULES.has(tool.module) && !(await can(role, tool.module, tool.permAction))) return false;
@@ -61,10 +66,14 @@ export type CallVerdict =
 /** What ONE call comes to: the policy (mcp/toolPolicy.ts), the actor's rights, then the options that hold any level's calls. */
 export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id: string }, args: Record<string, unknown>): Promise<CallVerdict> {
   const { tool, pinned } = entry;
-  if (tool.risk === 'read') return (await roleMayCall(actor.role, tool)) ? { decision: 'execute', keyRequired: false } : { decision: 'deny', reason: 'rbac' };
+  if (tool.risk === 'read') {
+    const read = decideTool({ tool, pinned, ...levelOf(actor) });
+    if (read.decision === 'deny') return read;
+    return (await roleMayCall(actor.role, tool)) ? { decision: 'execute', keyRequired: false } : { decision: 'deny', reason: 'rbac' };
+  }
   const { on, readable } = await readAiraSwitches(prisma);
   const documentApproval = await asksDocumentApproval(actor.role, tool.name);
-  const own = decideTool({ tool, pinned, airaTier: actor.airaTier, groupFloor: actor.groupFloor, documentApproval, guards: on, args });
+  const own = decideTool({ tool, pinned, ...levelOf(actor), documentApproval, guards: on, args });
   if (own.decision === 'deny') return own;
   if (!(await roleMayCall(actor.role, tool))) return { decision: 'deny', reason: 'rbac' };
   if (!readable) return { decision: 'retry' };
@@ -82,7 +91,7 @@ export async function allowedToolsFor(actor: ActorForAccess, entries?: ToolEntry
   const out: AllowedTool[] = [];
   for (const e of all) {
     const documentApproval = await asksDocumentApproval(actor.role, e.tool.name);
-    const own = decideTool({ ...e, airaTier: actor.airaTier, groupFloor: actor.groupFloor, documentApproval, guards: on });
+    const own = decideTool({ ...e, ...levelOf(actor), documentApproval, guards: on });
     if (own.decision === 'deny') continue;
     if (!(await roleMayCall(actor.role, e.tool))) continue;
     out.push({ ...e, ...own });

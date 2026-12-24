@@ -91,7 +91,7 @@ describe.each(DECISIONS)('POST %s', (path, action) => {
 });
 
 describe('PUT /requests/:id/resubmit', () => {
-  const request = { id: 'req-1', requestedBy: 'staff', status: 'NeedsRevision', documentType: 'ProductionRun' };
+  const request = { id: 'req-1', requestedBy: 'staff', status: 'NeedsRevision', documentType: 'ProductionRun', scheduledBy: null };
   const payload = { date: '2026-05-04', inputs: [{ itemId: 'in-1', quantity: 10 }], outputs: [{ itemId: 'out-1', quantity: 6 }] };
 
   it('answers 409 STALE_STATUS when the request moved on after the status check', async () => {
@@ -112,7 +112,7 @@ describe('PUT /requests/:id/resubmit', () => {
     });
     expect(res).toEqual({ status: 200, body: row });
     expect(snapshot).toHaveBeenCalledWith(expect.anything(), 'ProductionRun', 10);
-    expect(applyResubmit).toHaveBeenCalledWith(expect.anything(), 'req-1', payload, 10, 'Direktur', { via: null, mcpTokenId: null, mcpTool: null, channel: null, ref: null });
+    expect(applyResubmit).toHaveBeenCalledWith(expect.anything(), 'req-1', payload, 10, 'Direktur', { via: null, mcpTokenId: null, mcpTool: null, channel: null, ref: null, scheduledBy: null });
   });
 
   it('refuses someone else, even a holder of approval.view_all (E7-R2)', async () => {

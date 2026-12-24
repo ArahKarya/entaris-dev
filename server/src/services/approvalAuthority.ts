@@ -11,6 +11,7 @@ import type { ApprovalRequest, Prisma } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
 import { BusinessError } from '../utils/errors';
 import { can, hasCap, isSuperAdminRole } from './permissionService';
+import { PEOPLE_ONLY } from './serviceAccount';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -20,6 +21,9 @@ export const APPROVAL_NOT_PERMITTED = 'APPROVAL_NOT_PERMITTED';
 export const APPROVAL_SELF_DECISION = 'APPROVAL_SELF_DECISION';
 /** The request needs another role than the actor's (403). */
 export const APPROVAL_ROLE_REQUIRED = 'APPROVAL_ROLE_REQUIRED';
+
+/** The actor made the schedule this request came from (403): somebody else approves it, also for a super-admin. */
+export const APPROVAL_SCHEDULE_OWNER = 'APPROVAL_SCHEDULE_OWNER';
 
 /** An agent may not decide this request (403): a guard option or a tool that always needs a person made it. */
 export const APPROVAL_HUMAN_ONLY = 'APPROVAL_HUMAN_ONLY';
@@ -69,6 +73,10 @@ export function snapshotRequiredRoleInTx(db: Db, documentType: string, amount: P
   return matchingRuleRole(db, documentType, amount);
 }
 
+/** The snapshot, or the active rule of today when there is none. */
+const requiredRoleOf = async (db: Db, request: Pick<ApprovalRequest, 'documentType' | 'amount' | 'requiredRole'>): Promise<string | null> =>
+  request.requiredRole ?? (await matchingRuleRole(db, request.documentType, request.amount));
+
 /** Holds the approvals module edit right and approval.decide (super-admin always). */
 export async function canDecideApprovals(role: string): Promise<boolean> {
   return (await can(role, 'approvals', 'edit')) && (await hasCap(role, 'approval.decide'));
@@ -82,7 +90,9 @@ export interface CanDecideResult {
 /**
  * Throws a 403 BusinessError unless `actorUserId` may decide `request` (approve, reject or ask
  * for a revision):
- * - the actor is active and holds the approvals module edit right and approval.decide;
+ * - the actor is an active person and holds the approvals module edit right and approval.decide;
+ * - the actor did not make the schedule that asks for it, unless they refuse it (`refuses`): the
+ *   service account asks in nobody's name, so this is the maker's own request;
  * - the actor did not make the request, except a super-admin giving a reason of at least
  *   SELF_DECISION_REASON_MIN characters (returned so the caller records it);
  * - the actor's role is the request's required role (the snapshot, or the active rule when the
@@ -91,13 +101,16 @@ export interface CanDecideResult {
  */
 export async function assertCanDecide(
   db: Db,
-  request: Pick<ApprovalRequest, 'requestedBy' | 'documentType' | 'amount' | 'requiredRole'>,
+  request: Pick<ApprovalRequest, 'requestedBy' | 'documentType' | 'amount' | 'requiredRole' | 'scheduledBy'>,
   actorUserId: string,
-  opts: { reason?: string } = {},
+  opts: { reason?: string; refuses?: boolean } = {},
 ): Promise<CanDecideResult> {
-  const actor = await db.user.findUnique({ where: { id: actorUserId }, select: { id: true, role: true, isActive: true } });
-  if (!actor || !actor.isActive || !(await canDecideApprovals(actor.role))) {
+  const actor = await db.user.findUnique({ where: { id: actorUserId }, select: { id: true, role: true, isActive: true, isServiceAccount: true } });
+  if (!actor || !actor.isActive || actor.isServiceAccount || !(await canDecideApprovals(actor.role))) {
     throw new BusinessError(APPROVAL_NOT_PERMITTED_MESSAGE, APPROVAL_NOT_PERMITTED, 403);
+  }
+  if (actor.id === request.scheduledBy && !opts.refuses) {
+    throw new BusinessError('Permintaan ini diajukan jadwal yang Anda buat, jadi orang lain yang harus menyetujuinya. Anda tetap bisa menolaknya.', APPROVAL_SCHEDULE_OWNER, 403);
   }
   const superAdmin = await isSuperAdminRole(actor.role);
 
@@ -115,10 +128,42 @@ export async function assertCanDecide(
   }
 
   if (!superAdmin) {
-    const requiredRole = request.requiredRole ?? (await matchingRuleRole(db, request.documentType, request.amount));
+    const requiredRole = await requiredRoleOf(db, request);
     if (requiredRole && requiredRole !== actor.role) {
       throw new BusinessError(`Pengajuan ini harus diputus oleh peran ${requiredRole}.`, APPROVAL_ROLE_REQUIRED, 403);
     }
   }
   return { selfDecisionReason };
+}
+
+export interface Approvers {
+  /** Everybody assertCanDecide lets approve the request without giving a reason. */
+  others: string[];
+  /** Those of `others` without approval.view_all: they may decide it, but the Approvals menu does not show it to them. */
+  cannotOpen: string[];
+  /** The requester, when they may decide their own request (a super-admin, with a reason). */
+  self: string | null;
+}
+
+/** Who may approve `request` now, by the rules of assertCanDecide. */
+export async function approversOf(
+  db: Db, request: Pick<ApprovalRequest, 'requestedBy' | 'documentType' | 'amount' | 'requiredRole' | 'scheduledBy'>,
+): Promise<Approvers> {
+  const requiredRole = await requiredRoleOf(db, request);
+  const people = await db.user.findMany({ where: { ...PEOPLE_ONLY, isActive: true }, select: { id: true, role: true } });
+  const superAdmins = new Set<string>();
+  const deciding = new Set<string>();
+  for (const role of new Set(people.map((p) => p.role))) {
+    if (await isSuperAdminRole(role)) superAdmins.add(role);
+    if ((superAdmins.has(role) || !requiredRole || requiredRole === role) && (await canDecideApprovals(role))) deciding.add(role);
+  }
+  const able = people.filter((p) => deciding.has(p.role) && p.id !== request.scheduledBy);
+  const others = able.filter((p) => p.id !== request.requestedBy);
+  const seesAll = new Map<string, boolean>();
+  for (const role of deciding) seesAll.set(role, await hasCap(role, 'approval.view_all'));
+  return {
+    others: others.map((p) => p.id),
+    cannotOpen: others.filter((p) => !seesAll.get(p.role)).map((p) => p.id),
+    self: able.find((p) => p.id === request.requestedBy && superAdmins.has(p.role))?.id ?? null,
+  };
 }

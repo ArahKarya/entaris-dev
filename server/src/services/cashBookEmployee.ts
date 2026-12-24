@@ -20,6 +20,7 @@ import { businessDayOf, businessToday } from '../utils/businessDate';
 import { BusinessError } from '../utils/errors';
 import { firstString, parseDateParam, parseListPaging } from '../utils/listQuery';
 import { isAdvanceKind } from './paymentRequestRules';
+import { PEOPLE_ONLY } from './serviceAccount';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | typeof prismaClient;
@@ -408,7 +409,7 @@ export async function listCashBookEmployees(db: Db, query: Record<string, unknow
   if (asOf === null) throw new BusinessError('Format tanggal harus YYYY-MM-DD.');
   const { page, limit, skip } = parseListPaging(query, { defaultLimit: 50, maxLimit: 200 });
   const search = firstString(query.search);
-  const where: Prisma.UserWhereInput = search ? { fullName: { contains: search, mode: 'insensitive' } } : {};
+  const where: Prisma.UserWhereInput = { ...PEOPLE_ONLY, ...(search ? { fullName: { contains: search, mode: 'insensitive' as const } } : {}) };
   const [users, total] = await Promise.all([
     db.user.findMany({ where, select: { id: true, fullName: true, isActive: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }], skip, take: limit }),
     db.user.count({ where }),

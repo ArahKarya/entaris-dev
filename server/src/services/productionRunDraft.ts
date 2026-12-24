@@ -14,7 +14,7 @@ import { assertManualHppAllowed, resolveRunConversionCosts } from './production/
 import { getWarehouseStockMap, resolveWarehouseId } from '../utils/warehouseStock';
 import { stockKey } from './inventory/stockLocks';
 import { queueApproval } from './approvalGate';
-import type { RequestSession } from './approvalOrigin';
+import { scheduleMaker, type RequestSession } from './approvalOrigin';
 import { submitProductionRunInTx } from './productionRunSubmit';
 
 type Tx = Prisma.TransactionClient;
@@ -113,7 +113,7 @@ async function describe(tx: Tx, body: Body) {
  * production.cost_adhoc right (E6-R6), and a manual HPP or typed main price to its reason and the
  * saver's production.hpp_override (E6-R7): posting checks them again with the poster's (or approver's).
  */
-export async function createDraft(tx: Tx, body: Body, rawBody: unknown, userId: string) {
+export async function createDraft(tx: Tx, body: Body, rawBody: unknown, userId: string, session?: RequestSession) {
   await resolveRunConversionCosts(tx, body, { actingUserId: userId });
   await assertManualHppAllowed(tx, body, userId);
   const { summary, warnings } = await describe(tx, body);
@@ -128,6 +128,7 @@ export async function createDraft(tx: Tx, body: Body, rawBody: unknown, userId: 
       payload: rawBody as Prisma.InputJsonValue,
       status: 'Draft',
       createdById: userId,
+      scheduledBy: await scheduleMaker(tx, session),
     },
   });
   return { draft, warnings };

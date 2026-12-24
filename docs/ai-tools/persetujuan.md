@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/persetujuan` · 14 tool (read 6, write 2, critical 6)
+Endpoint MCP target: `/mcp/persetujuan` · 15 tool (read 6, write 3, critical 6)
 
 ## Tujuan
 
@@ -26,17 +26,28 @@ Toolset Persetujuan memberi AIRA akses ke antrian approval Entaris: melihat peng
 
 Dokumen dibuat dengan pengaju sebagai pembuatnya (audit menunjuk si penginput), bukan penyetuju.
 
-**Status pengajuan (`ApprovalRequest.status`).**
+**Status pengajuan (`ApprovalRequest.status`).** Dua status ditutup tanpa keputusan dan tanpa efek: `Withdrawn` (ditarik atau diganti pengajunya) dan `Expired` (`ai_tool:*` yang 7 hari tidak diputus).
 `Pending` → `Approved` (dokumen dieksekusi), `Rejected` (final), atau `NeedsRevision` (bisa kembali ke `Pending` lewat `appr_resubmit`). Hanya pengajuan `Pending` yang bisa diputuskan; yang sudah diproses ditolak dengan "Pengajuan sudah diproses" (409 `STALE_STATUS`). Keputusan diklaim atomik: dua keputusan bersamaan atas satu pengajuan (klik ganda, web dan Telegram) tidak pernah sama-sama dijalankan, yang kalah mendapat 409 `STALE_STATUS` tanpa efek apa pun. Pengecualian: persetujuan pengajuan agen (`ai_tool:*`) yang kalah klaim masih dijawab 400 "Pengajuan sudah diproses" tanpa code; artinya sama (sudah diputuskan, tanpa efek). 409 `APPROVAL_BUSY` berarti keputusan lain masih berjalan; coba lagi sebentar lagi, jangan ulangi berkali-kali. Eksekusi yang gagal (mis. `PERIOD_LOCKED`, 400) membuat pengajuan tetap `Pending`.
 
 **Jalur keputusan (butuh capability `approval.decide`).**
 1. `appr_requests_list` / `appr_request_get` untuk melihat antrian dan payload; `appr_request_context` untuk info pendukung (STT sumber, lampiran; untuk Retur Penjualan `salesReturn`: barang, qty, gudang tujuan (`deliveredFrom` terisi bila berbeda dari gudang asalnya), Customer, dan nilai dari hitungan yang sama dengan `sret_preview`; nilainya kosong bagi yang tidak berhak melihat Retur Penjualan dan tidak memutus persetujuan).
 2. Untuk tipe edit, `appr_request_get` menyertakan `comparison` (sebelum/sesudah). Payload adalah body asli ditambah `_before` (snapshot untuk perbandingan, dibuang sebelum validasi).
 3. `appr_approve` mengeksekusi dokumen; `appr_reject` menolak final; `appr_request_revision` meminta revisi (alasan WAJIB).
-4. Pengaju memperbaiki lalu memanggil `appr_resubmit` (PUT; hanya `PurchaseInvoice` dan `ProductionRun`). Hanya pengaju sendiri yang boleh mengajukan ulang; `approval.view_all` tidak cukup.
+4. Pengaju memperbaiki lalu memanggil `appr_resubmit` (PUT; hanya `PurchaseInvoice`, `PurchaseReturn`, dan `ProductionRun`). Hanya pengaju sendiri yang boleh mengajukan ulang; `approval.view_all` tidak cukup. Untuk pengajuan dari jadwal (AIRA Otomatis): hanya jadwal yang tokennya dibuat orang yang sama, selain itu 409 `SCHEDULE_OTHER_MAKER`.
+
+**Menindaklanjuti pengajuan sendiri.**
+1. Simpan `approvalId` dari jawaban; `appr_request_get` memberi statusnya, dan `langkah_berikutnya` di jawabannya menyebut tool berikutnya beserta ID yang sudah diketahui (mis. STT yang sudah jadi -> `gr_get`, lalu `pi_create`).
+2. Tanpa `approvalId`: `appr_requests_list` dengan `mine: true`; `sejak` untuk yang diajukan atau diputus sejak suatu tanggal. Yang masih menunggu orang (`Pending`, `NeedsCheck`) selalu di halaman pertama. Dengan `page` atau `limit` jawabannya `{ data, total, page, limit }`, tanpa keduanya larik 100 baris pertama.
+3. Pengajuan yang disetujui tetapi gagal dijalankan tetap `Pending`: pengaju mendapat pemberitahuan berisi sebabnya, dan untuk `ai_tool:*` sebabnya juga ada di `payload.lastError`. Sampaikan sebabnya; jangan mengirim ulang panggilannya selama pengajuan itu masih menunggu, karena keduanya bisa disetujui. Bila isinya yang harus berubah (mis. stok opname sudah basi; pesannya menyebut barangnya dan stoknya dari berapa menjadi berapa), ganti pengajuannya (butir 5).
+4. `ai_tool:*` yang diminta revisi tetap `NeedsRevision` selamanya: perbaikannya adalah panggilan baru dengan `idempotencyKey` baru, dikirim satu kali. Sesudah ada panggilan lain ke tool yang sama, `langkah_berikutnya` tidak lagi menyebut tool itu, tetapi menunjuk permintaan atau data yang lebih baru untuk diperiksa.
+5. **Mengganti:** kirim panggilan yang benar dengan argumen tambahan `menggantikan: <approvalId lama>`. Yang lama menjadi `Withdrawn` dan yang baru dibuat dalam satu transaksi. Bila yang lama sudah disetujui, sedang dijalankan, atau sudah digantikan yang lain: `APPROVAL_NOT_REPLACEABLE`, tidak ada yang diajukan atau dijalankan. Bila panggilan barunya tidak perlu persetujuan, yang lama ditarik dulu lalu panggilannya dijalankan; bila panggilan itu ditolak, yang lama tetap tertutup dan jawabannya menyebutkannya, dan panggilan perbaikannya boleh memakai `menggantikan` yang sama. Lupa menyertakannya: kirim ulang panggilan yang sama dengan `idempotencyKey` yang sama plus `menggantikan`; yang lama ditutup dan tidak ada yang dijalankan lagi. Tool persetujuan sendiri (`appr_*`) tidak menerima `menggantikan` (400, tidak ada yang ditutup).
+6. **Membatalkan:** `appr_withdraw`, untuk pengajuan sendiri yang `Pending` atau `NeedsRevision`, jenis apa pun. Tidak butuh `approval.decide`. PO kembali menjadi Draf biasa hanya bila tidak ada pengajuan lain yang masih menunggu untuknya; mengajukan PO (`po_submit`) menutup pengajuan lama PO itu, jadi hanya satu yang menunggu.
+7. **Yang sama persis:** permintaan `ai_tool:*` dengan tool dan argumen yang sama dalam 10 menit dijawab dengan yang sudah ada (`sudah_diajukan: true`, `approvalId` lama). Bila pengguna memang ingin dua transaksi yang sama, kirim dengan `memangKembar: true`. Persetujuan dokumen dan panggilan yang langsung dijalankan tidak diperiksa.
+8. **Kedaluwarsa:** `ai_tool:*` yang tidak diputus sampai `berlaku_sampai` (7 hari) menjadi `Expired` dan pengajunya diberi tahu; sesudah waktu itu menyetujuinya ditolak (409). Persetujuan dokumen tidak pernah kedaluwarsa.
 
 **Siapa yang boleh memutus (E7-R2).** Satu pemeriksaan untuk web, Telegram, dan AIRA, dijalankan sebelum apa pun:
 - aktor aktif, punya izin modul `approvals` (edit) dan capability `approval.decide`; bila tidak: 403 `APPROVAL_NOT_PERMITTED`;
+- aktor bukan pembuat jadwal yang mengajukannya (pengaju "AIRA Otomatis"): 403 `APPROVAL_SCHEDULE_OWNER`, juga untuk super-admin dengan alasan; ia tetap boleh menolaknya;
 - aktor bukan pengaju pengajuan itu, termasuk permintaan AIRA (`ai_tool:*`) milik pemilik akun AIRA sendiri: 403 `APPROVAL_SELF_DECISION`. Super-admin boleh memutus pengajuannya sendiri hanya dengan `notes` berisi alasan minimal 10 karakter; alasannya dicatat di jejak audit (aksi `APPROVAL_SELF_DECISION`);
 - peran aktor sama dengan `requiredRole` pengajuan, atau aktor super-admin: bila tidak, 403 `APPROVAL_ROLE_REQUIRED`. `requiredRole` dicatat saat pengajuan dibuat atau diajukan ulang, dari aturan aktif yang cocok; pengajuan tanpa catatan (lama, atau tidak ada aturan saat dibuat) memakai aturan aktif saat diputus.
 Jangan mencoba memutus pengajuan milik pengguna yang sedang dilayani; beri tahu bahwa pemutus lain diperlukan.
@@ -60,8 +71,8 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 - Capability `approval.decide`: memutuskan pengajuan orang lain. `approval.manage_rules`: mengelola aturan. `approval.view_all`: melihat seluruh antrian (tanpa itu hanya pengajuan milik sendiri; pengajuan orang lain terlihat 404). `approval.bypass`: lolos gerbang (dokumen dibuat langsung).
 - Modul RBAC `approvals` (view/edit) menjadi syarat semua endpoint di mount ini. Akibatnya Viewer tidak bisa memanggil endpoint apa pun di sini.
 - Menambah aksi finansial baru pada dokumen yang sudah ada harus melewati `needsApproval` dan tipe edit baru, bukan hanya `requireCap`.
-- Tipe edit tidak bisa "Minta Edit"/resubmit; hanya `PurchaseInvoice` dan `ProductionRun` yang bisa diajukan ulang.
-- Pengajuan dari agen (MCP) bertipe `ai_tool:<nama>`: payload `{tool,args,handler,confirm,actor,via:'mcp'}`. Saat disetujui, panggilan tersimpan dijalankan lewat handler aslinya sebagai **pengaju** (RBAC + gate normal + jejak audit `via=mcp`); bila handler menolak, pengajuan kembali Pending dengan `payload.lastError`. Ditolak = tidak ada efek.
+- Tipe edit tidak bisa "Minta Edit"/resubmit; hanya `PurchaseInvoice`, `PurchaseReturn`, dan `ProductionRun` yang bisa diajukan ulang.
+- Pengajuan dari agen (MCP) bertipe `ai_tool:<nama>`: payload `{tool,args,handler,confirm,actor,via:'mcp'}`. Saat disetujui, panggilan tersimpan dijalankan lewat handler aslinya sebagai **pengaju** (RBAC + gate normal + jejak audit `via=mcp`); bila handler menolak, pengajuan kembali Pending dengan `payload.lastError` dan pengajunya diberi tahu. Ditolak = tidak ada efek.
 - Isi pengajuan `ai_tool:*` diringkas server saat diajukan (`payload.summary`): judul, pihak, tanggal, baris, total, efek stok, dokumen rujukan, `peringatan`. Yang ditulis agen terpisah di `teksAgen` dan `teks` per baris; itu bukan pernyataan Entaris. `amountState`: `rupiah` (nilainya di `amount`), `tanpa_nilai` (Surat Jalan, data master), `tidak_diketahui` (tidak ada tombol di Telegram; baca isinya di layar). Argumen yang tidak dinyatakan ringkasannya tetap disebut di `kolom` atau `teksAgen`. `tanggal` adalah tanggal dokumennya nanti; bila argumennya bukan YYYY-MM-DD sehingga bisa terbaca lain, nilainya `tidak_diketahui`. Baris Invoice Penjualan menyebut akun pendapatannya (`akun`), dengan peringatan bila agen memilih akun selain bawaannya. Nama dan rekening penerima pengajuan dana ada di `penerima`; Telegram hanya menunjuk ke layar dan memperingatkan bila namanya bukan nama Supplier atau karyawannya. Pengajuan lama tidak punya kolom ini.
 - 409 `REQUEST_CONTENT_CHANGED` saat menyetujui `kas_draft_posting`, `prod_draft_post`, `payreq_pay`, atau `gr_create` dengan baris tanpa harga: draf atau pengajuan dana yang ditunjuk, harga PO, tarif standar biaya, atau rata-rata stoknya berubah sejak diajukan (termasuk harga yang baru ada sesudahnya; selisih pembulatan tidak dihitung). Tidak ada yang dijalankan dan pengajuan tetap Pending. Tolak, lalu ajukan lagi; jangan mengubah draf atau harga PO selagi permintaannya menunggu.
 - Kode yang sama berlaku untuk permintaan lain yang isinya berubah selagi menunggu: `recon_complete` (baris rekening koran atau pencocokannya berubah), `rec_execute` (isi templat atau jatuh temponya berubah, atau templatnya dinonaktifkan), `rec_update` (jadwal templatnya berubah), semua tool pembatalan (nilai, tanggal, pihak, barang, atau gudang dokumennya berubah, atau sudah dibatalkan), `opn_create` dan `inv_mov_create` keluar (rata-rata stok berubah), retur, uang muka, jaminan, dan aset tetap. Ajukan lagi sesudah perubahannya selesai.
@@ -118,6 +129,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 | [`appr_rule_delete`](#appr_rule_delete) | critical | tidak | `DELETE /api/approvals/rules/:id` |
 | [`appr_rule_update`](#appr_rule_update) | critical | tidak | `PUT /api/approvals/rules/:id` |
 | [`appr_rules_list`](#appr_rules_list) | read | - | `GET /api/approvals/rules` |
+| [`appr_withdraw`](#appr_withdraw) | write | ya | `POST /api/approvals/requests/:id/withdraw` |
 
 ## Rincian tool
 
@@ -175,6 +187,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 **Error umum**
 
+- 403 APPROVAL_SCHEDULE_OWNER: pengajuan ini berasal dari jadwal yang tokennya dibuat aktor (pengaju AIRA Otomatis); harus disetujui orang lain, juga bila aktor super-admin. Menolaknya boleh
 - 403 APPROVAL_SELF_DECISION: pengajuan ini diajukan oleh aktor sendiri (termasuk permintaan AIRA milik pemilik akun AIRA); minta pemutus lain. Super-admin boleh memutus pengajuannya sendiri hanya dengan notes berisi alasan minimal 10 karakter, yang dicatat di jejak audit; pengajuan tetap Pending
 - 403 APPROVAL_ROLE_REQUIRED: aturan approval mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending
 - 403 APPROVAL_NOT_PERMITTED: aktor tidak aktif atau tidak punya izin modul approvals (edit) dan capability approval.decide
@@ -555,7 +568,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 ### appr_requests_list
 
-**Ringkasan:** Daftar pengajuan approval (maks 100, Pending lebih dulu). Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan). Pengajuan dokumen yang butuh persetujuan (Invoice Pembelian, Produksi, Retur, Surat Jalan, PO, edit produksi, revisi harga PI).
+**Ringkasan:** Daftar pengajuan approval, maks 100 per halaman: yang menunggu orang (Pending, NeedsCheck) selalu di atas, lalu yang terbaru. Untuk menindaklanjuti pekerjaan sendiri pakai mine = true, dan sejak untuk yang diajukan atau diputus sejak tanggal itu. Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan), Withdrawn (ditarik atau diganti pengajunya), Expired (permintaan AIRA yang 7 hari tidak diputus). Pengajuan dokumen yang butuh persetujuan (Invoice Pembelian, Produksi, Retur, Surat Jalan, PO, edit produksi, revisi harga PI).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `view`)
@@ -567,7 +580,11 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `status` | query | `string` | tidak | Filter status dokumen. |
+| `status` | query | `string` | tidak | Satu status saja; kosong = semua. |
+| `mine` | query | `boolean` | tidak | true = hanya pengajuan atas nama pengguna ini. |
+| `sejak` | query | `date` | tidak | Diajukan atau diputus sejak tanggal ini (YYYY-MM-DD). |
+| `page` | query | `number` | tidak | Halaman (default 1). |
+| `limit` | query | `number` | tidak | Baris per halaman (default dan maksimum 100). |
 
 **Contoh pemanggilan**
 
@@ -575,7 +592,8 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 {
   "tool": "appr_requests_list",
   "args": {
-    "status": "<status>"
+    "status": "<status>",
+    "mine": true
   }
 }
 ```
@@ -590,7 +608,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 }
 ```
 
-**Isi hasil:** Array pengajuan (documentType, documentNumber, amount, status, requester, approver/rejecter, payload).
+**Isi hasil:** Array pengajuan (documentType, documentNumber, amount, status, requester, approver/rejecter, payload). Dengan page atau limit: { data: pengajuan[], total, page, limit }.
 
 **Tool terkait:** [`appr_request_get`](#appr_request_get), [`appr_pending`](#appr_pending)
 
@@ -648,6 +666,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 - 400: tipe dokumen tidak didukung
 - 400: data invoice tidak valid, termasuk potongan header yang tidak sama dengan jumlah potonganItem per baris
 - 403: bukan pengajuan Anda
+- 409 SCHEDULE_OTHER_MAKER: pengajuan ini berasal dari jadwal (AIRA Otomatis) yang tokennya dibuat orang lain; hanya jadwal buatan orang itu yang bisa mengajukannya ulang. Status tetap Perlu Revisi; jangan membuat salinannya
 - 403 NEGATIVE_STOCK_FORBIDDEN: payload ProductionRun meminta bypass stok minus (allowNegativeStock) tanpa capability inventory.negative_stock; status tetap Perlu Revisi
 - 409 STALE_STATUS: pengajuan berubah status sejak dibaca (diajukan ulang/diputuskan bersamaan); tidak ada perubahan
 - 400 PRODUCTION_COST_STANDARD_INVALID / 403 PRODUCTION_COST_ADHOC_FORBIDDEN: payload ProductionRun memuat standar biaya yang tidak valid, atau baris biaya ad-hoc tanpa capability production.cost_adhoc pada pengaju ulang; status tetap Perlu Revisi
@@ -846,4 +865,59 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 **Isi hasil:** Array aturan terurut documentType lalu minAmount.
 
 **Tool terkait:** [`appr_rule_create`](#appr_rule_create), [`appr_check`](#appr_check)
+
+### appr_withdraw
+
+**Ringkasan:** Pengaju menarik pengajuannya sendiri yang belum disetujui (Pending atau NeedsRevision), jenis apa pun: permintaan AIRA maupun persetujuan dokumen. Statusnya menjadi Withdrawn dan tidak bisa diputus atau diajukan ulang. Untuk memperbaiki permintaan, jangan ditarik dulu: kirim panggilan yang benar dengan argumen menggantikan.
+
+- **Risk / tier:** `write` / Draft/Approve
+- **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `edit`)
+- **Catatan akses:** Hanya pengaju pengajuan itu; tidak butuh approval.decide.
+- **Handler:** `POST /api/approvals/requests/:id/withdraw` (src/routes/approvals.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID pengajuan (approvalId). |
+| `notes` | body | `string` | tidak | Alasan, paling panjang 500 karakter. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "appr_withdraw",
+  "args": {
+    "id": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "action",
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Tarik pengajuan <id>? Permintaan itu tidak akan dijalankan."
+}
+```
+
+**Isi hasil:** { ok: true, id, status: "Withdrawn" }.
+
+**Efek pembukuan/stok:** Tidak ada efek GL/stok: yang diajukan belum pernah dijalankan. PO kembali menjadi Draf biasa, dan draf produksi kembali ke Draft.
+
+**Teks konfirmasi:** Tarik pengajuan {id}? Permintaan itu tidak akan dijalankan.
+
+**Error umum**
+
+- 404: pengajuan tidak ada atau milik orang lain
+- 409 STALE_STATUS: pengajuan sudah disetujui, ditolak, ditarik, kedaluwarsa, sedang dijalankan, atau Perlu Cek; tidak ada perubahan
+- 409 SCHEDULE_OTHER_MAKER: pengajuan ini berasal dari jadwal yang tokennya dibuat orang lain
+
+**Tool terkait:** [`appr_request_get`](#appr_request_get), [`appr_requests_list`](#appr_requests_list)
 

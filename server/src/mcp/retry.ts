@@ -50,11 +50,17 @@ export async function fateOf(row: McpCallLog): Promise<CallFate> {
   return audited ? recorded(getTool(row.tool), 200, audited.newValues) : { kind: 'unknown' };
 }
 
+/** `menggantikan` the call of this row carried, or replaced later (replaceCall.replaceLate). */
+export const replacedBy = (stored: unknown): { menggantikan?: string } => {
+  const id = (stored as { menggantikan?: unknown } | null)?.menggantikan;
+  return typeof id === 'string' ? { menggantikan: id } : {};
+};
+
 /** Stores the answer that was lost, so the row says what happened. */
 export function settleRecorded(row: McpCallLog, fate: Extract<CallFate, { kind: 'recorded' }>, note?: string): Promise<void> {
   return finishClaimed(row.id, {
     decision: fate.decision, httpStatus: fate.httpStatus, approvalId: fate.approvalId, durationMs: row.durationMs, error: note,
-    resultJson: fate.result.structured as Prisma.InputJsonValue,
+    resultJson: { ...fate.result.structured, ...replacedBy(row.resultJson) } as Prisma.InputJsonValue,
   });
 }
 
@@ -165,6 +171,13 @@ export async function checkedWarning(rows: readonly McpCallLog[], readTool: stri
   return parts.length ? `${parts.join(' ')} Periksa dengan ${readTool} dan beri tahu pengguna.` : undefined;
 }
 
+/** `message` when an identical request answers for the call. */
+export const sameRequestMessage = (at: Date): string => `Tidak diajukan lagi: permintaan yang sama persis sudah diajukan pukul ${clock(at)} dan belum selesai. Beri tahu pengguna bahwa permintaan itu masih diproses. `
+  + 'Hanya bila pengguna memang menginginkan transaksi kedua yang sama, kirim lagi dengan memangKembar: true dan idempotencyKey baru.';
+
+/** Warning on a request identical to one that was approved a moment ago. */
+export const approvedTwinWarning = (at: Date): string => `Sama persis dengan permintaan pukul ${clock(at)} yang sudah disetujui. Bila ini pengulangan, tarik yang baru ini dengan appr_withdraw, dan beri tahu pengguna.`;
+
 /** Warning on a call that runs although an earlier one deserves a look. */
 export function warningFor({ otherUnknown, twin }: EarlierCalls, readTool: string): string | undefined {
   const parts = [
@@ -206,7 +219,7 @@ export async function resolveUncertainCall(input: { callId: string; outcome: Res
       where: { id: row.id, decision: 'uncertain' },
       data: done
         ? {
-          decision: 'allowed', error: CLOSED_AS_RECORDED, resultJson: answer as Prisma.InputJsonValue,
+          decision: 'allowed', error: CLOSED_AS_RECORDED, resultJson: { ...answer, ...replacedBy(row.resultJson) } as Prisma.InputJsonValue,
           ...(fate.kind === 'recorded' ? { decision: fate.decision, httpStatus: fate.httpStatus, approvalId: fate.approvalId } : {}),
         }
         : { decision: 'error', error: 'belum_tercatat', idempotencyKey: null },

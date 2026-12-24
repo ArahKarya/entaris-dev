@@ -21,8 +21,12 @@ export const APPROVAL_ALREADY_DECIDED = 'Pengajuan sudah diproses.';
 export const APPROVAL_BUSY = 'APPROVAL_BUSY';
 export const APPROVAL_BUSY_MESSAGE = 'Pengajuan sedang diproses, coba lagi.';
 
+/** Audit action of a request closed without a decision by its requester (audit_trail.action). */
+export const WITHDRAW_AUDIT_ACTION = 'APPROVAL_WITHDRAW';
+
 export interface ApprovalDecisionClaim {
-  status: 'Approved' | 'Rejected' | 'NeedsRevision';
+  /** Withdrawn, Expired: closed without a decision (approvalWithdraw.ts, mcp/requestExpiry.ts). */
+  status: 'Approved' | 'Rejected' | 'NeedsRevision' | 'Withdrawn' | 'Expired';
   approvedBy?: string;
   rejectedBy?: string;
   notes?: string;

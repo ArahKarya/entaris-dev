@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { notifyAdmins, notifyUsers, editRun, reviseInv, db } = vi.hoisted(() => ({
-  notifyAdmins: vi.fn().mockResolvedValue(1),
+const { notifyApprovers, notifyUsers, editRun, reviseInv, db } = vi.hoisted(() => ({
+  notifyApprovers: vi.fn().mockResolvedValue(1),
   notifyUsers: vi.fn().mockResolvedValue(1),
   editRun: vi.fn(),
   reviseInv: vi.fn(),
   db: { approvalRequest: {}, productionRun: {}, purchaseInvoice: {}, purchaseLandedCostAllocation: {}, inventoryItem: {}, user: {}, transactionAttachment: {}, fiscalYear: {}, $transaction: undefined, $queryRaw: undefined } as any,
 }));
-vi.mock('../notificationService', () => ({ notifyAdmins: (...a: any[]) => notifyAdmins(...a), notifyUsers: (...a: any[]) => notifyUsers(...a) }));
+vi.mock('../notificationService', () => ({ notifyUsers: (...a: any[]) => notifyUsers(...a) }));
+vi.mock('../approvalNotice', async (orig) => ({ ...(await orig<typeof import('../approvalNotice')>()), notifyApprovers: (...a: any[]) => notifyApprovers(...a) }));
 vi.mock('../productionRunEdit', () => ({ editProductionRunInTx: (...a: any[]) => editRun(...a) }));
 vi.mock('../purchaseInvoiceRevise', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../purchaseInvoiceRevise')>()),
@@ -146,7 +147,7 @@ describe('queueEditApproval', () => {
     expect(created).toMatchObject({ documentType: 'ProductionRunEdit', documentId: 'run1', documentNumber: 'PR-0001', amount: 1100, requestedBy: 'u1', status: 'Pending' });
     expect(created.payload.date).toBe('2026-10-01');
     expect(created.payload[BEFORE_KEY].inputs[0].quantity).toBe(1000);
-    expect(notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ type: 'approval_pending', excludeUserId: 'u1' }));
+    expect(notifyApprovers).toHaveBeenCalledWith(r.ok && r.body.request, expect.objectContaining({ message: expect.stringContaining('PR-0001') }));
   });
   it('queues PI revise with the previewed new total as amount and stores previewTotalDelta and previewLines', async () => {
     // The preview is the real revision run in a transaction that rolls back (PPN included here).
@@ -171,7 +172,7 @@ describe('queueEditApproval', () => {
     expect(r.ok).toBe(true);
     // The stored preview wins over what the client sent.
     expect(created.payload).toMatchObject({ previewTotalDelta: -300000, previewToCredit: 100000 });
-    expect(notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/menjadi kredit Supplier Rp 100\.000/) }));
+    expect(notifyApprovers).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ message: expect.stringMatching(/menjadi kredit Supplier Rp 100\.000/) }));
     const cmp = buildInvoiceReviseComparison(buildInvoiceBefore(PI), created.payload);
     expect(cmp.sections[0].rows).toContainEqual(expect.objectContaining({ label: 'Menjadi kredit Supplier', before: 0, after: 100000, changed: true }));
   });
@@ -301,7 +302,7 @@ describe('queueEditApproval', () => {
     const r = await queueEditApproval(db, { documentType: 'ProductionRunEdit', targetId: 'run1', body: RUN_BODY, rawBody: RUN_BODY, userId: 'u1' });
     expect(r).toEqual({ ok: false, status: 409, error: PENDING_EXISTS_MESSAGE });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
-    expect(notifyAdmins).not.toHaveBeenCalled();
+    expect(notifyApprovers).not.toHaveBeenCalled();
   });
 });
 

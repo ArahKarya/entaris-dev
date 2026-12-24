@@ -2,6 +2,7 @@
 // requirePerm('purchase_return'). Posting and its rules live in services/purchaseReturnSubmit.ts
 // and services/purchaseReturnCancel.ts; this file only reads, gates and answers.
 import { Router } from 'express';
+import type { ApprovalRequest } from '@prisma/client';
 import type Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
@@ -16,7 +17,7 @@ import { cancelPurchaseReturnInTx } from '../services/purchaseReturnCancel';
 import { purchaseReturnEligible } from '../services/purchaseReturnEligible';
 import { needsApproval, queueApproval, approvalsLink } from '../services/approvalGate';
 import { viaAiraNote, type RequestSession } from '../services/approvalOrigin';
-import { notifyAdmins } from '../services/notificationService';
+import { notifyApprovers } from '../services/approvalNotice';
 import {
   buildPurchaseReturnWhere,
   DEFAULT_PURCHASE_RETURN_SORT,
@@ -98,16 +99,13 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-async function notifyQueued(requestId: string, preview: { amount: Decimal; sourceNumber: string }, session: RequestSession): Promise<void> {
+async function notifyQueued(request: ApprovalRequest, preview: { amount: Decimal; sourceNumber: string }, session: RequestSession): Promise<void> {
   const { userId } = session;
   const requester = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } });
-  const link = approvalsLink(requestId);
-  await notifyAdmins({
-    type: 'approval_pending',
+  const link = approvalsLink(request.id);
+  await notifyApprovers(request, {
     title: '🔔 Persetujuan: Retur Pembelian',
     message: `Retur Pembelian ${preview.sourceNumber} senilai Rp ${preview.amount.toNumber().toLocaleString('id-ID')} dari ${requester?.fullName ?? 'staf'}${viaAiraNote(session)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-    metadata: { kind: 'approval', requestId, documentType: 'PurchaseReturn' },
-    excludeUserId: userId,
   });
 }
 
@@ -131,7 +129,7 @@ router.post('/', async (req: AuthRequest, res) => {
         });
         return { request, preview };
       });
-      await notifyQueued(request.id, preview, req.user!);
+      await notifyQueued(request, preview, req.user!);
       return res.status(202).json({ pendingApproval: true, request, message: 'Retur menunggu persetujuan manajer sebelum diproses.' });
     }
     const result = await prisma.$transaction(

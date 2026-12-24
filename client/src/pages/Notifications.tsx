@@ -84,6 +84,8 @@ const TYPE_META: Record<string, { key: TypeKey; tone: StatusTone; icon: LucideIc
   approval_approved: { key: 'approval_approved', tone: 'success', icon: CheckCheck },
   approval_rejected: { key: 'approval_rejected', tone: 'danger', icon: Ban },
   approval_revision: { key: 'approval_revision', tone: 'warning', icon: FileWarning },
+  approval_failed: { key: 'approval_failed', tone: 'warning', icon: FileWarning },
+  approval_expired: { key: 'approval_expired', tone: 'warning', icon: CalendarClock },
   quotation_expiring: { key: 'quotation_expiring', tone: 'warning', icon: CalendarClock },
   guarantee_due: { key: 'guarantee_due', tone: 'warning', icon: ShieldCheck },
   po_overdue: { key: 'po_overdue', tone: 'danger', icon: Truck },

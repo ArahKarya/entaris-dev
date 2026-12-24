@@ -13,6 +13,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Gagal mengambil daftar approval.": "Failed to load approvals.",
   "Pengajuan tidak ditemukan.": "Request not found.",
   "Gagal mengambil pengajuan.": "Failed to load the request.",
+  "Parameter sejak harus tanggal YYYY-MM-DD.": "Parameter sejak must be a YYYY-MM-DD date.",
   "Gagal mengambil detail pendukung.": "Failed to load supporting details.",
   "documentType/documentId tidak valid.": "Invalid documentType/documentId.",
   "Gagal memeriksa pengajuan.": "Failed to check the request.",

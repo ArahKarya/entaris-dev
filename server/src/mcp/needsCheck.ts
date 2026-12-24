@@ -8,12 +8,13 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
 import { STALE_STATUS } from '../utils/cancelClaim';
-import { notifyAdmins, notifyUsers } from '../services/notificationService';
+import { notifyApprovers, notifyRequester } from '../services/approvalNotice';
 import { approvalsLink } from '../services/approvalGate';
 import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from '../services/approvalAuthority';
 import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere, claimApprovalDecision } from '../services/approvalClaim';
 import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIdempotencyKey, isAiToolDocumentType } from './constants';
 import { pickRef, type QueuedToolPayload } from './queue';
+import { waitsAgain } from './requestAge';
 import { documentRequestOf } from './resultFormat';
 
 /** Approve answered with an uncertain execution: the request is now NeedsCheck. */
@@ -31,19 +32,18 @@ export const NEEDS_CHECK_MESSAGE = 'Eksekusi terputus tanpa jawaban pasti dan mu
 type StoredPayload = Partial<QueuedToolPayload> & Record<string, unknown>;
 
 /** Tells the approvers and the requester that a request waits for a check. Never throws. */
-async function notifyNeedsCheck(request: Pick<ApprovalRequest, 'id' | 'documentType' | 'requestedBy'>, payload: StoredPayload | null): Promise<void> {
+async function notifyNeedsCheck(request: ApprovalRequest): Promise<void> {
+  const payload = request.payload as StoredPayload | null;
   const what = payload?.confirm || payload?.tool || 'Permintaan AIRA';
   const link = approvalsLink(request.id);
   const metadata = { kind: 'approval', requestId: request.id, documentType: request.documentType };
-  await notifyAdmins({
-    type: 'approval_pending',
+  await notifyApprovers(request, {
+    alone: true,
     title: 'Perlu Cek: Permintaan AIRA',
     message: `${what}: eksekusi terputus dan mungkin sudah tercatat. Periksa datanya lalu tandai sudah/belum tercatat.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-    metadata,
-    excludeUserId: request.requestedBy,
-  }).catch((err) => logger.error({ err, requestId: request.id }, 'MCP: notifikasi Perlu Cek gagal'));
-  await notifyUsers(prisma, {
-    userIds: [request.requestedBy],
+  });
+  await notifyRequester(request, {
+    decidersKnow: true,
     type: 'approval_pending',
     title: 'Permintaan AIRA perlu dicek',
     message: `${what}: eksekusi terputus sebelum ada jawaban pasti. Pemutus akan memeriksa apakah sudah tercatat.`,
@@ -61,7 +61,7 @@ export async function markNeedsCheck(request: ApprovalRequest, error: string): P
   });
   if (moved.count === 0) return;
   logger.warn({ requestId: request.id, error }, 'MCP: eksekusi pengajuan AIRA tidak pasti; ditandai NeedsCheck');
-  await notifyNeedsCheck(request, original);
+  await notifyNeedsCheck(request);
 }
 
 /**
@@ -71,7 +71,7 @@ export async function markNeedsCheck(request: ApprovalRequest, error: string): P
  * string: a bare Date parameter is a timestamp without zone, read in the session's TimeZone.
  */
 export async function sweepStaleExecuting(before: Date): Promise<number> {
-  const rows = await prisma.$queryRaw<{ id: string; document_type: string; requested_by: string; payload: StoredPayload | null }[]>`
+  const moved = await prisma.$queryRaw<{ id: string }[]>`
     UPDATE approval_requests
        SET status = ${AI_TOOL_NEEDS_CHECK},
            payload = COALESCE(payload, '{}'::jsonb) || jsonb_build_object(
@@ -80,12 +80,11 @@ export async function sweepStaleExecuting(before: Date): Promise<number> {
      WHERE status = ${AI_TOOL_EXECUTING}
        AND starts_with(document_type, ${AI_TOOL_DOC_PREFIX})
        AND (payload->>'executingSince' IS NULL OR (payload->>'executingSince')::timestamptz < ${before.toISOString()}::timestamptz)
-    RETURNING id, document_type, requested_by, payload`;
-  for (const row of rows) {
-    await notifyNeedsCheck({ id: row.id, documentType: row.document_type, requestedBy: row.requested_by }, row.payload);
-  }
-  if (rows.length > 0) logger.warn({ count: rows.length }, 'MCP: pengajuan AIRA Executing dari proses sebelumnya ditandai NeedsCheck');
-  return rows.length;
+    RETURNING id`;
+  if (moved.length === 0) return 0;
+  for (const row of await prisma.approvalRequest.findMany({ where: { id: { in: moved.map((r) => r.id) } } })) await notifyNeedsCheck(row);
+  logger.warn({ count: moved.length }, 'MCP: pengajuan AIRA Executing dari proses sebelumnya ditandai NeedsCheck');
+  return moved.length;
 }
 
 export interface ResolveCheckInput {
@@ -140,7 +139,11 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
         ...(result ? { payload: { ...(request.payload as StoredPayload | null), result } as unknown as Prisma.InputJsonValue } : {}),
       }, AI_TOOL_NEEDS_CHECK);
     } else {
-      const moved = await tx.approvalRequest.updateMany({ where: approvalSnapshotWhere(request, AI_TOOL_NEEDS_CHECK), data: { status: 'Pending' } });
+      const payload = request.payload as StoredPayload | null;
+      const moved = await tx.approvalRequest.updateMany({
+        where: approvalSnapshotWhere(request, AI_TOOL_NEEDS_CHECK),
+        data: { status: 'Pending', ...(payload?.expiresAt ? { payload: { ...payload, ...waitsAgain(payload) } as unknown as Prisma.InputJsonValue } : {}) },
+      });
       if (moved.count !== 1) throw new BusinessError(APPROVAL_ALREADY_DECIDED, STALE_STATUS, 409);
       await tx.idempotencyKey.deleteMany({
         where: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id), status: 'abandoned' },
@@ -168,8 +171,7 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
   if (status === 'Approved') {
     const payload = request.payload as StoredPayload | null;
     const what = payload?.confirm || payload?.tool || 'Permintaan';
-    await notifyUsers(prisma, {
-      userIds: [request.requestedBy],
+    await notifyRequester(request, {
       type: 'approval_approved',
       title: 'Permintaan AIRA disetujui',
       message: forwardedTo

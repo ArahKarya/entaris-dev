@@ -8,13 +8,15 @@ import { logger } from '../lib/logger';
 import { getTool } from '../ai/registry';
 import type { ToolDef } from '../ai/types';
 import { approvalsLink } from '../services/approvalGate';
+import { closeReplacedInTx } from '../services/approvalWithdraw';
 import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
 import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
-import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
-import { notifyAdmins } from '../services/notificationService';
+import { requestOriginInTx, scheduleMaker, type RequestSession } from '../services/approvalOrigin';
+import { notifyApprovers } from '../services/approvalNotice';
 import { redactSecrets } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
+import { findTwinInTx, waitsUntil } from './requestAge';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from './constants';
 import { contentChanged, describeRequest, messageLines, REQUEST_CONTENT_CHANGED, REQUEST_CONTENT_CHANGED_MESSAGE, type RequestSummary } from './requestSummary';
@@ -38,6 +40,8 @@ export interface QueuedToolPayload {
   channel: string | null;
   ref?: string;
   idempotencyKey?: string;
+  /** When it closes without a decision (mcp/requestExpiry.ts); none on requests older than that rule. */
+  expiresAt?: string;
   /** `approvalId`: the route made a request for the document instead of the document. */
   result?: { status: number; at: string; summary: unknown; approvalId?: string };
   /** The guard option this request comes from: only a person decides it (approvalAuthority.assertPersonDecides). */
@@ -65,12 +69,30 @@ export interface QueueInput {
   idempotencyKey?: string;
   /** Guard option that holds this call. */
   heldBy?: AiraSwitchKey;
+  /** Own request this one takes the place of; both happen or neither. */
+  replaces?: string;
+  /** The person wants it a second time: an identical request does not answer for it. */
+  intendedTwin?: boolean;
+  now?: Date;
+}
+
+export interface QueuedCall {
+  approvalId: string;
+  confirm: string;
+  /** Guard option on the request, also when an earlier one answers. */
+  heldBy?: AiraSwitchKey;
+  expiresAt?: string;
+  /** When the identical request was made that answers for this call: nothing new was made. */
+  sameAs?: Date;
+  /** When an identical request was made that has been approved since. */
+  approvedTwin?: Date;
 }
 
 /** First lines of the notification about a held request: the approver may decide in Telegram, without the details page. */
 const HELD_NOTICE = 'Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.\n\n';
 
-export async function queueToolCall(input: QueueInput): Promise<{ approvalId: string; confirm: string }> {
+export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
+  const now = input.now ?? new Date();
   const digest = await describeRequest(input.tool, input.args, input.actor);
   const { amount, amountState, contentHash, fixedContent, summary } = digest;
   const confirm = summary.judul;
@@ -89,38 +111,55 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     ...(input.ref ? { ref: input.ref } : {}),
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     ...(input.heldBy ? { [HUMAN_ONLY_FIELD]: input.heldBy } : {}),
+    expiresAt: waitsUntil(now),
   };
   const documentType = `${AI_TOOL_DOC_PREFIX}${input.tool.name}`;
   const session: RequestSession = {
     userId: input.actor.id, role: input.actor.role, via: 'mcp', mcpTokenId: input.tokenId, mcpTool: input.tool.name,
     mcpChannel: input.channel ?? undefined, mcpRef: input.ref?.slice(0, 200),
   };
-  const req = await prisma.$transaction(async (tx) => tx.approvalRequest.create({
-    data: {
-      documentType,
-      amount,
-      amountState,
-      contentHash,
-      payload: payload as unknown as Prisma.InputJsonValue,
-      status: 'Pending',
-      requestedBy: input.actor.id,
-      requiredRole: await snapshotRequiredRoleInTx(tx, documentType, amount),
-      notes: confirm || null,
-      ...(await requestOriginInTx(tx, session, input.actor.id)),
-    },
-  }));
+  const { replaces } = input;
+  const { req, twin } = await prisma.$transaction(async (tx) => {
+    const found = input.intendedTwin ? null : await findTwinInTx(tx, {
+      requestedBy: input.actor.id, documentType, args: input.args, scheduledBy: await scheduleMaker(tx, session), replaces, heldBy: input.heldBy, now,
+    });
+    const answers = !!found && found.status !== 'Approved';
+    if (replaces) await closeReplacedInTx(tx, session, replaces, { resent: answers });
+    if (answers) {
+      // Refused at the limit of batas_pending like any other call: nothing about that option changes.
+      await requestOriginInTx(tx, session, input.actor.id);
+      return { req: null, twin: found };
+    }
+    const made = await tx.approvalRequest.create({
+      data: {
+        documentType,
+        amount,
+        amountState,
+        contentHash,
+        payload: payload as unknown as Prisma.InputJsonValue,
+        status: 'Pending',
+        requestedBy: input.actor.id,
+        requiredRole: await snapshotRequiredRoleInTx(tx, documentType, amount),
+        notes: confirm || null,
+        ...(await requestOriginInTx(tx, session, input.actor.id)),
+      },
+    });
+    return { req: made, twin: found };
+  });
+  if (!req) {
+    const { [HUMAN_ONLY_FIELD]: heldBy, expiresAt, confirm: asked } = twin!.payload as unknown as QueuedToolPayload;
+    return { approvalId: twin!.id, confirm: asked, heldBy, expiresAt, sameAs: twin!.createdAt };
+  }
   const link = approvalsLink(req.id);
   const asked = `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}`;
   const footer = link ? `\n\n🔗 Buka & proses: ${link}` : '';
-  await notifyAdmins({
-    type: 'approval_pending',
+  await notifyApprovers(req, {
+    alone: !!input.heldBy, // its warning is only in this notice
     title: '🔔 Persetujuan: Permintaan AIRA',
     message: `${[asked, messageLines(digest)].filter(Boolean).join('\n')}${footer}`,
     groupMessage: `${asked}${footer}`,
-    metadata: { kind: 'approval', requestId: req.id, documentType: `${AI_TOOL_DOC_PREFIX}${input.tool.name}` },
-    excludeUserId: input.actor.id,
-  }).catch((err) => logger.error({ err }, 'MCP: notifikasi approval gagal'));
-  return { approvalId: req.id, confirm };
+  });
+  return { approvalId: req.id, confirm, heldBy: input.heldBy, expiresAt: payload.expiresAt, ...(twin ? { approvedTwin: twin.createdAt } : {}) };
 }
 
 const heldMessage = (heldBy: AiraSwitchKey): string => `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan panggilan sebelumnya ke tool ini hasilnya belum pasti. `
