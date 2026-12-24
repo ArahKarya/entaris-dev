@@ -32,7 +32,7 @@ export interface ApprovalNoticeInput {
 }
 
 type Tx = Prisma.TransactionClient;
-type Request = Pick<ApprovalRequest, 'id' | 'documentType' | 'amount' | 'requestedBy' | 'requiredRole' | 'scheduledBy'>;
+type Request = Pick<ApprovalRequest, 'id' | 'documentType' | 'amount' | 'amountState' | 'requestedBy' | 'requiredRole' | 'scheduledBy'>;
 
 const nameOf = async (tx: Pick<Tx, 'user'>, id: string): Promise<string> => (await tx.user.findUnique({ where: { id }, select: { fullName: true } }))?.fullName ?? 'pengguna lain';
 

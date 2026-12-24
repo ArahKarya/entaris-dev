@@ -4,6 +4,7 @@
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { logger } from '../lib/logger';
+import { prisma } from '../lib/prisma';
 import { isAiraOn } from '../services/airaKillSwitch';
 import { MCP_BODY_LIMIT } from './constants';
 import { claimsOf } from './assertion';

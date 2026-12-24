@@ -55,6 +55,7 @@ export interface DecideApprovalResult {
   newRequestNeeded?: true;
   /** A closed AIRA request ran before, or may have: `message` says what that left, and nobody should send it in again. */
   alreadyRan?: true;
+  /** With `alreadyRan`, or the part of an approved agent request that was not carried out (mcp/queue.ts). */
   message?: string;
   /** An AIRA request whose route made this request for the document: that one is still to be decided. */
   forwardedTo?: string;
@@ -63,8 +64,6 @@ export interface DecideApprovalResult {
   code?: string;
   /** What the approver should know about the agent request just approved (mcp/originState.ts). */
   originWarnings?: OriginWarning[];
-  /** Part of an approved agent request that was not carried out (mcp/queue.ts). */
-  message?: string;
 }
 
 type Tx = Prisma.TransactionClient;

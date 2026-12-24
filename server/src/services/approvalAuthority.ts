@@ -107,9 +107,13 @@ export function snapshotRequiredRoleInTx(db: Db, documentType: string, amount: A
   return matchingRuleRole(db, documentType, amount, amountState);
 }
 
-/** The role `request` waits for (its snapshot, or the active rule when that is NULL) when it is not `role`, else null. */
-export async function otherRequiredRole(db: Db, request: Pick<ApprovalRequest, 'documentType' | 'amount' | 'amountState' | 'requiredRole'>, role: string): Promise<string | null> {
-  const required = request.requiredRole ?? await matchingRuleRole(db, request.documentType, request.amount, request.amountState);
+/** The role `request` waits for: its snapshot, or the active rule when that is NULL. */
+const requiredRoleOf = async (db: Db, request: Pick<ApprovalRequest, 'documentType' | 'amount' | 'amountState' | 'requiredRole'>): Promise<string | null> =>
+  request.requiredRole ?? matchingRuleRole(db, request.documentType, request.amount, request.amountState);
+
+/** That role when it is not `role`, else null. */
+export async function otherRequiredRole(db: Db, request: Parameters<typeof requiredRoleOf>[1], role: string): Promise<string | null> {
+  const required = await requiredRoleOf(db, request);
   return required === role ? null : required;
 }
 
@@ -188,7 +192,7 @@ export interface Approvers {
 
 /** Who may approve `request` now, by the rules of assertCanDecide. */
 export async function approversOf(
-  db: Db, request: Pick<ApprovalRequest, 'requestedBy' | 'documentType' | 'amount' | 'requiredRole' | 'scheduledBy'>,
+  db: Db, request: Pick<ApprovalRequest, 'requestedBy' | 'documentType' | 'amount' | 'amountState' | 'requiredRole' | 'scheduledBy'>,
 ): Promise<Approvers> {
   const requiredRole = await requiredRoleOf(db, request);
   const people = await db.user.findMany({ where: { ...PEOPLE_ONLY, isActive: true }, select: { id: true, role: true } });
