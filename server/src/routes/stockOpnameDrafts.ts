@@ -1,16 +1,18 @@
 /**
  * Stock count drafts: /api/stock-opname/drafts, under the 'stock_opname' module gate of
- * routes/stockOpname.ts. Nothing here moves stock or posts (services/inventory/opnameDraft.ts).
+ * routes/stockOpname.ts. Only POST /:id/post moves stock (services/inventory/opnameDraft.ts, opnameDraftPost.ts).
  */
-import { Router } from 'express';
+import { Router, type Response } from 'express';
+import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
 import type { AuthRequest } from '../middleware/auth';
 import {
   createOpnameDraft, discardOpnameDraft, listOpnameDrafts, OPNAME_DRAFT_STATUSES, opnameDraftView, updateOpnameDraft, type OpnameDraftStatus,
 } from '../services/inventory/opnameDraft';
-import { handleRouteError } from '../utils/errors';
+import { notePostingRefused, OpnameDraftRefusal, postOpnameDraft, recheckOpnameDraft } from '../services/inventory/opnameDraftPost';
+import { BusinessError, handleRouteError } from '../utils/errors';
 import { firstString, parseListPaging } from '../utils/listQuery';
-import { CreateOpnameDraftSchema, DiscardOpnameDraftSchema, UpdateOpnameDraftSchema } from '../utils/schemas';
+import { CreateOpnameDraftSchema, DiscardOpnameDraftSchema, PostOpnameDraftSchema, RecheckOpnameDraftSchema, UpdateOpnameDraftSchema } from '../utils/schemas';
 import { validateBody } from '../utils/validate';
 
 const router = Router();
@@ -60,6 +62,38 @@ router.patch('/:id', async (req: AuthRequest, res) => {
     return res.json(await prisma.$transaction((tx) => updateOpnameDraft(tx, req.params.id as string, body, req.user!.userId)));
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /stock-opname/drafts/:id', 'Gagal menyimpan draf opname.');
+  }
+});
+
+/** A refusal about lines or versions also lists them. */
+function refuse(res: Response, error: unknown, context: string, fallback: string) {
+  if (!(error instanceof OpnameDraftRefusal)) return handleRouteError(res, error, context, fallback);
+  return res.status(error.status).json({ error: error.message, code: error.code, ...error.details });
+}
+
+// POST /:id/recheck { versi, items: [{ itemId, systemStock }] }: these counts still hold against the new system stock.
+router.post('/:id/recheck', async (req: AuthRequest, res) => {
+  const body = validateBody(RecheckOpnameDraftSchema, req.body, res);
+  if (!body) return;
+  try {
+    return res.json(await prisma.$transaction((tx) => recheckOpnameDraft(tx, req.params.id as string, body, req.user!.userId)));
+  } catch (error) {
+    return refuse(res, error, 'POST /stock-opname/drafts/:id/recheck', 'Gagal menyimpan draf opname.');
+  }
+});
+
+// POST /:id/post { versi } posts that version; 201 with the stock count like POST /stock-opname, and `draft`.
+router.post('/:id/post', async (req: AuthRequest, res) => {
+  const body = validateBody(PostOpnameDraftSchema, req.body, res);
+  if (!body) return;
+  const id = req.params.id as string;
+  try {
+    return res.status(201).json(await prisma.$transaction((tx) => postOpnameDraft(tx, id, body.versi, req.user!.userId), { timeout: 30_000 }));
+  } catch (error) {
+    if (error instanceof BusinessError) {
+      await notePostingRefused(prisma, id, body.versi, error.message).catch((err) => logger.warn({ err, id }, 'Sebab draf opname gagal diposting tidak tersimpan'));
+    }
+    return refuse(res, error, 'POST /stock-opname/drafts/:id/post', 'Gagal memposting draf opname.');
   }
 });
 

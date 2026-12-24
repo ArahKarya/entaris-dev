@@ -80,6 +80,8 @@ describe('helpers', () => {
     expect(isPostingRoute('POST', '/payments')).toBe(true);
     expect(isPostingRoute('POST', '/inventory/production-runs/drafts/d1/post')).toBe(true);
     expect(isPostingRoute('POST', '/vendor-deposits/v1/refund')).toBe(true);
+    expect(isPostingRoute('POST', '/stock-opname/drafts/d1/post')).toBe(true);
+    expect(isPostingRoute('POST', '/stock-opname/drafts/d1/recheck')).toBe(false);
     expect(isPostingRoute('POST', '/payments/p1/cancel')).toBe(false);
     expect(isPostingRoute('PUT', '/payments')).toBe(false);
   });

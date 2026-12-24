@@ -293,6 +293,16 @@ export const INVENTORY_MESSAGES: MessageDictionary = {
   "Gagal menyimpan draf opname.": "Failed to save the stock count draft.",
   "Gagal membuang draf opname.": "Failed to discard the stock count draft.",
   "Draf opname dibuang. Hitungannya tetap tersimpan dan bisa dibuka lagi.": "Stock count draft discarded. Its count is kept and the draft can be opened again.",
+  // posting a count draft (PR-13.B3b): services/inventory/opnameDraftPost.ts
+  "Stok sistem baru yang ditampilkan wajib dikirim.": "Send the new system stock that was shown.",
+  "Pilih minimal satu baris draf opname.": "Choose at least one stock count draft line.",
+  "Item dengan ID {0} tidak ada di draf opname ini.": "The item with ID {0} is not in this stock count draft.",
+  "Draf opname {0} sudah diposting sebagai stok opname {1}.": "Stock count draft {0} is already posted as stock count {1}.",
+  "Draf opname {0} sudah berubah sejak versi {1}, sekarang versi {2} ({3}). Tidak ada yang diposting. Periksa perubahannya, lalu posting versi yang baru.": "Stock count draft {0} has changed since version {1} and is now version {2} ({3}). Nothing was posted. Check the changes, then post the new version.",
+  "Draf opname {0} belum punya baris untuk diposting.": "Stock count draft {0} has no lines to post yet.",
+  "Stok sistem {0} item berubah sejak dihitung ({1}), jadi draf opname {2} belum diposting. Untuk tiap barisnya, pastikan hitungan fisiknya masih benar atau hitung ulang, lalu posting lagi.": "The system stock of {0} items changed since they were counted ({1}), so stock count draft {2} is not posted. For each line, confirm that the count is still right or count again, then post again.",
+  "Stok sistem {0} item bukan lagi angka yang Anda kirim ({1}). Pastikan lagi hitungan barisnya terhadap stok yang baru.": "The system stock of {0} items is no longer the figure you sent ({1}). Confirm the counts of those lines against the new stock.",
+  "Gagal memposting draf opname.": "Failed to post the stock count draft.",
   "Item masih tercatat di draf opname. Nonaktifkan item jika tidak ingin dipakai lagi.": "The item is still listed in a stock count draft. Deactivate the item if you no longer use it.",
   // stock as of a date (E3-R15): services/inventory/stockAsOf.ts, routes/inventory/items.ts (stock card)
   "Parameter tanggal tidak valid.": "Invalid date parameter.",

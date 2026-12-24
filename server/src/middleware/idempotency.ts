@@ -56,6 +56,7 @@ const POSTING_ROUTES: readonly RegExp[] = [
   /^\/inventory\/production-runs\/drafts\/[^/]+\/post$/,
   /^\/inventory\/movements$/,
   /^\/stock-transfers$/,
+  /^\/stock-opname\/drafts\/[^/]+\/post$/,
   /^\/fixed-assets$/,
   /^\/fixed-assets\/import$/,
   /^\/fixed-assets\/confirm-legacy$/,

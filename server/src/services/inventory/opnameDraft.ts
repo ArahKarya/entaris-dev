@@ -6,6 +6,7 @@
  * version one is refused. Nothing counted is lost: a discarded draft keeps its lines and can be opened
  * again, and the lines a change replaces or removes stay in the draft's history (kembalikanVersi). Each
  * line names who last added or changed it, since anyone with the right may change someone else's draft.
+ * Posting a draft and confirming a line whose stock changed: opnameDraftPost.ts.
  */
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -83,7 +84,7 @@ export async function createOpnameDraft(tx: Tx, body: z.infer<typeof CreateOpnam
 }
 
 /** Why a change matched no row: the draft is gone, is not in one of `editable`, or has another version. */
-async function refuseChange(tx: Tx, id: string, editable: readonly OpnameDraftStatus[]): Promise<never> {
+export async function refuseChange(tx: Tx, id: string, editable: readonly OpnameDraftStatus[]): Promise<never> {
   const draft = await tx.stockOpnameDraft.findUnique({ where: { id }, select: { draftNumber: true, status: true, version: true } });
   if (!draft) throw notFound();
   if (!(editable as readonly string[]).includes(draft.status)) {
@@ -104,7 +105,7 @@ async function refuseChange(tx: Tx, id: string, editable: readonly OpnameDraftSt
 
 type Quantity = number | Prisma.Decimal;
 interface StoredLine { itemId: string; actualStock: Quantity; expectedSystemStock: Quantity; recheckedAt?: Date | null; notes?: string | null }
-interface DraftChange { draftId: string; draftNumber: string; versi: number; userId: string }
+export interface DraftChange { draftId: string; draftNumber: string; versi: number; userId: string }
 interface LineCounts { linesAdded: number; linesChanged: number; linesRemoved: number }
 
 const NO_LINES: LineCounts = { linesAdded: 0, linesChanged: 0, linesRemoved: 0 };
@@ -122,7 +123,7 @@ const sameLine = (a: StoredLine | undefined, b: StoredLine | undefined): boolean
  * hours of counting, and an agent changes a draft without approval. An item that had no line is kept
  * without quantities, so bringing back that version takes the line away again.
  */
-async function replaceLines(
+export async function replaceLines(
   tx: Tx, { draftId, draftNumber, versi, userId }: DraftChange, itemIds: readonly string[], next: readonly StoredLine[], maxHistory = OPNAME_DRAFT_MAX_HISTORY,
 ): Promise<LineCounts> {
   const old = new Map((await tx.stockOpnameDraftItem.findMany({ where: { draftId, itemId: { in: [...itemIds] } } })).map((l) => [l.itemId, l]));
@@ -152,13 +153,20 @@ async function replaceLines(
   return { linesAdded, linesChanged: written.length - linesAdded, linesRemoved: touched.length - written.length };
 }
 
-/** Puts every line changed since `target` back as it was then; the first change after it kept that state. */
-async function restoreLines(tx: Tx, change: DraftChange, target: number): Promise<LineCounts> {
+/** Every line changed from version `target` up to version `now`, as it was at `target`: the first change after it kept that state. */
+export async function linesAt(tx: Tx, draftId: string, target: number, now: number) {
   const first = await tx.$queryRaw<{ id: string }[]>`
     SELECT DISTINCT ON (item_id) id FROM stock_opname_draft_item_history
-    WHERE draft_id = ${change.draftId} AND version >= ${target} AND version < ${change.versi}
+    WHERE draft_id = ${draftId} AND version >= ${target} AND version < ${now}
     ORDER BY item_id, version`;
-  const past = await tx.stockOpnameDraftItemHistory.findMany({ where: { id: { in: first.map((r) => r.id) } } });
+  return tx.stockOpnameDraftItemHistory.findMany({
+    where: { id: { in: first.map((r) => r.id) } }, include: { item: { select: { name: true } } }, orderBy: { item: { code: 'asc' } },
+  });
+}
+
+/** Puts every line changed since `target` back as it was then. */
+async function restoreLines(tx: Tx, change: DraftChange, target: number): Promise<LineCounts> {
+  const past = await linesAt(tx, change.draftId, target, change.versi);
   const lines = past.flatMap(({ itemId, actualStock, expectedSystemStock, recheckedAt, notes }) =>
     (actualStock && expectedSystemStock ? [{ itemId, actualStock, expectedSystemStock, recheckedAt, notes }] : []));
   return replaceLines(tx, change, past.map((l) => l.itemId), lines, 2 * OPNAME_DRAFT_MAX_HISTORY);
@@ -173,7 +181,7 @@ export async function updateOpnameDraft(tx: Tx, id: string, body: z.infer<typeof
   const { count } = await tx.stockOpnameDraft.updateMany({
     where: { id, version: body.versi, status: { in: editable } },
     data: {
-      status: 'Draft', version: { increment: 1 }, updatedById: userId,
+      status: 'Draft', version: { increment: 1 }, updatedById: userId, lastError: null,
       ...(body.date !== undefined && { date: new Date(body.date) }),
       ...(body.notes !== undefined && { notes: body.notes || null }),
     },
@@ -206,7 +214,7 @@ export async function discardOpnameDraft(tx: Tx, id: string, versi: number, user
   return tx.stockOpnameDraft.findUniqueOrThrow({ where: { id }, select: { id: true, draftNumber: true, status: true, version: true } });
 }
 
-async function userNames(db: Tx, ids: readonly (string | null)[]): Promise<Map<string, string>> {
+export async function userNames(db: Tx, ids: readonly (string | null)[]): Promise<Map<string, string>> {
   const users = await db.user.findMany({ where: { id: { in: [...new Set(ids)].filter((i): i is string => i !== null) } }, select: { id: true, fullName: true } });
   return new Map(users.map((u) => [u.id, u.fullName]));
 }
@@ -261,7 +269,7 @@ async function checkedLines(db: Tx, draft: { warehouseId: string; date: Date; st
  * The answer to a change: the draft's header and only the lines the change sent. The audit trail stores
  * this answer, so a small change on a long draft must not repeat the whole draft there.
  */
-async function changedLinesView(db: Tx, id: string, itemIds: string[]) {
+export async function changedLinesView(db: Tx, id: string, itemIds: string[]) {
   const { version, items, _count, ...header } = await db.stockOpnameDraft.findUniqueOrThrow({
     where: { id },
     include: { warehouse: DRAFT_WAREHOUSE, _count: { select: { items: true } }, items: { where: { itemId: { in: itemIds } }, ...DRAFT_LINE } },
