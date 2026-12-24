@@ -129,24 +129,27 @@ async function approvedRequests(w: SummaryWindow): Promise<Done[]> {
   });
 }
 
-/** What an edit of a document posted when it was approved: the figure its approval holds it to. Other documents say it themselves. */
-function editAmount(r: { documentType: string; amount: Prisma.Decimal | null; payload: Prisma.JsonValue }): Prisma.Decimal | null {
-  if (r.documentType === 'SalesInvoiceCloseRemainder') return r.amount;
+/**
+ * What was posted when it was approved, for documents that cannot say it (any more): a later price
+ * revision changes the total of an Invoice and has its own line. Other documents say it themselves.
+ */
+function approvedAmount(r: { documentType: string; amount: Prisma.Decimal | null; payload: Prisma.JsonValue }): Prisma.Decimal | null {
+  if (r.documentType === 'PurchaseInvoice' || r.documentType === 'SalesInvoiceCloseRemainder') return r.amount;
   if (r.documentType !== 'PurchaseInvoiceRevisePrice') return null;
   const delta = (r.payload as { previewTotalDelta?: unknown } | null)?.previewTotalDelta;
   return typeof delta === 'number' ? new Prisma.Decimal(delta) : null;
 }
 
-/** Documents an agent submitted whose own approval was given: made then, on nobody's call. */
+/** Documents an agent submitted whose own approval was given: made then, on nobody's call. Without a payload (POST /approvals/requests) an approval runs nothing. */
 async function approvedDocuments(w: SummaryWindow): Promise<Done[]> {
   const rows = await prisma.approvalRequest.findMany({
-    where: { documentType: { in: [...GATED_DOCUMENT_TYPES] }, via: 'mcp', status: 'Approved', decidedAt: { gt: w.from, lte: w.until } },
+    where: { documentType: { in: [...GATED_DOCUMENT_TYPES] }, via: 'mcp', payload: { not: Prisma.AnyNull }, status: 'Approved', decidedAt: { gt: w.from, lte: w.until } },
     select: { id: true, requestedBy: true, documentType: true, documentId: true, documentNumber: true, amount: true, createdAt: true, decidedAt: true, payload: true },
     orderBy: { decidedAt: 'asc' },
   });
   return rows.map((r) => ({
     userId: r.requestedBy, tool: DOCUMENT_TOOL[r.documentType as GatedDocumentType], start: r.decidedAt!, at: r.decidedAt!, since: r.createdAt, approvalId: r.id,
-    submitted: false, unsure: false, facts: factsOf({ docId: r.documentId, docNumber: r.documentNumber, amount: editAmount(r) }),
+    submitted: false, unsure: false, facts: factsOf({ docId: r.documentId, docNumber: r.documentNumber, amount: approvedAmount(r) }),
   }));
 }
 
