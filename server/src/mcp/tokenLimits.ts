@@ -5,7 +5,7 @@
 
 import type { McpToken, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { maySetAiraSwitch as isSuperAdminInPerson, type SwitchActor } from '../services/airaSwitches';
+import { isSuperAdminInPerson, type SessionActor } from '../services/superAdminGuard';
 import { addDays, businessDayOf, businessToday, daysBetween, startOfBusinessDay } from '../utils/businessDate';
 import { BusinessError } from '../utils/errors';
 
@@ -132,7 +132,7 @@ export function changedTokenLimits(before: TokenLimits, input: TokenLimitsInput,
 }
 
 /** The people a super-admin puts on a token, or leaves on it, may be or become super-admins. */
-export async function withConfirmedPeople(actor: SwitchActor, limits: TokenLimits, db: Db): Promise<TokenLimits> {
+export async function withConfirmedPeople(actor: SessionActor, limits: TokenLimits, db: Db): Promise<TokenLimits> {
   return limits.allowedUserIds.length > 0 && (await isSuperAdminInPerson(actor, db)) ? { ...limits, confirmedUserIds: limits.allowedUserIds } : limits;
 }
 
@@ -181,7 +181,7 @@ const superAdminOnly = () => new BusinessError(
  * changes a token. The route gates judge the role in the JWT, which outlives the account by up to a
  * day, and a token made in that time would outlive it by months. Revoking stays open.
  */
-export async function assertManagesTokens(actor: SwitchActor, db: Db): Promise<void> {
+export async function assertManagesTokens(actor: SessionActor, db: Db): Promise<void> {
   const user = actor.via ? null : await db.user.findUnique({ where: { id: actor.userId }, select: { role: true, isActive: true } });
   const role = user?.isActive ? await roleRights(user.role, db) : null;
   if (role?.isActive && (role.isSuperAdmin || (role.capabilities.some((c) => c.capability === 'rbac.manage') && role.permissions.some((p) => p.canEdit)))) return;
@@ -192,7 +192,7 @@ export async function assertManagesTokens(actor: SwitchActor, db: Db): Promise<v
  * Refuses a change that gives a token powers of a super-admin it did not have, unless a super-admin
  * makes it. `before` null: a new token. Narrowing, renaming and shortening pass.
  */
-export async function assertMayGrant(actor: SwitchActor, before: TokenLimits | null, after: TokenLimits, db: Db): Promise<void> {
+export async function assertMayGrant(actor: SessionActor, before: TokenLimits | null, after: TokenLimits, db: Db): Promise<void> {
   const added = after.allowedUserIds.filter((id) => !before || !(everybody(before) || before.allowedUserIds.includes(id)));
   const newDefault = after.defaultActorUserId && after.defaultActorUserId !== before?.defaultActorUserId ? [after.defaultActorUserId] : [];
   const grants = (everybody(after) && !(before && everybody(before)))
@@ -206,7 +206,7 @@ export async function assertMayGrant(actor: SwitchActor, before: TokenLimits | n
  * confirmation ends: the token still acts for them, but not for one who becomes a super-admin later.
  * Runs after assertMayGrant, which needs the confirmations to see who is a super-admin already.
  */
-export async function withoutOutgrownConfirmation(actor: SwitchActor, before: TokenLimits, after: TokenLimits, db: Db): Promise<TokenLimits> {
+export async function withoutOutgrownConfirmation(actor: SessionActor, before: TokenLimits, after: TokenLimits, db: Db): Promise<TokenLimits> {
   return after.confirmedUserIds.length > 0 && reachesFurther(before, after) && !(await isSuperAdminInPerson(actor, db)) ? { ...after, confirmedUserIds: [] } : after;
 }
 
@@ -216,7 +216,7 @@ export async function withoutOutgrownConfirmation(actor: SwitchActor, before: To
  * changes in the limits. An old token is rotated as before, so an engine that lost its secret does not
  * wait for a super-admin.
  */
-export async function assertMayRotate(actor: SwitchActor, token: TokenLimits): Promise<Partial<TokenLimits>> {
+export async function assertMayRotate(actor: SessionActor, token: TokenLimits): Promise<Partial<TokenLimits>> {
   if (token.tokenKind === null || (await isSuperAdminInPerson(actor))) return {};
   if (await actsAsSuperAdmin(token, prisma)) throw superAdminOnly();
   return { confirmedUserIds: [] };

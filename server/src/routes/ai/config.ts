@@ -12,6 +12,7 @@ import { effectiveTools, getTool, riskToTier } from '../../ai/registry';
 import type { ToolDef, ToolTier } from '../../ai/types';
 import { DOCUMENT_APPROVAL_TOOLS, isAutoOnBooks } from '../../mcp/toolPolicy';
 import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES, readAiraSwitches } from '../../services/airaSwitches';
+import { airaSetting, setAiraOn } from '../../services/airaKillSwitch';
 
 /** The kunci_auto option keeps tools that change or control the books from being set to run without approval. */
 export const AIRA_AUTO_LOCKED = 'AIRA_AUTO_LOCKED';
@@ -98,11 +99,10 @@ router.patch('/tools/:name', requireCap('rbac.manage'), async (req: AuthRequest,
 
 // Kill switch
 
-// GET /api/ai/config/settings — singleton; buat default jika belum ada.
+// GET /api/ai/config/settings — setelan yang berlaku; dibuat (mati) jika belum ada.
 router.get('/settings', requireCap('rbac.manage'), async (_req, res) => {
   try {
-    let s = await prisma.aiSetting.findFirst();
-    if (!s) s = await prisma.aiSetting.create({ data: {} });
+    const s = await airaSetting();
     return res.json({ id: s.id, agenticEnabled: s.agenticEnabled, updatedAt: s.updatedAt });
   } catch (error) {
     return handleRouteError(res, error, 'GET /ai/config/settings', 'Gagal mengambil pengaturan AI.');
@@ -117,10 +117,7 @@ router.put('/settings', requireCap('rbac.manage'), async (req, res) => {
   if (!body) return;
 
   try {
-    const existing = await prisma.aiSetting.findFirst();
-    const saved = existing
-      ? await prisma.aiSetting.update({ where: { id: existing.id }, data: { agenticEnabled: body.agenticEnabled } })
-      : await prisma.aiSetting.create({ data: { agenticEnabled: body.agenticEnabled } });
+    const saved = await setAiraOn(body.agenticEnabled);
     return res.json({ id: saved.id, agenticEnabled: saved.agenticEnabled, updatedAt: saved.updatedAt });
   } catch (error) {
     return handleRouteError(res, error, 'PUT /ai/config/settings', 'Gagal menyimpan pengaturan AI.');

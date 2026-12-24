@@ -9,7 +9,9 @@ const m = vi.hoisted(() => {
   return {
     mcpToken: { create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     mcpCallLog: { count: vi.fn(), findMany: vi.fn(), groupBy: vi.fn() },
-    aiSetting: { findFirst: vi.fn(), update: vi.fn(), create: vi.fn() },
+    aiSetting: { findFirst: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
+    $executeRaw: vi.fn(),
+    $transaction: vi.fn(async (work: (tx: unknown) => unknown): Promise<unknown> => work(m)),
     aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
     user: { findUnique: vi.fn(), findMany: vi.fn() },
     role: { findUnique: vi.fn(), findMany: vi.fn() },
@@ -136,10 +138,9 @@ describe('admin REST /api/ai/mcp', () => {
   });
 
   it('PUT /status flips the kill switch; GET /status summarises tokens, calls and tools', async () => {
-    m.aiSetting.findFirst.mockResolvedValue({ id: 's1', agenticEnabled: true });
-    m.aiSetting.update.mockResolvedValue({ id: 's1', agenticEnabled: false });
+    m.aiSetting.findFirst.mockResolvedValueOnce({ id: 's1', agenticEnabled: false }).mockResolvedValue({ id: 's1', agenticEnabled: true });
     expect(((await (await send('PUT', '/status', { agenticEnabled: false })).json()) as any).enabled).toBe(false);
-    expect(m.aiSetting.update).toHaveBeenCalledWith({ where: { id: 's1' }, data: { agenticEnabled: false } });
+    expect(m.aiSetting.updateMany).toHaveBeenCalledWith({ data: { agenticEnabled: false } });
     m.mcpToken.findMany.mockResolvedValue([{ revokedAt: null, expiresAt: null }, { revokedAt: new Date(), expiresAt: null }]);
     m.mcpCallLog.groupBy.mockResolvedValue([{ decision: 'allowed', _count: { _all: 4 } }, { decision: 'queued', _count: { _all: 1 } }]);
     m.aiToolConfig.findMany.mockResolvedValue([{ toolName: 'coa_list' }]);

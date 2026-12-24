@@ -4,7 +4,7 @@
  * A small Express app mounts the real backup router (multer included) with BACKUP_DIR in a temp
  * folder, and the test uploads through fetch + FormData. Uploading `backup-2026-10-01.sql.gz`
  * twice gives two different `upload-*` files and leaves an official backup with that very name
- * untouched. A role without doc.cancel gets 403 before multer writes anything. Capabilities are
+ * untouched. Anyone but a super-admin gets 403 before multer writes anything. Capabilities are
  * read from a rollback transaction (lib/prisma is swapped for it). No fiscal year is created.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
@@ -99,7 +99,7 @@ async function uploadAs(base: string, name: string, content: string) {
 d('POST /backup/upload', () => {
   it('stores each upload under its own upload-* name and never overwrites an official backup', async () => {
     await inRollback(async (tx) => {
-      const actor = await createCapUser(tx, ['doc.cancel'], { perms: { audit: 'edit' } });
+      const actor = await createCapUser(tx, [], { superAdmin: true });
       const base = await serve(actor);
       const official = path.join(dir, 'backup-2026-10-01.sql.gz');
       fs.writeFileSync(official, 'official');
@@ -118,21 +118,21 @@ d('POST /backup/upload', () => {
     });
   });
 
-  it('refuses a role without doc.cancel before the file reaches the disk', async () => {
+  it('refuses everyone but a super-admin before the file reaches the disk', async () => {
     await inRollback(async (tx) => {
-      const actor = await createCapUser(tx, [], { perms: { audit: 'edit' } });
+      const actor = await createCapUser(tx, ['doc.cancel'], { perms: { audit: 'edit' } });
       const base = await serve(actor);
 
       const r = await uploadAs(base, 'backup-2026-10-01.sql.gz', 'sneaky');
 
-      expect(r.status).toBe(403);
+      expect(r).toMatchObject({ status: 403, body: { code: 'USER_SUPER_ADMIN_ONLY' } });
       expect(fs.readdirSync(dir)).toEqual([]);
     });
   });
 
   it('answers 400 for a file that is not .sql.gz', async () => {
     await inRollback(async (tx) => {
-      const actor = await createCapUser(tx, ['doc.cancel'], { perms: { audit: 'edit' } });
+      const actor = await createCapUser(tx, [], { superAdmin: true });
       const base = await serve(actor);
       const form = new FormData();
       form.append('file', new Blob(['x'], { type: 'text/plain' }), 'notes.txt');

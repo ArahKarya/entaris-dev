@@ -6,6 +6,7 @@
 import type { ApprovalRequest } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import { isAiraOn } from '../services/airaKillSwitch';
 import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES, readAiraSwitches } from '../services/airaSwitches';
 import { isFromAgent } from '../services/approvalOrigin';
 import { BusinessError } from '../utils/errors';
@@ -39,8 +40,8 @@ const toolOf = (r: Row): string | null => (isAiToolDocumentType(r.documentType) 
 
 async function warningsOf(rows: readonly Row[]): Promise<Map<string, OriginWarning[]>> {
   const tokenIds = [...new Set(rows.flatMap((r) => r.mcpTokenId ?? []))];
-  const [setting, tokens, tools, people] = await Promise.all([
-    prisma.aiSetting.findFirst({ select: { agenticEnabled: true } }),
+  const [airaOn, tokens, tools, people] = await Promise.all([
+    isAiraOn(),
     tokenIds.length ? prisma.mcpToken.findMany({ where: { id: { in: tokenIds }, revokedAt: null }, select: { id: true } }) : [],
     loadActiveTools(),
     prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.requestedBy))] } }, select: { id: true, isActive: true, airaEnabled: true, airaTier: true } }),
@@ -52,7 +53,7 @@ async function warningsOf(rows: readonly Row[]): Promise<Map<string, OriginWarni
     const tool = toolOf(r);
     const person = byId.get(r.requestedBy);
     const holds: Record<OriginWarning['code'], boolean> = {
-      aira_mati: !setting?.agenticEnabled,
+      aira_mati: !airaOn,
       token_dicabut: !!r.mcpTokenId && !usable.has(r.mcpTokenId),
       tool_mati: !!tool && !active.has(tool),
       // Deactivating leaves the AIRA settings of the account as they were.
