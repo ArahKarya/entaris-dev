@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Clock, Check, X, Eye, Pencil, FileText } from 'lucide-react';
+import { Clock, Check, X, Eye, Pencil, FileText, Play } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { cn } from '../lib/utils';
 import { ApprovalDetailDialog } from './approvals/ApprovalDetailDialog';
 import { fmtDate, fmtNum, approvalTypeLabel, approvalLabels, isAiToolApproval, isEditApprovalType } from './approvals/approval-utils';
-import { decisionAccess, decisionViewer, SELF_DECISION_REASON_MIN, type DecisionAccess } from './approvals/decision-access';
+import { decisionAccess, decisionViewer, mayOnlyReject, SELF_DECISION_REASON_MIN, type DecisionAccess } from './approvals/decision-access';
+import { OwnConfirmNote } from './approvals/OwnConfirmNote';
 import { OriginWarnings, ViaAira, type OriginWarningCode } from './approvals/OriginNotice';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
@@ -32,6 +33,9 @@ export interface ApprovalRequest {
   /** On a waiting request of an agent: what changed since, and whether an Admin option holds it. */
   originWarnings?: { code: OriginWarningCode }[];
   originHeld?: boolean;
+  /** 'self': the requester runs it with one press, until expiresAt. */
+  confirmMode?: string | null;
+  expiresAt?: string | null;
   decidedAt: string | null;
   createdAt: string;
 }
@@ -39,6 +43,8 @@ export interface ApprovalRequest {
 // NeedsCheck: an AIRA run that ended without a certain answer, waiting for a person to check it (E7-R4).
 const STATUS_TABS = ['Pending', 'Approved', 'Rejected', 'NeedsRevision', 'NeedsCheck'] as const;
 type StatusKey = typeof STATUS_TABS[number];
+const REASON_ACTION = { approve: 'approve', reject: 'reject', revision: 'requestEdit', recorded: 'alreadyRecorded', notRecorded: 'notRecorded' } as const;
+const CHECK_OUTCOME = { recorded: 'sudah_tercatat', notRecorded: 'belum_tercatat' } as const;
 
 interface Props {
   documentType?: string | string[]; // undefined = semua tipe
@@ -54,8 +60,9 @@ interface Props {
 /**
  * Reusable approval panel. Decisions need the approvals edit right and approval.decide, and never
  * show on one's own request (a super-admin decides it with a reason) or on a request waiting for
- * another role (E7-R2, decision-access.ts); the requester can edit and resubmit a request that needs
- * revision.
+ * another role (E7-R2, decision-access.ts). A request with confirmMode `self` has Jalankan for its
+ * requester instead, and only Tolak for a decider; the requester can edit and resubmit a request that
+ * needs revision.
  */
 export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes, onViewDocument, focusRequestId, onFocusHandled }: Props) {
   const { t } = useTranslation('approvals');
@@ -63,14 +70,14 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
   const viewer = useMemo(() => decisionViewer(), []);
   const currentUserId = viewer.userId;
   const accessOf = (req: ApprovalRequest): DecisionAccess => decisionAccess(req, viewer);
-  const isSelf = (req: ApprovalRequest | null): boolean => !!req && accessOf(req).kind === 'selfWithReason';
+  const isSelf = (req: ApprovalRequest | null): boolean => !!req && ['selfWithReason', 'run'].includes(accessOf(req).kind);
 
   const [status, setStatus] = useState<StatusKey>('Pending');
   const resubmitFor = (req: ApprovalRequest | null) =>
     req && (!resubmitTypes || resubmitTypes.includes(req.documentType)) ? onResubmit : undefined;
   const [detailReq, setDetailReq] = useState<ApprovalRequest | null>(null);
   // `self`: a super-admin deciding their own request; the reason is required and approving asks for it too.
-  const [reasonModal, setReasonModal] = useState<{ mode: 'approve' | 'reject' | 'revision'; id: string; self: boolean } | null>(null);
+  const [reasonModal, setReasonModal] = useState<{ mode: 'approve' | 'reject' | 'revision' | 'recorded' | 'notRecorded'; id: string; self: boolean } | null>(null);
 
   // Detail pendukung dialog: STT sumber per baris + lampiran pengajuan & STT.
   const { data: detailCtx, isLoading: detailCtxLoading } = useQuery<any>({
@@ -146,6 +153,16 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     qc.invalidateQueries({ queryKey: ['stock-movements'] });
   };
 
+  const failedRun = (e: unknown, fallback: string) => {
+    const answer = (e as { response?: { data?: { error?: string; code?: string } } })?.response?.data;
+    if (answer?.code === 'AIRA_NEEDS_CHECK') {
+      toast.warning(t('panel.toast.needsCheck'));
+      invalidateAll();
+      return;
+    }
+    toast.error(answer?.error || fallback);
+  };
+
   const approveMut = useMutation({
     // A list click approves without a note; the detail dialog passes one when the match needs it (E5-R11).
     mutationFn: async (arg: string | { id: string; notes: string }) => {
@@ -157,19 +174,22 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
       else toast.success(data?.createdDocument ? t('panel.toast.approvedWithDocument', { number: data.createdDocument.number }) : t('panel.toast.approved'));
       invalidateAll();
     },
-    onError: (e: any) => {
-      if (e?.response?.data?.code === 'AIRA_NEEDS_CHECK') {
-        toast.warning(t('panel.toast.needsCheck'));
-        invalidateAll();
-        return;
-      }
-      toast.error(e?.response?.data?.error || t('panel.toast.approveFailed'));
+    onError: (e: any) => failedRun(e, t('panel.toast.approveFailed')),
+  });
+
+  const runMut = useMutation({
+    mutationFn: async (id: string) => (await api.post(`/approvals/requests/${id}/confirm`)).data,
+    onSuccess: (data: { docNumber?: string; forwardedTo?: string }) => {
+      if (data?.forwardedTo) toast.warning(t('panel.toast.runForwarded'));
+      else toast.success(data?.docNumber ? t('panel.toast.ranWithDocument', { number: data.docNumber }) : t('panel.toast.ran'));
+      invalidateAll();
     },
+    onError: (e) => failedRun(e, t('panel.toast.runFailed')),
   });
 
   const resolveCheckMut = useMutation({
-    mutationFn: async ({ id, outcome }: { id: string; outcome: 'sudah_tercatat' | 'belum_tercatat' }) =>
-      (await api.post(`/approvals/requests/${id}/resolve-check`, { outcome })).data,
+    mutationFn: async ({ id, ...answer }: { id: string; outcome: 'sudah_tercatat' | 'belum_tercatat'; notes?: string }) =>
+      (await api.post(`/approvals/requests/${id}/resolve-check`, answer)).data,
     onSuccess: (data: { status?: string; forwardedTo?: string }) => {
       if (data?.forwardedTo) toast.warning(t('panel.toast.forwarded'));
       else toast.success(t(data?.status === 'Approved' ? 'panel.toast.resolvedRecorded' : 'panel.toast.resolvedNotRecorded'));
@@ -194,11 +214,18 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     if (!reasonModal) return;
     if (reasonModal.mode === 'approve') approveMut.mutate({ id: reasonModal.id, notes: txt });
     else if (reasonModal.mode === 'reject') rejectMut.mutate({ id: reasonModal.id, notes: txt });
-    else revisionMut.mutate({ id: reasonModal.id, notes: txt });
+    else if (reasonModal.mode === 'revision') revisionMut.mutate({ id: reasonModal.id, notes: txt });
+    else resolveCheckMut.mutate({ id: reasonModal.id, outcome: CHECK_OUTCOME[reasonModal.mode], notes: txt });
     setReasonModal(null); setDetailReq(null);
   };
 
-  const busy = approveMut.isPending || rejectMut.isPending || revisionMut.isPending || resolveCheckMut.isPending;
+  // The server asks a super-admin for a reason on their own request here too.
+  const resolveCheck = (req: ApprovalRequest, mode: 'recorded' | 'notRecorded') => {
+    if (viewer.superAdmin && req.requestedBy === currentUserId) setReasonModal({ mode, id: req.id, self: true });
+    else resolveCheckMut.mutate({ id: req.id, outcome: CHECK_OUTCOME[mode] });
+  };
+
+  const busy = approveMut.isPending || runMut.isPending || rejectMut.isPending || revisionMut.isPending || resolveCheckMut.isPending;
 
   return (
     <div className="space-y-3">
@@ -274,6 +301,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   {access?.kind === 'otherRole' && (
                     <p className="text-xs text-muted-foreground">{t('panel.decision.otherRole', { role: access.requiredRole })}</p>
                   )}
+                  <OwnConfirmNote request={req} access={access} className="text-xs text-muted-foreground" />
                   <OriginWarnings request={req} />
                   {/* Reason (reject / revision) */}
                   {(req.status === 'Rejected' || req.status === 'NeedsRevision') && req.notes && (
@@ -292,6 +320,16 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   <Button size="sm" variant="outline" onClick={() => setDetailReq(req)} aria-label={t('panel.detailAria', { type: docLabel })}>
                     <Eye aria-hidden /> {t('actions.detail')}
                   </Button>
+                  {access?.kind === 'run' && !access.expired && (
+                    <Button size="sm" onClick={() => runMut.mutate(req.id)} disabled={busy || req.originHeld} loading={runMut.isPending && runMut.variables === req.id}>
+                      {!(runMut.isPending && runMut.variables === req.id) && <Play aria-hidden />} {t('actions.run')}
+                    </Button>
+                  )}
+                  {mayOnlyReject(access) && (
+                    <Button size="sm" variant="outline" onClick={() => setReasonModal({ mode: 'reject', id: req.id, self: isSelf(req) })} disabled={busy} className="text-danger-text hover:bg-danger-subtle">
+                      <X aria-hidden /> {t('actions.reject')}
+                    </Button>
+                  )}
                   {(access?.kind === 'decide' || self) && (
                     <>
                       <Button
@@ -320,10 +358,10 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   )}
                   {viewer.mayDecide && req.status === 'NeedsCheck' && (
                     <>
-                      <Button size="sm" variant="outline" onClick={() => resolveCheckMut.mutate({ id: req.id, outcome: 'sudah_tercatat' })} disabled={busy}>
+                      <Button size="sm" variant="outline" onClick={() => resolveCheck(req, 'recorded')} disabled={busy}>
                         <Check aria-hidden /> {t('actions.alreadyRecorded')}
                       </Button>
-                      <Button size="sm" variant="outline" onClick={() => resolveCheckMut.mutate({ id: req.id, outcome: 'belum_tercatat' })} disabled={busy}>
+                      <Button size="sm" variant="outline" onClick={() => resolveCheck(req, 'notRecorded')} disabled={busy}>
                         <X aria-hidden /> {t('actions.notRecorded')}
                       </Button>
                     </>
@@ -357,7 +395,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
             ? t('panel.reasonDialog.selfDescription', { min: SELF_DECISION_REASON_MIN })
             : t(`panel.reasonDialog.${reasonModal?.mode ?? 'reject'}Description`)
         }
-        confirmLabel={reasonModal?.mode === 'approve' ? t('actions.approve') : reasonModal?.mode === 'revision' ? t('actions.requestEdit') : t('actions.reject')}
+        confirmLabel={t(`actions.${REASON_ACTION[reasonModal?.mode ?? 'reject']}`)}
         requireReason={{
           label: reasonModal?.self ? t('panel.reasonDialog.selfReasonLabel', { min: SELF_DECISION_REASON_MIN }) : t('panel.reasonDialog.reasonLabel'),
           minLength: reasonModal?.self ? SELF_DECISION_REASON_MIN : 5,
@@ -383,6 +421,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
         onViewDocument={onViewDocument}
         onReject={(id) => setReasonModal({ mode: 'reject', id, self: isSelf(detailReq) })}
         onRevision={(id) => setReasonModal({ mode: 'revision', id, self: isSelf(detailReq) })}
+        onRun={(id) => runMut.mutate(id)}
         onApprove={(id, notes) => approveMut.mutate(notes ? { id, notes } : id)}
       />
     </div>

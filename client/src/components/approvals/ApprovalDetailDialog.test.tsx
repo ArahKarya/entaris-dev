@@ -45,7 +45,8 @@ function renderDialog(request: ApprovalRequest, detailCtx: unknown = null, decis
         machineMap={{}}
         itemName={() => 'Item'}
         itemUnit={() => 'kg'}
-        onReject={vi.fn()}
+        onRun={vi.fn()}
+          onReject={vi.fn()}
         onRevision={vi.fn()}
         onApprove={onApprove}
       />
@@ -90,6 +91,7 @@ describe('ApprovalDetailDialog: purchase invoice above the PO (E5-R11)', () => {
           machineMap={{}}
           itemName={() => 'Item'}
           itemUnit={() => 'kg'}
+          onRun={vi.fn()}
           onReject={vi.fn()}
           onRevision={vi.fn()}
           onApprove={onApprove}

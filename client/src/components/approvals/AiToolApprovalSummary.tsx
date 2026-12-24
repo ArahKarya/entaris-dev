@@ -18,7 +18,8 @@ interface AiToolPayload {
   result?: { status?: number; at?: string; approvalId?: string };
 }
 
-export function AiToolApprovalSummary({ payload, status }: { payload: Record<string, unknown> | null | undefined; status: string }) {
+/** `ownRun`: the requester runs it themselves instead of having it approved. */
+export function AiToolApprovalSummary({ payload, status, ownRun = false }: { payload: Record<string, unknown> | null | undefined; status: string; ownRun?: boolean }) {
   const { t } = useTranslation('approvals');
   const p = (payload ?? {}) as AiToolPayload;
   const args = p.args ?? {};
@@ -68,7 +69,7 @@ export function AiToolApprovalSummary({ payload, status }: { payload: Record<str
         </pre>
       </div>
       <p className="text-xs text-muted-foreground">
-        {t('aiTool.runNote', { actor: p.actor?.name ?? t('aiTool.requesterFallback') })}
+        {t(ownRun ? 'aiTool.ownRunNote' : 'aiTool.runNote', { actor: p.actor?.name ?? t('aiTool.requesterFallback') })}
       </p>
     </div>
   );

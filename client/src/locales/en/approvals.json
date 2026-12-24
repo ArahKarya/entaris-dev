@@ -39,6 +39,7 @@
   "actions": {
     "detail": "Details",
     "approve": "Approve",
+    "run": "Run",
     "requestEdit": "Request edit",
     "reject": "Reject",
     "editResubmit": "Edit & resubmit",
@@ -66,6 +67,10 @@
       "approvedWithDocument": "Approved. {{number}} created.",
       "approved": "Approved.",
       "approveFailed": "Could not approve.",
+      "ran": "Done.",
+      "ranWithDocument": "Done. {{number}} created.",
+      "runForwarded": "Run and passed on for approval of the document. Not recorded until the document request is approved.",
+      "runFailed": "Could not run the request.",
       "rejected": "Request rejected.",
       "rejectFailed": "Could not reject.",
       "revisionRequested": "Returned to staff for revision.",
@@ -88,6 +93,12 @@
       "approveTitle": "Approve your own request",
       "approveDescription": "The request is approved and its document is processed.",
       "approvePlaceholder": "e.g. No second approver yet, the PO is urgent for production",
+      "recordedTitle": "Already recorded",
+      "recordedDescription": "The request is closed without running again.",
+      "recordedPlaceholder": "e.g. The payment is in the list",
+      "notRecordedTitle": "Not recorded",
+      "notRecordedDescription": "The request goes back to Pending and can be run again.",
+      "notRecordedPlaceholder": "e.g. The payment is not in the list",
       "selfDescription": "This is your own request. A reason of at least {{min}} characters is required and is recorded in the audit trail.",
       "selfReasonLabel": "Reason for deciding your own request (min. {{min}} characters)"
     },
@@ -247,8 +258,16 @@
     "arguments": "Arguments",
     "requesterFallback": "the requester",
     "runNote": "When approved, the request runs as {{actor}} (their role's permissions + normal approval rules). Rejected = nothing runs.",
+    "ownRunNote": "When you press Run, the request runs as {{actor}} (their role's permissions + normal approval rules). Nothing is recorded before that.",
     "forwarded": "Passed on for approval of the document. Nothing is recorded until the document request is approved.",
     "openForwarded": "Open the document request"
+  },
+  "ownConfirm": {
+    "waiting": "Your request through AIRA. Check what it does, then press Run. Valid until {{until}}.",
+    "expired": "Expired {{until}}: it did not run and can no longer be run. Ask AIRA to submit it again.",
+    "expiredAfterTry": "Expired {{until}}: it can no longer be run. An earlier attempt failed or was cut off, so make sure the data is not recorded yet before asking AIRA to submit it again.",
+    "byOther": "Waiting for {{name}} to press Run. Valid until {{until}}.",
+    "byOtherExpired": "Expired {{until}}: {{name}} can no longer run it."
   },
   "origin": {
     "submitted": "Submitted through AIRA",

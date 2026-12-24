@@ -61,6 +61,7 @@ const TYPE_META: Record<string, { icon: LucideIcon; tone: Tone }> = {
   payment_received: { icon: CreditCard, tone: 'success' },
   low_stock: { icon: Package, tone: 'warning' },
   approval_pending: { icon: ClipboardCheck, tone: 'warning' },
+  approval_confirm: { icon: ClipboardCheck, tone: 'warning' },
   approval_approved: { icon: CheckCheck, tone: 'success' },
   approval_rejected: { icon: Ban, tone: 'danger' },
   approval_revision: { icon: FileWarning, tone: 'warning' },

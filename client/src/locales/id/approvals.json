@@ -39,6 +39,7 @@
   "actions": {
     "detail": "Detail",
     "approve": "Setuju",
+    "run": "Jalankan",
     "requestEdit": "Minta Edit",
     "reject": "Tolak",
     "editResubmit": "Edit & Ajukan Ulang",
@@ -66,6 +67,10 @@
       "approvedWithDocument": "Disetujui. {{number}} dibuat.",
       "approved": "Disetujui.",
       "approveFailed": "Gagal approve.",
+      "ran": "Dijalankan.",
+      "ranWithDocument": "Dijalankan. {{number}} dibuat.",
+      "runForwarded": "Dijalankan dan diteruskan ke persetujuan dokumen. Belum tercatat sampai pengajuan dokumennya disetujui.",
+      "runFailed": "Gagal menjalankan.",
       "rejected": "Pengajuan ditolak.",
       "rejectFailed": "Gagal reject.",
       "revisionRequested": "Dikembalikan ke staff untuk revisi.",
@@ -88,6 +93,12 @@
       "approveTitle": "Setujui Pengajuan Sendiri",
       "approveDescription": "Pengajuan disetujui dan dokumennya diproses.",
       "approvePlaceholder": "contoh: Belum ada penyetuju kedua, PO mendesak untuk produksi",
+      "recordedTitle": "Sudah Tercatat",
+      "recordedDescription": "Permintaan ditutup tanpa dijalankan ulang.",
+      "recordedPlaceholder": "contoh: Pembayarannya sudah ada di daftar",
+      "notRecordedTitle": "Belum Tercatat",
+      "notRecordedDescription": "Permintaan kembali ke Menunggu dan bisa dijalankan lagi.",
+      "notRecordedPlaceholder": "contoh: Pembayarannya tidak ada di daftar",
       "selfDescription": "Ini pengajuan Anda sendiri. Alasan minimal {{min}} karakter wajib diisi dan tercatat di jejak audit.",
       "selfReasonLabel": "Alasan memutus pengajuan sendiri (min {{min}} karakter)"
     },
@@ -247,8 +258,16 @@
     "arguments": "Argumen",
     "requesterFallback": "pengaju",
     "runNote": "Saat disetujui, permintaan dijalankan sebagai {{actor}} (hak akses perannya + aturan persetujuan normal). Ditolak = tidak ada yang dijalankan.",
+    "ownRunNote": "Saat Anda menekan Jalankan, permintaan dijalankan sebagai {{actor}} (hak akses perannya + aturan persetujuan normal). Sebelum itu tidak ada yang tercatat.",
     "forwarded": "Diteruskan ke persetujuan dokumen. Belum ada yang tercatat sampai pengajuan dokumennya disetujui.",
     "openForwarded": "Buka pengajuan dokumen"
+  },
+  "ownConfirm": {
+    "waiting": "Permintaan Anda lewat AIRA. Periksa isinya, lalu tekan Jalankan. Berlaku sampai {{until}}.",
+    "expired": "Kedaluwarsa {{until}}: tidak dijalankan dan tidak bisa dijalankan lagi. Minta AIRA mengajukannya lagi.",
+    "expiredAfterTry": "Kedaluwarsa {{until}}: tidak bisa dijalankan lagi. Percobaan sebelumnya gagal atau terputus, jadi pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.",
+    "byOther": "Menunggu {{name}} menekan Jalankan sendiri. Berlaku sampai {{until}}.",
+    "byOtherExpired": "Kedaluwarsa {{until}}: {{name}} tidak bisa menjalankannya lagi."
   },
   "origin": {
     "submitted": "Diajukan lewat AIRA",
