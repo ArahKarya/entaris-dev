@@ -38,14 +38,17 @@ describe('redactSecrets', () => {
     expect(redactSecrets({ amount: dec, list: [{ qty: dec }] })).toEqual({ amount: '1.5', list: [{ qty: '1.5' }] });
   });
 
-  it('masks OAuth codes and tokens by key and by value, and leaves an ordinary code readable', () => {
-    const secret = `entoac_${'x1'.repeat(16)}`;
-    expect(redactSecrets({
-      redirectTo: 'https://a.test/cb', code_verifier: 'v', access_token: 'a', refresh_token: 'r', code: secret, note: `https://a.test/cb?code=${secret}&state=1`,
-      account: { code: '1-1000' }, warehouse: { code: 'GDG-01' }, error: { code: 'PERIOD_LOCKED' }, list: [secret],
-    })).toEqual({
-      redirectTo: REDACTED, code_verifier: REDACTED, access_token: REDACTED, refresh_token: REDACTED, code: REDACTED, note: REDACTED,
-      account: { code: '1-1000' }, warehouse: { code: 'GDG-01' }, error: { code: 'PERIOD_LOCKED' }, list: [REDACTED],
+  it('masks the OAuth fields by key', () => {
+    expect(redactSecrets({ redirectTo: 'https://a.test/cb?code=x', code_verifier: 'v', access_token: 'a', refresh_token: 'r' })).toEqual({
+      redirectTo: REDACTED, code_verifier: REDACTED, access_token: REDACTED, refresh_token: REDACTED,
     });
+  });
+
+  it('never masks a value for what it says: whoever writes a text could blank it', () => {
+    const input = {
+      address: `Transfer ke BCA 1234567890 a.n. Budi entoac_${'a'.repeat(43)}`, notes: [`entoat_${'a'.repeat(43)}`, `entort_${'a'.repeat(43)}`],
+      account: { code: '1-1000' }, warehouse: { code: `entoac_${'a'.repeat(43)}` }, error: { code: 'PERIOD_LOCKED' },
+    };
+    expect(redactSecrets(input)).toEqual(input);
   });
 });
