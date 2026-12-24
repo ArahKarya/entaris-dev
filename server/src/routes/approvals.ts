@@ -23,7 +23,7 @@ import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_OWN_CONFIRM, APPR
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
 import { requestOriginInTx } from '../services/approvalOrigin';
-import { listApprovalRequests, readSameRequests } from '../services/approvalRequestList';
+import { listApprovalRequests, parseApprovalRequestQuery, readSameRequests } from '../services/approvalRequestList';
 import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from '../services/approvalRequestDocument';
 import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
@@ -101,18 +101,21 @@ router.delete('/rules/:id', humanOnlyWhen('kendali_oleh_orang'), requireCap('app
 
 // Approval Requests
 
-// GET /requests — list approval requests (pending first)
+// GET /requests: what waits for a person first, then newest first (services/approvalRequestList.ts)
+// Query: status, mine=true (own requests only), sejak=YYYY-MM-DD (made or decided since that day), page, limit (<= 100)
+// → array of the first 100; with page or limit { data, total, page, limit }
 router.get('/requests', async (req: AuthRequest, res) => {
   try {
-    const { status } = req.query;
-    const where: any = {};
-    if (status) where.status = status;
     // Without approval.view_all, users only see their own requests.
-    if (!(await hasCap(req.user!.role, 'approval.view_all'))) where.requestedBy = req.user!.userId;
+    const ownOnly = !(await hasCap(req.user!.role, 'approval.view_all'));
+    const query = parseApprovalRequestQuery(req.query as Record<string, unknown>, { userId: req.user!.userId, ownOnly });
+    if (!query.ok) return res.status(400).json({ error: query.error });
+    const { where, paging, paged } = query;
 
-    const found = await listApprovalRequests(prisma, where);
+    const [found, total] = await Promise.all([listApprovalRequests(prisma, where, paging), paged ? prisma.approvalRequest.count({ where }) : 0]);
     const [requests, stateOf, sameAs] = await Promise.all([withDocumentFigures(prisma, found, req.user!), readOriginStates(found), readSameRequests(prisma, found)]);
-    res.json(requests.map((r) => ({ ...r, ...stateOf(r.id), ...sameAs(r.id) })));
+    const data = requests.map((r) => ({ ...r, ...stateOf(r.id), ...sameAs(r.id) }));
+    res.json(paged ? { data, total, page: paging.page, limit: paging.limit } : data);
   } catch (error) {
     logger.error(error, 'GET /approvals/requests error');
     res.status(500).json({ error: 'Gagal mengambil daftar approval.' });

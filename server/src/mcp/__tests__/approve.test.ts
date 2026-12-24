@@ -11,6 +11,7 @@ const m = vi.hoisted(() => {
       aiSetting: { findFirst: vi.fn().mockResolvedValue({ agenticEnabled: true }) },
       aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
       auditLog: { create: vi.fn().mockResolvedValue({}), findFirst: vi.fn().mockResolvedValue(null) },
+      notification: { findFirst: vi.fn().mockResolvedValue(null) },
     },
     selfDecisionReason: null as string | null,
     callHandler: vi.fn(),
@@ -128,8 +129,21 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     const upd = m.db.approvalRequest.update.mock.calls[0][0].data;
     expect(upd.status).toBe('Pending');
     expect(upd.payload.lastError).toContain('Stok tidak mencukupi.');
-    expect(m.notifyUsers).not.toHaveBeenCalled();
+    expect(m.notifyUsers).toHaveBeenCalledTimes(1);
+    expect(m.notifyUsers).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userIds: ['u1'], type: 'approval_failed', message: expect.stringContaining('Stok tidak mencukupi.') }));
     expect(r).not.toHaveProperty('code');
+  });
+
+  it('the notice of a failure is in the words of the server: no text of the agent, a reason of limited length', async () => {
+    const id = '0a3f1c2e-1111-4222-8333-444455556666';
+    m.db.purchaseOrder.findUnique.mockResolvedValue({ poNumber: 'PO-202610-0001' });
+    m.callHandler.mockResolvedValue({ status: 400, ok: false, body: { kind: 'json', data: { error: `Ditolak ${'x'.repeat(5_000)}` } } });
+    const payload = { ...PAYLOAD, tool: 'po_close', handler: 'POST /api/purchase-orders/:id/close', args: { id, reason: 'transfer ulang ke rek 123456' }, confirm: 'Tutup PO? Alasan: transfer ulang ke rek 123456' };
+    await approveQueuedToolCall({ ...(REQ as object), documentType: 'ai_tool:po_close', payload } as never, 'admin-1', '');
+    const { message } = m.notifyUsers.mock.calls[0][1];
+    expect(message).toMatch(/^Permintaan AIRA \(po_close PO-202610-0001\) sudah disetujui, tetapi gagal dijalankan: Ditolak x+… Belum ada yang tercatat/);
+    expect(message).not.toContain('123456');
+    expect(message.length).toBeLessThan(800);
   });
 
   it('handler rejection keeps its error code (PERIOD_CLOSED) for the approvals route', async () => {

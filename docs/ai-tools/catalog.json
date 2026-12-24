@@ -1187,7 +1187,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Daftar pengajuan approval (maks 100, Pending lebih dulu). Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan). Pengajuan dokumen yang butuh persetujuan (Invoice Pembelian, Produksi, Retur, Surat Jalan, PO, edit produksi, revisi harga PI).",
+      "desc": "Daftar pengajuan approval, maks 100 per halaman: yang menunggu orang (Pending, NeedsCheck) selalu di atas, lalu yang terbaru. Untuk menindaklanjuti pekerjaan sendiri pakai mine = true, dan sejak untuk yang diajukan atau diputus sejak tanggal itu. Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan). Pengajuan dokumen yang butuh persetujuan (Invoice Pembelian, Produksi, Retur, Surat Jalan, PO, edit produksi, revisi harga PI).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -1195,7 +1195,11 @@
         "StaffProduksi"
       ],
       "input": {
-        "status": "string"
+        "status": "string",
+        "mine": "boolean",
+        "sejak": "date",
+        "page": "number",
+        "limit": "number"
       },
       "params": [
         {
@@ -1203,13 +1207,41 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Filter status dokumen."
+          "description": "Satu status saja; kosong = semua."
+        },
+        {
+          "name": "mine",
+          "in": "query",
+          "type": "boolean",
+          "required": false,
+          "description": "true = hanya pengajuan atas nama pengguna ini."
+        },
+        {
+          "name": "sejak",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Diajukan atau diputus sejak tanggal ini (YYYY-MM-DD)."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman (default 1)."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Baris per halaman (default dan maksimum 100)."
         }
       ],
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array pengajuan (documentType, documentNumber, amount, status, requester, approver/rejecter, payload).",
+      "outputSummary": "Array pengajuan (documentType, documentNumber, amount, status, requester, approver/rejecter, payload). Dengan page atau limit: { data: pengajuan[], total, page, limit }.",
       "handler": "GET /api/approvals/requests",
       "permAction": "view",
       "enabled": true,
@@ -1220,11 +1252,12 @@
         "appr_request_get",
         "appr_pending"
       ],
-      "doc": "### appr_requests_list\n\n**Ringkasan:** Daftar pengajuan approval (maks 100, Pending lebih dulu). Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan). Pengajuan dokumen yang butuh persetujuan (Invoice Pembelian, Produksi, Retur, Surat Jalan, PO, edit produksi, revisi harga PI).\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `view`)\n- **Catatan akses:** Tanpa capability approval.view_all hanya pengajuan milik sendiri; dengan capability (Admin) semua antrian.\n- **Handler:** `GET /api/approvals/requests` (src/routes/approvals.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `status` | query | `string` | tidak | Filter status dokumen. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"appr_requests_list\",\n  \"args\": {\n    \"status\": \"<status>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array pengajuan (documentType, documentNumber, amount, status, requester, approver/rejecte>\"\n}\n```\n\n**Isi hasil:** Array pengajuan (documentType, documentNumber, amount, status, requester, approver/rejecter, payload).\n\n**Tool terkait:** [`appr_request_get`](#appr_request_get), [`appr_pending`](#appr_pending)\n",
+      "doc": "### appr_requests_list\n\n**Ringkasan:** Daftar pengajuan approval, maks 100 per halaman: yang menunggu orang (Pending, NeedsCheck) selalu di atas, lalu yang terbaru. Untuk menindaklanjuti pekerjaan sendiri pakai mine = true, dan sejak untuk yang diajukan atau diputus sejak tanggal itu. Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan). Pengajuan dokumen yang butuh persetujuan (Invoice Pembelian, Produksi, Retur, Surat Jalan, PO, edit produksi, revisi harga PI).\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `view`)\n- **Catatan akses:** Tanpa capability approval.view_all hanya pengajuan milik sendiri; dengan capability (Admin) semua antrian.\n- **Handler:** `GET /api/approvals/requests` (src/routes/approvals.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `status` | query | `string` | tidak | Satu status saja; kosong = semua. |\n| `mine` | query | `boolean` | tidak | true = hanya pengajuan atas nama pengguna ini. |\n| `sejak` | query | `date` | tidak | Diajukan atau diputus sejak tanggal ini (YYYY-MM-DD). |\n| `page` | query | `number` | tidak | Halaman (default 1). |\n| `limit` | query | `number` | tidak | Baris per halaman (default dan maksimum 100). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"appr_requests_list\",\n  \"args\": {\n    \"status\": \"<status>\",\n    \"mine\": true\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array pengajuan (documentType, documentNumber, amount, status, requester, approver/rejecte>\"\n}\n```\n\n**Isi hasil:** Array pengajuan (documentType, documentNumber, amount, status, requester, approver/rejecter, payload). Dengan page atau limit: { data: pengajuan[], total, page, limit }.\n\n**Tool terkait:** [`appr_request_get`](#appr_request_get), [`appr_pending`](#appr_pending)\n",
       "example": {
         "tool": "appr_requests_list",
         "args": {
-          "status": "<status>"
+          "status": "<status>",
+          "mine": true
         }
       }
     },

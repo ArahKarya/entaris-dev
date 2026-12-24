@@ -216,6 +216,13 @@ export function sourceFor(resource: string | undefined, name: string): Source | 
 
 export { resourceOf };
 
+/** Number the server gave the document a call's path names with `:id`. Not a name, and not the number on a request: those can be typed by the caller. */
+export async function documentNumberOf(handler: string | undefined, args: Record<string, unknown>): Promise<string | undefined> {
+  const source = idIsSubRecord(handler) ? undefined : sourceFor(resourceOf(handler), 'id');
+  if (typeof args.id !== 'string' || !source || source.model === 'approvalRequest' || !source.fields.every((f) => /number$/i.test(f))) return undefined;
+  return (await labelOf(source, args.id))?.plain;
+}
+
 /** Label per argumen yang berisi UUID yang dikenal; yang tidak ketemu tidak ada di hasilnya. */
 export async function labelArgs(handler: string | undefined, args: Record<string, unknown>): Promise<Record<string, DocLabel>> {
   const resource = idIsSubRecord(handler) ? undefined : resourceOf(handler);

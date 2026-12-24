@@ -41,6 +41,9 @@ describe('buildCard', () => {
 
   it('handler that queued internally (approvalRequestId) → approval card', () => {
     expect(buildCard('po_create', ok({ id: 'o1', poNumber: 'PO-1', approvalRequestId: 'ar9' }))?.kind).toBe('approval');
+    // A posted production draft keeps the id of its request.
+    expect(buildCard('prod_draft_get', ok({ id: 'd1', status: 'PendingApproval', approvalRequestId: 'ar9' }))?.kind).toBe('approval');
+    expect(buildCard('prod_draft_get', ok({ id: 'd1', status: 'Posted', approvalRequestId: 'ar9' }))).toBeUndefined();
   });
 
   it('a 202 of the route → approval card, also when its data was cut to a text', () => {

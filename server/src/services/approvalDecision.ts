@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
 import { submitPurchaseInvoiceInTx } from './purchaseInvoiceSubmit';
+import { PI_MATCH_APPROVAL_NOTE_REQUIRED } from './purchaseInvoiceMatch';
 import { submitProductionRunInTx } from './productionRunSubmit';
 import { submitSalesReturnInTx } from './salesReturnSubmit';
 import { submitDeliveryOrderInTx } from './deliveryOrderSubmit';
@@ -13,6 +14,8 @@ import { submitPurchaseReturnInTx } from './purchaseReturnSubmit';
 import { applyPurchaseOrderApprovalDecisionInTx } from './purchaseOrderSubmit';
 import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesReturnSchema, CreateDeliveryOrderSchema, UpdateProductionRunSchema, RevisePurchaseInvoiceSchema, CreatePurchaseReturnSchema, CloseInvoiceRemainderSchema } from '../utils/schemas';
 import { notifyUsers } from './notificationService';
+import { notifyApprovalFailed } from './approvalFailureNotice';
+import { GATED_LABELS } from './approvalGate';
 import { editProductionRunInTx } from './productionRunEdit';
 import { REVISION_PREVIEW_MISSING, revisePurchaseInvoiceInTx } from './purchaseInvoiceRevise';
 import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, recordDraftError, returnDraftToEditable } from './productionRunDraft';
@@ -108,6 +111,7 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     if (runs) {
       const createdDoc = await approveInTx(request, actorUserId, note, progress).catch(async (error: unknown) => {
         await keepDraftError(request, error);
+        await tellAgentsRequester(request, error);
         throw error;
       });
       await recordSelf('Approved');
@@ -175,6 +179,14 @@ async function keepDraftError(request: ApprovalRequest, error: unknown): Promise
   if (request.documentType !== 'ProductionRun' || !(error instanceof BusinessError) || error.code === STALE_STATUS) return;
   await recordDraftError(prisma, { approvalRequestId: request.id }, error.message)
     .catch((err) => logger.error({ err, requestId: request.id }, 'decideApproval: reason not stored on the production draft'));
+}
+
+// The same reason for the person whose agent asked for the document: nobody watches an agent's screen.
+// Not told: a lost claim, and what the approver settles (a right they lack, the note the price match asks for).
+async function tellAgentsRequester(request: ApprovalRequest, error: unknown): Promise<void> {
+  if (!isFromAgent(request) || !(error instanceof BusinessError)) return;
+  if (error.status === 403 || [STALE_STATUS, PI_MATCH_APPROVAL_NOTE_REQUIRED].includes(error.code ?? '')) return;
+  await notifyApprovalFailed(request, `Pengajuan ${(GATED_LABELS as Record<string, string>)[request.documentType] ?? 'dokumen'}`, error.message);
 }
 
 // Document effects of an approval. null = status-only request (no payload, no PO).

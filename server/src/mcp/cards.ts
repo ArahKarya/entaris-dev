@@ -2,6 +2,8 @@
 // tidak mengubah bentuk hasil yang sudah ada. Dipakai panel chat untuk menampilkan kartu hasil
 // (draft yang dibuat, antrian persetujuan) dan disimpan di mcp_call_logs.card.
 
+import { waitingDocumentRequest } from './resultFormat';
+
 export type CardKind =
   | 'cash_book_draft'
   | 'production_draft'
@@ -143,7 +145,7 @@ export function buildCard(toolName: string, structured: Rec): CardHint | undefin
   if (structured.ok !== true) return undefined;
   const data = isRec(structured.data) ? structured.data : undefined;
   // `data` yang terlalu panjang sudah dipotong menjadi teks; approvalId di sampingnya tetap utuh.
-  const queued = str(data?.approvalRequestId) ?? (structured.diteruskan_ke_persetujuan === true ? str(structured.approvalId) : undefined);
+  const queued = waitingDocumentRequest(structured);
   if (queued) return approvalCard(queued, str(data?.message));
   if (!data) return undefined;
   const builder = BUILDERS[toolName];

@@ -1,29 +1,68 @@
-// The rows of GET /approvals/requests, and what GET /approvals/requests/:id adds to its row.
+// GET /approvals/requests: what still waits for a person comes first, whatever its age, then the
+// decided requests, newest first. One whose requester did not press Jalankan in time (confirm_mode,
+// mcp/ownConfirm.ts) stays Pending but waits for nobody, so it comes last. Without `page` or `limit` the answer is the plain array it always
+// was (the first page); with either it is the page contract of utils/listQuery. Also what
+// GET /approvals/requests/:id adds to its row.
 
 import type { ApprovalRequest, Prisma } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
 import { hashArgs } from '../mcp/callLog';
 import { AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, CONFIRM_SELF_HOURS } from '../mcp/constants';
+import { startOfBusinessDay } from '../utils/businessDate';
+import { firstString, parseDateParam, parseListPaging, type ListPaging } from '../utils/listQuery';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-const SHOWN = 100;
-const people = {
+export const APPROVAL_LIST_LIMIT = 100;
+/** Statuses only a person can move on. */
+const WAITING = ['Pending', AI_TOOL_NEEDS_CHECK];
+
+const INCLUDE = {
   requester: { select: { fullName: true, role: true } },
   approver: { select: { fullName: true } },
   rejecter: { select: { fullName: true } },
-} as const;
+} satisfies Prisma.ApprovalRequestInclude;
+const NEWEST_FIRST = [{ createdAt: 'desc' }, { id: 'desc' }] satisfies Prisma.ApprovalRequestOrderByWithRelationInput[];
 
-/**
- * The newest requests, by status. One whose requester did not press Jalankan in time (confirm_mode,
- * mcp/ownConfirm.ts) stays Pending but waits for nobody: such rows only fill what the others leave.
- */
-export async function listApprovalRequests(db: Db, where: Prisma.ApprovalRequestWhereInput, now: Date = new Date()) {
-  const rows = (part: Prisma.ApprovalRequestWhereInput, take: number) =>
-    db.approvalRequest.findMany({ where: { AND: [where, part] }, include: people, orderBy: [{ status: 'asc' }, { createdAt: 'desc' }], take });
-  const found = await rows({ OR: [{ status: { not: 'Pending' } }, { expiresAt: null }, { expiresAt: { gt: now } }] }, SHOWN);
-  const left = SHOWN - found.length;
-  return left > 0 ? [...found, ...(await rows({ status: 'Pending', expiresAt: { lte: now } }, left))] : found;
+export type ApprovalRequestQuery =
+  | { ok: true; where: Prisma.ApprovalRequestWhereInput; paging: ListPaging; paged: boolean }
+  | { ok: false; error: string };
+
+/** `ownOnly`: the viewer may not see other people's requests; `mine` asks for the same. */
+export function parseApprovalRequestQuery(query: Record<string, unknown>, viewer: { userId: string; ownOnly: boolean }): ApprovalRequestQuery {
+  const since = parseDateParam(query.sejak);
+  if (since === null) return { ok: false, error: 'Parameter sejak harus tanggal YYYY-MM-DD.' };
+  const status = firstString(query.status);
+  const from = since === undefined ? undefined : { gte: startOfBusinessDay(since) };
+  return {
+    ok: true,
+    where: {
+      ...(status ? { status } : {}),
+      ...(viewer.ownOnly || firstString(query.mine) === 'true' ? { requestedBy: viewer.userId } : {}),
+      ...(from ? { OR: [{ createdAt: from }, { decidedAt: from }] } : {}),
+    },
+    paging: parseListPaging(query, { defaultLimit: APPROVAL_LIST_LIMIT, maxLimit: APPROVAL_LIST_LIMIT }),
+    paged: firstString(query.page) !== undefined || firstString(query.limit) !== undefined,
+  };
+}
+
+/** One page of requests: waiting ones, decided ones, then those that expired without a press. */
+export async function listApprovalRequests(db: Db, where: Prisma.ApprovalRequestWhereInput, { skip, limit }: ListPaging, now: Date = new Date()) {
+  const parts: Prisma.ApprovalRequestWhereInput[] = [
+    { OR: [{ status: 'Pending', OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, { status: AI_TOOL_NEEDS_CHECK }] },
+    { status: { notIn: WAITING } },
+    { status: 'Pending', expiresAt: { lte: now } },
+  ];
+  const read = (part: Prisma.ApprovalRequestWhereInput, from: number, take: number) =>
+    db.approvalRequest.findMany({ where: { AND: [where, part] }, include: INCLUDE, orderBy: NEWEST_FIRST, skip: from, take });
+  const found: Awaited<ReturnType<typeof read>> = [];
+  let before = 0; // rows of the parts already passed
+  for (const part of parts) {
+    if (found.length === limit) break;
+    found.push(...(await read(part, Math.max(0, skip - before), limit - found.length)));
+    before += await db.approvalRequest.count({ where: { AND: [where, part] } });
+  }
+  return found;
 }
 
 /** An identical request of the same person: the one a press would repeat. */
