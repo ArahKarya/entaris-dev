@@ -57,8 +57,11 @@ export type CallVerdict =
   /** `heldBy`: the option that holds the call, also one that would wait anyway; only a person decides that request. */
   | { decision: 'execute' | 'queue'; brief?: true; heldBy?: AiraSwitchKey; keyRequired: boolean };
 
-/** What ONE call comes to: the policy (mcp/toolPolicy.ts), the actor's rights, then the options that hold any level's calls. */
-export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id: string }, args: Record<string, unknown>): Promise<CallVerdict> {
+/**
+ * What ONE call comes to: the policy (mcp/toolPolicy.ts), the actor's rights, then the options that hold any level's calls.
+ * `guardsUnreadable`: an earlier read for the same request failed; a later one that succeeds does not let a write through.
+ */
+export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id: string }, args: Record<string, unknown>, guardsUnreadable = false): Promise<CallVerdict> {
   const { tool, pinned } = entry;
   if (tool.risk === 'read' && !actor.groupFloor) {
     const read = decideTool({ tool, pinned, ...levelOf(actor) });
@@ -71,7 +74,7 @@ export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id:
   if (own.decision === 'deny') return own;
   if (!(await roleMayCall(actor.role, tool))) return { decision: 'deny', reason: 'rbac' };
   if (tool.risk === 'read') return { ...own, keyRequired: false };
-  if (!readable) return { decision: 'retry' };
+  if (guardsUnreadable || !readable) return { decision: 'retry' };
   const keyRequired = on.has('wajib_kunci');
   // Whatever the level or tool setting makes of it: an unmarked request could be approved by an agent.
   const held = on.has('tahan_sesudah_tak_pasti') && touchesBooks(tool) && (await hasUncertainCall(actor.id, tool.name));

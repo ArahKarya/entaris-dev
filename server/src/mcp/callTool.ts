@@ -33,6 +33,8 @@ export interface CallContext {
   token: McpToken;
   actor: ActorContext;
   clientIp?: string;
+  /** The router could not read the options that apply to the request as a whole, so none of its writes may run. */
+  guardsUnreadable?: boolean;
 }
 
 interface Outcome {
@@ -182,7 +184,7 @@ async function checkDomainCall(
     };
   }
   const { tool } = entry;
-  const verdict = await decideCall(entry, ctx.actor, rawArgs);
+  const verdict = await decideCall(entry, ctx.actor, rawArgs, ctx.guardsUnreadable);
   if (verdict.decision === 'deny') {
     if (verdict.reason === 'human_only') return { ok: false, risk: tool.risk, outcome: humanOnlyOutcome(verdict.lock) };
     if (verdict.reason === 'group') return { ok: false, risk: tool.risk, outcome: groupOutcome(name) };
@@ -239,7 +241,7 @@ async function previewDomainTool(ctx: CallContext, rawArgs: Record<string, unkno
   const { entry, verdict, args } = checked.call;
   const missing = await missingIdOutcome(entry, args);
   if (missing) return missing;
-  const structured = (await buildPreview(entry.tool, verdict.decision, args)) as unknown as Record<string, unknown>;
+  const structured = (await buildPreview(entry.tool, verdict.decision, args, verdict.brief)) as unknown as Record<string, unknown>;
   return { result: { isError: false, structured, text: JSON.stringify(structured) }, decision: 'allowed' };
 }
 

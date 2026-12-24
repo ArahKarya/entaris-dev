@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { PrismaClient } from '@prisma/client';
 import { txOrRealPrisma, type Tx } from '../helpers/routeHarness';
 
-const state = vi.hoisted(() => ({ tx: null as Tx | null, real: null as PrismaClient | null, block: null as string | null }));
+const state = vi.hoisted(() => ({ tx: null as Tx | null, real: null as PrismaClient | null, block: null as string | null, blockOnce: false }));
 vi.mock('../../lib/prisma', async () => {
   state.real = (await vi.importActual<typeof import('../../lib/prisma')>('../../lib/prisma')).prisma;
   return { prisma: txOrRealPrisma(state) };
@@ -30,7 +30,7 @@ const mcp = new McpHarness();
 
 beforeAll(async () => { if (hasDb) await mcp.start(); });
 afterAll(async () => { if (hasDb) await mcp.stop(); });
-afterEach(() => { state.block = null; });
+afterEach(() => { state.block = null; state.blockOnce = false; });
 
 const META = ['cari_tool', 'dokumen_tool', 'whoami', 'pratinjau_tool'];
 const GROUP_TOOLS = ['inv_items_list', 'so_list', 'so_get', 'po_list', 'po_get', 'do_list', 'do_get'];
@@ -250,6 +250,39 @@ d('grup_ringkas: a group chat gets stock and the status of documents', () => {
     expect((await mcp.call(token, 'party_create', { name: 'IT-13T2 grup', partyType: 'Customer' }, inGroup(w))).body).toMatchObject({ ok: false, error: expect.stringContaining('Coba lagi') });
     expect([await tx.approvalRequest.count(), await tx.party.count({ where: { name: 'IT-13T2 grup' } })]).toEqual([requests, 0]);
   }), 90_000);
+
+  it('a preview names no Customer or Supplier; in a private chat it still does', withDocs(async (w) => {
+    const { tx, admin, token, ids } = w;
+    await turn(admin, 'grup_ringkas', true);
+    const { partyId: customer } = await tx.salesOrder.findUniqueOrThrow({ where: { id: ids.so } });
+    const { partyId: supplier } = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: ids.po } });
+    for (const [tool, partyId] of [['so_list', customer], ['do_list', customer], ['po_list', supplier]] as const) {
+      const preview = (as: ActorClaims) => mcp.call(token, 'pratinjau_tool', { tool, args: { partyId } }, as);
+      const { body, text } = await preview(inGroup(w));
+      expect(body, tool).toMatchObject({ ok: true, tindakan: 'baca', rincian: [{ label: 'partyId', value: partyId }] });
+      expect(leaks(text), tool).toEqual([]);
+      expect((await preview({ uid: admin.userId, ch: 'telegram' })).body.rincian, tool).toEqual([{ label: 'partyId', value: expect.stringContaining(MONEY.party) }]);
+    }
+  }), 90_000);
+});
+
+d('options that cannot be read when the request comes in, and can be a moment later', () => {
+  const party = (name: string): [string, Record<string, unknown>] => ['party_create', { name: `IT-13T2 ${name}`, partyType: 'Customer' }];
+
+  it.each(['satu_panggilan', 'grup_ringkas'])('%s: reads of that request run, its writes answer "try again"', (key) => withDocs(async (w) => {
+    const { tx, admin, token } = w;
+    await turn(admin, key, true);
+    const calls = key === 'satu_panggilan'
+      ? [['whoami', {}] as [string, Record<string, unknown>], party('satu'), party('dua')]
+      : [signedCall(w, false, 'whoami'), signedCall(w, true, ...party('satu')), signedCall(w, true, 'panggil_tool', { tool: 'party_create', args: party('dua')[1] })];
+    Object.assign(state, { block: 'airaSwitch', blockOnce: true });
+    const { status, body } = await mcp.rpc(token, batch(...calls));
+    expect([status, state.block]).toEqual([200, null]);
+    const retry = { ok: false, error: expect.stringContaining('Coba lagi') };
+    expect(body.map((r: { result: unknown }) => answerOf(r.result).body)).toMatchObject([{ total_tool: expect.any(Number) }, retry, retry]);
+    expect(await tx.party.count({ where: { name: { startsWith: 'IT-13T2 ' } } })).toBe(0);
+    expect(await tx.mcpCallLog.count({ where: { tokenId: token.id, error: 'guards_unreadable' } })).toBe(2);
+  })(), 90_000);
 });
 
 d('satu_panggilan: one tool call per request', () => {

@@ -168,14 +168,14 @@ router.post('/', async (req: Request, res: Response) => {
     const embedded = extractEmbeddedAssertion(req.body);
     const calls = methods.filter((m) => m === 'tools/call').length;
     const mixedMarks = mixesGroupMarks(payloads, hasHeaderAssertion ? headerPayload : embedded?.payload);
-    // Unreadable options: the calls run on to decideCall, where writes answer "try again".
-    const guards = calls > 1 || mixedMarks ? (await readAiraSwitches(prisma)).on : undefined;
+    // Unreadable options: the calls run on, and `guardsUnreadable` makes every write of this request answer "try again".
+    const guards = calls > 1 || mixedMarks ? await readAiraSwitches(prisma) : undefined;
     // Both refusals also come before any nonce is spent.
-    if (calls > 1 && guards?.has('satu_panggilan')) {
+    if (calls > 1 && guards?.on.has('satu_panggilan')) {
       await recordCall({ tokenId: token.id, tool: '(gate)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: 400, durationMs: Date.now() - started, error: 'one_call_only' });
       return rpcError(res, 400, -32600, `Tidak ada yang dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES.satu_panggilan.name}", dan kiriman ini memuat ${calls} panggilan. Kirim tiap panggilan dalam permintaan terpisah.`, { code: 'one_call_only' });
     }
-    if (mixedMarks && guards?.has('grup_ringkas')) {
+    if (mixedMarks && guards?.on.has('grup_ringkas')) {
       await recordCall({ tokenId: token.id, tool: '(gate)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: 400, durationMs: Date.now() - started, error: 'group_mixed' });
       return rpcError(res, 400, -32600, `Tidak ada yang dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES.grup_ringkas.name}", dan identitas di kiriman ini tidak sama: ada yang dari chat grup, ada yang bukan atau tidak lengkap. Kirim panggilan dari chat grup dan chat pribadi dalam permintaan terpisah, masing-masing dengan identitas lengkap.`, { code: 'group_mixed' });
     }
@@ -195,7 +195,7 @@ router.post('/', async (req: Request, res: Response) => {
       logger.warn({ token: token.name, code: 'actor_incomplete', ip: req.ip }, 'MCP: identitas di argumen tidak lengkap, panggilan dijalankan sebagai aktor default');
     }
     const server = actor
-      ? buildActorServer({ ctx: { token, actor, clientIp: req.ip }, compact })
+      ? buildActorServer({ ctx: { token, actor, clientIp: req.ip, guardsUnreadable: guards?.readable === false }, compact })
       : buildAnonymousServer(compact);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
