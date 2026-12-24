@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CopyButton } from './CopyButton';
 import { MCP_STATUS_KEY, MCP_TOKENS_KEY } from './keys';
 import {
-  TOKEN_DAYS, TOOLSETS, changedBody, formOf, isIncluded, newTokenForm, tokenBody,
+  TOKEN_DAYS, TOOLSETS, changedBody, formOf, isIncluded, kindChange, newTokenForm, tokenBody,
   type McpTokenRow, type TokenForm, type TokenKind, type TokenPerson,
 } from './mcpTokenForm';
 
@@ -111,7 +111,7 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
           {!row && (
             <Field label={t('mcp.tokens.kind')} hint={t(`mcp.tokens.kindHint.${form.kind ?? 'banyak_orang'}`)}>
               {(control) => (
-                <Select value={form.kind ?? undefined} onValueChange={(v) => set({ kind: v as TokenKind, people: [], allUsers: false, allowPrivileged: false, maxTier: v === 'jadwal' ? 'standard' : null, expires: todayLocal(TOKEN_DAYS[v as TokenKind]) })}>
+                <Select value={form.kind ?? undefined} onValueChange={(v) => set(kindChange(form, v as TokenKind))}>
                   <SelectTrigger {...control}><SelectValue /></SelectTrigger>
                   <SelectContent>{KINDS.map((k) => <SelectItem key={k} value={k}>{t(`mcp.tokens.kinds.${k}`)}</SelectItem>)}</SelectContent>
                 </Select>

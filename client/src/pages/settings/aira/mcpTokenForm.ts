@@ -61,6 +61,17 @@ export const newTokenForm = (): TokenForm => ({
   name: '', kind: 'banyak_orang', defaultActor: null, allUsers: false, allowPrivileged: false, people: [], maxTier: null, toolsets: [], expires: todayLocal(TOKEN_DAYS.banyak_orang), rate: '120',
 });
 
+/** The level limit after choosing another kind: never wider than chosen, except that Standard is what a schedule starts with. */
+function tierForKind(f: TokenForm, kind: TokenKind): string | null {
+  if (f.maxTier === 'read') return 'read';
+  if (kind === 'jadwal') return 'standard';
+  return f.kind === 'jadwal' ? null : f.maxTier;
+}
+
+export const kindChange = (f: TokenForm, kind: TokenKind): Partial<TokenForm> => ({
+  kind, people: [], allUsers: false, allowPrivileged: false, maxTier: tierForKind(f, kind), expires: todayLocal(TOKEN_DAYS[kind]),
+});
+
 /** `limit`: start from a choice of people instead of "everybody" (the button on an unlimited token). */
 export const formOf = (row: McpTokenRow, limit = false): TokenForm => ({
   name: row.name,

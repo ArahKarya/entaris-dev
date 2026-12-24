@@ -7,7 +7,7 @@ vi.mock('@/lib/api', () => ({ default: { get, post, patch } }));
 vi.mock('@/lib/permissions', () => ({ can: () => true }));
 
 import { McpTokensCard } from './McpTokensCard';
-import { newTokenForm, tokenBody, type McpTokenRow } from './mcpTokenForm';
+import { kindChange, newTokenForm, tokenBody, type McpTokenRow, type TokenKind } from './mcpTokenForm';
 
 const OLD: McpTokenRow = {
   id: 't1', name: 'aira-lama', prefix: 'entmcp_abc', status: 'active', defaultActorUserId: 'u1', defaultActorName: 'Adi Admin', expiresAt: null, lastUsedAt: null, lastUsedIp: null,
@@ -77,6 +77,19 @@ describe('McpTokensCard', { timeout: 30_000 }, () => {
     await waitFor(() => expect(patch).toHaveBeenCalledWith('/ai/mcp/tokens/t9', { name: 'jadwal-baru' }), WAIT);
     // What the form sends for a new one: no people at all.
     expect(tokenBody({ ...newTokenForm(), name: 'x', kind: 'jadwal', maxTier: 'standard' })).not.toHaveProperty('allowedUserIds');
+  });
+
+  it('keeps the chosen level when the kind changes; Standard comes and goes with a schedule', () => {
+    const change = (from: TokenKind, maxTier: string | null, to: TokenKind) => {
+      const form = { ...newTokenForm(), kind: from, maxTier };
+      return { ...form, ...kindChange(form, to) }.maxTier;
+    };
+    expect(change('banyak_orang', 'read', 'satu_orang')).toBe('read');
+    expect(change('satu_orang', 'standard', 'banyak_orang')).toBe('standard');
+    expect(change('banyak_orang', null, 'jadwal')).toBe('standard');
+    expect(change('banyak_orang', 'read', 'jadwal')).toBe('read');
+    expect(change('jadwal', 'read', 'satu_orang')).toBe('read');
+    expect(change('jadwal', 'standard', 'satu_orang')).toBeNull();
   });
 
   it('marks an old token, and limiting it starts from its default actor', async () => {
