@@ -20,7 +20,7 @@ import { overpaymentSql, refundUnsourcedSql } from '../audit/salesPaymentAuditPa
 import type { RawAuditRow } from '../audit/salesPaymentAuditTypes';
 import { createDepositCreditInTx, releaseDepositCreditInTx, type CreditSide } from '../depositCredit';
 import { partyBalancesAsOf } from '../ledger/ledgerQueries';
-import { handMadePartyRaises } from '../ledger/partyAdjustments';
+import { handMadePartyRaises, partylessRaises } from '../ledger/partyAdjustments';
 import { planOpeningConsumption, type OpeningColumns } from '../ledger/partyOpeningConsumption';
 import { roleAccountIds } from '../ledger/partyRules';
 import { sourceRestInTx } from '../paymentAllocation';
@@ -28,7 +28,7 @@ import { OVERPAYMENT_REPAIR, overpaymentRepairKey } from '../paymentCancel';
 import { lockArThenSalesInvoiceInTx } from '../salesInvoiceStatus';
 import { mappedAccount, type MappedAccount } from '../systemAccounts';
 import {
-  OVERPAYMENT_NOTES, TOLERANCE, ownCause, partyBudget, partyCause, partyHeadroom, shareBudget, usedUp,
+  OVERPAYMENT_NOTES, TOLERANCE, movesRest, ownCause, partyBudget, partyCause, partyHeadroom, shareBudget, usedUp,
   type OpeningTrace, type OverpaymentCause, type PartyFigures,
 } from './overpaymentBudget';
 import { loadOpeningTraces } from './partyOpeningTrace';
@@ -128,6 +128,8 @@ interface SideBook extends Accounts {
   controlIds: ReadonlySet<string>;
   /** Party -> balance on those accounts; null -> what they hold without a party. */
   balances: ReadonlyMap<string | null, { toString(): string }>;
+  /** What openings and journals by hand put there without a party (partylessRaises). */
+  partylessGross: { toString(): string };
   /** Party -> what journals no document made added there. */
   raises: ReadonlyMap<string, { toString(): string }>;
   traces: ReadonlyMap<string, OpeningTrace>;
@@ -136,13 +138,13 @@ interface SideBook extends Accounts {
 }
 
 async function loadSide(tx: Tx, side: CreditSide, partyIds: readonly string[]): Promise<SideBook> {
-  const { control } = SIDES[side];
+  const { control, opening } = SIDES[side];
   const controlIds = await roleAccountIds(tx, control, { includeFormer: true });
   const accounts = await accountsOf(tx, side);
   return {
     ...accounts, side, controlIds: new Set(controlIds),
     balances: await partyBalancesAsOf(tx, ALL_DATES, controlIds), raises: await handMadePartyRaises(tx, control, partyIds),
-    traces: await loadOpeningTraces(tx, partyIds),
+    partylessGross: await partylessRaises(tx, control), traces: await loadOpeningTraces(tx, partyIds, opening),
     parties: new Map((await tx.party.findMany({ where: { id: { in: [...partyIds] } } })).map((p) => [p.id, p])),
     baseline: await loadPartyBaseline(tx, partyIds.map((id) => changeOf(side, id, accounts, ZERO))),
   };
@@ -186,7 +188,7 @@ function figuresOf(partyId: string, group: readonly OverpaymentFacts[], book: Si
   const difference = (role: string): Decimal => dec(differences.find((i) => i.role === role)?.before);
   const opening = planOpeningConsumption(book.parties.get(partyId)!, openingSide, rests.toFixed(2));
   return {
-    rests, opening: dec(opening.side.plus(opening.unassigned)), partyless: dec(book.balances.get(null)),
+    rests, opening: dec(opening.side.plus(opening.unassigned)), partyless: dec(book.balances.get(null)), partylessGross: dec(book.partylessGross),
     credit: dec(book.balances.get(partyId)).neg(), gap: difference(control).neg(),
     ...usedUp(book.traces.get(partyId) ?? NO_TRACE, dec(book.raises.get(partyId)), difference(deposit)),
   };
@@ -208,8 +210,8 @@ async function judgeParty(tx: Tx, partyId: string, group: readonly OverpaymentFa
     const stays = own.get(facts) ?? null;
     const share = stays ? ZERO : shares[counting.indexOf(facts)];
     const cause = stays ?? partyCause(figures, share);
-    const impact = cause === 'overpaid' ? asPlanned(partyImpactOf(book.baseline, changeOf(book.side, partyId, book, share))) : [];
-    const refusal = cause === 'overpaid' ? await checkRepairJournal(tx, { lines: linesOf(book.side, book, partyId, share) }) : null;
+    const impact = movesRest(cause) ? asPlanned(partyImpactOf(book.baseline, changeOf(book.side, partyId, book, share))) : [];
+    const refusal = movesRest(cause) ? await checkRepairJournal(tx, { lines: linesOf(book.side, book, partyId, share) }) : null;
     verdicts.push({
       facts, share, impact, figures: stays ? null : figures, refusal: refusal?.code ?? null,
       cause: refusal ? 'posting-refused' : worsens(impact) ? 'party-worse' : cause,
@@ -221,7 +223,7 @@ async function judgeParty(tx: Tx, partyId: string, group: readonly OverpaymentFa
 /** Everything the deposit of this payment rests on; repairing another payment of the party leaves it as it is. */
 function fingerprintOf({ facts, cause, share }: Verdict, { control, deposit }: Accounts): string {
   const { payment, rest, refunded, journal, allocation } = facts;
-  return rowFingerprint(cause === 'overpaid' ? 'repair' : 'review', ACTION, {
+  return rowFingerprint(movesRest(cause) ? 'repair' : 'review', ACTION, {
     cause, share: share.toFixed(2), rest: rest.toFixed(2), refunded: refunded.toFixed(2), allocation, accounts: [control.id, deposit.id],
     payment: [payment.status, payment.paymentType, payment.partyId, payment.amount.toFixed(2), businessDay(payment.date)],
     journal: journal && [journal.id, journal.status, journal.items.map((l) => [l.accountId, l.partyId, l.debit.toFixed(2), l.credit.toFixed(2)].join()).sort()],
@@ -234,6 +236,7 @@ function detailOf({ facts, cause, figures, refusal }: Verdict): RepairPlanRow['d
     party_rests: figures.rests.toFixed(2), party_moved: figures.moved.toFixed(2), party_credit: figures.credit.toFixed(2),
     party_gap: figures.gap.toFixed(2), party_budget: partyBudget(figures).toFixed(2),
     opening_untraced: figures.untraced.toFixed(2), balance_without_party: figures.partyless.toFixed(2),
+    balance_without_party_gross: figures.partylessGross.toFixed(2),
   };
   return {
     document: payment.paymentNumber, date: businessDay(payment.date), party: payment.party.name, payment_type: payment.paymentType,
@@ -243,7 +246,7 @@ function detailOf({ facts, cause, figures, refusal }: Verdict): RepairPlanRow['d
 
 /** What the day of the run adds to a row that is sound otherwise. */
 function onDay({ facts, cause }: Verdict, today: { day: string; closed: boolean } | null): OverpaymentCause {
-  if (cause !== 'overpaid' || !today) return cause;
+  if (!movesRest(cause) || !today) return cause;
   if (businessDay(facts.payment.date) > today.day) return 'after-today';
   return today.closed ? 'today-closed' : cause;
 }
@@ -251,14 +254,14 @@ function onDay({ facts, cause }: Verdict, today: { day: string; closed: boolean 
 async function rowOf(tx: Tx, verdict: Verdict, book: SideBook, today: { day: string; closed: boolean } | null): Promise<RepairPlanRow> {
   const { facts: { payment, rest }, share, impact } = verdict;
   const cause = onDay(verdict, today);
-  const repair = cause === 'overpaid';
+  const repair = movesRest(cause);
   const period = await periodStatusNoLock(tx, [{ date: payment.date, fiscalYearId: payment.fiscalYearId }]);
   return {
     key: paymentKey(payment.id), cls: repair ? 'repair' : cause === 'refunded' ? 'handled-elsewhere' : 'review', action: ACTION, cause,
     fingerprint: fingerprintOf(verdict, book), fiscalYear: period.fiscalYear, yearClosed: period.yearClosed,
     originFiscalYear: period.fiscalYear, originClosed: period.yearClosed,
-    amount: new Prisma.Decimal((verdict.cause === 'overpaid' ? share : Decimal.max(rest, 0)).toFixed(2)), impact,
-    detail: detailOf({ ...verdict, cause }), ...(repair ? { choices: [RECLASS, LEAVE] } : {}),
+    amount: new Prisma.Decimal((movesRest(verdict.cause) ? share : Decimal.max(rest, 0)).toFixed(2)), impact,
+    detail: detailOf({ ...verdict, cause }), ...(repair ? { choices: cause === 'overpaid' ? [RECLASS, LEAVE] : [LEAVE, RECLASS] } : {}),
   };
 }
 

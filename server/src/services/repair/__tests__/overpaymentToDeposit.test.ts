@@ -8,7 +8,7 @@ const dec = (v: number) => new Decimal(v);
 
 /** 10 paid on 8: the journal took 10 off the receivable, 2 of them without a row. */
 const payment: PaymentStanding = { submitted: true, rest: dec(2), repaired: false, unsourcedRefund: false, toSettle: dec(10), settled: dec(10) };
-const party: PartyFigures = { rests: dec(2), opening: dec(0), untraced: dec(0), partyless: dec(0), credit: dec(2), gap: dec(2), moved: dec(0) };
+const party: PartyFigures = { rests: dec(2), opening: dec(0), untraced: dec(0), partyless: dec(0), partylessGross: dec(0), credit: dec(2), gap: dec(2), moved: dec(0) };
 
 describe('ownCause', () => {
   it('a payment whose rest its journal posted counts', () => {
@@ -70,8 +70,8 @@ describe('usedUp', () => {
     ['a deposit without a document, seen from both sides once', [0, 0, 2, 2], [0, 2]],
     ['an opening the ledger holds', [5, 0], [0, 5]],
     ['an opening the ledger does not hold', [5, 5], [5, 5]],
-    ['an opening a journal booked by hand counts once', [5, 5, 5], [0, 5]],
-    ['a part of it booked by hand', [5, 5, 2], [3, 5]],
+    ['an opening the ledger holds in part', [5, 2], [2, 5]],
+    ['a journal by hand does not stand for the opening: it may be a refund', [2, 2, 2], [2, 4]],
     ['an opening and a correction beside it', [5, 0, 2], [0, 7]],
   ])('%s', (_what, args, expected) => {
     expect(of(...(args as [number, number]))).toEqual(expected);
@@ -109,7 +109,8 @@ describe('partyCause', () => {
     ['corrected-before', { moved: dec(2) }, 0],
     ['no-party-credit', { credit: dec(-5) }, 0],
     ['subledger-agrees', { gap: dec(0) }, 0],
-    ['budget-spent', {}, 0],
+    ['budget-spent', { partylessGross: dec(1) }, 0],
+    ['partyless-offset', { partylessGross: dec(1) }, 2],
   ])('%s: %o', (cause, change, share) => {
     expect(partyCause({ ...party, ...change }, dec(share))).toBe(cause);
   });

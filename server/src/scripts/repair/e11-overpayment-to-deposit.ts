@@ -3,6 +3,9 @@
 // its balances show (columns party_* in `detail`), so `amount` can be below `rest`:
 //   repair             reclass (default): the amount becomes Uang Muka of the party, dated the day of the run
 //                      leave: it stays in the receivable or payable and can be refunded from the payment
+//                      cause partyless-offset: leave is the default. An opening without a party may be hidden by
+//                      credits without a party (`balance_without_party_gross`); reclass once it is known not to be
+//                      what this payment settled
 //   review             nothing is written; `cause` and `note` say why and what to do
 //   handled-elsewhere  refunds of the payment gave the rest back
 // A payment of a closed year is repaired too: only a journal of today is written, on balance sheet accounts.

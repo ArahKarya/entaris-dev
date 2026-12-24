@@ -17,6 +17,7 @@ import { lockAccounts } from './coa/accountStructure';
 import { assertDepositCreditReleasableInTx, lockPaymentCreditsInTx, releaseDepositCreditInTx } from './depositCredit';
 import { cancelJournalsInTx } from './ledger/cancelJournals';
 import { sourceKeys } from './ledger/journalSource';
+import { handMadePartyRaises } from './ledger/partyAdjustments';
 import {
   allocationSideOfPayment, lockPaymentReversalInTx, netPaymentAllocationsInTx, partySideCreditInTx, reversePaymentAllocationInTx, sourceRestInTx,
   type AllocationSide,
@@ -173,6 +174,8 @@ async function assertNoRepairCreditInTx(tx: Tx, payment: Payment): Promise<void>
  * what the party has too much to its oldest payments first, so a deposit may hold the rest of this payment.
  * The cancel would give that rest back as well and leave the deposit without money behind it. While the
  * party still has the rest on the receivable or payable, the deposit does not hold it and the cancel is fine.
+ * As in the budget of the repair, what journals by hand added there is used up: the subledger follows them, so
+ * the credit alone still counts it.
  */
 async function assertRestNotInRepairCreditInTx(tx: Tx, payment: Payment, side: AllocationSide): Promise<void> {
   const { rest } = await sourceRestInTx(tx, payment.id);
@@ -185,7 +188,10 @@ async function assertRestNotInRepairCreditInTx(tx: Tx, payment: Payment, side: A
   const other = await tx.payment.findFirst({
     where: { id: { in: journals.map((j) => j.sourceKey!.slice(prefix.length)) }, paymentType: payment.paymentType }, orderBy: { paymentNumber: 'asc' },
   });
-  if (!other || rest.minus(await partySideCreditInTx(tx, side, payment.partyId)).lte(OUTSTANDING_TOLERANCE)) return;
+  if (!other) return;
+  const raised = await handMadePartyRaises(tx, side === 'RECEIVABLE' ? 'AR' : 'AP', [payment.partyId], { adjustmentsOnly: true });
+  const left = (await partySideCreditInTx(tx, side, payment.partyId)).minus(raised.get(payment.partyId)?.toString() ?? 0);
+  if (rest.minus(left).lte(OUTSTANDING_TOLERANCE)) return;
   const { entryNumber } = journals.find((j) => j.sourceKey === overpaymentRepairKey(other.id))!;
   throw new BusinessError(
     `Sisa ${payment.paymentNumber} sudah ikut dalam Uang Muka yang dibuat perbaikan data lama dari ${other.paymentNumber} (jurnal ${entryNumber}). Minta operator meng-undo run perbaikannya dulu, dengan persetujuan akuntan, lalu batalkan pembayaran ini.`,

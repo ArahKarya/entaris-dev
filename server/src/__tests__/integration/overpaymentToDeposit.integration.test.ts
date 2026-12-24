@@ -24,7 +24,7 @@ import { partyBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { cancelPaymentInTx, overpaymentRepairKey } from '../../services/paymentCancel';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
 import { paymentKey } from '../../services/repair/overpaymentToDeposit';
-import { REPAIR_RUN_ENTITY } from '../../services/repair/repairApproval';
+import { REPAIR_RUN_ENTITY, findUnfinishedRuns } from '../../services/repair/repairApproval';
 import { loadRepairDecisions } from '../../services/repair/repairDecisions';
 import { agingAsOf } from '../../services/reports/agingAsOf';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
@@ -73,14 +73,10 @@ interface World extends PaymentFlowWorld {
   oldBook: LegacyBook;
 }
 
-/** Takes out what other rows of the database left on the control accounts without a party: the script reads the whole book for it. */
-async function clearPartyless(tx: Tx, book: LegacyBook, { ar, ap }: { ar: string; ap: string }, counterId: string): Promise<void> {
-  for (const [accountId, normal] of [[ar, 1], [ap, -1]] as const) {
-    const left = Number((await partyBalancesAsOf(tx, '9999-12-30', [accountId])).get(null) ?? 0) * normal;
-    if (left === 0) continue;
-    const [debit, credit] = left > 0 ? [counterId, accountId] : [accountId, counterId];
-    await legacyJournal(tx, book, { day: `${Y}-07-01`, lines: [{ accountId: debit, debit: Math.abs(left) }, { accountId: credit, credit: Math.abs(left) }] });
-  }
+/** Gives what other rows of the database hold on the control accounts without a party to one of its own: the script reads the whole book for it. */
+async function clearPartyless(tx: Tx, accountIds: readonly string[]): Promise<void> {
+  const { id } = await tx.party.create({ data: { name: 'IT-S1 tanpa pihak', partyType: 'Both' } });
+  await tx.$executeRaw`UPDATE accounting_ledger_entries SET party_id = ${id} WHERE party_id IS NULL AND account_id = ANY(${[...accountIds]}::text[])`;
 }
 
 /** `clean: false` for a test that leaves a party's ledger apart from the documents, as its old data has it. */
@@ -97,7 +93,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>, { clean = true }
       const { userId, customerA, supplierA } = base;
       const [ar, ap, sales] = [(await mappedAccount(tx, 'AR')).id, (await mappedAccount(tx, 'AP')).id, (await mappedAccount(tx, 'SALES')).id];
       const book = { fyId: base.fyId, userId };
-      await clearPartyless(tx, book, { ar, ap }, base.accounts.cogs.id);
+      await clearPartyless(tx, [ar, ap]);
       await fn(tx, { ...base, ar, ap, sales, book, oldBook: { fyId: old.id, userId } });
       const parties = clean ? [customerA.id, supplierA.id] : [];
       await assertArApClean(tx, parties);
@@ -175,10 +171,12 @@ const manual = async (tx: Tx, w: World, debit: string, credit: string, amount: n
   await tx.journalEntry.update({ where: { id }, data: { sourceType } });
 };
 /** Rp `amount` more (below 0: less) on the receivable or payable of the party, or of nobody. */
-const onControl = async (tx: Tx, w: World, side: Side, amount: number, { party = true, narration = 'Jurnal lama uji', entryNumber = plainNumber(), sourceType = null as 'MANUAL' | null } = {}) => {
+const onControl = async (tx: Tx, w: World, side: Side, amount: number, {
+  party = true, partyId = partyOf(w, side), narration = 'Jurnal lama uji', entryNumber = plainNumber(), sourceType = null as 'MANUAL' | 'CASH_BOOK' | null, counter = w.accounts.cogs.id,
+} = {}) => {
   const [up, down] = (side === 'CUSTOMER') === (amount > 0) ? (['debit', 'credit'] as const) : (['credit', 'debit'] as const);
   const { id } = await legacyJournal(tx, w.book, { day: `${Y}-07-02`, narration, entryNumber, lines: [
-    { accountId: side === 'CUSTOMER' ? w.ar : w.ap, [up]: Math.abs(amount), partyId: party ? partyOf(w, side) : undefined }, { accountId: w.accounts.cogs.id, [down]: Math.abs(amount) },
+    { accountId: side === 'CUSTOMER' ? w.ar : w.ap, [up]: Math.abs(amount), partyId: party ? partyId : undefined }, { accountId: counter, [down]: Math.abs(amount) },
   ] });
   await tx.journalEntry.update({ where: { id }, data: { sourceType } });
 };
@@ -249,6 +247,25 @@ d('e11-overpayment-to-deposit', () => {
     expect(run.outcomes).toEqual([{ key: younger.key, status: 'applied' }, { key: older.key, status: 'applied' }]);
     expect(await balances(tx, w)).toMatchObject({ control: '0.00', deposits: ['2000000.00', '2000000.00'] });
   }, { clean: false }), 180_000);
+
+  it('a resumed run counts a partly funded payment it wrote before the interruption as applied', () => inWorld(async (tx, w) => {
+    const older = await overpaid(tx, w, { id: `f${randomUUID().slice(1)}` });
+    const younger = await overpaid(tx, w, { day: `${Y}-07-20`, paid: 11 * JT, id: `0${randomUUID().slice(1)}` });
+    await manual(tx, w, w.ar, w.sales, 1 * JT, null);
+    const plain = script(w);
+    const dying = { ...plain, step: { ...plain.step, apply: async (...args: Parameters<typeof plain.step.apply>) => {
+      if (args[1].row.key === older.key) throw new Error('proses mati');
+      return plain.step.apply(...args);
+    } } };
+    const approved = await dryRun(tx, w, {});
+    await expect(runRepairInTx(dying, { mode: 'apply', now: NOW, approved, batchSize: 1, crash: true }, tx)).rejects.toThrow('proses mati');
+    expect(await verdicts(tx, w, [older, younger])).toEqual(['repair overpaid 2', 'review repaired-before 1']);
+    const [resumeRunId] = await findUnfinishedRuns(tx, plain.name);
+    const run = await runRepairInTx(plain, { mode: 'apply', now: NOW, approved, resumeRunId }, tx);
+    expect(run.matches.map((m) => [m.key, m.status])).toEqual([[younger.key, 'applied-before'], [older.key, 'apply']]);
+    expect(run.outcomes).toEqual([{ key: older.key, status: 'applied' }]);
+    expect(await balances(tx, w)).toMatchObject({ control: '0.00', deposits: ['2000000.00', '2000000.00'] });
+  }), 180_000);
 
   it('(a) neither dry run writes a row', () => inWorld(async (tx, w) => {
     const old = await overpaid(tx, w);
@@ -424,24 +441,67 @@ d('e11-overpayment-to-deposit', () => {
       ['review opening-untraced 5', () => answeredWithOpening(tx, w, old, 5 * JT)],
       ['review opening-untraced 5', () => tx.auditLog.create({ data: { userId: w.userId, action: 'UPDATE', entityType: 'parties', entityId: partyOf(w, side), oldValues: { openingOutstanding: '5000000' } } })],
       ['review opening-untraced 5', () => tx.party.update({ ...party, data: { [column]: 5 * JT } })],
-      // Given to the party by hand since (runbook R6a).
-      ['review corrected-before 5', async () => { await answeredWithOpening(tx, w, old, 5 * JT); await onControl(tx, w, side, 5 * JT, { sourceType: 'MANUAL' }); }],
+      // Given to the party by hand since (runbook R6a). With a trace, nothing says that the journal is that opening.
+      ['review corrected-before 5', () => onControl(tx, w, side, 5 * JT, { sourceType: 'MANUAL' })],
+      ['review opening-untraced 5', async () => { await answeredWithOpening(tx, w, old, 5 * JT); await onControl(tx, w, side, 5 * JT, { sourceType: 'MANUAL' }); }],
       // An opening of Rp 3 jt that the ledger holds under the party: Rp 2 jt was too much, also next to another credit.
       ['repair overpaid 2', () => onControl(tx, w, side, 3 * JT, OPENING)],
       ['repair overpaid 2', async () => { await onControl(tx, w, side, 3 * JT, OPENING); await onControl(tx, w, side, -4 * JT); }],
       // A balance without a party on the other side of the account is no opening.
       ['repair overpaid 5', () => onControl(tx, w, side, -5 * JT, { party: false })],
+      // Such a balance hides an opening without a party, until a journal gives that opening to its party.
+      ['repair partyless-offset 5', async () => { await onControl(tx, w, side, 5 * JT, { ...OPENING, party: false }); await onControl(tx, w, side, -5 * JT, { party: false }); }],
+      ['repair overpaid 2', async () => {
+        await onControl(tx, w, side, 3 * JT, { ...OPENING, party: false });
+        await onControl(tx, w, side, -5 * JT, { party: false });
+        await onControl(tx, w, side, 3 * JT, { sourceType: 'MANUAL', counter: side === 'CUSTOMER' ? w.ar : w.ap });
+      }],
     ];
     for (const [expected, change] of variants) await trial(tx, async () => { await change(); expect(await verdicts(tx, w, [old]), expected).toEqual([expected]); });
+    await trial(tx, async () => {
+      // Left alone unless the accountant says that the opening was not of this party.
+      await onControl(tx, w, side, 5 * JT, { ...OPENING, party: false });
+      await onControl(tx, w, side, -5 * JT, { party: false });
+      const [row] = (await dryRun(tx, w)).plan.rows;
+      expect(row.choices).toEqual(['leave', 'reclass']);
+      expect(row.detail).toMatchObject({ balance_without_party: '0.00', balance_without_party_gross: '5000000.00' });
+      await trial(tx, async () => { await repair(tx, w); expect((await balances(tx, w, side)).deposits).toEqual([]); });
+      await repair(tx, w, { [old.key]: 'reclass' });
+      expect((await balances(tx, w, side)).deposits).toEqual(['5000000.00']);
+    });
     await onControl(tx, w, side, 5 * JT, { ...OPENING, party: false });
     expect((await dryRun(tx, w)).plan.rows[0].detail).toMatchObject({ balance_without_party: '5000000.00', opening_untraced: '0.00' });
     expect((await repair(tx, w)).outcomes).toEqual([]);
     expect((await balances(tx, w, side)).deposits).toEqual([]);
   }, { clean: false }), 180_000);
 
-  it.each<[Side]>([['CUSTOMER'], ['VENDOR']])('%s: a payment whose rest went into the deposit of an older one cannot be cancelled either', (side) => inWorld(async (tx, w) => {
-    // The older payment settled an opening of Rp 5 jt without a row, the younger one was Rp 2 jt too much.
-    await onControl(tx, w, side, 5 * JT, OPENING);
+  it.each<[Side]>([['CUSTOMER'], ['VENDOR']])('(i) %s: a refund by hand does not stand for an opening that went without a row', (side) => inWorld(async (tx, w) => {
+    // Rp 12 jt paid Rp 8 jt billed and Rp 2 jt of opening; the other Rp 2 jt went back by hand.
+    const old = await overpaid(tx, w, { side, paid: 12 * JT });
+    await answeredWithOpening(tx, w, old, 2 * JT);
+    for (const sourceType of ['CASH_BOOK', 'MANUAL', null] as const) await trial(tx, async () => {
+      await onControl(tx, w, side, 2 * JT, { sourceType, counter: w.accounts.cash.id });
+      expect(await verdicts(tx, w, [old]), String(sourceType)).toEqual(['review opening-untraced 4']);
+    });
+  }, { clean: false }), 180_000);
+
+  it.each<[Side]>([['CUSTOMER'], ['VENDOR']])('(i) %s of type Both: an opening on the other side does not explain one that went without a row', (side) => inWorld(async (tx, w) => {
+    const old = await overpaid(tx, w, { side, paid: 13 * JT });
+    const partyId = partyOf(w, side);
+    const [other, column] = side === 'CUSTOMER' ? (['VENDOR', 'openingPayable'] as const) : (['CUSTOMER', 'openingReceivable'] as const);
+    await tx.party.update({ where: { id: partyId }, data: { partyType: 'Both', [column]: 5 * JT, openingOutstanding: 5 * JT } });
+    await onControl(tx, w, other, 5 * JT, { partyId, narration: side === 'CUSTOMER' ? 'Saldo awal hutang: uji' : OPENING.narration });
+    // An audit row with the side columns says whose opening it was.
+    await tx.auditLog.create({ data: { userId: w.userId, action: 'UPDATE', entityType: 'parties', entityId: partyId, newValues: { openingOutstanding: '5000000', [column]: '5000000' } } });
+    expect(await verdicts(tx, w, [old])).toEqual(['repair overpaid 5']);
+    // One from before those columns does not.
+    await answeredWithOpening(tx, w, old, 5 * JT);
+    expect(await verdicts(tx, w, [old])).toEqual(['review opening-untraced 5']);
+  }, { clean: false }), 180_000);
+
+  it.each<[Side, 'MANUAL' | null]>([['CUSTOMER', null], ['VENDOR', null], ['CUSTOMER', 'MANUAL'], ['VENDOR', 'MANUAL']])('%s: a payment whose rest went into the deposit of an older one cannot be cancelled either (opening journal: %s)', (side, sourceType) => inWorld(async (tx, w) => {
+    // The older payment settled an opening of Rp 5 jt without a row, the younger one was Rp 2 jt too much. The subledger follows a MANUAL journal (runbook R6a).
+    await onControl(tx, w, side, 5 * JT, sourceType ? { sourceType } : OPENING);
     const { paymentId } = await overpaidPayment(tx, w.book, {
       type: side === 'CUSTOMER' ? 'Receive' : 'Pay', partyId: partyOf(w, side), accountId: w.accounts.cash.id, controlAccountId: side === 'CUSTOMER' ? w.ar : w.ap, day: `${Y}-07-05`, amount: 5 * JT,
     });
@@ -455,8 +515,8 @@ d('e11-overpayment-to-deposit', () => {
     for (const named of [(await repairJournal(tx, older)).entryNumber, (await tx.payment.findUniqueOrThrow({ where: { id: paymentId } })).paymentNumber]) expect(refused.body.error).toContain(named);
     await undoRun(tx, w, runId);
     expect((await cancelByRoute(actor, younger)).status).toBe(200);
-    expect(await balances(tx, w, side)).toEqual({ control: '8000000.00', deposit: '0.00', agingDifference: '0.00', deposits: [], counter: '0.00' });
-  }), 180_000);
+    expect(await balances(tx, w, side)).toEqual({ control: '8000000.00', deposit: '0.00', agingDifference: sourceType ? '-5000000.00' : '0.00', deposits: [], counter: '0.00' });
+  }, { clean: sourceType === null }), 180_000);
 
   it('a payment left as it is still has its own rest, so its cancel goes through beside the deposit of another one', () => inWorld(async (tx, w) => {
     const [moved, left] = [await overpaid(tx, w), await overpaid(tx, w, { day: `${Y}-07-20`, paid: 11 * JT })];

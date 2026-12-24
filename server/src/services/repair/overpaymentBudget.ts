@@ -8,7 +8,7 @@ import Decimal from 'decimal.js';
 /** Differences up to this amount are rounding, as in the subledger checks. */
 export const TOLERANCE = new Decimal('0.01');
 
-/** What to do per cause, for the CSV; only 'overpaid' is written. */
+/** What to do per cause, for the CSV; only those of movesRest are written. */
 export const OVERPAYMENT_NOTES = {
   overpaid: 'the amount becomes a deposit of the party, dated the day of the run; leave keeps it where it is, to be refunded from the payment',
   refunded: 'refunds of this payment already gave the rest back',
@@ -18,11 +18,12 @@ export const OVERPAYMENT_NOTES = {
   'repaired-before': 'a run already made part of this payment a deposit: undo that run to move another amount',
   'refund-unsourced': 'a later refund of the party names no payment and may have given this rest back: see section refund-unsourced of e8-sales-payment-audit',
   'opening-unused': 'the party still has an opening balance on this side: check whether the payment settled it',
-  'opening-untraced': 'the party had an opening balance that is gone without a row and not in the ledger under the party: the payment may have settled it',
+  'opening-untraced': 'the party had an opening balance that is gone without a row and that no opening journal of the party holds: the payment may have settled it. A journal made by hand since does not settle this, it may be a refund',
   'corrected-before': 'manual journals, an unexplained deposit balance or a settled opening balance cover the rest: check whether it is used up already',
   'no-party-credit': 'the ledger holds no credit of the party on the receivable or payable: collect or pay its open invoices, or refund the payment',
   'subledger-agrees': 'the ledger agrees with the documents of the party, so moving the rest would make them differ',
   'partyless-balance': 'the receivable or payable holds a balance without a party, maybe the opening this payment settled: give it to its parties first (e11-correction-journals, phase party)',
+  'partyless-offset': 'an opening or a journal by hand without a party (balance_without_party_gross) is hidden by credits without a party, and may be what this payment settled: reclass only when it is not of this party',
   'budget-spent': 'older payments of the party take all it has too much',
   'posting-refused': 'the journal would be refused, see refusal',
   'party-worse': 'the party would end further from its subledger',
@@ -30,6 +31,9 @@ export const OVERPAYMENT_NOTES = {
   'today-closed': 'the day of the run is in no open period (closed, locked or without a fiscal year): run it on an open day',
 } as const;
 export type OverpaymentCause = keyof typeof OVERPAYMENT_NOTES;
+
+/** The causes whose share can become a deposit; 'partyless-offset' only when the accountant decides so. */
+export const movesRest = (cause: OverpaymentCause): boolean => cause === 'overpaid' || cause === 'partyless-offset';
 
 const first = (reasons: readonly [boolean, OverpaymentCause][]): OverpaymentCause | null => reasons.find(([applies]) => applies)?.[1] ?? null;
 
@@ -61,10 +65,12 @@ export interface PartyFigures {
   rests: Decimal;
   /** Opening balance on this side that no payment took. */
   opening: Decimal;
-  /** Opening balance that went without a row and that the ledger does not hold under the party. */
+  /** Opening balance that went without a row and that no opening journal of the party holds. */
   untraced: Decimal;
   /** What the receivable or payable holds without a party, on its normal side. */
   partyless: Decimal;
+  /** What openings and journals by hand put there without a party, also when credits without a party hide it. */
+  partylessGross: Decimal;
   /** Balance of the party in the ledger on the wrong side of the receivable or payable. */
   credit: Decimal;
   /** What the ledger lacks against the documents there: money without a row. */
@@ -80,14 +86,14 @@ export interface OpeningTrace {
   unbooked: Decimal;
 }
 
-/** What hand-made journals and the opening used up of the rests. A journal that booked the opening under the party counts once. */
-export function usedUp({ taken, unbooked }: OpeningTrace, raised: Decimal, depositDifference: Decimal): Pick<PartyFigures, 'untraced' | 'moved'> {
-  const bookedByHand = Decimal.min(taken, unbooked, raised);
-  return {
-    untraced: Decimal.min(taken, Decimal.max(unbooked.minus(raised), 0)),
-    moved: Decimal.max(raised, depositDifference, 0).plus(taken).minus(bookedByHand),
-  };
-}
+/**
+ * What hand-made journals and the opening used up of the rests. A raise by hand never stands for the missing
+ * opening: it may be a refund, a second use of the rests, and one given to the party out of the balance without
+ * a party may have been a refund there. So a party with an opening nobody booked stays with a person.
+ */
+export const usedUp = ({ taken, unbooked }: OpeningTrace, raised: Decimal, depositDifference: Decimal): Pick<PartyFigures, 'untraced' | 'moved'> => ({
+  untraced: Decimal.min(taken, unbooked), moved: Decimal.max(raised, depositDifference, 0).plus(taken),
+});
 
 /** What the party still has too much. Every share comes off all three alike, so it never goes below 0 by a repair alone. */
 export const partyHeadroom = ({ rests, moved, credit, gap }: PartyFigures): Decimal => Decimal.min(rests.minus(moved), credit, gap);
@@ -103,7 +109,7 @@ export function shareBudget(rests: readonly Decimal[], budget: Decimal): Decimal
   });
 }
 
-/** Why a payment that counts gets nothing from the budget; 'overpaid' when it does get its share. */
+/** Why a payment that counts gets nothing from the budget; a cause of movesRest when it has a share. */
 export const partyCause = (party: PartyFigures, share: Decimal): OverpaymentCause => first([
   [party.opening.gt(TOLERANCE), 'opening-unused'],
   [party.untraced.gt(TOLERANCE), 'opening-untraced'],
@@ -112,4 +118,5 @@ export const partyCause = (party: PartyFigures, share: Decimal): OverpaymentCaus
   [party.gap.lte(TOLERANCE), 'subledger-agrees'],
   [party.partyless.gt(TOLERANCE), 'partyless-balance'],
   [share.lte(TOLERANCE), 'budget-spent'],
+  [party.partylessGross.gt(TOLERANCE), 'partyless-offset'],
 ]) ?? 'overpaid';
