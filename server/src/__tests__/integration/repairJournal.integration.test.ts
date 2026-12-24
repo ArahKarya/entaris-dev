@@ -190,6 +190,16 @@ d('postRepairJournal', () => {
     });
   });
 
+  it('refuses a bank that left the CASH role', async () => {
+    await inWorld(async (tx, w) => {
+      const bank = await leaf(tx, 'BANK LAMA', 'ASSET', 'CURRENT_ASSET', 'OPERATING');
+      const lines = [dr(w.accounts.expense.id, 5), cr(bank.id, 5)];
+      expect(await checkRepairJournal(tx, { lines })).toBeNull();
+      await tx.bankReconciliation.create({ data: { accountId: bank.id, statementDate: new Date(`${Y}-02-28`), statementBalance: 0, status: 'Completed', createdBy: w.userId } });
+      await refused(repair(tx, w, lines), REPAIR_CASH_ACCOUNT);
+    });
+  });
+
   it('refuses a closed or locked day', async () => {
     await inWorld(async (tx, w) => {
       const lines = [dr(w.accounts.expense.id, 5), cr(w.accounts.capital.id, 5)];

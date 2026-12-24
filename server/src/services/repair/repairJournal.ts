@@ -28,7 +28,7 @@ import { cancelJournalsInTx, type JournalWithItems } from '../ledger/cancelJourn
 import { isRepairSourceKey, sourceKeys } from '../ledger/journalSource';
 import { partyBalancesAsOf } from '../ledger/ledgerQueries';
 import { lockArAccounts, postJournal } from '../ledger/postJournal';
-import { systemAccounts } from '../systemAccounts';
+import { loadMoneyAccountIds } from './repairCash';
 import { assertRepairParties, loadRepairPartyRoles, type RepairPartyRole } from './repairParties';
 
 type Tx = Prisma.TransactionClient;
@@ -210,7 +210,7 @@ async function assertRepairLines(
   roles: ReadonlyMap<string, RepairPartyRole>,
 ): Promise<void> {
   const ids = [...accounts.keys()];
-  const cash = new Set(await systemAccounts.getCashAccountIds(tx));
+  const cash = await loadMoneyAccountIds(tx);
   const inventory = input.allowInventory ? new Set<string>() : await inventoryAccountsAmong(tx, ids);
   const control = input.allowRegister ? new Map<string, readonly RestrictedKind[]>() : await loadControlAccountMap(tx, REGISTER_ACCOUNT_ROLES);
   for (const line of lines) {
