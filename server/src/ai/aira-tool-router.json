@@ -1931,7 +1931,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Daftar pengajuan approval (maks 100, Pending lebih dulu). Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan). Pengajuan dokumen yang butuh persetujuan (Invoice Pembelian, Produksi, Retur, Surat Jalan, PO, edit produksi, revisi harga PI).",
+      "desc": "Daftar pengajuan approval, maks 100 per halaman: yang menunggu orang (Pending, NeedsCheck) selalu di atas, lalu yang terbaru. Untuk menindaklanjuti pekerjaan sendiri pakai mine = true, dan sejak untuk yang diajukan atau diputus sejak tanggal itu. Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan). Pengajuan dokumen yang butuh persetujuan (Invoice Pembelian, Produksi, Retur, Surat Jalan, PO, edit produksi, revisi harga PI).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -1939,7 +1939,11 @@
         "StaffProduksi"
       ],
       "input": {
-        "status": "string"
+        "status": "string",
+        "mine": "boolean",
+        "sejak": "date",
+        "page": "number",
+        "limit": "number"
       },
       "params": [
         {
@@ -1947,13 +1951,41 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Filter status dokumen."
+          "description": "Satu status saja; kosong = semua."
+        },
+        {
+          "name": "mine",
+          "in": "query",
+          "type": "boolean",
+          "required": false,
+          "description": "true = hanya pengajuan atas nama pengguna ini."
+        },
+        {
+          "name": "sejak",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Diajukan atau diputus sejak tanggal ini (YYYY-MM-DD)."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman (default 1)."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Baris per halaman (default dan maksimum 100)."
         }
       ],
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array pengajuan (documentType, documentNumber, amount, status, requester, approver/rejecter, payload).",
+      "outputSummary": "Array pengajuan (documentType, documentNumber, amount, status, requester, approver/rejecter, payload). Dengan page atau limit: { data: pengajuan[], total, page, limit }.",
       "handler": "GET /api/approvals/requests",
       "permAction": "view",
       "enabled": true,

@@ -241,6 +241,7 @@
       "approval_approved": "Disetujui",
       "approval_rejected": "Ditolak",
       "approval_revision": "Perlu Revisi",
+      "approval_failed": "Gagal Dijalankan",
       "quotation_expiring": "Penawaran Kedaluwarsa",
       "guarantee_due": "Jaminan Jatuh Tempo",
       "po_overdue": "PO Terlambat",
