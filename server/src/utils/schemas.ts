@@ -1045,6 +1045,12 @@ export const AddStatementItemsSchema = z.object({
   items: z.array(StatementItemSchema).min(1, 'Minimal satu item statement.'),
 });
 
+// A blank amount is refused: coercing it would store 0.
+export const UpdateStatementItemSchema = StatementItemSchema.partial().extend({
+  statementAmount: z.union([z.number(), z.string().trim().min(1)], { message: 'Jumlah harus berupa angka.' })
+    .pipe(z.coerce.number({ message: 'Jumlah harus berupa angka.' })).optional(),
+}).refine((b) => Object.values(b).some((v) => v !== undefined), { message: 'Isi minimal satu kolom yang diubah.' });
+
 export const MatchItemSchema = z.object({
   itemId: z.string().min(1, 'ID item wajib diisi.'),
   ledgerEntryId: z.string().min(1, 'ID ledger entry wajib diisi.'),

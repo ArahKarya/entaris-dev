@@ -150,8 +150,7 @@ describe('report readers go through ledgerQueries', () => {
   // express (and no PR after 9.F1 adds to it). Each of those reads must use the shared row scope,
   // ledgerQueries.scopeSql (directly or through the file's outstandingScope, itself built on it), and
   // the file has no other reader shape.
-  it('reconciliation reads ledger rows only through the shared row scope (ledgerQueries.scopeSql)', () => {
-    const file = 'services/bankReconciliation.ts';
+  it.each(['services/bankReconciliation.ts', 'services/reconciliationSuggest.ts'])('%s reads ledger rows only through the shared row scope (ledgerQueries.scopeSql)', (file) => {
     const text = readFileSync(join(SRC, file), 'utf8');
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     const unscoped: string[] = [];
@@ -169,7 +168,8 @@ describe('report readers go through ledgerQueries', () => {
     visit(sf);
     expect(unscoped).toEqual([]);
     expect(reads).toBeGreaterThan(0);
-    expect(text.match(/function outstandingScope\([\s\S]*?\n\}/)?.[0]).toContain('return scopeSql(');
+    const scope = readFileSync(join(SRC, 'services/bankReconciliation.ts'), 'utf8').match(/function outstandingScope\([\s\S]*?\n\}/)?.[0];
+    expect(scope).toContain('return scopeSql(');
     expect(Object.keys(countReaders(file, text))).toEqual(['sql:accounting_ledger_entries']);
   });
 

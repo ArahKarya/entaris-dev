@@ -2,7 +2,7 @@
 // live figures and one page of the outstanding book entries, with unmatchedTruncated +
 // unmatchedNextCursor while more follow. The first page gives the figures; later pages only add
 // entries. Invalidating ['reconciliation', id] refetches every loaded page from fresh cursors.
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import api from '@/lib/api';
 import type { Money, StatementLine } from './reconciliationMath';
 
@@ -83,4 +83,43 @@ export function useReconciliationDetail(id: string) {
     isError: query.isError,
     refetch: query.refetch,
   };
+}
+
+export interface MatchCandidate {
+  ledgerEntryId: string;
+  date: string;
+  description: string | null;
+  referenceNumber: string | null;
+  /** tinggi: the only possible pair in both directions. */
+  keyakinan: 'tinggi' | 'rendah';
+}
+
+export interface LineSuggestion {
+  itemId: string;
+  candidateCount: number;
+  /** At most three, the best one first. */
+  candidates: MatchCandidate[];
+}
+
+interface SuggestionPage {
+  items: LineSuggestion[];
+  nextCursor: string | null;
+}
+
+async function fetchSuggestions(id: string): Promise<LineSuggestion[]> {
+  const items: LineSuggestion[] = [];
+  let cursor: string | null = null;
+  do {
+    const params: Record<string, string | number> = cursor ? { limit: 500, cursor } : { limit: 500 };
+    const { data } = await api.get<SuggestionPage>(`/reconciliation/${id}/suggestions`, { params });
+    items.push(...data.items);
+    cursor = data.nextCursor;
+  } while (cursor);
+  return items;
+}
+
+/** Suggested book entries per unmatched statement line; its key sits under the detail's, so both reload together. */
+export function useMatchSuggestions(id: string, enabled: boolean): { byItem: ReadonlyMap<string, LineSuggestion>; failed: boolean } {
+  const { data, isError } = useQuery({ queryKey: [...reconciliationQueryKey(id), 'suggestions'], queryFn: () => fetchSuggestions(id), enabled });
+  return { byItem: new Map((enabled ? data : undefined)?.map((s) => [s.itemId, s])), failed: enabled && isError };
 }

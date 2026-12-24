@@ -37,6 +37,8 @@ export const RECON_AMOUNT_MISMATCH = 'RECON_AMOUNT_MISMATCH';
 export const RECON_ENTRY_AFTER_STATEMENT = 'RECON_ENTRY_AFTER_STATEMENT';
 export const RECON_ENTRY_ALREADY_MATCHED = 'RECON_ENTRY_ALREADY_MATCHED';
 export const RECON_NOT_BALANCED = 'RECON_NOT_BALANCED';
+export const RECON_ITEM_MATCHED = 'RECON_ITEM_MATCHED';
+export const RECON_ITEM_NOT_FOUND = 'RECON_ITEM_NOT_FOUND';
 
 /** Unmatched book entries per page of GET /reconciliation/:id (the old fixed list had 200). */
 export const RECON_ENTRY_PAGE_DEFAULT = 200;
@@ -86,13 +88,13 @@ const notClearedBySql = (lt: Date) => Prisma.sql`NOT EXISTS (
   SELECT 1 FROM bank_reconciliation_items bri JOIN bank_reconciliations br ON br.id = bri.reconciliation_id
   WHERE bri.ledger_entry_id = ale.id AND bri.is_matched AND br.statement_date < ${lt})`;
 
-function outstandingScope(accountId: string, day: Day, extra: readonly Prisma.Sql[] = []): Prisma.Sql {
+export function outstandingScope(accountId: string, day: Day, extra: readonly Prisma.Sql[] = []): Prisma.Sql {
   const { lt } = businessDayRange(day);
   return scopeSql({ accountIds: [accountId] }, [Prisma.sql`ale.date < ${lt}`, notClearedBySql(lt), ...extra]);
 }
 
 /** The line `bri` is matched to an active ledger row (not one voided since the match). */
-const liveMatchSql = Prisma.sql`(bri.is_matched AND EXISTS (
+export const liveMatchSql = Prisma.sql`(bri.is_matched AND EXISTS (
   SELECT 1 FROM accounting_ledger_entries ale WHERE ale.id = bri.ledger_entry_id AND ${scopeSql()}))`;
 
 export interface Tally {
@@ -164,10 +166,10 @@ export interface UnmatchedPage {
 }
 
 /** Clamps a requested page size; blank or invalid means the default. */
-export function entryPageLimit(value: unknown): number {
+export function entryPageLimit(value: unknown, fallback = RECON_ENTRY_PAGE_DEFAULT, max = RECON_ENTRY_PAGE_MAX): number {
   const n = Number(Array.isArray(value) ? value[0] : value);
-  if (!Number.isFinite(n) || n < 1) return RECON_ENTRY_PAGE_DEFAULT;
-  return Math.min(RECON_ENTRY_PAGE_MAX, Math.floor(n));
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(max, Math.floor(n));
 }
 
 /**
@@ -304,6 +306,39 @@ export async function addStatementItemsInTx(tx: Tx, reconciliationId: string, li
   }));
   await lockDraft(tx, reconciliationId);
   return tx.bankReconciliationItem.createManyAndReturn({ data });
+}
+
+/** Locks the Draft, then finds its line; a matched line (also one matched to a voided entry) is refused. */
+async function lockUnmatchedLine(tx: Tx, reconciliationId: string, itemId: string) {
+  await lockDraft(tx, reconciliationId);
+  const item = await tx.bankReconciliationItem.findFirst({ where: { id: itemId, reconciliationId } });
+  if (!item) throw new BusinessError('Item tidak ditemukan.', RECON_ITEM_NOT_FOUND, 404);
+  if (item.isMatched) {
+    throw new BusinessError('Baris rekening koran ini sudah dicocokkan. Batalkan pencocokannya dulu.', RECON_ITEM_MATCHED, 409);
+  }
+  return item;
+}
+
+/**
+ * Corrects an unmatched statement line of a Draft; fields left out keep their value, null clears one.
+ * `previous` keeps the old values: the audit trail records the response.
+ */
+export async function updateStatementItemInTx(tx: Tx, reconciliationId: string, itemId: string, patch: Partial<StatementLineInput>) {
+  const { statementAmount, statementDesc, statementDate } = patch;
+  const data = {
+    statementAmount,
+    statementDesc: statementDesc === undefined ? undefined : statementDesc || null,
+    statementDate: statementDate === undefined ? undefined : statementDate ? parseStatementDate(statementDate) : null,
+  };
+  const old = await lockUnmatchedLine(tx, reconciliationId, itemId);
+  const updated = await tx.bankReconciliationItem.update({ where: { id: itemId }, data });
+  return { ...updated, previous: { statementAmount: old.statementAmount, statementDesc: old.statementDesc, statementDate: old.statementDate } };
+}
+
+/** Deletes one unmatched statement line of a Draft and returns it. */
+export async function deleteStatementItemInTx(tx: Tx, reconciliationId: string, itemId: string) {
+  await lockUnmatchedLine(tx, reconciliationId, itemId);
+  return tx.bankReconciliationItem.delete({ where: { id: itemId } });
 }
 
 /** Deletes a Draft with its lines. */

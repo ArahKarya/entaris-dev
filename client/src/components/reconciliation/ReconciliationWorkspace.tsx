@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import i18n from '@/i18n';
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Circle, Link2, Plus, Trash2, Unlink } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Link2, Plus, Trash2 } from 'lucide-react';
 import api from '@/lib/api';
 import { formatDate, formatRupiah, toNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ConfirmDialog, DateInput, EmptyState, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
 import { ReconciliationSummary } from './ReconciliationSummary';
+import { StatementLineRow, type StatementLinePatch } from './StatementLineRow';
 import {
   isStaleFigureRefusal,
   isZeroAmount,
@@ -24,7 +25,13 @@ import {
   reconciliationErrorMessage,
   type Money,
 } from './reconciliationMath';
-import { reconciliationQueryKey, useReconciliationDetail, type LedgerEntry } from './useReconciliationDetail';
+import {
+  reconciliationQueryKey,
+  useMatchSuggestions,
+  useReconciliationDetail,
+  type LedgerEntry,
+  type ReconciliationItem,
+} from './useReconciliationDetail';
 
 /** Human label for a book entry: description, then journal number, then the reference type. */
 function ledgerEntryLabel(entry: LedgerEntry): string {
@@ -64,7 +71,10 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
   const [addingItems, setAddingItems] = useState(false);
   const [newItems, setNewItems] = useState<NewItemRow[]>([EMPTY_ROW]);
 
+  const [deletingItem, setDeletingItem] = useState<ReconciliationItem | null>(null);
+
   const detailQuery = useReconciliationDetail(id);
+  const suggestions = useMatchSuggestions(id, canEdit && detailQuery.detail?.status === 'Draft');
 
   const invalidateDetail = () => queryClient.invalidateQueries({ queryKey: reconciliationQueryKey(id) });
   /** Shows a refusal; one that says the figures moved (a match elsewhere, a backdated posting) reloads them. */
@@ -113,6 +123,25 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
       toast.success(t('reconciliationWorkspace.toast.itemsAdded'));
     },
     onError: refusal(t('reconciliationWorkspace.toast.itemsFailed')),
+  });
+
+  const updateItemMutation = useMutation({
+    mutationFn: async ({ itemId, patch }: { itemId: string; patch: StatementLinePatch }) =>
+      api.patch(`/reconciliation/${id}/items/${itemId}`, patch),
+    onSuccess: () => {
+      invalidateDetail();
+      toast.success(t('reconciliationWorkspace.toast.itemUpdated'));
+    },
+    onError: refusal(t('reconciliationWorkspace.toast.itemUpdateFailed')),
+  });
+
+  const deleteItemMutation = useMutation({
+    mutationFn: async (itemId: string) => api.delete(`/reconciliation/${id}/items/${itemId}`),
+    onSuccess: () => {
+      invalidateDetail();
+      toast.success(t('reconciliationWorkspace.toast.itemDeleted'));
+    },
+    onError: refusal(t('reconciliationWorkspace.toast.itemDeleteFailed')),
   });
 
   const updateRow = (idx: number, patch: Partial<NewItemRow>) =>
@@ -316,6 +345,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
                 {t('reconciliationWorkspace.bank.title')}
               </h2>
               <p className="text-xs text-muted-foreground">{t('reconciliationWorkspace.bank.count', { count: items.length })}</p>
+              {suggestions.failed && <p className="text-xs text-warning-text">{t('reconciliationWorkspace.suggestion.failed')}</p>}
             </div>
             {editable && !addingItems && (
               <Button variant="outline" size="sm" onClick={() => setAddingItems(true)}>
@@ -408,46 +438,17 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
                 </TableHeader>
                 <TableBody>
                   {items.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell className="py-2">
-                        {item.matchedEntryCancelled ? (
-                          <AlertTriangle className="size-4 text-warning-text" aria-label={t('reconciliationWorkspace.matchVoided')} />
-                        ) : item.isMatched ? (
-                          <CheckCircle2 className="size-4 text-success-text" aria-label={t('reconciliationWorkspace.matched')} />
-                        ) : (
-                          <Circle className="size-4 text-muted-foreground" aria-label={t('reconciliationWorkspace.notMatched')} />
-                        )}
-                      </TableCell>
-                      <TableCell className="max-w-40 py-2 sm:max-w-56">
-                        <p className="truncate text-foreground">{item.statementDesc || t('reconciliationWorkspace.noDescription')}</p>
-                        {item.statementDate && <p className="num text-xs text-muted-foreground">{formatDate(item.statementDate)}</p>}
-                        {item.matchedEntryCancelled && (
-                          <p className="text-xs text-warning-text">
-                            {t(editable ? 'reconciliationWorkspace.matchVoidedHint' : 'reconciliationWorkspace.matchVoidedNote')}
-                          </p>
-                        )}
-                      </TableCell>
-                      <TableCell numeric className="py-2 font-medium text-foreground">
-                        {money(item.statementAmount)}
-                      </TableCell>
-                      {editable && (
-                        <TableCell className="w-px whitespace-nowrap py-1 pl-1 pr-2 text-right">
-                          {item.isMatched && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => unmatchMutation.mutate(item.id)}
-                              disabled={unmatchMutation.isPending}
-                              aria-label={t('reconciliationWorkspace.unmatchLabel', { item: item.statementDesc || t('reconciliationWorkspace.itemFallback') })}
-                              className="text-danger-text hover:bg-danger-subtle"
-                            >
-                              <Unlink aria-hidden />
-                              <span className="hidden sm:inline">{t('reconciliationWorkspace.unmatch')}</span>
-                            </Button>
-                          )}
-                        </TableCell>
-                      )}
-                    </TableRow>
+                    <StatementLineRow
+                      key={item.id}
+                      item={item}
+                      editable={editable}
+                      suggestion={suggestions.byItem.get(item.id)}
+                      busy={matchMutation.isPending || unmatchMutation.isPending || updateItemMutation.isPending}
+                      onUnmatch={() => unmatchMutation.mutate(item.id)}
+                      onUseSuggestion={(ledgerEntryId) => matchMutation.mutate({ itemId: item.id, ledgerEntryId })}
+                      onSave={(patch) => updateItemMutation.mutateAsync({ itemId: item.id, patch })}
+                      onDelete={() => setDeletingItem(item)}
+                    />
                   ))}
                 </TableBody>
               </table>
@@ -466,6 +467,21 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
         onConfirm={() => {
           completeMutation.mutate();
           setConfirmComplete(false);
+        }}
+      />
+      <ConfirmDialog
+        open={deletingItem !== null}
+        onOpenChange={(open) => !open && setDeletingItem(null)}
+        title={t('reconciliationWorkspace.deleteItemDialog.title')}
+        description={t('reconciliationWorkspace.deleteItemDialog.description', {
+          item: deletingItem?.statementDesc || t('reconciliationWorkspace.noDescription'),
+          amount: formatRupiah(deletingItem?.statementAmount, { decimals: 2 }),
+        })}
+        confirmLabel={t('reconciliationWorkspace.deleteItemDialog.confirm')}
+        tone="danger"
+        onConfirm={() => {
+          if (deletingItem) deleteItemMutation.mutate(deletingItem.id);
+          setDeletingItem(null);
         }}
       />
     </div>

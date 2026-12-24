@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/kas-bank` · 41 tool (read 17, write 14, critical 10)
+Endpoint MCP target: `/mcp/kas-bank` · 44 tool (read 18, write 16, critical 10)
 
 ## Tujuan
 
@@ -37,8 +37,10 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 - `pg_list` punya mode tanpa `page` (semua + ringkasan) dan dengan `page` (paging, filter `due=overdue|dueSoon`, `dueState` per baris). Nomor `UJ-...`.
 
 **Rekonsiliasi Bank**
-- Sesi `Draft` untuk satu akun kas/bank pada tanggal statement: `recon_create` -> `recon_add_items` (mutasi rekening koran) -> `recon_match` / `recon_unmatch` (cocokkan item dengan ledger entry akun yang sama) -> `recon_complete` (kunci, `Completed`).
+- Sesi `Draft` untuk satu akun kas/bank pada tanggal statement: `recon_create` -> `recon_add_items` (mutasi rekening koran) -> `recon_suggest` (calon pasangan per item) -> `recon_match` / `recon_unmatch` (cocokkan item dengan ledger entry akun yang sama) -> `recon_complete` (kunci, `Completed`).
 - Sesi Draft boleh dihapus (`recon_delete`). **Tidak ada** endpoint membuka kembali sesi `Completed`. Rekonsiliasi tidak memposting GL: hanya penanda pencocokan.
+- `recon_suggest` tidak mengubah apa pun. Calon berkeyakinan `tinggi` boleh langsung dicocokkan sesudah tanggal dan uraiannya masuk akal (`daysApart`, `similarity`); yang `rendah` diperiksa atau ditanyakan dulu, jangan asal ambil calon pertama. Item `tidak_ada_pasangan` belum tentu belum dibukukan: entrinya bisa bertanggal sesudah tanggal koran, atau sudah cocok di sesi lain. Sebelum membukukan apa pun, cari nominalnya di mutasi akun itu sampai hari ini (`rpt_ledger_detail`); bila entrinya sudah ada, jangan dibukukan lagi. Bila tidak ada: cek salah ketik nominal, setoran gabungan (satu item untuk beberapa entri, biarkan terbuka), atau biaya/bunga bank yang belum dibukukan. Item `entri_dibatalkan` masih tercocok ke entri yang sudah dibatalkan: `recon_unmatch` dulu, lalu panggil `recon_suggest` lagi untuk entri penggantinya. Sesudah mencocokkan, saran item lain bisa berubah; panggil lagi.
+- Item salah ketik: `recon_item_update`, atau `recon_item_delete` bila terketik dua kali. Hanya di sesi Draft dan selama belum dicocokkan (`RECON_ITEM_MATCHED`, 409: `recon_unmatch` dulu, juga untuk item yang entrinya sudah dibatalkan). Jangan menghapus sesi hanya karena satu item salah.
 - Semua angka per **tanggal rekening koran** (akhir hari WIB): saldo buku = buku besar akun s.d. tanggal itu (Draft dihitung ulang tiap dibuka; `Completed` tetap angka saat diselesaikan). Nominal item koran: + masuk, − keluar, sama dengan debit − kredit entri.
 - `recon_match` wajib nominal **sama persis** (`RECON_AMOUNT_MISMATCH`), entri bertanggal s.d. tanggal koran (`RECON_ENTRY_AFTER_STATEMENT`), dan satu entri hanya cocok di satu rekonsiliasi (`RECON_ENTRY_ALREADY_MATCHED`, 409).
 - `recon_get`: entri buku belum cocok (s.d. tanggal koran, belum cocok di rekonsiliasi akun itu bertanggal koran s.d. tanggal ini; yang baru cocok di bulan sesudahnya tetap beredar di sini) berhalaman (`limit` default 200, `cursor` = `unmatchedNextCursor`); `difference` = saldo koran − (saldo buku + item koran belum cocok + `carriedStatement` − entri buku belum cocok). `carriedStatement` = item koran belum cocok dari sesi sebelumnya (setoran gabungan, biaya/bunga yang dibukukan belakangan, saldo awal), terbawa sampai sisi buku menutupnya. Item yang entrinya sudah dibatalkan dihitung belum cocok (`matchedEntryCancelled`); lepas lalu cocokkan ke entri penggantinya. `recon_complete` hanya bila `difference` = 0,00 (`RECON_NOT_BALANCED`).
@@ -182,8 +184,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | [`recon_create`](#recon_create) | write | ya | `POST /api/reconciliation` |
 | [`recon_delete`](#recon_delete) | write | ya | `DELETE /api/reconciliation/:id` |
 | [`recon_get`](#recon_get) | read | - | `GET /api/reconciliation/:id` |
+| [`recon_item_delete`](#recon_item_delete) | write | ya | `DELETE /api/reconciliation/:id/items/:itemId` |
+| [`recon_item_update`](#recon_item_update) | write | ya | `PATCH /api/reconciliation/:id/items/:itemId` |
 | [`recon_list`](#recon_list) | read | - | `GET /api/reconciliation` |
 | [`recon_match`](#recon_match) | write | ya | `PATCH /api/reconciliation/:id/match` |
+| [`recon_suggest`](#recon_suggest) | read | - | `GET /api/reconciliation/:id/suggestions` |
 | [`recon_unmatch`](#recon_unmatch) | write | ya | `PATCH /api/reconciliation/:id/unmatch` |
 
 ## Rincian tool
@@ -2425,6 +2430,121 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Tool terkait:** [`recon_add_items`](#recon_add_items), [`recon_match`](#recon_match), [`recon_complete`](#recon_complete)
 
+### recon_item_delete
+
+**Ringkasan:** Menghapus satu item statement yang belum dicocokkan dari sesi Draft (mis. terketik dua kali). Sesi dan item lain tetap.
+
+- **Risk / tier:** `write` / Draft/Approve
+- **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
+- **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
+- **Handler:** `DELETE /api/reconciliation/:id/items/:itemId` (src/routes/reconciliation.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID sesi rekonsiliasi (Draft). |
+| `itemId` | path | `string` | ya | ID item statement (items[].id di recon_get, atau itemId di recon_suggest). |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "recon_item_delete",
+  "args": {
+    "id": "<id>",
+    "itemId": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "action",
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Hapus item statement <id> dari rekonsiliasi <id>? Tidak bisa dibatalkan."
+}
+```
+
+**Isi hasil:** Item statement yang dihapus + message.
+
+**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya menghapus satu item statement pada sesi Draft).
+
+**Teks konfirmasi:** Hapus item statement {itemId} dari rekonsiliasi {id}? Tidak bisa dibatalkan.
+
+**Error umum**
+
+- 400: Rekonsiliasi sudah selesai
+- 404 RECON_ITEM_NOT_FOUND: item tidak ada di sesi ini
+- 409 RECON_ITEM_MATCHED: item sudah dicocokkan (juga ke entri yang sudah dibatalkan); lepas dulu lewat recon_unmatch
+
+**Tool terkait:** [`recon_item_update`](#recon_item_update), [`recon_unmatch`](#recon_unmatch)
+
+### recon_item_update
+
+**Ringkasan:** Memperbaiki satu item statement (nominal, keterangan, atau tanggal yang salah ketik) pada sesi Draft selama item itu belum dicocokkan. Kirim hanya kolom yang diubah.
+
+- **Risk / tier:** `write` / Draft/Approve
+- **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
+- **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
+- **Handler:** `PATCH /api/reconciliation/:id/items/:itemId` (src/routes/reconciliation.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID sesi rekonsiliasi (Draft). |
+| `itemId` | path | `string` | ya | ID item statement (items[].id di recon_get, atau itemId di recon_suggest). |
+| `statementAmount` | body | `number` | tidak | Nominal yang benar (Rp, + masuk / - keluar). |
+| `statementDesc` | body | `string` | tidak | Keterangan yang benar. |
+| `statementDate` | body | `string` | tidak | Tanggal mutasi yang benar (YYYY-MM-DD). |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "recon_item_update",
+  "args": {
+    "id": "<id>",
+    "itemId": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "action",
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Ubah item statement <id> pada rekonsiliasi <id>. Setujui?"
+}
+```
+
+**Isi hasil:** Item statement sesudah diubah + previous { statementAmount, statementDesc, statementDate } (nilai lama).
+
+**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya mengubah item statement pada sesi Draft).
+
+**Teks konfirmasi:** Ubah item statement {itemId} pada rekonsiliasi {id}. Setujui?
+
+**Error umum**
+
+- 400: tidak ada kolom yang diubah
+- 400: Rekonsiliasi sudah selesai
+- 404 RECON_ITEM_NOT_FOUND: item tidak ada di sesi ini
+- 409 RECON_ITEM_MATCHED: item sudah dicocokkan (juga ke entri yang sudah dibatalkan); lepas dulu lewat recon_unmatch
+- 400 RECON_STATEMENT_DATE_INVALID: tanggal item tidak valid (YYYY-MM-DD)
+
+**Tool terkait:** [`recon_item_delete`](#recon_item_delete), [`recon_suggest`](#recon_suggest), [`recon_get`](#recon_get)
+
 ### recon_list
 
 **Ringkasan:** Daftar sesi rekonsiliasi bank dengan paging. Filter akun kas/bank, status (Draft/Completed), rentang tanggal statement, dan pencarian; tiap baris memuat jumlah item statement yang sudah dicocokkan.
@@ -2532,6 +2652,53 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 409 RECON_ENTRY_ALREADY_MATCHED: entri buku sudah dicocokkan di rekonsiliasi lain (juga bila dua pencocokan bersamaan)
 
 **Tool terkait:** [`recon_unmatch`](#recon_unmatch), [`recon_complete`](#recon_complete)
+
+### recon_suggest
+
+**Ringkasan:** Saran entri buku untuk tiap item statement sesi Draft yang belum dicocokkan: paling banyak 3 calon per item, nominal sama persis, bertanggal s.d. tanggal rekening koran, dan belum cocok di rekonsiliasi mana pun; urut jarak hari lalu kemiripan uraian. keyakinan `tinggi` hanya bila satu-satunya calon di kedua arah (item itu hanya punya satu entri, dan tidak ada item koran lain di akun itu yang masih terbuka dengan nominal sama). Tidak mengubah apa pun: cocokkan lewat recon_match. Setoran gabungan (satu item untuk beberapa entri) tidak disarankan. Hasil `tidak_ada_pasangan` belum tentu belum dibukukan: entrinya bisa bertanggal sesudah tanggal koran atau sudah cocok di sesi lain, jadi cek rpt_ledger_detail sebelum membukukan. Item yang entrinya sudah dibatalkan ikut dilaporkan (hasil `entri_dibatalkan`, tanpa calon): recon_unmatch dulu, lalu panggil lagi.
+
+- **Risk / tier:** `read` / Auto
+- **Roles & izin:** Admin, Accountant (modul `reconciliation` / `view`)
+- **Handler:** `GET /api/reconciliation/:id/suggestions` (src/routes/reconciliation.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID sesi rekonsiliasi (Draft). |
+| `cursor` | query | `string` | tidak | nextCursor dari halaman sebelumnya. |
+| `limit` | query | `number` | tidak | Item statement per halaman (default 30, maksimum 500). Bila jawabannya terpotong, ulangi halaman yang sama dengan limit lebih kecil. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "recon_suggest",
+  "args": {
+    "id": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "read",
+  "data": "<{ reconciliationId, statementDay, summary { unmatched, tinggi, tanpaPasangan, entriDibatal>"
+}
+```
+
+**Isi hasil:** { reconciliationId, statementDay, summary { unmatched, tinggi, tanpaPasangan, entriDibatalkan } (seluruh item belum cocok, sama dengan hitungan recon_get), items [{ itemId, statementAmount, statementDesc, statementDate, hasil (ada_calon | tidak_ada_pasangan | entri_dibatalkan), candidateCount (semua entri bernominal sama yang bisa dicocokkan di sesi ini), candidates [{ ledgerEntryId, date, amount, description, referenceNumber, daysApart (null bila item tanpa tanggal), similarity 0-1, keyakinan (tinggi | rendah) }] }], truncated, nextCursor }.
+
+**Error umum**
+
+- 400: Rekonsiliasi sudah selesai
+- 404: Rekonsiliasi tidak ditemukan
+
+**Tool terkait:** [`recon_match`](#recon_match), [`recon_unmatch`](#recon_unmatch), [`recon_item_update`](#recon_item_update)
 
 ### recon_unmatch
 

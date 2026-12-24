@@ -70,9 +70,11 @@ describe('liveMatchCount', () => {
 });
 
 describe('coded refusals', () => {
-  it('reloads the figures for a match taken elsewhere and an unbalanced complete only', () => {
+  it('reloads the figures when the entry or the line was changed elsewhere, or complete is unbalanced', () => {
     expect(isStaleFigureRefusal(coded('RECON_ENTRY_ALREADY_MATCHED'))).toBe(true);
     expect(isStaleFigureRefusal(coded('RECON_NOT_BALANCED'))).toBe(true);
+    expect(isStaleFigureRefusal(coded('RECON_ITEM_MATCHED'))).toBe(true);
+    expect(isStaleFigureRefusal(coded('RECON_ITEM_NOT_FOUND'))).toBe(true);
     expect(isStaleFigureRefusal(coded('RECON_AMOUNT_MISMATCH'))).toBe(false);
     expect(isStaleFigureRefusal(new Error('network'))).toBe(false);
   });

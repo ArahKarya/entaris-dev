@@ -53,7 +53,7 @@ const DRAFT_TOOLS = names(`
   kas_buat_draft_dari_baris kas_draft_buang kas_draft_tambah_baris kas_draft_ubah_baris kas_draft_ubah_header
   payreq_attachment_add payreq_create payreq_settlement_save payreq_settlement_submit payreq_submit payreq_update
   po_create po_delete po_submit po_update prod_draft_create prod_draft_delete prod_draft_update proforma_create proforma_update quot_create quot_update
-  recon_add_items recon_create recon_delete recon_match recon_unmatch so_create so_update tdn_create tdn_update
+  recon_add_items recon_create recon_delete recon_item_delete recon_item_update recon_match recon_unmatch so_create so_update tdn_create tdn_update
 `);
 
 /** Steps without an effect on figures that no longer wait on level Standar. A group chat stays as it was: there they do. */

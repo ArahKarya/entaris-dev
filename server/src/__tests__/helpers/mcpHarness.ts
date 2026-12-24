@@ -35,6 +35,7 @@ import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import purchaseRouter from '../../routes/purchase';
 import quotationsRouter from '../../routes/quotations';
+import reconciliationRouter from '../../routes/reconciliation';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
@@ -68,6 +69,7 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/purchase/invoices', requirePerm('purchase_invoice'), purchaseRouter],
   ['/payments', requirePerm('payment'), paymentsRouter],
   ['/payment-requests', anyone, paymentRequestsRouter],
+  ['/reconciliation', requirePerm('reconciliation'), reconciliationRouter],
   ['/recurring', requirePerm('recurring'), recurringRouter],
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],

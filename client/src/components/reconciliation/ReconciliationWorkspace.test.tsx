@@ -3,8 +3,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const { get, patch, post, toastError } = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn(), post: vi.fn(), toastError: vi.fn() }));
-vi.mock('@/lib/api', () => ({ default: { get, patch, post, delete: vi.fn() } }));
+const { get, getSuggestions, patch, post, remove, toastError } = vi.hoisted(() => ({
+  get: vi.fn(), getSuggestions: vi.fn(), patch: vi.fn(), post: vi.fn(), remove: vi.fn(), toastError: vi.fn(),
+}));
+vi.mock('@/lib/api', () => ({
+  default: { get: (url: string, config?: unknown) => (url.endsWith('/suggestions') ? getSuggestions : get)(url, config), patch, post, delete: remove },
+}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: toastError, info: vi.fn() } }));
 
 import i18n from '@/i18n';
@@ -59,6 +63,9 @@ beforeEach(() => {
   get.mockReset();
   patch.mockReset();
   post.mockReset();
+  remove.mockReset();
+  getSuggestions.mockReset();
+  getSuggestions.mockResolvedValue({ data: { items: [], nextCursor: null } });
   toastError.mockReset();
 });
 
@@ -170,5 +177,85 @@ describe('ReconciliationWorkspace as of the statement date (PR-9.B2)', () => {
     expect(await screen.findByText(tf('reconciliationWorkspace.matchVoidedNote'))).toBeTruthy();
     expect(screen.queryByText(tf('reconciliationWorkspace.matchVoidedHint'))).toBeNull();
     expect(screen.queryByRole('button', { name: tf('reconciliationWorkspace.unmatchLabel', { item: 'Setoran' }) })).toBeNull();
+  });
+});
+
+describe('statement lines: suggestions, correction, deletion (PR-13.B5)', () => {
+  const candidate = (ledgerEntryId: string, keyakinan: 'tinggi' | 'rendah') => ({ ledgerEntryId, date: '2026-01-20', description: `Entri ${ledgerEntryId}`, referenceNumber: null, keyakinan });
+  const page = (items: unknown[], nextCursor: string | null = null) => ({ data: { items, nextCursor } });
+  const button = (key: string, item: string) => screen.findByRole('button', { name: tf(`reconciliationWorkspace.${key}`, { item }) });
+
+  it('shows the best suggestion of every line, reading all pages, and matches it on click', async () => {
+    get.mockResolvedValue({ data: draft() });
+    getSuggestions
+      .mockResolvedValueOnce(page([{ itemId: 'it-fee', candidateCount: 0, candidates: [] }], 'c1'))
+      .mockResolvedValue(page([{ itemId: 'it-dep', candidateCount: 2, candidates: [candidate('e50', 'rendah'), candidate('e51', 'rendah')] }]));
+    patch.mockResolvedValue({ data: {} });
+    renderWorkspace();
+    expect(await screen.findByText(tf('reconciliationWorkspace.suggestion.none'))).toBeTruthy();
+    expect(screen.getByText(tf('reconciliationWorkspace.suggestion.check', { count: 2 }), { exact: false })).toBeTruthy();
+    expect(getSuggestions).toHaveBeenLastCalledWith('/reconciliation/rec-1/suggestions', { params: { limit: 500, cursor: 'c1' } });
+    fireEvent.click(screen.getByText(tf('reconciliationWorkspace.suggestion.use')));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/reconciliation/rec-1/match', { itemId: 'it-dep', ledgerEntryId: 'e50' }));
+    await waitFor(() => expect(getSuggestions.mock.calls.length).toBeGreaterThan(2));
+  });
+
+  it('sends only the corrected field and keeps the form open when the server refuses', async () => {
+    get.mockResolvedValue({ data: draft() });
+    patch.mockRejectedValueOnce({ response: { status: 500, data: { error: 'Gagal mengubah item statement.' } } }).mockResolvedValue({ data: {} });
+    renderWorkspace();
+    fireEvent.click(await button('editItemLabel', 'Setoran'));
+    const amount = screen.getByLabelText(tf('reconciliationWorkspace.bank.amountRp'));
+    const save = screen.getByRole('button', { name: tf('reconciliationWorkspace.save') }) as HTMLButtonElement;
+    fireEvent.change(amount, { target: { value: '' } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(amount, { target: { value: '5000000.5' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Gagal mengubah item statement.'));
+    expect(patch).toHaveBeenCalledWith('/reconciliation/rec-1/items/it-dep', { statementAmount: 5000000.5 });
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByLabelText(tf('reconciliationWorkspace.bank.amountRp'))).toBeNull());
+  });
+
+  it('does not send back an amount that someone else corrected while the form was open', async () => {
+    const [fee, dep] = draft().items;
+    get.mockResolvedValueOnce({ data: draft() }).mockResolvedValue({ data: draft({ items: [fee, { ...dep, statementAmount: '8000000' }] }) });
+    getSuggestions.mockResolvedValue(page([{ itemId: 'it-fee', candidateCount: 1, candidates: [candidate('e5', 'tinggi')] }]));
+    patch.mockResolvedValue({ data: {} });
+    renderWorkspace();
+    fireEvent.click(await button('editItemLabel', 'Setoran'));
+    fireEvent.click(await screen.findByText(tf('reconciliationWorkspace.suggestion.use')));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    const save = screen.getByRole('button', { name: tf('reconciliationWorkspace.save') }) as HTMLButtonElement;
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.change(screen.getByDisplayValue('Setoran'), { target: { value: 'Setoran tunai' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(patch).toHaveBeenLastCalledWith('/reconciliation/rec-1/items/it-dep', { statementDesc: 'Setoran tunai' }));
+  });
+
+  it('deletes a line after a confirmation', async () => {
+    get.mockResolvedValue({ data: draft() });
+    remove.mockResolvedValue({ data: {} });
+    renderWorkspace();
+    fireEvent.click(await button('deleteItemLabel', 'Setoran'));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: tf('reconciliationWorkspace.deleteItemDialog.confirm') }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('/reconciliation/rec-1/items/it-dep'));
+  });
+
+  it('offers none of it on a matched line or a Completed reconciliation', async () => {
+    const items = [{ ...draft().items[1], isMatched: true, ledgerEntryId: 'e50' }];
+    get.mockResolvedValue({ data: draft({ items }) });
+    const { unmount } = renderWorkspace();
+    expect(await button('unmatchLabel', 'Setoran')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: tf('reconciliationWorkspace.editItemLabel', { item: 'Setoran' }) })).toBeNull();
+    unmount();
+    getSuggestions.mockClear();
+    get.mockResolvedValue({ data: draft({ status: 'Completed', difference: null }) });
+    renderWorkspace();
+    await screen.findByText(tf('reconciliationWorkspace.summary.frozen'));
+    expect(screen.queryByRole('button', { name: tf('reconciliationWorkspace.deleteItemLabel', { item: 'Setoran' }) })).toBeNull();
+    expect(getSuggestions).not.toHaveBeenCalled();
   });
 });

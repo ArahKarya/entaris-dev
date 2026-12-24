@@ -2251,7 +2251,9 @@
     "entryAlreadyMatched": "Transaksi buku ini sudah dicocokkan di rekonsiliasi lain. Batalkan pencocokan itu dulu.",
     "notBalanced": "Rekonsiliasi belum seimbang. Selesai hanya bila selisih 0,00.",
     "statementDateInvalid": "Tanggal statement tidak valid.",
-    "cashAccountNotMapped": "Akun ini belum dipetakan sebagai Kas & Bank. Petakan di Pengaturan > Akun Sistem."
+    "cashAccountNotMapped": "Akun ini belum dipetakan sebagai Kas & Bank. Petakan di Pengaturan > Akun Sistem.",
+    "itemMatched": "Item statement ini sudah dicocokkan. Batalkan pencocokannya dulu.",
+    "itemNotFound": "Item statement tidak ditemukan; mungkin sudah dihapus."
   },
   "reconciliationModal": {
     "created": "Rekonsiliasi dibuat.",
@@ -2291,7 +2293,11 @@
       "itemsFailed": "Gagal menambah item.",
       "itemRequired": "Minimal satu item harus diisi.",
       "noUnmatched": "Tidak ada item statement yang belum dicocokkan. Tambahkan item statement terlebih dahulu.",
-      "noSameAmount": "Tidak ada item statement belum dicocokkan dengan nominal {{amount}}. Pencocokan wajib nominal sama persis."
+      "noSameAmount": "Tidak ada item statement belum dicocokkan dengan nominal {{amount}}. Pencocokan wajib nominal sama persis.",
+      "itemUpdated": "Item statement diperbarui.",
+      "itemUpdateFailed": "Gagal mengubah item.",
+      "itemDeleted": "Item statement dihapus.",
+      "itemDeleteFailed": "Gagal menghapus item."
     },
     "back": "Kembali",
     "breadcrumb": "Rekonsiliasi Bank",
@@ -2388,6 +2394,23 @@
       "outstandingBook_other": "− Transaksi buku belum dicocokkan ({{count, number}})",
       "statement": "Saldo statement",
       "difference": "Selisih"
+    },
+    "editItemLabel": "Ubah {{item}}",
+    "deleteItemLabel": "Hapus {{item}}",
+    "suggestion": {
+      "entry": "Saran: {{entry}}",
+      "certain": "satu-satunya pasangan",
+      "check_one": "periksa dulu, {{count, number}} calon",
+      "check_other": "periksa dulu, {{count, number}} calon",
+      "use": "Pakai saran",
+      "useLabel": "Cocokkan {{item}} dengan {{entry}} {{date}}",
+      "none": "Tidak ada transaksi buku bernominal ini yang bisa dicocokkan di sesi ini",
+      "failed": "Saran pencocokan tidak bisa dimuat."
+    },
+    "deleteItemDialog": {
+      "title": "Hapus Item Statement",
+      "description": "Hapus {{item}} ({{amount}}) dari rekonsiliasi ini? Item lain tidak berubah.",
+      "confirm": "Hapus"
     }
   },
   "recurringTemplateModal": {
