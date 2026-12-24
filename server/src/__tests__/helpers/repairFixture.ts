@@ -197,11 +197,11 @@ export async function legacyCogsQueue(tx: Tx, book: LegacyBook, input: {
 
 // ---- payments, returns, purchase revisions ----
 
-interface PaymentRow { type: 'Receive' | 'Pay' | 'CustomerDeposit'; partyId: string; accountId: string; day: string; amount: number; journalId?: string }
+interface PaymentRow { id?: string; type: 'Receive' | 'Pay' | 'CustomerDeposit'; partyId: string; accountId: string; day: string; amount: number; journalId?: string }
 
 function paymentRow(tx: Tx, book: LegacyBook, input: PaymentRow): Promise<string> {
   return insertRow(tx, 'payments', {
-    ...DOCUMENT, payment_number: `PAY-LAMA-${tag()}`, date: input.day, payment_type: input.type, party_id: input.partyId, account_id: input.accountId,
+    ...DOCUMENT, id: input.id ?? randomUUID(), payment_number: `PAY-LAMA-${tag()}`, date: input.day, payment_type: input.type, party_id: input.partyId, account_id: input.accountId,
     amount: money(input.amount), journal_entry_id: input.journalId ?? null, fiscal_year_id: book.fyId, created_by: book.userId,
   });
 }

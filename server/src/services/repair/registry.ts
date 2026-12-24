@@ -27,7 +27,13 @@ export interface RepairRegistryEntry {
 export const INVENTORY_ALIGN_SCRIPT = 'e11-inventory-gl-align';
 
 /** One line per script, in runbook order. */
-export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [];
+export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
+  {
+    script: 'e11-overpayment-to-deposit', runbook: [{ stage: 'R6', order: 2 }], lockSteps: [0, 1, 3, 4],
+    detection: ['e8-sales-payment-audit --section overpayment', 'AR vs Subledger', 'AP vs Subledger'],
+    decisionKey: 'PAY-<paymentId>', undo: 'full', undoBlockedBy: [],
+  },
+];
 
 export function registryEntry(script: string, registry: readonly RepairRegistryEntry[] = REPAIR_REGISTRY): RepairRegistryEntry | null {
   return registry.find((e) => e.script === script) ?? null;

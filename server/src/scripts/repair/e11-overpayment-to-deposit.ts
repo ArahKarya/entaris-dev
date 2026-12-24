@@ -1,0 +1,32 @@
+// Old overpayments become deposits (E4-R10; plan step 11, PR-11.S1). Dry run by default.
+// One line per Receive or Pay with an unallocated rest, the oldest first per party. A party gets no more than
+// its balances show (columns party_* in `detail`), so `amount` can be below `rest`:
+//   repair             reclass (default): the amount becomes Uang Muka of the party, dated the day of the run
+//                      leave: it stays in the receivable or payable and can be refunded from the payment
+//   review             nothing is written; `cause` and `note` say why and what to do
+//   handled-elsewhere  refunds of the payment gave the rest back
+// A payment of a closed year is repaired too: only a journal of today is written, on balance sheet accounts.
+// While the deposit stands, its payment cannot be cancelled (PAYMENT_HAS_REPAIR_CREDIT), nor another one of the
+// party whose rest went into it: undo the run first.
+// Runbook stage R6, after e11-return-credit-excess. Stage R6a comes first: while the receivable or payable holds a
+// balance without a party (`balance_without_party`), no payment of that side is moved, since it may have settled
+// that balance. An opening balance that left no trace at all cannot be seen here: the accountant checks `rest`
+// against the opening list of the party.
+//
+// Usage (from server/, DATABASE_URL set):
+//   node dist/scripts/repair/e11-overpayment-to-deposit.js --out <a>.csv
+//   node dist/scripts/repair/e11-overpayment-to-deposit.js --decisions <decisions>.csv --out <b>.csv
+//   node dist/scripts/repair/e11-overpayment-to-deposit.js --apply --approved-plan <b>.manifest.json --approved-hash <12 characters> \
+//     --decisions <decisions>.csv --approved-by "<accountant>" --approval-ref "<memo>" --operator-user <username> --out <result>.csv
+//   node dist/scripts/repair/e11-overpayment-to-deposit.js --undo <runId> --approved-by "<accountant>" --approval-ref "<memo>" --operator-user <username>
+
+import { OVERPAYMENT_REPAIR } from '../../services/paymentCancel';
+import { overpaymentToDepositRepair, type OverpaymentScope } from '../../services/repair/overpaymentToDeposit';
+import { repairMain, type RepairScript } from './lib/repairCli';
+
+/** The script over the whole book; tests limit it to their parties. */
+export function overpaymentToDepositScript(scope: OverpaymentScope = {}): RepairScript {
+  return { name: OVERPAYMENT_REPAIR.script, version: 1, ...overpaymentToDepositRepair(scope) };
+}
+
+if (require.main === module) void repairMain(overpaymentToDepositScript());
