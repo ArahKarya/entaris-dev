@@ -50,6 +50,7 @@ import salesOrdersRouter from '../../routes/salesOrders';
 import salesReturnsRouter from '../../routes/salesReturns';
 import settingsRouter from '../../routes/settings';
 import systemAccountsRouter from '../../routes/systemAccounts';
+import warehousesRouter from '../../routes/warehouses';
 import { signActor, type ActorClaims } from './actorSigner';
 import { createCapUser } from './rbacFixture';
 import type { Tx } from './routeHarness';
@@ -86,6 +87,7 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],
   ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
   ['/inventory', open, inventoryRouter],
+  ['/warehouses', requireWrite('warehouse'), warehousesRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
   ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],
   ['/system-accounts', requireWrite('settings'), systemAccountsRouter],
