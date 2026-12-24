@@ -403,6 +403,19 @@ d('e11-correction-journals', () => {
     });
   });
 
+  it('sends a proposal on the employee reimbursement payable to nobody: no script corrects that account', async () => {
+    await inWorld(async (tx, w) => {
+      const line = (accountNumber: string, debit: number, credit: number) => ({ kind: 'doc' as const, accountNumber, debit: money(debit), credit: money(credit) });
+      const row: RepairPlanRow = {
+        key: 'JE-1', cls: 'closed-year', action: 'void-ale', fingerprint: 'uji', fiscalYear: w.closed.name, yearClosed: true, originFiscalYear: w.closed.name, originClosed: true,
+        amount: money(10), detail: {}, correction: [line(await numberOf(tx, w.registers.reimbursePayable.id), 0, 10), line(w.number.capital, 10, 0)],
+      };
+      const [first] = await correctionRows(tx, 'e11-ale-stale-void', [row]);
+      expect([first.status, first.finding]).toEqual(['review', expect.stringContaining('no script corrects it')]);
+      expect(first.finding).not.toContain('e11-employee-advance');
+    });
+  });
+
   it('(c) a key is posted once: a second run changes nothing, and other lines under it are not posted', async () => {
     await inWorld(async (tx, w) => {
       await importWithoutParty(tx, w);

@@ -53,16 +53,16 @@ export const CORRECTION_COLUMNS = [
   'origin_fy', 'origin_closed', 'counter', 'status', 'decision',
 ] as const;
 
-/** Script that owns the corrections of each register account (plan §2.4). */
-const REGISTER_SCRIPTS: Readonly<Record<RegisterAccountRole, string>> = {
-  FIXED_ASSET: 'e11-fixed-asset-register',
-  ACCUM_DEPRECIATION: 'e11-fixed-asset-register',
-  PROJECT_GUARANTEE: 'e11-guarantee-register',
-  EMPLOYEE_ADVANCE: 'e11-employee-advance',
-  EMPLOYEE_REIMBURSE_PAYABLE: 'e11-employee-advance',
+/** Who corrects each register account (plan §2.4). */
+const REGISTER_WAY_OUT: Readonly<Record<RegisterAccountRole, string>> = {
+  FIXED_ASSET: 'corrected by e11-fixed-asset-register',
+  ACCUM_DEPRECIATION: 'corrected by e11-fixed-asset-register',
+  PROJECT_GUARANTEE: 'corrected by e11-guarantee-register',
+  EMPLOYEE_ADVANCE: 'corrected by e11-employee-advance',
+  EMPLOYEE_REIMBURSE_PAYABLE: 'no script corrects it, check the payment requests of the employees first',
 };
 
-const isRegister = (kind: string): kind is RegisterAccountRole => Object.hasOwn(REGISTER_SCRIPTS, kind);
+const isRegister = (kind: string): kind is RegisterAccountRole => Object.hasOwn(REGISTER_WAY_OUT, kind);
 
 /** Rows a repair script corrects itself; a proposal of theirs would correct the error a second time. */
 const WRITTEN_BY_SCRIPT: readonly RepairClass[] = ['repair', 'irreversible', 'handled-elsewhere'];
@@ -79,7 +79,7 @@ function refusal(kinds: readonly string[], cash: ReadonlySet<string>, row: Repai
   if (cash.has(accountId)) return 'cash account: enter the real document';
   if (kinds.includes('INVENTORY') || kinds.includes(INVENTORY_ITEM)) return 'inventory account: aligned by e11-inventory-gl-align';
   const register = kinds.find(isRegister);
-  return register && !shrinksRegister(row, accountId) ? `register account: corrected by ${REGISTER_SCRIPTS[register]}` : null;
+  return register && !shrinksRegister(row, accountId) ? `register account: ${REGISTER_WAY_OUT[register]}` : null;
 }
 
 /**
