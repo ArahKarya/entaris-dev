@@ -174,6 +174,24 @@ d('The tool list', () => {
     expect((await mcp.api(admin, 'GET', '/ai/config/tools')).body).toHaveLength(registry.length);
   }), 120_000);
 
+  it('the page, which shows which guards are on, is only for someone who manages roles', run(async (tx) => {
+    for (const right of ['view', 'edit'] as const) {
+      const person = await agentUser(tx, [], { settings: right });
+      expect((await mcp.api(person, 'GET', '/ai/mcp/switches')).status, right).toBe(403);
+      for (const query of ['page=1', 'page=1&limit=100&toolClass=kendali', 'page=0', 'page=1&page=2', 'page=']) {
+        const { status, body } = await mcp.api(person, 'GET', `/ai/config/tools?${query}`);
+        expect(status, `${right} ${query}`).toBe(403);
+        expect(body).not.toHaveProperty('data');
+      }
+      // The plain list says nothing about guards and stays open to whoever may view settings.
+      const plain = await mcp.api(person, 'GET', '/ai/config/tools');
+      expect(plain.status).toBe(200);
+      expect(plain.body[0]).not.toHaveProperty('locks');
+    }
+    const manager = await agentUser(tx, ['rbac.manage'], { settings: 'view' });
+    expect((await list(manager)).guardsReadable).toBe(true);
+  }), 120_000);
+
   it('changing one field keeps the other, a tool that is off stays off, and "for everybody" is what a call gets', run(async (tx) => {
     const admin = await airaAdmin(tx, 'direct');
     const clerk = await agentUser(tx, [], { coa: 'edit' }, 'standard');

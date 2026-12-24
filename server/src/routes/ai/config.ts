@@ -2,7 +2,7 @@
 // (GET = view, writes = edit); sensitive endpoints also require rbac.manage.
 // MCP tokens, status and call history live in routes/ai/mcp.ts.
 
-import { Router } from 'express';
+import { Router, type NextFunction, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { requireCap, type AuthRequest } from '../../middleware/auth';
@@ -28,9 +28,13 @@ router.use((_req, res, next) => {
 
 // Tools
 
+/** The page names the guard options that are on, so it needs the right that GET /ai/mcp/switches needs. */
+const requireCapForPage = (req: AuthRequest, res: Response, next: NextFunction) =>
+  req.query.page === undefined ? next() : requireCap('rbac.manage')(req, res, next);
+
 // GET /api/ai/config/tools — daftar tool (registry + override) = status efektif. With `page`: one page
 // of small rows for the settings screen, with filters (mcp/toolSettings.ts).
-router.get('/tools', async (req, res) => {
+router.get('/tools', requireCapForPage, async (req, res) => {
   try {
     if (req.query.page !== undefined) {
       const query = ToolSettingsQuery.safeParse(req.query);
