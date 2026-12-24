@@ -20,7 +20,10 @@ import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
+import proformaRouter from '../../routes/proformaInvoices';
+import quotationsRouter from '../../routes/quotations';
 import salesRouter from '../../routes/sales';
+import salesOrdersRouter from '../../routes/salesOrders';
 import { checkRequiredConstraints } from '../../routes/health/schemaGuards';
 import { salesTotalValidateScript as script } from '../../scripts/repair/e11-sales-total-validate';
 import type { RepairScript } from '../../scripts/repair/lib/repairCli';
@@ -177,6 +180,72 @@ d('e11-sales-total-validate (E4-R12, PR-11.S5)', () => {
       const run = await runRepairInTx(script, { mode: 'apply', now: NOW, approved: found }, tx);
       expect(run.outcomes).toEqual([]);
       expect(await validated(tx)).toEqual([]);
+    });
+  });
+
+  /** The DOC- rows of a dry run by table. */
+  const documentRows = ({ plan }: DryRunResult) => new Map(plan.rows.filter((r) => r.key.startsWith('DOC-')).map((r) => [r.detail.table, r]));
+
+  it('a negative Invoice of a closed year is `closed-year`: no menu and no hand correction, and its table stays not validated', async () => {
+    await inWorld(async (tx, w) => {
+      const ids = new Map<SalesDocTable, string>();
+      for (const table of TABLES) ids.set(table, await negative(tx, w, table));
+      await tx.fiscalYear.update({ where: { id: w.fyId }, data: { isClosed: true } });
+      const invoice = () => tx.salesInvoice.findUniqueOrThrow({ where: { id: ids.get('sales_invoices') } });
+      const before = await invoice();
+
+      const found = await dryRun(tx);
+      const rows = documentRows(found);
+      expect(rows.get('sales_invoices')).toMatchObject({ cls: 'closed-year', action: 'leave', cause: 'negative-total', yearClosed: true });
+      expect(rows.get('sales_invoices')?.detail.way_out).toMatch(/closed fiscal year.*stays NOT VALID/);
+      expect(rows.get('sales_invoices')?.detail.way_out).not.toMatch(/menu|MIGRATION|correct/i);
+      expect(found.plan.rows.find((r) => r.key === 'CHECK-sales_invoices')).toMatchObject({ cls: 'review', cause: 'negative-documents' });
+
+      // The menu refuses the Invoice as the row says. The other documents have no journal: their row
+      // sends them to the menu, and the menu takes them.
+      const canceller = await createCapUser(tx, ['doc.cancel']);
+      const cancel = (router: Parameters<typeof callRoute>[0], method: 'post' | 'patch', table: SalesDocTable) =>
+        callRoute(router, method, '/:id/cancel', { ...canceller, params: { id: ids.get(table)! }, body: { reason: 'total negatif' } });
+      expect(await cancel(salesRouter, 'post', 'sales_invoices')).toMatchObject({ status: 400, body: { code: 'PERIOD_CLOSED' } });
+      for (const [table, router, method] of [
+        ['quotations', quotationsRouter, 'patch'], ['sales_orders', salesOrdersRouter, 'post'], ['proforma_invoices', proformaRouter, 'patch'],
+      ] as const) {
+        expect(rows.get(table)).toMatchObject({ cls: 'review', action: 'cancel-document', yearClosed: true });
+        expect(rows.get(table)?.detail.way_out).toContain('cancel it from its menu');
+        expect((await cancel(router, method, table)).status, table).toBe(200);
+      }
+
+      const again = await dryRun(tx);
+      expect(classes(again)).toEqual({
+        ...allOf('repair not-validated', OTHERS), 'CHECK-sales_invoices': 'review negative-documents',
+        [`DOC-sales_invoices-${ids.get('sales_invoices')}`]: 'closed-year negative-total',
+      });
+      const run = await runRepairInTx(script, { mode: 'apply', now: NOW, approved: again }, tx);
+      expect(statuses(run.outcomes)).toEqual(allOf('applied', OTHERS));
+      expect(await validated(tx)).toEqual(OTHERS);
+      expect(await invoice()).toEqual(before);
+    });
+  });
+
+  it('a negative Invoice on or before the period lock date is `period-locked`, and open again once the lock moves back', async () => {
+    await inWorld(async (tx, w) => {
+      const id = await negative(tx, w, 'sales_invoices');
+      const key = `DOC-sales_invoices-${id}`;
+      const lockOn = (day: string) => tx.$executeRaw`
+        INSERT INTO period_lock (id, lock_date) VALUES (1, ${day}::date) ON CONFLICT (id) DO UPDATE SET lock_date = EXCLUDED.lock_date`;
+
+      await lockOn(DAY);
+      const locked = await dryRun(tx);
+      expect(classes(locked)[key]).toBe('period-locked negative-total');
+      const row = documentRows(locked).get('sales_invoices');
+      expect(row).toMatchObject({ action: 'leave', yearClosed: false });
+      expect(row?.detail.way_out).toMatch(/lock date moves back/);
+      expect(row?.detail.way_out).not.toMatch(/menu|MIGRATION|correct/i);
+      await runRepairInTx(script, { mode: 'apply', now: NOW, approved: locked }, tx);
+      expect(await validated(tx)).toEqual(OTHERS);
+
+      await lockOn(`${Y}-05-19`);
+      expect(classes(await dryRun(tx))[key]).toBe('review negative-total');
     });
   });
 

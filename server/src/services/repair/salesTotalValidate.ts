@@ -7,6 +7,11 @@
 //                     review  `negative-documents`  its documents follow as DOC- rows
 //                     review  `constraint-missing`  the constraint was dropped
 //   DOC-<table>-<id>  review  `negative-total`      cancelled from its menu, or its total corrected by the accountant
+//                     closed-year | period-locked | no-fiscal-year  `negative-total`, an Invoice only: it has a
+//                             journal in that period, so neither happens and its table stays NOT VALID.
+//
+// Quotations, Sales Orders and proformas have no journal and take only their number from the fiscal
+// year (ignoreLock in utils/periodGuard.ts); their menu cancels them in a closed or locked period too.
 //
 // A validated table has no row. The apply changes no row of any table but audit_trail: no journal, no
 // document, no stock. So no fiscal year, party or register can be touched, and there is nothing to undo;
@@ -20,16 +25,23 @@ import { findCheckConstraints, type CheckConstraint } from '../checkConstraints'
 import { SALES_DOC_TOTAL_CONSTRAINTS, type SalesDocTable } from '../salesDocTotals';
 import { recordRepairItem } from './repairAudit';
 import type { RepairStep } from './repairBatch';
-import { rowFingerprint, type RepairClass, type RepairPlanRow, type Tx } from './repairPlan';
+import { periodStatusNoLock, rowFingerprint, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx } from './repairPlan';
 
 export const SALES_TOTAL_SCRIPT = 'e11-sales-total-validate';
 
 const DOCUMENT_WAY_OUT = 'cancel it from its menu; when the menu refuses, the accountant corrects its total (MIGRATION.md, Constraint total dokumen penjualan)';
-const TABLE_WAY_OUT = 'cancel or correct the documents listed as DOC rows, then make a new dry run';
+const PERIOD_WAY_OUT: Record<NonNullable<PeriodStatus['cls']>, string> = {
+  'closed-year': 'nothing is changed in a closed fiscal year; the table stays NOT VALID until the accountant decides about this Invoice',
+  'period-locked': 'the accountant decides whether the period lock date moves back; after that make a new dry run, until then the table stays NOT VALID',
+  'no-fiscal-year': 'no fiscal year covers its date; add it first, then make a new dry run',
+};
+const TABLE_WAY_OUT = 'settle the documents listed as DOC rows, each by its own way_out, then make a new dry run';
 const MISSING_WAY_OUT = 'run the constraint SQL again (MIGRATION.md, Constraint total dokumen penjualan), then make a new dry run';
 
 interface NegativeDocument extends RawAuditRow {
+  date: Date;
   amount: string;
+  fiscalYearId: string;
   fiscalYear: string;
   yearClosed: boolean;
 }
@@ -38,7 +50,7 @@ const quoted = (name: string): Prisma.Sql => Prisma.raw(`"${name}"`);
 const keyOf = (table: string): string => `CHECK-${table}`;
 
 const negativeDocuments = (tx: Tx, table: SalesDocTable): Promise<NegativeDocument[]> => tx.$queryRaw<NegativeDocument[]>`
-  SELECT n.*, fy.name AS "fiscalYear", fy.is_closed AS "yearClosed"
+  SELECT n.*, fy.id AS "fiscalYearId", fy.name AS "fiscalYear", fy.is_closed AS "yearClosed"
     FROM (${negativeTotalSql(table)}) n
     JOIN ${quoted(table)} d ON d.id = n.key
     JOIN fiscal_years fy ON fy.id = d.fiscal_year_id
@@ -60,17 +72,25 @@ function tableRow(table: SalesDocTable, name: string, found: CheckConstraint | u
   }, { name, definition: found?.definition ?? null, negative });
 }
 
-const documentRow = (table: SalesDocTable, d: NegativeDocument): RepairPlanRow => planRow({
-  key: `DOC-${table}-${d.key}`, cls: 'review', action: 'cancel-document', cause: d.cause, fiscalYear: d.fiscalYear, yearClosed: d.yearClosed,
-  amount: new Prisma.Decimal(d.amount),
-  detail: { document: d.document, date: d.date && businessDayOf(d.date), party: d.party, table, finding: d.detail, way_out: DOCUMENT_WAY_OUT },
-}, { amount: d.amount });
+async function documentRow(tx: Tx, table: SalesDocTable, d: NegativeDocument): Promise<RepairPlanRow> {
+  const period = table === 'sales_invoices' ? await periodStatusNoLock(tx, [{ date: d.date, fiscalYearId: d.fiscalYearId }]) : null;
+  const blocked = period?.cls ?? null;
+  return planRow({
+    key: `DOC-${table}-${d.key}`, cls: blocked ?? 'review', action: blocked ? 'leave' : 'cancel-document', cause: d.cause,
+    fiscalYear: d.fiscalYear, yearClosed: period?.yearClosed ?? d.yearClosed, amount: new Prisma.Decimal(d.amount),
+    detail: {
+      document: d.document, date: businessDayOf(d.date), party: d.party, table, finding: d.detail, way_out: blocked ? PERIOD_WAY_OUT[blocked] : DOCUMENT_WAY_OUT,
+    },
+  }, { amount: d.amount });
+}
 
 async function rowsOf(tx: Tx, table: SalesDocTable, name: string, found: CheckConstraint | undefined): Promise<RepairPlanRow[]> {
   if (found?.validated) return [];
   if (!found) return [tableRow(table, name, undefined, null)];
   const documents = await negativeDocuments(tx, table);
-  return [tableRow(table, name, found, documents.length), ...documents.map((d) => documentRow(table, d))];
+  const rows = [tableRow(table, name, found, documents.length)];
+  for (const d of documents) rows.push(await documentRow(tx, table, d));
+  return rows;
 }
 
 /** One row per table that is not validated, then one per active negative document in it. */

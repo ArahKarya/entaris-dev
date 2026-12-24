@@ -283,7 +283,9 @@ SO/Penawaran/Proforma yang totalnya berbeda bila dihitung ulang, untuk diumumkan
 - **VALIDATE** hanya lewat skrip `e11-sales-total-validate`, setelah akuntan dan pemilik menyetujui run
   itu. Skrip memvalidasi per tabel, hanya tabel yang tidak punya dokumen negatif aktif, dan mendaftar
   dokumen yang masih menahan tabel lain (keputusan #10). Sampai semua tabel divalidasi, cek "Constraint
-  database wajib" kuning. Dry-run (tidak mengubah apa pun):
+  database wajib" kuning. Invoice negatif di tahun buku tertutup (`closed-year`) atau pada/sebelum tanggal
+  kunci periode (`period-locked`) sudah punya jurnal di periode itu: jangan ubah totalnya dengan SQL.
+  Tabelnya tetap belum divalidasi sampai akuntan memutuskan. Dry-run (tidak mengubah apa pun):
   ```bash
   node dist/scripts/repair/e11-sales-total-validate.js --out <berkas>.csv
   ```
