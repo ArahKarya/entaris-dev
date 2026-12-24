@@ -45,13 +45,18 @@ export const STOCK_BUSY_MESSAGE = 'Stok barang ini sedang diproses transaksi lai
  * meta or cause otherwise, so all are read.
  */
 export function isDeadlock(error: unknown): boolean {
-  const e = error as {
-    code?: unknown;
-    meta?: { code?: unknown; driverAdapterError?: { cause?: { code?: unknown } } };
-    cause?: { code?: unknown; cause?: { code?: unknown } };
-  } | null | undefined;
+  return hasSqlState(error, '40P01');
+}
+
+/** True when the error carries this SQLSTATE (or Prisma code) in any of the places listed at isDeadlock. */
+export function hasSqlState(error: unknown, state: string): boolean {
+  type Coded = { code?: unknown; originalCode?: unknown };
+  const e = error as (Coded & {
+    meta?: Coded & { driverAdapterError?: { cause?: Coded } };
+    cause?: Coded & { cause?: Coded };
+  }) | null | undefined;
   if (!e) return false;
-  return [e.code, e.meta?.code, e.meta?.driverAdapterError?.cause?.code, e.cause?.code, e.cause?.cause?.code].includes('40P01');
+  return [e, e.meta, e.meta?.driverAdapterError?.cause, e.cause, e.cause?.cause].some((c) => c?.code === state || c?.originalCode === state);
 }
 
 /** Error code (400): a sales document whose header discount exceeds its subtotal or whose total is negative (E4-R12). */
