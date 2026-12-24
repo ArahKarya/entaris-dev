@@ -24,6 +24,7 @@ vi.mock('../../services/telegramService', () => ({
 
 import { createCashBookDraft } from '../../services/cashBookDraft';
 import { createPaymentRequestInTx } from '../../services/paymentRequestService';
+import { invalidatePermissionCache } from '../../services/permissionService';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { createPaymentFlowWorld, customerDeposit, receive, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
@@ -53,6 +54,9 @@ interface World { tx: Tx; person: Person; token: McpToken; approver: Person }
 const withWorld = (fn: (c: World) => Promise<void>) => () => inRollback(state, async (tx) => {
   await setCutoverDay(tx, day('01-01'));
   const admin = await tx.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true }, orderBy: { createdAt: 'asc' } });
+  // Boot makes the role; a database that was only seeded has none.
+  await tx.role.upsert({ where: { key: 'Admin' }, update: {}, create: { key: 'Admin', name: 'Admin', isSuperAdmin: true } });
+  invalidatePermissionCache();
   await tx.user.updateMany({ data: { telegramChatId: null } });
   await tx.user.update({ where: { id: admin.id }, data: { telegramChatId: 'it-13a1a' } });
   const person = await airaAccountant(tx, 'standard');
