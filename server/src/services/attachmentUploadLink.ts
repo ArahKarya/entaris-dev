@@ -85,11 +85,10 @@ export async function createUploadLink(user: NonNullable<AuthRequest['user']>, i
     throw new UploadRefusedError('Tautan unggah hanya untuk agen AIRA. Di layar Entaris, unggah berkasnya langsung di dokumennya.', 403, UPLOAD_LINK_AGENT_ONLY);
   }
   const target = { refType: input.referenceType, ref: input.referenceId };
-  const approvalId = user.mcpApprovalId ?? null;
-  await authorize({ ...target, uid: user.userId, tokenId: user.mcpTokenId, approvalId });
+  await authorize({ ...target, uid: user.userId, tokenId: user.mcpTokenId });
   const maxBytes = input.fileSize ?? TX_MAX_FILE_SIZE;
   const ticket = signUploadTicket(fileTicketSecret(), {
-    ...target, uid: user.userId, tokenId: user.mcpTokenId, channel: user.mcpChannel ?? null, approvalId, fn: input.fileName, mime: input.mimeType, max: maxBytes,
+    ...target, uid: user.userId, tokenId: user.mcpTokenId, channel: user.mcpChannel ?? null, fn: input.fileName, mime: input.mimeType, max: maxBytes,
   });
   const { url, absolute } = buildUploadUrl(ticket);
   return {
@@ -125,8 +124,8 @@ async function readFile(req: Request, res: Response, max: number): Promise<Buffe
 }
 
 /** Judges the ticket holder and the document as they are now. */
-async function authorize(p: UploadTarget & Pick<UploadTicketPayload, 'uid' | 'tokenId' | 'approvalId'>): Promise<{ role: string; tokenName: string }> {
-  const uploader = await checkUploader({ userId: p.uid, tokenId: p.tokenId, standsFor: standInFor(p.refType), approvalId: p.approvalId });
+async function authorize(p: UploadTarget & Pick<UploadTicketPayload, 'uid' | 'tokenId'>): Promise<{ role: string; tokenName: string }> {
+  const uploader = await checkUploader({ userId: p.uid, tokenId: p.tokenId, standsFor: standInFor(p.refType) });
   if (!uploader.ok) throw new UploadRefusedError(uploader.error, uploader.status, UPLOAD_NOT_ALLOWED);
   await assertMayAttach(p, { userId: p.uid, role: uploader.role });
   return uploader;
@@ -151,7 +150,7 @@ export async function receiveUpload(p: UploadTicketPayload, req: Request, res: R
     const describe = ({ id, fileName, mimeType, fileSize, createdAt }: StoredRow): UploadedFile => ({ id, referenceType: p.refType, referenceId: p.ref, fileName, mimeType, fileSize, createdAt });
     const row = await attach(p, p.uid, { buffer, originalname: p.fn, mimetype: p.mime, mustDecode: true }, (tx, stored) => tx.auditLog.create({
       data: buildAuditData({
-        user: { userId: p.uid, role, via: 'mcp', mcpToken: tokenName, mcpTokenId: p.tokenId, mcpChannel: p.channel ?? undefined, mcpTool: UPLOAD_LINK_TOOL, mcpApprovalId: p.approvalId ?? undefined },
+        user: { userId: p.uid, role, via: 'mcp', mcpToken: tokenName, mcpTokenId: p.tokenId, mcpChannel: p.channel ?? undefined, mcpTool: UPLOAD_LINK_TOOL },
         method: 'POST', originalUrl: '/api/attachments', body: describe(stored), before: null, ip: req.ip, userAgent: req.get('user-agent'),
       }),
     }));

@@ -162,6 +162,12 @@ function humanOnlyOutcome({ option, screen }: HumanOnlyLock): Outcome {
   return { result: errorResult(message, { code: HUMAN_ONLY, layar: link }), decision: 'denied', httpStatus: 403, error: 'human_only' };
 }
 
+/** Refusal of a tool set to must_approve whose answer (a link) an approval cannot hand to the agent. */
+function notDeliverableOutcome(name: string): Outcome {
+  const message = `Tidak dijalankan: Admin menyetel tool '${name}' ke wajib disetujui, dan tautannya tidak bisa dikirim sesudah disetujui. Tidak ada permintaan yang dibuat. Minta pengguna mengunggah berkasnya di layar Entaris.`;
+  return { result: errorResult(message, { code: 'UPLOAD_LINK_NOT_DELIVERABLE' }), decision: 'denied', httpStatus: 403, error: 'answer_not_deliverable' };
+}
+
 /** Tool aktif, tier + RBAC, argumen wajib dan valid: sama untuk panggilan dan pratinjau. */
 async function checkDomainCall(
   ctx: CallContext,
@@ -180,6 +186,7 @@ async function checkDomainCall(
   const verdict = await decideCall(entry, ctx.actor, rawArgs);
   if (verdict.decision === 'deny') {
     if (verdict.reason === 'human_only') return { ok: false, risk: tool.risk, outcome: humanOnlyOutcome(verdict.lock) };
+    if (verdict.reason === 'answer_not_deliverable') return { ok: false, risk: tool.risk, outcome: notDeliverableOutcome(name) };
     const { airaTier, groupFloor, maxTier, toolsets = [] } = ctx.actor;
     const byToken = airaTier !== 'read' && maxTier === 'read' ? ', dibatasi oleh token ini' : '';
     const msg = verdict.reason === 'tier'

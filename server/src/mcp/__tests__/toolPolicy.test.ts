@@ -88,8 +88,17 @@ describe('decideTool', () => {
   it('level Langsung runs every write whatever its class; only must_approve holds it', () => {
     for (const t of tools.filter((x) => x.risk !== 'read')) {
       expect(decide(t, 'direct').decision, t.name).toBe('execute');
-      expect(decide(t, 'direct', { setting: 'must_approve' }).decision, t.name).toBe('queue');
+      // The one tool whose answer an approval cannot deliver is refused instead.
+      expect(decide(t, 'direct', { setting: 'must_approve' }).decision, t.name).toBe(t.name === 'att_upload_link' ? 'deny' : 'queue');
     }
+  });
+
+  it('att_upload_link set to must_approve is refused on every level that writes, and never queued', () => {
+    for (const level of ['standard', 'direct']) for (const group of [false, true]) {
+      expect(decide(getTool('att_upload_link')!, level, { group, setting: 'must_approve' })).toEqual({ decision: 'deny', reason: 'answer_not_deliverable' });
+      expect(outcome('att_upload_link', level, { group })).toBe('execute');
+    }
+    expect(decide(getTool('att_upload_link')!, 'read', { setting: 'must_approve' })).toEqual({ decision: 'deny', reason: 'tier' });
   });
 
   it('level Standar runs class bebas and queues the rest; a group chat stays as it was', () => {

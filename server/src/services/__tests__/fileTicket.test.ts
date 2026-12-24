@@ -57,7 +57,7 @@ describe('fileTicket', () => {
   });
 
   it('tiket unggah membawa token, dokumen, jenis dan ukuran; tidak berlaku untuk unduh, dan sebaliknya', () => {
-    const input = { uid: 'u1', tokenId: 't1', channel: null, approvalId: 'a1', refType: 'journal', ref: 'j1', fn: 'nota.jpg', mime: 'image/jpeg', max: 100 };
+    const input = { uid: 'u1', tokenId: 't1', channel: null, refType: 'journal', ref: 'j1', fn: 'nota.jpg', mime: 'image/jpeg', max: 100 };
     const up = signUploadTicket(SECRET, input, 1000);
     expect(verifyUploadTicket(SECRET, up, 1001)).toMatchObject({ ...input, kind: 'upload', exp: 1000 + FILE_TICKET_TTL_SEC });
     expect(verifyUploadTicket(SECRET, up, 1000 + FILE_TICKET_TTL_SEC + 1)).toBeNull();

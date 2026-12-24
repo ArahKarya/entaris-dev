@@ -247,6 +247,8 @@ Jawaban lain berarti berkas itu tidak tersimpan:
 | `415 UPLOAD_NOT_RAW` | dikirim sebagai formulir atau JSON |
 | `503 UPLOAD_NOT_ALLOWED` | AIRA sedang dimatikan Admin, atau pilihan pengamannya sedang tidak terbaca |
 
+Tool ini tidak pernah menjadi permintaan persetujuan, karena tautannya tidak bisa dikirim ke agen sesudah disetujui. Bila Admin menyetelnya ke wajib disetujui, tool ini tidak ada di `tools/list` dan panggilannya langsung ditolak dengan `UPLOAD_LINK_NOT_DELIVERABLE`: minta pengguna mengunggah berkasnya di layar Entaris.
+
 Tautan adalah kredensial sementara: jangan ditampilkan ke pengguna atau ditulis ke log.
 
 ## 6. Alur persetujuan (uji akhir)

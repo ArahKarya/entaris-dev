@@ -30,8 +30,6 @@ export interface UploadTicketInput {
   uid: string;
   tokenId: string;
   channel: string | null;
-  /** The approved request the link came from; null when it was given at once. */
-  approvalId: string | null;
   /** The document: its type (services/attachmentUploadLink.ts) and id. */
   refType: string;
   ref: string;
@@ -67,8 +65,8 @@ export function signFileTicket(
 }
 
 export function signUploadTicket(secret: string, input: UploadTicketInput, nowSec: number = Math.floor(Date.now() / 1000)): string {
-  const { uid, tokenId, channel, approvalId, refType, ref, fn, mime, max } = input;
-  return seal(secret, { v: 1, kind: 'upload', uid, tokenId, channel, approvalId, refType, ref, fn, mime, max, exp: nowSec + FILE_TICKET_TTL_SEC, jti: newJti() });
+  const { uid, tokenId, channel, refType, ref, fn, mime, max } = input;
+  return seal(secret, { v: 1, kind: 'upload', uid, tokenId, channel, refType, ref, fn, mime, max, exp: nowSec + FILE_TICKET_TTL_SEC, jti: newJti() });
 }
 
 const newJti = (): string => randomBytes(12).toString('base64url');

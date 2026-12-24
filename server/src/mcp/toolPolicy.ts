@@ -80,6 +80,12 @@ const PLAIN_TOOLS: ReadonlySet<string> = new Set(names(`
   stf_mark_printed stf_update tdn_link wh_create wh_update
 `));
 
+/**
+ * Write tools that only serve through their answer, which is a secret. An approval runs the call later and
+ * keeps that answer redacted, so a request for one would be approved and give the agent nothing.
+ */
+const ANSWER_ONLY_TOOLS: ReadonlySet<string> = new Set(['att_upload_link']);
+
 /** Class of a write tool. A critical tool is never bebas or biasa, whatever the lists say. */
 export function toolClass(tool: Pick<EffectiveTool, 'name' | 'risk'>): ToolClass {
   if (CONTROL_TOOLS.has(tool.name)) return 'kendali';
@@ -117,7 +123,7 @@ export interface PolicyInput {
 
 export type PolicyVerdict =
   | { decision: 'execute' | 'queue' }
-  | { decision: 'deny'; reason: 'tier' | 'toolset' }
+  | { decision: 'deny'; reason: 'tier' | 'toolset' | 'answer_not_deliverable' }
   | { decision: 'deny'; reason: 'human_only'; lock: HumanOnlyLock };
 
 const NO_GUARDS: ReadonlySet<AiraSwitchKey> = new Set();
@@ -134,7 +140,7 @@ export function decideTool({ tool, pinned, airaTier, groupFloor, maxTier, toolse
   const level = effectiveUserTier(airaTier, groupFloor, maxTier);
   if (level === 'read') return { decision: 'deny', reason: 'tier' };
   // 5
-  if (pinned && tool.tier === 'must_approve') return { decision: 'queue' };
+  if (pinned && tool.tier === 'must_approve') return ANSWER_ONLY_TOOLS.has(tool.name) ? { decision: 'deny', reason: 'answer_not_deliverable' } : { decision: 'queue' };
   // 6 ('draft' on a critical tool that is draftCapable has always meant: run it)
   const auto = pinned && (tool.tier === 'auto' || (tool.tier === 'draft' && !!tool.draftCapable));
   if (level === 'direct' || (auto && !(guards.has('kunci_auto') && isAutoOnBooks(tool, tool.tier)))) return { decision: 'execute' };

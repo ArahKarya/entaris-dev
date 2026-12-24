@@ -17423,7 +17423,7 @@
       "draftCapable": true,
       "postingEffect": "Tidak ada efek GL/stok; tautan hanya bisa menambah satu lampiran pada dokumen itu.",
       "confirm_template": "Buat tautan unggah berkas {fileName} untuk {referenceType} {referenceId}?",
-      "accessNote": "Hanya untuk agen (panggilan lewat token MCP). Saat berkas datang diperiksa ulang: AIRA menyala, token belum dicabut, Akses AIRA dan level pengguna, dan izin edit dokumen induk.",
+      "accessNote": "Hanya untuk agen (panggilan lewat token MCP). Saat berkas datang diperiksa ulang: AIRA menyala, token belum dicabut, Akses AIRA dan level pengguna, dan izin edit dokumen induk. Tidak bisa lewat persetujuan: bila Admin menyetel tool ini ke wajib disetujui, panggilannya ditolak (UPLOAD_LINK_NOT_DELIVERABLE), karena tautannya tidak bisa dikirim ke agen sesudah disetujui.",
       "related": [
         "att_upload",
         "payreq_attachment_add",
@@ -17434,7 +17434,8 @@
         "400: Ukuran file maksimal 5 MB",
         "403: Akses ditolak: Tidak memiliki izin",
         "404: dokumen induk tidak ditemukan",
-        "Saat mengunggah: 401 UPLOAD_LINK_INVALID (kedaluwarsa), 410 UPLOAD_LINK_USED, 413 UPLOAD_TOO_LARGE, 415 UPLOAD_NOT_RAW, 400 UPLOAD_TYPE_MISMATCH, 403/503 UPLOAD_NOT_ALLOWED"
+        "Saat mengunggah: 401 UPLOAD_LINK_INVALID (kedaluwarsa), 410 UPLOAD_LINK_USED, 413 UPLOAD_TOO_LARGE, 415 UPLOAD_NOT_RAW, 400 UPLOAD_TYPE_MISMATCH, 403/503 UPLOAD_NOT_ALLOWED",
+        "403 UPLOAD_LINK_NOT_DELIVERABLE: Admin menyetel tool ini ke wajib disetujui; minta pengguna mengunggah di layar Entaris"
       ]
     },
     {

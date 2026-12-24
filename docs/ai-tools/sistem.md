@@ -62,7 +62,7 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 - `att_list(referenceType, referenceId)`: metadata berkas yang melekat pada satu dokumen. Jenis referensi yang diizinkan saat unggah: `payment`, `journal`, `purchase_invoice`, `sales_invoice`, `sales_order`, `delivery_order`, `goods_receipt`, `approval_request`, dan beberapa lainnya.
 - `att_counts`: jumlah lampiran per daftar ID (POST hanya karena membawa array; tidak mengubah data, di katalog `safeNonGet`).
 - `att_invoice_related(type=sales|purchase, id)`: lampiran faktur + bukti pembayaran/deposit yang dialokasikan ke faktur itu.
-- `att_upload_link(referenceType, referenceId, fileName, mimeType)`: untuk foto nota atau PDF yang terlalu besar bagi `att_upload`. Jawabannya url yang berlaku 5 menit dan sekali pakai; kirim isi berkas mentah ke sana dengan HTTP PUT. Berkas baru terlampir sesudah unggahan dijawab 201. Unggahan yang ditolak (terlalu besar, jenis salah, terputus) tidak menyimpan apa pun dan url yang sama masih bisa dicoba selama belum kedaluwarsa. Bila jawabannya tidak sampai atau berupa 410 (`UPLOAD_LINK_USED`), berkasnya mungkin sudah terlampir: periksa `att_list` dulu, jangan langsung meminta tautan baru. Tautan mengikuti setelan Admin untuk `att_upload` (pengajuan pembayaran: `payreq_attachment_add`). Juga untuk bukti pengajuan pembayaran: `referenceType` `payment_request` atau `payment_request_settlement`.
+- `att_upload_link(referenceType, referenceId, fileName, mimeType)`: untuk foto nota atau PDF yang terlalu besar bagi `att_upload`. Jawabannya url yang berlaku 5 menit dan sekali pakai; kirim isi berkas mentah ke sana dengan HTTP PUT. Berkas baru terlampir sesudah unggahan dijawab 201. Unggahan yang ditolak (terlalu besar, jenis salah, terputus) tidak menyimpan apa pun dan url yang sama masih bisa dicoba selama belum kedaluwarsa. Bila jawabannya tidak sampai atau berupa 410 (`UPLOAD_LINK_USED`), berkasnya mungkin sudah terlampir: periksa `att_list` dulu, jangan langsung meminta tautan baru. Tautan mengikuti setelan Admin untuk `att_upload` (pengajuan pembayaran: `payreq_attachment_add`). Tool ini tidak bisa lewat persetujuan: bila disetel wajib disetujui, jawabannya `UPLOAD_LINK_NOT_DELIVERABLE` dan pengguna mengunggah sendiri di layar Entaris. Juga untuk bukti pengajuan pembayaran: `referenceType` `payment_request` atau `payment_request_settlement`.
 - Saat berkas datang, izin diperiksa ulang: AIRA menyala, token belum dicabut, Akses AIRA dan level pengguna, dan izin edit dokumennya. Unggahan yang berhasil tercatat di Jejak Audit dengan `via` = `mcp`.
 - `att_download_link(attachmentId)`: url unduh yang berlaku 5 menit, sekali pakai.
 - Menghapus lampiran dokumen tidak tersedia sebagai tool. Respons metadata juga memuat path internal berkas; abaikan, jangan diteruskan ke pengguna akhir.
@@ -361,7 +361,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `attachments` / `edit`)
-- **Catatan akses:** Hanya untuk agen (panggilan lewat token MCP). Saat berkas datang diperiksa ulang: AIRA menyala, token belum dicabut, Akses AIRA dan level pengguna, dan izin edit dokumen induk.
+- **Catatan akses:** Hanya untuk agen (panggilan lewat token MCP). Saat berkas datang diperiksa ulang: AIRA menyala, token belum dicabut, Akses AIRA dan level pengguna, dan izin edit dokumen induk. Tidak bisa lewat persetujuan: bila Admin menyetel tool ini ke wajib disetujui, panggilannya ditolak (UPLOAD_LINK_NOT_DELIVERABLE), karena tautannya tidak bisa dikirim ke agen sesudah disetujui.
 - **Handler:** `POST /api/attachments/upload-link` (src/routes/attachmentLinks.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -413,6 +413,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 - 403: Akses ditolak: Tidak memiliki izin
 - 404: dokumen induk tidak ditemukan
 - Saat mengunggah: 401 UPLOAD_LINK_INVALID (kedaluwarsa), 410 UPLOAD_LINK_USED, 413 UPLOAD_TOO_LARGE, 415 UPLOAD_NOT_RAW, 400 UPLOAD_TYPE_MISMATCH, 403/503 UPLOAD_NOT_ALLOWED
+- 403 UPLOAD_LINK_NOT_DELIVERABLE: Admin menyetel tool ini ke wajib disetujui; minta pengguna mengunggah di layar Entaris
 
 **Tool terkait:** [`att_upload`](#att_upload), [`payreq_attachment_add`](pengajuan-pembayaran.md#payreq_attachment_add), [`att_list`](#att_list), [`att_download_link`](#att_download_link)
 

@@ -26,7 +26,7 @@ afterAll(() => new Promise((r) => server.close(r)));
 
 it('answers UPLOAD_UNCERTAIN once, then UPLOAD_LINK_USED, both naming the tool to check with', async () => {
   add.mockRejectedValue(new StoreOutcomeUnknownError(new Error('connection lost')));
-  const ticket = signUploadTicket(fileTicketSecret(), { uid: 'u', tokenId: 't', channel: null, approvalId: null, refType: 'journal', ref: 'j', fn: 'n.pdf', mime: 'application/pdf', max: 100 });
+  const ticket = signUploadTicket(fileTicketSecret(), { uid: 'u', tokenId: 't', channel: null, refType: 'journal', ref: 'j', fn: 'n.pdf', mime: 'application/pdf', max: 100 });
   const send = async () => {
     const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/files/ul/${ticket}`, { method: 'PUT', body: '%PDF-1.4' });
     return { status: res.status, body: await res.json() };

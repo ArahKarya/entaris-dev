@@ -71,7 +71,7 @@ Kolom di `mcp_tokens` (`mcp/tokenLimits.ts`), diperiksa pada setiap permintaan. 
 
 **Kelas tool** (`server/src/mcp/toolPolicy.ts`, satu-satunya tempat keputusan per panggilan): `kendali` (24 tool yang memutus persetujuan atau mengendalikan pembukuan), `bebas` (langsung di level Standar), `biasa` (write lain tanpa pengaruh ke angka), `uang` (critical lain dan write yang mengubah posting berikutnya). Tool yang tidak terdaftar = `uang`. Kelas ditulis sebagai daftar nama, tidak pernah diturunkan dari teks dokumentasi, dan tidak mengubah apa pun untuk level Langsung selama pilihan pengaman mati. Di chat grup, sembilan langkah ringan (`so_submit`, `quot_send`, `quot_accept`, `quot_reject`, `proforma_send`, `notif_read`, `notif_read_all`, `party_create`, `inv_item_create`) tetap menunggu persetujuan.
 
-Override per tool (`AiToolConfig`): `enabled=false` menyembunyikan tool; tier `must_approve` memaksa antrian untuk semua level; tier `auto` membuat tool langsung dijalankan (kecuali level `read`). `PATCH` hanya mengubah kolom yang dikirim; `null` mengembalikan kolom itu ke bawaan registry.
+Override per tool (`AiToolConfig`): `enabled=false` menyembunyikan tool; tier `must_approve` memaksa antrian untuk semua level (kecuali `att_upload_link`: ditolak, karena tautannya tidak bisa dikirim sesudah disetujui); tier `auto` membuat tool langsung dijalankan (kecuali level `read`). `PATCH` hanya mengubah kolom yang dikirim; `null` mengembalikan kolom itu ke bawaan registry.
 
 **Izin efektif satu panggilan = RBAC role user (modul + capability, dijalankan oleh handler asli) ∩ matriks tier di atas.** `tools/list` hanya memuat tool yang lolos modul/capability role + level AIRA; handler asli tetap penentu akhir.
 

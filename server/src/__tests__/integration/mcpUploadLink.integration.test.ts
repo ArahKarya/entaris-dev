@@ -26,7 +26,6 @@ import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpTo
 import { createPaymentFlowWorld, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, setCutoverDay } from '../helpers/reportFixture';
-import { fileTicketSecret, signUploadTicket } from '../../services/fileTicket';
 import { invalidatePermissionCache } from '../../services/permissionService';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -181,20 +180,25 @@ d('att_upload_link', () => {
     expect(await tx.paymentRequestAttachment.count({ where: { paymentRequestId: request.id } })).toBe(0);
   }), 120_000);
 
-  it('set to must_approve after the link was made: only a link that came from an approved request still works', run(async (tx) => {
-    const person = await airaAccountant(tx, 'standard');
-    const token = await mcpToken(person);
+  it('set to must_approve: refused at once instead of queued, since no approval can hand the link to the agent', run(async (tx) => {
     const id = await newJournal(tx, await mcpToken(await airaAdmin(tx, 'direct')));
-    const url = await link(token, id);
-    await tx.aiToolConfig.create({ data: { toolName: 'att_upload_link', enabled: true, tier: 'must_approve' } });
-    expect(await send(url, small)).toMatchObject({ status: 403, body: { code: 'UPLOAD_NOT_ALLOWED' } });
-    expect(await attached(tx, id)).toEqual([]);
-
-    const approvalId = '00000000-0000-4000-8000-000000002612';
-    const approved = signUploadTicket(fileTicketSecret(), { uid: person.userId, tokenId: token.id, channel: 'cli', approvalId, refType: 'journal', ref: id, fn: 'nota.jpg', mime: 'image/jpeg', max: MB });
-    const sent = await send(`/api/files/ul/${approved}`, small);
-    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
-    expect(await tx.auditLog.findFirstOrThrow({ where: { entityId: sent.body.id } })).toMatchObject({ viaMeta: { tool: 'att_upload_link', approvalId } });
+    const refusal = { ok: false, code: 'UPLOAD_LINK_NOT_DELIVERABLE', error: expect.stringMatching(/att_upload_link.*tidak bisa dikirim sesudah disetujui.*layar Entaris/) };
+    for (const person of [await airaAdmin(tx, 'direct'), await airaAccountant(tx, 'standard')]) {
+      const token = await mcpToken(person);
+      const early = await link(token, id);
+      await tx.aiToolConfig.create({ data: { toolName: 'att_upload_link', enabled: true, tier: 'must_approve' } });
+      const args = { referenceType: 'journal', referenceId: id, fileName: 'nota.jpg', mimeType: 'image/jpeg' };
+      const answer = await ask(token, id, { idempotencyKey: `IT-13F1-${person.userId}` });
+      expect(answer.body, answer.text).toMatchObject(refusal);
+      expect((await mcp.call(token, 'pratinjau_tool', { tool: 'att_upload_link', args })).body).toMatchObject(refusal);
+      expect(await tx.approvalRequest.count({ where: { requestedBy: person.userId } })).toBe(0);
+      expect(await tx.mcpCallLog.findFirstOrThrow({ where: { tokenId: token.id, tool: 'att_upload_link', decision: { not: 'allowed' } } })).toMatchObject({ decision: 'denied', error: 'answer_not_deliverable', httpStatus: 403 });
+      // A link made before the setting ends with it.
+      expect(await send(early, small)).toMatchObject({ status: 403, body: { code: 'UPLOAD_NOT_ALLOWED' } });
+      await tx.aiToolConfig.deleteMany();
+      expect(await send(early, small)).toMatchObject({ status: 201 });
+    }
+    expect(await attached(tx, id)).toHaveLength(2);
   }), 120_000);
 
   it('one link takes one file, also when it is sent twice at once', run(async (tx) => {
