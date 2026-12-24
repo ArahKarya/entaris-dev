@@ -409,13 +409,13 @@ d('guarantees from before the cut-over date', () => {
       expect(await active(tx, w)).toHaveLength(1);
 
       const second = await cli(w.script, [...args, '--resume', runId, '--out', file('2.csv')], killed);
-      expect(second.text).toContain('changed since (1): REG-A');
+      expect(second.text).toContain('Written by this run before the interruption (1): REG-A');
       expect(second.text).not.toContain('Changed since the plan');
       expect(await active(tx, w)).toHaveLength(2);
       // Everything is written; 3 would send the operator back for a new memo. 1: the lines are listed as registered.
       const third = await cli(w.script, [...args, '--resume', runId, '--out', file('3.csv')]);
       expect(third.code, third.text).toBe(1);
-      expect(third.text).toContain('changed since (2): REG-A, REG-B');
+      expect(third.text).toContain('Written by this run before the interruption (2): REG-A, REG-B');
       expect(third.text).not.toContain('Changed since the plan');
       expect(readFileSync(file('3.csv'), 'utf8')).not.toContain('changed-since-plan');
       expect((await active(tx, w)).map((g) => Number(g.amount) / JT)).toEqual([150, 50]);
@@ -670,8 +670,8 @@ d('what is left of the guarantee account', () => {
       await book(tx, w, `${Y}-01-01`, 80);
       const approved = await plan(tx, w, null, { [`GL-${w.account}`]: 'apply' });
       const { step } = w.script;
-      const raced: RepairScript = { ...w.script, step: { ...step, current: async (t, items) => {
-        const seen = await step.current(t, items);
+      const raced: RepairScript = { ...w.script, step: { ...step, current: async (t, items, ctx) => {
+        const seen = await step.current(t, items, ctx);
         await registerExistingGuaranteeInTx(t, { partyId: w.customer.id, guaranteeType: 'Lainnya', projectName: 'IT-A2 bersamaan', date: `${Y - 1}-05-01`, amount: 30 * JT }, w.userId, w.now);
         return seen;
       } } };
