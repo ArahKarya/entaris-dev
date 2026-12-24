@@ -152,6 +152,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     },
     onSuccess: (data: any) => {
       toast.success(data?.createdDocument ? t('panel.toast.approvedWithDocument', { number: data.createdDocument.number }) : t('panel.toast.approved'));
+      if (data?.message) toast.warning(data.message);
       invalidateAll();
     },
     onError: (e: any) => {

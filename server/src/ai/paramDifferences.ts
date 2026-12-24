@@ -23,6 +23,7 @@ export const NOT_USED: Reasons = {
   'ga_veh_update_service.accountId': 'hanya dipakai saat log dibuat (ga_veh_add_service)',
   'ga_veh_update_service.creditAccountId': 'hanya dipakai saat log dibuat (ga_veh_add_service)',
   'ga_veh_update_service.postJournal': 'hanya dipakai saat log dibuat (ga_veh_add_service)',
+  'gmr_summary.status': 'ringkasan menghitung semua status, jadi filter ini tidak dipakai',
   'gr_landed_targets.page': 'rutenya hanya memakai limit',
   'opn_create.items.unitCost': 'opname tidak menilai ulang stok; nilai dihitung server',
   'payreq_settlement_approve.duplicateInvoices': 'skema yang sama dengan payreq_approve; langkah ini hanya memakai note',

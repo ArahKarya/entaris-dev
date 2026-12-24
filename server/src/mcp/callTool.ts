@@ -77,9 +77,10 @@ const DO_NOT_RESEND = 'Panggilan ini sudah diproses tanpa argumen yang tidak dik
 /** Tells the agent which of its arguments did nothing. A refusal by level, right or option says only that. */
 function withIgnored(out: Outcome, tool: string, args: Record<string, unknown>, { preview = false } = {}): Outcome {
   const def = out.decision === 'denied' ? undefined : getTool(tool);
-  const ignored = def ? ignoredArgs(def, args) : [];
+  const unknown = def ? unknownArgs(def, args) : [];
+  const ignored = def ? ignoredArgs(def, args, unknown) : [];
   if (!def || !ignored.length) return out;
-  const written = !preview && !out.result.isError && def.risk !== 'read' && unknownArgs(def, args).length > 0;
+  const written = !preview && !out.result.isError && def.risk !== 'read' && unknown.length > 0;
   const result = withFields(out.result, { argumen_diabaikan: ignored, ...(written ? { petunjuk_argumen: DO_NOT_RESEND } : {}) });
   return { ...out, result: out.result.isError ? { ...result, text: `${out.result.text} Argumen diabaikan: ${ignoredText(ignored)}` } : result };
 }

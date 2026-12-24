@@ -54,8 +54,8 @@ export function clearIssues(tool: Pick<ToolDef, 'params'>, args: Args): string[]
   if (!Array.isArray(wanted) || wanted.some((n) => typeof n !== 'string')) return [`${CLEAR_ARG} harus berupa daftar nama argumen, mis. ["${allowed[0]}"]`];
   const names = wanted as string[];
   return [
-    ...names.filter((n) => !allowed.includes(n)).map((n) => `${CLEAR_ARG}: '${n.slice(0, MAX_NAME)}' tidak bisa dikosongkan di tool ini (yang bisa: ${allowed.join(', ')})`),
-    ...names.filter((n) => allowed.includes(n) && !isEmptyArg(args[n])).map((n) => `${CLEAR_ARG}: '${n}' diisi sekaligus dikosongkan`),
+    ...names.filter((n) => !allowed.includes(n)).slice(0, MAX_IGNORED).map((n) => `${CLEAR_ARG}: '${n.slice(0, MAX_NAME)}' tidak bisa dikosongkan di tool ini (yang bisa: ${allowed.join(', ')})`),
+    ...names.filter((n) => allowed.includes(n) && !isEmptyArg(args[n])).slice(0, MAX_IGNORED).map((n) => `${CLEAR_ARG}: '${n}' diisi sekaligus dikosongkan`),
   ];
 }
 
@@ -90,15 +90,15 @@ function likelyName(name: string, candidates: readonly string[]): string | undef
   return best && best.d <= Math.ceil(n.length / 4) ? best.c : undefined;
 }
 
+/** Stops at MAX_IGNORED names: looking for the param that was meant is the costly part, and the caller decides how many keys there are. */
 function unknownIn(tool: ToolArgs, params: readonly ToolParam[], value: Args, prefix: string, found: Map<string, IgnoredArg>): void {
-  const names = params.map((p) => p.name);
-  const free = names.filter((n) => isEmptyArg(value[n]));
   for (const [key, v] of Object.entries(value)) {
+    if (found.size >= MAX_IGNORED) return;
     const param = params.find((p) => p.name === key);
     if (!param) {
       const path = `${prefix}${key.slice(0, MAX_NAME)}`;
       if (found.has(path)) continue;
-      const likely = likelyName(key, free);
+      const likely = likelyName(key, params.map((p) => p.name).filter((n) => isEmptyArg(value[n])));
       found.set(path, { nama: path, keterangan: likely ? `Tidak dikenal tool ini. Mungkin maksudnya ${likely}.` : `Tidak dikenal tool ini. Nama yang benar ada di dokumen_tool(name="${tool.name}").` });
     } else if (param.fields?.length && !prefix && !Object.hasOwn(OPEN_FIELDS, `${tool.name}.${key}`)) {
       for (const inner of Array.isArray(v) ? v : [v]) if (isPlainObject(inner)) unknownIn(tool, param.fields, inner, `${key}${Array.isArray(v) ? '[]' : ''}.`, found);
@@ -113,15 +113,15 @@ export function unknownArgs(tool: ToolArgs, args: Args): IgnoredArg[] {
     !LAYER_ARGS.has(k) && !Object.hasOwn(NOT_OFFERED, `${tool.name}.${k}`) && !(k === CLEAR_ARG && clearableParams(tool).length)));
   const found = new Map<string, IgnoredArg>();
   unknownIn(tool, tool.params, known, '', found);
-  return [...found.values()].slice(0, MAX_IGNORED);
+  return [...found.values()];
 }
 
 /** Everything in a call that did not do what the agent may think: unknown names and, for a write, empty values. */
-export function ignoredArgs(tool: ToolArgs & Pick<ToolDef, 'risk'>, args: Args): IgnoredArg[] {
+export function ignoredArgs(tool: ToolArgs & Pick<ToolDef, 'risk'>, args: Args, unknown: IgnoredArg[] = unknownArgs(tool, args)): IgnoredArg[] {
   const cleared = clearedParams(tool, args);
   const empty = tool.risk === 'read' ? [] : (tool.params ?? []).filter((p) => p.name in args && isEmptyArg(args[p.name]) && !cleared.includes(p.name));
   return [
-    ...unknownArgs(tool, args),
+    ...unknown,
     ...empty.map((p) => ({ nama: p.name, keterangan: `Kosong, jadi tidak dikirim.${p.nullable ? ` Untuk mengosongkan isinya: ${CLEAR_ARG}: ["${p.name}"].` : ''}` })),
   ].slice(0, MAX_IGNORED);
 }

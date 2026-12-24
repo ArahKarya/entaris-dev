@@ -184,18 +184,60 @@ d('Queued requests', () => {
       expect((await approve(old.approvalId)).body).toMatchObject({ ok: true, status: 'Approved' });
       expect((await tx.salesInvoice.findUniqueOrThrow({ where: { id } })).notes).toBe('dari sebelum pemasangan');
 
-      // Before `kosongkan`, a null cleared the end date of a template: the approver saw "(dikosongkan)".
+      // Before the shape, a null here was dropped by one version and cleared the end date in the next. The
+      // approver was told by neither, so it clears nothing and the answer says so.
       const template = await tx.recurringTemplate.create({
         data: { name: 'IT-13V1', templateType: 'journal', frequency: 'monthly', dayOfMonth: 10, nextRunDate: new Date(`${DUE}T00:00:00.000Z`), endDate: new Date(`${Y}-12-10T00:00:00.000Z`), templateData: {}, isActive: false, createdBy: requester.userId },
       });
-      const ends = async () => (await tx.recurringTemplate.findUniqueOrThrow({ where: { id: template.id } })).endDate;
-      const kept = await ask({ id: template.id, name: 'IT-13V1 a', endDate: null }, 'rec_update');
-      expect((await approve(kept.approvalId)).body).toMatchObject({ ok: true });
-      expect(await ends()).not.toBeNull();
-      const cleared = await ask({ id: template.id, name: 'IT-13V1 b', endDate: null }, 'rec_update');
-      await change(cleared.approvalId, before);
-      expect((await approve(cleared.approvalId)).body).toMatchObject({ ok: true });
-      expect(await ends()).toBeNull();
+      const approveUpdate = async (name: string, edit?: typeof before) => {
+        const { approvalId } = await ask({ id: template.id, name, endDate: null }, 'rec_update');
+        if (edit) await change(approvalId, edit);
+        const { body } = await approve(approvalId);
+        expect(body).toMatchObject({ ok: true, status: 'Approved' });
+        expect(await tx.recurringTemplate.findUniqueOrThrow({ where: { id: template.id } })).toMatchObject({ name, endDate: expect.any(Date) });
+        const told = await tx.notification.findFirstOrThrow({ where: { userId: requester.userId, type: 'approval_approved', metadata: { path: ['requestId'], equals: approvalId } } });
+        return [body.message ?? '', told.message];
+      };
+      for (const text of await approveUpdate('IT-13V1 a')) expect(text).not.toContain('Tanggal akhir');
+      for (const text of await approveUpdate('IT-13V1 b', before)) expect(text).toContain('Tanggal akhir template tidak diubah');
+    });
+  }, 120_000);
+
+  it('one that was already recorded is approved with its document after its tool changed, never refused or posted again', async () => {
+    await run(async ({ tx, w }) => {
+      await setCutoverDay(tx, `${Y}-01-01`);
+      const requester = await airaAccountant(tx, 'standard');
+      const token = await mcpToken(requester);
+      const approver = await airaAdmin(tx, 'read');
+      const deposit = { date: DAY, partyId: w.customerA.id, paymentType: 'CustomerDeposit', accountId: w.accounts.cash.id, amount: 25_000 };
+      const ask = async () => (await mcp.call(token, 'pay_record', deposit)).body.approvalId as string;
+      const decide = (id: string, action: string, body = {}) => mcp.api(approver, 'POST', `/approvals/requests/${id}/${action}`, body);
+      const changeTool = async (id: string) => {
+        const { payload } = await tx.approvalRequest.findUniqueOrThrow({ where: { id } });
+        await tx.approvalRequest.update({ where: { id }, data: { payload: { ...(payload as object), toolShape: 'lain' } } });
+      };
+      const payments = () => tx.payment.findMany({ where: { partyId: w.customerA.id } });
+
+      // The route posts, its answer never arrives, and the approver does not find the payment.
+      const posted = await ask();
+      mcp.fault = { kind: 'lost', path: '/payments' };
+      expect(await decide(posted, 'approve')).toMatchObject({ status: 409, body: { code: 'AIRA_NEEDS_CHECK' } });
+      const [payment] = await payments();
+      expect((await decide(posted, 'resolve-check', { outcome: 'belum_tercatat' })).body).toMatchObject({ status: 'Pending' });
+      await changeTool(posted);
+      expect(await decide(posted, 'approve')).toMatchObject({ status: 200, body: { ok: true, status: 'Approved' } });
+      expect(await tx.approvalRequest.findUniqueOrThrow({ where: { id: posted } })).toMatchObject({ status: 'Approved', documentId: payment.id });
+      expect(await payments()).toHaveLength(1);
+
+      // Cut off by a restart: nobody knows, so a person checks first. Not recorded = the changed tool is refused.
+      const cut = await ask();
+      await changeTool(cut);
+      await tx.idempotencyKey.create({ data: { userId: requester.userId, key: `approval:${cut}`, method: 'POST', path: '/payments', requestHash: '-', status: 'abandoned' } });
+      expect(await decide(cut, 'approve')).toMatchObject({ status: 409, body: { code: 'AIRA_NEEDS_CHECK' } });
+      expect((await decide(cut, 'resolve-check', { outcome: 'belum_tercatat' })).body).toMatchObject({ status: 'Pending' });
+      expect(await decide(cut, 'approve')).toMatchObject({ status: 400, body: { code: 'AIRA_TOOL_CHANGED' } });
+      expect(await payments()).toHaveLength(1);
+      await assertReportsAgree(tx, { day: `${Y}-12-31`, fyStart: `${Y}-01-01`, agingParties: [w.customerA.id] });
     });
   }, 120_000);
 });

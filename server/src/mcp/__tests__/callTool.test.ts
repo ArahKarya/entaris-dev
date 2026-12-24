@@ -27,6 +27,7 @@ vi.mock('../callLog', async () => ({
 }));
 
 import { handleToolCall, type CallContext } from '../callTool';
+import { decideCall, loadActiveTools } from '../toolAccess';
 
 const DRAFT = { date: '2026-10-01', inputs: [{ itemId: '11111111-1111-4111-8111-111111111111', quantity: 1 }], outputs: [{ itemId: '22222222-2222-4222-8222-222222222222', quantity: 1 }] };
 const WAREHOUSE = { code: 'GD-1', name: 'Gudang 1' };
@@ -70,6 +71,16 @@ describe('handleToolCall: tier policy', () => {
     expect(sc(r)).toMatchObject({ ok: true, status: 'pending_approval', approvalId: 'apr-1', confirm: expect.stringContaining('Setujui') });
     expect(m.queueToolCall.mock.calls[0][0]).toMatchObject({ tokenName: 'aira-dev', channel: 'whatsapp', actor: { id: 'u1' } });
     expect(logged()[0]).toMatchObject({ decision: 'queued', approvalId: 'apr-1' });
+  });
+
+  it('a call refused by level or role never has its argument names looked at', async () => {
+    const args = () => new Proxy({ zqxjk: 1 } as Record<string, unknown>, { ownKeys: () => { throw new Error('names were read'); } });
+    const all = await loadActiveTools();
+    const entry = (name: string) => all.find((e) => e.tool.name === name)!;
+    expect(await decideCall(entry('fa_create'), actor({ airaTier: 'read' }), args())).toMatchObject({ decision: 'deny', reason: 'tier' });
+    m.can.mockResolvedValue(false);
+    expect(await decideCall(entry('fa_create'), actor({ airaTier: 'direct' }), args())).toEqual({ decision: 'deny', reason: 'rbac' });
+    expect(await decideCall(entry('coa_list'), actor(), args())).toEqual({ decision: 'deny', reason: 'rbac' });
   });
 
   it('a light step is not queued any more: it runs for a standard actor', async () => {

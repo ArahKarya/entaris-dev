@@ -7461,7 +7461,6 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `startDate` | query | `date` | tidak | Tanggal permintaan mulai. |
 | `endDate` | query | `date` | tidak | Tanggal permintaan sampai. |
 | `search` | query | `string` | tidak | Pencarian teks. |
-| `status` | query | enum: `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`, `FULFILLED`, `PAID`, `CANCELLED` | tidak | Status MR. |
 
 **Contoh pemanggilan**
 

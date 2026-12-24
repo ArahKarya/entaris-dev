@@ -5652,8 +5652,7 @@
         "workOrderId": "string",
         "startDate": "date",
         "endDate": "date",
-        "search": "string",
-        "status": "enum"
+        "search": "string"
       },
       "params": [
         {
@@ -5700,22 +5699,6 @@
           "type": "string",
           "required": false,
           "description": "Pencarian teks."
-        },
-        {
-          "name": "status",
-          "in": "query",
-          "type": "enum",
-          "required": false,
-          "description": "Status MR.",
-          "enum": [
-            "DRAFT",
-            "SUBMITTED",
-            "APPROVED",
-            "REJECTED",
-            "FULFILLED",
-            "PAID",
-            "CANCELLED"
-          ]
         }
       ],
       "output": {

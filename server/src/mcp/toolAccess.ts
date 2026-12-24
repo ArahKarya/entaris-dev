@@ -58,9 +58,9 @@ export type CallVerdict =
 /** What ONE call comes to: the policy (mcp/toolPolicy.ts), the actor's rights, then the options that hold any level's calls. */
 export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id: string }, args: Record<string, unknown>): Promise<CallVerdict> {
   const { tool, pinned } = entry;
-  const unknown = unknownArgs(tool, args);
   if (tool.risk === 'read') {
     if (!(await roleMayCall(actor.role, tool))) return { decision: 'deny', reason: 'rbac' };
+    const unknown = unknownArgs(tool, args);
     const strict = unknown.length > 0 && (await readAiraSwitches(prisma)).on.has('argumen_ketat');
     return strict ? { decision: 'deny', reason: 'unknown_args', unknown } : { decision: 'execute', keyRequired: false };
   }
@@ -69,7 +69,8 @@ export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id:
   if (own.decision === 'deny') return own;
   if (!(await roleMayCall(actor.role, tool))) return { decision: 'deny', reason: 'rbac' };
   if (!readable) return { decision: 'retry' };
-  if (unknown.length && on.has('argumen_ketat')) return { decision: 'deny', reason: 'unknown_args', unknown };
+  const unknown = on.has('argumen_ketat') ? unknownArgs(tool, args) : [];
+  if (unknown.length) return { decision: 'deny', reason: 'unknown_args', unknown };
   const keyRequired = on.has('wajib_kunci');
   // Whatever the level or tool setting makes of it: an unmarked request could be approved by an agent.
   const held = on.has('tahan_sesudah_tak_pasti') && touchesBooks(tool) && (await hasUncertainCall(actor.id, tool.name));

@@ -13,12 +13,12 @@ import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approval
 import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
 import { notifyAdmins } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
-import { CLEAR_ARG, clearedText, toolShape } from './args';
+import { clearedText, toolShape } from './args';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
-import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from './constants';
+import { AI_TOOL_DOC_PREFIX, approvalIdempotencyKey, isAiToolDocumentType } from './constants';
 
 export { AI_TOOL_DOC_PREFIX, isAiToolDocumentType };
 
@@ -149,6 +149,8 @@ export interface ApprovedExecution {
    * restart): it may have been recorded, so the request goes to NeedsCheck instead of Pending.
    */
   uncertain?: boolean;
+  /** Part of the request that was not carried out, for the approver and the requester. */
+  notice?: string;
 }
 
 /**
@@ -187,11 +189,24 @@ export function findAuditedAnswer(userId: string, by: 'approvalId' | 'callId', i
 /** The tool of a queued request sends or accepts other arguments than when it was made; nothing ran. */
 export const AIRA_TOOL_CHANGED = 'AIRA_TOOL_CHANGED';
 
-/** Requests from before `kosongkan` have no shape and run as they did then: a null cleared this one param. */
-function argsToRun(payload: QueuedToolPayload): Record<string, unknown> {
-  const args = payload.args ?? {};
-  const clearedByNull = !payload.toolShape && payload.tool === 'rec_update' && args.endDate === null;
-  return clearedByNull ? { ...args, [CLEAR_ARG]: ['endDate'] } : args;
+const PRIOR_RUN_UNKNOWN = 'Eksekusi sebelumnya terputus atau masih berjalan, dan mungkin sudah tercatat.';
+const END_DATE_KEPT = 'Tanggal akhir template tidak diubah: permintaan lama ini mengirimnya kosong tanpa menyebutnya. Untuk menghapus tanggal akhir, ajukan lagi dengan jelas.';
+
+/**
+ * A request from before `kosongkan` (no shape) with a null end date. One version dropped such a null, the
+ * next cleared the date, and neither told the approver, so the null is dropped and the answer says so.
+ */
+const hasUntoldClear = (payload: QueuedToolPayload): boolean => !payload.toolShape && payload.tool === 'rec_update' && payload.args?.endDate === null;
+
+/** What an earlier run under this approval's key left: its answer, 'unknown' (still running or cut off), or null for no run. */
+async function priorRun(userId: string, approvalId: string): Promise<HandlerResult | 'unknown' | null> {
+  const claim = await prisma.idempotencyKey.findUnique({
+    where: { userId_key: { userId, key: approvalIdempotencyKey(approvalId) } },
+    select: { status: true, responseStatus: true, responseBody: true },
+  });
+  if (!claim) return null;
+  if (claim.status !== 'done') return 'unknown';
+  return { status: claim.responseStatus ?? 200, ok: true, body: claim.responseBody === null ? { kind: 'empty' } : { kind: 'json', data: claim.responseBody } };
 }
 
 /**
@@ -210,16 +225,23 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
   if (!actor || !actor.isActive) return { ok: false, error: 'Pengaju sudah tidak aktif; pengajuan tidak dapat dijalankan.' };
   if (!actor.airaEnabled) return { ok: false, error: `Akses AIRA untuk ${actor.fullName} sudah dicabut; pengajuan tidak dapat dijalankan.` };
 
+  const untoldClear = hasUntoldClear(payload);
   let res: HandlerResult;
+  let replayed = false;
   try {
     // Run by an earlier version that lost its answer and put the request back to Pending: never a second time.
     const before = await findAuditedAnswer(actor.id, 'approvalId', request.id);
-    if (!before && payload.toolShape && (payload.handler !== tool.handler || payload.toolShape !== toolShape(tool))) {
+    const changed = !!payload.toolShape && (payload.handler !== tool.handler || payload.toolShape !== toolShape(tool));
+    // The route replays only the very same request, so a request that is no longer the same asks the claim itself.
+    const prior = !before && (changed || untoldClear) ? await priorRun(actor.id, request.id) : null;
+    if (prior === 'unknown') return { ok: false, uncertain: true, error: PRIOR_RUN_UNKNOWN };
+    if (!before && !prior && changed) {
       return { ok: false, code: AIRA_TOOL_CHANGED, error: `Tool '${tool.name}' sudah berubah sejak permintaan ini dibuat, jadi tidak dijalankan. Tolak permintaan ini dan minta pengaju mengajukan ulang.` };
     }
-    res = before ? { status: 200, ok: true, body: { kind: 'json', data: before.newValues } } : await (deps.call ?? callHandler)({
+    replayed = !!(before ?? prior);
+    res = before ? { status: 200, ok: true, body: { kind: 'json', data: before.newValues } } : prior ?? await (deps.call ?? callHandler)({
       tool,
-      args: argsToRun(payload),
+      args: payload.args ?? {},
       actor: { id: actor.id, role: actor.role },
       tokenName: payload.tokenName,
       tokenId: request.mcpTokenId ?? undefined,
@@ -250,5 +272,5 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
     ...payload,
     result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data) },
   };
-  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, payload: next };
+  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, payload: next, ...(untoldClear && !replayed ? { notice: END_DATE_KEPT } : {}) };
 }

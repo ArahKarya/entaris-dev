@@ -19,6 +19,8 @@ export interface AiToolApprovalOutcome {
   error?: string;
   /** Error code from the handler (e.g. PERIOD_CLOSED); POST /approvals/requests/:id/approve returns it. */
   code?: string;
+  /** ApprovedExecution.notice */
+  message?: string;
 }
 
 export async function approveQueuedToolCall(
@@ -71,13 +73,14 @@ export async function approveQueuedToolCall(
       payload: exec.payload as unknown as Prisma.InputJsonValue,
     },
   });
+  const done = `${original?.confirm || original?.tool || 'Permintaan'} telah disetujui dan dijalankan${exec.docNumber ? ` (${exec.docNumber})` : ''}.`;
   await notifyUsers(prisma, {
     userIds: [request.requestedBy],
     type: 'approval_approved',
     title: 'Permintaan AIRA disetujui',
-    message: `${original?.confirm || original?.tool || 'Permintaan'} telah disetujui dan dijalankan${exec.docNumber ? ` (${exec.docNumber})` : ''}.`,
+    message: exec.notice ? `${done} ${exec.notice}` : done,
     metadata: { kind: 'approval', requestId: request.id, documentType: request.documentType },
   });
   logger.info({ requestId: request.id, tool: original?.tool, approvedBy: deciderUserId, status: exec.status }, 'MCP: pengajuan AIRA disetujui + dieksekusi sebagai aktor asli');
-  return { ok: true, status: 'Approved', docNumber: exec.docNumber, documentType: request.documentType };
+  return { ok: true, status: 'Approved', docNumber: exec.docNumber, documentType: request.documentType, ...(exec.notice ? { message: exec.notice } : {}) };
 }
