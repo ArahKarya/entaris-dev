@@ -51,7 +51,7 @@ export interface RepairStep {
   /** Takes the row locks of the batch in the order of stockLocks.ts; no writes. */
   lock(tx: Tx, items: readonly ApprovedRow[]): Promise<void>;
   /** key -> RepairPlanRow.fingerprint read again after the locks; a missing key is a row that is gone. */
-  current(tx: Tx, items: readonly ApprovedRow[]): Promise<ReadonlyMap<string, string>>;
+  current(tx: Tx, items: readonly ApprovedRow[], ctx: RepairRunContext): Promise<ReadonlyMap<string, string>>;
   /** Existing journals the row touches (their causes are compared before and after). */
   journalIds?(item: ApprovedRow): readonly string[];
   /** Writes one row and records every change with recordRepairItem, passing on this `ctx` (it names the row). */
@@ -197,7 +197,7 @@ function runBatch(ctx: RepairRunContext, items: readonly ApprovedRow[], step: Re
   return runLimitedTx(ctx, async (tx) => {
     if (frozen) await assertWriteFreeze(tx, ctx);
     await step.lock(tx, items);
-    const current = await step.current(tx, items);
+    const current = await step.current(tx, items, ctx);
     const same = items.filter((i) => current.get(i.row.key) === i.row.fingerprint);
     const known = same.flatMap((i) => step.journalIds?.(i) ?? []);
     const before = step.ledger && known.length > 0 ? await mismatchesOf(tx, known) : new Map<string, AleMismatchRow>();

@@ -443,6 +443,17 @@ d('command line', () => {
     await refused([...args, '--resume', runId], 'cannot be resumed');
   });
 
+  it('a script with blockers is dry-run with their names, and its apply is refused before the run starts', async () => {
+    const prefix = await accounts('A');
+    const blocked: RepairScript = { ...toyScript(prefix), blockers: async () => ['e11-lain first'] };
+    const dry = await cli(blocked, ['--out', file('blokir.csv')]);
+    expect(dry).toMatchObject({ code: 0, text: expect.stringContaining('An apply would be refused: e11-lain first') });
+    const args = memo('blokir.manifest.json', (manifestOf('blokir.manifest.json').approvalHash ?? '').slice(0, 12));
+    const runs = await prisma.auditLog.count();
+    expect(await cli(blocked, [...args, '--out', file('blokir-hasil.csv')], { audit })).toMatchObject({ code: 2, text: expect.stringContaining('Refused: e11-lain first') });
+    expect([await namesOf(prefix), await prisma.auditLog.count()]).toEqual([{ A: 'nama lama' }, runs]);
+  });
+
   it('exits 3 when every approved row changed, without using up the approval', async () => {
     const prefix = await accounts('A');
     const toy = toyScript(prefix);

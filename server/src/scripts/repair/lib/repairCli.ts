@@ -59,6 +59,8 @@ export interface RepairScript {
   /** Flags of this script without a value, e.g. ['prune']. */
   switches?: readonly string[];
   plan(tx: Tx, input: PlanInput): Promise<RepairPlanRow[]>;
+  /** Why nothing may be applied yet, e.g. an earlier script is not finished. A dry run names them, an apply is refused before its run starts. */
+  blockers?(tx: Tx, input: PlanInput): Promise<string[]>;
   /** Journal lines the row would post under its decision, for the effective CSV. */
   preview?(tx: Tx, item: ApprovedRow, input: PlanInput): Promise<EffectiveLine[]>;
   /**
@@ -214,6 +216,8 @@ export interface DryRunReading {
   attempt: number;
   /** Runs of the script without an end. */
   unfinished: string[];
+  /** RepairScript.blockers. */
+  blockers: string[];
 }
 
 /**
@@ -233,6 +237,7 @@ export async function readDryRun(tx: Tx, script: RepairScript, input: PlanInput,
   return {
     plan, matches, effective, corrections: await correctionRows(tx, script.name, plan.rows), instance: await readInstance(tx),
     attempt: await nextAttempt(tx, plan.planHash, decisions), unfinished: await findUnfinishedRuns(tx, script.name),
+    blockers: (await script.blockers?.(tx, input)) ?? [],
   };
 }
 
@@ -268,6 +273,7 @@ async function dryRun(s: Session): Promise<number> {
 
   logClasses(s, plan);
   logUnfinished(s, found.unfinished);
+  if (found.blockers.length > 0) s.log(`An apply would be refused: ${found.blockers.join('; ')}`);
   const gone = s.decisions.filter((d) => !plan.rows.some((r) => r.key === d.key));
   if (gone.length > 0) s.log(`Decisions for rows no longer in the plan: ${gone.map((d) => d.key).join(', ')}`);
   if (s.listed !== null) logDefaults(s, plan);
@@ -380,6 +386,7 @@ async function apply(s: Session, audit: RepairRunAudit): Promise<number> {
     const reuse = reuseProblem(await findApprovedRuns(prisma, approvalHash), args.resumeRunId);
     if (reuse) refuse([reuse]);
     logUnfinished(s, (await findUnfinishedRuns(prisma, script.name)).filter((id) => id !== args.resumeRunId));
+    refuse(await readPlanTx(async (tx) => (await script.blockers?.(tx, inputOf(s))) ?? [], { timeoutMs: args.timeoutMs }));
     const plan = await readPlanTx((tx) => planNow(tx, script, inputOf(s)), { timeoutMs: args.timeoutMs });
     const ctx: RepairRunContext = {
       script: script.name, version: script.version, runId: args.resumeRunId ?? randomUUID(), planHash: manifest.planHash, approvalHash,
