@@ -44,7 +44,7 @@ describe('query builders', () => {
   it('every query is a plain SELECT (WITH or SELECT), never a write or a lock', () => {
     const all = [
       deliveryBillingSql(), returnCreditSql(off), returnCreditSql(on), salesAccountsSql(), salesTotalsSql(), soLinksSql(),
-      paymentSplitsSql(), allocationHistorySql(), overpaymentSql(off), overpaymentSql(on), refundUnsourcedSql(off), refundUnsourcedSql(on),
+      paymentSplitsSql(), allocationHistorySql(), overpaymentSql(off), overpaymentSql(on), refundUnsourcedSql(off), refundUnsourcedSql({ ...on, partyIds: ['p-1'] }),
       depositsSql({ purchaseReturns: false }), depositsSql({ purchaseReturns: true }), smallRemaindersSql(10000), purchaseInvoiceStatusSql(),
     ];
     for (const q of all) {
@@ -68,6 +68,12 @@ describe('query builders', () => {
     expect(sqlOf(returnCreditSql(on))).toContain('NOT pa.is_cancelled');
     expect(sqlOf(overpaymentSql(off))).not.toContain('pa.is_cancelled');
     expect(sqlOf(overpaymentSql(on))).toContain('NOT pa.is_cancelled');
+  });
+
+  it('a party list narrows every row of overpayment and refund-unsourced, and nothing does without one', () => {
+    const count = (q: Prisma.Sql) => sqlOf(q).split('party_id = ANY(').length - 1;
+    expect([count(overpaymentSql(on)), count(refundUnsourcedSql(on))]).toEqual([0, 0]);
+    expect([count(overpaymentSql({ ...on, partyIds: ['p-1'] })), count(refundUnsourcedSql({ ...on, partyIds: ['p-1'] }))]).toEqual([3, 2]);
   });
 
   it('the source payment link counts deposit credits and sourced refunds only once the column exists', () => {

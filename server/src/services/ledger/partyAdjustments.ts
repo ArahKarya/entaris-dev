@@ -10,6 +10,7 @@
 // a source type (legacy rows the E1 backfill has not classified) are not adjustments.
 
 import { Prisma, type JournalSourceType } from '@prisma/client';
+import { OPENING_NARRATION } from './journalSource';
 import { roleAccountIds, type PartyRole } from './partyRules';
 
 type Tx = Prisma.TransactionClient;
@@ -73,5 +74,35 @@ export async function manualPartyAdjustments(
   const accountIds = await roleAccountIds(tx, role, { includeFormer: true });
   const rows = await tx.$queryRaw<{ party_id: string; amount: string }[]>`
     SELECT a.party_id, a.amount::text AS amount FROM (${manualPartyAdjustmentSql(accountIds, ADJUSTMENT_SIGN[role], partyIds)}) a`;
+  return new Map(rows.map((r) => [r.party_id, new Prisma.Decimal(r.amount)]));
+}
+
+/**
+ * Party id -> what journals no document made added to the role's accounts on their normal side, gross:
+ * per journal, so a journal of the same party the other way does not hide one. For a caller asking whether
+ * money left the subledger by hand (services/repair/overpaymentToDeposit.ts). Wider than an adjustment: the
+ * cash book too, and journals without a source type under a plain JV number: those the E1 backfill could not
+ * tell from hand-made ones, while a document names its journal after itself (JV-<document>)
+ * and an old opening has its narration.
+ */
+export async function handMadePartyRaises(tx: Tx, role: PartyRole, partyIds: readonly string[]): Promise<Map<string, Prisma.Decimal>> {
+  const accountIds = await roleAccountIds(tx, role, { includeFormer: true });
+  if (accountIds.length === 0 || partyIds.length === 0) return new Map();
+  const net = ADJUSTMENT_SIGN[role] === 'debit' ? Prisma.sql`SUM(ale.debit - ale.credit)` : Prisma.sql`SUM(ale.credit - ale.debit)`;
+  const rows = await tx.$queryRaw<{ party_id: string; amount: string }[]>`
+    SELECT j.party_id, SUM(j.net)::text AS amount
+      FROM (SELECT ale.party_id, ${net} AS net
+              FROM accounting_ledger_entries ale
+              JOIN journal_entries je ON je.id = ale.reference_id
+             WHERE ale.is_cancelled = false
+               AND ale.reference_type = 'JournalEntry'
+               AND je.status = 'Submitted'
+               AND (je.source_type IN (${SOURCES_SQL}, 'CASH_BOOK')
+                    OR (je.source_type IS NULL AND je.entry_number ~ '^JV-[0-9]' AND COALESCE(je.narration, '') !~ ${OPENING_NARRATION.source}))
+               AND ale.party_id IN (${Prisma.join(partyIds)})
+               AND ale.account_id IN (${Prisma.join(accountIds)})
+             GROUP BY ale.party_id, je.id
+            HAVING ${net} > 0) j
+     GROUP BY j.party_id`;
   return new Map(rows.map((r) => [r.party_id, new Prisma.Decimal(r.amount)]));
 }
