@@ -82,6 +82,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Gagal restore backup. Silakan coba lagi atau hubungi administrator.": "Failed to restore the backup. Try again or contact an administrator.",
   // idempotency (E7-R3), middleware/idempotency.ts
   "Idempotency-Key tidak valid: 1-200 karakter huruf, angka, titik dua, titik, garis bawah, atau tanda hubung.": "Invalid Idempotency-Key: 1-200 characters of letters, digits, colon, dot, underscore or hyphen.",
+  "Idempotency-Key berawalan approval:, mcp:, atau mcp-auto: hanya dipakai Entaris sendiri. Pakai kunci lain.": "An Idempotency-Key starting with approval:, mcp: or mcp-auto: is only for Entaris itself. Use another key.",
   "Idempotency-Key ini sudah dipakai untuk permintaan lain. Buka ulang form lalu kirim lagi.": "This Idempotency-Key was already used for another request. Reopen the form and send it again.",
   "Permintaan yang sama masih diproses. Tunggu sebentar lalu muat ulang data.": "The same request is still being processed. Wait a moment, then reload the data.",
   "Permintaan dengan key ini terputus sebelum selesai dan mungkin sudah tercatat. Muat ulang data dan periksa sebelum mengirim lagi.": "The request with this key was cut off before it finished and may already be recorded. Reload the data and check before sending again.",

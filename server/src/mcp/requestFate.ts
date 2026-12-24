@@ -1,13 +1,15 @@
 // What became of a request an agent queued (PR-13.A2): whether a request that waits (again) already ran,
 // so nobody is told to make it once more, and what a repeated key hears about a request decided since.
 
-import type { ApprovalRequest } from '@prisma/client';
+import type { ApprovalRequest, IdempotencyKey } from '@prisma/client';
+import { getTool } from '../ai/registry';
 import { prisma } from '../lib/prisma';
+import { apiPath } from '../middleware/idempotency';
 import { comesBackAfterRevision } from '../services/approvalResubmit';
 import { AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIdempotencyKey, isAiToolDocumentType } from './constants';
-import { findAuditedAnswer, type QueuedToolPayload } from './queue';
+import { ArgsError, buildRequest } from './execute';
+import { findAuditedAnswer, pickRef, type QueuedToolPayload } from './queue';
 import { documentRequestOf } from './resultFormat';
-import { documentNumberIn } from './retry';
 
 /** A person asked for a revision of an AIRA request that already ran: a new request would post it twice. */
 export const AIRA_REQUEST_ALREADY_RAN = 'AIRA_REQUEST_ALREADY_RAN';
@@ -38,21 +40,54 @@ const UNKNOWN: EarlierRun = {
   closed: { message: 'Permintaan ini pernah dijalankan dan mungkin sudah tercatat. Periksa datanya sebelum mengajukan lagi.' },
 };
 
+type StoredCall = Partial<QueuedToolPayload> | null;
+
+/**
+ * Whether a claim under the key of a request is the call of that request. Until the middleware kept these
+ * keys to Entaris, the requester could send any other call under it. The route is the one stored with the
+ * request or the one of the tool today: an update may have come between the two.
+ */
+function isOwnCall(claim: Pick<IdempotencyKey, 'method' | 'path'>, call: StoredCall): boolean {
+  if (!call?.tool) return false;
+  return [call.handler, getTool(call.tool)?.handler].some((handler) => {
+    if (!handler) return false;
+    try {
+      const { method, path } = buildRequest({ handler, params: [] }, call.args ?? {});
+      return method === claim.method && apiPath(path) === claim.path;
+    } catch (err) {
+      if (err instanceof ArgsError) return false; // such a call is never sent
+      throw err;
+    }
+  });
+}
+
+/** Shape of the numbers Entaris gives. No space or dot, so neither a sentence nor a link fits. */
+const DOCUMENT_NUMBER_RE = /^(?=.*\d)[A-Za-z0-9/-]{1,40}$/;
+
+/** The document number for a sentence of Entaris itself: never a free text field, nor what the agent wrote in its call. */
+function statedNumber(answer: unknown, call: StoredCall): string | undefined {
+  const { number } = pickRef(answer);
+  if (!number || !DOCUMENT_NUMBER_RE.test(number)) return undefined;
+  return JSON.stringify(call?.args ?? {}).includes(number) ? undefined : number;
+}
+
 /**
  * The run of an AIRA request that was put back to Pending without its answer: its claim is still there
  * (needsCheck.resolveNeedsCheck keeps a done one), or a version 4.2.x audited it. null = it never ran,
  * or was refused, which releases the claim.
  */
-export async function earlierRunOf(request: Pick<ApprovalRequest, 'id' | 'documentType' | 'requestedBy'>): Promise<EarlierRun | null> {
+export async function earlierRunOf(request: Pick<ApprovalRequest, 'id' | 'documentType' | 'requestedBy' | 'payload'>): Promise<EarlierRun | null> {
   if (!isAiToolDocumentType(request.documentType)) return null;
-  const run = await prisma.idempotencyKey.findUnique({
+  const call = request.payload as StoredCall;
+  const claim = await prisma.idempotencyKey.findUnique({
     where: { userId_key: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id) } },
-    select: { status: true, responseBody: true },
+    select: { method: true, path: true, status: true, responseBody: true },
   });
+  const run = claim && isOwnCall(claim, call) ? claim : null;
   if (run && run.status !== 'done') return UNKNOWN;
   const answer = run ? run.responseBody : (await findAuditedAnswer(request.requestedBy, 'approvalId', request.id))?.newValues;
   if (answer === undefined) return null;
-  return documentRequestOf(answer) ? PASSED_ON : recorded(documentNumberIn(answer));
+  return documentRequestOf(answer) ? PASSED_ON : recorded(statedNumber(answer, call));
 }
 
 const CLOSED: Told = { message: 'Pengajuan ini sudah ditutup dan tidak ada yang dijalankan. Baca alasannya. Bila pengguna masih menginginkannya, perbaiki lalu panggil lagi dengan idempotencyKey baru; dengan kunci yang sama tidak ada yang diajukan.' };
