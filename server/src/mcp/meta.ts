@@ -5,10 +5,12 @@ import { TOOLSETS } from '../ai/types';
 import { summarizeToolsets, tierMeaning } from '../ai/identityBlock';
 import { GROUP_MEANING } from './groupAnswer';
 import { effectiveUserTier } from './policy';
+import { getTool } from '../ai/registry';
 import { docForTool, docForToolset } from './catalogDocs';
+import { MAX_QUERY, rankTools } from './toolSearch';
 import type { AllowedTool } from './toolAccess';
 import type { ActorContext } from './context';
-import type { McpToolDef } from './schema';
+import { inputSchemaFor, type McpToolDef } from './schema';
 
 export const META_TOOL_NAMES = ['cari_tool', 'dokumen_tool', 'whoami', 'pratinjau_tool', 'panggil_tool'] as const;
 export type MetaToolName = (typeof META_TOOL_NAMES)[number];
@@ -20,11 +22,11 @@ export function metaToolDefs(compact: boolean): McpToolDef[] {
   const defs: McpToolDef[] = [
     {
       name: 'cari_tool',
-      description: 'Cari tool Entaris yang boleh Anda pakai berdasarkan kata kunci / toolset / risk. Mulai dari sini bila belum tahu nama tool-nya. Hasil menyertakan tier (langsung / persetujuan) dan argumen wajib.',
+      description: 'Cari tool Entaris yang boleh Anda pakai berdasarkan permintaan sehari-hari (Indonesia atau Inggris) / toolset / risk; yang paling cocok di atas. Mulai dari sini bila belum tahu nama tool-nya. Hasil menyertakan tier (langsung / persetujuan) dan argumen wajib.',
       inputSchema: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: 'Kata kunci (nama, deskripsi, modul), mis. "invoice penjualan".' },
+          query: { type: 'string', description: `Tindakan dan dokumennya, mis. "buat invoice penjualan", atau nama tool. Hanya ${MAX_QUERY} karakter pertama yang dibaca.` },
           toolset: { type: 'string', enum: [...TOOLSETS], description: 'Batasi ke satu toolset.' },
           risk: { type: 'string', enum: ['read', 'write', 'critical'], description: 'Batasi ke tingkat risiko.' },
           limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maksimal hasil (default 20).' },
@@ -34,7 +36,7 @@ export function metaToolDefs(compact: boolean): McpToolDef[] {
     },
     {
       name: 'dokumen_tool',
-      description: 'Ambil dokumentasi (markdown) satu tool (parameter, contoh, efek pembukuan) atau satu toolset (alur bisnis). Baca sebelum memakai tool write/critical yang belum dikenal.',
+      description: 'Ambil dokumentasi (markdown) satu tool (parameter, contoh, efek pembukuan) beserta inputSchema-nya (JSON Schema argumen), atau satu toolset (alur bisnis). Baca sebelum memakai tool write/critical yang belum dikenal.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -89,30 +91,28 @@ export interface MetaResult {
 
 const short = (s: string, n = 200) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
+const NOTHING_FOUND = 'Tidak ada tool yang cocok. Sebut dokumen atau datanya, mis. "invoice penjualan" atau "stok gudang", atau pilih toolset.';
+
 export function cariTool(allowed: AllowedTool[], args: Record<string, unknown>): MetaResult {
-  const q = typeof args.query === 'string' ? args.query.toLowerCase().trim() : '';
+  const query = typeof args.query === 'string' ? args.query : '';
   const toolset = typeof args.toolset === 'string' ? args.toolset : undefined;
   const risk = typeof args.risk === 'string' ? args.risk : undefined;
   const limit = Math.min(50, Math.max(1, Number(args.limit) || 20));
-  const words = q.split(/\s+/).filter(Boolean);
 
-  const scored = allowed
-    .filter((a) => (!toolset || a.tool.toolset === toolset) && (!risk || a.tool.risk === risk))
-    .map((a) => {
-      const name = a.tool.name.toLowerCase();
-      const hay = `${a.tool.desc} ${a.tool.module} ${a.tool.toolset ?? ''} ${a.tool.group}`.toLowerCase();
-      const score = words.length === 0 ? 1 : words.reduce((s, w) => s + (name.includes(w) ? 3 : 0) + (hay.includes(w) ? 1 : 0), 0);
-      return { a, score };
-    })
-    .filter((x) => x.score > 0)
-    .sort((x, y) => y.score - x.score || x.a.tool.name.localeCompare(y.a.tool.name));
+  const inScope = allowed.filter((a) => (!toolset || a.tool.toolset === toolset) && (!risk || a.tool.risk === risk));
+  const ranked = rankTools(inScope, query);
+  const hints = [
+    ...(query.length > MAX_QUERY ? [`Hanya ${MAX_QUERY} karakter pertama dari query yang dibaca.`] : []),
+    ...(ranked.length > limit ? [`Ada ${ranked.length - limit} hasil lagi; persempit query/toolset/risk.`] : []),
+    ...(ranked.length === 0 ? [NOTHING_FOUND] : []),
+  ];
 
   return {
     isError: false,
     structured: {
-      total: scored.length,
-      shown: Math.min(limit, scored.length),
-      tools: scored.slice(0, limit).map(({ a }) => ({
+      total: ranked.length,
+      shown: Math.min(limit, ranked.length),
+      tools: ranked.slice(0, limit).map(({ item: a }) => ({
         name: a.tool.name,
         toolset: a.tool.toolset,
         risk: a.tool.risk,
@@ -120,7 +120,7 @@ export function cariTool(allowed: AllowedTool[], args: Record<string, unknown>):
         desc: short(a.tool.desc),
         wajib: (a.tool.params ?? []).filter((p) => p.required).map((p) => p.name),
       })),
-      ...(scored.length > limit ? { hint: `Ada ${scored.length - limit} hasil lagi; persempit query/toolset/risk.` } : {}),
+      ...(hints.length > 0 ? { hint: hints.join(' ') } : {}),
     },
   };
 }
@@ -130,9 +130,10 @@ export function dokumenTool(args: Record<string, unknown>, allowedNames: Set<str
   const toolset = typeof args.toolset === 'string' ? args.toolset : undefined;
   if (!name && !toolset) return { isError: true, structured: { ok: false, error: 'Isi salah satu: name (tool) atau toolset.' } };
   if (name) {
+    const tool = getTool(name);
     const doc = docForTool(name);
-    if (!doc) return { isError: true, structured: { ok: false, error: `Tool '${name}' tidak ditemukan. Gunakan cari_tool.` } };
-    return { isError: false, structured: { name, boleh_dipakai: allowedNames.has(name), markdown: doc } };
+    if (!tool || !doc) return { isError: true, structured: { ok: false, error: `Tool '${name}' tidak ditemukan. Gunakan cari_tool.` } };
+    return { isError: false, structured: { name, boleh_dipakai: allowedNames.has(name), markdown: doc, inputSchema: inputSchemaFor(tool) } };
   }
   const doc = docForToolset(toolset as string);
   if (!doc) return { isError: true, structured: { ok: false, error: `Toolset '${toolset}' tidak dikenal. Pilihan: ${TOOLSETS.join(', ')}.` } };
