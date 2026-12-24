@@ -114,6 +114,14 @@ export type BearerResult =
   | { ok: true; token: McpToken }
   | { ok: false; status: 401; code: 'token_missing' | 'token_invalid' | 'token_revoked' | 'token_expired'; message: string };
 
+/** Why calls with this token are refused; null while it is active. */
+export function tokenRefusal(t: Pick<McpToken, 'revokedAt' | 'expiresAt'>, now: Date = new Date()): Extract<BearerResult, { ok: false }> | null {
+  const st = tokenStatus(t, now);
+  if (st === 'revoked') return { ok: false, status: 401, code: 'token_revoked', message: 'Token MCP sudah dicabut.' };
+  if (st === 'expired') return { ok: false, status: 401, code: 'token_expired', message: 'Token MCP sudah kedaluwarsa.' };
+  return null;
+}
+
 /** Autentikasi `Authorization: Bearer entmcp_…` → baris token aktif. */
 export async function authenticateBearer(authHeader: string | undefined, now: Date = new Date()): Promise<BearerResult> {
   const m = /^Bearer\s+(\S+)$/i.exec(authHeader ?? '');
@@ -124,10 +132,7 @@ export async function authenticateBearer(authHeader: string | undefined, now: Da
   }
   const row = await prisma.mcpToken.findUnique({ where: { tokenHash: sha256Hex(raw) } });
   if (!row) return { ok: false, status: 401, code: 'token_invalid', message: 'Token MCP tidak dikenal.' };
-  const st = tokenStatus(row, now);
-  if (st === 'revoked') return { ok: false, status: 401, code: 'token_revoked', message: 'Token MCP sudah dicabut.' };
-  if (st === 'expired') return { ok: false, status: 401, code: 'token_expired', message: 'Token MCP sudah kedaluwarsa.' };
-  return { ok: true, token: row };
+  return tokenRefusal(row, now) ?? { ok: true, token: row };
 }
 
 export function getSigningSecret(token: Pick<McpToken, 'signingSecretEnc'>): string {

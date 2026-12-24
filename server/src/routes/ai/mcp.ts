@@ -23,6 +23,7 @@ import {
   type PublicMcpToken,
 } from '../../mcp/tokenService';
 import { listTokenPeople, reachesSuperAdmin, superAdminsAmong, unconfirmedSuperAdmins } from '../../mcp/tokenLimits';
+import { checkToken } from '../../mcp/tokenCheck';
 import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
 import { resolveUncertainCall } from '../../mcp/retry';
 import { listAiraSwitches, maySetAiraSwitch, setAiraSwitch } from '../../services/airaSwitches';
@@ -206,6 +207,18 @@ router.post('/tokens/:id/rotate-secret', async (req: AuthRequest, res) => {
     return res.json({ ...r.record, signingSecret: r.signingSecret });
   } catch (error) {
     return handleRouteError(res, error, 'POST /ai/mcp/tokens/:id/rotate-secret', 'Gagal memutar signing secret.');
+  }
+});
+
+// What a call for this person through this token would get now; reads only (mcp/tokenCheck.ts).
+router.post('/tokens/:id/check', async (req: AuthRequest, res) => {
+  const body = validateBody(z.object({ userId }), req.body, res);
+  if (!body) return;
+  try {
+    const result = await checkToken(req.params.id as string, body.userId);
+    return result ? res.json(result) : res.status(404).json({ error: 'Token MCP tidak ditemukan.' });
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /ai/mcp/tokens/:id/check', 'Gagal menguji sambungan token.');
   }
 });
 

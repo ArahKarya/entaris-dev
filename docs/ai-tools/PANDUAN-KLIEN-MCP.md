@@ -21,6 +21,8 @@ Tanpa assertion, panggilan bertindak sebagai **aktor default** token (token "Sat
 4. Env server (opsional tapi disarankan): `MCP_SECRET_KEY` (>= 32 karakter acak). Lihat bagian Deploy di CHANGELOG.
 5. Catat `uid` (id user Entaris) tiap orang dengan tombol salin di formulir token (atau `GET /api/users`). Sisi klien/engine bertugas memetakan identitas channel -> `uid` (Entaris tidak menyimpan nomor WhatsApp/Telegram).
 
+6. *Token MCP > Uji sambungan*: pilih orangnya untuk melihat apakah panggilan atas namanya dilayani, level yang berlaku, jumlah tool, sisa masa berlaku, alamat tautan berkas, dan status engine. Uji ini tidak memeriksa token atau signing secret yang sudah terpasang di klien; untuk itu pakai contoh `curl` di bawah.
+
 ## 2. Menyambungkan klien
 
 Daftarkan server MCP pada klien dengan **URL endpoint** dan **header statis** di atas. Contoh bentuk konfigurasi generik (nama kunci berbeda per klien):
@@ -232,6 +234,7 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `401 actor_signature_invalid` | signing secret salah (atau sudah diputar), atau HMAC dihitung atas JSON mentah, bukan atas **string base64url persis**; base64 harus url-safe tanpa padding |
 | `401 actor_assertion_expired` / `actor_assertion_future` | jam klien melenceng. TTL 120 dtk, toleransi maju 30 dtk. Periksa NTP |
 | `401 actor_nonce_replayed` | header assertion dipakai ulang; buat nonce baru tiap panggilan (jangan cache/retry dengan header lama) |
+| `401 token_*`, `403 actor_*`, `503` untuk satu orang | *Uji sambungan* pada tokennya menyebut penyebab dan langkahnya |
 | `401 actor_required` | tanpa assertion dan token tak punya aktor default |
 | `403 actor_unknown / actor_inactive / actor_not_registered` | `uid` salah, user nonaktif, atau **Akses AIRA** belum dinyalakan di Manajemen Pengguna |
 | `503 agentic_disabled` | kill switch mati; nyalakan di Pengaturan > AIRA (MCP) |

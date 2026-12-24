@@ -1,0 +1,88 @@
+// "Test the connection" of one token for one person (Settings > AIRA (MCP)): what /mcp would answer a
+// call for them now, through the functions of a real call in the order of its gates (mcp/router.ts).
+// Only reads: no call history, no nonce, no last use. The raw token is not stored, so this says nothing
+// about the token an engine has; nor does it try a signature.
+
+import { prisma } from '../lib/prisma';
+import { buildDownloadUrl } from '../services/fileTicket';
+import { checkHealth, type EngineHealth } from '../services/chat/engineClient';
+import { businessDayOf, businessToday, daysBetween } from '../utils/businessDate';
+import type { AiraTier } from './constants';
+import { resolvePerson, type ActorContext } from './context';
+import { effectiveUserTier } from './policy';
+import { mayActUnsigned } from './tokenLimits';
+import { getSigningSecret, tokenRefusal, tokenStatus, type McpTokenStatus } from './tokenService';
+import { allowedToolsFor } from './toolAccess';
+
+/** HTTP status and code the caller of /mcp gets. */
+export interface CallRefusal { status: number; code: string }
+
+export interface TokenCheck {
+  /** The first gate that refuses the call; null: it is served. */
+  refusal: CallRefusal | null;
+  token: { status: McpTokenStatus; expiresAt: Date | null; /** Whole business days left, 0 = today. */ daysLeft: number | null };
+  serviceEnabled: boolean;
+  /** A call for this person has to be signed. */
+  mustSign: boolean;
+  /** false: the signing secret cannot be decrypted (the server key changed), so every signed call fails. */
+  secretReadable: boolean;
+  person: { refusal: CallRefusal | null; fullName: string | null };
+  /** null while the token does not act for the person. */
+  level: { own: string; token: string | null; effective: AiraTier } | null;
+  tools: { total: number; read: number; direct: number; approval: number } | null;
+  /** Where download links for the agent point; null: only a relative path. */
+  linkBase: string | null;
+  engine: EngineHealth;
+}
+
+const isSecretReadable = (token: Parameters<typeof getSigningSecret>[0]): boolean => {
+  try {
+    return getSigningSecret(token).length > 0;
+  } catch {
+    return false;
+  }
+};
+
+function linkBase(): string | null {
+  const { url, absolute } = buildDownloadUrl('');
+  return absolute ? url.slice(0, url.indexOf('/api/files/')) : null;
+}
+
+async function toolCounts(actor: ActorContext): Promise<TokenCheck['tools']> {
+  const tools = await allowedToolsFor(actor);
+  const read = tools.filter((e) => e.tool.risk === 'read').length;
+  const approval = tools.filter((e) => e.decision === 'queue').length;
+  return { total: tools.length, read, approval, direct: tools.length - read - approval };
+}
+
+/** null: there is no such token. */
+export async function checkToken(tokenId: string, userId: string, now: Date = new Date()): Promise<TokenCheck | null> {
+  const token = await prisma.mcpToken.findUnique({ where: { id: tokenId } });
+  if (!token) return null;
+  const [setting, who, user, engine] = await Promise.all([
+    prisma.aiSetting.findFirst({ select: { agenticEnabled: true } }),
+    resolvePerson(userId, token),
+    prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } }),
+    checkHealth(),
+  ]);
+  const mustSign = !(mayActUnsigned(token) && token.defaultActorUserId === userId);
+  const secretReadable = isSecretReadable(token);
+  const personRefusal = who.ok ? null : { status: who.status, code: who.code };
+  const dead = tokenRefusal(token, now);
+  const actor: ActorContext | null = who.ok ? { ...who.person, channel: null, groupFloor: false, viaAssertion: mustSign } : null;
+  return {
+    refusal: dead ? { status: dead.status, code: dead.code }
+      : !setting?.agenticEnabled ? { status: 503, code: 'agentic_disabled' }
+        : mustSign && !secretReadable ? { status: 500, code: 'internal_error' }
+          : personRefusal,
+    token: { status: tokenStatus(token, now), expiresAt: token.expiresAt, daysLeft: token.expiresAt && daysBetween(businessToday(now), businessDayOf(token.expiresAt)) },
+    serviceEnabled: !!setting?.agenticEnabled,
+    mustSign,
+    secretReadable,
+    person: { refusal: personRefusal, fullName: user?.fullName ?? null },
+    level: actor && { own: actor.airaTier, token: actor.maxTier ?? null, effective: effectiveUserTier(actor.airaTier, false, actor.maxTier) },
+    tools: actor && (await toolCounts(actor)),
+    linkBase: linkBase(),
+    engine,
+  };
+}

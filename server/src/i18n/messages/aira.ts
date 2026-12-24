@@ -117,6 +117,7 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Gagal mengubah token MCP.": "Failed to update the MCP token.",
   "Gagal mencabut token MCP.": "Failed to revoke the MCP token.",
   "Gagal memutar signing secret.": "Failed to rotate the signing secret.",
+  "Gagal menguji sambungan token.": "Failed to test the token's connection.",
   "AIRA Engine belum dikonfigurasi: isi AIRA_ENGINE_TURN_SECRET dan AIRA_ENGINE_URL (atau AIRA_CONSOLE_URL) di server.":
     "AIRA Engine is not configured: set AIRA_ENGINE_TURN_SECRET and AIRA_ENGINE_URL (or AIRA_CONSOLE_URL) on the server.",
   "Pengguna tidak aktif.": "User is inactive.",

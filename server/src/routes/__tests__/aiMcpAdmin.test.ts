@@ -65,7 +65,7 @@ beforeEach(() => {
 describe('admin REST /api/ai/mcp', () => {
   it('requires rbac.manage on every endpoint', async () => {
     m.hasCap.mockResolvedValue(false);
-    for (const [method, path] of [['GET', '/status'], ['GET', '/tokens'], ['POST', '/tokens'], ['GET', '/calls'], ['PUT', '/status'], ['GET', '/token-people'], ['PATCH', '/tokens/t1'], ['POST', '/tokens/t1/rotate-secret']] as const) {
+    for (const [method, path] of [['GET', '/status'], ['GET', '/tokens'], ['POST', '/tokens'], ['GET', '/calls'], ['PUT', '/status'], ['GET', '/token-people'], ['PATCH', '/tokens/t1'], ['POST', '/tokens/t1/rotate-secret'], ['POST', '/tokens/t1/check']] as const) {
       expect((await send(method, path, method === 'GET' ? undefined : {})).status).toBe(403);
     }
   });
