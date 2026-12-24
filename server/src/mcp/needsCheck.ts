@@ -12,6 +12,7 @@ import { notifyAdmins, notifyUsers } from '../services/notificationService';
 import { approvalsLink } from '../services/approvalGate';
 import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from '../services/approvalAuthority';
 import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere, claimApprovalDecision } from '../services/approvalClaim';
+import { CLOSED_AS_RECORDED } from './callLog';
 import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIdempotencyKey, isAiToolDocumentType } from './constants';
 import { pickRef, type QueuedToolPayload } from './queue';
 import { documentRequestOf } from './resultFormat';
@@ -150,6 +151,12 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
       if (moved.count !== 1) throw new BusinessError(APPROVAL_ALREADY_DECIDED, STALE_STATUS, 409);
       await tx.idempotencyKey.deleteMany({
         where: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id), status: 'abandoned' },
+      });
+    }
+    // The agent has not heard of this yet: recorded holds its next identical call once (mcp/callLog.ts), not recorded lets it go.
+    if (request.confirmMode) {
+      await tx.mcpCallLog.updateMany({
+        where: { approvalId: request.id, decision: 'queued', actorUserId: request.requestedBy }, data: { error: status === 'Approved' ? CLOSED_AS_RECORDED : null },
       });
     }
     const audit = {

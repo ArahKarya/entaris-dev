@@ -5,7 +5,7 @@
 
 import type { ApprovalRequest } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE } from '../services/airaSwitches';
+import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES } from '../services/airaSwitches';
 import { APPROVAL_ROLE_REQUIRED, requiredRoleOf, requiredRoleMessage } from '../services/approvalAuthority';
 import { BusinessError } from '../utils/errors';
 import { CONFIRM_SELF } from './constants';
@@ -21,6 +21,7 @@ const EXPIRED = 'Permintaan ini sudah kedaluwarsa dan tidak dijalankan. Minta AI
 const EXPIRED_AFTER_TRY = 'Permintaan ini sudah kedaluwarsa. Percobaan sebelumnya gagal atau terputus: pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.';
 const CHANGED = 'Tidak bisa Anda jalankan sendiri lagi: level AIRA, hak, atau pengaturan Anda berubah sejak permintaan ini dibuat. Minta AIRA mengajukannya lagi.';
 const CHANGED_AFTER_TRY = 'Tidak bisa Anda jalankan sendiri lagi: level AIRA, hak, atau pengaturan Anda berubah sejak permintaan ini dibuat. Percobaan sebelumnya gagal atau terputus: pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.';
+const HELD = `Admin menyalakan pengaman "${AIRA_SWITCHES.tahan_sesudah_tak_pasti.name}", dan hasil panggilan AIRA Anda sebelumnya ke tool ini belum pasti. Minta pemutus persetujuan menutupnya (Perlu Cek, atau Belum pasti di riwayat panggilan), lalu tekan Jalankan lagi.`;
 
 const refuse = (message: string): BusinessError => new BusinessError(message, AIRA_CONFIRM_NOT_ALLOWED, 403);
 
@@ -46,5 +47,6 @@ export async function assertMayConfirm(request: ApprovalRequest, actorUserId: st
   const verdict = entry && await decideCall(entry, { ...actor, groupFloor: false }, payload?.args ?? {});
   if (verdict?.decision === 'retry') throw new BusinessError(AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_GUARDS_UNREADABLE, 409);
   if (verdict?.decision === 'execute' || (verdict?.decision === 'queue' && verdict.confirmSelf)) return;
+  if (verdict?.decision === 'queue' && verdict.heldBy === 'tahan_sesudah_tak_pasti') throw refuse(HELD);
   throw refuse(tried ? CHANGED_AFTER_TRY : CHANGED);
 }

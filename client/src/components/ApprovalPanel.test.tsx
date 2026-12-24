@@ -177,6 +177,16 @@ describe('ApprovalPanel: a request its requester runs', () => {
     expect(screen.queryByText(/tidak dijalankan/)).not.toBeInTheDocument();
   });
 
+  it('tells whoever presses about an identical request, and still lets them press', async () => {
+    const same = (status: string, documentNumber: string | null = null) => ({ sameRequest: { id: 'lain', status, at: '2605-03-10T03:00:00Z', documentNumber } });
+    show(staff, [own('a', same('Pending')), own('b', same('Approved', 'PAY-9')), own('c', same('NeedsCheck')), own('d')]);
+    expect(await screen.findByText(/sama persis, dibuat .* yang juga menunggu Anda/)).toBeInTheDocument();
+    expect(screen.getByText(/sudah dijalankan .*\(PAY-9\)/)).toBeInTheDocument();
+    expect(screen.getAllByText(/sama persis/)).toHaveLength(3);
+    expect(screen.getByText(/mungkin sudah tercatat/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Jalankan' }).every((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
+  });
+
   it('a decider rejects one of somebody else, waiting or expired, from the list or the details, and cannot run it', async () => {
     const boss = { id: 'boss', role: 'Accountant', permissions: { approvals: { view: true, edit: true } }, caps: ['approval.decide'] };
     show(boss, [own('siap'), own('lewat', { expiresAt: '2026-01-05T00:00:00Z' })]);

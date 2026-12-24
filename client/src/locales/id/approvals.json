@@ -267,7 +267,10 @@
     "expired": "Kedaluwarsa {{until}}: tidak dijalankan dan tidak bisa dijalankan lagi. Minta AIRA mengajukannya lagi.",
     "expiredAfterTry": "Kedaluwarsa {{until}}: tidak bisa dijalankan lagi. Percobaan sebelumnya gagal atau terputus, jadi pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.",
     "byOther": "Menunggu {{name}} menekan Jalankan sendiri. Berlaku sampai {{until}}.",
-    "byOtherExpired": "Kedaluwarsa {{until}}: {{name}} tidak bisa menjalankannya lagi."
+    "byOtherExpired": "Kedaluwarsa {{until}}: {{name}} tidak bisa menjalankannya lagi.",
+    "sameWaiting": "Ada permintaan lain yang sama persis, dibuat {{at}}, yang juga menunggu Anda. Jalankan keduanya hanya bila memang ada dua transaksi.",
+    "sameRan": "Permintaan yang sama persis sudah dijalankan {{at}}{{number}}. Jalankan yang ini hanya bila memang transaksi kedua.",
+    "sameUnsure": "Permintaan yang sama persis dari {{at}} belum pasti hasilnya dan mungkin sudah tercatat. Periksa datanya sebelum menekan Jalankan."
   },
   "origin": {
     "submitted": "Diajukan lewat AIRA",

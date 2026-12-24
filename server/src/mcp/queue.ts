@@ -141,7 +141,7 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
 
 const heldAfterUncertain = (heldBy: AiraSwitchKey): string => `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan panggilan sebelumnya ke tool ini hasilnya belum pasti. `
   + 'Permintaan ini menunggu persetujuan orang di Entaris (menu Persetujuan) dan tidak bisa diputus lewat AIRA. '
-  + 'Panggilan berikutnya ke tool ini juga ditahan sampai hasil yang belum pasti itu jelas: kirim ulang panggilan itu persis sama dengan idempotencyKey-nya, atau minta orang menutupnya di Pengaturan > AIRA (MCP) > Riwayat panggilan. Beri tahu pengguna.';
+  + 'Panggilan berikutnya ke tool ini juga ditahan sampai hasil yang belum pasti itu jelas: kirim ulang panggilan itu persis sama dengan idempotencyKey-nya, atau minta orang menutupnya di Pengaturan > AIRA (MCP) > Riwayat panggilan, atau di Persetujuan bila berstatus Perlu Cek. Beri tahu pengguna.';
 
 const heldMessage = (heldBy: AiraSwitchKey): string => (heldBy === 'konfirmasi_sendiri'
   ? `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan di chat grup tool ini lalu diputus orang lain. `

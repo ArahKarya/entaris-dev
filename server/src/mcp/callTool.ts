@@ -68,6 +68,10 @@ function innerArgs(outer: Record<string, unknown>): Record<string, unknown> {
   return { ...(isUsableKey(idempotencyKey) ? { idempotencyKey } : {}), ...(sudahDicek === undefined ? {} : { sudahDicek }), ...(isPlainObject(outer.args) ? outer.args : {}) };
 }
 
+/** The arguments without the two about retries, as runDomainTool hashes them: a later identical call must find this one. */
+const withoutRetryArgs = (args: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'idempotencyKey' && k !== 'sudahDicek'));
+
 const fromMeta = (m: MetaResult): AgentResult => ({ isError: m.isError, structured: m.structured, text: JSON.stringify(m.structured) });
 
 export async function handleToolCall(ctx: CallContext, name: string, rawArgs: unknown): Promise<CallToolResult> {
@@ -117,7 +121,7 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
       channel: ctx.actor.channel,
       tool: toolName,
       risk,
-      argsHash: hashArgs(args),
+      argsHash: hashArgs(withoutRetryArgs(args)),
       decision: out.decision,
       httpStatus: out.httpStatus,
       durationMs: Date.now() - started,

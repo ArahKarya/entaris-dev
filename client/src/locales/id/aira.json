@@ -184,7 +184,7 @@
         },
         "tahan_sesudah_tak_pasti": {
           "name": "Tahan transaksi berikutnya sesudah hasil tak pasti",
-          "effect": "Selama seseorang masih punya panggilan berstatus Belum pasti, panggilan berikutnya ke tool yang sama menunggu persetujuan orang, juga di level Langsung. Ini berlaku untuk tool yang mengubah atau mengendalikan pembukuan, termasuk yang memutus persetujuan; bacaan, draf, langkah ringan, dan data yang tidak memengaruhi angka tetap jalan. Tutup panggilan itu di Riwayat panggilan untuk melepasnya."
+          "effect": "Selama seseorang masih punya panggilan berstatus Belum pasti, panggilan berikutnya ke tool yang sama menunggu persetujuan orang, juga di level Langsung. Ini berlaku untuk tool yang mengubah atau mengendalikan pembukuan, termasuk yang memutus persetujuan; bacaan, draf, langkah ringan, dan data yang tidak memengaruhi angka tetap jalan. Tutup panggilan itu di Riwayat panggilan, atau di Persetujuan bila berstatus Perlu Cek, untuk melepasnya."
         },
         "putusan_oleh_orang": {
           "name": "Persetujuan hanya diputus orang di Entaris",

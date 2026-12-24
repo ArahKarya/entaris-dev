@@ -23,7 +23,7 @@ import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_OWN_CONFIRM, APPR
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
 import { requestOriginInTx } from '../services/approvalOrigin';
-import { listApprovalRequests } from '../services/approvalRequestList';
+import { listApprovalRequests, readSameRequests } from '../services/approvalRequestList';
 import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from '../services/approvalRequestDocument';
 import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
@@ -110,8 +110,8 @@ router.get('/requests', async (req: AuthRequest, res) => {
     if (!(await hasCap(req.user!.role, 'approval.view_all'))) where.requestedBy = req.user!.userId;
 
     const found = await listApprovalRequests(prisma, where);
-    const [requests, stateOf] = await Promise.all([withDocumentFigures(prisma, found, req.user!), readOriginStates(found)]);
-    res.json(requests.map((r) => ({ ...r, ...stateOf(r.id) })));
+    const [requests, stateOf, sameAs] = await Promise.all([withDocumentFigures(prisma, found, req.user!), readOriginStates(found), readSameRequests(prisma, found)]);
+    res.json(requests.map((r) => ({ ...r, ...stateOf(r.id), ...sameAs(r.id) })));
   } catch (error) {
     logger.error(error, 'GET /approvals/requests error');
     res.status(500).json({ error: 'Gagal mengambil daftar approval.' });
@@ -134,8 +134,8 @@ router.get('/requests/:id', async (req: AuthRequest, res) => {
     if (!(await hasCap(req.user!.role, 'approval.view_all')) && request.requestedBy !== req.user!.userId) {
       return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     }
-    const [[shown], stateOf] = await Promise.all([withDocumentFigures(prisma, [request], req.user!), readOriginStates([request])]);
-    res.json({ ...shown, ...stateOf(request.id), comparison: buildApprovalComparison(request) });
+    const [[shown], stateOf, sameAs] = await Promise.all([withDocumentFigures(prisma, [request], req.user!), readOriginStates([request]), readSameRequests(prisma, [request])]);
+    res.json({ ...shown, ...stateOf(request.id), ...sameAs(request.id), comparison: buildApprovalComparison(request) });
   } catch (error) {
     logger.error(error, 'GET /approvals/requests/:id error');
     res.status(500).json({ error: 'Gagal mengambil pengajuan.' });

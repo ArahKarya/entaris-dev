@@ -188,7 +188,7 @@ d('With the option on', () => {
 
     const refused = await about(2);
     expect((await mcp.api(c.other, 'POST', `/approvals/requests/${refused}/reject`, { notes: 'IT-13C2a salah pihak' })).body).toMatchObject({ ok: true, status: 'Rejected' });
-    expect(await send(2)).toMatchObject({ ok: false, status: 'rejected', approvalId: refused, alasan: 'IT-13C2a salah pihak', replayed: true });
+    expect(await send(2)).toMatchObject({ ok: false, status: 'rejected', approvalId: refused, alasan: 'IT-13C2a salah pihak', replayed: true, error: expect.stringContaining('idempotencyKey baru') });
 
     const late = await about(3);
     const expire = (data: object = {}) => c.tx.approvalRequest.update({ where: { id: late }, data: { expiresAt: PAST, ...data } });
@@ -319,6 +319,84 @@ d('With the option on', () => {
     expect(await c.payments()).toBe(1);
     await reportsAgree(c);
   }), 60_000);
+
+  it('after a press whose answer was lost, the same call is held under a new key and without one until sudahDicek, as with the option off', withWorld(async (c) => {
+    await c.set('konfirmasi_sendiri', true);
+    const args = c.pay(5_100);
+    const requests = () => c.tx.approvalRequest.count({ where: { requestedBy: c.admin.userId } });
+    const id: string = (await c.call('pay_record', { ...args, idempotencyKey: 'bayar-1' })).approvalId;
+    mcp.fault = { kind: 'lost', path: '/payments' };
+    expect(await c.press(id)).toMatchObject({ status: 409, body: { code: 'AIRA_NEEDS_CHECK' } });
+    const payment = await c.tx.payment.findFirstOrThrow({ where: { partyId: c.w.customerA.id } });
+    const held = { ok: false, needs_check: true, periksa_dengan: 'pay_list', sebelumnya: { status: 'tercatat', id: payment.id, nomor: payment.paymentNumber } };
+    const again = async (n: number) => { for (const key of [{ idempotencyKey: `bayar-${n}` }, {}]) expect(await c.call('pay_record', { ...args, ...key })).toMatchObject(held); };
+    await again(2);
+    // Other arguments are not held, but come with a warning.
+    expect(await c.call('pay_record', c.pay(5_101))).toMatchObject({ ...WAITS, peringatan: expect.stringMatching(/argumen lain, hasilnya belum pasti/) });
+    expect(await requests()).toBe(2);
+    // The agent has not heard yet that somebody closed it as recorded.
+    expect((await mcp.api(c.other, 'POST', `/approvals/requests/${id}/resolve-check`, { outcome: 'sudah_tercatat' })).body).toMatchObject({ ok: true, status: 'Approved' });
+    await again(3);
+    const checked = await c.call('pay_record', { ...args, sudahDicek: true });
+    expect(checked).toMatchObject(WAITS);
+    expect([await requests(), await c.payments()]).toEqual([3, 1]);
+
+    // The call that carried sudahDicek is recognised too. A 500 after the commit leaves no answer to find.
+    mcp.fault = { kind: 'error', path: '/payments' };
+    expect(await c.press(checked.approvalId)).toMatchObject({ status: 409, body: { code: 'AIRA_NEEDS_CHECK' } });
+    const unsure = { ok: false, needs_check: true, sebelumnya: { status: 'belum_pasti' } };
+    expect(await c.call('pay_record', args)).toMatchObject(unsure);
+    expect(await c.call('pay_record', { ...args, idempotencyKey: 'bayar-4' })).toMatchObject(unsure);
+    expect([await requests(), await c.payments()]).toEqual([3, 2]);
+  }), 120_000);
+
+  it('with tahan_sesudah_tak_pasti, a press of unknown outcome holds the next calls and presses of that tool until somebody closes it', withWorld(async (c) => {
+    await c.set('konfirmasi_sendiri', true);
+    await c.set('tahan_sesudah_tak_pasti', true);
+    const [lost, waits] = [await waiting(c, 5_200), await waiting(c, 5_201)];
+    mcp.fault = { kind: 'lost', path: '/payments' };
+    await c.press(lost);
+    const next = await c.call('pay_record', c.pay(5_202));
+    expect(next).toMatchObject({ ok: true, status: 'pending_approval', ditahan_oleh: 'tahan_sesudah_tak_pasti', message: expect.stringContaining('Perlu Cek') });
+    expect(next).not.toHaveProperty('konfirmasi_sendiri');
+    expect(await c.press(next.approvalId)).toMatchObject({ status: 403 });
+    const refused = await c.press(waits);
+    expect(refused).toMatchObject({ status: 403, body: { code: 'AIRA_CONFIRM_NOT_ALLOWED', error: expect.stringContaining('belum pasti') } });
+    expect(translateMessage(refused.body.error, 'en')).not.toBe(refused.body.error);
+    expect(await c.payments()).toBe(1);
+    await mcp.api(c.other, 'POST', `/approvals/requests/${lost}/resolve-check`, { outcome: 'sudah_tercatat' });
+    expect((await c.press(waits)).body).toMatchObject({ ok: true, status: 'Approved' });
+    expect(await c.call('pay_record', c.pay(5_203))).toMatchObject(WAITS);
+    expect(await c.payments()).toBe(2);
+  }), 90_000);
+
+  it('the same call twice without a key: the agent is warned, and whoever presses sees the other one', withWorld(async (c) => {
+    await c.set('konfirmasi_sendiri', true);
+    const send = (key: object = {}) => c.call('pay_record', { ...c.pay(5_300), ...key });
+    const first = await send();
+    expect(first).not.toHaveProperty('peringatan');
+    const second = await send();
+    expect(second).toMatchObject({ ...WAITS, peringatan: expect.stringContaining(`${first.approvalId}) yang masih menunggu`) });
+    const other = await waiting(c, 5_301);
+    const same = async (id: string) => {
+      const listed = (await mcp.api(c.admin, 'GET', '/approvals/requests?status=Pending')).body.find((r: { id: string }) => r.id === id);
+      expect((await mcp.api(c.admin, 'GET', `/approvals/requests/${id}`)).body.sameRequest).toEqual(listed.sameRequest);
+      return listed.sameRequest;
+    };
+    expect(await same(first.approvalId)).toMatchObject({ id: second.approvalId, status: 'Pending' });
+    expect(await same(second.approvalId)).toMatchObject({ id: first.approvalId, status: 'Pending' });
+    expect(await same(other)).toBeUndefined();
+
+    await c.press(first.approvalId);
+    expect(await same(second.approvalId)).toMatchObject({ id: first.approvalId, status: 'Approved' });
+    // A new key tells the finished one apart, not the one that still waits.
+    await c.tx.approvalRequest.update({ where: { id: second.approvalId }, data: { expiresAt: PAST } });
+    expect(await send({ idempotencyKey: 'baru-1' })).not.toHaveProperty('peringatan');
+    expect((await send({ idempotencyKey: 'baru-2' })).peringatan).toMatch(/masih menunggu/);
+    await c.tx.approvalRequest.updateMany({ where: { requestedBy: c.admin.userId, status: 'Pending' }, data: { expiresAt: PAST } });
+    expect((await send()).peringatan).toContain(`${first.approvalId}) yang sudah dijalankan`);
+    expect(await c.payments()).toBe(1);
+  }), 90_000);
 
   it('one that was tried before and can no longer be pressed asks to check the data first', withWorld(async (c) => {
     await c.set('konfirmasi_sendiri', true);

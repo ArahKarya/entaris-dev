@@ -267,7 +267,10 @@
     "expired": "Expired {{until}}: it did not run and can no longer be run. Ask AIRA to submit it again.",
     "expiredAfterTry": "Expired {{until}}: it can no longer be run. An earlier attempt failed or was cut off, so make sure the data is not recorded yet before asking AIRA to submit it again.",
     "byOther": "Waiting for {{name}} to press Run. Valid until {{until}}.",
-    "byOtherExpired": "Expired {{until}}: {{name}} can no longer run it."
+    "byOtherExpired": "Expired {{until}}: {{name}} can no longer run it.",
+    "sameWaiting": "Another identical request, made {{at}}, is also waiting for you. Run both only if there really are two transactions.",
+    "sameRan": "An identical request already ran {{at}}{{number}}. Run this one only if it really is a second transaction.",
+    "sameUnsure": "The outcome of an identical request from {{at}} is uncertain, and it may be recorded. Check the data before you press Run."
   },
   "origin": {
     "submitted": "Submitted through AIRA",

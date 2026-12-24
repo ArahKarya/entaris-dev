@@ -11,7 +11,7 @@ import { businessMinuteOfDay } from '../utils/businessDate';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
 import { CLOSED_AS_RECORDED, finishClaimed, routeKeyOf, type EarlierCalls } from './callLog';
-import { AI_TOOL_DOC_PREFIX, OUTCOME_UNCERTAIN } from './constants';
+import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIdempotencyKey, OUTCOME_UNCERTAIN } from './constants';
 import { AIRA_EXECUTION_IN_FLIGHT, type ResolveCheckOutcome } from './needsCheck';
 import { findAuditedAnswer, pendingApproval, pickRef, type QueuedToolPayload } from './queue';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
@@ -25,12 +25,18 @@ const recorded = (status: number, data: unknown): CallFate => ({
   kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
 });
 
+/** What the claim of a route's Idempotency-Key says; null when it says nothing. */
+async function claimFate(userId: string, key: string): Promise<CallFate | null> {
+  const run = await prisma.idempotencyKey.findUnique({ where: { userId_key: { userId, key } } });
+  if (run?.status === 'done') return recorded(run.responseStatus ?? 200, run.responseBody);
+  return run?.status === 'inflight' ? { kind: 'running' } : null;
+}
+
 /** What became of a call: its route's Idempotency-Key, the request it queued, or the audit row of a hotfix version (4.2.6). */
 export async function fateOf(row: McpCallLog): Promise<CallFate> {
   if (!row.actorUserId) return { kind: 'unknown' };
-  const run = await prisma.idempotencyKey.findUnique({ where: { userId_key: { userId: row.actorUserId, key: routeKeyOf(row) } } });
-  if (run?.status === 'done') return recorded(run.responseStatus ?? 200, run.responseBody);
-  if (run?.status === 'inflight') return { kind: 'running' };
+  const claim = await claimFate(row.actorUserId, routeKeyOf(row));
+  if (claim) return claim;
   if (!row.idempotencyKey) return { kind: 'unknown' };
   const agentKey = row.idempotencyKey.replace(`${row.actorUserId}:`, '');
   const queued = await prisma.approvalRequest.findFirst({
@@ -47,6 +53,22 @@ export async function fateOf(row: McpCallLog): Promise<CallFate> {
   }
   const audited = await findAuditedAnswer(row.actorUserId, 'callId', row.id);
   return audited ? recorded(200, audited.newValues) : { kind: 'unknown' };
+}
+
+/** What the person's own press on Jalankan came to (mcp/ownConfirm.ts); null for any other request, and before the press. */
+async function pressFate(approvalId: string | null | undefined): Promise<CallFate | null> {
+  const request = approvalId ? await prisma.approvalRequest.findUnique({ where: { id: approvalId } }) : null;
+  if (!request?.confirmMode) return null;
+  const closed = request.status === 'Approved';
+  if (!closed && request.status !== AI_TOOL_NEEDS_CHECK) return null;
+  const claim = await claimFate(request.requestedBy, approvalIdempotencyKey(request.id));
+  return claim ?? (closed ? recorded(200, { id: request.documentId, documentNumber: request.documentNumber }) : { kind: 'unknown' });
+}
+
+/** `call`: fateOf, unknown when the row itself says all there is; `press`: what the person's own press on its request came to. */
+async function fatesOf(row: McpCallLog): Promise<{ call: CallFate; press: CallFate | null }> {
+  const call: CallFate = row.error === CLOSED_AS_RECORDED || row.decision === 'queued' ? { kind: 'unknown' } : await fateOf(row);
+  return { call, press: await pressFate(row.approvalId ?? (call.kind === 'recorded' ? call.approvalId : null)) };
 }
 
 /** Stores the answer that was lost, so the row says what happened. */
@@ -129,10 +151,10 @@ const describeLeft = ({ status, nomor }: Left): string => (status === 'diajukan'
 /** An identical call came after `row`, whose outcome the agent does not know: it is not run until `sudahDicek`. */
 export async function heldResult(row: McpCallLog, readTool: string, keyed: boolean, now: Date = new Date()): Promise<AgentResult> {
   const waktu = row.createdAt.toISOString();
-  const closed = row.error === CLOSED_AS_RECORDED;
-  const fate: CallFate = closed ? { kind: 'unknown' } : await fateOf(row);
-  if (fate.kind === 'recorded') await settleRecorded(row, fate, CLOSED_AS_RECORDED);
-  if (closed || fate.kind === 'recorded') {
+  const { call, press } = await fatesOf(row);
+  if (call.kind === 'recorded') await settleRecorded(row, call, CLOSED_AS_RECORDED);
+  const fate = press ?? call;
+  if (fate.kind === 'recorded' || (!press && row.error === CLOSED_AS_RECORDED)) {
     const left = leftBy(fate.kind === 'recorded' ? fate.result.structured : (row.resultJson as Record<string, unknown> | null));
     const error = `Tidak dijalankan: panggilan yang sama persis pukul ${clock(row.createdAt)} ${describeLeft(left)}.`;
     return needsCheckResult({
@@ -156,7 +178,8 @@ export async function checkedWarning(rows: readonly McpCallLog[], readTool: stri
   const parts: string[] = [];
   for (const row of rows) {
     if (row.error === CLOSED_AS_RECORDED) continue; // the agent was told, or a person closed it
-    const fate = await fateOf(row);
+    const { call, press } = await fatesOf(row);
+    const fate = press ?? call;
     if (fate.kind === 'unknown') continue;
     const what = fate.kind === 'running' ? 'masih berjalan saat ini dikirim' : describeLeft(leftBy(fate.result.structured));
     parts.push(`Panggilan yang sama persis pukul ${clock(row.createdAt)} ${what}, jadi datanya bisa dobel.`);
@@ -164,11 +187,14 @@ export async function checkedWarning(rows: readonly McpCallLog[], readTool: stri
   return parts.length ? `${parts.join(' ')} Periksa dengan ${readTool} dan beri tahu pengguna.` : undefined;
 }
 
-/** Warning on a call that runs although an earlier one deserves a look. */
-export function warningFor({ otherUnknown, twin }: EarlierCalls, readTool: string): string | undefined {
+const PRESS_STATE: Record<string, string> = { Pending: 'masih menunggu pengguna menekan Jalankan', [AI_TOOL_EXECUTING]: 'sedang dijalankan', Approved: 'sudah dijalankan pengguna' };
+
+/** Warning on a call that runs, or waits for its person's press, although an earlier one deserves a look. */
+export function warningFor({ otherUnknown, twin, pressTwin }: EarlierCalls, readTool: string): string | undefined {
   const parts = [
     otherUnknown && `Panggilan sebelumnya ke tool ini pukul ${clock(otherUnknown.createdAt)}, dengan argumen lain, hasilnya belum pasti. Periksa dengan ${readTool} apakah sudah tercatat.`,
     twin && `Sama persis dengan panggilan pukul ${clock(twin.createdAt)} yang ${twin.decision === 'inflight' ? 'belum selesai saat ini dikirim' : 'sudah dijalankan'}. Bila ini pengulangan, datanya tercatat dua kali; periksa dengan ${readTool} dan beri tahu pengguna.`,
+    pressTwin && `Sama persis dengan permintaan pukul ${clock(pressTwin.createdAt)} (approvalId ${pressTwin.approvalId}) yang ${PRESS_STATE[pressTwin.requestStatus]}. Bila ini pengulangan, hanya satu yang boleh dijalankan, karena datanya bisa tercatat dua kali; beri tahu pengguna.`,
   ].filter(Boolean);
   return parts.length ? parts.join(' ') : undefined;
 }

@@ -36,6 +36,8 @@ export interface ApprovalRequest {
   /** 'self': the requester runs it with one press, until expiresAt. */
   confirmMode?: string | null;
   expiresAt?: string | null;
+  /** While it waits for that press: an identical request of the same person, which waits too, may be recorded, or ran. */
+  sameRequest?: { id: string; status: string; at: string; documentNumber: string | null };
   decidedAt: string | null;
   createdAt: string;
 }
