@@ -11,7 +11,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: { airaSwitch: { findMany: switchRow
 import { AIRA_FEATURES, publicOrigin } from '../../services/airaFeatures';
 import { isAllowedRedirectUri } from '../oauth/clients';
 import { REGISTRATIONS_PER_WINDOW, REGISTRATION_WINDOW_MS } from '../oauth/constants';
-import { discoveryLimit, oauthDiscovery, oauthEndpoints, registrationLimit } from '../oauth/routes';
+import { discoveryLimit, oauthDiscovery, oauthEndpoints, registrationLimit, tokenLimit } from '../oauth/routes';
 import { closeWindow, openWindow, takeSlot } from '../oauth/window';
 import { wellKnownNotFound } from '../wellKnown';
 
@@ -62,7 +62,9 @@ it('the public address comes from the settings: https, without a path', () => {
 });
 
 describe('the addresses outside /api while the feature is off', () => {
-  const REQUESTS = [['GET', '/.well-known/oauth-protected-resource/mcp'], ['GET', '/.well-known/oauth-authorization-server'], ['POST', '/oauth/register']] as const;
+  const REQUESTS = [
+    ['GET', '/.well-known/oauth-protected-resource/mcp', 60], ['GET', '/.well-known/oauth-authorization-server', 60], ['POST', '/oauth/register', 20], ['POST', '/oauth/token', 60], ['POST', '/oauth/revoke', 60],
+  ] as const;
   const shipped = AIRA_FEATURES.cloud_oauth.installed;
   let server: Server;
   let base = '';
@@ -74,7 +76,7 @@ describe('the addresses outside /api while the feature is off', () => {
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
   afterAll(() => { server.closeAllConnections(); server.close(); });
-  beforeEach(() => { switchRows.mockClear(); for (const limit of [discoveryLimit, registrationLimit]) limit.resetKey('127.0.0.1'); });
+  beforeEach(() => { switchRows.mockClear(); for (const limit of [discoveryLimit, registrationLimit, tokenLimit]) limit.resetKey('127.0.0.1'); });
   afterEach(() => { AIRA_FEATURES.cloud_oauth.installed = shipped; });
 
   /** Statuses of `times` anonymous requests to one address. */
@@ -94,9 +96,8 @@ describe('the addresses outside /api while the feature is off', () => {
     expect(switchRows).not.toHaveBeenCalled();
   });
 
-  it.each(REQUESTS)('installed and off: %s %s answers 429 above the limit, before a query', async (method, path) => {
+  it.each(REQUESTS)('installed and off: %s %s answers 429 above the limit, before a query', async (method, path, allowed) => {
     AIRA_FEATURES.cloud_oauth.installed = true;
-    const allowed = method === 'GET' ? 60 : 20;
     expect(await flood(method, path, allowed + 3)).toEqual([...Array(allowed).fill(404), 429, 429, 429]);
     expect(switchRows).toHaveBeenCalledTimes(allowed);
   });

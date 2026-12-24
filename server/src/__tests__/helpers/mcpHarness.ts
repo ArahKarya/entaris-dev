@@ -43,6 +43,7 @@ import salesOrdersRouter from '../../routes/salesOrders';
 import salesReturnsRouter from '../../routes/salesReturns';
 import settingsRouter from '../../routes/settings';
 import systemAccountsRouter from '../../routes/systemAccounts';
+import usersRouter from '../../routes/users';
 import { signActor, type ActorClaims } from './actorSigner';
 import { createCapUser } from './rbacFixture';
 import type { Tx } from './routeHarness';
@@ -83,6 +84,7 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/ai/config', requirePerm('settings'), aiConfigRouter],
   ['/ai/mcp', requirePerm('settings'), mcpAdminRouter],
   ['/oauth', open, oauthConsentRouter],
+  ['/users', open, usersRouter],
 ];
 
 export class McpHarness {
@@ -197,6 +199,12 @@ export class McpHarness {
   /** An address outside /api, without a session. */
   async open(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: any; headers: Headers }> {
     const res = await fetch(`${this.base}${path}`, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: res.status, body: await res.json().catch(() => null), headers: res.headers };
+  }
+
+  /** A form, as clients send to the token and revoke addresses. */
+  async form(path: string, params: Record<string, string> | [string, string][]): Promise<{ status: number; body: any; headers: Headers }> {
+    const res = await fetch(`${this.base}${path}`, { method: 'POST', body: new URLSearchParams(params) });
     return { status: res.status, body: await res.json().catch(() => null), headers: res.headers };
   }
 }
