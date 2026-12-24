@@ -2,6 +2,10 @@
 import type { MessageDictionary } from '../types';
 
 export const REPAIR_MESSAGES: MessageDictionary = {
+  // repair history (routes/auditRepairRuns.ts)
+  "Gagal mengambil riwayat perbaikan data.": "Failed to load the data repair history.",
+  "Gagal mengambil rincian perbaikan data.": "Failed to load the data repair details.",
+  "Perbaikan data tidak ditemukan.": "Data repair not found.",
   // repair journals (services/repair/repairJournal.ts)
   "Akun {0} adalah akun kas atau bank; jurnal perbaikan tidak boleh mengubahnya. Catat uangnya lewat dokumennya.": "Account {0} is a cash or bank account; a repair journal must not change it. Record the money through its document.",
   "Akun {0} adalah akun persediaan; koreksinya harus bersama buku nilai stok.": "Account {0} is an inventory account; correct it together with the stock value book.",

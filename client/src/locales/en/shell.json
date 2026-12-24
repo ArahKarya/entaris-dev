@@ -289,6 +289,86 @@
       "oldValues": "Old values",
       "newValues": "New values",
       "fileName": "audit-trail"
+    },
+    "repairs": {
+      "tabs": {
+        "label": "Audit trail sections",
+        "log": "Audit records",
+        "repairs": "Data repairs"
+      },
+      "description": "Each row is one run of a repair script for old data, approved by the accountant. Rows processed includes rows kept as they are by decision (accept or leave), but not skipped rows (skip). This page is read-only.",
+      "tableLabel": "Data repairs",
+      "itemLabel": "repairs",
+      "emptyTitle": "No data repairs yet",
+      "emptyDescription": "Repairs of old data that were run will be listed here.",
+      "columns": {
+        "startedAt": "Time",
+        "script": "Script",
+        "status": "Result",
+        "applied": "Rows processed",
+        "classes": "Plan contents",
+        "approval": "Approval",
+        "operator": "Operator"
+      },
+      "status": {
+        "completed": "Completed",
+        "failed": "Failed",
+        "interrupted": "Interrupted"
+      },
+      "undone": "Undone",
+      "partlyUndone": "Partly undone",
+      "classes": {
+        "repair": "Repair",
+        "irreversible": "No undo",
+        "review": "Needs a decision",
+        "closed-year": "Closed year",
+        "period-locked": "Locked period",
+        "no-fiscal-year": "No fiscal year",
+        "handled-elsewhere": "Belongs to another script"
+      },
+      "legacy": {
+        "title": "Older scripts",
+        "description": "Repairs from before each run was recorded, grouped by script. Open their records to see the values before and after.",
+        "tableLabel": "Repairs by older scripts",
+        "rows": "Records",
+        "lastAt": "Last",
+        "approvedBy": "Approved by"
+      },
+      "detail": {
+        "back": "Back to the list",
+        "notFound": "Data repair not found.",
+        "loadError": "Could not load the data repair. Try again.",
+        "startedAt": "Started",
+        "endedAt": "Ended",
+        "noEnd": "No end recorded: it is still running or stopped halfway.",
+        "operator": "Operator",
+        "approvedBy": "Approved by",
+        "approvalRef": "Approval number",
+        "planHash": "Plan hash",
+        "approvalHash": "Approval hash",
+        "runId": "Run ID",
+        "undoTitle": "Undo",
+        "undoAt": "Undone at",
+        "undoItems": "Changes taken back",
+        "undoLeft": "Rows that stay repaired",
+        "rowsTitle": "Changes in detail"
+      },
+      "rows": {
+        "tableLabel": "Changes in detail",
+        "itemLabel": "records",
+        "emptyTitle": "No changes",
+        "emptyDescription": "This repair changed no row.",
+        "part": "Type",
+        "key": "Row",
+        "entity": "Entity",
+        "action": "Action",
+        "parts": {
+          "item": "Change",
+          "decision": "Decision",
+          "undo-item": "Undo"
+        },
+        "noUndo": "Cannot be undone"
+      }
     }
   },
   "dummyData": {
