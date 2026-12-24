@@ -97,9 +97,27 @@ export function humanOnlyLock(tool: string, args: Record<string, unknown> = {}):
 /** Whether a tool changes or controls the books: what kunci_auto and tahan_sesudah_tak_pasti cover. */
 export const touchesBooks = (tool: Pick<EffectiveTool, 'name' | 'risk'>): boolean => ['uang', 'kendali'].includes(toolClass(tool));
 
-/** Whether an Admin's setting `tier` makes such a tool run without approval. */
-export const isAutoOnBooks = (tool: Pick<EffectiveTool, 'name' | 'risk' | 'draftCapable'>, tier: EffectiveTool['tier']): boolean =>
-  touchesBooks(tool) && (tier === 'auto' || (tier === 'draft' && !!tool.draftCapable));
+/** Whether an Admin's setting `tier` makes a tool run without approval ('draft' on one that is draftCapable has always meant: run it). */
+export const isAutoSetting = (tool: Pick<EffectiveTool, 'draftCapable'>, tier: EffectiveTool['tier']): boolean => tier === 'auto' || (tier === 'draft' && !!tool.draftCapable);
+
+/** The same for a tool that touches the books. */
+export const isAutoOnBooks = (tool: Pick<EffectiveTool, 'name' | 'risk' | 'draftCapable'>, tier: EffectiveTool['tier']): boolean => touchesBooks(tool) && isAutoSetting(tool, tier);
+
+/** A guard option that is on and takes something of a tool away from agents: all of it, the calls with `arg`, or its automatic setting. */
+export interface ToolLock { option: AiraSwitchKey; scope: 'tool' | 'argument' | 'auto'; arg?: string }
+
+/** What the settings screen says about a tool while guards are on. */
+export function locksOn(tool: Pick<EffectiveTool, 'name' | 'risk'>, guards: ReadonlySet<AiraSwitchKey>): ToolLock[] {
+  if (tool.risk === 'read') return [];
+  const whole = CONTROL_TOOLS.get(tool.name);
+  const byArg = Object.hasOwn(CONTROL_ARGS, tool.name) ? CONTROL_ARGS[tool.name] : undefined;
+  const locks: ToolLock[] = [
+    ...(whole ? [{ option: whole.option, scope: 'tool' as const }] : []),
+    ...(byArg ? [{ option: byArg.option, scope: 'argument' as const, arg: byArg.arg }] : []),
+    ...(touchesBooks(tool) ? [{ option: 'kunci_auto' as const, scope: 'auto' as const }] : []),
+  ];
+  return locks.filter((lock) => guards.has(lock.option));
+}
 
 export interface PolicyInput {
   /** `tier`: the registry default, or the Admin's setting when `pinned`. */
@@ -135,8 +153,8 @@ export function decideTool({ tool, pinned, airaTier, groupFloor, maxTier, toolse
   if (level === 'read') return { decision: 'deny', reason: 'tier' };
   // 5
   if (pinned && tool.tier === 'must_approve') return { decision: 'queue' };
-  // 6 ('draft' on a critical tool that is draftCapable has always meant: run it)
-  const auto = pinned && (tool.tier === 'auto' || (tool.tier === 'draft' && !!tool.draftCapable));
+  // 6
+  const auto = pinned && isAutoSetting(tool, tool.tier);
   if (level === 'direct' || (auto && !(guards.has('kunci_auto') && isAutoOnBooks(tool, tool.tier)))) return { decision: 'execute' };
   // 8
   if (toolClass(tool) === 'bebas' && !(groupFloor && LIGHT_STEPS.has(tool.name))) return { decision: 'execute' };

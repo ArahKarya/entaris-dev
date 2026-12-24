@@ -11,6 +11,7 @@ import { BusinessError, handleRouteError } from '../../utils/errors';
 import { effectiveTools, getTool, riskToTier } from '../../ai/registry';
 import type { ToolDef, ToolTier } from '../../ai/types';
 import { isAutoOnBooks } from '../../mcp/toolPolicy';
+import { ToolSettingsQuery, listToolSettings } from '../../mcp/toolSettings';
 import { AIRA_SWITCHES, readAiraSwitches } from '../../services/airaSwitches';
 import { AIRA_GUARDS_UNREADABLE } from '../../middleware/humanOnly';
 
@@ -27,9 +28,15 @@ router.use((_req, res, next) => {
 
 // Tools
 
-// GET /api/ai/config/tools — daftar tool (registry + override) = status efektif
-router.get('/tools', async (_req, res) => {
+// GET /api/ai/config/tools — daftar tool (registry + override) = status efektif. With `page`: one page
+// of small rows for the settings screen, with filters (mcp/toolSettings.ts).
+router.get('/tools', async (req, res) => {
   try {
+    if (req.query.page !== undefined) {
+      const query = ToolSettingsQuery.safeParse(req.query);
+      if (!query.success) return res.status(400).json({ error: 'Parameter tidak valid.' });
+      return res.json(await listToolSettings(query.data));
+    }
     const overrides = await prisma.aiToolConfig.findMany();
     const map = new Map(overrides.map((o) => [o.toolName, { enabled: o.enabled, tier: o.tier }]));
     return res.json(effectiveTools(map));
