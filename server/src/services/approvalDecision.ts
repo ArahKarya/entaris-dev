@@ -15,7 +15,7 @@ import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesRetu
 import { notifyUsers } from './notificationService';
 import { editProductionRunInTx } from './productionRunEdit';
 import { REVISION_PREVIEW_MISSING, revisePurchaseInvoiceInTx } from './purchaseInvoiceRevise';
-import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, returnDraftToEditable } from './productionRunDraft';
+import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, recordDraftError, returnDraftToEditable } from './productionRunDraft';
 import { isEditDocumentType, splitStoredPayload } from './approvalEditRequests';
 import { closeInvoiceRemainderInTx } from './arAdjustment';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
@@ -43,6 +43,8 @@ export interface DecideApprovalResult {
   status?: 'Approved' | 'Rejected' | 'NeedsRevision';
   docNumber?: string;
   documentType?: string;
+  /** An AIRA request whose route made this request for the document: that one is still to be decided. */
+  forwardedTo?: string;
   error?: string;
   /** BusinessError code of a failed execution (e.g. PERIOD_CLOSED); the request stays Pending. OUTCOME_UNCERTAIN: the COMMIT got no answer. */
   code?: string;
@@ -96,7 +98,10 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     }
 
     if (action === 'approve') {
-      const createdDoc = await approveInTx(request, actorUserId, note, progress);
+      const createdDoc = await approveInTx(request, actorUserId, note, progress).catch(async (error: unknown) => {
+        await keepDraftError(request, error);
+        throw error;
+      });
       await recordSelf('Approved');
       await afterDecision(() => afterApprove(request, createdDoc, actorUserId));
       return { ok: true, status: 'Approved', docNumber: createdDoc?.number, documentType: request.documentType, ...told };
@@ -147,6 +152,14 @@ async function approveInTx(request: ApprovalRequest, actorUserId: string, note: 
     progress.committing = true;
     return createdDoc;
   }, { timeout: DECISION_TX_TIMEOUT_MS });
+}
+
+// The reason a production run could not be approved, on the linked draft its maker sees; the request
+// keeps waiting. The transaction above has rolled back, so this is a write of its own.
+async function keepDraftError(request: ApprovalRequest, error: unknown): Promise<void> {
+  if (request.documentType !== 'ProductionRun' || !(error instanceof BusinessError) || error.code === STALE_STATUS) return;
+  await recordDraftError(prisma, { approvalRequestId: request.id }, error.message)
+    .catch((err) => logger.error({ err, requestId: request.id }, 'decideApproval: reason not stored on the production draft'));
 }
 
 // Document effects of an approval. null = status-only request (no payload, no PO).
