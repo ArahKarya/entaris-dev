@@ -4,6 +4,8 @@
  * may be added for new tools; changing or removing one needs an owner decision.
  */
 import type { AiraTier } from '../../mcp/constants';
+import type { McpToken, Person } from './mcpHarness';
+import type { Tx } from './routeHarness';
 
 const names = (text: string): readonly string[] => text.trim().split(/\s+/);
 
@@ -78,3 +80,28 @@ export function decisionBefore(kind: ParityKind, level: AiraTier, group: boolean
   if (level === 'direct' && !group) return 'execute';
   return kind === 'writeDraft' ? 'execute' : 'queue';
 }
+
+export interface GuardWorld { tx: Tx; admin: Person; token: McpToken; journal: () => Record<string, unknown> }
+
+/**
+ * One row per guard option (P12): a call of an Admin on level Langsung that runs (201) while the option
+ * is off, before and after, and what its answer says while it is on. A new option needs a row
+ * (airaSwitches.test.ts compares the keys).
+ */
+export const GUARD_PROBES: Readonly<Record<string, {
+  arrange?: (w: GuardWorld) => Promise<unknown>;
+  call: (w: GuardWorld) => { tool: string; args: Record<string, unknown> };
+  on: Record<string, unknown>;
+}>> = {
+  wajib_kunci: {
+    call: (w) => ({ tool: 'je_create', args: w.journal() }),
+    on: { ok: false, code: 'IDEMPOTENCY_KEY_REQUIRED' },
+  },
+  tahan_sesudah_tak_pasti: {
+    arrange: ({ tx, admin, token }) => tx.mcpCallLog.create({
+      data: { tokenId: token.id, actorUserId: admin.userId, tool: 'je_create', risk: 'critical', argsHash: 'panggilan lain', decision: 'uncertain' },
+    }),
+    call: (w) => ({ tool: 'je_create', args: w.journal() }),
+    on: { ok: true, status: 'pending_approval', ditahan_oleh: 'tahan_sesudah_tak_pasti' },
+  },
+};

@@ -251,6 +251,8 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | Tool tidak muncul di `tools/list` | level AIRA `Baca saja`, role tak punya izin modul/capability, tool dinonaktifkan di override, atau mode ringkas aktif (pakai `cari_tool`) |
 | Hasil `isError` "Argumen tidak valid" | enum/wajib salah; baca `dokumen_tool` |
 | Hasil `pending_approval` padahal ingin langsung | level `Standar` (tulis non-draft/kritis selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
+| `IDEMPOTENCY_KEY_REQUIRED` | Admin menyalakan pengaman "Panggilan tulis wajib membawa kunci pengulangan"; kirim `idempotencyKey` baru per transaksi, sama persis saat mengulang |
+| `pending_approval` dengan `ditahan_oleh` | pengaman Admin menahan panggilan itu; `message` menyebut pengamannya dan cara melepasnya. Hanya orang yang bisa memutusnya |
 | Persetujuan gagal "Eksekusi gagal: ..." | handler menolak (stok/validasi/izin); pengajuan kembali Pending dengan `lastError`; perbaiki lalu setujui lagi atau tolak |
 | `tools/list` penuh terlalu besar untuk model | pakai `X-Entaris-Tools: compact` + `cari_tool`/`panggil_tool` |
 

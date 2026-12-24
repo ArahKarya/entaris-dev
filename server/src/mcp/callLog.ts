@@ -24,6 +24,8 @@ const TWIN_WINDOW_MS = 10 * MINUTE_MS;
 
 /** `error` of a row a person closed as recorded (retry.ts); the agent has not heard of it yet. */
 export const CLOSED_AS_RECORDED = 'sudah_tercatat';
+/** `error` of a row whose run ended without finishing it. */
+export const PROCESS_LOST = 'process_lost';
 /** Prefix of `error` once the agent said it checked the data (`sudahDicek`). */
 export const CHECKED_BY_AGENT = 'sudah_dicek';
 
@@ -186,6 +188,20 @@ export async function findEarlierCalls(
     orderBy,
   });
   return { unknown: same, ...(otherUnknown ? { otherUnknown } : {}), ...(twin ? { twin } : {}) };
+}
+
+/**
+ * Whether an outcome of this person's calls to `tool` is still unknown, however old, also after the
+ * agent said it checked: until the same key found the answer or a person closed the call. A call that
+ * lost its run becomes `uncertain` here, because the history offers only those to be closed.
+ */
+export async function hasUncertainCall(actorUserId: string, tool: string, now: Date = new Date()): Promise<boolean> {
+  await prisma.mcpCallLog.updateMany({
+    where: { actorUserId, tool, decision: 'inflight', createdAt: { lt: new Date(now.getTime() - INFLIGHT_MAX_MS) } },
+    data: { decision: 'uncertain', error: PROCESS_LOST },
+  });
+  const row = await prisma.mcpCallLog.findFirst({ where: { actorUserId, tool, decision: 'uncertain' }, select: { id: true } });
+  return !!row;
 }
 
 /** The agent looked at the data (`sudahDicek`): these rows no longer hold its next call. */

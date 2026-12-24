@@ -17,7 +17,7 @@ import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
 import { approvalMatchView } from '../services/purchaseInvoiceMatch';
 import { receiptLineBillingView } from '../services/purchaseBilling';
-import { APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
 import { OUTCOME_UNCERTAIN } from '../mcp/constants';
@@ -327,13 +327,14 @@ router.post('/requests', async (req: AuthRequest, res) => {
 // still holds the request (APPROVAL_BUSY) or an AIRA execution ended uncertain and the request now
 // waits as NeedsCheck (AIRA_NEEDS_CHECK), or a resolve-check meets a run still in flight
 // (AIRA_EXECUTION_IN_FLIGHT); 403 when the approver may not decide this request
-// (services/approvalAuthority.ts: own request, other required role, no approvals right) or lacks a
+// (services/approvalAuthority.ts: own request, other required role, no approvals right, an agent on a
+// request that needs a person) or lacks a
 // right the document needs (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN; a manual
 // production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); 503 when the COMMIT got no
 // answer (OUTCOME_UNCERTAIN: a 4xx would say that nothing happened); every other failure,
 // PERIOD_LOCKED included, stays 400.
 const FORBIDDEN_DECISION_CODES: ReadonlySet<string> = new Set([
-  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_ROLE_REQUIRED,
+  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_ROLE_REQUIRED, APPROVAL_HUMAN_ONLY,
   PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
 ]);
 function decisionStatus(code: string | undefined): 400 | 403 | 409 | 503 {
@@ -351,6 +352,7 @@ router.post('/requests/:id/approve', requireCap('approval.decide'), async (req: 
     action: 'approve',
     actorUserId: req.user!.userId,
     note: req.body?.notes,
+    via: req.user!.via,
   });
   if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   res.json(result);
@@ -363,6 +365,7 @@ router.post('/requests/:id/reject', requireCap('approval.decide'), async (req: A
     action: 'reject',
     actorUserId: req.user!.userId,
     note: req.body?.notes,
+    via: req.user!.via,
   });
   if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   res.json(result);
@@ -376,6 +379,7 @@ router.post('/requests/:id/request-revision', requireCap('approval.decide'), asy
     action: 'revise',
     actorUserId: req.user!.userId,
     note: req.body?.notes,
+    via: req.user!.via,
   });
   if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   res.json(result);

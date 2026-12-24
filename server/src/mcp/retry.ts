@@ -41,7 +41,8 @@ export async function fateOf(row: McpCallLog): Promise<CallFate> {
     select: { id: true, payload: true },
   });
   if (queued) {
-    const result = pendingApproval(queued.id, (queued.payload as unknown as QueuedToolPayload).confirm);
+    const { confirm, hanya_orang: heldBy } = queued.payload as unknown as QueuedToolPayload;
+    const result = pendingApproval(queued.id, confirm, heldBy);
     return { kind: 'recorded', decision: 'queued', approvalId: queued.id, result };
   }
   const audited = await findAuditedAnswer(row.actorUserId, 'callId', row.id);

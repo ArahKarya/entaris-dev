@@ -7,7 +7,8 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { getTool } from '../ai/registry';
 import { approvalsLink } from '../services/approvalGate';
-import { snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
+import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { notifyAdmins } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
@@ -31,6 +32,8 @@ export interface QueuedToolPayload {
   ref?: string;
   idempotencyKey?: string;
   result?: { status: number; at: string; summary: unknown };
+  /** The guard option this request comes from: only a person decides it (approvalAuthority.assertPersonDecides). */
+  [HUMAN_ONLY_FIELD]?: AiraSwitchKey;
 }
 
 /** Render confirm_template dengan args (`{id}` → nilai; yang tak ada dibiarkan). */
@@ -58,7 +61,12 @@ export interface QueueInput {
   channel: string | null;
   ref?: string;
   idempotencyKey?: string;
+  /** Guard option that holds this call. */
+  heldBy?: AiraSwitchKey;
 }
+
+/** First lines of the notification about a held request: the approver may decide in Telegram, without the details page. */
+const HELD_NOTICE = 'Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.\n\n';
 
 export async function queueToolCall(input: QueueInput): Promise<{ approvalId: string; confirm: string }> {
   const confirm = renderConfirm(input.tool.confirm_template, await displayArgs(input.tool.handler, input.args));
@@ -74,6 +82,7 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     channel: input.channel,
     ...(input.ref ? { ref: input.ref } : {}),
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+    ...(input.heldBy ? { [HUMAN_ONLY_FIELD]: input.heldBy } : {}),
   };
   const amount = numericAmount(input.args);
   const documentType = `${AI_TOOL_DOC_PREFIX}${input.tool.name}`;
@@ -92,21 +101,26 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
   await notifyAdmins({
     type: 'approval_pending',
     title: '🔔 Persetujuan: Permintaan AIRA',
-    message: `${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+    message: `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
     metadata: { kind: 'approval', requestId: req.id, documentType: `${AI_TOOL_DOC_PREFIX}${input.tool.name}` },
     excludeUserId: input.actor.id,
   }).catch((err) => logger.error({ err }, 'MCP: notifikasi approval gagal'));
   return { approvalId: req.id, confirm };
 }
 
-/** Answer to a call that waits for a person. */
-export function pendingApproval(approvalId: string, confirm: string): AgentResult {
+const heldMessage = (heldBy: AiraSwitchKey): string => `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan panggilan sebelumnya ke tool ini hasilnya belum pasti. `
+  + 'Permintaan ini menunggu persetujuan orang di Entaris (menu Persetujuan) dan tidak bisa diputus lewat AIRA. '
+  + 'Panggilan berikutnya ke tool ini juga ditahan sampai hasil yang belum pasti itu jelas: kirim ulang panggilan itu persis sama dengan idempotencyKey-nya, atau minta orang menutupnya di Pengaturan > AIRA (MCP) > Riwayat panggilan. Beri tahu pengguna.';
+
+/** Answer to a call that waits for a person; `heldBy` when a guard option made it wait. */
+export function pendingApproval(approvalId: string, confirm: string, heldBy?: AiraSwitchKey): AgentResult {
   const structured = {
     ok: true,
     status: 'pending_approval',
     approvalId,
     confirm,
-    message: 'Belum dijalankan. Permintaan menunggu persetujuan manusia di Entaris (menu Persetujuan). Beritahu pengguna bahwa permintaan sudah diajukan; hasilnya akan diproses setelah disetujui.',
+    message: heldBy ? heldMessage(heldBy) : 'Belum dijalankan. Permintaan menunggu persetujuan manusia di Entaris (menu Persetujuan). Beritahu pengguna bahwa permintaan sudah diajukan; hasilnya akan diproses setelah disetujui.',
+    ...(heldBy ? { ditahan_oleh: heldBy } : {}),
   };
   return { isError: false, structured, text: JSON.stringify(structured) };
 }

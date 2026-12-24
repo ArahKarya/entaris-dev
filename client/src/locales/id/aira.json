@@ -147,6 +147,47 @@
       "openConsole": "Buka AIRA Engine",
       "consoleFailed": "Gagal membuka AIRA Engine."
     },
+    "switches": {
+      "title": "Pengaman dan fitur lanjutan",
+      "description": "Semua pilihan ini mati sampai super-admin menyalakannya. Selama mati, agen bekerja sesuai level AIRA dan hak peran penggunanya.",
+      "guards": "Pengaman (mengetatkan)",
+      "on": "Menyala",
+      "off": "Mati",
+      "turnOn": "Nyalakan",
+      "turnOff": "Matikan",
+      "changed": "Diubah {{name}}, {{time}}. Alasan: {{reason}}",
+      "someone": "pengguna yang sudah dihapus",
+      "adminOnly": "Hanya super-admin yang bisa mengubah pilihan ini.",
+      "loading": "Memuat pilihan pengaman…",
+      "loadFailed": "Gagal memuat pilihan pengaman.",
+      "retry": "Coba lagi",
+      "turnedOn": "{{name}}: menyala. Berlaku mulai panggilan berikutnya.",
+      "turnedOff": "{{name}}: mati. Berlaku mulai panggilan berikutnya.",
+      "changeFailed": "Gagal mengubah pilihan.",
+      "reason": "Alasan",
+      "reasonHint": "Minimal {{min}} karakter. Tercatat di jejak audit.",
+      "confirm": {
+        "on": {
+          "title": "Nyalakan \"{{name}}\"?",
+          "keyword": "NYALAKAN"
+        },
+        "off": {
+          "title": "Matikan \"{{name}}\"?",
+          "description": "Agen kembali bekerja seperti sebelum pilihan ini dinyalakan, mulai panggilan berikutnya.",
+          "keyword": "MATIKAN"
+        }
+      },
+      "items": {
+        "wajib_kunci": {
+          "name": "Panggilan tulis wajib membawa kunci pengulangan",
+          "effect": "Panggilan tulis tanpa idempotencyKey ditolak dengan petunjuk, di semua level. Bila engine AIRA belum mengirim kunci, agen tidak bisa mencatat apa pun."
+        },
+        "tahan_sesudah_tak_pasti": {
+          "name": "Tahan transaksi berikutnya sesudah hasil tak pasti",
+          "effect": "Selama seseorang masih punya panggilan berstatus Belum pasti, panggilan berikutnya ke tool yang sama menunggu persetujuan orang, juga di level Langsung. Draf dan bacaan tetap jalan. Tutup panggilan itu di Riwayat panggilan untuk melepasnya."
+        }
+      }
+    },
     "calls": {
       "title": "Riwayat panggilan",
       "description": "Setiap panggilan tool dari engine AIRA: siapa, lewat channel apa, keputusan, dan tautan ke persetujuan. Argumen tidak disimpan.",

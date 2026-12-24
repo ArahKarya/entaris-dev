@@ -27,7 +27,7 @@ const m = vi.hoisted(() => {
 
 vi.mock('../../lib/prisma', () => ({
   prisma: {
-    aiToolConfig: { findMany: async () => m.overrides },
+    aiToolConfig: { findMany: async () => m.overrides }, airaSwitch: { findMany: async () => [] },
     mcpCallLog: { findMany: async () => [], findFirst: async () => null },
     party: m.finder('party'),
     account: m.finder('account'),

@@ -51,9 +51,9 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
 /**
  * Like txPrismaProxy, for tests that serve HTTP: work left over after the rollback (a late audit row,
  * a token's lastUsedAt) and committed race fixtures use the `real` client. `block` makes one
- * `model.method`, or every method of `model`, throw before it reaches the database.
+ * `model.method`, or every method of `model`, throw (`blockError`) before it reaches the database.
  */
-export function txOrRealPrisma(state: { tx: Tx | null; real: PrismaClient | null; block?: string | null }): PrismaClient {
+export function txOrRealPrisma(state: { tx: Tx | null; real: PrismaClient | null; block?: string | null; blockError?: Error }): PrismaClient {
   return new Proxy({} as PrismaClient, {
     get: (_target, key: string) => {
       if (key === '$transaction' && state.tx) return (fn: (t: Tx) => Promise<unknown>) => inTurn(() => inSavepoint(state.tx!, fn));
@@ -62,7 +62,7 @@ export function txOrRealPrisma(state: { tx: Tx | null; real: PrismaClient | null
       const [model, method] = state.block?.split('.') ?? [];
       if (model === key) {
         return new Proxy(value as object, {
-          get: (m, name: string) => (!method || name === method ? async () => { throw new Error(`blocked ${key}.${name}`); } : (m as Record<string, unknown>)[name]),
+          get: (m, name: string) => (!method || name === method ? async () => { throw state.blockError ?? new Error(`blocked ${key}.${name}`); } : (m as Record<string, unknown>)[name]),
         });
       }
       return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(db) : value;

@@ -230,6 +230,7 @@
     "position": " ({{position}})",
     "token": " · token {{name}}",
     "lastError": "Percobaan sebelumnya gagal:",
+    "heldAfterUncertain": "Panggilan AIRA sebelumnya ke tool ini hasilnya belum pasti, jadi permintaan ini menunggu Anda. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.",
     "arguments": "Argumen",
     "requesterFallback": "pengaju",
     "runNote": "Saat disetujui, permintaan dijalankan sebagai {{actor}} (hak akses perannya + aturan persetujuan normal). Ditolak = tidak ada yang dijalankan."

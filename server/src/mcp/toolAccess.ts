@@ -5,7 +5,9 @@
 import { prisma } from '../lib/prisma';
 import { effectiveTools } from '../ai/registry';
 import type { EffectiveTool } from '../ai/types';
+import { readAiraSwitches, type AiraSwitchKey } from '../services/airaSwitches';
 import { can, hasCap } from '../services/permissionService';
+import { hasUncertainCall } from './callLog';
 import { decideForTool, effectiveUserTier, type ToolDecision } from './policy';
 import type { AiraTier } from './constants';
 
@@ -54,6 +56,25 @@ export async function decideCall(entry: ToolEntry, actor: ActorForAccess): Promi
   if (decision === 'deny') return { decision: 'deny', reason: 'tier' };
   if (!(await roleMayCall(actor.role, entry.tool))) return { decision: 'deny', reason: 'rbac' };
   return { decision };
+}
+
+/** Whether `tool` may touch the books. Tools have no class yet, so all but drafts count (plan §2.2: unlisted = money). */
+const isMoneyTool = (tool: Pick<EffectiveTool, 'risk' | 'draftCapable'>): boolean => tool.risk === 'critical' || (tool.risk === 'write' && !tool.draftCapable);
+
+export type GuardedVerdict =
+  /** The options cannot be read: nothing runs, so a guard that is on is never skipped. */
+  | { decision: 'retry' }
+  /** `heldBy`: the option that holds the call, also one that would wait anyway; only a person decides that request. */
+  | { decision: 'execute' | 'queue'; heldBy?: AiraSwitchKey; keyRequired: boolean };
+
+/** What the Admin's guard options make of a write this person may call. With all of them off it is `decision` unchanged. */
+export async function applyGuards(tool: EffectiveTool, actorId: string, decision: 'execute' | 'queue'): Promise<GuardedVerdict> {
+  const { on, readable } = await readAiraSwitches(prisma);
+  if (!readable) return { decision: 'retry' };
+  const keyRequired = on.has('wajib_kunci');
+  // Whatever the level or tool setting makes of it: an unmarked request could be approved by an agent.
+  const held = on.has('tahan_sesudah_tak_pasti') && isMoneyTool(tool) && (await hasUncertainCall(actorId, tool.name));
+  return held ? { decision: 'queue', heldBy: 'tahan_sesudah_tak_pasti', keyRequired } : { decision, keyRequired };
 }
 
 /** Tool yang boleh dipanggil aktor (dengan keputusan eksekusi: langsung / antrian). */
