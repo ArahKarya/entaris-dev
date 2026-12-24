@@ -19,7 +19,7 @@ import { STALE_STATUS, type CancelTrail } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
 import { assertPeriodOpen, fiscalYearOn, fiscalYearRange } from '../utils/periodGuard';
 import type { EmployeeAdvanceOpeningSchema } from '../utils/schemas';
-import { assertAdvanceNotReturned, lockEmployees } from './cashBookEmployee';
+import { assertAdvanceNotReturned, lockEmployees, type AdvanceOpening } from './cashBookEmployee';
 import { lockAccounts } from './coa/accountStructure';
 import { loadAdvanceCover, unregisteredByDay, type AdvanceCover } from './employeeAdvanceCover';
 import { rangeBounds, type Day } from './ledger/ledgerQueries';
@@ -47,7 +47,8 @@ async function defaultDay(tx: Tx, cutover: Day): Promise<Day> {
   return year?.isClosed ? earliestOpenYearStart(tx, addDays(fiscalYearRange(year).endDay, 1)) : cutover;
 }
 
-async function openingDay(tx: Tx, asOf: Day | undefined, now: Date): Promise<Day> {
+/** The day an opening would count from. Takes no lock and does not look at the fiscal year. */
+export async function peekOpeningDay(tx: Tx, asOf: Day | undefined, now: Date): Promise<Day> {
   if (asOf !== undefined) rangeBounds({ end: asOf }); // refuses a day that does not exist
   const { day: cutover } = await peekCutoverDate(tx);
   const day = asOf ?? await defaultDay(tx, cutover);
@@ -55,6 +56,11 @@ async function openingDay(tx: Tx, asOf: Day | undefined, now: Date): Promise<Day
   if (day < cutover || day > today) {
     throw new BusinessError(`Tanggal saldo awal kasbon harus antara tanggal cut-over ${cutover} dan hari ini ${today}.`, ADVANCE_OPENING_DAY_INVALID);
   }
+  return day;
+}
+
+async function openingDay(tx: Tx, asOf: Day | undefined, now: Date): Promise<Day> {
+  const day = await peekOpeningDay(tx, asOf, now);
   // Nothing is posted, so the monthly lock does not apply; the year row stays locked against a close.
   await assertPeriodOpen(tx, { date: startOfBusinessDay(day) }, 'uang muka', { ignoreLock: true });
   return day;
@@ -70,15 +76,18 @@ interface Unregistered {
 /**
  * What the accounts of the role held at the end of `day` and hold ever since, now on the account mapped
  * today, beyond the registered advances; the current account first. An account left without its
- * balance is no source: a sweep moves the money first.
+ * balance is no source: a sweep moves the money first. `planned` counts as registered (peekAdvanceOpening).
  */
-async function unregisteredBalances(tx: Tx, current: MappedAccount, day: Day): Promise<{ cover: AdvanceCover; sources: Unregistered[] }> {
+async function unregisteredBalances(
+  tx: Tx, current: MappedAccount, day: Day, planned: readonly AdvanceOpening[] | null,
+): Promise<{ cover: AdvanceCover; sources: Unregistered[] }> {
   const former = (await loadFormerRoleMoves(tx)).filter((m) => m.role === 'EMPLOYEE_ADVANCE').map((m) => m.accountId);
   const trail = await loadRoleTrail(tx, 'EMPLOYEE_ADVANCE');
   const ids = [...new Set([current.id, ...former.reverse()])].filter((accountId) => openingHolding(trail, { accountId, day }) === current.id);
-  await lockAccounts(tx, [current.id, ...ids]);
+  if (!planned) await lockAccounts(tx, [current.id, ...ids]);
 
-  const cover = await loadAdvanceCover(tx);
+  const stored = await loadAdvanceCover(tx);
+  const cover = { ...stored, facts: { ...stored.facts, openings: [...stored.facts.openings, ...(planned ?? [])] } };
   const sources: Unregistered[] = [];
   for (const accountId of ids) {
     const days = await unregisteredByDay(tx, cover, { accountId, day });
@@ -117,9 +126,9 @@ async function assertNotShared(tx: Tx, accountIds: readonly string[]): Promise<v
 }
 
 /** The account the opening stands on: one account that covers the whole amount, balances are never added up. */
-async function openingAccount(tx: Tx, amount: Decimal, day: Day): Promise<string> {
+async function openingAccount(tx: Tx, amount: Decimal, day: Day, planned: readonly AdvanceOpening[] | null = null): Promise<string> {
   const current = await mappedAccount(tx, 'EMPLOYEE_ADVANCE');
-  const { cover, sources } = await unregisteredBalances(tx, current, day);
+  const { cover, sources } = await unregisteredBalances(tx, current, day, planned);
   const source = sources.find((s) => s.available.gte(amount));
   if (source) {
     await assertNotShared(tx, [source.accountId, current.id]);
@@ -127,6 +136,14 @@ async function openingAccount(tx: Tx, amount: Decimal, day: Day): Promise<string
   }
   const most = Decimal.max(0, ...sources.map((s) => s.available));
   throw new BusinessError(exceededMessage(current, most, amount, day, cover), ADVANCE_OPENING_EXCEEDED);
+}
+
+/**
+ * The account registerAdvanceOpeningInTx would put an opening on, or its refusal, read without a lock for a
+ * dry run (repair e11-employee-advance). `planned`: openings of the same plan, taken as registered.
+ */
+export function peekAdvanceOpening(tx: Tx, { amount, day }: { amount: Decimal; day: Day }, planned: readonly AdvanceOpening[]): Promise<string> {
+  return openingAccount(tx, amount, day, planned);
 }
 
 /** Registers what an employee owes of the unexplained balance. The caller owns the transaction and has checked journal.control. */

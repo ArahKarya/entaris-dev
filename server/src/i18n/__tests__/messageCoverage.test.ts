@@ -128,6 +128,19 @@ const IGNORED = new Set<string>([
   'periodStatusNoLock: no dates to check',
   // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
   'sourceKey repair part "{0}" must match {1}',
+  // Answers file and safety stops of e11-employee-advance (services/repair/employeeAdvance*.ts), CLI only.
+  'The answers file lacks the columns: {0}',
+  'The answers file cannot be used: line {0}: {1}',
+  'The answers file names users that do not exist: {0}',
+  '{0}: the decision names the counter account {1}, the column counter {2}',
+  '{0}: there is no account {1}',
+  '{0}: {1} adjusted this account today already',
+  '{0}: the difference changed while the run was writing, {1} would be left; make a new dry run',
+  '{0}: this counter account would move away from its own register',
+  '{0}: only the {1} rows take a counter account',
+  '{0} is no longer a paid request without a settlement',
+  '{0} is named as the closing journal of {1} and {2}; it can settle only one request',
+  '{0} ({1}) does not fit next to {2}: the ledger holds more for these requests than their closing journals took off',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
