@@ -18,9 +18,11 @@ import { getTool } from '../../ai/registry';
 import { translateMessage } from '../../i18n/translateMessage';
 import { queueToolCall } from '../../mcp/queue';
 import { createCashBookDraft } from '../../services/cashBookDraft';
+import { invalidatePermissionCache } from '../../services/permissionService';
 import { handleApprovalCallback, invalidateTelegramConfigCache } from '../../services/telegramService';
 import { purgeAuditRows } from '../helpers/auditPurge';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
+import { piServiceLine } from '../helpers/purchaseFlowFixture';
 import { createPaymentFlowWorld, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { assertReportsAgree, setCutoverDay } from '../helpers/reportFixture';
 
@@ -131,6 +133,9 @@ d('With the option off, as before', () => {
     // A request of level Standar: the same card and the same message with the approver's three buttons.
     await c.tx.user.update({ where: { id: c.admin.userId }, data: { airaTier: 'standard' } });
     const approver = await airaAdmin(c.tx, 'read');
+    // Approvers are found by this role, which a database that was only seeded does not have yet.
+    await c.tx.role.upsert({ where: { key: 'Admin' }, create: { key: 'Admin', name: 'Admin', isSuperAdmin: true }, update: {} });
+    invalidatePermissionCache();
     await c.tx.user.update({ where: { id: approver.userId }, data: { role: 'Admin' } });
     const chat = await link(c.tx, approver);
     expect(await c.panel('pratinjau_tool', { tool: 'pay_record', args: c.pay(1_001) })).toMatchObject({ tindakan: 'persetujuan', perlu_konfirmasi: true });
@@ -235,12 +240,26 @@ d('Jalankan in the chat panel', () => {
     expect(translateMessage(refused.body.error, 'en')).not.toBe(refused.body.error);
     expect(await c.tx.cashBookDraft.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'Draft' });
   }), 90_000);
+
+  it('a document with an approval of its own: the card and Telegram say it was passed on, not recorded', withWorld(async (c) => {
+    await c.set('konfirmasi_sendiri', true);
+    const accountant = await airaAccountant(c.tx, 'direct');
+    const chat = await link(c.tx, accountant);
+    const session = (await c.tx.chatSession.create({ data: { userId: accountant.userId } })).id;
+    const args = { date: DAY, partyId: c.w.supplierA.id, items: [piServiceLine(c.w.accounts.expense.id, { itemName: 'IT-13C2b jasa', rate: 7_000, timbanganDiterima: 1 })] };
+    const { approvalId } = (await mcp.call(c.token, 'pi_create', args, { uid: accountant.userId, ch: 'panel', ref: `${session}:g` })).body;
+    const { forwardedTo } = (await c.run('POST', approvalId, { as: accountant, session })).body;
+    expect(await c.row(forwardedTo)).toMatchObject({ documentType: 'PurchaseInvoice', status: 'Pending', confirmMode: null });
+    expect((await c.run('GET', approvalId, { as: accountant, session })).body).toMatchObject({ status: 'Approved', documentNumber: null, payload: { result: { status: 202, approvalId: forwardedTo } } });
+    expect((await pressBot(`apv:run:${approvalId}`, chat)).said).toMatch(/diteruskan ke persetujuan dokumen; belum tercatat/);
+    expect(await c.tx.purchaseInvoice.count({ where: { partyId: c.w.supplierA.id } })).toBe(0);
+  }), 90_000);
 });
 
 /** Takes the edit right on approvals from the role of `person`. */
 async function withoutApprovalsRight(tx: Tx, person: Person): Promise<void> {
   await tx.rolePermission.deleteMany({ where: { module: 'approvals', role: { key: person.role } } });
-  (await import('../../services/permissionService')).invalidatePermissionCache();
+  invalidatePermissionCache();
 }
 
 d('Jalankan on Telegram', () => {
@@ -324,7 +343,7 @@ d('Jalankan on Telegram', () => {
     expect(await c.payments()).toBe(1);
   }), 120_000);
 
-  it('expired, an answer that is lost, and a document that has an approval of its own', withWorld(async (c) => {
+  it('expired, and an answer that is lost', withWorld(async (c) => {
     await c.set('konfirmasi_sendiri', true);
     const [late, lost] = [(await c.call('pay_record', c.pay(64_000))).approvalId, (await c.call('pay_record', c.pay(64_001))).approvalId];
     await c.tx.approvalRequest.update({ where: { id: late }, data: { expiresAt: PAST } });
