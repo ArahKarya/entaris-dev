@@ -4,7 +4,7 @@
 
 import type { McpCallLog, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { listTools } from '../ai/registry';
+import { getTool, listTools } from '../ai/registry';
 import type { ToolDef } from '../ai/types';
 import { APPROVAL_NOT_PERMITTED, canDecideApprovals } from '../services/approvalAuthority';
 import { businessMinuteOfDay } from '../utils/businessDate';
@@ -21,15 +21,16 @@ export type CallFate =
   | { kind: 'running' }
   | { kind: 'unknown' };
 
-const recorded = (status: number, data: unknown): CallFate => ({
-  kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
-});
+function recorded(tool: ToolDef | undefined, status: number, data: unknown): CallFate {
+  const result = formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }, undefined, tool && { tool, args: {} });
+  return { kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result };
+}
 
 /** What became of a call: its route's Idempotency-Key, the request it queued, or the audit row of a hotfix version (4.2.6). */
 export async function fateOf(row: McpCallLog): Promise<CallFate> {
   if (!row.actorUserId) return { kind: 'unknown' };
   const run = await prisma.idempotencyKey.findUnique({ where: { userId_key: { userId: row.actorUserId, key: routeKeyOf(row) } } });
-  if (run?.status === 'done') return recorded(run.responseStatus ?? 200, run.responseBody);
+  if (run?.status === 'done') return recorded(getTool(row.tool), run.responseStatus ?? 200, run.responseBody);
   if (run?.status === 'inflight') return { kind: 'running' };
   if (!row.idempotencyKey) return { kind: 'unknown' };
   const agentKey = row.idempotencyKey.replace(`${row.actorUserId}:`, '');
@@ -46,7 +47,7 @@ export async function fateOf(row: McpCallLog): Promise<CallFate> {
     return { kind: 'recorded', decision: 'queued', approvalId: queued.id, result };
   }
   const audited = await findAuditedAnswer(row.actorUserId, 'callId', row.id);
-  return audited ? recorded(200, audited.newValues) : { kind: 'unknown' };
+  return audited ? recorded(getTool(row.tool), 200, audited.newValues) : { kind: 'unknown' };
 }
 
 /** Stores the answer that was lost, so the row says what happened. */

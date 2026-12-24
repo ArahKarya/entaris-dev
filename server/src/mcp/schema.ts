@@ -25,11 +25,22 @@ function typeToSchema(type: string, enumVals?: string[], fields?: ToolParam[]): 
   return { ...(SCALAR[type] ?? { type: 'string' }) };
 }
 
+/** The param's own description first, then the format its type adds, unless the text already names it. */
+function describe(own: string | undefined, type: string, generic: unknown): string | undefined {
+  if (typeof generic !== 'string') return own;
+  if (!own) return generic;
+  const said = type === 'date' ? /YYYY-MM-DD/ : /uuid/i;
+  return said.test(own) ? own : `${own} ${generic}`;
+}
+
 function paramSchema(p: ToolParam): JsonSchema {
   const s = typeToSchema(p.type, p.enum, p.fields);
-  // The param's own description says what null does, so it replaces the generic one of the type.
-  if (p.nullable && typeof s.type === 'string') return { ...s, type: [s.type, 'null'], ...(p.description && { description: p.description }) };
-  return p.description && !s.description ? { ...s, description: p.description } : s;
+  const description = describe(p.description, p.type, s.description);
+  return {
+    ...s,
+    ...(p.nullable && typeof s.type === 'string' ? { type: [s.type, 'null'] } : {}),
+    ...(description ? { description } : {}),
+  };
 }
 
 function objectSchema(params: ToolParam[]): JsonSchema {
@@ -81,6 +92,16 @@ export interface McpToolDef {
   annotations: { title: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
 }
 
+/** Handler paths that undo or remove a record without the DELETE method. */
+const REMOVAL_PATH = /\/(delete|cancel(-[a-z-]+)?|discard|unmatch)$/;
+
+/** Hint for the client that a call may destroy something: every critical tool, and any delete or cancel. */
+function isDestructive(tool: ToolDef): boolean {
+  if (tool.risk === 'read') return false;
+  const [method, path = ''] = tool.handler.split(' ');
+  return tool.risk === 'critical' || method === 'DELETE' || REMOVAL_PATH.test(path);
+}
+
 export function toMcpTool(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>, awaitsDocument = false): McpToolDef {
   const method = tool.handler.split(' ')[0];
   return {
@@ -90,7 +111,7 @@ export function toMcpTool(tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>
     annotations: {
       title: tool.name,
       readOnlyHint: tool.risk === 'read',
-      destructiveHint: tool.risk === 'critical',
+      destructiveHint: isDestructive(tool),
       idempotentHint: tool.risk === 'read' || method === 'PUT' || method === 'DELETE',
       openWorldHint: false,
     },

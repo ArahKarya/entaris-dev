@@ -132,7 +132,7 @@ export async function listActivities(
     db.crmActivity.findMany({
       where,
       include: activityInclude,
-      orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
       skip: filter.skip,
       take: filter.take,
     }),
