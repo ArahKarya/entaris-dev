@@ -20,6 +20,7 @@ import { approvalCostLines, approvalTypeLabel, fmtDate, fmtNum, isAiToolApproval
 import { EditComparisonView } from './EditComparisonView';
 import { QueuedRevisionPreview } from './QueuedRevisionPreview';
 import { AiToolApprovalSummary } from './AiToolApprovalSummary';
+import { OriginWarnings, ViaAira } from './OriginNotice';
 import { SELF_DECISION_REASON_MIN, showsDecisionButtons, type DecisionAccess } from './decision-access';
 
 export interface ApprovalDetailDialogProps {
@@ -117,11 +118,12 @@ function DetailContent({
         <DialogTitle>{t('detail.title', { type: docLabel })}</DialogTitle>
         <DialogDescription>
           <StatusBadge status={detailReq.status} docType="approval" className="align-middle" /> {t('detail.requestedBy', { name: detailReq.requester.fullName, role: detailReq.requester.role })} •{' '}
-          {fmtDate(detailReq.createdAt)}
+          {fmtDate(detailReq.createdAt)} <ViaAira request={detailReq} />
           {detailReq.documentNumber && detailReq.status === 'Approved' && <span className="ml-2 font-mono">{detailReq.documentNumber}</span>}
         </DialogDescription>
       </PinnedHeader>
       <PinnedBody className="space-y-4 text-sm">
+        <OriginWarnings request={detailReq} />
         {detailReq.notes && (detailReq.status === 'Rejected' || detailReq.status === 'NeedsRevision') && (
           <div className="text-xs bg-warning-subtle border border-warning/30 rounded px-3 py-2 text-warning-text">
             <span className="font-medium">{detailReq.status === 'Rejected' ? t('reason.rejected') : t('reason.revision')}</span> {detailReq.notes}
@@ -691,7 +693,7 @@ function DetailContent({
             )}
             <Button
               size="sm"
-              disabled={noteMissing}
+              disabled={noteMissing || detailReq.originHeld}
               onClick={() => {
                 onApprove(detailReq.id, noteRequired || selfDecision ? approveNote.trim() : undefined);
                 onClose();

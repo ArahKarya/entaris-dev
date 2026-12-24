@@ -1,8 +1,9 @@
-import { can, isSuperAdminRole } from './permissionService';
-import { PR_MODULE, type ViewerCtx } from './paymentRequestRules';
+// Who is looking at a payment request, for paymentRequestRules (canViewRequest, scopeWhere, ...).
 
-/** What decides which payment requests a user sees (scopeWhere, canViewRequest), from their role. */
-export async function loadViewerCtx({ userId, role }: { userId: string; role: string }): Promise<ViewerCtx> {
+import { PR_MODULE, type ViewerCtx } from './paymentRequestRules';
+import { can, isSuperAdminRole } from './permissionService';
+
+export async function paymentRequestViewer({ userId, role }: { userId: string; role: string }): Promise<ViewerCtx> {
   const [isSuperAdmin, isFinance, canViewAll] = await Promise.all([
     isSuperAdminRole(role),
     can(role, PR_MODULE, 'edit'),

@@ -11,9 +11,8 @@ import { BusinessError, handleRouteError } from '../../utils/errors';
 import { effectiveTools, getTool, riskToTier } from '../../ai/registry';
 import type { ToolDef, ToolTier } from '../../ai/types';
 import { isAutoOnBooks } from '../../mcp/toolPolicy';
-import { AIRA_SWITCHES, readAiraSwitches } from '../../services/airaSwitches';
+import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES, readAiraSwitches } from '../../services/airaSwitches';
 import { airaSetting, setAiraOn } from '../../services/airaKillSwitch';
-import { AIRA_GUARDS_UNREADABLE } from '../../middleware/humanOnly';
 
 /** The kunci_auto option keeps tools that change or control the books from being set to run without approval. */
 export const AIRA_AUTO_LOCKED = 'AIRA_AUTO_LOCKED';
@@ -53,7 +52,7 @@ const PatchToolSchema = z
 async function assertAutoAllowed(tool: ToolDef, tier: ToolTier): Promise<void> {
   if (!isAutoOnBooks(tool, tier)) return;
   const { on, readable } = await readAiraSwitches(prisma);
-  if (!readable) throw new BusinessError('Pilihan pengaman AIRA sedang tidak terbaca. Coba lagi sebentar.', AIRA_GUARDS_UNREADABLE, 409);
+  if (!readable) throw new BusinessError(AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_GUARDS_UNREADABLE, 409);
   if (on.has('kunci_auto')) {
     throw new BusinessError(`Tool '${tool.name}' mengubah atau mengendalikan pembukuan dan tidak bisa disetel otomatis selama pengaman "${AIRA_SWITCHES.kunci_auto.name}" menyala.`, AIRA_AUTO_LOCKED, 409);
   }

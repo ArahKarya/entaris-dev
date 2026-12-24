@@ -56,6 +56,7 @@ import { unconfirmedVendorBills, vendorBillWarnings } from '../services/paymentR
 import { PR_INVOICE_FORBIDDEN, invoiceRequestWarnings } from '../services/paymentRequest/invoicePayment';
 import { ACTIVE_REQUEST_JOURNAL } from '../services/paymentRequestJournals';
 import { can, hasCap } from '../services/permissionService';
+import { paymentRequestViewer } from '../services/paymentRequestViewer';
 import eamRoutes from './paymentRequestEam';
 import {
   PR_SCOPES,
@@ -92,7 +93,6 @@ import {
   type PrEvent,
 } from '../services/paymentRequestService';
 import { dispatchPaymentRequestEvents } from '../services/paymentRequestNotify';
-import { loadViewerCtx } from '../services/paymentRequestViewer';
 import { listEmployeeAdvances } from '../services/employeeAdvanceList';
 import { cancelAdvanceOpeningInTx, registerAdvanceOpeningInTx } from '../services/employeeAdvanceOpening';
 import {
@@ -143,7 +143,7 @@ const uploadFiles = (req: AuthRequest, res: Response, next: () => void) =>
     return res.status(400).json({ error: message });
   });
 
-const viewerOf = (req: AuthRequest): Promise<ViewerCtx> => loadViewerCtx(req.user!);
+const viewerOf = (req: AuthRequest): Promise<ViewerCtx> => paymentRequestViewer(req.user!);
 
 function fail(res: Response, error: unknown, context: string, fallback: string) {
   if (error instanceof NotFoundError) return res.status(404).json({ error: error.message });

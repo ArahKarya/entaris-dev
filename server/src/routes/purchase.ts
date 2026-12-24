@@ -16,6 +16,7 @@ import { revisePurchaseInvoiceInTx } from '../services/purchaseInvoiceRevise';
 import { previewPurchaseInvoiceRevision } from '../services/purchaseInvoiceRevisePreview';
 import { computePurchaseInvoiceTotals } from '../services/purchaseInvoiceCalc';
 import { needsApproval, queueApproval, approvalsLink } from '../services/approvalGate';
+import { viaAiraNote } from '../services/approvalOrigin';
 import { notifyAdmins } from '../services/notificationService';
 import { queueEditApproval } from '../services/approvalEditRequests';
 import { logger } from '../lib/logger';
@@ -241,6 +242,7 @@ router.post('/', async (req: AuthRequest, res) => {
           payload: req.body,
           amount,
           requestedBy: req.user!.userId,
+          session: req.user,
           label: 'Invoice Pembelian (menunggu approval)',
         });
       });
@@ -249,7 +251,7 @@ router.post('/', async (req: AuthRequest, res) => {
       await notifyAdmins({
         type: 'approval_pending',
         title: '🔔 Persetujuan: Invoice Pembelian',
-        message: `Invoice Pembelian senilai Rp ${amount.toLocaleString('id-ID')} dari ${requester?.fullName ?? 'staf'} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+        message: `Invoice Pembelian senilai Rp ${amount.toLocaleString('id-ID')} dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
         metadata: { kind: 'approval', requestId: request.id, documentType: 'PurchaseInvoice' },
         excludeUserId: req.user!.userId,
       });
@@ -296,7 +298,7 @@ router.post('/:id/revise-price', async (req: AuthRequest, res) => {
   try {
     // Approval gate: revisi harga mengubah nilai persediaan/GL → non-bypass hanya mengantrekan.
     if (await needsApproval(req.user!.role)) {
-      const q = await queueEditApproval(prisma, { documentType: 'PurchaseInvoiceRevisePrice', targetId: req.params.id as string, body, rawBody: req.body, userId: req.user!.userId });
+      const q = await queueEditApproval(prisma, { documentType: 'PurchaseInvoiceRevisePrice', targetId: req.params.id as string, body, rawBody: req.body, userId: req.user!.userId, session: req.user });
       return q.ok ? res.status(q.status).json(q.body) : res.status(q.status).json({ error: q.error, ...(q.code ? { code: q.code } : {}) });
     }
     const result = await prisma.$transaction(

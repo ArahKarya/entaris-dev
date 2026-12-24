@@ -28,6 +28,7 @@ import { allowedToolsFor, decideCall, loadActiveTools, type CallVerdict, type To
 import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
 import { entarisLink } from '../services/approvalGate';
+import { BusinessError } from '../utils/errors';
 import { HUMAN_ONLY } from './constants';
 
 export interface CallContext {
@@ -393,7 +394,7 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
       const q = await queueToolCall({
         tool, args,
         actor: { id: ctx.actor.id, fullName: ctx.actor.fullName, role: ctx.actor.role, airaJabatan: ctx.actor.airaJabatan },
-        tokenName: ctx.token.name, channel: ctx.actor.channel, ref: ctx.actor.ref,
+        tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, ref: ctx.actor.ref,
         ...(idempotencyKey ? { idempotencyKey } : {}),
         ...(verdict.heldBy ? { heldBy: verdict.heldBy } : {}),
       });
@@ -403,7 +404,7 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
     const res = await callHandler({
       tool, args,
       actor: { id: ctx.actor.id, role: ctx.actor.role },
-      tokenName: ctx.token.name, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, callId, idempotencyKey: routeKey,
+      tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, callId, idempotencyKey: routeKey,
     });
     const formatted = formatHandlerResult(res, undefined, { tool, args });
     const error = res.ok ? undefined : String(formatted.structured.error ?? '');
@@ -417,6 +418,10 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
   } catch (err) {
     if (err instanceof ArgsError) {
       return { result: errorResult(err.message), decision: 'error', httpStatus: 400, error: err.message };
+    }
+    // Only queueToolCall throws one: the request was refused and nothing was recorded.
+    if (err instanceof BusinessError) {
+      return { result: errorResult(err.message, { code: err.code }), decision: 'denied', httpStatus: err.status, error: err.code ?? err.message };
     }
     const reason = err instanceof Error ? err.message : String(err);
     const aborted = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');

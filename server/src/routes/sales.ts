@@ -259,7 +259,7 @@ router.post('/:id/close-remainder', async (req: AuthRequest, res) => {
   try {
     if (await needsApproval(req.user!.role)) {
       const q = await queueEditApproval(prisma, {
-        documentType: 'SalesInvoiceCloseRemainder', targetId: req.params.id as string, body, rawBody: req.body ?? {}, userId: req.user!.userId,
+        documentType: 'SalesInvoiceCloseRemainder', targetId: req.params.id as string, body, rawBody: req.body ?? {}, userId: req.user!.userId, session: req.user,
       });
       return q.ok ? res.status(q.status).json(q.body) : res.status(q.status).json({ error: q.error, ...(q.code ? { code: q.code } : {}) });
     }

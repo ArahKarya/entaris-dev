@@ -8,7 +8,7 @@ import { prisma } from '../lib/prisma';
 import type { SearchScope } from '../routes/searchScope';
 import { escapeLike, isInflowPaymentType } from './paymentList';
 import { listedWhere, type ViewerCtx } from './paymentRequestRules';
-import { loadViewerCtx } from './paymentRequestViewer';
+import { paymentRequestViewer } from './paymentRequestViewer';
 
 export interface SearchHit {
   type: string;
@@ -198,7 +198,7 @@ export async function globalSearch(
   q: string,
   limit: number,
 ): Promise<SearchHit[]> {
-  const viewer = await loadViewerCtx(user);
+  const viewer = await paymentRequestViewer(user);
   const groups = await Promise.all(
     SOURCES.filter((source) => scope[source.scope]).map((source) => searchSource(source, q, limit, viewer)),
   );

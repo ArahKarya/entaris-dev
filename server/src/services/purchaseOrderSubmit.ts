@@ -7,6 +7,7 @@ import { checkPurchaseOrderClosable, checkPurchaseOrderEditable } from './purcha
 import { purchaseInvoicesOfPoWhere } from './purchaseInvoiceLinks';
 import { lockPurchaseOrder } from './purchasing/purchaseOrderLocks';
 import { snapshotRequiredRoleInTx } from './approvalAuthority';
+import { requestOriginInTx, type RequestSession } from './approvalOrigin';
 import {
   checkPurchaseOrderCancellable,
   checkPurchaseOrderDeletable,
@@ -120,6 +121,7 @@ export async function submitPurchaseOrderInTx(
   tx: Tx,
   body: SubmitPurchaseOrderInput,
   userId: string,
+  session?: RequestSession,
 ) {
   const parsedDate = new Date(body.date);
   if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
@@ -151,7 +153,7 @@ export async function submitPurchaseOrderInTx(
   );
 
   if (body.saveAs === 'draft') return { ...po, approvalRequestId: null };
-  const { po: submitted, approvalRequest } = await submitPurchaseOrderDraftInTx(tx, po.id, userId);
+  const { po: submitted, approvalRequest } = await submitPurchaseOrderDraftInTx(tx, po.id, userId, session);
   return { ...submitted, approvalRequestId: approvalRequest?.id ?? null };
 }
 
@@ -162,7 +164,7 @@ export async function submitPurchaseOrderInTx(
  * PO becomes Submitted ("Dipesan") immediately. Rule-based for every role
  * (Admin included) — the rule itself is the policy.
  */
-export async function submitPurchaseOrderDraftInTx(tx: Tx, poId: string, userId: string) {
+export async function submitPurchaseOrderDraftInTx(tx: Tx, poId: string, userId: string, session?: RequestSession) {
   const po = await tx.purchaseOrder.findUnique({ where: { id: poId } });
   if (!po) throw new BusinessError('PO tidak ditemukan.');
   const check = checkPurchaseOrderSubmittable(po);
@@ -194,6 +196,7 @@ export async function submitPurchaseOrderDraftInTx(tx: Tx, poId: string, userId:
       requestedBy: userId,
       requiredRole: await snapshotRequiredRoleInTx(tx, 'PurchaseOrder', grandTotal),
       status: 'Pending',
+      ...(await requestOriginInTx(tx, session, userId)),
     },
   });
   const updated = await tx.purchaseOrder.update({

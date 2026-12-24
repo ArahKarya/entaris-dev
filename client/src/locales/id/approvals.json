@@ -235,6 +235,18 @@
     "requesterFallback": "pengaju",
     "runNote": "Saat disetujui, permintaan dijalankan sebagai {{actor}} (hak akses perannya + aturan persetujuan normal). Ditolak = tidak ada yang dijalankan."
   },
+  "origin": {
+    "submitted": "Diajukan lewat AIRA",
+    "aira_mati": "AIRA sedang dimatikan.",
+    "token_dicabut": "Token AIRA yang mengajukan ini sudah dicabut.",
+    "tool_mati": "Tool AIRA yang dipakai untuk mengajukan ini sudah dimatikan.",
+    "pengaju_nonaktif": "Akun pengaju sudah dinonaktifkan.",
+    "akses_dicabut": "Akses AIRA pengaju sudah dicabut.",
+    "baca_saja": "Level AIRA pengaju sekarang Baca saja.",
+    "note": "Periksa apakah permintaan ini masih diinginkan sebelum menyetujuinya.",
+    "held": "Belum bisa disetujui karena pengaman yang dinyalakan Admin di Pengaturan > AIRA (MCP). Permintaan ini masih bisa ditolak.",
+    "unreadable": "Pilihan pengaman AIRA sedang tidak terbaca, jadi permintaan ini belum bisa disetujui. Coba lagi sebentar."
+  },
   "comparison": {
     "loading": "Memuat perbandingan…",
     "unavailable": "Data perbandingan tidak tersedia untuk pengajuan ini.",

@@ -21,6 +21,7 @@ export interface TokenPayload {
    */
   via?: 'mcp' | 'demo';
   mcpToken?: string;
+  mcpTokenId?: string;
   mcpChannel?: string;
   mcpTool?: string;
   mcpApprovalId?: string;

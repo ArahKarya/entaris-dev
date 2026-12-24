@@ -21,11 +21,13 @@ import { effectiveTools } from '../../ai/registry';
 import { decideCall } from '../../mcp/toolAccess';
 import { AIRA_TIERS } from '../../mcp/constants';
 import { queueApproval } from '../../services/approvalGate';
+import { submitPurchaseOrderInTx } from '../../services/purchaseOrderSubmit';
 import { AIRA_SWITCHES } from '../../services/airaSwitches';
 import { GUARD_PROBES, NOW_DIRECT_ON_STANDARD, PARITY_TOOLS, decisionBefore, type GuardWorld, type ParityKind, type ParitySetting } from '../helpers/airaParityMatrix';
 import { McpHarness, airaAccountant, airaAdmin, answerOf, inRollback, mcpToken, type McpAnswer, type Person } from '../helpers/mcpHarness';
 import { createPaymentFlowWorld, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { piServiceLine } from '../helpers/purchaseFlowFixture';
+import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, setCutoverDay } from '../helpers/reportFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -46,7 +48,7 @@ const purchase = (w: PaymentFlowWorld, rate: number) => ({
   date: DAY, partyId: w.supplierA.id, items: [piServiceLine(w.accounts.expense.id, { itemName: 'IT-13K1 jasa', rate, timbanganDiterima: 1 })],
 });
 
-function ran(answer: McpAnswer, status = 201) {
+function ran(answer: McpAnswer, status: number | string = 201) {
   expect(answer.isError, answer.text).toBe(false);
   expect(answer.body, answer.text).toMatchObject({ ok: true, status });
   return answer.body.data;
@@ -154,6 +156,26 @@ d.each([['guard options never set', false], ['P12: every guard option on, then o
     });
   }, 170_000);
 
+  it('P2: appr_request_create makes the request without a document id, and for a document the role has no right to', async () => {
+    await run(toggled, async (tx) => {
+      await createPaymentFlowWorld(tx, Y);
+      const { userId, role } = await createCapUser(tx, [], { perms: { approvals: 'edit' } });
+      await tx.user.update({ where: { id: userId }, data: { airaEnabled: true, airaTier: 'direct' } });
+      const token = await mcpToken({ userId, role });
+      const type = await tx.paymentRequestType.create({ data: { code: `P2-${Date.now()}`, name: 'IT-13C1b', kind: 'OTHER' } });
+      const own = await tx.paymentRequest.create({ data: { number: `P2-${Date.now()}`, requesterId: userId, typeId: type.id, payeeName: 'IT', purpose: 'IT-13C1b', totalAmount: 5_000_000 } });
+      const po = await submitPurchaseOrderInTx(tx, { date: DAY, saveAs: 'draft', items: [{ itemName: 'IT-13C1b', quantity: 9, unit: 'pcs', estimatedRate: 1_000_000 }] }, userId);
+      await tx.approvalRequest.updateMany({ where: { status: 'Pending' }, data: { status: 'Rejected' } });
+      for (const documentType of ['PaymentRequest', 'PurchaseOrder']) await tx.approvalRule.create({ data: { documentType, minAmount: 1_000_000, requiredRole: role } });
+
+      for (const args of [
+        { documentType: 'PurchaseOrder', documentNumber: 'IT-13C1b', amount: 9_000_000 },
+        { documentType: 'PurchaseOrder', documentId: po.id, amount: 9_000_000 },
+        { documentType: 'PaymentRequest', documentId: own.id, amount: 5_000_000 },
+      ]) expect(ran(await mcp.call(token, 'appr_request_create', args))).toMatchObject({ required: true, request: { status: 'Pending', requestedBy: userId } });
+    });
+  }, 60_000);
+
   it('P3, P8, P9: an Accountant gets the document request of the route (202), 25 in a row, approvable without the token or AIRA', async () => {
     await run(toggled, async (tx) => {
       const w = await createPaymentFlowWorld(tx, Y);
@@ -172,9 +194,12 @@ d.each([['guard options never set', false], ['P12: every guard option on, then o
 
       const approver = await airaAdmin(tx, 'read');
       const approve = (id: string) => mcp.api(approver, 'POST', `/approvals/requests/${id}/approve`, {});
+      const warnedOf = async (id: string) => (await mcp.api(approver, 'GET', `/approvals/requests/${id}`)).body.originWarnings.map((o: { code: string }) => o.code);
       await tx.mcpToken.update({ where: { id: token.id }, data: { revokedAt: new Date() } });
+      expect(await warnedOf(ids[0])).toEqual(['token_dicabut']);
       expect((await approve(ids[0])).body).toMatchObject({ ok: true, status: 'Approved' });
       await tx.aiSetting.updateMany({ data: { agenticEnabled: false } });
+      expect(await warnedOf(ids[1])).toEqual(['aira_mati', 'token_dicabut']);
       expect((await approve(ids[1])).body).toMatchObject({ ok: true, status: 'Approved' });
       expect(await tx.purchaseInvoice.count({ where: { partyId: w.supplierA.id } })).toBe(2);
     });

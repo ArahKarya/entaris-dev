@@ -14,6 +14,7 @@ import { previewPurchaseReturnInTx, submitPurchaseReturnInTx } from '../services
 import { cancelPurchaseReturnInTx } from '../services/purchaseReturnCancel';
 import { purchaseReturnEligible } from '../services/purchaseReturnEligible';
 import { needsApproval, queueApproval, approvalsLink } from '../services/approvalGate';
+import { viaAiraNote, type RequestSession } from '../services/approvalOrigin';
 import { notifyAdmins } from '../services/notificationService';
 import {
   buildPurchaseReturnWhere,
@@ -96,13 +97,14 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-async function notifyQueued(requestId: string, userId: string): Promise<void> {
+async function notifyQueued(requestId: string, session: RequestSession): Promise<void> {
+  const { userId } = session;
   const requester = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } });
   const link = approvalsLink(requestId);
   await notifyAdmins({
     type: 'approval_pending',
     title: '🔔 Persetujuan: Retur Pembelian',
-    message: `Retur Pembelian dari ${requester?.fullName ?? 'staf'} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+    message: `Retur Pembelian dari ${requester?.fullName ?? 'staf'}${viaAiraNote(session)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
     metadata: { kind: 'approval', requestId, documentType: 'PurchaseReturn' },
     excludeUserId: userId,
   });
@@ -123,10 +125,11 @@ router.post('/', async (req: AuthRequest, res) => {
           payload: body,
           amount: preview.amount.toNumber(),
           requestedBy: req.user!.userId,
+          session: req.user,
           label: `Retur Pembelian ${preview.sourceNumber} (menunggu approval)`,
         });
       });
-      await notifyQueued(request.id, req.user!.userId);
+      await notifyQueued(request.id, req.user!);
       return res.status(202).json({ pendingApproval: true, request, message: 'Retur menunggu persetujuan manajer sebelum diproses.' });
     }
     const result = await prisma.$transaction(
