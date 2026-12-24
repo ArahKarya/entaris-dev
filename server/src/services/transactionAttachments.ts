@@ -3,9 +3,9 @@
 import type { TransactionAttachment } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { BusinessError } from '../utils/errors';
-import { detectMimeFromMagicBytes, saveAttachment } from '../utils/fileStorage';
+import { detectMimeFromMagicBytes } from '../utils/fileStorage';
 import type { AttachmentRefType } from './attachmentAccess';
-import { cleanFileName, type IncomingPrFile } from './paymentRequestAttachments';
+import { cleanFileName, storeAndRecord, type AttachmentAudit, type IncomingPrFile } from './paymentRequestAttachments';
 
 export const TX_MAX_FILE_SIZE = 5 * 1024 * 1024;
 export const TX_MAX_FILES_PER_DOCUMENT = 5;
@@ -79,6 +79,7 @@ export async function addTransactionAttachments(
   referenceId: string,
   uploadedBy: string,
   files: IncomingTxFile[],
+  audit?: AttachmentAudit<TransactionAttachment>,
 ): Promise<TransactionAttachment[]> {
   if (files.length === 0) throw new BusinessError('Tidak ada file yang diupload.');
   const existing = await prisma.transactionAttachment.count({ where: { referenceType, referenceId } });
@@ -96,9 +97,8 @@ export async function addTransactionAttachments(
   }
   const out: TransactionAttachment[] = [];
   for (const f of files) {
-    const saved = await saveAttachment(f.buffer, f.originalname, f.mimetype);
     out.push(
-      await prisma.transactionAttachment.create({
+      await storeAndRecord(f, (db, saved) => db.transactionAttachment.create({
         data: {
           referenceType,
           referenceId,
@@ -109,7 +109,7 @@ export async function addTransactionAttachments(
           filePath: saved.filePath,
           uploadedBy,
         },
-      }),
+      }), ({ storedName }) => prisma.transactionAttachment.findFirst({ where: { referenceType, referenceId, storedName } }), audit),
     );
   }
   return out;

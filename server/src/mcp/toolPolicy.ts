@@ -51,9 +51,9 @@ const CONTROL_ARGS: Readonly<Record<string, HumanOnlyLock & { arg: string }>> = 
   coa_create: { arg: 'mapAsCash', option: 'kendali_oleh_orang', screen: '/coa' },
 };
 
-/** Write tools that ran at once on level Standar before these classes: they make a draft or a pending request. */
+/** Write tools that ran at once on level Standar before these classes: they make a draft or a pending request. att_upload_link is newer and does what att_upload does. */
 const DRAFT_TOOLS = names(`
-  appr_request_create appr_resubmit att_upload crm_activity_create crm_contact_create crm_contact_update crm_followup_settle crm_party_profile_update
+  appr_request_create appr_resubmit att_upload att_upload_link crm_activity_create crm_contact_create crm_contact_update crm_followup_settle crm_party_profile_update
   ga_veh_create_service_request ga_veh_create_tax_request gm_wo_create gmr_create gmr_create_from_wo gmr_submit gmr_update inq_create inq_update
   opn_draft_create opn_draft_discard opn_draft_update
   kas_buat_draft_dari_baris kas_draft_buang kas_draft_tambah_baris kas_draft_ubah_baris kas_draft_ubah_header
@@ -95,6 +95,12 @@ const PLAIN_TOOLS: ReadonlySet<string> = new Set(names(`
   prod_proc_create prod_proc_update proforma_delete proforma_link quot_delete quot_link si_update
   stf_mark_printed stf_update tdn_link wh_create wh_update
 `));
+
+/**
+ * Write tools that only serve through their answer, which is a secret. An approval runs the call later and
+ * keeps that answer redacted, so a request for one would be approved and give the agent nothing.
+ */
+const ANSWER_ONLY_TOOLS: ReadonlySet<string> = new Set(['att_upload_link']);
 
 /** Class of a write tool. A critical tool is never bebas or biasa, whatever the lists say. */
 export function toolClass(tool: Pick<EffectiveTool, 'name' | 'risk'>): ToolClass {
@@ -159,7 +165,7 @@ export type PolicyVerdict =
   /** `heldBy`: it waits only because of this option, so a person decides it, never an agent. */
   /** `brief`: a group chat gets the answer cut down (mcp/groupAnswer.ts). */
   | { decision: 'execute' | 'queue'; brief?: true; awaitsDocument?: true; confirmSelf?: true; heldBy?: AiraSwitchKey }
-  | { decision: 'deny'; reason: 'tier' | 'toolset' | 'group' }
+  | { decision: 'deny'; reason: 'tier' | 'toolset' | 'group' | 'answer_not_deliverable' }
   | { decision: 'deny'; reason: 'human_only'; lock: HumanOnlyLock };
 
 const NO_GUARDS: ReadonlySet<AiraSwitchKey> = new Set();
@@ -182,7 +188,10 @@ export function decideTool({ tool, pinned, airaTier, groupFloor, documentApprova
   // A group chat stays as it was: there such a call waits for AIRA first.
   const awaitsDocument = !!documentApproval && !groupFloor;
   // 5 (the approval of the document is the one must_approve asks for)
-  if (pinned && tool.tier === 'must_approve') return awaitsDocument ? { decision: 'execute', awaitsDocument } : { decision: 'queue' };
+  if (pinned && tool.tier === 'must_approve') {
+    if (ANSWER_ONLY_TOOLS.has(tool.name)) return { decision: 'deny', reason: 'answer_not_deliverable' };
+    return awaitsDocument ? { decision: 'execute', awaitsDocument } : { decision: 'queue' };
+  }
   const free = toolClass(tool) === 'bebas' && !(groupFloor && LIGHT_STEPS.has(tool.name));
   // 5a (a cloud connection, or a token limited to this level): nothing below counts, so neither does the setting 'auto'
   if (maxTier === CONFIRM_LEVEL) {

@@ -2,11 +2,11 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-19 tool (read 15, write 3, critical 1)
+20 tool (read 15, write 4, critical 1)
 
 ## Tujuan
 
-Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, notifikasi pribadi, pencarian universal, profil perusahaan, diagnostik integritas data (health check), dan metadata lampiran. Hampir semuanya read-only. Fungsi administratif yang berbahaya (login, user/role, backup, reset data, konfigurasi AI/Telegram, impor massal) sengaja TIDAK tersedia sebagai tool; lihat bagian "Yang sengaja tidak dibuka" dan `DENYLIST.md`.
+Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, notifikasi pribadi, pencarian universal, profil perusahaan, diagnostik integritas data (health check), dan lampiran dokumen. Hampir semuanya read-only. Fungsi administratif yang berbahaya (login, user/role, backup, reset data, konfigurasi AI/Telegram, impor massal) sengaja TIDAK tersedia sebagai tool; lihat bagian "Yang sengaja tidak dibuka" dan `DENYLIST.md`.
 
 ## ALUR BISNIS
 
@@ -23,11 +23,13 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 | Cek integritas data | `hc_run`, `hc_preview` | read | modul `audit` (view; default Admin) |
 | Lampiran dokumen: daftar dan unduh | `att_list`, `att_counts`, `att_invoice_related`, `att_download_link` | read | izin lihat modul dokumen induknya |
 | Melampirkan berkas | `att_upload` | write | izin edit modul dokumen induknya |
+| Ambil isi lampiran | `att_download_link` | read | lihat dokumen induk |
+| Lampirkan berkas ke dokumen | `att_upload` (sampai ±180 KB, atau dari panel chat), `att_upload_link` (sampai 5 MB) | write | edit dokumen induk |
 
 ### Jejak Audit
 
 - Middleware `auditTrail` mencatat otomatis mutasi (`POST`, `PUT`, `PATCH`, `DELETE`) dari user yang login yang BERHASIL (status 2xx) dan dijawab dengan JSON; baris audit ditulis sebelum respons dikirim. Percobaan yang ditolak (4xx) atau gagal (5xx) tidak tercatat. Bila penulisan baris audit gagal, transaksinya tetap berhasil dan kegagalan dicatat di log server dengan request id. Reset data dan restore backup hanya dicatat di log server (beserta nama cadangan pengamannya), bukan di jejak audit. Baris audit tidak bisa diubah atau dihapus (trigger database). Satu baris berisi: `userId` (+ nama/email), `action` (`CREATE` untuk POST, `UPDATE` untuk PUT/PATCH, `DELETE`), `entityType` (segmen pertama URL, mis. `sales`, `purchase`, `payments`, `payment-requests`), `entityId` (id dari respons, atau dari snapshot sebelum perubahan, atau `N/A`), `oldValues` (snapshot sebelum perubahan untuk dokumen/master terdaftar), `newValues` (isi respons), `ipAddress`, `userAgent`, `createdAt`.
-- Nilai rahasia (password, token, service token, bot token, dsb.) di-redact menjadi `[REDACTED]` sebelum disimpan.
+- Nilai rahasia (password, token, service token, bot token, dsb.) di-redact menjadi `[REDACTED]` sebelum disimpan, begitu juga tiket di tautan unduh dan unggah berkas.
 - `audit_list` memfilter `userId`, `action`, `entityType`, `search` (ID entitas), `startDate`/`endDate`; paging default 50, maks. 200; urut terbaru. `audit_facets` memberi pilihan nilai filter; `audit_summary` menghitung per aksi dengan filter yang sama.
 - Pembacaan (GET) tidak dicatat. Aksi AIRA lewat tool juga tercatat sebagai mutasi biasa pada user yang diwakili.
 - Karena `entityType` berasal dari URL, penelusuran dokumen tertentu paling mudah dengan `search=<id dokumen>`.
@@ -95,7 +97,11 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 - `att_list(referenceType, referenceId)`: metadata berkas yang melekat pada satu dokumen. Jenis referensi yang diizinkan saat unggah: `payment`, `journal`, `purchase_invoice`, `sales_invoice`, `sales_order`, `delivery_order`, `goods_receipt`, `approval_request`, dan beberapa lainnya.
 - `att_counts`: jumlah lampiran per daftar ID (POST hanya karena membawa array; tidak mengubah data, di katalog `safeNonGet`).
 - `att_invoice_related(type=sales|purchase, id)`: lampiran faktur + bukti pembayaran/deposit yang dialokasikan ke faktur itu.
-- `att_upload` melampirkan satu berkas; isi yang dibawa langsung paling besar sekitar 180 KB, lampiran panel chat sampai 5 MB. `att_download_link` memberi tautan unduh 5 menit, sekali pakai. Menghapus lampiran tidak tersedia sebagai tool. Respons metadata juga memuat path internal berkas; abaikan, jangan diteruskan ke pengguna akhir.
+- `att_upload` melampirkan satu berkas; isi yang dibawa langsung paling besar sekitar 180 KB, lampiran panel chat sampai 5 MB.
+- `att_upload_link(referenceType, referenceId, fileName, mimeType)`: untuk foto nota atau PDF yang terlalu besar bagi `att_upload`. Jawabannya url yang berlaku 5 menit dan sekali pakai; kirim isi berkas mentah ke sana dengan HTTP PUT. Berkas baru terlampir sesudah unggahan dijawab 201. Unggahan yang ditolak (terlalu besar, jenis salah, terputus) tidak menyimpan apa pun dan url yang sama masih bisa dicoba selama belum kedaluwarsa. Bila jawabannya tidak sampai atau berupa 410 (`UPLOAD_LINK_USED`), berkasnya mungkin sudah terlampir: periksa `att_list` dulu, jangan langsung meminta tautan baru. Tautan mengikuti setelan Admin untuk `att_upload` (pengajuan pembayaran: `payreq_attachment_add`). Tool ini tidak bisa lewat persetujuan: bila disetel wajib disetujui, jawabannya `UPLOAD_LINK_NOT_DELIVERABLE` dan pengguna mengunggah sendiri di layar Entaris. Juga untuk bukti pengajuan pembayaran: `referenceType` `payment_request` atau `payment_request_settlement`.
+- Saat berkas datang, izin diperiksa ulang: AIRA menyala, token belum dicabut, Akses AIRA dan level pengguna, dan izin edit dokumennya. Unggahan yang berhasil tercatat di Jejak Audit dengan `via` = `mcp`.
+- `att_download_link(attachmentId)`: url unduh yang berlaku 5 menit, sekali pakai.
+- Menghapus lampiran dokumen tidak tersedia sebagai tool. Respons metadata juga memuat path internal berkas; abaikan, jangan diteruskan ke pengguna akhir.
 
 ### Yang sengaja tidak dibuka
 
@@ -129,6 +135,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 | [`att_invoice_related`](#att_invoice_related) | read | - | `GET /api/attachments/invoice/:type/:id/related` |
 | [`att_list`](#att_list) | read | - | `GET /api/attachments/:referenceType/:referenceId` |
 | [`att_upload`](#att_upload) | write | ya | `POST /api/attachments/json` |
+| [`att_upload_link`](#att_upload_link) | write | ya | `POST /api/attachments/upload-link` |
 | [`audit_facets`](#audit_facets) | read | - | `GET /api/audit-logs/facets` |
 | [`audit_get`](#audit_get) | read | - | `GET /api/audit-logs/:id` |
 | [`audit_list`](#audit_list) | read | - | `GET /api/audit-logs` |
@@ -322,7 +329,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 ### att_upload
 
-**Ringkasan:** Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB, maks. 5 berkas per dokumen) ke dokumen transaksi apa pun. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, approval_request. Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas). Jenis berkas ditentukan dari isi, bukan nama. Izin = edit pada modul dokumen induk. Untuk pengajuan pembayaran pakai payreq_attachment_add.
+**Ringkasan:** Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB, maks. 5 berkas per dokumen) ke dokumen transaksi apa pun. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, approval_request. Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas; lebih besar pakai att_upload_link). Jenis berkas ditentukan dari isi, bukan nama. Izin = edit pada modul dokumen induk. Untuk pengajuan pembayaran pakai payreq_attachment_add.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
@@ -377,9 +384,70 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 - 400: File tidak dikenali sebagai JPG/PNG/WebP/PDF
 - 400: Ukuran file maksimal 5 MB
 - 400: pengajuan tidak bisa diedit
-- 413: body MCP > 256 KB (pakai lampiran chat)
+- 413: body MCP > 256 KB (pakai att_upload_link atau lampiran chat)
 
 **Tool terkait:** [`att_list`](#att_list), [`att_counts`](#att_counts), [`att_download_link`](#att_download_link), [`payreq_attachment_add`](pengajuan-pembayaran.md#payreq_attachment_add)
+
+### att_upload_link
+
+**Ringkasan:** Buat TAUTAN UNGGAH untuk melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB) ke satu dokumen. Pakai ini untuk foto nota atau PDF di atas ±180 KB yang tidak muat di att_upload / payreq_attachment_add. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Kirim isi berkas mentah ke url itu dengan HTTP PUT tanpa header otorisasi (bukan formulir, bukan base64); jawaban 201 memuat id lampirannya, dan baru saat itu berkas terlampir. Url hanya ditampilkan sekali: bila hilang, minta tautan baru dengan idempotencyKey baru. Bila jawaban unggahannya tidak sampai atau berupa 410, periksa att_list (pengajuan pembayaran: payreq_get) sebelum mengirim lagi. Izin = edit pada modul dokumen induk (pengajuan pembayaran: hanya pengajunya, selama masih bisa diedit), diperiksa saat tautan dibuat DAN saat berkas datang.
+
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
+- **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
+- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `attachments` / `edit`)
+- **Catatan akses:** Hanya untuk agen (panggilan lewat token MCP). Saat berkas datang diperiksa ulang: AIRA menyala, token belum dicabut, Akses AIRA dan level pengguna, dan izin edit dokumen induk. Tidak bisa lewat persetujuan: bila Admin menyetel tool ini ke wajib disetujui, panggilannya ditolak (UPLOAD_LINK_NOT_DELIVERABLE), karena tautannya tidak bisa dikirim ke agen sesudah disetujui.
+- **Handler:** `POST /api/attachments/upload-link` (src/routes/attachmentLinks.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `referenceType` | body | enum: `payment`, `journal`, `purchase_invoice`, `sales_invoice`, `sales_order`, `delivery_order`, `goods_receipt`, `quotation`, `proforma_invoice`, `purchase_order`, `sales_return`, `purchase_return`, `stock_transfer`, `stock_opname`, `production_run`, `fixed_asset`, `approval_request`, `payment_request`, `payment_request_settlement` | ya | Jenis dokumen induk: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, approval_request, payment_request, payment_request_settlement (bukti pertanggungjawaban uang muka). |
+| `referenceId` | body | `string` | ya | ID dokumen induk (UUID). |
+| `fileName` | body | `string` | ya | Nama berkas yang tampil di Entaris, mis. nota-bensin.jpg. |
+| `mimeType` | body | enum: `image/jpeg`, `image/png`, `image/webp`, `application/pdf` | ya | Jenis berkas; harus cocok dengan isinya, kalau tidak unggahan ditolak. |
+| `fileSize` | body | `number` | tidak | Ukuran berkas dalam byte. Bila diisi menjadi batas tautan ini; kosong = 5 MB. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "att_upload_link",
+  "args": {
+    "referenceType": "payment",
+    "referenceId": "<id>",
+    "fileName": "<fileName>",
+    "mimeType": "image/jpeg"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "data": "<{url, method:PUT, fileName, mimeType, maxBytes, expiresInSeconds, oneTimeUse, warning?}. u>"
+}
+```
+
+**Isi hasil:** {url, method:PUT, fileName, mimeType, maxBytes, expiresInSeconds, oneTimeUse, warning?}. url sudah absolut bila PUBLIC_BASE_URL terisi. Foto disimpan dalam ukuran yang diperkecil (WebP).
+
+**Efek pembukuan/stok:** Tidak ada efek GL/stok; tautan hanya bisa menambah satu lampiran pada dokumen itu.
+
+**Teks konfirmasi:** Buat tautan unggah berkas {fileName} untuk {referenceType} {referenceId}?
+
+**Error umum**
+
+- 400: Ukuran file maksimal 5 MB
+- 403: Akses ditolak: Tidak memiliki izin
+- 404: dokumen induk tidak ditemukan
+- Saat mengunggah: 401 UPLOAD_LINK_INVALID (kedaluwarsa), 410 UPLOAD_LINK_USED, 413 UPLOAD_TOO_LARGE, 415 UPLOAD_NOT_RAW, 400 UPLOAD_TYPE_MISMATCH, 403/503 UPLOAD_NOT_ALLOWED
+- 403 UPLOAD_LINK_NOT_DELIVERABLE: Admin menyetel tool ini ke wajib disetujui; minta pengguna mengunggah di layar Entaris
+
+**Tool terkait:** [`att_upload`](#att_upload), [`payreq_attachment_add`](pengajuan-pembayaran.md#payreq_attachment_add), [`att_list`](#att_list), [`att_download_link`](#att_download_link)
 
 ### audit_facets
 

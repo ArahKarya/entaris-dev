@@ -23,10 +23,13 @@ import { CAPABILITY_KEYS, MODULE_KEYS } from '../../constants/modules';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import approvalsRouter from '../../routes/approvals';
+import attachmentLinksRouter from '../../routes/attachmentLinks';
+import attachmentsRouter from '../../routes/attachments';
 import cashBookDraftsRouter from '../../routes/cashBookDrafts';
 import coaRouter from '../../routes/coa';
 import customerDepositsRouter from '../../routes/customerDeposits';
 import deliveryOrdersRouter from '../../routes/deliveryOrders';
+import filesRouter from '../../routes/files';
 import fiscalYearsRouter from '../../routes/fiscalYears';
 import maintenanceRouter from '../../routes/ga/maintenance';
 import fixedAssetsRouter from '../../routes/fixedAssets';
@@ -125,6 +128,8 @@ const ROUTES: readonly ApiMount[] = [
   ['/inventory', open, inventoryRouter],
   ['/proforma-invoices', requirePerm('proforma_invoice'), proformaInvoicesRouter],
   ['/ga/maintenance', requirePerm('ga_maintenance'), maintenanceRouter],
+  ['/attachments', open, attachmentLinksRouter],
+  ['/attachments', open, attachmentsRouter],
   ['/ga/material-requests', requirePerm('ga_material_request'), materialRequestRouter],
   ['/ga/vehicle', requirePerm('ga_vehicle'), vehicleRouter],
   ['/ai/config', requirePerm('settings'), aiConfigRouter],
@@ -172,6 +177,7 @@ export class McpHarness {
     app.use('/oauth', oauthEndpoints);
     app.use('/.well-known', wellKnownNotFound);
     app.use(express.json({ limit: '5mb' }));
+    app.use('/api/files', filesRouter);
     app.use('/api', authMiddleware);
     app.use('/api', (req, res, next) => this.breakAnswer(req, res, next));
     app.use('/api', auditTrailMiddleware, idempotencyMiddleware);

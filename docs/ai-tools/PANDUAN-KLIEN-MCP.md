@@ -68,7 +68,7 @@ Ini hanya tampilan. Tool yang tidak tampil tetap bisa dipanggil dengan namanya a
 
 ### Mode ringkas (compact)
 
-`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->547<!--/--> definisi (ratusan KB), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, `baca_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. `baca_tool({tool,args})` hanya menjalankan tool baca dan bertanda `readOnlyHint: true`, jadi klien yang meminta izin per tool bisa mengizinkan semua bacaan sekaligus. Tool tulis dan kritis ditolak di sana (`READ_TOOL_ONLY`), juga untuk level Langsung; panggil lewat `panggil_tool({tool,args})`, yang menerima keduanya. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
+`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->548<!--/--> definisi (ratusan KB), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, `baca_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. `baca_tool({tool,args})` hanya menjalankan tool baca dan bertanda `readOnlyHint: true`, jadi klien yang meminta izin per tool bisa mengizinkan semua bacaan sekaligus. Tool tulis dan kritis ditolak di sana (`READ_TOOL_ONLY`), juga untuk level Langsung; panggil lewat `panggil_tool({tool,args})`, yang menerima keduanya. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
 
 `cari_tool` menerima permintaan sehari-hari dalam bahasa Indonesia atau Inggris, mis. "buat faktur penjualan". Yang dibandingkan kata utuh beserta padanannya (faktur = invoice, pemasok = supplier); yang disebut lebih dulu dan yang ada di nama tool berbobot lebih besar. Imbuhan, bahasa obrolan ("batalin SJ"), singkatan (SO, PO, STT, SJ, PI), dan salah ketik satu huruf dikenali; tanpa kata kerja, jumlah ("8 ton") dibaca sebagai mencatat dan waktu ("bulan ini") sebagai melihat. Beberapa jenis kalimat dibaca utuh: keputusan pelanggan atas penawaran, dokumen untuk diteruskan ("minta file invoice"), data baru beserta rinciannya, kewajiban yang akan datang, dan bahan yang menjadi hasil produksi. Pencarian bisa meleset: bila tool yang dicari tidak ada di hasil teratas, sebut tindakan dan nama dokumennya atau isi `toolset`. Hanya 500 karakter pertama dari `query` yang dibaca; bila terpotong, `hint` menyebutkannya.
 
@@ -260,6 +260,39 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 
 `sign()` memakai `uuidgen`/`openssl` (macOS/Linux). Setiap `$(sign)` membuat nonce baru; mengulang header yang sama akan ditolak (`actor_nonce_replayed`).
 
+### Mengirim foto atau PDF (`att_upload_link`)
+
+Body `/mcp` dibatasi 256 KB, jadi berkas di atas ±180 KB dikirim lewat tautan:
+
+1. Panggil `att_upload_link` dengan `referenceType`, `referenceId`, `fileName`, `mimeType` (dan `fileSize` dalam byte bila tahu). Hasilnya `data.url`, berlaku 5 menit dan sekali pakai. Bila `PUBLIC_BASE_URL` di server kosong, url-nya relatif: tambahkan `ENTARIS_URL` di depannya.
+2. Kirim **isi berkas mentah** ke url itu, tanpa header Authorization, bukan formulir dan bukan base64:
+
+```bash
+curl -T nota.jpg "$URL_UNGGAH"
+```
+
+3. `201` = terlampir (jawaban memuat `id` lampiran). Bila jawabannya tidak sampai (koneksi putus, waktu habis), berkasnya mungkin sudah terlampir: periksa dengan `att_list` (pengajuan pembayaran: `payreq_get`) sebelum mengirim lagi atau meminta tautan baru. Hal yang sama berlaku untuk dua jawaban ini:
+
+| Jawaban | Arti |
+|---|---|
+| `410 UPLOAD_LINK_USED` | tautan sudah menerima berkas, atau unggahan lain ke tautan ini masih berjalan |
+| `503 UPLOAD_UNCERTAIN` | database terputus saat menyimpan; hasilnya belum pasti |
+
+Jawaban lain berarti berkas itu tidak tersimpan:
+
+| Jawaban | Arti |
+|---|---|
+| `400 UPLOAD_TYPE_MISMATCH` | isi berkas bukan `mimeType` yang diminta (minta tautan baru), atau gambarnya rusak atau terpotong |
+| `401 UPLOAD_LINK_INVALID` | tautan salah atau lewat 5 menit; minta tautan baru |
+| `403 UPLOAD_NOT_ALLOWED` | token dicabut, Akses AIRA atau levelnya berubah sejak tautan dibuat; atau Admin mematikan atau mewajibkan persetujuan untuk tool ini, `att_upload`, atau `payreq_attachment_add` |
+| `413 UPLOAD_TOO_LARGE` | lebih besar dari `maxBytes` (paling besar 5 MB); kecilkan berkasnya |
+| `415 UPLOAD_NOT_RAW` | dikirim sebagai formulir atau JSON |
+| `503 UPLOAD_NOT_ALLOWED` | AIRA sedang dimatikan Admin, atau pilihan pengamannya sedang tidak terbaca |
+
+Tool ini tidak pernah menjadi permintaan persetujuan, karena tautannya tidak bisa dikirim ke agen sesudah disetujui. Bila Admin menyetelnya ke wajib disetujui, tool ini tidak ada di `tools/list` dan panggilannya langsung ditolak dengan `UPLOAD_LINK_NOT_DELIVERABLE`: minta pengguna mengunggah berkasnya di layar Entaris.
+
+Tautan adalah kredensial sementara: jangan ditampilkan ke pengguna atau ditulis ke log.
+
 ## 6. Alur persetujuan (uji akhir)
 
 1. Pengguna level Standar meminta tindakan kritis lewat chat; hasil tool `pending_approval` + teks konfirmasi.
@@ -284,8 +317,8 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `400 group_mixed` | Admin menyalakan pengaman "Chat grup hanya stok dan status dokumen", dan satu kiriman memuat identitas chat grup (`gf: true`) bersama identitas chat pribadi atau identitas yang tidak lengkap; tidak ada yang dijalankan. Kirim panggilan grup dan pribadi dalam permintaan terpisah |
 | `429 token_attempts_limited` | terlalu banyak token tak dikenal dari alamat ini; periksa token di konfigurasi klien. Token yang benar tetap diterima |
 | `429 rate_limited` | lebih dari batas per menit (lihat `Retry-After`); naikkan batas token bila perlu |
-| `413 payload_too_large` | body > 256 KB; kecilkan argumen |
-`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->547<!--/--> definisi (ratusan KB), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
+| `413 payload_too_large` | body > 256 KB; kecilkan argumen. Untuk berkas pakai `att_upload_link` (bagian 5) |
+`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->548<!--/--> definisi (ratusan KB), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
 | Hasil `isError` "Argumen tidak valid" | enum/wajib salah; baca `dokumen_tool` |
 | Hasil `pending_approval` padahal ingin langsung | level `Standar` (kritis dan tulis di luar draf dan langkah ringan selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
 | `IDEMPOTENCY_KEY_REQUIRED` | Admin menyalakan pengaman "Panggilan tulis wajib membawa kunci pengulangan"; kirim `idempotencyKey` baru per transaksi, sama persis saat mengulang |

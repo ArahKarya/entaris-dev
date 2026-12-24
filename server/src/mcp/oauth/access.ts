@@ -48,6 +48,14 @@ export async function standingConnections(mcpTokenIds: readonly string[], now: D
   }));
 }
 
+/** The connection behind this row of mcp_tokens as a call would find it now, for a link made through it (mcp/uploadGate.ts); null once it ended or the feature is off. */
+export async function currentConnection(mcpTokenId: string, now: Date = new Date()): Promise<CloudConnection | null> {
+  const addresses = await cloudAddresses();
+  const grant = addresses && (await prisma.mcpOauthGrant.findFirst({ where: { mcpTokenId, resource: addresses.resource, revokedAt: null, expiresAt: { gt: now } } }));
+  const client = grant && (await findClient(grant.clientId, now));
+  return client?.approvedAt ? { userId: grant.userId, client, level: connectionLevel(grant.scope) } : null;
+}
+
 /** While the feature is off every access token is unknown, also one from before. */
 export async function authenticateAccessToken(raw: string, now: Date): Promise<AccessResult> {
   const addresses = await cloudAddresses();

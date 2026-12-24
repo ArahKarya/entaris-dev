@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { AuthRequest } from './auth';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
-import { redactSecrets } from '../utils/redact';
+import { redactForStorage } from '../utils/redact';
 import { captureBeforeSnapshot } from './auditSnapshot';
 
 // Synchronous audit trail (E7-R11): a 2xx mutation answered with res.json is held until its
@@ -56,7 +56,7 @@ export function buildAuditData(input: AuditInput): Prisma.AuditLogUncheckedCreat
     entityType: segments[0] || 'unknown',
     entityId: bodyId ? String(bodyId) : (before?.id ?? 'N/A'),
     oldValues: (before?.snapshot ?? undefined) as Prisma.InputJsonValue | undefined,
-    newValues: redactSecrets(body) as Prisma.InputJsonValue,
+    newValues: redactForStorage(body) as Prisma.InputJsonValue,
     ipAddress: input.ip,
     userAgent: input.userAgent,
     // Agent (MCP) or demo-generator actions: mark via so the audit trail shows the origin.

@@ -2,11 +2,15 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   FILE_TICKET_TTL_SEC,
   buildDownloadUrl,
+  buildUploadUrl,
   consumeJti,
   fileTicketSecret,
+  releaseJti,
   resetUsedJtiForTests,
   signFileTicket,
+  signUploadTicket,
   verifyFileTicket,
+  verifyUploadTicket,
 } from '../fileTicket';
 
 const SECRET = 'test-secret';
@@ -50,6 +54,23 @@ describe('fileTicket', () => {
   it('jenis tiket tak dikenal ditolak walau tanda tangan benar', () => {
     const t = signFileTicket(SECRET, { ...base, kind: 'lain' as never }, 1000);
     expect(verifyFileTicket(SECRET, t, 1001)).toBeNull();
+  });
+
+  it('tiket unggah membawa token, dokumen, jenis dan ukuran; tidak berlaku untuk unduh, dan sebaliknya', () => {
+    const input = { uid: 'u1', tokenId: 't1', channel: null, refType: 'journal', ref: 'j1', fn: 'nota.jpg', mime: 'image/jpeg', max: 100 };
+    const up = signUploadTicket(SECRET, input, 1000);
+    expect(verifyUploadTicket(SECRET, up, 1001)).toMatchObject({ ...input, kind: 'upload', exp: 1000 + FILE_TICKET_TTL_SEC });
+    expect(verifyUploadTicket(SECRET, up, 1000 + FILE_TICKET_TTL_SEC + 1)).toBeNull();
+    expect(verifyUploadTicket('lain', up, 1001)).toBeNull();
+    expect(verifyFileTicket(SECRET, up, 1001)).toBeNull();
+    expect(verifyUploadTicket(SECRET, signFileTicket(SECRET, base, 1000), 1001)).toBeNull();
+    expect(buildUploadUrl('T', { PUBLIC_BASE_URL: 'https://erp.contoh.id/' } as NodeJS.ProcessEnv).url).toBe('https://erp.contoh.id/api/files/ul/T');
+  });
+
+  it('jti yang dilepas bisa dipakai lagi', () => {
+    expect(consumeJti('j1', 2000, 1000)).toBe(true);
+    releaseJti('j1');
+    expect(consumeJti('j1', 2000, 1000)).toBe(true);
   });
 
   it('jti hanya bisa dipakai sekali', () => {

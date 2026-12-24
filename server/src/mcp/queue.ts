@@ -12,7 +12,7 @@ import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
 import { canRunOwnRequests, HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
 import { notifyApprovers, notifyUsers } from '../services/approvalNotice';
-import { redactSecrets } from '../utils/redact';
+import { redactForStorage } from '../utils/redact';
 import { toolShape } from './args';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
@@ -374,7 +374,7 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
   const [ref, forwardedTo] = [pickRef(answer), documentRequestOf(answer)];
   const next: QueuedToolPayload = {
     ...payload,
-    result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data), ...(forwardedTo ? { approvalId: forwardedTo } : {}) },
+    result: { status: res.status, at: new Date().toISOString(), summary: redactForStorage(formatted.structured.data), ...(forwardedTo ? { approvalId: forwardedTo } : {}) },
   };
   return {
     ok: true, status: res.status, docNumber: request.confirmMode ? ownRunNumber(answer) : ref.number, documentId: ref.id, forwardedTo, payload: next, answer,

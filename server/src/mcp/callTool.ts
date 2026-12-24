@@ -38,6 +38,7 @@ import { AIRA_SWITCHES } from '../services/airaSwitches';
 import { entarisLink } from '../services/approvalGate';
 import { businessDayOf } from '../utils/businessDate';
 import { BusinessError } from '../utils/errors';
+import { redactForStorage } from '../utils/redact';
 import { HUMAN_ONLY } from './constants';
 
 export interface CallContext {
@@ -216,6 +217,12 @@ function groupOutcome(name: string): Outcome {
   return { result: errorResult(message, { code: 'GROUP_LIMITED' }), decision: 'denied', httpStatus: 403, error: 'group_limited' };
 }
 
+/** Refusal of a tool set to must_approve whose answer (a link) an approval cannot hand to the agent. */
+function notDeliverableOutcome(name: string): Outcome {
+  const message = `Tidak dijalankan: Admin menyetel tool '${name}' ke wajib disetujui, dan tautannya tidak bisa dikirim sesudah disetujui. Tidak ada permintaan yang dibuat. Minta pengguna mengunggah berkasnya di layar Entaris.`;
+  return { result: errorResult(message, { code: 'UPLOAD_LINK_NOT_DELIVERABLE' }), decision: 'denied', httpStatus: 403, error: 'answer_not_deliverable' };
+}
+
 /** Tool aktif, tier + RBAC, argumen wajib dan valid: sama untuk panggilan dan pratinjau. */
 async function checkDomainCall(
   ctx: CallContext,
@@ -244,6 +251,7 @@ async function checkDomainCall(
     }
     if (verdict.reason === 'human_only') return { ok: false, risk: tool.risk, outcome: humanOnlyOutcome(verdict.lock) };
     if (verdict.reason === 'group') return { ok: false, risk: tool.risk, outcome: groupOutcome(name) };
+    if (verdict.reason === 'answer_not_deliverable') return { ok: false, risk: tool.risk, outcome: notDeliverableOutcome(name) };
     const { airaTier, groupFloor, maxTier, toolsets = [] } = ctx.actor;
     const byToken = airaTier !== 'read' && maxTier === 'read' ? ', dibatasi oleh token ini' : '';
     const msg = verdict.reason === 'tier'
@@ -438,7 +446,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
     if (rowId) {
       await finishClaimed(rowId, {
         decision: o.decision, httpStatus: o.httpStatus, durationMs: Date.now() - started, approvalId: o.approvalId, error: o.error,
-        ...(idempotencyKey ? { resultJson: o.result.structured as never } : {}),
+        ...(idempotencyKey ? { resultJson: redactForStorage(o.result.structured) as never } : {}),
         card: o.card as never,
       });
     }

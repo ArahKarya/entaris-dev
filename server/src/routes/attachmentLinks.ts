@@ -8,6 +8,9 @@ import { canViewRequest, PR_MODULE } from '../services/paymentRequestRules';
 import { paymentRequestViewer } from '../services/paymentRequestViewer';
 import { can } from '../services/permissionService';
 import { isPdfKind, PDF_DOCS, type PdfKind } from '../services/documentPdf';
+import { createUploadLink, UploadRefusedError } from '../services/attachmentUploadLink';
+import { AttachmentUploadLinkSchema } from '../utils/schemas';
+import { validateBody } from '../utils/validate';
 import { buildDownloadUrl, FILE_TICKET_TTL_SEC, fileTicketSecret, signFileTicket } from '../services/fileTicket';
 
 const router = Router();
@@ -39,6 +42,18 @@ router.post('/download-link', async (req: AuthRequest, res: Response) => {
     });
   } catch (error) {
     return handleRouteError(res, error, 'POST /attachments/download-link', 'Gagal membuat tautan unduh.');
+  }
+});
+
+// POST /api/attachments/upload-link — tautan bertanda tangan untuk mengirim satu lampiran (izin edit dokumen induk).
+router.post('/upload-link', async (req: AuthRequest, res: Response) => {
+  try {
+    const body = validateBody(AttachmentUploadLinkSchema, req.body, res);
+    if (!body) return;
+    return res.json(await createUploadLink(req.user!, body));
+  } catch (error) {
+    if (error instanceof UploadRefusedError) return res.status(error.status).json({ error: error.message, ...(error.code ? { code: error.code } : {}) });
+    return handleRouteError(res, error, 'POST /attachments/upload-link', 'Gagal membuat tautan unggah.');
   }
 });
 

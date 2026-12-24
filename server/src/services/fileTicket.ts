@@ -1,5 +1,6 @@
-// Tiket unduh berkas: tautan bertanda tangan berumur pendek yang diberikan tool MCP kepada agen
-// agar agen dapat mengambil berkas (PDF dokumen / isi lampiran) tanpa membawa biner di JSON-RPC.
+// Tiket berkas: tautan bertanda tangan berumur pendek yang diberikan tool MCP kepada agen agar agen
+// dapat mengambil berkas (PDF dokumen / isi lampiran) atau mengirim satu lampiran tanpa membawa biner
+// di JSON-RPC. Tiket unggah (kind 'upload') juga mengikat token MCP, jenis berkas, dan ukurannya.
 //
 //   tiket = base64url(JSON {v:1, uid, kind, ref, fn, exp, jti}) + '.' + hex(HMAC(secret, <string base64url persis>))
 //
@@ -24,6 +25,27 @@ export interface FileTicketPayload {
   jti: string;
 }
 
+export interface UploadTicketInput {
+  /** The person the agent acts for, and the MCP token it came with. */
+  uid: string;
+  tokenId: string;
+  channel: string | null;
+  /** The document: its type (services/attachmentUploadLink.ts) and id. */
+  refType: string;
+  ref: string;
+  fn: string;
+  mime: string;
+  /** Largest number of bytes the link accepts. */
+  max: number;
+}
+
+export interface UploadTicketPayload extends UploadTicketInput {
+  v: 1;
+  kind: 'upload';
+  exp: number;
+  jti: string;
+}
+
 const sign = (secret: string, b64: string): string => createHmac('sha256', secret).update(b64).digest('hex');
 
 export function fileTicketSecret(env: NodeJS.ProcessEnv = process.env): string {
@@ -39,17 +61,33 @@ export function signFileTicket(
   nowSec: number = Math.floor(Date.now() / 1000),
   ttlSec: number = FILE_TICKET_TTL_SEC,
 ): string {
-  const payload: FileTicketPayload = {
-    v: 1,
-    uid: input.uid,
-    kind: input.kind,
-    ref: input.ref,
-    fn: input.fn,
-    exp: nowSec + ttlSec,
-    jti: randomBytes(12).toString('base64url'),
-  };
+  return seal(secret, { v: 1, uid: input.uid, kind: input.kind, ref: input.ref, fn: input.fn, exp: nowSec + ttlSec, jti: newJti() });
+}
+
+export function signUploadTicket(secret: string, input: UploadTicketInput, nowSec: number = Math.floor(Date.now() / 1000)): string {
+  const { uid, tokenId, channel, refType, ref, fn, mime, max } = input;
+  return seal(secret, { v: 1, kind: 'upload', uid, tokenId, channel, refType, ref, fn, mime, max, exp: nowSec + FILE_TICKET_TTL_SEC, jti: newJti() });
+}
+
+const newJti = (): string => randomBytes(12).toString('base64url');
+
+function seal(secret: string, payload: FileTicketPayload | UploadTicketPayload): string {
   const b64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return `${b64}.${sign(secret, b64)}`;
+}
+
+/** Payload of a ticket whose signature is right; its kind and expiry are not judged yet. */
+function unseal(secret: string, ticket: string): unknown {
+  const [b64, sig, extra] = ticket.split('.');
+  if (!b64 || !sig || extra !== undefined) return null;
+  const expected = Buffer.from(sign(secret, b64), 'hex');
+  const given = Buffer.from(sig, 'hex');
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  try {
+    return JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
 }
 
 export function verifyFileTicket(
@@ -57,29 +95,28 @@ export function verifyFileTicket(
   ticket: string,
   nowSec: number = Math.floor(Date.now() / 1000),
 ): FileTicketPayload | null {
-  const [b64, sig, extra] = ticket.split('.');
-  if (!b64 || !sig || extra !== undefined) return null;
-  const expected = Buffer.from(sign(secret, b64), 'hex');
-  const given = Buffer.from(sig, 'hex');
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
-  try {
-    const p = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as FileTicketPayload;
-    if (
-      p.v !== 1 ||
-      typeof p.uid !== 'string' ||
-      (p.kind !== 'attachment' && p.kind !== 'document-pdf') ||
-      typeof p.ref !== 'string' ||
-      typeof p.fn !== 'string' ||
-      typeof p.jti !== 'string' ||
-      typeof p.exp !== 'number' ||
-      p.exp < nowSec
-    ) {
-      return null;
-    }
-    return p;
-  } catch {
+  const p = unseal(secret, ticket) as FileTicketPayload | null;
+  if (
+    !p ||
+    p.v !== 1 ||
+    typeof p.uid !== 'string' ||
+    (p.kind !== 'attachment' && p.kind !== 'document-pdf') ||
+    typeof p.ref !== 'string' ||
+    typeof p.fn !== 'string' ||
+    typeof p.jti !== 'string' ||
+    typeof p.exp !== 'number' ||
+    p.exp < nowSec
+  ) {
     return null;
   }
+  return p;
+}
+
+/** An upload ticket that is still valid; a download ticket is none. */
+export function verifyUploadTicket(secret: string, ticket: string, nowSec: number = Math.floor(Date.now() / 1000)): UploadTicketPayload | null {
+  const p = unseal(secret, ticket) as UploadTicketPayload | null;
+  if (!p || p.v !== 1 || p.kind !== 'upload' || typeof p.exp !== 'number' || p.exp < nowSec) return null;
+  return [p.uid, p.tokenId, p.refType, p.ref, p.fn, p.mime, p.jti].every((v) => typeof v === 'string') && typeof p.max === 'number' ? p : null;
 }
 
 // ── Sekali pakai ────────────────────────────────────────────────────────────────
@@ -96,6 +133,11 @@ export function consumeJti(jti: string, exp: number, nowSec: number = Math.floor
   return true;
 }
 
+/** Nothing came of the upload that claimed this ticket: the same link may be tried again. */
+export function releaseJti(jti: string): void {
+  usedJti.delete(jti);
+}
+
 export function resetUsedJtiForTests(): void {
   usedJti.clear();
 }
@@ -110,11 +152,14 @@ function configuredBaseUrl(value: string | undefined): string {
 }
 
 /**
- * URL unduh absolut dari `PUBLIC_BASE_URL`, atau `APP_BASE_URL` bila kosong (compose mengirim string
+ * URL absolut sebuah tiket dari `PUBLIC_BASE_URL`, atau `APP_BASE_URL` bila kosong (compose mengirim string
  * kosong untuk nama yang tidak diisi). Tanpa keduanya: path relatif dan tool menyertakan peringatan.
  */
-export function buildDownloadUrl(ticket: string, env: NodeJS.ProcessEnv = process.env): { url: string; absolute: boolean } {
+function ticketUrl(route: 'dl' | 'ul', ticket: string, env: NodeJS.ProcessEnv): { url: string; absolute: boolean } {
   const base = configuredBaseUrl(env.PUBLIC_BASE_URL) || configuredBaseUrl(env.APP_BASE_URL);
-  const path = `/api/files/dl/${ticket}`;
+  const path = `/api/files/${route}/${ticket}`;
   return base ? { url: `${base}${path}`, absolute: true } : { url: path, absolute: false };
 }
+
+export const buildDownloadUrl = (ticket: string, env: NodeJS.ProcessEnv = process.env) => ticketUrl('dl', ticket, env);
+export const buildUploadUrl = (ticket: string, env: NodeJS.ProcessEnv = process.env) => ticketUrl('ul', ticket, env);
