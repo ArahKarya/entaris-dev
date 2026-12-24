@@ -99,6 +99,8 @@ export interface RequestDigest {
   contentHash: string | null;
   /** What contentHash is of, only when rounding may still move it. */
   fixedContent?: unknown;
+  /** What contentHash was read from; not stored. */
+  content?: unknown;
   summary: RequestSummary;
 }
 
@@ -218,6 +220,7 @@ export async function describeRequest(tool: SummaryTool, args: Record<string, un
     amountState: unknown ? 'tidak_diketahui' : state,
     amount,
     contentHash: hash,
+    content,
     ...(hash && CONTENT_READERS[tool.name].sameButRounding ? { fixedContent: kept } : {}),
     summary: {
       judul: titleOf(tool, safe),
@@ -247,6 +250,16 @@ export async function contentChanged(request: Pick<ApprovalRequest, 'id' | 'requ
   if (now.hash === request.contentHash) return false;
   const { fixedContent } = request.payload as { fixedContent?: unknown };
   return !CONTENT_READERS[tool.name]?.sameButRounding?.(fixedContent, now.content);
+}
+
+/**
+ * Whether a waiting request with the same arguments also has the content that was read for this call. One
+ * whose draft, document or price changed since is refused at the approval, so it cannot answer for a new call.
+ */
+export function sameContent(request: Pick<ApprovalRequest, 'contentHash' | 'payload'>, tool: string, { contentHash, content }: RequestDigest): boolean {
+  if (!request.contentHash || !contentHash || request.contentHash === contentHash) return true;
+  const { fixedContent } = request.payload as { fixedContent?: unknown };
+  return !!CONTENT_READERS[tool]?.sameButRounding?.(fixedContent, content);
 }
 
 const rupiah = (amount: string): string => `Rp ${Number(amount).toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;

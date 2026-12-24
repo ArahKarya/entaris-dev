@@ -73,6 +73,8 @@ type Asked = ApprovalRequest & { summary: any; message: Sent };
 
 /** The call waits; returns its request and the message the Admin got on Telegram. */
 async function ask(c: World, tool: string, args: Args): Promise<Asked> {
+  // Every request here is told by itself: more than three waiting ones go in one notice (13.N1b).
+  await c.tx.notification.deleteMany({ where: { type: 'approval_pending', metadata: { path: ['requestedBy'], equals: c.person.userId } } });
   const { body, text } = await mcp.call(c.token, tool, args);
   expect(body, text).toMatchObject({ ok: true, status: 'pending_approval' });
   const request = await c.tx.approvalRequest.findUniqueOrThrow({ where: { id: body.approvalId } });

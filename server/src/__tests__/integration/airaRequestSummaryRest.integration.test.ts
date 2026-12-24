@@ -70,6 +70,8 @@ const asAdmin = async (c: World, level: 'standard' | 'direct'): Promise<World> =
 
 /** The call waits; returns its request and the message on Telegram, which hold no word of the agent and no bare id. */
 async function ask(c: World, tool: string, args: Args): Promise<Asked> {
+  // Every request here is told by itself: more than three waiting ones go in one notice (13.N1b).
+  await c.tx.notification.deleteMany({ where: { type: 'approval_pending', metadata: { path: ['requestedBy'], equals: c.person.userId } } });
   const { body, text } = await mcp.call(c.token, tool, args);
   expect(body, `${tool} ${text}`).toMatchObject({ ok: true, status: 'pending_approval' });
   const request = await c.tx.approvalRequest.findUniqueOrThrow({ where: { id: body.approvalId } });
@@ -443,7 +445,7 @@ d('What a request only points at', () => {
     await refusedAsChanged(c, first);
     expect(await posted()).toBe(0);
 
-    const [second, twin] = [await ask(c, 'rec_execute', { id }), await ask(c, 'rec_execute', { id })];
+    const [second, twin] = [await ask(c, 'rec_execute', { id }), await ask(c, 'rec_execute', { id, memangKembar: true })];
     await posts(c, second);
     // The template now points at the next due day, which this request did not ask for.
     await refusedAsChanged(c, twin);
