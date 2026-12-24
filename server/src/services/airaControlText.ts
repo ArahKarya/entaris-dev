@@ -5,6 +5,7 @@
  */
 import { Prisma } from '@prisma/client';
 import type { PostedFacts } from '../mcp/postedFacts';
+import { controlToolsOf } from '../mcp/toolPolicy';
 
 /** What the audit trail kept of a call, as services/airaControlAudit.ts reads it. */
 export interface AuditValues { oldValues: unknown; newValues: unknown }
@@ -16,10 +17,7 @@ export interface AuditValues { oldValues: unknown; newValues: unknown }
 export const AUDIT_TEXT_MAX = 2_000;
 
 /** The 10 bookkeeping controls of §2.2, and the edit of a payment request (its destination account, §0.5 D4). */
-export const CONTROL_AUDIT_TOOLS: ReadonlySet<string> = new Set([
-  'set_company_update', 'payreq_update', 'period_lock_set', 'fy_close', 'fy_reopen', 'sysacct_update', 'sysacct_sweep',
-  'appr_rule_create', 'appr_rule_update', 'appr_rule_delete', 'coa_set_balance',
-]);
+export const CONTROL_AUDIT_TOOLS: ReadonlySet<string> = new Set([...controlToolsOf('kendali_oleh_orang'), 'payreq_update']);
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === 'object' && !Array.isArray(v) ? v as Rec : {});
