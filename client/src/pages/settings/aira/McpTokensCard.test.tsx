@@ -7,7 +7,7 @@ vi.mock('@/lib/api', () => ({ default: { get, post, patch } }));
 vi.mock('@/lib/permissions', () => ({ can: () => true }));
 
 import { McpTokensCard } from './McpTokensCard';
-import type { McpTokenRow } from './mcpTokenForm';
+import { newTokenForm, tokenBody, type McpTokenRow } from './mcpTokenForm';
 
 const OLD: McpTokenRow = {
   id: 't1', name: 'aira-lama', prefix: 'entmcp_abc', status: 'active', defaultActorUserId: 'u1', defaultActorName: 'Adi Admin', expiresAt: null, lastUsedAt: null, lastUsedIp: null,
@@ -58,6 +58,25 @@ describe('McpTokensCard', { timeout: 30_000 }, () => {
     expect(body.expiresAt).toEqual(expect.any(String));
     const config = (await screen.findByRole('textbox', { name: 'Konfigurasi klien MCP' }, WAIT)) as HTMLTextAreaElement;
     expect(JSON.parse(config.value).mcpServers.entaris.headers.Authorization).toBe('Bearer entmcp_baru');
+  });
+
+  it('makes a schedule token without choosing people, and gives the account ID for the engine', async () => {
+    const robot = { id: 'svc', fullName: 'AIRA Otomatis' };
+    const row: McpTokenRow = {
+      ...OLD, id: 't9', name: 'jadwal-lama', tokenKind: 'jadwal', defaultActorUserId: null, defaultActorName: null, allUsers: false, allowPrivileged: false,
+      allowedUserIds: ['svc'], allowedUsers: [robot], maxTier: 'standard', unlimited: false, actsAsSuperAdmin: false,
+    };
+    show([row]);
+    patch.mockResolvedValue({ data: {} });
+    expect(await screen.findByRole('button', { name: /ID pengguna AIRA Otomatis/ }, WAIT)).toBeInTheDocument();
+    press('Ubah');
+    expect(await screen.findByText(/harus disetujui orang lain, bukan pembuat token ini/, {}, WAIT)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Budi Kasir' })).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: /Nama/ }), { target: { value: 'jadwal-baru' } });
+    press('Simpan');
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/ai/mcp/tokens/t9', { name: 'jadwal-baru' }), WAIT);
+    // What the form sends for a new one: no people at all.
+    expect(tokenBody({ ...newTokenForm(), name: 'x', kind: 'jadwal', maxTier: 'standard' })).not.toHaveProperty('allowedUserIds');
   });
 
   it('marks an old token, and limiting it starts from its default actor', async () => {

@@ -68,6 +68,8 @@ interface UserRow {
   airaEnabled?: boolean;
   airaTier?: 'read' | 'standard' | 'direct';
   airaJabatan?: string | null;
+  /** AIRA Otomatis: nobody logs in as it. */
+  isServiceAccount?: boolean;
 }
 
 interface UserSummary {
@@ -236,6 +238,7 @@ export const UserManagement = () => {
               </span>
               <div className="min-w-0">
                 <p className="truncate font-medium text-foreground">{u.fullName}</p>
+                {u.isServiceAccount && <p className="truncate text-xs text-muted-foreground">{t('users.serviceAccount')}</p>}
                 <p className="truncate text-xs text-muted-foreground lg:hidden">{u.email}</p>
                 <p className="truncate text-xs text-muted-foreground sm:hidden">{roleName(u.role)}</p>
               </div>
@@ -337,13 +340,13 @@ export const UserManagement = () => {
                 {
                   label: t('users.actions.resetPassword'),
                   icon: KeyRound,
-                  hidden: !canEdit,
+                  hidden: !canEdit || u.isServiceAccount,
                   onSelect: () => openPending({ kind: 'reset', user: u }),
                 },
                 {
                   label: u.telegramLinked ? t('users.actions.relinkTelegram') : t('users.actions.linkTelegram'),
                   icon: Send,
-                  hidden: !canEdit,
+                  hidden: !canEdit || u.isServiceAccount,
                   onSelect: () => linkMutation.mutate(u),
                 },
                 {

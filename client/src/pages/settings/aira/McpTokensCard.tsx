@@ -118,8 +118,12 @@ function TokenItem({ t, canEdit, onEdit, onLimit, onRotate, onRevoke }: {
         <p className="font-mono text-xs text-muted-foreground">{t.prefix}…</p>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
           <dt>{tr('mcp.tokens.actsFor')}</dt>
-          <dd className="break-words text-foreground">{people}</dd>
-          {t.tokenKind !== 'banyak_orang' && (
+          <dd className="break-words text-foreground">
+            {people}
+            {/* The engine names this account in every call of the schedule. */}
+            {t.tokenKind === 'jadwal' && <CopyButton value={t.allowedUserIds[0]} what={tr('mcp.tokens.userIdWhat', { name: people })} size="icon-sm" />}
+          </dd>
+          {t.tokenKind !== 'banyak_orang' && t.tokenKind !== 'jadwal' && (
             <>
               <dt>{tr('mcp.tokens.defaultActor')}</dt>
               <dd className="truncate text-foreground">{t.defaultActorName ?? tr('mcp.tokens.noActor')}</dd>

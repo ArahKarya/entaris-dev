@@ -264,6 +264,7 @@
       "inactive": "Inactive"
     },
     "never": "Never",
+    "serviceAccount": "Service account, cannot log in",
     "telegram": {
       "linked": "Linked",
       "notLinked": "Not linked"

@@ -2,7 +2,9 @@
 import { toLocalIsoDate, todayLocal } from '@/lib/date';
 import { mcpUrl } from '@/lib/mcpEndpoint';
 
-export type TokenKind = 'banyak_orang' | 'satu_orang';
+export type TokenKind = 'banyak_orang' | 'satu_orang' | 'jadwal';
+
+const KNOWN_KINDS: readonly string[] = ['banyak_orang', 'satu_orang', 'jadwal'] satisfies TokenKind[];
 
 export interface McpTokenRow {
   id: string;
@@ -38,7 +40,7 @@ export const TOOLSETS = [
   'penjualan', 'pembelian', 'persediaan', 'produksi', 'akuntansi', 'kas-bank', 'aset-umum', 'pengajuan-pembayaran', 'persetujuan', 'laporan', 'dashboard', 'master-data', 'sistem', 'obrolan',
 ] as const;
 
-export const TOKEN_DAYS: Record<TokenKind, number> = { banyak_orang: 180, satu_orang: 90 };
+export const TOKEN_DAYS: Record<TokenKind, number> = { banyak_orang: 180, satu_orang: 90, jadwal: 180 };
 
 export interface TokenForm {
   name: string;
@@ -62,7 +64,7 @@ export const newTokenForm = (): TokenForm => ({
 /** `limit`: start from a choice of people instead of "everybody" (the button on an unlimited token). */
 export const formOf = (row: McpTokenRow, limit = false): TokenForm => ({
   name: row.name,
-  kind: row.tokenKind === 'banyak_orang' || row.tokenKind === 'satu_orang' ? row.tokenKind : null,
+  kind: row.tokenKind && KNOWN_KINDS.includes(row.tokenKind) ? (row.tokenKind as TokenKind) : null,
   defaultActor: row.defaultActorUserId,
   allUsers: limit ? false : row.allUsers,
   allowPrivileged: limit ? false : row.allowPrivileged,
@@ -77,9 +79,8 @@ export function tokenBody(f: TokenForm): Record<string, unknown> {
   return {
     name: f.name.trim(),
     ...(f.kind === null ? { defaultActorUserId: f.defaultActor } : {}),
-    allUsers: f.allUsers,
-    allowPrivileged: f.allUsers && f.allowPrivileged,
-    allowedUserIds: f.allUsers ? [] : f.people,
+    // A schedule token always acts as the service account; the server names it.
+    ...(f.kind === 'jadwal' ? {} : { allUsers: f.allUsers, allowPrivileged: f.allUsers && f.allowPrivileged, allowedUserIds: f.allUsers ? [] : f.people }),
     maxTier: f.maxTier,
     allowedToolsets: f.toolsets,
     expiresAt: f.expires ? new Date(`${f.expires}T23:59:59`).toISOString() : null,
