@@ -7,11 +7,13 @@ import { logger } from '../lib/logger';
 import { notifyApprovalFailed } from '../services/approvalFailureNotice';
 import { notifyRequester } from '../services/approvalNotice';
 import { executeApprovedToolCall, type QueuedToolPayload } from './queue';
-import { documentNumberOf } from './docLabels';
+import { requestSubject } from './docLabels';
 import { explainExecutionError } from './idShape';
-import { approvalSnapshotWhere } from '../services/approvalClaim';
+import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere } from '../services/approvalClaim';
+import { STALE_STATUS } from '../utils/cancelClaim';
 import { AI_TOOL_EXECUTING } from './constants';
-import { waitsAgain } from './requestAge';
+import { isOverdue, REQUEST_DAYS, waitsAgain } from './requestAge';
+import { expireRequest } from './requestExpiry';
 import { AIRA_NEEDS_CHECK, NEEDS_CHECK_MESSAGE, markNeedsCheck } from './needsCheck';
 
 export interface AiToolApprovalOutcome {
@@ -26,18 +28,20 @@ export interface AiToolApprovalOutcome {
   code?: string;
 }
 
-/** The request in the server's own words: `confirm` also holds what the agent wrote in the arguments. */
-export async function requestSubject(payload: QueuedToolPayload | null): Promise<string> {
-  if (!payload?.tool) return 'Permintaan AIRA';
-  const number = await documentNumberOf(payload.handler, payload.args ?? {});
-  return `Permintaan AIRA (${payload.tool}${number ? ` ${number}` : ''})`;
-}
-
 export async function approveQueuedToolCall(
   request: ApprovalRequest,
   deciderUserId: string,
   note: string,
+  now: Date = new Date(),
 ): Promise<AiToolApprovalOutcome> {
+  // The requester was told when it ends; the hourly job may not have come by yet.
+  if (isOverdue(request.payload, now)) {
+    const closed = await expireRequest(request, now);
+    return {
+      ok: false, code: STALE_STATUS,
+      error: closed ? `Permintaan AIRA ini tidak diputus dalam ${REQUEST_DAYS} hari, jadi sudah kedaluwarsa dan ditutup tanpa dijalankan. Minta pengajunya mengajukan lagi bila masih diperlukan.` : APPROVAL_ALREADY_DECIDED,
+    };
+  }
   // Klaim: Pending → Executing (tak bisa dobel-eksekusi walau dua approver menekan bersamaan), hanya
   // selama nominal, peran dan payload masih yang diperiksa assertCanDecide. executingSince lets the
   // boot sweep (sweepStaleExecuting) tell a claim of an earlier process from one of this process.
@@ -48,7 +52,7 @@ export async function approveQueuedToolCall(
       payload: { ...((request.payload as Record<string, unknown> | null) ?? {}), executingSince: new Date().toISOString() } as Prisma.InputJsonValue,
     },
   });
-  if (claimed.count === 0) return { ok: false, error: 'Pengajuan sudah diproses.' };
+  if (claimed.count === 0) return { ok: false, error: APPROVAL_ALREADY_DECIDED };
 
   const exec = await executeApprovedToolCall(request);
   const original = request.payload as unknown as QueuedToolPayload | null;

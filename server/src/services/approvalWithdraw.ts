@@ -6,23 +6,21 @@
 import type { ApprovalRequest, Prisma } from '@prisma/client';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
-import { APPROVAL_ALREADY_DECIDED, claimApprovalDecision } from './approvalClaim';
+import { APPROVAL_ALREADY_DECIDED, claimApprovalDecision, WITHDRAW_AUDIT_ACTION } from './approvalClaim';
 import { assertSameScheduleMaker, type RequestSession } from './approvalOrigin';
 import { returnDraftToEditable } from './productionRunDraft';
-import { applyPurchaseOrderApprovalDecisionInTx } from './purchaseOrderSubmit';
+import { giveBackPurchaseOrderInTx } from './purchaseOrderSubmit';
 
 type Tx = Prisma.TransactionClient;
 
 export const WITHDRAWN = 'Withdrawn';
-/** Audit action of a requester closing their own request (audit_trail.action). */
-export const WITHDRAW_AUDIT_ACTION = 'APPROVAL_WITHDRAW';
 /** The request to be replaced was approved, runs, or already has a replacement (409): nothing was submitted or run. */
 export const APPROVAL_NOT_REPLACEABLE = 'APPROVAL_NOT_REPLACEABLE';
 
-/** `notes` of a request another one took the place of, in the same transaction. */
-const REPLACED_NOTE = 'Diganti dengan permintaan baru.';
-/** `notes` when the call in its place runs at once. The request stays closed if that call is refused. */
-const REPLACED_BY_CALL_NOTE = 'Ditarik karena panggilan penggantinya langsung dijalankan.';
+/** `notes` of a request another request or call took the place of: it can take no second one. */
+const REPLACED_NOTE = 'Diganti pengajunya dengan yang baru.';
+/** `notes` once the call in its place was surely refused: closed, but it may still be replaced. */
+const REPLACEMENT_REFUSED_NOTE = 'Ditarik untuk diganti, tetapi panggilan penggantinya ditolak.';
 
 /** Pending, or sent back to the requester, who could still submit it again. */
 const OPEN: readonly string[] = ['Pending', 'NeedsRevision'];
@@ -41,7 +39,7 @@ async function closeInTx(tx: Tx, request: ApprovalRequest, session: RequestSessi
   await claimApprovalDecision(tx, request, { status: WITHDRAWN, decidedAt: new Date(), ...(note ? { notes: note } : {}) }, request.status);
   // A request sent back already gave these back, and the document may wait for a later one.
   if (request.status === 'Pending') {
-    if (request.documentType === 'PurchaseOrder' && request.documentId) await applyPurchaseOrderApprovalDecisionInTx(tx, request.documentId, 'withdraw');
+    if (request.documentType === 'PurchaseOrder' && request.documentId) await giveBackPurchaseOrderInTx(tx, request.documentId);
     if (request.documentType === 'ProductionRun') await returnDraftToEditable(tx, request.id, note, 'Pengajuan ditarik');
   }
   await tx.auditLog.create({
@@ -59,26 +57,33 @@ export async function withdrawOwnRequestInTx(tx: Tx, session: RequestSession, id
   await closeInTx(tx, request, session, note.trim());
 }
 
-export interface ReplaceOptions {
-  /** The new call does not wait for approval: it runs after this. */
-  runsAtOnce?: boolean;
-  /** The new call was already submitted: finding the old request replaced is no error. */
-  resent?: boolean;
-}
+const notReplaceable = (message: string) => new BusinessError(`Tidak dijalankan: ${message}`, APPROVAL_NOT_REPLACEABLE, 409);
+const alreadyReplaced = () => notReplaceable('permintaan itu sudah digantikan yang lain. Cek dulu penggantinya: bila masih menunggu, ganti yang itu; bila ternyata tidak tercatat, kirim panggilan ini tanpa menggantikan.');
 
 /**
- * Closes the request a new call takes the place of. One that was closed without an effect needs nothing.
- * Throws APPROVAL_NOT_REPLACEABLE when both could take effect: the old one was approved or runs, or a
- * replacement of it already waits.
+ * Closes the request a new request or call takes the place of; true when it did. One that was closed
+ * without an effect needs nothing. Throws APPROVAL_NOT_REPLACEABLE when both could take effect: the old
+ * one was approved or runs, or something else already took its place (no error for `resent`, a new call
+ * that was submitted before).
  */
-export async function closeReplacedInTx(tx: Tx, session: RequestSession, id: string, { runsAtOnce, resent }: ReplaceOptions = {}): Promise<void> {
+export async function closeReplacedInTx(tx: Tx, session: RequestSession, id: string, { resent }: { resent?: boolean } = {}): Promise<boolean> {
   const request = await ownRequest(tx, session, id);
-  if (request.status === WITHDRAWN && request.notes === REPLACED_NOTE && !resent) {
-    throw new BusinessError('Tidak dijalankan: permintaan itu sudah digantikan permintaan lain. Cari penggantinya di antara permintaan Anda, lalu ganti yang itu.', APPROVAL_NOT_REPLACEABLE, 409);
+  if (request.status === WITHDRAWN && request.notes === REPLACED_NOTE) {
+    if (resent) return false;
+    throw alreadyReplaced();
   }
-  if (CLOSED.includes(request.status)) return;
-  if (!OPEN.includes(request.status)) {
-    throw new BusinessError('Tidak dijalankan: permintaan yang akan digantikan sudah disetujui atau sedang dijalankan. Cek hasilnya dulu.', APPROVAL_NOT_REPLACEABLE, 409);
+  if (request.status === WITHDRAWN && request.notes === REPLACEMENT_REFUSED_NOTE) {
+    const { count } = await tx.approvalRequest.updateMany({ where: { id, status: WITHDRAWN, notes: REPLACEMENT_REFUSED_NOTE }, data: { notes: REPLACED_NOTE } });
+    if (count !== 1) throw alreadyReplaced();
+    return true;
   }
-  await closeInTx(tx, request, session, runsAtOnce ? REPLACED_BY_CALL_NOTE : REPLACED_NOTE);
+  if (CLOSED.includes(request.status)) return false;
+  if (!OPEN.includes(request.status)) throw notReplaceable('permintaan yang akan digantikan sudah disetujui atau sedang dijalankan. Cek hasilnya dulu.');
+  await closeInTx(tx, request, session, REPLACED_NOTE);
+  return true;
+}
+
+/** The call that took the place of this request was surely refused, so a corrected one may take it. The request stays closed. */
+export async function allowReplacementAgain(db: Pick<Tx, 'approvalRequest'>, id: string): Promise<void> {
+  await db.approvalRequest.updateMany({ where: { id, status: WITHDRAWN, notes: REPLACED_NOTE }, data: { notes: REPLACEMENT_REFUSED_NOTE } });
 }

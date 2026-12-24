@@ -12,6 +12,9 @@ describe('notificationLink of a waiting request', () => {
     expect(notificationLink({ type: 'approval_pending', metadata: { documentType: 'PurchaseInvoice' } }, 'Direktur')).toBe('/approvals');
     // What became of their own request is still shown in the module.
     expect(notificationLink({ type: 'approval_approved', metadata: { documentType: 'ProductionRun' } }, 'Direktur')).toBe('/inventory');
+    // So is a request that ran out of time.
+    expect(notificationLink({ type: 'approval_expired', metadata: { documentType: 'ai_tool:gr_create' } }, 'Accountant')).toBe('/approvals');
+    expect(notificationLink({ type: 'approval_expired', metadata: { documentType: 'ai_tool:gr_create' } }, 'Direktur')).toBe('/purchase');
     as([]);
     expect(notificationLink({ type: 'approval_pending', metadata: {} }, 'Direktur')).toBe('/purchase');
   });

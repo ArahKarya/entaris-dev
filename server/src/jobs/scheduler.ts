@@ -53,6 +53,15 @@ async function purgeExpiredTokens(): Promise<void> {
   }
 }
 
+async function runRequestExpiry(): Promise<void> {
+  try {
+    const expired = await withAdvisoryLock(BigInt('123456789011'), () => expireWaitingRequests());
+    if (expired) logger.info({ expired }, 'AIRA requests expired');
+  } catch (err) {
+    logger.error({ err }, 'AIRA request expiry failed');
+  }
+}
+
 /**
  * Start every recurring job. Idempotent — safe to call multiple times in
  * tests, returns immediately if already started.
@@ -166,19 +175,13 @@ export function startScheduler(): void {
   // Hourly: AIRA requests nobody decided within 7 days are closed and their requesters told.
   tasks.push(
     cron.schedule('25 * * * *', () => {
-      void withAdvisoryLock(BigInt('123456789011'), async () => {
-        try {
-          const expired = await expireWaitingRequests();
-          if (expired > 0) logger.info({ expired }, 'AIRA requests expired');
-        } catch (err) {
-          logger.error({ err }, 'AIRA request expiry failed');
-        }
-      });
+      void runRequestExpiry();
     }),
   );
 
-  // Run quotation sweeper once at startup to catch anything missed during downtime.
+  // Once at startup to catch anything missed during downtime.
   void runQuotationSweeper();
+  void runRequestExpiry();
   void purgeExpiredTokens();
 
   logger.info(`Scheduler started: ${tasks.length} cron tasks registered`);

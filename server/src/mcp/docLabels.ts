@@ -5,6 +5,7 @@
 
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import type { QueuedToolPayload } from './queue';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Model GA memakai cuid (`cmv5hp0u9002frxvdxzhgvvmq`).
@@ -222,4 +223,11 @@ export async function displayArgs(handler: string | undefined, args: Record<stri
     if (label) out[name] = label;
   });
   return out;
+}
+
+/** The request in the server's own words: `confirm` also holds what the agent wrote in the arguments. */
+export async function requestSubject(payload: QueuedToolPayload | null): Promise<string> {
+  if (!payload?.tool) return 'Permintaan AIRA';
+  const number = await documentNumberOf(payload.handler, payload.args ?? {});
+  return `Permintaan AIRA (${payload.tool}${number ? ` ${number}` : ''})`;
 }

@@ -116,6 +116,56 @@ d('appr_withdraw', () => {
   }), 90_000);
 });
 
+d('A PO with an earlier request made by hand', () => {
+  const rules = async (c: World, director: string) => {
+    await c.tx.approvalRule.create({ data: { documentType: 'PurchaseOrder', minAmount: 0, requiredRole: c.approver.role } });
+    await c.tx.approvalRule.create({ data: { documentType: 'PurchaseOrder', minAmount: 100_000_000, requiredRole: director } });
+  };
+  const draftPo = async (c: World) => (await mcp.call(c.token, 'po_create', { ...orderLines(c.w), saveAs: 'draft' })).body.data.id as string;
+  const byHand = async (c: World, token: McpToken, id: string) => (await mcp.call(token, 'appr_request_create', { documentType: 'PurchaseOrder', documentId: id, amount: 50_000 })).body.data.request.id as string;
+  const submit = async (c: World, id: string) => {
+    expect((await mcp.call(c.token, 'po_submit', { id })).body).toMatchObject({ ok: true });
+    const open = await c.tx.approvalRequest.findMany({ where: { documentId: id, status: 'Pending' } });
+    expect(open).toHaveLength(1);
+    return open[0];
+  };
+  const poOf = (c: World, id: string) => c.tx.purchaseOrder.findUniqueOrThrow({ where: { id }, select: { status: true, approvalStatus: true } });
+
+  it('submitting closes it; withdrawing it never unlocks a PO that waits, and a larger PO needs its own approver', withWorld(standard, async (c) => {
+    const director = await airaAdmin(c.tx, 'read');
+    await rules(c, director.role);
+    const id = await draftPo(c);
+    const [mine, theirs] = [await byHand(c, c.token, id), await c.tx.approvalRequest.create({ data: { documentType: 'PurchaseOrder', documentId: id, amount: 50_000, requestedBy: director.userId } })];
+    const request = await submit(c, id);
+    expect([await statusOf(c, mine), await statusOf(c, theirs.id)]).toEqual(['Withdrawn', 'Withdrawn']);
+    expect((await mcp.call(c.token, 'appr_withdraw', { id: mine })).body).toMatchObject({ ok: false, status: 409 });
+    expect(await poOf(c, id)).toEqual({ status: 'Draft', approvalStatus: 'Pending' });
+    // A second submit is refused and closes nothing.
+    expect((await mcp.call(c.token, 'po_submit', { id })).body).toMatchObject({ ok: false });
+
+    // One that got in beside it (from before this rule): the PO keeps waiting for the other.
+    const beside = await c.tx.approvalRequest.create({ data: { documentType: 'PurchaseOrder', documentId: id, amount: 50_000, requestedBy: c.person.userId } });
+    expect((await mcp.call(c.token, 'appr_withdraw', { id: beside.id })).body).toMatchObject({ ok: true });
+    expect(await poOf(c, id)).toEqual({ status: 'Draft', approvalStatus: 'Pending' });
+    expect((await mcp.call(c.token, 'po_update', { id, ...orderLines(c.w, 100_000) })).body).toMatchObject({ ok: false });
+
+    // The last one gives it back, and the larger PO asks for the director.
+    expect((await mcp.call(c.token, 'appr_withdraw', { id: request.id })).body).toMatchObject({ ok: true });
+    expect(await poOf(c, id)).toEqual({ status: 'Draft', approvalStatus: null });
+    expect((await mcp.call(c.token, 'po_update', { id, ...orderLines(c.w, 100_000) })).body).toMatchObject({ ok: true });
+    expect(await submit(c, id)).toMatchObject({ requiredRole: director.role });
+    expect((await decide(c, request.id)).body).toMatchObject({ code: 'STALE_STATUS' });
+    expect(await poOf(c, id)).toEqual({ status: 'Draft', approvalStatus: 'Pending' });
+  }), 90_000);
+
+  it('can be withdrawn while the PO is a plain draft', withWorld(standard, async (c) => {
+    await rules(c, c.approver.role);
+    const id = await draftPo(c);
+    expect((await mcp.call(c.token, 'appr_withdraw', { id: await byHand(c, c.token, id) })).body).toMatchObject({ ok: true });
+    expect(await poOf(c, id)).toEqual({ status: 'Draft', approvalStatus: null });
+  }), 60_000);
+});
+
 d('menggantikan', () => {
   it('closes the old request and makes the new one together; the chain never leaves two', withWorld(standard, async (c) => {
     const first = (await receive(c, 100)).approvalId;
@@ -182,7 +232,55 @@ d('menggantikan', () => {
     await c.tx.party.update({ where: { id: c.w.supplierA.id }, data: { isActive: true } });
     expect(await receive(c, 90, { menggantikan: first })).toMatchObject({ ok: true, status: 201, menggantikan: first });
     expect([await receipts(c), await waiting(c)]).toEqual([1, 0]);
+    // Its replacement was recorded: a second one would record it twice.
+    expect(await receive(c, 91, { menggantikan: first })).toMatchObject({ ok: false, code: 'APPROVAL_NOT_REPLACEABLE' });
+    await c.tx.user.update({ where: { id: c.person.userId }, data: { airaTier: 'standard' } });
+    expect(await receive(c, 92, { menggantikan: first })).toMatchObject({ ok: false, code: 'APPROVAL_NOT_REPLACEABLE' });
+    expect([await receipts(c), await waiting(c)]).toEqual([1, 0]);
   }), 90_000);
+
+  it('level Langsung, outcome unknown: the old request counts as replaced; the same call again finds its result', withWorld((tx) => airaAdmin(tx, 'standard'), async (c) => {
+    const first = (await receive(c, 100)).approvalId;
+    await c.tx.user.update({ where: { id: c.person.userId }, data: { airaTier: 'direct' } });
+    mcp.fault = { kind: 'lost', path: '/goods-receipts' };
+    expect(await receive(c, 90, { menggantikan: first, idempotencyKey: 'u1' })).toMatchObject({ ok: false, needs_check: true });
+    expect(await receive(c, 91, { menggantikan: first, idempotencyKey: 'u2' })).toMatchObject({ ok: false, code: 'APPROVAL_NOT_REPLACEABLE' });
+    for (let i = 0; i < 2; i++) expect(await receive(c, 90, { menggantikan: first, idempotencyKey: 'u1' })).toMatchObject({ ok: true, replayed: true, menggantikan: first });
+    expect([await receipts(c), await statusOf(c, first)]).toEqual([1, 'Withdrawn']);
+  }), 90_000);
+
+  it('added to a key that was used before: the first call takes the place, or nothing changes and the answer says so', withWorld(standard, async (c) => {
+    const wrong = (await receive(c, 100)).approvalId;
+    const right = (await receive(c, 90, { idempotencyKey: 'k2' })).approvalId;
+    for (let i = 0; i < 2; i++) {
+      expect(await receive(c, 90, { idempotencyKey: 'k2', menggantikan: wrong })).toMatchObject({ ok: true, replayed: true, approvalId: right, menggantikan: wrong });
+      expect([await statusOf(c, wrong), await statusOf(c, right), await waiting(c)]).toEqual(['Withdrawn', 'Pending', 1]);
+    }
+    expect(await receive(c, 90, { idempotencyKey: 'k2' })).toMatchObject({ ok: true, replayed: true, approvalId: right });
+
+    // Itself, and one that was approved meanwhile.
+    const alone = (await receive(c, 80, { idempotencyKey: 'k3' })).approvalId;
+    expect(await receive(c, 80, { idempotencyKey: 'k3', menggantikan: alone })).toMatchObject({ ok: false, code: 'APPROVAL_NOT_REPLACEABLE', approvalId: alone });
+    expect((await decide(c, right)).body).toMatchObject({ ok: true });
+    expect(await receive(c, 80, { idempotencyKey: 'k3', menggantikan: right })).toMatchObject({ ok: false, code: 'APPROVAL_NOT_REPLACEABLE', error: expect.stringContaining(alone) });
+    expect(await statusOf(c, alone)).toBe('Pending');
+    // The first call was withdrawn: it replaces nothing.
+    const other = (await receive(c, 70)).approvalId;
+    expect((await mcp.call(c.token, 'appr_withdraw', { id: alone })).body).toMatchObject({ ok: true });
+    expect(await receive(c, 80, { idempotencyKey: 'k3', menggantikan: other })).toMatchObject({ ok: false, code: 'APPROVAL_NOT_REPLACEABLE' });
+    expect(await statusOf(c, other)).toBe('Pending');
+  }), 120_000);
+
+  it.each([['Standar', standard], ['Langsung', direct]] as const)('not on a tool about requests: the one sent back can still be submitted again (%s)', (_l, who) => withWorld(who, async (c) => {
+    const bill = await billable(c);
+    const { approvalId } = (await mcp.call(c.token, 'pi_create', bill(10))).body;
+    expect((await decide(c, approvalId, 'request-revision', { notes: 'Jumlah salah' })).body).toMatchObject({ status: 'NeedsRevision' });
+    const again = (extra: Args) => mcp.call(c.token, 'appr_resubmit', { id: approvalId, payload: bill(20), ...extra });
+    expect((await again({ menggantikan: approvalId })).body).toMatchObject({ ok: false, error: expect.stringContaining('tidak menerima menggantikan') });
+    expect(await statusOf(c, approvalId)).toBe('NeedsRevision');
+    expect((await again({ menggantikan: null })).body).toMatchObject({ ok: true });
+    expect(await statusOf(c, approvalId)).toBe('Pending');
+  })(), 90_000);
 });
 
 d('The same request twice', () => {
@@ -260,17 +358,26 @@ d('Expiry after 7 days', () => {
     expect(await receive(c, 100, { menggantikan: approvalId })).toMatchObject({ ok: true, status: 'pending_approval' });
   }), 90_000);
 
+  it('nobody approves it after its time, also before the job came by', withWorld(standard, async (c) => {
+    const { approvalId } = await receive(c, 100);
+    const request = await c.tx.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
+    await c.tx.approvalRequest.update({ where: { id: approvalId }, data: { payload: { ...(request.payload as object), expiresAt: later(new Date().toISOString(), -1).toISOString() } } });
+    expect(await decide(c, approvalId)).toMatchObject({ status: 409, body: { code: 'STALE_STATUS', error: expect.stringContaining('kedaluwarsa') } });
+    expect([await statusOf(c, approvalId), await receipts(c)]).toEqual(['Expired', 0]);
+    expect(await notices(c)).toHaveLength(1);
+  }), 60_000);
+
   it('an approval that failed starts the 7 days again', withWorld(standard, async (c) => {
     const { approvalId } = await receive(c, 100);
     const request = await c.tx.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
-    const past = '2026-01-08T00:00:00.000Z';
-    await c.tx.approvalRequest.update({ where: { id: approvalId }, data: { payload: { ...(request.payload as object), expiresAt: past } } });
+    const soon = later(new Date().toISOString(), 1).toISOString();
+    await c.tx.approvalRequest.update({ where: { id: approvalId }, data: { payload: { ...(request.payload as object), expiresAt: soon } } });
     await c.tx.party.update({ where: { id: c.w.supplierA.id }, data: { isActive: false } });
     expect((await decide(c, approvalId)).status).toBe(400);
     const end = await endOf(c, approvalId);
     await expireWaitingRequests(later(end, -1));
     expect(await statusOf(c, approvalId)).toBe('Pending');
-    expect(later(end, 0).getTime()).toBeGreaterThan(later(past, 7 * 24).getTime());
+    expect(later(end, 0).getTime()).toBeGreaterThan(later(soon, 6 * 24).getTime());
     await expireWaitingRequests(later(end, 1));
     expect(await statusOf(c, approvalId)).toBe('Expired');
   }), 60_000);

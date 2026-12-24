@@ -9,14 +9,15 @@ import { claimApprovalDecision } from '../services/approvalClaim';
 import { notifyRequester } from '../services/approvalNotice';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
-import { requestSubject } from './approve';
 import { AI_TOOL_DOC_PREFIX } from './constants';
+import { requestSubject } from './docLabels';
 import type { QueuedToolPayload } from './queue';
 import { REQUEST_DAYS } from './requestAge';
 
 const EXPIRED_NOTICE = 'approval_expired';
 
-async function expire(request: ApprovalRequest, now: Date): Promise<boolean> {
+/** Closes a request whose time is over and tells its requester; false when it was decided meanwhile. */
+export async function expireRequest(request: ApprovalRequest, now: Date): Promise<boolean> {
   try {
     await prisma.$transaction((tx) => claimApprovalDecision(tx, request, { status: 'Expired', decidedAt: now }));
   } catch (err) {
@@ -42,7 +43,7 @@ export async function expireWaitingRequests(now: Date = new Date()): Promise<num
   let closed = 0;
   for (const request of due) {
     try {
-      if (await expire(request, now)) closed += 1;
+      if (await expireRequest(request, now)) closed += 1;
     } catch (err) {
       logger.error({ err, requestId: request.id }, 'MCP: permintaan AIRA tidak bisa ditutup sebagai kedaluwarsa');
     }

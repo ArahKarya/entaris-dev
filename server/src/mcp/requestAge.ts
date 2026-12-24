@@ -13,6 +13,12 @@ export const waitsUntil = (now: Date = new Date()): string => new Date(now.getTi
 /** A request a person acted on that goes back to waiting gets the full time again; one without an end stays without. */
 export const waitsAgain = (payload: { expiresAt?: unknown } | null | undefined): { expiresAt?: string } => (payload?.expiresAt ? { expiresAt: waitsUntil() } : {});
 
+/** Whether the wait is over; a request without an end never is. */
+export const isOverdue = (payload: unknown, now: Date): boolean => {
+  const end = (payload as { expiresAt?: unknown } | null)?.expiresAt;
+  return typeof end === 'string' && end <= now.toISOString();
+};
+
 const TWIN_MINUTES = 10;
 
 export interface TwinQuery {

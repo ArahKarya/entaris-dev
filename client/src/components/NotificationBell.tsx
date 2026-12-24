@@ -3,6 +3,7 @@ import * as PopoverPrimitive from '@radix-ui/react-popover';
 import {
   Ban,
   Bell,
+  CalendarClock,
   CheckCheck,
   ClipboardCheck,
   CreditCard,
@@ -65,6 +66,7 @@ const TYPE_META: Record<string, { icon: LucideIcon; tone: Tone }> = {
   approval_rejected: { icon: Ban, tone: 'danger' },
   approval_revision: { icon: FileWarning, tone: 'warning' },
   approval_failed: { icon: FileWarning, tone: 'warning' },
+  approval_expired: { icon: CalendarClock, tone: 'warning' },
 };
 
 const FALLBACK_META = { icon: Info, tone: 'info' as Tone };

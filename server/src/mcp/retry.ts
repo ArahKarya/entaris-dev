@@ -49,11 +49,17 @@ export async function fateOf(row: McpCallLog): Promise<CallFate> {
   return audited ? recorded(200, audited.newValues) : { kind: 'unknown' };
 }
 
+/** `menggantikan` the call of this row carried, or replaced later (replaceCall.replaceLate). */
+export const replacedBy = (stored: unknown): { menggantikan?: string } => {
+  const id = (stored as { menggantikan?: unknown } | null)?.menggantikan;
+  return typeof id === 'string' ? { menggantikan: id } : {};
+};
+
 /** Stores the answer that was lost, so the row says what happened. */
 export function settleRecorded(row: McpCallLog, fate: Extract<CallFate, { kind: 'recorded' }>, note?: string): Promise<void> {
   return finishClaimed(row.id, {
     decision: fate.decision, httpStatus: fate.httpStatus, approvalId: fate.approvalId, durationMs: row.durationMs, error: note,
-    resultJson: fate.result.structured as Prisma.InputJsonValue,
+    resultJson: { ...fate.result.structured, ...replacedBy(row.resultJson) } as Prisma.InputJsonValue,
   });
 }
 
@@ -212,7 +218,7 @@ export async function resolveUncertainCall(input: { callId: string; outcome: Res
       where: { id: row.id, decision: 'uncertain' },
       data: done
         ? {
-          decision: 'allowed', error: CLOSED_AS_RECORDED, resultJson: answer as Prisma.InputJsonValue,
+          decision: 'allowed', error: CLOSED_AS_RECORDED, resultJson: { ...answer, ...replacedBy(row.resultJson) } as Prisma.InputJsonValue,
           ...(fate.kind === 'recorded' ? { decision: fate.decision, httpStatus: fate.httpStatus, approvalId: fate.approvalId } : {}),
         }
         : { decision: 'error', error: 'belum_tercatat', idempotencyKey: null },

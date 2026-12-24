@@ -7,6 +7,7 @@ import { checkPurchaseOrderClosable, checkPurchaseOrderEditable } from './purcha
 import { purchaseInvoicesOfPoWhere } from './purchaseInvoiceLinks';
 import { lockPurchaseOrder } from './purchasing/purchaseOrderLocks';
 import { snapshotRequiredRoleInTx } from './approvalAuthority';
+import { WITHDRAW_AUDIT_ACTION } from './approvalClaim';
 import { requestOriginInTx, type RequestSession } from './approvalOrigin';
 import {
   checkPurchaseOrderCancellable,
@@ -157,18 +158,48 @@ export async function submitPurchaseOrderInTx(
   return { ...submitted, approvalRequestId: approvalRequest?.id ?? null };
 }
 
+const WAITING_FOR = (poId: string) => ({ documentType: 'PurchaseOrder', documentId: poId, status: 'Pending' });
+
+/**
+ * Closes what already waits for a PO that is still a plain Draft (POST /approvals/requests takes any PO).
+ * Made for the PO as it was then, it could otherwise approve what is submitted now with an older amount
+ * and required role. Before the PO row is locked: decisions and withdrawals take the request first too.
+ */
+async function closeEarlierRequestsInTx(tx: Tx, poId: string, userId: string, session?: RequestSession) {
+  const waiting = await tx.approvalRequest.findMany({ where: WAITING_FOR(poId), select: { id: true, documentNumber: true }, orderBy: { id: 'asc' } });
+  for (const { id, documentNumber } of waiting) {
+    const note = 'Ditutup karena PO-nya diajukan dengan isi terakhir.';
+    const { count } = await tx.approvalRequest.updateMany({ where: { id, status: 'Pending' }, data: { status: 'Withdrawn', notes: note, decidedAt: new Date() } });
+    if (count === 0) continue; // decided meanwhile
+    await tx.auditLog.create({
+      data: {
+        userId, action: WITHDRAW_AUDIT_ACTION, entityType: 'approvals', entityId: id, via: session?.via ?? null,
+        oldValues: { status: 'Pending' }, newValues: { status: 'Withdrawn', note, documentType: 'PurchaseOrder', documentNumber },
+      },
+    });
+  }
+}
+
+async function readSubmittable(tx: Tx, poId: string) {
+  const po = await tx.purchaseOrder.findUnique({ where: { id: poId } });
+  if (!po) throw new BusinessError('PO tidak ditemukan.');
+  const check = checkPurchaseOrderSubmittable(po);
+  if (!check.ok) throw new BusinessError(check.error);
+  return po;
+}
+
 /**
  * "Ajukan" a Draft PO. Active ApprovalRule for 'PurchaseOrder' with
  * minAmount ≤ grandTotal → stays Draft with approvalStatus Pending and an
  * ApprovalRequest (documentId = PO id, payload null) is queued; otherwise the
  * PO becomes Submitted ("Dipesan") immediately. Rule-based for every role
- * (Admin included) — the rule itself is the policy.
+ * (Admin included) — the rule itself is the policy. A PO never has two requests waiting.
  */
 export async function submitPurchaseOrderDraftInTx(tx: Tx, poId: string, userId: string, session?: RequestSession) {
-  const po = await tx.purchaseOrder.findUnique({ where: { id: poId } });
-  if (!po) throw new BusinessError('PO tidak ditemukan.');
-  const check = checkPurchaseOrderSubmittable(po);
-  if (!check.ok) throw new BusinessError(check.error);
+  await readSubmittable(tx, poId);
+  await closeEarlierRequestsInTx(tx, poId, userId, session);
+  await lockPurchaseOrder(tx, poId);
+  const po = await readSubmittable(tx, poId);
 
   const grandTotal = Number(po.grandTotal) || Number(po.totalEstimated);
   const rules = await tx.approvalRule.findMany({
@@ -207,11 +238,11 @@ export async function submitPurchaseOrderDraftInTx(tx: Tx, poId: string, userId:
   return { po: updated, approvalRequest: request };
 }
 
-/** Approval decided (from approvalDecision): approve → Submitted, else back to Draft; withdrawn by its requester → a Draft like before it was submitted. */
+/** Approval decided (from approvalDecision): approve → Submitted, else back to Draft. */
 export async function applyPurchaseOrderApprovalDecisionInTx(
   tx: Tx,
   poId: string,
-  decision: 'approve' | 'reject' | 'revise' | 'withdraw',
+  decision: 'approve' | 'reject' | 'revise',
   note?: string,
 ) {
   const po = await tx.purchaseOrder.findUnique({ where: { id: poId } });
@@ -227,8 +258,20 @@ export async function applyPurchaseOrderApprovalDecisionInTx(
   }
   return tx.purchaseOrder.update({
     where: { id: poId },
-    data: decision === 'withdraw' ? { approvalStatus: null, approvalNote: null } : { approvalStatus: PO_APPROVAL_REJECTED, approvalNote: note || null },
+    data: { approvalStatus: PO_APPROVAL_REJECTED, approvalNote: note || null },
   });
+}
+
+/**
+ * A request for this PO was closed by its requester: the PO is a Draft like before it was submitted.
+ * Not while another request still waits for it, or when the PO never waited.
+ */
+export async function giveBackPurchaseOrderInTx(tx: Tx, poId: string): Promise<void> {
+  await lockPurchaseOrder(tx, poId);
+  const po = await tx.purchaseOrder.findUnique({ where: { id: poId } });
+  if (!po || !isPendingApproval(po)) return;
+  if (await tx.approvalRequest.count({ where: WAITING_FOR(poId) })) return;
+  await tx.purchaseOrder.update({ where: { id: poId }, data: { approvalStatus: null, approvalNote: null } });
 }
 
 /** Hapus draf (PO tanpa GL; nomor yang terlewat tidak dipakai ulang). */
