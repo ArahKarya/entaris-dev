@@ -184,6 +184,8 @@ export async function mcpRequest({ baseUrl, token, signingSecret, actor, method,
 
 Hasil tool yang menunggu persetujuan berbentuk `{"status":"pending_approval","approvalId":...,"confirm":"..."}`: tampilkan teks `confirm` ke pengguna. Hasil `{"ok":true,"status":202,"diteruskan_ke_persetujuan":true,"approvalId":...}` berarti rutenya mengajukan persetujuan dokumen (mis. Invoice Pembelian atau retur dari peran non-Admin): belum ada yang tercatat; sampaikan bahwa dokumennya menunggu persetujuan, dan jangan mengirim ulang.
 
+Isi permintaan yang salah diperbaiki dengan mengirim panggilan yang benar plus `menggantikan: <approvalId lama>`; permintaan yang batal ditarik dengan `appr_withdraw`. `sudah_diajukan: true` berarti permintaan yang sama persis sudah menunggu, jadi tidak dibuat lagi; kirim dengan `memangKembar: true` hanya bila pengguna memang ingin dua. `berlaku_sampai`: sesudah itu permintaan yang belum diputus ditutup sebagai `Expired`.
+
 Kedua bentuk itu, dan jawaban sukses tool yang membuat dokumen, bisa membawa `langkah_berikutnya`:
 
 ```json
