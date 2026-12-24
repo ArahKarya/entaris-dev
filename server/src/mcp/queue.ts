@@ -6,12 +6,14 @@ import type { ApprovalRequest, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { getTool } from '../ai/registry';
+import type { ToolDef } from '../ai/types';
 import { approvalsLink } from '../services/approvalGate';
 import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
 import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
 import { notifyAdmins } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
+import { CLEAR_ARG, clearedText, toolShape } from './args';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
@@ -32,6 +34,8 @@ export interface QueuedToolPayload {
   channel: string | null;
   ref?: string;
   idempotencyKey?: string;
+  /** args.toolShape of the tool when the request was made; absent on requests from before 13.V1. */
+  toolShape?: string;
   result?: { status: number; at: string; summary: unknown };
   /** The guard option this request comes from: only a person decides it (approvalAuthority.assertPersonDecides). */
   [HUMAN_ONLY_FIELD]?: AiraSwitchKey;
@@ -55,7 +59,7 @@ function numericAmount(args: Record<string, unknown>): number | undefined {
 }
 
 export interface QueueInput {
-  tool: { name: string; handler: string; risk: string; confirm_template?: string };
+  tool: Pick<ToolDef, 'name' | 'handler' | 'risk' | 'confirm_template' | 'params'>;
   args: Record<string, unknown>;
   actor: { id: string; fullName: string; role: string; airaJabatan: string | null };
   tokenName: string;
@@ -71,11 +75,12 @@ export interface QueueInput {
 const HELD_NOTICE = 'Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.\n\n';
 
 export async function queueToolCall(input: QueueInput): Promise<{ approvalId: string; confirm: string }> {
-  const confirm = renderConfirm(input.tool.confirm_template, await displayArgs(input.tool.handler, input.args));
+  const confirm = renderConfirm(input.tool.confirm_template, await displayArgs(input.tool.handler, input.args)) + clearedText(input.tool, input.args);
   const payload: QueuedToolPayload = {
     tool: input.tool.name,
     args: input.args,
     handler: input.tool.handler,
+    toolShape: toolShape(input.tool),
     risk: input.tool.risk,
     confirm,
     actor: { userId: input.actor.id, name: input.actor.fullName, role: input.actor.role, jabatan: input.actor.airaJabatan },
@@ -179,6 +184,16 @@ export function findAuditedAnswer(userId: string, by: 'approvalId' | 'callId', i
   });
 }
 
+/** The tool of a queued request sends or accepts other arguments than when it was made; nothing ran. */
+export const AIRA_TOOL_CHANGED = 'AIRA_TOOL_CHANGED';
+
+/** Requests from before `kosongkan` have no shape and run as they did then: a null cleared this one param. */
+function argsToRun(payload: QueuedToolPayload): Record<string, unknown> {
+  const args = payload.args ?? {};
+  const clearedByNull = !payload.toolShape && payload.tool === 'rec_update' && args.endDate === null;
+  return clearedByNull ? { ...args, [CLEAR_ARG]: ['endDate'] } : args;
+}
+
 /**
  * Jalankan panggilan tersimpan sebagai aktor asli. Dipanggil approvalDecision pada approve.
  * Gagal pasti (4xx / aktor tak valid / argumen) → {ok:false,error}; pemanggil mengembalikan
@@ -199,9 +214,12 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
   try {
     // Run by an earlier version that lost its answer and put the request back to Pending: never a second time.
     const before = await findAuditedAnswer(actor.id, 'approvalId', request.id);
+    if (!before && payload.toolShape && (payload.handler !== tool.handler || payload.toolShape !== toolShape(tool))) {
+      return { ok: false, code: AIRA_TOOL_CHANGED, error: `Tool '${tool.name}' sudah berubah sejak permintaan ini dibuat, jadi tidak dijalankan. Tolak permintaan ini dan minta pengaju mengajukan ulang.` };
+    }
     res = before ? { status: 200, ok: true, body: { kind: 'json', data: before.newValues } } : await (deps.call ?? callHandler)({
       tool,
-      args: payload.args ?? {},
+      args: argsToRun(payload),
       actor: { id: actor.id, role: actor.role },
       tokenName: payload.tokenName,
       tokenId: request.mcpTokenId ?? undefined,

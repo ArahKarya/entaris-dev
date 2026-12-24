@@ -157,4 +157,8 @@ export const GUARD_PROBES: Readonly<Record<string, {
     status: 'pending_approval',
     on: { ok: false, code: 'AIRA_PENDING_LIMIT' },
   },
+  argumen_ketat: {
+    call: (w) => ({ tool: 'je_create', args: { ...w.journal(), narasi: 'nama yang salah' } }),
+    on: { ok: false, code: 'UNKNOWN_ARGUMENT' },
+  },
 };

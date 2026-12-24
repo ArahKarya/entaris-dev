@@ -27,15 +27,16 @@ describe('buildRequest', () => {
     expect(buildRequest(tool, args).body).toEqual(args);
   });
 
-  it('forwards an explicit null only for a nullable body param (rec_update endDate clears the end date)', () => {
+  it('sends null only for what kosongkan names (rec_update endDate clears the end date)', () => {
     const tool = getTool('rec_update')!;
-    expect(validateArgs(tool, { id: 't1', endDate: null })).toEqual([]);
-    expect(buildRequest(tool, { id: 't1', endDate: null }).body).toEqual({ endDate: null });
-    const reactivate = { isActive: true, nextRunDate: '2027-01-31', endDate: null };
-    expect(buildRequest(tool, { id: 't1', ...reactivate }).body).toEqual(reactivate);
-    // Left out, empty, or null on any other param: not sent, so nothing is cleared by accident.
-    expect(buildRequest(tool, { id: 't1', name: null, endDate: '' }).body).toEqual({});
+    const reactivate = { isActive: true, nextRunDate: '2027-01-31' };
+    expect(buildRequest(tool, { id: 't1', ...reactivate, kosongkan: ['endDate'] }).body).toEqual({ ...reactivate, endDate: null });
+    // Left out, empty or null: not sent, so nothing is cleared by accident.
+    expect(buildRequest(tool, { id: 't1', name: null, dayOfMonth: '', endDate: null }).body).toEqual({});
     expect(buildRequest(tool, { id: 't1', name: 'Sewa' }).body).toEqual({ name: 'Sewa' });
+    const owners = getTool('crm_party_bulk_owner')!;
+    expect(missingRequired(owners, { partyIds: ['p1'] })).toEqual(['salesOwnerId']);
+    expect(missingRequired(owners, { partyIds: ['p1'], kosongkan: ['salesOwnerId'] })).toEqual([]);
   });
 
   it('GET: non-path args become the query string (arrays repeated, empties dropped)', () => {
@@ -44,6 +45,8 @@ describe('buildRequest', () => {
     expect(r.method).toBe('GET');
     expect(r.query).toBe('search=kas&ids=a&ids=b');
     expect(r.body).toBeUndefined();
+    // Some GET tools list their filters as body params.
+    expect(buildRequest(getTool('gm_wo_list')!, { status: 'OPEN' })).toEqual({ method: 'GET', path: '/api/ga/maintenance/work-orders', query: 'status=OPEN' });
   });
 
   it('encodes path values and refuses traversal / separators', () => {

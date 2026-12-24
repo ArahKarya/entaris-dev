@@ -205,6 +205,10 @@
         "batas_pending": {
           "name": "Paling banyak 20 permintaan menunggu per orang",
           "effect": "Sesudah seseorang punya 20 permintaan dari AIRA yang masih menunggu keputusan, permintaan berikutnya lewat AIRA ditolak sampai ada yang diputus. Ini termasuk dokumen yang memang butuh persetujuan, juga di level Langsung. Pengajuan dari layar Entaris tidak dihitung dan tidak ditolak."
+        },
+        "argumen_ketat": {
+          "name": "Tolak nama argumen yang salah",
+          "effect": "Panggilan agen yang memuat nama argumen yang tidak dikenal tool-nya tidak dijalankan, juga di level Langsung dan untuk bacaan; jawabannya menyebut nama yang mungkin dimaksud. Selama mati, panggilan itu tetap jalan dan nama yang salah hanya disebut di jawabannya."
         }
       }
     },

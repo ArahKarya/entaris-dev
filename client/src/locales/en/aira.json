@@ -205,6 +205,10 @@
         "batas_pending": {
           "name": "At most 20 waiting requests per person",
           "effect": "Once someone has 20 requests from AIRA waiting for a decision, further requests through AIRA are refused until one is decided. This includes documents that need approval anyway, also on the Direct level. Requests made on the Entaris screens are not counted and never refused."
+        },
+        "argumen_ketat": {
+          "name": "Refuse wrong argument names",
+          "effect": "An agent's call with an argument name its tool does not know is not run, also on the Direct level and for reads; the answer suggests the name that was probably meant. While this is off, the call still runs and the answer only mentions the wrong name."
         }
       }
     },

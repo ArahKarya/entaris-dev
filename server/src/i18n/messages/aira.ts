@@ -43,6 +43,8 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Akses AIRA pengaju sudah dicabut.": "The requester no longer has AIRA access.",
   "Akun pengaju sudah dinonaktifkan.": "The requester's account has been deactivated.",
   "Level AIRA pengaju sekarang Baca saja.": "The requester's AIRA level is now Read only.",
+  "Tolak nama argumen yang salah": "Refuse wrong argument names",
+  "Tool '{0}' sudah berubah sejak permintaan ini dibuat, jadi tidak dijalankan. Tolak permintaan ini dan minta pengaju mengajukan ulang.": "Tool '{0}' has changed since this request was made, so it was not run. Reject this request and ask the requester to submit it again.",
   "{0} (diajukan lewat AIRA)": "{0} (submitted through AIRA)",
   "Pengajuan AIRA tidak bisa dibuat lewat sini.": "AIRA requests cannot be made here.",
   "Eksekusi gagal: {0}": "Execution failed: {0}",

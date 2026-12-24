@@ -46,11 +46,13 @@ describe('inputSchemaFor / toMcpTool (real registry)', () => {
     expect(s.properties.idempotencyKey.type).toBe('string');
   });
 
-  it('a nullable param accepts null and keeps its own description', () => {
-    const { endDate, nextRunDate } = (inputSchemaFor(getTool('rec_update')!) as any).properties;
-    expect(endDate.type).toEqual(['string', 'null']);
-    expect(endDate.description).toContain('null = hapus tanggal akhir');
-    expect(nextRunDate.type).toBe('string');
+  it('kosongkan offers exactly the nullable params, and only on a tool that has one', () => {
+    const { endDate, kosongkan } = (inputSchemaFor(getTool('rec_update')!) as any).properties;
+    expect(endDate.type).toBe('string');
+    expect(kosongkan).toMatchObject({ type: 'array', items: { enum: ['dayOfMonth', 'endDate'] } });
+    expect((inputSchemaFor(getTool('je_create')!) as any).properties).not.toHaveProperty('kosongkan');
+    // Required, unless it is cleared: a client that checks `required` must be able to send kosongkan alone.
+    expect((inputSchemaFor(getTool('crm_party_bulk_owner')!) as any).required).toEqual(['partyIds']);
   });
 
   it('read tools do not get idempotencyKey; annotations follow risk', () => {

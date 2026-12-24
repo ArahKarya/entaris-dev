@@ -7,6 +7,7 @@ import { effectiveTools } from '../ai/registry';
 import type { EffectiveTool } from '../ai/types';
 import { readAiraSwitches, type AiraSwitchKey } from '../services/airaSwitches';
 import { can, hasCap } from '../services/permissionService';
+import { unknownArgs, type IgnoredArg } from './args';
 import { hasUncertainCall } from './callLog';
 import { decideTool, touchesBooks, type PolicyVerdict } from './toolPolicy';
 
@@ -47,6 +48,8 @@ export interface AllowedTool extends ToolEntry {
 export type CallVerdict =
   | Extract<PolicyVerdict, { decision: 'deny' }>
   | { decision: 'deny'; reason: 'rbac' }
+  /** Option argumen_ketat: names the tool does not know. */
+  | { decision: 'deny'; reason: 'unknown_args'; unknown: IgnoredArg[] }
   /** The options cannot be read: nothing runs, so a guard that is on is never skipped. */
   | { decision: 'retry' }
   /** `heldBy`: the option that holds the call, also one that would wait anyway; only a person decides that request. */
@@ -55,12 +58,18 @@ export type CallVerdict =
 /** What ONE call comes to: the policy (mcp/toolPolicy.ts), the actor's rights, then the options that hold any level's calls. */
 export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id: string }, args: Record<string, unknown>): Promise<CallVerdict> {
   const { tool, pinned } = entry;
-  if (tool.risk === 'read') return (await roleMayCall(actor.role, tool)) ? { decision: 'execute', keyRequired: false } : { decision: 'deny', reason: 'rbac' };
+  const unknown = unknownArgs(tool, args);
+  if (tool.risk === 'read') {
+    if (!(await roleMayCall(actor.role, tool))) return { decision: 'deny', reason: 'rbac' };
+    const strict = unknown.length > 0 && (await readAiraSwitches(prisma)).on.has('argumen_ketat');
+    return strict ? { decision: 'deny', reason: 'unknown_args', unknown } : { decision: 'execute', keyRequired: false };
+  }
   const { on, readable } = await readAiraSwitches(prisma);
   const own = decideTool({ tool, pinned, airaTier: actor.airaTier, groupFloor: actor.groupFloor, guards: on, args });
   if (own.decision === 'deny') return own;
   if (!(await roleMayCall(actor.role, tool))) return { decision: 'deny', reason: 'rbac' };
   if (!readable) return { decision: 'retry' };
+  if (unknown.length && on.has('argumen_ketat')) return { decision: 'deny', reason: 'unknown_args', unknown };
   const keyRequired = on.has('wajib_kunci');
   // Whatever the level or tool setting makes of it: an unmarked request could be approved by an agent.
   const held = on.has('tahan_sesudah_tak_pasti') && touchesBooks(tool) && (await hasUncertainCall(actor.id, tool.name));
