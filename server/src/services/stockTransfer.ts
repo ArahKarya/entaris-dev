@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { z } from 'zod';
 import { BusinessError } from '../utils/errors';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
@@ -24,22 +25,31 @@ export interface CancelStockTransferOptions {
   negativeStockReason?: string | null;
 }
 
-export interface SubmitStockTransferInput {
-  date: string;
-  fromWarehouseId: string;
-  toWarehouseId: string;
-  notes?: string | null;
-  nomorMobil?: string | null;
-  driverName?: string | null;
-  recipientName?: string | null;
-  items: Array<{
-    itemId: string;
-    quantity: number;
-    description?: string | null;
-    // Optional batch picker: the TransferOut links to this inbound batch and locks its unitCost.
-    sourceMovementId?: string | null;
-  }>;
-}
+const TransferItemSchema = z.object({
+  itemId: z.string().uuid(),
+  quantity: z.coerce.number().positive('Qty harus > 0.'),
+  description: z.string().nullable().optional(),
+  // Optional batch picker: lock unitCost to a specific inbound batch
+  sourceMovementId: z.string().uuid().nullable().optional(),
+});
+
+export const CreateStockTransferSchema = z.object({
+  date: z.string().min(1, 'Tanggal wajib diisi.'),
+  fromWarehouseId: z.string().uuid('Gudang asal wajib dipilih.'),
+  toWarehouseId: z.string().uuid('Gudang tujuan wajib dipilih.'),
+  notes: z.string().nullable().optional(),
+  // SJG (Surat Jalan Antar Gudang) physical-delivery metadata. Stok tetap
+  // pindah instan, field ini hanya feed PDF cetakan untuk supir.
+  nomorMobil: z.string().max(50).nullable().optional(),
+  driverName: z.string().max(200).nullable().optional(),
+  recipientName: z.string().max(200).nullable().optional(),
+  items: z.array(TransferItemSchema).min(1, 'Minimal satu item.'),
+}).refine((d) => d.fromWarehouseId !== d.toWarehouseId, {
+  message: 'Gudang asal dan tujuan harus berbeda.',
+  path: ['toWarehouseId'],
+});
+
+export type SubmitStockTransferInput = z.infer<typeof CreateStockTransferSchema>;
 
 /**
  * Submit a stock transfer: paired TransferOut/TransferIn movements through the value ledger

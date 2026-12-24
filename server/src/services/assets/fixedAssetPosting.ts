@@ -19,7 +19,7 @@
 
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
-import { startOfBusinessDay } from '../../utils/businessDate';
+import { businessMonthRange, startOfBusinessDay } from '../../utils/businessDate';
 import { STALE_STATUS } from '../../utils/cancelClaim';
 import { reserveDocumentNumbers } from '../../utils/documentNumber';
 import { BusinessError } from '../../utils/errors';
@@ -212,6 +212,15 @@ async function requestedEntries(tx: Tx, entryIds: readonly string[], assetId?: s
     throw new BusinessError('Jadwal penyusutan ini bukan milik aset tersebut.', DEPRECIATION_ENTRY_NOT_FOUND);
   }
   return entries;
+}
+
+/** The unposted schedule rows of Active assets in a WIB business month (`YYYY-MM`): what the bulk run is asked for. */
+export async function dueDepreciationIds(db: Pick<Tx, 'depreciationEntry'>, month: string): Promise<string[]> {
+  const [year, m] = month.split('-').map(Number);
+  if (m < 1 || m > 12) throw new BusinessError("Format month harus 'YYYY-MM'.");
+  const { gte, lt } = businessMonthRange(year, m);
+  const due = await db.depreciationEntry.findMany({ where: { periodDate: { gte, lt }, isPosted: false, fixedAsset: { status: 'Active' } }, select: { id: true } });
+  return due.map((e) => e.id);
 }
 
 /**

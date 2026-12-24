@@ -163,7 +163,8 @@ export async function discardDraft(tx: Tx, id: string, userId: string) {
   if (res.count === 0) throw new BusinessError('Hanya draft berstatus Draft yang bisa dihapus.');
 }
 
-function parsePayload(payload: unknown): Body {
+/** The body of a stored draft, as it is posted. */
+export function parseDraftPayload(payload: unknown): Body {
   const parsed = CreateProductionRunSchema.safeParse(payload);
   if (!parsed.success) throw new BusinessError('Payload draft tidak valid: ' + (parsed.error.issues[0]?.message ?? ''));
   return parsed.data;
@@ -194,7 +195,7 @@ export async function postDraftDirect(tx: Tx, id: string, userId: string) {
   const draft = await tx.productionRunDraft.findUnique({ where: { id } });
   if (!draft) throw new BusinessError('Draft tidak ditemukan.');
   await claimDraft(tx, id, 'Posted', userId);
-  const run = await submitProductionRunInTx(tx, parsePayload(draft.payload), draft.createdById, { actingUserId: userId });
+  const run = await submitProductionRunInTx(tx, parseDraftPayload(draft.payload), draft.createdById, { actingUserId: userId });
   if (!run) throw new BusinessError('Gagal membuat data produksi.');
   await tx.productionRunDraft.update({ where: { id }, data: { postedRunId: run.id, postedRunNumber: run.runNumber } });
   return run;
@@ -204,7 +205,7 @@ export async function postDraftDirect(tx: Tx, id: string, userId: string) {
 export async function postDraftForApproval(tx: Tx, id: string, userId: string, session?: RequestSession) {
   const draft = await tx.productionRunDraft.findUnique({ where: { id } });
   if (!draft) throw new BusinessError('Draft tidak ditemukan.');
-  const body = parsePayload(draft.payload);
+  const body = parseDraftPayload(draft.payload);
   await claimDraft(tx, id, 'PendingApproval', userId);
   // The approval amount is the input in kg (E6-R5), as the notification labels it; lines in
   // another unit are left out.

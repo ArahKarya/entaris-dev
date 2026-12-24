@@ -9,7 +9,7 @@ import { CancelReasonSchema } from '../utils/schemas';
 import { cancelTrail } from '../utils/cancelClaim';
 import { sumMoney } from '../utils/moneySum';
 import { parseListPaging, parseSort } from '../utils/listQuery';
-import { businessMonthRange, businessToday } from '../utils/businessDate';
+import { businessToday } from '../utils/businessDate';
 import {
   DEFAULT_FIXED_ASSET_SORT,
   FIXED_ASSET_SORT_FIELDS,
@@ -23,10 +23,12 @@ import {
   resolveGaAssetLink,
 } from '../services/fixedAssetGaLink';
 import { cancelDepreciationEntryInTx, FIXED_ASSET_NOT_ACTIVE } from '../services/fixedAssetDepreciationCancel';
-import { acquisitionDayOf, DEPRECIATION_METHODS } from '../services/assets/fixedAssetCreate';
-import { acquisitionInputOf, REGISTRATION_SOURCES, registerFixedAssetInTx } from '../services/assets/fixedAssetAcquisition';
+import { acquisitionDayOf } from '../services/assets/fixedAssetCreate';
+import { acquisitionInputOf, registerFixedAssetInTx } from '../services/assets/fixedAssetAcquisition';
 import { importFixedAssetsInTx, importIssueMessage } from '../services/assets/fixedAssetImport';
-import { CLOSED_MONTHS_DECISIONS } from '../services/assets/fixedAssetOpening';
+import {
+  BulkDepreciateSchema, CreateFixedAssetSchema, DepreciateSchema, DepreciationArrearsSchema, DisposalPreviewQuerySchema, DisposeSchema, GaAssetIdField, ImportFixedAssetsSchema,
+} from '../services/assets/fixedAssetSchemas';
 import { ASSET_CANCELLED } from '../services/assets/assetJournalLink';
 import {
   CONFIRMATION_SOURCES,
@@ -36,6 +38,7 @@ import {
 } from '../services/assets/fixedAssetLegacy';
 import { cancelRegistrationInTx } from '../services/assets/fixedAssetRegistrationCancel';
 import {
+  dueDepreciationIds,
   planDepreciation,
   postDepreciationArrearsInTx,
   postDepreciationEntriesInTx,
@@ -44,7 +47,7 @@ import {
   type SkippedDepreciation,
 } from '../services/assets/fixedAssetPosting';
 import {
-  DISPOSAL_KINDS, cancelDisposalInTx, disposeFixedAssetInTx, neverChargedMessage, planDisposal, type DisposalPlan,
+  cancelDisposalInTx, disposeFixedAssetInTx, neverChargedMessage, planDisposal, type DisposalPlan,
 } from '../services/assets/fixedAssetDisposal';
 import type { PostingDay } from '../services/ledger/postingDay';
 
@@ -58,9 +61,6 @@ const FIXED_ASSET_LIST_INCLUDE = {
   user: { select: { fullName: true } },
   ...GA_ASSET_LINK_INCLUDE,
 } as const;
-
-// Optional EAM asset link (GaAsset id); '' or null = not linked.
-const GaAssetIdField = z.string().trim().max(100).nullable().optional();
 
 /** The journal that carries the asset's cost (E8-R4), and the Purchase Invoice it belongs to; null for an asset without one. */
 const ACQUISITION_INCLUDE = {
@@ -79,33 +79,6 @@ const assetExists = async (id: string): Promise<boolean> =>
   (await prisma.fixedAsset.findUnique({ where: { id }, select: { id: true } })) !== null;
 
 // Schemas
-const CreateFixedAssetSchema = z.object({
-  name: z.string().min(1, 'Nama aset wajib diisi.').max(200),
-  category: z.string().min(1, 'Kategori wajib diisi.').max(100),
-  description: z.string().max(500).nullable().optional(),
-  acquisitionDate: z.string().min(1, 'Tanggal akuisisi wajib diisi.'),
-  acquisitionCost: z.coerce.number().positive('Harga perolehan harus lebih dari 0.'),
-  // Not needed for method none, like the two depreciation accounts; services/assets/fixedAssetCreate.ts
-  // refuses a depreciated asset without them.
-  usefulLifeMonths: z.coerce.number().int().positive('Umur ekonomis (bulan) harus lebih dari 0.').max(1200).optional(),
-  salvageValue: z.coerce.number().min(0).optional().default(0),
-  depreciationMethod: z.enum(DEPRECIATION_METHODS).optional().default('straight_line'),
-  assetAccountId: z.string().uuid('assetAccountId harus UUID valid.'),
-  depreciationAccountId: z.string().uuid('depreciationAccountId harus UUID valid.').nullable().optional(),
-  accumulatedDepAccountId: z.string().uuid('accumulatedDepAccountId harus UUID valid.').nullable().optional(),
-  acquisitionSource: z.enum(REGISTRATION_SOURCES, { error: 'Sumber perolehan wajib dipilih: NEW_JOURNAL (buat jurnal perolehan), LINK_JOURNAL (tautkan jurnal yang sudah ada), LINK_PI (tautkan Invoice Pembelian), atau OPENING (saldo awal aset).' }),
-  counterAccountId: z.string().uuid('counterAccountId harus UUID valid.').nullable().optional(),
-  acquisitionJournalEntryId: z.string().uuid('acquisitionJournalEntryId harus UUID valid.').nullable().optional(),
-  acquisitionPurchaseInvoiceId: z.string().uuid('acquisitionPurchaseInvoiceId harus UUID valid.').nullable().optional(),
-  // No coercion: null would become 0, and an opening of 0 is a statement about the ledger.
-  openingAccumulated: z.number().min(0, 'Akumulasi penyusutan awal tidak boleh negatif.').nullable().optional(),
-  remainingMonths: z.number().int().min(0).max(1200).nullable().optional(),
-  alreadyInGl: z.boolean().optional().default(false),
-  confirmNotInGl: z.boolean().optional().default(false),
-  closedMonths: z.enum(CLOSED_MONTHS_DECISIONS).nullable().optional(),
-  gaAssetId: GaAssetIdField,
-});
-
 // Confirming an asset registered before acquisition sources existed; same fields as a registration.
 const ConfirmLegacySchema = z.object({
   acquisitionSource: z.enum(CONFIRMATION_SOURCES, { error: 'Pilih cara memastikan aset: OPENING (saldo awal yang sudah ada di buku besar) atau LINK_JOURNAL (tautkan jurnal pembeliannya).' }),
@@ -119,55 +92,6 @@ const ConfirmLegacyListSchema = z.object({
     .min(1, 'Pilih minimal satu aset.').max(500, 'Maksimal 500 aset sekaligus.'),
 });
 
-const DepreciateSchema = z.object({
-  entryId: z.string().uuid('entryId harus UUID valid.'),
-});
-
-const DepreciationArrearsSchema = z.object({
-  entryIds: z.array(z.string().uuid('entryId harus UUID valid.')).min(1, 'Pilih minimal satu bulan penyusutan.').max(1200),
-  counter: z.enum(['RETAINED_EARNINGS', 'EXPENSE']).optional().default('RETAINED_EARNINGS'),
-  reason: z.string().trim().min(5, 'Alasan susulan penyusutan wajib diisi (minimal 5 karakter).').max(500),
-  confirmNotInOpening: z.boolean().optional().default(false),
-});
-
-// Bulk depreciate: body { month: 'YYYY-MM' } atau kosong (default bulan
-// berjalan). Post semua entry yg jatuh di bulan tsb dan belum ter-post,
-// untuk aset Active.
-const BulkDepreciateSchema = z.object({
-  month: z.string().regex(/^\d{4}-\d{2}$/, "Format month harus 'YYYY-MM'.").optional(),
-  dryRun: z.boolean().optional().default(false),
-});
-
-const DisposalDaySchema = z
-  .string({ error: 'Tanggal pelepasan wajib diisi.' })
-  .min(1, 'Tanggal pelepasan wajib diisi.')
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal harus YYYY-MM-DD.')
-  .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00.000Z`)) && new Date(`${d}T00:00:00.000Z`).toISOString().startsWith(d), 'Format tanggal harus YYYY-MM-DD.');
-
-/** Sale proceeds without VAT. */
-const DisposalAmountSchema = z.coerce
-  .number({ error: 'Nilai jual harus berupa angka.' })
-  .min(0, 'Nilai jual tidak boleh negatif.')
-  .max(1e12, 'Nilai jual terlalu besar.')
-  .optional()
-  .default(0);
-
-const DisposeSchema = z.object({
-  disposalDate: DisposalDaySchema,
-  kind: z.enum(DISPOSAL_KINDS, { error: 'Jenis pelepasan wajib dipilih: SALE (dijual), SCRAP (dibuang), atau LOST (hilang).' }),
-  disposalAmount: DisposalAmountSchema,
-  proceedsAccountId: z.string().uuid('proceedsAccountId harus UUID valid.').nullable().optional(),
-  buyerPartyId: z.string().uuid('buyerPartyId harus UUID valid.').nullable().optional(),
-  notes: z.string().trim().max(500, 'Keterangan maksimal 500 karakter.').nullable().optional(),
-  acknowledgeUnposted: z.boolean().optional().default(false),
-});
-
-const DisposalPreviewQuerySchema = z.object({
-  disposalDate: DisposalDaySchema,
-  disposalAmount: DisposalAmountSchema,
-  proceedsAccountId: z.string().uuid('proceedsAccountId harus UUID valid.').optional(),
-});
-
 // Edit hanya field "soft" (label / metadata) — sengaja TIDAK include nominal
 // (acquisitionCost, usefulLifeMonths, salvageValue, accounts) karena
 // perubahan field tsb butuh adjustment JE + re-generate schedule yang risiko
@@ -177,15 +101,6 @@ const UpdateFixedAssetSchema = z.object({
   category: z.string().min(1).max(100).optional(),
   description: z.string().max(500).nullable().optional(),
   gaAssetId: GaAssetIdField,
-});
-
-// Import of a file: the acquisition source and its accounts or journal for all rows, the rest per row.
-const ImportFixedAssetsSchema = CreateFixedAssetSchema.pick({
-  acquisitionSource: true, counterAccountId: true, acquisitionJournalEntryId: true, acquisitionPurchaseInvoiceId: true, alreadyInGl: true, confirmNotInGl: true,
-}).extend({
-  assets: z.array(CreateFixedAssetSchema.omit({
-    acquisitionSource: true, counterAccountId: true, acquisitionJournalEntryId: true, acquisitionPurchaseInvoiceId: true, alreadyInGl: true, confirmNotInGl: true, gaAssetId: true,
-  })).min(1, 'Berkas impor tidak berisi aset.').max(500, 'Paling banyak 500 aset per impor.'),
 });
 
 // GET / — fixed asset register.
@@ -416,17 +331,9 @@ router.post('/depreciate-bulk', async (req: AuthRequest, res) => {
   const body = validateBody(BulkDepreciateSchema, req.body, res);
   if (!body) return;
   try {
-    // Resolve the WIB business month as a half-open range (default: current month)
-    const [yy, mm] = (body.month ?? businessToday().slice(0, 7)).split('-').map(Number);
-    if (mm < 1 || mm > 12) return res.status(400).json({ error: "Format month harus 'YYYY-MM'." });
-    const period = businessMonthRange(yy, mm);
-    const label = `${yy}-${String(mm).padStart(2, '0')}`;
-
-    const due = await prisma.depreciationEntry.findMany({
-      where: { periodDate: { gte: period.gte, lt: period.lt }, isPosted: false, fixedAsset: { status: 'Active' } },
-      select: { id: true },
-    });
-    if (due.length === 0) {
+    const label = body.month ?? businessToday().slice(0, 7);
+    const entryIds = await dueDepreciationIds(prisma, label);
+    if (entryIds.length === 0) {
       return res.json({
         posted: 0,
         totalAmount: 0,
@@ -437,7 +344,6 @@ router.post('/depreciate-bulk', async (req: AuthRequest, res) => {
         message: `Tidak ada jadwal depresiasi belum ter-post di periode ${label}.`,
       });
     }
-    const entryIds = due.map((e) => e.id);
     const now = new Date();
     const held = (skipped: SkippedDepreciation[]) => ({
       skipped: skipped.length,
