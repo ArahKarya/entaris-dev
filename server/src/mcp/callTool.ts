@@ -27,6 +27,7 @@ import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
 import { entarisLink } from '../services/approvalGate';
 import { BusinessError } from '../utils/errors';
+import { redactForStorage } from '../utils/redact';
 import { HUMAN_ONLY } from './constants';
 
 export interface CallContext {
@@ -336,7 +337,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
     if (rowId) {
       await finishClaimed(rowId, {
         decision: o.decision, httpStatus: o.httpStatus, durationMs: Date.now() - started, approvalId: o.approvalId, error: o.error,
-        ...(idempotencyKey ? { resultJson: o.result.structured as never } : {}),
+        ...(idempotencyKey ? { resultJson: redactForStorage(o.result.structured) as never } : {}),
         card: o.card as never,
       });
     }

@@ -11,7 +11,7 @@ import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
 import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
 import { notifyAdmins } from '../services/notificationService';
-import { redactSecrets } from '../utils/redact';
+import { redactForStorage } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
@@ -230,7 +230,7 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
   const ref = pickRef(res.body.kind === 'json' ? res.body.data : null);
   const next: QueuedToolPayload = {
     ...payload,
-    result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data) },
+    result: { status: res.status, at: new Date().toISOString(), summary: redactForStorage(formatted.structured.data) },
   };
   return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, payload: next };
 }

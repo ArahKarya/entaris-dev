@@ -4,7 +4,7 @@ import type { Response, NextFunction } from 'express';
 import type { AuthRequest } from './auth';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
-import { redactSecrets } from '../utils/redact';
+import { redactForStorage } from '../utils/redact';
 
 // Idempotency-Key (E7-R3, owner decision #29): global and opt-in. A non-GET /api request that
 // carries the header claims (user, key) in idempotency_keys before the handler runs, outside any
@@ -112,7 +112,7 @@ const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(v
  * replay of a large run still says what was posted.
  */
 export function storedBody(body: unknown): Prisma.InputJsonValue {
-  const redacted = (redactSecrets(body) ?? null) as Prisma.InputJsonValue;
+  const redacted = (redactForStorage(body) ?? null) as Prisma.InputJsonValue;
   if (jsonBytes(redacted) <= MAX_STORED_BODY_BYTES) return redacted;
   const isRecord = redacted !== null && typeof redacted === 'object' && !Array.isArray(redacted);
   const id = isRecord ? (redacted as { id?: unknown }).id : undefined;

@@ -12,6 +12,7 @@ import { sweepStaleExecuting } from './mcp/needsCheck';
 import { sweepStaleCalls } from './mcp/callLog';
 import { responseLanguage } from './middleware/responseLanguage';
 import { logger } from './lib/logger';
+import { maskFileTickets } from './utils/redact';
 
 // Route handlers
 import authRoutes from './routes/auth';
@@ -332,7 +333,7 @@ app.use((err: any, req: express.Request, res: express.Response, _next: express.N
   const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600
     ? err.status
     : 500;
-  logger.error({ err, path: req.path, method: req.method }, 'Unhandled error');
+  logger.error({ err, path: maskFileTickets(req.path), method: req.method }, 'Unhandled error');
   const userMessage = status >= 500
     ? 'Terjadi kesalahan pada server. Silakan coba lagi.'
     : (typeof err?.message === 'string' && err.message.length < 200 ? err.message : 'Permintaan tidak dapat diproses.');
