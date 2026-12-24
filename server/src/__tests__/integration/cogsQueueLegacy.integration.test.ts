@@ -34,7 +34,7 @@ import {
   assertClosedYearUntouched, assertDryRunWritesNothing, assertImpactNotWorse, assertRepairIdempotent, assertUndoRestores, runRepairInTx, type Decisions,
 } from '../helpers/repairRun';
 import { assertReportsAgree } from '../helpers/reportFixture';
-import { createSalesFlowWorld, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { createSalesFlowWorld, glBalance, type SalesFlowWorld } from '../helpers/salesFlowFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -131,6 +131,17 @@ const goodsOut = (tx: Tx, w: World, quantity: number, day: string) => postOutbou
   itemId: w.item.id, warehouseId: w.warehouseA.id, movementType: 'AdjustmentOut', quantity, date: new Date(`${day}T00:00:00Z`), fiscalYearId: bookOf(w, day).fyId,
   createdById: w.userId, referenceType: 'Uji',
 });
+/** Goods out at the average with their journal: value book and ledger alike. */
+async function sellAtAverage(tx: Tx, w: World, quantity: number, referenceType = 'SalesInvoice'): Promise<void> {
+  const day = `${Y}-06-15`;
+  const { movement } = await postOutbound(tx, {
+    itemId: w.item.id, warehouseId: w.warehouseA.id, movementType: 'Out', quantity, date: new Date(`${day}T00:00:00Z`), fiscalYearId: w.fyId, createdById: w.userId, referenceType,
+    referenceId: 'keluar-uji', offsetAccountId: w.accounts.cogs.id,
+  });
+  const value = Number(movement.totalValue);
+  const { id } = await legacyJournal(tx, bookOf(w, day), { day, lines: [{ accountId: w.accounts.cogs.id, debit: value }, { accountId: w.accounts.inventory.id, credit: value }] });
+  await tx.$executeRaw`UPDATE stock_movements SET journal_entry_id = ${id} WHERE id = ${movement.id}`;
+}
 const valueOf = async (tx: Tx, w: World) => Number((await tx.inventoryItem.findUniqueOrThrow({ where: { id: w.item.id } })).stockValue);
 
 /** Ledger minus value book of the item's account. */
@@ -502,6 +513,111 @@ d('open queue rows', () => {
       const { approved: last } = await repair(tx, w);
       expect(last.plan.rows.map((r) => [r.cls, r.choices, r.amount?.toNumber()])).toEqual([['repair', ['settle', 'close'], settled]]);
       expect([await valueOf(tx, w), await gap(tx, w), await queueOf(tx, queueId)]).toEqual([value, 0, 'Settled 0']);
+    });
+  });
+
+  /** 100 kg at 10.000 with 1.000.000 of a revision of a cancelled invoice on top, and 20 kg owed that cost 10.000 each when they were sold. */
+  async function revisedStock(tx: Tx, w: World, day = `${Y}-01-15`) {
+    await stock(tx, w, 100, 10_000);
+    const { id: receiptMovementId } = await tx.stockMovement.findFirstOrThrow({ where: { itemId: w.item.id } });
+    const { journalId } = await activeRevisionOfCancelledInvoice(tx, bookOf(w, day), {
+      partyId: w.supplier.id, day, total: JT, delta: JT, inventoryAccountId: w.accounts.inventory.id, payableAccountId: (await mappedAccount(tx, 'AP')).id,
+      items: [{ itemId: w.item.id, receiptMovementId, delta: JT }],
+    });
+    const { queueId } = await queue(tx, w, `${Y}-02-10`, { qty: 20 });
+    const script = cancelledPiRevisionsScript({ journalIds: [journalId] });
+    const plan = (decisions: Decisions = {}) => runRepairInTx(script, { mode: 'dry-run', now: NOW, decisions }, tx);
+    const decide = async (decision: string) => runRepairInTx(script, { mode: 'apply', now: NOW, approved: await plan({ [`JV-${journalId}`]: decision }) }, tx);
+    return { queueId, key: `JV-${journalId}`, plan, decide };
+  }
+  const cogsOf = async (tx: Tx, w: World) => (await glBalance(tx, w.accounts.cogs.id)).toNumber();
+  const undoOf = (tx: Tx, w: World, runId: string) => runRepairInTx(scriptOf(w), { mode: 'undo', now: NOW, runId }, tx);
+
+  it.each([
+    ['an open', `${Y}-01-15`, 'void-split', 'irreversible queue-settled void-only', 'irreversible active-revision void-split|void-only'],
+    ['a closed', `${LAST}-01-15`, 'correct-today', 'closed-year queue-settled |skip', 'closed-year active-revision correct-today'],
+  ])('a skipped price revision of %s year is not taken off the stock once the queue was settled; undo that run, decide, settle again gives the right books', async (_year, day, decision, refused, offered) => {
+    await inWorld(async (tx, w) => {
+      const { queueId, key, plan, decide } = await revisedStock(tx, w, day);
+      if (day.startsWith(String(LAST))) await closeFixtureYear(tx, w.last.id);
+      const cogs = await cogsOf(tx, w);
+      const verdict = async () => (await plan()).plan.rows.map((r) => `${r.cls} ${r.cause} ${r.choices?.join('|')}`);
+      await decide('skip');
+      const stale = await plan({ [key]: decision });
+      const { run } = await repair(tx, w);
+      expect([await valueOf(tx, w), await cogsOf(tx, w) - cogs]).toEqual([1_800_000, 200_000]);
+
+      expect(await verdict()).toEqual([refused]);
+      expect((await plan()).plan.rows[0].detail).toMatchObject({ settled_by: expect.stringContaining(run.runId), note: expect.stringContaining('undo that run') });
+      await expect(plan({ [key]: decision })).rejects.toThrow(`does not take the decision "${decision}"`);
+      const script = cancelledPiRevisionsScript({ journalIds: [key.slice('JV-'.length)] });
+      expect((await runRepairInTx(script, { mode: 'apply', now: NOW, approved: stale }, tx)).matches.map((m) => m.status)).toEqual(['changed-since-plan']);
+      expect([await valueOf(tx, w), await gap(tx, w)]).toEqual([1_800_000, 0]);
+
+      await undoOf(tx, w, run.runId);
+      expect([await valueOf(tx, w), await cogsOf(tx, w) - cogs, await queueOf(tx, queueId), await verdict()]).toEqual([2 * JT, 0, 'Pending 20', [offered]]);
+      await decide(decision);
+      const { approved: last } = await repair(tx, w);
+      expect(last.plan.rows.map((r) => [r.cls, r.amount?.toNumber()])).toEqual([['repair', 0]]);
+      expect([await valueOf(tx, w), await cogsOf(tx, w) - cogs, await gap(tx, w), await queueOf(tx, queueId)]).toEqual([JT, 0, 0, 'Settled 0']);
+      expect((await plan()).plan.rows).toEqual([]);
+    });
+  });
+
+  it('goods all sold after that settlement: the whole amount is in COGS, so void-split is still offered and right', async () => {
+    await inWorld(async (tx, w) => {
+      const { decide } = await revisedStock(tx, w);
+      await decide('skip');
+      await repair(tx, w);
+      await sellAtAverage(tx, w, 100);
+      const cogs = await cogsOf(tx, w);
+      await decide('void-split');
+      expect([await valueOf(tx, w), await gap(tx, w), await cogsOf(tx, w) - cogs]).toEqual([0, 0, -JT]);
+    });
+  });
+
+  it.each([['sold', 'SalesInvoice'], ['used without a sale', 'ProductionRun']])('a part %s after that settlement: void-split stays refused', async (_what, referenceType) => {
+    await inWorld(async (tx, w) => {
+      const { plan, decide } = await revisedStock(tx, w);
+      await decide('skip');
+      await repair(tx, w);
+      await sellAtAverage(tx, w, referenceType === 'ProductionRun' ? 100 : 50, referenceType);
+      expect((await plan()).plan.rows.map((r) => [r.cause, r.choices])).toEqual([['queue-settled', ['void-only']]]);
+    });
+  });
+
+  it('goods all used before the settlement: the average held nothing of the revision any more, so void-split stays offered', async () => {
+    await inWorld(async (tx, w) => {
+      const { plan } = await revisedStock(tx, w);
+      await sellAtAverage(tx, w, 100, 'ProductionRun');
+      await stock(tx, w, 50, 10_000);
+      await repair(tx, w);
+      expect(await valueOf(tx, w)).toBe(500_000);
+      expect((await plan()).plan.rows.map((r) => [r.cause, r.choices])).toEqual([['used-elsewhere', ['void-split:', 'void-only']]]);
+    });
+  });
+
+  it.each([['an open', Y], ['a closed', LAST]])('a skipped settlement journal of %s year is not taken back once the queue was settled at the average it left; undo both runs and the books come out right', async (_year, year) => {
+    await inWorld(async (tx, w) => {
+      await stock(tx, w, 200, 20_000);
+      const { journalId } = await backedSettlement(tx, w, `${year}-02-10`);
+      if (year === LAST) await closeFixtureYear(tx, w.last.id);
+      const { queueId } = await queue(tx, w, `${Y}-02-11`);
+      const [key, jv] = [`ITEM-${w.item.id}`, `JV-${journalId}`];
+      const skip = (await repair(tx, w, { [jv]: 'skip', [key]: 'skip' })).run;
+      const settle = (await repair(tx, w)).run;
+      // Without that journal the 100 kg owed cost 10.000 more each, not 5.000.
+      expect([await valueOf(tx, w), await queueOf(tx, queueId)]).toEqual([2_500_000, 'Settled 0']);
+
+      await undoOf(tx, w, skip.runId);
+      const row = (await dryRun(tx, w)).plan.rows.find((r) => r.key === jv);
+      expect([row?.cls, row?.cause, row?.choices, String(row?.detail.reason).includes(settle.runId)]).toEqual(['review', 'item-settled-since', undefined, true]);
+      expect(await health(w)).toEqual(['warning', 'journal-kept']);
+
+      await undoOf(tx, w, settle.runId);
+      await repair(tx, w, { [jv]: 'apply' });
+      await repair(tx, w);
+      expect([await valueOf(tx, w), await gap(tx, w), await queueOf(tx, queueId), await health(w)]).toEqual([3 * JT, 0, 'Settled 0', ['ok']]);
     });
   });
 

@@ -86,6 +86,8 @@ const mayBeWritten = ({ choices }: RevisionVerdict): boolean => choices.some(isW
 
 const ONLY_WHOLE = 'only the whole journal can go: void-only leaves the item values to e11-inventory-value-correction and the rest to e11-inventory-gl-align';
 
+const SETTLED = 'e11-cogs-queue-legacy settled the old COGS queue of an item at an average that held a part of the amount, which went to COGS then and would leave the stock twice now: undo that run (see settled_by), decide here, then run it again';
+
 const PROPOSED = 'post the journal in corrections.csv with e11-correction-journals (payable of the Supplier against Retained Earnings); the item values are left to e11-inventory-value-correction and the rest to e11-inventory-gl-align';
 
 /** What the reader of the CSV can do about the row. */
@@ -107,6 +109,7 @@ const WAY_OUT: Record<RevisionCause, string> = {
   'not-in-average': `the item value cannot hold the amount, or there was no stock at the revision; ${ONLY_WHOLE}`,
   'goods-cancelled': `goods in stock at the revision were cancelled later and took a part along; ${ONLY_WHOLE}`,
   'goods-returned': `goods that went out after the revision came back, and it is not certain what they brought along; ${ONLY_WHOLE}`,
+  'queue-settled': `${SETTLED}. When its undo is refused because goods went out since, ${ONLY_WHOLE}`,
   'today-closed': 'today is in no open period, so nothing can be posted next to the void',
   'journal-refused': 'the journal of today would be refused, see refused_by',
 };
@@ -118,6 +121,7 @@ const CLOSED_WAY_OUT: Partial<Record<RevisionCause, string>> = {
   'not-in-average': `the item value cannot hold the amount, or there was no stock at the revision: ${PROPOSED}`,
   'goods-cancelled': `goods in stock at the revision were cancelled later and took a part along: ${PROPOSED}`,
   'goods-returned': `goods that went out after the revision came back, and it is not certain what they brought along: ${PROPOSED}`,
+  'queue-settled': `${SETTLED}. When its undo is refused because goods went out since, correct the item value with e11-inventory-value-correction and the payable with e11-correction-journals`,
   'manual-journal': 'a manual journal, which the subledger follows, of a closed year: correct the payable with e11-correction-journals (kind party-adjust)',
   'ledger-differs': 'the ledger rows differ from the journal: see the corrections.csv of e11-ale-stale-void and e11-ale-resync first',
   'today-closed': 'today is in no open period: open one and run again',
@@ -225,7 +229,7 @@ function detailOf(facts: RevisionFacts, verdict: RevisionVerdict, refusedBy: str
     inventory_delta: byAccount(stock), items: shares.map(shareText).join(' | ') || null,
     in_stock: total((s) => s.inStock), sold: total((s) => s.sold), used: usedByText(shares) && total((s) => s.used), used_by: usedByText(shares),
     manual_journals: manual.map((m) => `${m.entryNumber} ${businessDay(m.date)} ${m.amount.toFixed(2)}`).join(', ') || null,
-    refused_by: refusedBy, note: noteOf(verdict),
+    settled_by: facts.settledBy, refused_by: refusedBy, note: noteOf(verdict),
   };
 }
 

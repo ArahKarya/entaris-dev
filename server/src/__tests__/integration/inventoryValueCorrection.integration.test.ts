@@ -260,6 +260,33 @@ d('production output above its cost (E6-R7)', () => {
     });
   });
 
+  it('a queue settled at that average took a part of the error to COGS: nothing is proposed until that run is undone, then the books come out right', async () => {
+    await inWorld(async (tx, w) => {
+      await oldRun(tx, w, `${Y}-02-10`);
+      await legacyCogsQueue(tx, bookOf(w, `${Y}-02-20`), {
+        partyId: w.customer.id, day: `${Y}-02-20`, itemId: w.item.id, revenueAccountId: (await mappedAccount(tx, 'SALES')).id, qty: 1_000, costAtSale: 9_500,
+      });
+      const queues = cogsQueueLegacyScript({ itemIds: [w.item.id] });
+      const settle = async (decisions: Decisions = {}) =>
+        runRepairInTx(queues, { mode: 'apply', now: NOW, approved: await runRepairInTx(queues, { mode: 'dry-run', now: NOW, decisions }, tx) }, tx);
+      const key = `OUT-${w.item.id}-${w.fyId}`;
+      const stale = decided(await suggest(tx, w));
+
+      const { runId } = await settle({ [`ITEM-${w.item.id}`]: 'settle' });
+      expect((await itemOf(tx, w))[2]).toBe(99.5 * JT);
+      const [held] = (await suggest(tx, w)).rows;
+      expect([held.key, held.amount, String(held.detail.note).includes(`undo that run`), String(held.detail.note).includes(runId)]).toEqual([key, null, true, true]);
+      const { approved, run } = await repair(tx, w, stale);
+      expect([causes(approved.plan), approved.plan.rows[0].detail.present_amount, run.outcomes]).toEqual([[[key, 'review amount-changed', -5 * JT]], 'none', []]);
+
+      await runRepairInTx(queues, { mode: 'undo', now: NOW, runId }, tx);
+      await repair(tx, w, decided(await suggest(tx, w)));
+      await settle();
+      // The 1.000 kg cost 9.500 when they were sold, which is what they cost.
+      expect([await itemOf(tx, w), await gap(tx, w), (await suggest(tx, w)).rows]).toEqual([[10_000, 9_500, 95 * JT], 0, []]);
+    });
+  });
+
   it('proposes only the part still in stock; nothing once the goods are gone, and a line for them is not written', async () => {
     await inWorld(async (tx, w) => {
       await oldRun(tx, w, `${Y}-02-10`);

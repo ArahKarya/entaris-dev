@@ -44,6 +44,32 @@ export function findLegacyCogsQueues(db: Db, { itemIds }: LegacyCogsScope = {}):
   });
 }
 
+/** A run of COGS_QUEUE_SCRIPT that settled open rows of an item at its average of that moment, and was not undone. */
+export interface RepairSettlement {
+  itemId: string;
+  runId: string;
+  journalEntryId: string | null;
+  at: Date;
+}
+
+/**
+ * Settlements by repair runs, oldest first. An error the average held at the time went to COGS in part, also
+ * where the settlement came to nothing, so whatever takes that error off the stock later must look here first:
+ * a decision `skip` on it is not final. The undo of the run deletes them.
+ */
+export async function findRepairSettlements(db: Db, itemIds: readonly string[]): Promise<RepairSettlement[]> {
+  const rows = await db.cogsBackfillSettlement.findMany({
+    where: { triggerSource: 'Repair', queue: { inventoryItemId: { in: [...itemIds] } } },
+    select: { triggerRefId: true, journalEntryId: true, createdAt: true, queue: { select: { inventoryItemId: true } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  return rows.map(({ triggerRefId, journalEntryId, createdAt, queue: { inventoryItemId: itemId } }) => (
+    // '<run>-<item>' (cogsQueueLegacyApply.ts).
+    { itemId, runId: (triggerRefId ?? '').replace(`-${itemId}`, ''), journalEntryId, at: createdAt }));
+}
+
+/** The runs behind `settlements`, for the CSV. */
+export const settlingRuns = (settlements: readonly RepairSettlement[]): string => [...new Set(settlements.map((s) => s.runId))].join(', ');
+
 const JOURNAL_INCLUDE = {
   items: { include: { account: { select: { accountNumber: true, name: true, rootType: true } } }, orderBy: { id: 'asc' } },
   fiscalYear: { select: { name: true } },

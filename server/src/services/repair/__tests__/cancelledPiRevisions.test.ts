@@ -18,6 +18,8 @@ describe('classifyRevision', () => {
     ['irreversible today-closed void-only', { blocked: 'today-closed' }],
     ['irreversible used-elsewhere void-split:|void-only', { used: true }],
     ['irreversible goods-returned void-only', { used: true, unknown: 'goods-returned' }],
+    ['irreversible queue-settled void-only', { used: true, unknown: 'queue-settled' }],
+    ['closed-year queue-settled |skip', { period: 'closed-year', dateYearClosed: true, unknown: 'queue-settled' }],
     ['closed-year used-elsewhere |correct-today', { period: 'closed-year', dateYearClosed: true, used: true }],
     ['review manually-corrected |skip', { corrected: true, worse: true, used: true }],
     ['closed-year manually-corrected |skip', { period: 'closed-year', dateYearClosed: true, corrected: true }],

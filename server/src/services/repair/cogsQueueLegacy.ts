@@ -8,7 +8,9 @@
 //                     One row per item, because settleCogsBackfillForItem takes every open row of it; the
 //                     item's rows from before the baseline are closed along with it. It waits while the average
 //                     still holds an error: a settlement journal corrected here, a price revision of 11.S4 or a
-//                     value 11.I3 corrects. Settled at that average, the part taken along would come off twice
+//                     value 11.I3 corrects. Settled at that average, the part taken along would come off twice.
+//                     A `skip` on such an error lets it settle and is not final: 11.S4, 11.I3 and the JV- rows
+//                     below ask to undo the settlement first (findRepairSettlements) before they correct it
 //   JV-<journal>      an active settlement journal of a cancelled invoice: voided with its value row in an
 //                     open year, corrected today against Retained Earnings in a closed one. With a value row
 //                     only while no goods went out since: what was sold took its part of the amount along
@@ -25,7 +27,7 @@ import { NEAR_ZERO_QTY, settleDifferential } from '../cogsBackfillService';
 import { INVENTORY_GL_TOLERANCE, findInventoryGlDiffs, inventoryAccountSet } from '../inventory/inventoryGlCheck';
 import { NEGATIVE_STOCK_SETTLE_REFERENCE } from '../inventory/inventoryValueMath';
 import {
-  COGS_QUEUE_SCRIPT, findCancelledSettleJournals, findLegacyCogsQueues, isInvoiceCancelled, type LegacyCogsScope, type LegacyQueueRow, type LegacySettleJournal,
+  COGS_QUEUE_SCRIPT, findCancelledSettleJournals, findLegacyCogsQueues, findRepairSettlements, isInvoiceCancelled, settlingRuns, type LegacyCogsScope, type LegacyQueueRow, type LegacySettleJournal,
 } from '../inventory/legacyCogsQueue';
 import { valuationBaselineDays } from '../inventory/stockAsOf';
 import { postableMappedAccount } from '../ledger/systemRoleAccounts';
@@ -345,6 +347,7 @@ export async function journalRows(tx: Tx, journals: readonly LegacySettleJournal
   const { accounts } = await findInventoryGlDiffs(tx, { accountIds: [...sides.values()].flatMap((s) => (s ? [s.accountId] : [])) });
   const otherLedger = new Map(accounts.map((a) => [a.accountId, a.nonJournalOther]));
   const skipped = await skippedBefore(tx);
+  const settlements = await findRepairSettlements(tx, journals.map((j) => j.itemId));
   let left: Left = {
     value: new Map([...items.values()].map((i) => [i.id, dec(i.stockValue)])), gap: new Map(accounts.map((a) => [a.accountId!, a.difference])),
   };
@@ -358,7 +361,12 @@ export async function journalRows(tx: Tx, journals: readonly LegacySettleJournal
     };
     const run = je.value && skipped.get(`JV-${je.journal.id}`);
     const judged = await judge(tx, c, left);
-    const verdict = run && isWritten(judged) ? leave('cancelled-jv-skipped', { reason: `skipped in run ${run}; undo that run to decide it again` }) : judged;
+    const { value } = je;
+    const since = value ? settlements.filter((s) => s.itemId === je.itemId && s.at > value.createdAt && s.journalEntryId !== je.journal.id) : [];
+    const verdict = !isWritten(judged) ? judged
+      : run ? leave('cancelled-jv-skipped', { reason: `skipped in run ${run}; undo that run to decide it again` })
+        : since.length > 0 ? leave('item-settled-since', { reason: `the open rows of the item were settled at the average this journal left; undo run ${settlingRuns(since)}, correct the journal, then settle them again` })
+          : judged;
     rows.push(journalRow(c, side ? left.gap.get(side.accountId) : undefined, verdict));
     left = { ...left, ...verdict.left };
   }

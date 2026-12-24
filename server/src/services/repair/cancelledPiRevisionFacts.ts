@@ -6,12 +6,16 @@
 // and the valuation baseline took the average over. What is left of the amount in the stock value follows
 // from the movements since: every stock-out took its share at the average, a sales return brought back the
 // share its delivery took, any other stock-in holds none.
+//
+// A settlement of the old COGS queue by e11-cogs-queue-legacy moves value without goods. While the amount was in
+// the average it took a part to COGS that the movements do not show, so the share is not known then.
 
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import type { PeriodRef } from '../../utils/periodGuard';
 import { inventoryAccountSet } from '../inventory/inventoryGlCheck';
 import { inventoryAccountFor } from '../inventory/itemMasterGuard';
+import { findRepairSettlements, settlingRuns } from '../inventory/legacyCogsQueue';
 import { signedQuantity } from '../inventory/stockAsOf';
 import { findAleJournalMismatches } from '../ledger/aleSyncCheck';
 import { MANUAL_ADJUSTMENT_SOURCES, manualAdjustmentJournals, type ManualAdjustmentJournal } from '../ledger/partyAdjustments';
@@ -79,7 +83,7 @@ export type RevisionDoubt =
   | 'draft-journal' | 'already-reversed' | 'no-revision-record' | 'value-ledger-revision' | 'supplier-credit' | 'manual-journal'
   | 'ledger-differs' | 'unexpected-line';
 /** Why the stock share is not known, so only the whole journal can go. */
-export type UnknownShare = 'items-unclear' | 'not-in-average' | 'goods-cancelled' | 'goods-returned';
+export type UnknownShare = 'items-unclear' | 'not-in-average' | 'goods-cancelled' | 'goods-returned' | 'queue-settled';
 
 export interface RevisionFacts {
   journal: RevisionJournal;
@@ -92,6 +96,8 @@ export interface RevisionFacts {
   stock: { accountId: string; accountNumber: string; amount: Decimal }[];
   shares: ItemShare[];
   unknown: UnknownShare | null;
+  /** With 'queue-settled': the runs of e11-cogs-queue-legacy to undo first. */
+  settledBy: string | null;
   /** Manual journals that moved the Supplier's payable the other way since the revision: one may have corrected it already. */
   manual: ManualAdjustmentJournal[];
 }
@@ -184,7 +190,7 @@ const SALE_REFERENCES: readonly (string | null)[] = ['DeliveryOrder', 'SalesInvo
 /** Reference types are free text and null for a manual movement. */
 const MANUAL_USE = 'manual';
 
-const laterSelect = { id: true, movementType: true, quantity: true, valueDelta: true, referenceType: true, referenceId: true } satisfies Prisma.StockMovementSelect;
+const laterSelect = { id: true, movementType: true, quantity: true, valueDelta: true, referenceType: true, referenceId: true, createdAt: true } satisfies Prisma.StockMovementSelect;
 type LaterRow = Prisma.StockMovementGetPayload<{ select: typeof laterSelect }>;
 
 /** Largest gap between two unit costs that old rounding of unit costs explains. */
@@ -224,6 +230,14 @@ async function laterMovements(tx: Tx, rows: readonly LaterRow[]): Promise<LaterM
   }));
 }
 
+/** Whether a repair run settled the item's old COGS queue while goods of the revision were in stock. `rows` and `since` are the same movements. */
+async function settledWhileHeld(tx: Tx, { createdAt }: RevisionJournal, itemId: string, atRevision: Decimal, rows: readonly LaterRow[], since: readonly LaterMovement[]): Promise<boolean> {
+  return (await findRepairSettlements(tx, [itemId])).filter((s) => s.at > createdAt).some(({ at }) => {
+    const before = since.filter((_, i) => rows[i].createdAt <= at);
+    return quantityLeft(atRevision.plus(sum(before.map((m) => signedQuantity(m.movementType, m.quantity)))), before).left.gt(0);
+  });
+}
+
 async function shareOf(tx: Tx, journal: RevisionJournal, item: StockItem, account: RevisionFacts['stock'][number], delta: Decimal): Promise<ItemShare | UnknownShare> {
   const moved = { itemId: item.id, movementType: { in: [...MOVES_STOCK] } };
   // A cancel moved goods at the average of its day and posted no COGS for them: neither in stock nor sold.
@@ -231,13 +245,17 @@ async function shareOf(tx: Tx, journal: RevisionJournal, item: StockItem, accoun
     where: { ...moved, isCancelled: true, createdAt: { lte: journal.createdAt }, updatedAt: { gt: journal.createdAt } },
   });
   if (cancelled > 0) return 'goods-cancelled';
-  const since = await laterMovements(tx, await tx.stockMovement.findMany({
+  const rows = await tx.stockMovement.findMany({
     where: { ...moved, isCancelled: false, createdAt: { gt: journal.createdAt } }, orderBy: [{ createdAt: 'asc' }, { movementNumber: 'asc' }], select: laterSelect,
-  }));
+  });
+  const since = await laterMovements(tx, rows);
   if (!since) return 'goods-returned';
   const { atRevision, left, out } = quantityLeft(item.currentStock.toString(), since);
   if (atRevision.lte(0)) return 'not-in-average';
   const usedBy = new Map([...out].filter(([use]) => use !== SOLD));
+  // With all of it sold, the settlement and the sales took the whole amount to COGS, where a void-split takes it back.
+  const isAllSold = left.isZero() && usedBy.size === 0;
+  if (!isAllSold && (await settledWhileHeld(tx, journal, item.id, atRevision, rows, since))) return 'queue-settled';
   const inStock = delta.times(left).div(atRevision).toDecimalPlaces(2);
   // The part sold takes the rounding; without one the part used does.
   const used = out.has(SOLD) ? delta.times(sum([...usedBy.values()])).div(atRevision).toDecimalPlaces(2) : usedBy.size > 0 ? delta.minus(inStock) : new Decimal(0);
@@ -323,10 +341,12 @@ async function factsOf(tx: Tx, journal: RevisionJournal, readings: Readings): Pr
   const periods = [journal, ...ledger].map(({ date, fiscalYearId }) => ({ date, fiscalYearId }));
   const doubt = await doubtOf(tx, journal, readings);
   const lines = doubt ? null : readLines(journal, readings);
-  if (!lines) return { journal, periods, doubt: doubt ?? 'unexpected-line', payable: null, stock: [], shares: [], unknown: null, manual: [] };
+  if (!lines) return { journal, periods, doubt: doubt ?? 'unexpected-line', payable: null, stock: [], shares: [], unknown: null, settledBy: null, manual: [] };
   const shares = await sharesOf(tx, journal, lines.stock, readings.roleAccountId);
   const manual = lines.payable ? correctionsOf(journal, lines.payable, readings.manual) : [];
-  return { journal, periods, doubt, ...lines, manual, ...(typeof shares === 'string' ? { shares: [], unknown: shares } : { shares, unknown: null }) };
+  const itemIds = (journal.purchaseInvoiceRevision?.purchaseInvoice.items ?? []).flatMap(({ inventoryItem }) => inventoryItem?.id ?? []);
+  const settledBy = shares === 'queue-settled' ? settlingRuns((await findRepairSettlements(tx, itemIds)).filter((s) => s.at > journal.createdAt)) : null;
+  return { journal, periods, doubt, ...lines, manual, settledBy, ...(typeof shares === 'string' ? { shares: [], unknown: shares } : { shares, unknown: null }) };
 }
 
 export async function loadRevisionFacts(tx: Tx, scope: RevisionScope = {}): Promise<RevisionFacts[]> {

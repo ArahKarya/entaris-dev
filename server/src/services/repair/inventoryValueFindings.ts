@@ -15,12 +15,16 @@
 //
 // An effect that sits in the difference between ledger and value book is not proposed: 11.I2 moves the
 // ledger there, and lowering both sides would leave the difference. inventoryValueGap.ts says how much.
+//
+// Neither is one of an item whose old COGS queue e11-cogs-queue-legacy settled at the wrong average: a part of
+// the error went to COGS with it, which the replay takes for a fixed amount and would count as still in stock.
 import { readFileSync } from 'node:fs';
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { fiscalYearOn } from '../../utils/periodGuard';
 import { loadItemValueRows, type ItemValueRow } from '../../utils/weightedAverageReplay';
 import { inventoryAccountFor } from '../inventory/itemMasterGuard';
+import { COGS_QUEUE_SCRIPT, findRepairSettlements, settlingRuns } from '../inventory/legacyCogsQueue';
 import { valuationBaselineDays } from '../inventory/stockAsOf';
 import { assertVarianceAccountUsable } from '../inventory/varianceAccount';
 import { findDocumentJournals } from '../ledger/cancelJournals';
@@ -200,6 +204,7 @@ async function loadFindings(tx: Tx, script: string, openings: readonly string[],
     ...(await countFindings(tx, [...counts, ...countIds(corrected.keys())], scope)),
   ];
   const findings = new Map([...found].sort((a, b) => (a.key < b.key ? -1 : 1)).map((f) => [f.key, f]));
+  const settlements = await findRepairSettlements(tx, [...new Set(found.map((f) => f.itemId))]);
   const items = new Map<string, Promise<{ rows: ItemValueRow[]; stock: string }>>();
   const historyOf = (itemId: string) => {
     const load = async () => ({
@@ -222,6 +227,10 @@ async function loadFindings(tx: Tx, script: string, openings: readonly string[],
       const part = correctionInStock(rows, [...done, ...earlier.map((k) => findings.get(k)!.correct)], f.correct, stock);
       if (part === null) return { amount: null, note: 'the value replay cannot value this item without the error' };
       if (part.amount.isZero()) return { amount: null, note: 'nothing of it is left in the average of the stock on hand' };
+      const settled = settlements.filter((s) => s.itemId === f.itemId);
+      if (settled.length > 0) {
+        return { amount: null, note: `${COGS_QUEUE_SCRIPT} settled the old COGS queue of the item at this average, so a part of it is in COGS: undo that run (${settlingRuns(settled)}), correct the value here, then run it again. An amount of your own needs instead-of:none` };
+      }
       const notes = [
         ...(earlier.length > 0 ? [`counts on ${earlier.join(', ')} being corrected too`] : []), ...(f.inGap ? [f.inGap.note] : []),
         ...(part.explained ? [] : ['the movement history does not explain the stock on hand, estimate only']),
