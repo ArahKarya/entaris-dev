@@ -4,8 +4,10 @@ import { prisma } from '../lib/prisma';
 import type { AuthRequest } from '../middleware/auth';
 import { handleRouteError } from '../utils/errors';
 import { checkAttachmentAccess, isAttachmentRefType } from '../services/attachmentAccess';
+import { canViewRequest, PR_MODULE } from '../services/paymentRequestRules';
+import { paymentRequestViewer } from '../services/paymentRequestViewer';
 import { can } from '../services/permissionService';
-import { isPdfKind, PDF_DOCS } from '../services/documentPdf';
+import { isPdfKind, PDF_DOCS, type PdfKind } from '../services/documentPdf';
 import { buildDownloadUrl, FILE_TICKET_TTL_SEC, fileTicketSecret, signFileTicket } from '../services/fileTicket';
 
 const router = Router();
@@ -45,8 +47,8 @@ const pdfLinkSchema = z.object({
   docId: z.string().min(1).max(100),
 });
 
-// Modul RBAC per jenis PDF (view). Pemeriksaan penuh tetap terjadi lagi saat unduh (GET detail atas nama pengguna).
-const PDF_MODULE: Record<string, string> = {
+// Modul RBAC per jenis PDF (view), lihat mayLinkPdf. Pemeriksaan penuh tetap terjadi lagi saat unduh (GET detail atas nama pengguna).
+const PDF_MODULE: Record<PdfKind, string> = {
   quotation: 'quotation',
   proforma_invoice: 'proforma_invoice',
   sales_order: 'sales_order',
@@ -68,6 +70,17 @@ const PDF_MODULE: Record<string, string> = {
   report_daily: 'reports',
 };
 
+/** Hak atas dokumennya: izin lihat modulnya, atau untuk pengajuan pembayaran siapa pun yang boleh membuka pengajuan itu. */
+async function mayLinkPdf(user: NonNullable<AuthRequest['user']>, docType: PdfKind, docId: string): Promise<boolean> {
+  if (await can(user.role, PDF_MODULE[docType], 'view')) return true;
+  if (PDF_MODULE[docType] !== PR_MODULE) return false;
+  const pr = await prisma.paymentRequest.findUnique({
+    where: { id: docId },
+    select: { status: true, requesterId: true, supervisorId: true, directorRole: true, settlementSupervisorId: true },
+  });
+  return !!pr && canViewRequest(pr, await paymentRequestViewer(user));
+}
+
 // POST /api/attachments/pdf-link — tiket unduh PDF dokumen (dirender server dengan templat yang sama dengan UI).
 router.post('/pdf-link', async (req: AuthRequest, res: Response) => {
   try {
@@ -77,7 +90,7 @@ router.post('/pdf-link', async (req: AuthRequest, res: Response) => {
     if (!isPdfKind(docType)) {
       return res.status(400).json({ error: `docType harus salah satu dari: ${Object.keys(PDF_DOCS).join(', ')}.` });
     }
-    if (!req.user || !(await can(req.user.role, PDF_MODULE[docType], 'view'))) {
+    if (!req.user || !(await mayLinkPdf(req.user, docType, docId))) {
       return res.status(403).json({ error: 'Akses ditolak: Tidak memiliki izin.' });
     }
     if (!PDF_DOCS[docType].path(encodeURIComponent(docId))) {

@@ -19,7 +19,7 @@ const LABEL: Record<Model, string> = {
 
 const SEARCH: Record<Model, string> = {
   party: 'party_search',
-  account: 'coa_flat',
+  account: 'coa_reference / coa_flat',
   salesInvoice: 'si_list / si_summary',
   purchaseInvoice: 'pi_list / pi_summary',
   payment: 'pay_list / pay_ledger',

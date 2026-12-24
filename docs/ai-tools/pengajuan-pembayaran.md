@@ -2015,7 +2015,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `settings` / `view`)
-- **Catatan akses:** GET terbuka bagi semua user login (requireWrite settings); tulis butuh izin settings edit (Admin).
+- **Catatan akses:** Terbuka untuk semua pengguna AIRA tanpa izin modul di atas, seperti rutenya untuk semua user login. Jumlah pengajuan per jenis (_count) hanya bagi pemegang izin lihat Pengaturan. Mengubahnya butuh izin edit Pengaturan.
 - **Handler:** `GET /api/payment-request-types` (src/routes/paymentRequestTypes.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -2042,11 +2042,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 {
   "ok": true,
   "status": 200,
-  "data": "<Array jenis + jumlah pengajuan terkait.>"
+  "data": "<Array jenis; dengan izin lihat Pengaturan juga jumlah pengajuan terkait (_count).>"
 }
 ```
 
-**Isi hasil:** Array jenis + jumlah pengajuan terkait.
+**Isi hasil:** Array jenis; dengan izin lihat Pengaturan juga jumlah pengajuan terkait (_count).
 
 **Tool terkait:** [`payreq_create`](#payreq_create), [`payreqtype_create`](#payreqtype_create)
 

@@ -17,8 +17,8 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 | Siapa mengubah apa dan kapan | `audit_list`, `audit_get`, `audit_summary`, `audit_facets` | read | modul `audit` (view; default Admin) |
 | Notifikasi saya | `notif_list`, `notif_types`, `notif_unread_count` | read | semua user login (milik sendiri) |
 | Tandai notifikasi dibaca | `notif_read`, `notif_read_all` | write | semua user login (milik sendiri) |
-| Cari dokumen/mitra/barang/akun | `search_global` | read | semua user login, hasil difilter izin |
-| Profil perusahaan | `set_company_get` | read | semua user login |
+| Cari dokumen/mitra/barang/akun | `search_global` | read | modul `parties` (view), hasil difilter izin |
+| Profil perusahaan | `set_company_get` | read | modul `settings` (view; default Admin): memuat rekening bank dan NPWP |
 | Ubah profil perusahaan | `set_company_update` | critical | modul `settings` (edit; default Admin) |
 | Cek integritas data | `hc_run`, `hc_preview` | read | modul `audit` (view; default Admin) |
 | Lampiran dokumen: daftar dan unduh | `att_list`, `att_counts`, `att_invoice_related`, `att_download_link` | read | izin lihat modul dokumen induknya |
@@ -850,8 +850,8 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 **Ringkasan:** Pencarian universal (min. 2 karakter) lintas mitra, barang, akun COA, Invoice Penjualan/Pembelian, pembayaran, jurnal, SO, Surat Jalan, penawaran, PO, STT, retur penjualan/pembelian, dan pengajuan dana. `limit` = jumlah seluruh hasil (default 10, maks. 20), dibagi rata antarjenis yang cocok; nomor yang persis sama selalu di urutan pertama. `cancelled: true` = dokumen batal. Jenis dokumen hanya dikembalikan bila pemanggil boleh membuka daftarnya.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
-- **Catatan akses:** Semua user login. Mitra, barang & akun COA selalu dicari; dokumen difilter per jenis dengan izin view modul daftarnya (gagal-tertutup). Pengajuan dana hanya yang tampil di daftar pemanggil sendiri: miliknya, yang menunggu keputusannya, atau semua bila ia punya izin payment_request.
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
+- **Catatan akses:** Semua user login. Mitra, barang & akun COA selalu dicari; dokumen difilter per jenis dengan izin view modul daftarnya (gagal-tertutup). Pengajuan dana hanya yang tampil di daftar pemanggil sendiri: miliknya, yang menunggu keputusannya, atau semua bila ia punya izin payment_request. Lewat AIRA butuh izin lihat modul parties: hasilnya selalu memuat Customer dan Supplier.
 - **Handler:** `GET /api/search` (src/routes/search.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -892,8 +892,8 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 **Ringkasan:** Profil perusahaan: nama, alamat, kontak, NPWP, mata uang, bulan awal tahun fiskal, logo (base64, bisa besar), dan pengaturan cetak faktur.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `settings` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login (dipakai header/cetak); hanya perubahan butuh izin settings edit.
+- **Roles & izin:** Admin (modul `settings` / `view`)
+- **Catatan akses:** GET terbuka untuk semua user login (dipakai header/cetak); hanya perubahan butuh izin settings edit. Lewat AIRA butuh izin lihat modul settings: jawabannya memuat rekening bank dan NPWP perusahaan.
 - **Handler:** `GET /api/settings/company` (src/routes/settings.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 

@@ -87,7 +87,7 @@ Yang dilakukan server (deterministik, bukan LLM):
 
 Pembatalan memakai pola **soft-cancel**: jurnal berstatus `Cancelled`, ledger `isCancelled`, saldo akun dibalik (tidak membuat jurnal balikan `[BATAL]` baru, agar sinkronisasi ledger-vs-jurnal tetap sehat). Total debit selalu sama dengan total kredit.
 
-Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai Kas & Bank di Akun Sistem (Kas Kecil, BRI, Mandiri, BCA, ...). Akun dicocokkan per ID, bukan awalan nomor: 1.1.10 bukan akun kas walaupun 1.1.1 akun kas. Pilih `accountId` lewat `coa_flat` `rule=payment_account`. Tool menolak akun lain dengan `PAYMENT_ACCOUNT_NOT_CASH` ("Akun yang dipilih bukan akun kas/bank").
+Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai Kas & Bank di Akun Sistem (Kas Kecil, BRI, Mandiri, BCA, ...). Akun dicocokkan per ID, bukan awalan nomor: 1.1.10 bukan akun kas walaupun 1.1.1 akun kas. Pilih `accountId` lewat `coa_flat` atau `coa_reference` dengan `rule=payment_account`. Tool menolak akun lain dengan `PAYMENT_ACCOUNT_NOT_CASH` ("Akun yang dipilih bukan akun kas/bank").
 
 ### Persetujuan
 
