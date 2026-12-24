@@ -19,6 +19,9 @@ import type { CardPart, RunRequest } from './types';
 
 const FOLLOW_MS = { Executing: 3_000, Pending: 30_000 } as const; // it may also be pressed on Telegram or in the menu
 
+/** An expired request stays Pending, but nobody can press it any more. */
+const lapsed = ({ status, expiresAt }: RunRequest): boolean => status === 'Pending' && !!expiresAt && Date.parse(expiresAt) <= Date.now();
+
 const errorOf = (e: unknown): string | undefined => (e as { response?: { data?: { error?: string } } } | null)?.response?.data?.error;
 
 export function RunCard({ card, requestId, sessionId }: { card: CardPart; requestId: string; sessionId: string }) {
@@ -27,7 +30,7 @@ export function RunCard({ card, requestId, sessionId }: { card: CardPart; reques
     queryKey,
     queryFn: () => fetchRunRequest(sessionId, requestId),
     staleTime: 0,
-    refetchInterval: ({ state: { data } }) => FOLLOW_MS[data?.status as keyof typeof FOLLOW_MS] ?? false,
+    refetchInterval: ({ state: { data } }) => (data && !lapsed(data) && FOLLOW_MS[data.status as keyof typeof FOLLOW_MS]) || false,
   });
   return request ? <OpenRunCard request={request} sessionId={sessionId} queryKey={queryKey} /> : <CardPartView card={card} />;
 }
@@ -46,7 +49,9 @@ function OpenRunCard({ request, sessionId, queryKey }: { request: RunRequest; se
   const mayPress = access?.kind === 'run' && !access.expired;
   // The screen shows the arguments as they are; this card only what could be summarised.
   const readFirst = request.amountState !== 'rupiah' && request.amountState !== 'tanpa_nilai';
-  const failure = lastError ? `${t('approvals:aiTool.lastError')} ${lastError}` : run.isError && (errorOf(run.error) ?? t('run.failed'));
+  // The answer to this press comes before the stored reason of an earlier run, which a refusal leaves as it was.
+  const refusal = run.isError ? errorOf(run.error) : undefined;
+  const failure = refusal ?? [run.isError && t('run.failed'), lastError && `${t('approvals:aiTool.lastError')} ${lastError}`].filter(Boolean).join(' ');
   return (
     <section aria-label={t('run.label')} className="w-full max-w-md space-y-2 rounded-lg border border-border bg-card p-3 text-sm shadow-[var(--shadow-1)]">
       <div className="flex flex-wrap items-start justify-between gap-2">

@@ -360,6 +360,16 @@
     "toAccount": "Rekening tujuan",
     "stock": "Stok",
     "accounts": "Akun",
+    "attachments": "Lampiran",
+    "parts": {
+      "subtotal": "Subtotal",
+      "ppn": "PPN",
+      "pph": "PPh",
+      "potongan": "Potongan",
+      "biaya_lain": "Biaya lain",
+      "kas_masuk": "Kas masuk",
+      "kas_keluar": "Kas keluar"
+    },
     "payee": "Penerima",
     "line": "Baris",
     "direction": {

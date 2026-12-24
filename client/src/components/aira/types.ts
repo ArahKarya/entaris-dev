@@ -39,21 +39,40 @@ export interface CardPart {
   run?: true;
 }
 
-/** What a request does, as the server states it (mcp/requestSummary.ts). */
+/** SummaryLine of the server; RunSummary shows every field. */
+export interface RunSummaryLine {
+  nama?: string;
+  pihak?: string;
+  tanggal?: string;
+  qty?: string;
+  satuan?: string;
+  gudang?: string;
+  akun?: string;
+  harga?: string;
+  jumlah?: string;
+  arah?: 'masuk' | 'keluar' | 'debit' | 'kredit';
+  teks?: string;
+}
+
+export interface RunSummaryPart {
+  kode: 'subtotal' | 'ppn' | 'pph' | 'potongan' | 'biaya_lain' | 'kas_masuk' | 'kas_keluar';
+  jumlah: string;
+}
+
+/** What a request does, as the server states it (mcp/requestSummary.ts; the title is `confirm`). */
 export interface RunSummaryDto {
   pihak?: string;
   tanggal?: string;
-  baris: Array<{
-    nama?: string; pihak?: string; akun?: string; qty?: string; satuan?: string; gudang?: string; jumlah?: string;
-    arah?: 'masuk' | 'keluar' | 'debit' | 'kredit'; teks?: string;
-  }>;
+  baris: RunSummaryLine[];
   barisLain?: number;
   total?: string;
+  rincian?: RunSummaryPart[];
   efekStok?: 'masuk' | 'keluar';
   akun?: Array<{ akun: string; arah: 'masuk' | 'keluar' }>;
   rujukan?: Array<{ jenis: string; nomor: string; jumlah?: string }>;
   rekeningTujuan?: string;
   penerima?: string;
+  lampiran?: number;
   kolom?: Array<{ nama: string; nilai: string }>;
   peringatan: Array<{ code: string; message: string }>;
   teksAgen: Array<{ kolom: string; isi: string }>;

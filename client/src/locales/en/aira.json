@@ -360,6 +360,16 @@
     "toAccount": "Destination account",
     "stock": "Stock",
     "accounts": "Accounts",
+    "attachments": "Attachments",
+    "parts": {
+      "subtotal": "Subtotal",
+      "ppn": "VAT (PPN)",
+      "pph": "Income tax (PPh)",
+      "potongan": "Discount",
+      "biaya_lain": "Other costs",
+      "kas_masuk": "Cash in",
+      "kas_keluar": "Cash out"
+    },
     "payee": "Payee",
     "line": "Line",
     "direction": {

@@ -1,30 +1,36 @@
 // What an AIRA request does (server mcp/requestSummary.ts), short enough for the chat. What the agent
-// wrote stands apart under its own label. Everything is plain text.
+// wrote stands apart under its own label. Everything is plain text. The person runs the request from this
+// alone, so every field of the summary is here.
 
 import { useTranslation } from 'react-i18next';
-import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
-import type { RunSummaryDto } from './types';
+import { formatDate, formatNumber, formatRupiah, formatUnitCost } from '@/lib/format';
+import type { RunSummaryDto, RunSummaryLine } from './types';
 
 const LINES = 5;
-
-type Line = RunSummaryDto['baris'][number];
+const QTY_DECIMALS = 6;
 
 export function RunSummary({ summary }: { summary: RunSummaryDto }) {
   const { t } = useTranslation('aira');
-  const { baris, barisLain = 0, akun = [], rujukan = [], kolom = [], teksAgen, peringatan } = summary;
-  const lineText = (l: Line): string => [
-    l.nama ?? l.pihak,
+  const { baris, barisLain = 0, rincian = [], akun = [], rujukan = [], kolom = [], teksAgen, peringatan } = summary;
+  const lineText = (l: RunSummaryLine): string => [
+    l.tanggal && formatDate(l.tanggal),
+    l.nama,
+    l.pihak,
     l.akun,
-    l.qty && `${formatNumber(l.qty)} ${l.satuan ?? ''}`.trim(),
+    l.qty && `${formatNumber(l.qty, { maxDecimals: QTY_DECIMALS })} ${l.satuan ?? ''}`.trim(),
+    l.harga && `@ ${formatUnitCost(l.harga)}`,
     l.gudang,
     l.jumlah && formatRupiah(l.jumlah),
     l.arah && t(`run.direction.${l.arah}`),
   ].filter(Boolean).join(' · ');
-  const facts: [string, string][] = [
+  const named: [string, string | undefined][] = [
     ['party', summary.pihak], ['date', summary.tanggal && formatDate(summary.tanggal)], ['value', summary.total && formatRupiah(summary.total)],
+    ...rincian.map((r): [string, string] => [`parts.${r.kode}`, formatRupiah(r.jumlah)]),
     ['toAccount', summary.rekeningTujuan], ['stock', summary.efekStok && t(`run.direction.${summary.efekStok}`)],
     ['accounts', akun.map((a) => `${a.akun} (${t(`run.direction.${a.arah}`)})`).join(', ')],
-  ].flatMap(([key, value]): [string, string][] => (value ? [[t(`run.${key}` as 'run.party'), value]] : []));
+    ['attachments', summary.lampiran === undefined ? undefined : formatNumber(summary.lampiran)],
+  ];
+  const facts = named.flatMap(([key, value]): [string, string][] => (value ? [[t(`run.${key}` as 'run.party'), value]] : []));
   const shown: [string, string][] = [
     ...facts,
     ...rujukan.map((r): [string, string] => [r.jenis, r.jumlah ? `${r.nomor}, ${formatRupiah(r.jumlah)}` : r.nomor]),

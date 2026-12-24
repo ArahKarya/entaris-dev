@@ -8,7 +8,7 @@ vi.mock('@/lib/api', () => ({ default: { get, post } }));
 
 import i18n from '@/i18n';
 import { MessageItem } from './MessageItem';
-import type { RunRequest, ViewMessage } from './types';
+import type { RunRequest, RunSummaryDto, RunSummaryLine, RunSummaryPart, ViewMessage } from './types';
 
 const URL = '/ai/chat/sessions/s1/run/r1';
 const request = (over: Partial<RunRequest> = {}): RunRequest => ({
@@ -38,6 +38,26 @@ function show(shown: RunRequest | Error, { run = true, sessionId = 's1' as strin
     </QueryClientProvider>,
   );
 }
+const PARTS: Record<RunSummaryPart['kode'], string> = {
+  subtotal: '100000001.00', ppn: '100000002.00', pph: '100000003.00', potongan: '99000000.00', biaya_lain: '100000005.00', kas_masuk: '100000006.00', kas_keluar: '100000007.00',
+};
+/** A summary with every field filled, each with a text of its own. That the server has no other field is in its requestSummary.test.ts. */
+const FULL: Required<RunSummaryDto> & { baris: Required<RunSummaryLine>[] } = {
+  pihak: 'Customer Lengkap', tanggal: '2620-03-10', total: '1000000.00', efekStok: 'keluar', akun: [{ akun: '1.1.2 Bank', arah: 'keluar' }],
+  rincian: (Object.keys(PARTS) as RunSummaryPart['kode'][]).map((kode) => ({ kode, jumlah: PARTS[kode] })),
+  baris: [{
+    nama: 'Uang Muka Karyawan', pihak: 'Budi', tanggal: '2620-01-31', qty: '12.5', satuan: 'kg', gudang: 'Gudang Utama', akun: '4.1.1 Penjualan', harga: '2000.75', jumlah: '25000000.00',
+    arah: 'kredit', teks: 'kasbon Andi',
+  }],
+  barisLain: 3, rujukan: [{ jenis: 'PO', nomor: 'PO-77', jumlah: '770000.00' }], rekeningTujuan: '1234567890', penerima: 'Toko Tulisan Sendiri', lampiran: 2,
+  kolom: [{ nama: 'allowPartial', nilai: 'ya' }], peringatan: [{ code: 'stok_minus', message: 'Boleh membuat stok minus.' }], teksAgen: [{ kolom: 'notes', isi: 'catatan agen' }],
+};
+const SHOWN = [
+  'Customer Lengkap', '10 Mar 2620', 'Rp 1.000.000', 'Stokkeluar', '1.1.2 Bank (keluar)', 'SubtotalRp 100.000.001', 'PPNRp 100.000.002', 'PPhRp 100.000.003', 'PotonganRp 99.000.000',
+  'Biaya lainRp 100.000.005', 'Kas masukRp 100.000.006', 'Kas keluarRp 100.000.007', '31 Jan 2620', 'Uang Muka Karyawan', 'Budi', '12,5 kg', '@ Rp 2.000,75', 'Gudang Utama', '4.1.1 Penjualan',
+  'Rp 25.000.000', 'kredit', 'kasbon Andi', 'dan 3 baris lain', 'POPO-77, Rp 770.000', '1234567890', 'Toko Tulisan Sendiri', 'Lampiran2', 'allowPartialya', 'Boleh membuat stok minus.', 'notes: catatan agen',
+];
+
 const button = () => screen.queryByRole('button', { name: 'Jalankan' });
 
 beforeEach(() => { get.mockReset(); post.mockReset(); post.mockResolvedValue({ data: { ok: true } }); });
@@ -60,6 +80,13 @@ describe('RunCard', () => {
     expect(await screen.findByText('Sudah dijalankan (PAY-1).')).toBeInTheDocument();
     expect(post.mock.calls).toEqual([[URL]]);
     expect(button()).toBeNull();
+  });
+
+  it('leaves out nothing the server states', async () => {
+    const { container } = show(request({ payload: { confirm: 'Judul', summary: FULL } }));
+    await screen.findByText('Customer Lengkap');
+    const text = container.textContent!.replace(/\u00a0/g, ' ');
+    expect(SHOWN.filter((part) => !text.includes(part))).toEqual([]);
   });
 
   it.each([
@@ -91,6 +118,32 @@ describe('RunCard', () => {
 
     show(request({ originHeld: true, originWarnings: [{ code: 'aira_mati' }] }));
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Jalankan' }).at(-1)).toBeDisabled());
+  });
+
+  it('says why this press was refused, not why an earlier one failed', async () => {
+    show(request({ payload: { ...request().payload, lastError: 'Periode sudah dikunci.' } }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Periode sudah dikunci.');
+    post.mockRejectedValueOnce({ response: { status: 403, data: { error: 'Hak Anda berubah.' } } });
+    fireEvent.click(button()!);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Hak Anda berubah.'));
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Periode sudah dikunci.');
+    // Without an answer the reason may be the one the server stored in the meantime: both are there.
+    post.mockRejectedValueOnce(new Error('Network Error'));
+    fireEvent.click(button()!);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Tidak ada jawaban dari server.*Periode sudah dikunci\./));
+  });
+
+  it('asks the server again while it can be pressed, and no longer once it has expired', async () => {
+    vi.useFakeTimers({ now: new Date('2620-03-11T02:59:15Z'), shouldAdvanceTime: true });
+    show(request());
+    await waitFor(() => expect(button()).toBeInTheDocument());
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(get).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(300_000));
+    expect(get.mock.calls.length).toBeLessThanOrEqual(3); // the one that was already due
+    const asked = get.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(300_000));
+    expect(get).toHaveBeenCalledTimes(asked);
   });
 
   it('loses the button when the time to press passes while it is open', async () => {
