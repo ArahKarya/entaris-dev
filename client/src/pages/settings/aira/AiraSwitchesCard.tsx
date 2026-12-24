@@ -9,10 +9,10 @@ import { SettingsCard } from '@/components/settings/SettingsCard';
 import { TypedConfirmDialog } from '@/components/settings/TypedConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { AIRA_SWITCHES_KEY } from './keys';
+import { AIRA_SWITCHES_KEY, AIRA_TOOLS_KEY } from './keys';
 
 /** Keys of the server (AIRA_SWITCHES in services/airaSwitches.ts); each has its texts in aira:mcp.switches.items. */
-type AiraSwitchKey = 'wajib_kunci' | 'tahan_sesudah_tak_pasti' | 'putusan_oleh_orang' | 'kendali_oleh_orang' | 'kunci_auto';
+export type AiraSwitchKey = 'wajib_kunci' | 'tahan_sesudah_tak_pasti' | 'putusan_oleh_orang' | 'kendali_oleh_orang' | 'kunci_auto';
 
 interface AiraSwitchRow {
   key: AiraSwitchKey;
@@ -41,6 +41,7 @@ export function AiraSwitchesCard() {
     mutationFn: async (row: AiraSwitchRow) => (await api.put<SwitchesView>(`/ai/mcp/switches/${row.key}`, { enabled: !row.enabled, reason: reason.trim() })).data,
     onSuccess: (data, row) => {
       qc.setQueryData(AIRA_SWITCHES_KEY, data);
+      qc.invalidateQueries({ queryKey: AIRA_TOOLS_KEY });
       setOpen(false);
       toast.success(t(row.enabled ? 'mcp.switches.turnedOff' : 'mcp.switches.turnedOn', { name: t(`mcp.switches.items.${row.key}.name`) }));
     },
