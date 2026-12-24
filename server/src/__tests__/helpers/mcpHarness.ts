@@ -22,21 +22,27 @@ import { systemAccounts } from '../../services/systemAccounts';
 import approvalsRouter from '../../routes/approvals';
 import attachmentLinksRouter from '../../routes/attachmentLinks';
 import attachmentsRouter from '../../routes/attachments';
+import cashBookDraftsRouter from '../../routes/cashBookDrafts';
 import coaRouter from '../../routes/coa';
+import customerDepositsRouter from '../../routes/customerDeposits';
+import deliveryOrdersRouter from '../../routes/deliveryOrders';
 import filesRouter from '../../routes/files';
 import fiscalYearsRouter from '../../routes/fiscalYears';
 import materialRequestRouter from '../../routes/ga/materialRequest';
 import vehicleRouter from '../../routes/ga/vehicle';
 import goodsReceiptsRouter from '../../routes/goodsReceipts';
+import inventoryRouter from '../../routes/inventory';
 import journalsRouter from '../../routes/journals';
 import aiConfigRouter from '../../routes/ai/config';
 import mcpAdminRouter from '../../routes/ai/mcp';
 import partiesRouter from '../../routes/parties';
 import paymentRequestsRouter from '../../routes/paymentRequests';
+import notificationsRouter from '../../routes/notifications';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import purchaseRouter from '../../routes/purchase';
 import purchaseOrdersRouter from '../../routes/purchaseOrders';
+import purchaseReturnsRouter from '../../routes/purchaseReturns';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
@@ -66,14 +72,20 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/parties', requireWrite('parties'), partiesRouter],
   ['/period-lock', requirePerm('journal'), periodLockRouter],
   ['/journals', requirePerm('journal'), journalsRouter],
+  ['/cash-book-drafts', requirePerm('journal'), cashBookDraftsRouter],
   ['/sales/invoices', requirePerm('sales_invoice'), salesRouter],
   ['/purchase/invoices', requirePerm('purchase_invoice'), purchaseRouter],
+  ['/purchase/returns', requirePerm('purchase_return'), purchaseReturnsRouter],
   ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
   ['/payments', requirePerm('payment'), paymentsRouter],
+  ['/customer-deposits', requirePerm('customer_deposit'), customerDepositsRouter],
   ['/recurring', requirePerm('recurring'), recurringRouter],
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],
+  ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
+  ['/inventory', open, inventoryRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
+  ['/notifications', open, notificationsRouter],
   ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],
   ['/system-accounts', requireWrite('settings'), systemAccountsRouter],
   ['/settings', open, settingsRouter],
@@ -171,11 +183,11 @@ export class McpHarness {
     return answerOf(body.result);
   }
 
-  /** A person's own request to /api (a session without `via`). */
-  async api(person: Person, method: string, path: string, body?: unknown, extra: { via?: 'mcp' } = {}): Promise<{ status: number; body: any }> {
+  /** A person's own request to /api (a session without `via`), with `key` as its Idempotency-Key. */
+  async api(person: Person, method: string, path: string, body?: unknown, { key, ...extra }: { via?: 'mcp'; key?: string } = {}): Promise<{ status: number; body: any }> {
     const res = await fetch(`${this.base}/api${path}`, {
       method,
-      headers: { authorization: `Bearer ${generateToken({ ...person, ...extra })}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${generateToken({ ...person, ...extra })}`, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     return { status: res.status, body: await res.json().catch(() => null) };

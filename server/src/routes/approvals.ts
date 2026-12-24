@@ -12,6 +12,7 @@ import { applyResubmit, productionRunResubmitAllowed, productionRunResubmitCostE
 import { PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN } from '../services/production/productionCostContext';
 import { negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { purchaseInvoiceTotalsView } from '../services/purchaseInvoiceCalc';
+import { salesReturnApprovalView } from '../services/salesReturnApprovalView';
 import { CreatePurchaseInvoiceBaseSchema } from '../utils/schemas';
 import { APPROVAL_BUSY } from '../services/approvalClaim';
 import { STALE_STATUS } from '../utils/cancelClaim';
@@ -26,6 +27,8 @@ import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from
 import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { AIRA_REQUEST_HELD, readOriginStates } from '../mcp/originState';
+import { AIRA_REQUEST_ALREADY_RAN } from '../mcp/requestFate';
+import { REQUEST_CONTENT_CHANGED } from '../mcp/requestSummary';
 import { AIRA_EXECUTION_IN_FLIGHT, AIRA_NEEDS_CHECK, RESOLVE_CHECK_OUTCOMES, resolveNeedsCheck } from '../mcp/needsCheck';
 
 const router = Router();
@@ -258,9 +261,10 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
         logger.warn({ err, requestId: request.id }, 'approval three-way match failed (ignored)');
       }
     }
+    const salesReturn = await salesReturnApprovalView(prisma, request, req.user!);
     res.json({
       sttLines, stts, requestAttachments: requestAtt, supplier, priceHistory,
-      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch,
+      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch, salesReturn,
       comparison: buildApprovalComparison(request),
     });
   } catch (error) {
@@ -348,7 +352,8 @@ router.post('/requests', async (req: AuthRequest, res) => {
 // HTTP status of a failed decision: 409 when another decision got there first (STALE_STATUS),
 // still holds the request (APPROVAL_BUSY) or an AIRA execution ended uncertain and the request now
 // waits as NeedsCheck (AIRA_NEEDS_CHECK), or a resolve-check meets a run still in flight
-// (AIRA_EXECUTION_IN_FLIGHT), or an option of the Admin holds an agent's request (AIRA_REQUEST_HELD,
+// (AIRA_EXECUTION_IN_FLIGHT), or a person asks for a revision of an AIRA request that already ran
+// (AIRA_REQUEST_ALREADY_RAN), or an option of the Admin holds an agent's request (AIRA_REQUEST_HELD,
 // AIRA_GUARDS_UNREADABLE); 403 when the approver may not decide this request
 // (services/approvalAuthority.ts: own request, other required role, no approvals right, an agent on a
 // request that needs a person) or lacks a
@@ -361,7 +366,7 @@ const FORBIDDEN_DECISION_CODES: ReadonlySet<string> = new Set([
   PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
 ]);
 const CONFLICT_DECISION_CODES: ReadonlySet<string> = new Set([
-  STALE_STATUS, APPROVAL_BUSY, AIRA_NEEDS_CHECK, AIRA_EXECUTION_IN_FLIGHT, AIRA_REQUEST_HELD, AIRA_GUARDS_UNREADABLE,
+  STALE_STATUS, APPROVAL_BUSY, AIRA_NEEDS_CHECK, AIRA_EXECUTION_IN_FLIGHT, AIRA_REQUEST_HELD, AIRA_GUARDS_UNREADABLE, REQUEST_CONTENT_CHANGED, AIRA_REQUEST_ALREADY_RAN,
 ]);
 function decisionStatus(code: string | undefined): 400 | 403 | 409 | 503 {
   if (code === OUTCOME_UNCERTAIN) return 503;

@@ -33,7 +33,7 @@ router.get('/', async (req, res) => {
     const [payments, total] = await Promise.all([
       prisma.payment.findMany({
         include: { party: true, splits: { include: { account: true } } },
-        orderBy: { date: 'desc' },
+        orderBy: [{ date: 'desc' }, { id: 'desc' }], // many payments share a day; the id keeps pages stable
         skip,
         take,
       }),

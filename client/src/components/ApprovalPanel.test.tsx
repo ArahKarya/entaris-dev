@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { toast } from 'sonner';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post, put: vi.fn() } }));
@@ -123,6 +125,53 @@ describe('ApprovalPanel decision buttons', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/warned/approve', { notes: '' }));
   });
 
+  // PR-13.A2: asking for an edit always leads somewhere. A type that cannot be sent in again is closed.
+  it.each([
+    ['PurchaseInvoice', /Pengajuan dikembalikan agar staff/, {}, 'Dikembalikan ke staff untuk revisi.'],
+    ...['ai_tool:pay_record', 'SalesReturn', 'DeliveryOrder', 'ProductionRunEdit', 'PurchaseInvoiceRevisePrice', 'SalesInvoiceCloseRemainder'].map(
+      (type) => [type, /ditutup sebagai Ditolak dengan alasan Anda/, { newRequestNeeded: true }, 'Pengajuan ditutup sebagai Ditolak. Pengaju diberi tahu alasannya untuk mengajukan yang baru.'] as const,
+    ),
+  ] as const)('Minta Edit on %s says what will happen', async (documentType, description, answer, told) => {
+    stubUser(decider);
+    renderPanel([{ ...pending('r1', 'u-staff'), documentType }]);
+    post.mockResolvedValue({ data: { ok: true, ...answer } });
+    const toasted = vi.spyOn(toast, 'success');
+    fireEvent.click(await screen.findByRole('button', { name: /Minta Edit/ }));
+    expect(await screen.findByText(description)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Alasan/), { target: { value: 'Alamat keliru' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Minta Edit/ }).at(-1)!);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/r1/request-revision', { notes: 'Alamat keliru' }));
+    await waitFor(() => expect(toasted).toHaveBeenCalledWith(told));
+    toasted.mockRestore();
+  });
+
+  it('a rejection of an AIRA request that already ran shows what the server says about it', async () => {
+    stubUser(decider);
+    renderPanel([{ ...pending('r1', 'u-staff'), documentType: 'ai_tool:pay_record' }]);
+    const message = 'Permintaan ini sudah dijalankan dan tercatat (PAY-9). Jangan mengajukannya lagi.';
+    post.mockResolvedValue({ data: { ok: true, status: 'Rejected', alreadyRan: true, message } });
+    const warned = vi.spyOn(toast, 'warning');
+    fireEvent.click(await screen.findByRole('button', { name: /Tolak/ }));
+    fireEvent.change(await screen.findByLabelText(/Alasan/), { target: { value: 'Tidak jadi' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Tolak/ }).at(-1)!);
+    await waitFor(() => expect(warned).toHaveBeenCalledWith(`Pengajuan ditolak. ${message}`));
+    warned.mockRestore();
+  });
+
+  it('shows the value of an AIRA request in the list, or that it is unknown, and one passed on as such', async () => {
+    stubUser(decider);
+    const ai = (id: string, over: Partial<ApprovalRequest>) => ({ ...pending(id, 'u-staff'), documentType: 'ai_tool:pay_record', ...over });
+    renderPanel([
+      ai('known', { amountState: 'rupiah', payload: { confirm: 'Catat pembayaran', summary: { total: '90000.50', peringatan: [{ code: 'saldo_awal', message: '' }] } } }),
+      ai('unknown', { amountState: 'tidak_diketahui', payload: { confirm: 'Buat Invoice' } }),
+      ai('passed', { status: 'Approved', payload: { confirm: 'Buat Surat Jalan', result: { status: 202, approvalId: 'r9' } } }),
+    ]);
+    expect(await screen.findByText(/90\.000,50/)).toBeInTheDocument();
+    expect(screen.getByText(/1 peringatan di Detail/)).toBeInTheDocument();
+    expect(screen.getByText('Nilai tidak diketahui. Buka Detail sebelum memutus.')).toBeInTheDocument();
+    expect(screen.getByText('Diteruskan ke persetujuan dokumen')).toBeInTheDocument();
+  });
+
   it('asks a super-admin for a reason before approving their own request', async () => {
     stubUser({ id: 'u-admin', role: 'Admin', isSuperAdmin: true });
     renderPanel([pending('own-po', 'u-admin')]);
@@ -133,5 +182,47 @@ describe('ApprovalPanel decision buttons', () => {
     // The confirm dialog renders last (portal), after the list button of the same name.
     fireEvent.click(screen.getAllByRole('button', { name: /Setuju/ }).at(-1)!);
     await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/own-po/approve', { notes: 'Belum ada penyetuju kedua' }));
+  });
+});
+
+describe('ApprovalPanel: a Perlu Cek request answered with "sudah tercatat"', () => {
+  it.each([
+    [{ ok: true, status: 'Approved', forwardedTo: 'r2' }, 'warning', /setujui juga pengajuan dokumennya/],
+    [{ ok: true, status: 'Approved' }, 'success', /sudah tercatat/],
+  ] as const)('%o', async (answer, kind, text) => {
+    vi.stubGlobal('localStorage', { getItem: (k: string) => (k === 'user' ? JSON.stringify({ id: 'boss', role: 'Admin', isSuperAdmin: true }) : null), setItem: vi.fn(), removeItem: vi.fn() });
+    get.mockImplementation(async (url: string) => ({ data: url === '/approvals/requests' ? [{ ...request('r1', 'ai_tool:do_create'), status: 'NeedsCheck' }] : [] }));
+    post.mockReset();
+    post.mockResolvedValue({ data: answer });
+    const shown = vi.spyOn(toast, kind);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ApprovalPanel /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Perlu Cek' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Sudah Tercatat/i }));
+    await waitFor(() => expect(shown).toHaveBeenCalledWith(expect.stringMatching(text)));
+    shown.mockRestore();
+  });
+});
+
+describe('ApprovalPanel opened on one request (?request=)', () => {
+  it('opens the same request again after it was closed, with its status of now', async () => {
+    let status: ApprovalRequest['status'] = 'Pending';
+    get.mockImplementation(async (url: string) => ({ data: url === '/approvals/requests/r1' ? { ...request('r1', 'PurchaseOrder'), status } : [] }));
+    function Page() {
+      const [focus, setFocus] = useState<string | undefined>();
+      return <><button type="button" onClick={() => setFocus('r1')}>tautan</button><ApprovalPanel focusRequestId={focus} onFocusHandled={() => setFocus(undefined)} /></>;
+    }
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Page /></QueryClientProvider>);
+    const link = screen.getByText('tautan');
+    const statusTab = (name: string) => screen.getByRole('button', { name, hidden: true });
+
+    fireEvent.click(link);
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    status = 'Approved';
+    fireEvent.click(link);
+    await screen.findByRole('dialog');
+    expect(statusTab('Disetujui').className).not.toBe(statusTab('Menunggu').className);
+    expect(get.mock.calls.filter(([url]) => url === '/approvals/requests/r1')).toHaveLength(2);
   });
 });

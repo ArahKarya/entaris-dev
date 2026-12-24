@@ -115,7 +115,7 @@ export function cariTool(allowed: AllowedTool[], args: Record<string, unknown>):
         name: a.tool.name,
         toolset: a.tool.toolset,
         risk: a.tool.risk,
-        tier: a.decision === 'queue' ? 'persetujuan' : 'langsung',
+        tier: a.decision === 'queue' || a.awaitsDocument ? 'persetujuan' : 'langsung',
         desc: short(a.tool.desc),
         wajib: (a.tool.params ?? []).filter((p) => p.required).map((p) => p.name),
       })),

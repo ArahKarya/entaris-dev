@@ -4,7 +4,7 @@
 
 import type { McpCallLog, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { listTools } from '../ai/registry';
+import { getTool, listTools } from '../ai/registry';
 import type { ToolDef } from '../ai/types';
 import { APPROVAL_NOT_PERMITTED, canDecideApprovals } from '../services/approvalAuthority';
 import { businessMinuteOfDay } from '../utils/businessDate';
@@ -14,22 +14,23 @@ import { CLOSED_AS_RECORDED, finishClaimed, routeKeyOf, type EarlierCalls } from
 import { AI_TOOL_DOC_PREFIX, OUTCOME_UNCERTAIN } from './constants';
 import { AIRA_EXECUTION_IN_FLIGHT, type ResolveCheckOutcome } from './needsCheck';
 import { findAuditedAnswer, pendingApproval, pickRef, type QueuedToolPayload } from './queue';
-import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 
 export type CallFate =
   | { kind: 'recorded'; decision: 'allowed' | 'queued'; httpStatus?: number; approvalId?: string; result: AgentResult }
   | { kind: 'running' }
   | { kind: 'unknown' };
 
-const recorded = (status: number, data: unknown): CallFate => ({
-  kind: 'recorded', decision: 'allowed', httpStatus: status, result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
-});
+function recorded(tool: ToolDef | undefined, status: number, data: unknown): CallFate {
+  const result = formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }, undefined, tool && { tool, args: {} });
+  return { kind: 'recorded', decision: 'allowed', httpStatus: status, approvalId: documentRequestOf(data), result };
+}
 
 /** What became of a call: its route's Idempotency-Key, the request it queued, or the audit row of a hotfix version (4.2.6). */
 export async function fateOf(row: McpCallLog): Promise<CallFate> {
   if (!row.actorUserId) return { kind: 'unknown' };
   const run = await prisma.idempotencyKey.findUnique({ where: { userId_key: { userId: row.actorUserId, key: routeKeyOf(row) } } });
-  if (run?.status === 'done') return recorded(run.responseStatus ?? 200, run.responseBody);
+  if (run?.status === 'done') return recorded(getTool(row.tool), run.responseStatus ?? 200, run.responseBody);
   if (run?.status === 'inflight') return { kind: 'running' };
   if (!row.idempotencyKey) return { kind: 'unknown' };
   const agentKey = row.idempotencyKey.replace(`${row.actorUserId}:`, '');
@@ -46,7 +47,7 @@ export async function fateOf(row: McpCallLog): Promise<CallFate> {
     return { kind: 'recorded', decision: 'queued', approvalId: queued.id, result };
   }
   const audited = await findAuditedAnswer(row.actorUserId, 'callId', row.id);
-  return audited ? recorded(200, audited.newValues) : { kind: 'unknown' };
+  return audited ? recorded(getTool(row.tool), 200, audited.newValues) : { kind: 'unknown' };
 }
 
 /** Stores the answer that was lost, so the row says what happened. */
@@ -114,8 +115,12 @@ interface Left { status: 'tercatat' | 'diajukan'; id?: string; nomor?: string; a
 function leftBy(result: Record<string, unknown> | null): Left {
   if (result?.status === 'pending_approval') return { status: 'diajukan', approvalId: String(result.approvalId) };
   const data = result?.data && typeof result.data === 'object' ? result.data as Record<string, unknown> : {};
+  if (result?.status === 202 || data.pendingApproval === true) {
+    // `data` may have been cut to a text; the id beside it never is.
+    const approvalId = typeof result?.approvalId === 'string' ? result.approvalId : documentRequestOf(data);
+    return { status: 'diajukan', ...(approvalId ? { approvalId } : {}) };
+  }
   const { id, number } = pickRef(data);
-  if (result?.status === 202 || data.pendingApproval === true) return { status: 'diajukan', ...(id ? { approvalId: id } : {}) };
   const nomor = number ?? Object.entries(data).find(([k, v]) => k.endsWith('Number') && typeof v === 'string')?.[1];
   return { status: 'tercatat', ...(id ? { id } : {}), ...(nomor ? { nomor: String(nomor) } : {}) };
 }
@@ -200,7 +205,10 @@ export async function resolveUncertainCall(input: { callId: string; outcome: Res
     const { count } = await tx.mcpCallLog.updateMany({
       where: { id: row.id, decision: 'uncertain' },
       data: done
-        ? { decision: fate.kind === 'recorded' ? fate.decision : 'allowed', error: CLOSED_AS_RECORDED, resultJson: answer as Prisma.InputJsonValue }
+        ? {
+          decision: 'allowed', error: CLOSED_AS_RECORDED, resultJson: answer as Prisma.InputJsonValue,
+          ...(fate.kind === 'recorded' ? { decision: fate.decision, httpStatus: fate.httpStatus, approvalId: fate.approvalId } : {}),
+        }
         : { decision: 'error', error: 'belum_tercatat', idempotencyKey: null },
     });
     if (count !== 1) throw stale();

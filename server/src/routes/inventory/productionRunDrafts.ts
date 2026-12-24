@@ -60,7 +60,7 @@ router.get('/', async (req, res) => {
     }
 
     const [rows, total, grouped] = await Promise.all([
-      prisma.productionRunDraft.findMany({ where, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }], skip, take }),
+      prisma.productionRunDraft.findMany({ where, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], skip, take }),
       prisma.productionRunDraft.count({ where }),
       prisma.productionRunDraft.groupBy({ by: ['status'], where: { status: { not: 'Discarded' } }, _count: { _all: true } }),
     ]);
@@ -150,7 +150,7 @@ router.post('/:id/post', async (req: AuthRequest, res) => {
   } catch (error) {
     if (error instanceof BusinessError) {
       // Posting gagal (mis. stok kurang): draft tetap Draft, simpan alasannya.
-      await recordDraftError(prisma, id, error.message).catch(() => undefined);
+      await recordDraftError(prisma, { id }, error.message).catch(() => undefined);
     }
     return handleRouteError(res, error, 'POST /inventory/production-runs/drafts/:id/post', 'Gagal memposting draft produksi.');
   }

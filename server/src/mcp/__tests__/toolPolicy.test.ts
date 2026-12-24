@@ -1,9 +1,11 @@
 /** Tool classes and the one decision (plan step 13 §2.2). A tool that is new or changes class fails here first. */
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getTool, listTools, riskToTier } from '../../ai/registry';
 import type { ToolDef, ToolTier } from '../../ai/types';
 import type { AiraSwitchKey } from '../../services/airaSwitches';
-import { CONTROL_TOOLS, decideTool, humanOnlyLock, isAutoOnBooks, toolClass } from '../toolPolicy';
+import { CONTROL_TOOLS, decideTool, DOCUMENT_APPROVAL_TOOLS, humanOnlyLock, isAutoOnBooks, toolClass } from '../toolPolicy';
 
 const names = (text: string): string[] => text.trim().split(/\s+/);
 
@@ -71,9 +73,9 @@ describe('tool classes', () => {
 });
 
 const LEVELS = ['read', 'standard', 'direct'] as const;
-interface Call { setting?: ToolTier; group?: boolean; on?: AiraSwitchKey[]; args?: Record<string, unknown> }
-const decide = (tool: ToolDef, airaTier: string, { setting, group = false, on = [], args }: Call = {}) =>
-  decideTool({ tool: { ...tool, tier: setting ?? riskToTier(tool.risk) }, pinned: setting !== undefined, airaTier, groupFloor: group, guards: new Set(on), args });
+interface Call { setting?: ToolTier; group?: boolean; on?: AiraSwitchKey[]; args?: Record<string, unknown>; documentApproval?: boolean }
+const decide = (tool: ToolDef, airaTier: string, { setting, group = false, on = [], args, documentApproval }: Call = {}) =>
+  decideTool({ tool: { ...tool, tier: setting ?? riskToTier(tool.risk) }, pinned: setting !== undefined, airaTier, groupFloor: group, documentApproval, guards: new Set(on), args });
 const outcome = (name: string, level: string, call?: Call) => decide(getTool(name)!, level, call).decision;
 
 describe('decideTool', () => {
@@ -114,6 +116,24 @@ describe('decideTool', () => {
     for (const name of ['je_create', 'wh_create', 'appr_approve']) expect(outcome(name, 'standard', { setting: 'auto' }), name).toBe('execute');
     expect(outcome('pi_create', 'standard', { setting: 'draft' })).toBe('execute');
     expect(outcome('je_create', 'standard', { setting: 'draft' })).toBe('queue');
+  });
+
+  it('row 7: a tool whose route asks for approval of the document goes there, also with must_approve; not in a group chat', () => {
+    const documentApproval = true;
+    for (const name of DOCUMENT_APPROVAL_TOOLS) {
+      const tool = getTool(name)!;
+      for (const setting of [undefined, 'must_approve'] as const) {
+        expect(decide(tool, 'standard', { setting, documentApproval }), name).toEqual({ decision: 'execute', awaitsDocument: true });
+        expect(decide(tool, 'direct', { setting, documentApproval, group: true }), name).toEqual({ decision: 'queue' });
+        // A role with approval.bypass posts at once there, so its call still waits for AIRA.
+        expect(decide(tool, 'standard', { setting }), name).toEqual({ decision: 'queue' });
+      }
+      expect(decide(tool, 'direct', { documentApproval }), name).toEqual({ decision: 'execute' });
+      // It runs, but is not announced as direct: the Admin asked for a person.
+      expect(decide(tool, 'direct', { documentApproval, setting: 'must_approve' }), name).toEqual({ decision: 'execute', awaitsDocument: true });
+      expect(decide(tool, 'read', { documentApproval }), name).toEqual({ decision: 'deny', reason: 'tier' });
+      expect(outcome(name, 'standard', { documentApproval, on: ['kunci_auto'], setting: 'auto' }), name).toBe('execute');
+    }
   });
 
   it('does not depend on what the documentation says', () => {
@@ -161,5 +181,65 @@ describe('decideTool with the options on', () => {
     // `draft` on a critical tool that makes a request runs it too.
     expect(outcome('pi_create', 'standard', { on, setting: 'draft' })).toBe('queue');
     expect(outcome('je_create', 'direct', { on, group: true, setting: 'auto' })).toBe('queue');
+  });
+});
+
+const SRC = path.resolve(__dirname, '../..');
+const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+  const full = path.join(dir, e.name);
+  if (e.isDirectory()) return e.name === '__tests__' ? [] : sources(full);
+  return /\.ts$/.test(e.name) && !e.name.endsWith('.test.ts') ? [full] : [];
+});
+
+/** Functions outside routes/ that make an approval request; a route calling one makes a request. */
+const REQUEST_MAKERS = names('queueApproval queueEditApproval postDraftForApproval submitPurchaseOrderInTx submitPurchaseOrderDraftInTx queueToolCall');
+/** Where the makers themselves are; `queueToolCall` is the AIRA queue. */
+const MAKER_FILES = names('mcp/queue.ts services/approvalEditRequests.ts services/approvalGate.ts services/productionRunDraft.ts services/purchaseOrderSubmit.ts');
+/** Calls that make a request but are no tool of DOCUMENT_APPROVAL_TOOLS, and why. */
+const NOT_ALWAYS_GATED: Readonly<Record<string, string>> = {
+  'mcp/callTool.ts': 'the AIRA queue itself',
+  'routes/approvals.ts POST /requests': 'appr_request_create asks for the approval, and is class bebas',
+  'routes/deliveryOrders.ts POST /': 'do_create asks only below zero stock; other notes would post at once',
+  'routes/purchaseOrders.ts POST /': 'po_create makes a plan without effect on the books, and is class bebas',
+  'routes/purchaseOrders.ts POST /:id/submit': 'po_submit: the same',
+};
+
+const GATED_ROUTES: Readonly<Record<string, string>> = {
+  'routes/inventory/productionRunDrafts.ts POST /:id/post': 'prod_draft_post',
+  'routes/inventory/productionRuns.ts PUT /:id': 'prod_run_update',
+  'routes/purchase.ts POST /': 'pi_create',
+  'routes/purchase.ts POST /:id/revise-price': 'pi_revise_price',
+  'routes/purchaseReturns.ts POST /': 'pret_create',
+  'routes/sales.ts POST /:id/close-remainder': 'si_close_remainder',
+  'routes/salesReturns.ts POST /': 'sret_create',
+};
+
+describe('requests for approval of a document', () => {
+  it('every place that makes one is a tool of DOCUMENT_APPROVAL_TOOLS, behind needsApproval, or listed with a reason', () => {
+    const makes = new RegExp(`(?<!function )\\b(?:${REQUEST_MAKERS.join('|')})\\(|approvalRequest\\s*\\.\\s*(?:create|createMany|upsert)\\(`, 'g');
+    const route = /router\.(get|post|put|patch|delete)\(\s*'([^']+)'/g;
+    const found = new Set<string>();
+    const gated = new Set<string>();
+    for (const file of sources(SRC)) {
+      const rel = path.relative(SRC, file).split(path.sep).join('/');
+      if (MAKER_FILES.includes(rel)) continue;
+      const text = readFileSync(file, 'utf8');
+      const routes = [...text.matchAll(route)];
+      for (const m of text.matchAll(makes)) {
+        const own = routes.filter((r) => r.index < m.index).at(-1);
+        const place = own ? `${rel} ${own[1].toUpperCase()} ${own[2]}` : rel;
+        found.add(place);
+        if (place in NOT_ALWAYS_GATED) continue;
+        expect(text.slice(own?.index, m.index), `${place} without needsApproval`).toContain('if (await needsApproval(req.user!.role)) {');
+        gated.add(place);
+      }
+    }
+    expect([...found].filter((p) => p in NOT_ALWAYS_GATED).sort()).toEqual(Object.keys(NOT_ALWAYS_GATED).sort());
+    expect([...gated].sort()).toEqual(Object.keys(GATED_ROUTES).sort());
+    expect(Object.values(GATED_ROUTES).sort()).toEqual([...DOCUMENT_APPROVAL_TOOLS].sort());
+    for (const [place, tool] of Object.entries(GATED_ROUTES)) {
+      const [, method, below] = place.split(' ');
+      expect(getTool(tool)!.handler, tool).toMatch(new RegExp(`^${method} /api/.*${below === '/' ? '[^/]' : below}$`));
+    }
   });
 });

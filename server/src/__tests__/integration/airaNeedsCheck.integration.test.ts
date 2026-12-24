@@ -61,6 +61,7 @@ import type { AuthRequest } from '../../middleware/auth';
 import fixedAssetsRouter from '../../routes/fixedAssets';
 import approvalsRouter from '../../routes/approvals';
 import { getTool } from '../../ai/registry';
+import { verifyToken } from '../../utils/auth';
 import { queueToolCall } from '../../mcp/queue';
 import { AIRA_EXECUTION_IN_FLIGHT, AIRA_NEEDS_CHECK, RESOLVE_CHECK_AUDIT_ACTION, sweepStaleExecuting } from '../../mcp/needsCheck';
 import { invalidatePermissionCache } from '../../services/permissionService';
@@ -79,8 +80,6 @@ let server: http.Server;
 let base: string;
 let savedPort: string | undefined;
 
-/** Who the fake auth signs in: the requester for the loopback, the decider for /approvals. */
-const who = { loopback: null as null | { userId: string; role: string } };
 /** Stub in front of the import: how often the handler ran, and a gate that holds its answer. */
 const stub = { runs: 0, answered: 0, gate: null as null | { promise: Promise<void>; open: () => void } };
 
@@ -95,8 +94,11 @@ function buildApp() {
   app.use(express.json({ limit: '5mb' }));
   app.use((req: AuthRequest, _res: Response, next: NextFunction) => {
     const header = req.get('x-test-user');
-    const user = header ? (JSON.parse(header) as { userId: string; role: string }) : who.loopback;
-    if (user) req.user = { userId: user.userId, role: user.role } as AuthRequest['user'];
+    // The loopback signs its session itself: only that session may use the key of its request.
+    if (header) {
+      const { userId, role } = JSON.parse(header) as { userId: string; role: string };
+      req.user = { userId, role };
+    } else req.user = verifyToken(req.get('authorization')?.replace('Bearer ', '') ?? '') ?? undefined;
     next();
   });
   app.use('/api', auditTrailMiddleware);
@@ -176,7 +178,6 @@ async function fixture(tx: Tx, count: number): Promise<Fixture> {
     name: `${prefix} #${i + 1}`, category: 'Peralatan', acquisitionDate: `${Y - 1}-12-01`, acquisitionCost: COST, openingAccumulated: 0, remainingMonths: 1,
     usefulLifeMonths: 1, assetAccountId: accounts.asset.id, depreciationAccountId: accounts.expense.id, accumulatedDepAccountId: accounts.accum.id,
   }));
-  who.loopback = requester;
   return { requester, decider, prefix, args: { acquisitionSource: 'OPENING', alreadyInGl: true, assets } };
 }
 

@@ -17003,7 +17003,7 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "{ ok, status: \"Rejected\" }.",
+      "outputSummary": "{ ok, status: \"Rejected\", alreadyRan: true + message bila permintaan AIRA itu sudah pernah dijalankan }.",
       "handler": "POST /api/approvals/requests/:id/reject",
       "permAction": "edit",
       "requiresCapability": "approval.decide",
@@ -17035,7 +17035,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Meminta pengaju memperbaiki pengajuan: status NeedsRevision (dapat dibalik lewat resubmit); alasan (notes) WAJIB. Dokumen tidak dibuat. Untuk produksi dari draft, draft dikembalikan ke Draft dan pengajuan menjadi Rejected.",
+      "desc": "Meminta pengaju memperbaiki pengajuan; alasan (notes) WAJIB. Dokumen tidak dibuat. Invoice Pembelian, Retur Pembelian, Produksi, dan Purchase Order menjadi NeedsRevision dan bisa diajukan ulang. Jenis lain (permintaan AIRA, Retur Penjualan, Surat Jalan, edit produksi, revisi harga, tutup sisa) tidak bisa diajukan ulang, jadi ditutup sebagai Rejected dengan alasannya dan pengaju membuat pengajuan baru (agen: panggil tool asalnya dengan idempotencyKey baru). Untuk produksi dari draft, draft dikembalikan ke Draft dan pengajuan menjadi Rejected.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -17063,7 +17063,7 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "{ ok, status: \"NeedsRevision\" | \"Rejected\" (produksi dari draft) }.",
+      "outputSummary": "{ ok, status: \"NeedsRevision\" | \"Rejected\" (produksi dari draft, atau jenis yang tidak bisa diajukan ulang), newRequestNeeded: true bila pengaju harus membuat pengajuan baru, dengan idempotencyKey baru; alreadyRan: true + message bila permintaan AIRA itu sudah pernah dijalankan dan tidak boleh diajukan lagi }.",
       "handler": "POST /api/approvals/requests/:id/request-revision",
       "permAction": "edit",
       "requiresCapability": "approval.decide",
@@ -30547,7 +30547,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Pengaju memperbaiki payload lalu mengajukan ulang pengajuan berstatus NeedsRevision: status kembali Pending (dokumen baru dibuat hanya saat disetujui). Hanya tipe PurchaseInvoice dan ProductionRun; payload divalidasi dengan skema dokumennya. ProductionRun dengan allowNegativeStock butuh capability inventory.negative_stock pada pengaju ulang.",
+      "desc": "Pengaju memperbaiki payload lalu mengajukan ulang pengajuan berstatus NeedsRevision: status kembali Pending (dokumen baru dibuat hanya saat disetujui). Hanya tipe PurchaseInvoice, PurchaseReturn, dan ProductionRun; payload divalidasi dengan skema dokumennya. ProductionRun dengan allowNegativeStock butuh capability inventory.negative_stock pada pengaju ulang.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -30571,7 +30571,7 @@
           "in": "body",
           "type": "object",
           "required": true,
-          "description": "Payload dokumen lengkap yang sudah dikoreksi (skema CreatePurchaseInvoice / CreateProductionRun)."
+          "description": "Payload dokumen lengkap yang sudah dikoreksi (skema CreatePurchaseInvoice / CreatePurchaseReturn / CreateProductionRun)."
         }
       ],
       "output": {

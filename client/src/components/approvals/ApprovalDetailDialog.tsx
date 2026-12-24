@@ -1,6 +1,7 @@
 /** Detail dialog for one approval request: submitted payload, supporting context and decision actions. */
 import PurchaseOrderApprovalSummary from '../PurchaseOrderApprovalSummary';
 import { PurchaseReturnApprovalSummary } from './PurchaseReturnApprovalSummary';
+import { SalesReturnApprovalSummary } from './SalesReturnApprovalSummary';
 import { ThreeWayMatchPreview } from '../purchase/ThreeWayMatchPanel';
 import { approvalReceiptQtyMismatch, receiptLineRemainder } from '../purchase/receipt-billing';
 import AttachmentPreview from '../AttachmentPreview';
@@ -16,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { StatusBadge } from '@/components/shared';
 import { pinnedDialogClass, PinnedBody, PinnedFooter, PinnedHeader } from '../overlays/dialog-parts';
 import type { ApprovalRequest } from '../ApprovalPanel';
-import { approvalCostLines, approvalTypeLabel, fmtDate, fmtNum, isAiToolApproval, isEditApprovalType, piLineTotal, prodCostSummary, resolvePiTotals } from './approval-utils';
+import { approvalCostLines, approvalTypeLabel, fmtDate, fmtNum, isAiToolApproval, isEditApprovalType, isForwardedRequest, piLineTotal, prodCostSummary, resolvePiTotals } from './approval-utils';
 import { EditComparisonView } from './EditComparisonView';
 import { QueuedRevisionPreview } from './QueuedRevisionPreview';
 import { AiToolApprovalSummary } from './AiToolApprovalSummary';
@@ -77,6 +78,7 @@ function DetailContent({
   const isDO = detailReq.documentType === 'DeliveryOrder';
   const isPO = detailReq.documentType === 'PurchaseOrder';
   const isPurchaseReturn = detailReq.documentType === 'PurchaseReturn';
+  const isSalesReturn = detailReq.documentType === 'SalesReturn';
   const isEdit = isEditApprovalType(detailReq.documentType);
   const piItems: any[] = p.items ?? [];
   // Account of a purchase invoice line without item, or of biayaLain (E5-R10), from the context lookups.
@@ -95,7 +97,7 @@ function DetailContent({
   const basisLabel = (basis: unknown): string =>
     basis === 'InputQty' || basis === 'OutputQty' || basis === 'Fixed' ? t(`detail.basis.${basis}`) : String(basis ?? '');
   const fmtT = (v: any) => (v ? new Date(v).toLocaleString(LOCALE, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
-  const pi = isProd || isDO || isEdit || isPurchaseReturn || isAiToolApproval(detailReq.documentType) ? null : resolvePiTotals(detailCtx, p);
+  const pi = isProd || isDO || isEdit || isPurchaseReturn || isSalesReturn || isAiToolApproval(detailReq.documentType) ? null : resolvePiTotals(detailCtx, p);
   const piFromServer = !!detailCtx?.piTotals;
   const costSummary = isProd ? prodCostSummary(p, itemUnit, detailCtx?.costStandards) : null;
   const docLabel = approvalTypeLabel(detailReq.documentType);
@@ -117,7 +119,13 @@ function DetailContent({
       <PinnedHeader>
         <DialogTitle>{t('detail.title', { type: docLabel })}</DialogTitle>
         <DialogDescription>
-          <StatusBadge status={detailReq.status} docType="approval" className="align-middle" /> {t('detail.requestedBy', { name: detailReq.requester.fullName, role: detailReq.requester.role })} •{' '}
+          <StatusBadge
+            status={detailReq.status}
+            docType="approval"
+            className="align-middle"
+            {...(isForwardedRequest(detailReq) ? { label: t('aiTool.forwardedStatus'), tone: 'warning' as const } : {})}
+          />{' '}
+          {t('detail.requestedBy', { name: detailReq.requester.fullName, role: detailReq.requester.role })} •{' '}
           {fmtDate(detailReq.createdAt)} <ViaAira request={detailReq} />
           {detailReq.documentNumber && detailReq.status === 'Approved' && <span className="ml-2 font-mono">{detailReq.documentNumber}</span>}
         </DialogDescription>
@@ -200,7 +208,12 @@ function DetailContent({
         </div>}
 
         {isAi ? (
-          <AiToolApprovalSummary payload={detailReq.payload} status={detailReq.status} />
+          <AiToolApprovalSummary
+            payload={detailReq.payload}
+            status={detailReq.status}
+            amountState={detailReq.amountState}
+            attachmentsOf={detailCtx?.requestAttachments?.length > 0 ? detailReq.id : undefined}
+          />
         ) : isEdit ? (
           <>
             <EditComparisonView
@@ -219,6 +232,8 @@ function DetailContent({
           ) : null
         ) : isPurchaseReturn ? (
           <PurchaseReturnApprovalSummary payload={p} />
+        ) : isSalesReturn ? (
+          <SalesReturnApprovalSummary view={detailCtx?.salesReturn} loading={detailCtxLoading} amount={detailReq.amount == null ? null : Number(detailReq.amount)} />
         ) : isDO ? (
           <>
             {p.negativeStockReason && (
@@ -686,11 +701,9 @@ function DetailContent({
             <Button size="sm" variant="outline" className="text-danger-text hover:bg-danger-subtle" onClick={() => onReject(detailReq.id)}>
               {t('actions.reject')}
             </Button>
-            {!isEdit && !isAi && (
-              <Button size="sm" variant="outline" onClick={() => onRevision(detailReq.id)}>
-                {t('actions.requestEdit')}
-              </Button>
-            )}
+            <Button size="sm" variant="outline" onClick={() => onRevision(detailReq.id)}>
+              {t('actions.requestEdit')}
+            </Button>
             <Button
               size="sm"
               disabled={noteMissing || detailReq.originHeld}

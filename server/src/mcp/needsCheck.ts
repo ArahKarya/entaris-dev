@@ -14,6 +14,7 @@ import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from '../services/approva
 import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere, claimApprovalDecision } from '../services/approvalClaim';
 import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIdempotencyKey, isAiToolDocumentType } from './constants';
 import { pickRef, type QueuedToolPayload } from './queue';
+import { documentRequestOf } from './resultFormat';
 
 /** Approve answered with an uncertain execution: the request is now NeedsCheck. */
 export const AIRA_NEEDS_CHECK = 'AIRA_NEEDS_CHECK';
@@ -96,12 +97,15 @@ export interface ResolveCheckInput {
 
 export interface ResolveCheckResult {
   status: 'Approved' | 'Pending';
+  /** Recorded, but as a request for approval of the document: that one is still to be decided. */
+  forwardedTo?: string;
 }
 
 /**
  * A person's answer to NeedsCheck, with the same authority as a decision (assertCanDecide):
  * - sudah_tercatat: the call was recorded. Approved without running it again; a done claim of this
- *   approval's key gives the document id and number its answer carried.
+ *   approval's key gives the document id and number its answer carried, or the request for the
+ *   document its route made instead (`forwardedTo`, kept in payload.result as after a normal run).
  * - belum_tercatat: it was not. Back to Pending so it can be approved again; a claim of this
  *   approval's key that a restart abandoned is deleted so the retry runs the handler. A claim that
  *   is done stays and the retry replays it (nothing posts twice).
@@ -117,20 +121,23 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
   const { selfDecisionReason } = await assertCanDecide(prisma, request, input.actorUserId, { reason: note });
 
   const status = input.outcome === 'sudah_tercatat' ? 'Approved' : 'Pending';
-  await prisma.$transaction(async (tx) => {
+  const forwardedTo = await prisma.$transaction(async (tx) => {
     const run = await tx.idempotencyKey.findUnique({
       where: { userId_key: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id) } },
-      select: { status: true, responseBody: true },
+      select: { status: true, responseStatus: true, responseBody: true },
     });
     if (run?.status === 'inflight') {
       throw new BusinessError('Eksekusi AIRA untuk pengajuan ini masih berjalan. Tunggu sampai selesai, lalu periksa lagi.', AIRA_EXECUTION_IN_FLIGHT, 409);
     }
+    const passedOn = status === 'Approved' && run?.status === 'done' ? documentRequestOf(run.responseBody) : undefined;
     if (status === 'Approved') {
       const ref = run?.status === 'done' ? pickRef(run.responseBody) : {};
+      const result = passedOn && { status: run?.responseStatus ?? 202, at: new Date().toISOString(), summary: null, approvalId: passedOn };
       await claimApprovalDecision(tx, request, {
         status: 'Approved', approvedBy: input.actorUserId, decidedAt: new Date(), ...(note ? { notes: note } : {}),
         ...(ref.id ? { documentId: ref.id } : {}),
         ...(ref.number ? { documentNumber: ref.number } : {}),
+        ...(result ? { payload: { ...(request.payload as StoredPayload | null), result } as unknown as Prisma.InputJsonValue } : {}),
       }, AI_TOOL_NEEDS_CHECK);
     } else {
       const moved = await tx.approvalRequest.updateMany({ where: approvalSnapshotWhere(request, AI_TOOL_NEEDS_CHECK), data: { status: 'Pending' } });
@@ -154,18 +161,22 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
         },
       });
     }
+    return passedOn;
   });
   logger.info({ requestId: request.id, outcome: input.outcome, actorUserId: input.actorUserId }, 'MCP: Perlu Cek diputuskan');
 
   if (status === 'Approved') {
     const payload = request.payload as StoredPayload | null;
+    const what = payload?.confirm || payload?.tool || 'Permintaan';
     await notifyUsers(prisma, {
       userIds: [request.requestedBy],
       type: 'approval_approved',
       title: 'Permintaan AIRA disetujui',
-      message: `${payload?.confirm || payload?.tool || 'Permintaan'} dinyatakan sudah tercatat; tidak dijalankan ulang.`,
-      metadata: { kind: 'approval', requestId: request.id, documentType: request.documentType },
+      message: forwardedTo
+        ? `${what} sudah diteruskan ke persetujuan dokumen; belum tercatat sampai pengajuan dokumennya disetujui.`
+        : `${what} dinyatakan sudah tercatat; tidak dijalankan ulang.`,
+      metadata: { kind: 'approval', requestId: forwardedTo ?? request.id, documentType: request.documentType },
     });
   }
-  return { status };
+  return { status, ...(forwardedTo ? { forwardedTo } : {}) };
 }
