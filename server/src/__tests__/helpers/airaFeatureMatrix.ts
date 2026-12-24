@@ -57,7 +57,7 @@ const CLOUD_OFF: readonly OffProbe[] = [
       const before = await clients();
       await expect(openRegistration(w.admin)).rejects.toMatchObject({ status: 403, code: 'AIRA_FEATURE_DISABLED' });
       const refused = [
-        await w.mcp.browser(w.admin, 'POST', `/oauth/clients/${waiting.clientId}/approve`, { reason: 'Uji menyetujui saat mati' }),
+        await w.mcp.browser(w.admin, 'POST', `/oauth/clients/${waiting.clientId}/approve`, { reason: 'Uji menyetujui saat mati', redirectUris: waiting.redirectUris }),
         await w.mcp.browser(w.admin, 'POST', '/oauth/consent', { request, allow: true }),
         await w.mcp.open('POST', '/oauth/register', { redirect_uris: ['https://klien.example.test/cb'] }),
       ];

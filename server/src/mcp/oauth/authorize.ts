@@ -82,7 +82,8 @@ export async function describeRequest(params: unknown, userId: string, addresses
   const { client, redirectUri, scopes } = await checkRequest(params, addresses, now);
   const { privileged, refusal } = await standingOf(userId, client);
   return {
-    client: { clientId: client.clientId, name: client.name, approved: !!client.approvedAt, registeredAt: client.createdAt },
+    // Every address, not only the one of this request: an approval covers them all (clients.approveClient).
+    client: { clientId: client.clientId, name: client.name, approved: !!client.approvedAt, registeredAt: client.createdAt, redirectUris: client.redirectUris },
     redirectUri,
     redirectHost: new URL(redirectUri).host,
     scopes,

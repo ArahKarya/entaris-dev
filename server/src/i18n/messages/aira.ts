@@ -68,6 +68,7 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Ketik ulang kata sandi Anda dengan benar untuk memberi izin ini.": "Type your password again correctly to give this permission.",
   "Terlalu banyak percobaan kata sandi. Coba lagi dalam 15 menit.": "Too many password attempts. Try again in 15 minutes.",
   "Ada pengguna yang tidak aktif atau belum diberi Akses AIRA di daftar itu.": "Someone on that list is not active or has no AIRA access.",
+  "Alamat tujuan klien ini berbeda dari yang Anda setujui. Periksa semua alamatnya, lalu coba lagi.": "The return addresses of this client differ from the ones you approved. Check all of them, then try again.",
   "Persetujuan klien ini tidak lengkap.": "This client approval is incomplete.",
   "Gagal memeriksa permintaan izin.": "Failed to check the permission request.",
   "Gagal memberi izin.": "Failed to give permission.",

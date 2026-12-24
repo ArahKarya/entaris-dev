@@ -10,7 +10,7 @@ import { AIRA_FEATURE_DISABLED } from '../../services/airaSwitches';
 import { USER_SUPER_ADMIN_ONLY, isSuperAdminInPerson, type SessionActor } from '../../services/superAdminGuard';
 import { BusinessError } from '../../utils/errors';
 import {
-  ACTOR_NOT_REGISTERED, APPROVAL_REASON_MIN, CLIENT_ID_PREFIX, INVALID_CLIENT, INVALID_REDIRECT_URI, INVALID_REQUEST, PENDING_CLIENT_TTL_MS, REGISTRATION_CLOSED,
+  ACTOR_NOT_REGISTERED, APPROVAL_REASON_MIN, CLIENT_ADDRESSES_DIFFER, CLIENT_ID_PREFIX, INVALID_CLIENT, INVALID_REDIRECT_URI, INVALID_REQUEST, PENDING_CLIENT_TTL_MS, REGISTRATION_CLOSED,
 } from './constants';
 import { activeOauth } from './metadata';
 import { openWindow, takeSlot } from './window';
@@ -93,13 +93,18 @@ export async function openRegistration(actor: SessionActor, now: Date = new Date
 export interface ApproveClientInput {
   clientId: string;
   reason: string;
+  /** The return addresses the approver was shown (describeRequest). They must be all the client has. */
+  redirectUris: string[];
   /** High-right people the client may act for; replaces the list. Left out: unchanged. */
   privilegedUserIds?: string[];
   actor: SessionActor;
   ip?: string;
 }
 
-/** A super-admin accepts the name and destination of a client; the audit row commits with it. */
+/** `stored` has no doubles (registerClient). */
+const sameAddresses = (stored: string[], seen: string[]): boolean => stored.length === seen.length && stored.every((uri) => seen.includes(uri));
+
+/** A super-admin accepts the name and every destination of a client; the audit row commits with it. */
 export async function approveClient(input: ApproveClientInput, now: Date = new Date()): Promise<McpOauthClient> {
   const { clientId, actor } = input;
   return prisma.$transaction(async (tx) => {
@@ -109,6 +114,9 @@ export async function approveClient(input: ApproveClientInput, now: Date = new D
     await tx.$queryRaw`SELECT id FROM mcp_oauth_clients WHERE client_id = ${clientId} FOR UPDATE`;
     const before = await findClient(clientId, now, tx);
     if (!before) throw new BusinessError('Klien ini tidak terdaftar atau sudah dicabut. Sambungkan lagi dari aplikasinya.', INVALID_CLIENT, 404);
+    if (!sameAddresses(before.redirectUris, input.redirectUris)) {
+      throw new BusinessError('Alamat tujuan klien ini berbeda dari yang Anda setujui. Periksa semua alamatnya, lalu coba lagi.', CLIENT_ADDRESSES_DIFFER, 409);
+    }
     const people = [...new Set(input.privilegedUserIds ?? before.privilegedUserIds)];
     if (input.privilegedUserIds && (await tx.user.count({ where: { id: { in: people }, isActive: true, airaEnabled: true } })) !== people.length) {
       throw new BusinessError('Ada pengguna yang tidak aktif atau belum diberi Akses AIRA di daftar itu.', ACTOR_NOT_REGISTERED);

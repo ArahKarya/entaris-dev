@@ -1,7 +1,7 @@
 // The addresses of the OAuth layer and the two documents a client finds them with (RFC 9728, RFC 8414).
 
 import { logger } from '../../lib/logger';
-import { publicOrigin } from '../../services/airaFeatures';
+import { AIRA_FEATURES, publicOrigin } from '../../services/airaFeatures';
 import { isAiraOn } from '../../services/airaKillSwitch';
 import { isAiraFeatureOn } from '../../services/airaSwitches';
 import { OAUTH_SCOPES } from './constants';
@@ -13,8 +13,12 @@ export interface OauthAddresses {
   resource: string;
 }
 
+/** Whether this version can switch the feature on at all. Asks no database, so anonymous requests cost nothing while it cannot. */
+export const isOauthInstalled = (): boolean => AIRA_FEATURES.cloud_oauth.installed;
+
 /** The addresses while cloud clients may connect; null when the feature or AIRA is off, or cannot be read. */
 export async function activeOauth(): Promise<OauthAddresses | null> {
+  if (!isOauthInstalled()) return null;
   try {
     if (!(await isAiraFeatureOn('cloud_oauth')) || !(await isAiraOn())) return null;
   } catch (err) {

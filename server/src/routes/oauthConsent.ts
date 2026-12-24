@@ -56,7 +56,11 @@ router.post('/consent', passwordLimiter, async (req: AuthRequest, res) => {
   }
 });
 
-const ApproveSchema = z.object({ reason: z.string().max(500).default(''), privilegedUserIds: z.array(z.string().min(1).max(64)).max(50).optional() });
+const ApproveSchema = z.object({
+  reason: z.string().max(500).default(''),
+  redirectUris: z.array(z.string().max(2000)).max(5),
+  privilegedUserIds: z.array(z.string().min(1).max(64)).max(50).optional(),
+});
 
 router.post('/clients/:clientId/approve', async (req: AuthRequest, res) => {
   const body = validateBody(ApproveSchema, req.body, res, () => 'Persetujuan klien ini tidak lengkap.');

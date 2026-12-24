@@ -1,7 +1,9 @@
 // Addresses of cloud_oauth outside /api, mounted in index.ts before the general `/.well-known` 404. While
-// the feature is off they answer 404 before a body is read. The OAuth server helpers of the MCP SDK
-// (mcpAuthRouter) are not used: they stay open while a feature is off, take registrations at any time,
-// issue client secrets, accept another port on localhost than the one registered and open CORS to every site.
+// the feature is off they answer 404 before a body is read: without a query or a limit while it is not
+// installed, and behind the limit per address once a super-admin could switch it on. The OAuth server
+// helpers of the MCP SDK (mcpAuthRouter) are not used: they stay open while a feature is off, take
+// registrations at any time, issue client secrets, accept another port on localhost than the one
+// registered and open CORS to every site.
 // Giving permission needs an Entaris session and is in routes/oauthConsent.ts.
 
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
@@ -10,7 +12,7 @@ import { logger } from '../../lib/logger';
 import { wellKnownNotFound as notFound } from '../wellKnown';
 import { OauthError, registerClient } from './clients';
 import { INVALID_REQUEST, OAUTH_BODY_LIMIT } from './constants';
-import { activeOauth, authorizationServerMetadata, protectedResourceMetadata, type OauthAddresses } from './metadata';
+import { activeOauth, authorizationServerMetadata, isOauthInstalled, protectedResourceMetadata, type OauthAddresses } from './metadata';
 
 const noStore = (res: Response) => res.setHeader('Cache-Control', 'no-store');
 
@@ -21,14 +23,20 @@ const perAddress = (limit: number) => rateLimit({
 });
 
 export const oauthDiscovery = Router();
-const discoveryLimit = perAddress(60);
+export const discoveryLimit = perAddress(60);
 
 /** Off: on to the 404 every other `/.well-known` address gets. */
-const document = (path: string, build: (addresses: OauthAddresses) => object) => oauthDiscovery.get(path, async (req, res, next) => {
-  const addresses = await activeOauth();
-  if (!addresses) return next();
-  return discoveryLimit(req, res, () => { noStore(res); res.json(build(addresses)); });
-});
+const document = (path: string, build: (addresses: OauthAddresses) => object) => oauthDiscovery.get(
+  path,
+  (_req, _res, next) => next(isOauthInstalled() ? undefined : 'route'),
+  discoveryLimit,
+  async (_req, res, next) => {
+    const addresses = await activeOauth();
+    if (!addresses) return next();
+    noStore(res);
+    return res.json(build(addresses));
+  },
+);
 document('/oauth-protected-resource/mcp', protectedResourceMetadata);
 document('/oauth-authorization-server', authorizationServerMetadata);
 
@@ -37,11 +45,12 @@ export const oauthEndpoints = Router();
 // The consent screen is a page of the client (13.L2).
 oauthEndpoints.get('/authorize', (_req, _res, next) => next('router'));
 
+const whileInstalled = (req: Request, res: Response, next: NextFunction) => (isOauthInstalled() ? next() : notFound(req, res));
 const whileOn = async (req: Request, res: Response, next: NextFunction) => ((await activeOauth()) ? next() : notFound(req, res));
 
 /** On top of the five clients per window: what a refused registration costs. */
 export const registrationLimit = perAddress(20);
-oauthEndpoints.post('/register', whileOn, registrationLimit, express.json({ limit: OAUTH_BODY_LIMIT }), async (req, res) => {
+oauthEndpoints.post('/register', whileInstalled, registrationLimit, whileOn, express.json({ limit: OAUTH_BODY_LIMIT }), async (req, res) => {
   const client = await registerClient(req.body);
   logger.warn({ clientId: client.clientId, name: client.name, ip: req.ip }, 'OAuth: klien baru mendaftar, menunggu super-admin');
   noStore(res);

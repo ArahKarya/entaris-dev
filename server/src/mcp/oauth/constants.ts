@@ -1,6 +1,6 @@
 // OAuth of AI clients in the cloud (plan step 13 §2.10), feature cloud_oauth.
 
-/** Secrets by their first letters, so utils/redact.ts recognises them anywhere. */
+/** Tell a code or client id by its first letters. Masked by key, not by these (utils/redact.ts). */
 export const CODE_PREFIX = 'entoac_';
 export const CLIENT_ID_PREFIX = 'entcli_';
 
@@ -27,5 +27,6 @@ export const INVALID_SCOPE = 'invalid_scope';
 export const ACCESS_DENIED = 'access_denied';
 export const REGISTRATION_CLOSED = 'oauth_registration_closed';
 export const CLIENT_PENDING = 'oauth_client_pending';
+export const CLIENT_ADDRESSES_DIFFER = 'oauth_client_addresses_differ';
 export const PRIVILEGED_USER = 'oauth_privileged_user';
 export const ACTOR_NOT_REGISTERED = 'oauth_actor_not_registered';

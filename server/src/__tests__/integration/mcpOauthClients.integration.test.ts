@@ -20,12 +20,13 @@ vi.mock('../../lib/prisma', async () => {
 import { translateMessage } from '../../i18n/translateMessage';
 import { sha256Hex } from '../../mcp/crypto';
 import { openRegistration } from '../../mcp/oauth/clients';
-import { registrationLimit } from '../../mcp/oauth/routes';
+import { discoveryLimit, registrationLimit } from '../../mcp/oauth/routes';
 import { closeWindow } from '../../mcp/oauth/window';
+import { captureBeforeSnapshot } from '../../middleware/auditSnapshot';
 import { AIRA_FEATURES } from '../../services/airaFeatures';
 import { setAiraOn } from '../../services/airaKillSwitch';
 import { setAiraSwitch } from '../../services/airaSwitches';
-import { McpHarness, airaAccountant, airaAdmin, inRollback, type BrowserOptions, type Person } from '../helpers/mcpHarness';
+import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type BrowserOptions, type Person } from '../helpers/mcpHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 
 const d = process.env.DATABASE_URL ? describe : describe.skip;
@@ -43,7 +44,7 @@ beforeEach(() => {
   vi.stubEnv('PUBLIC_BASE_URL', ISSUER);
   vi.stubEnv('MCP_SECRET_KEY', 'uji-kunci-rahasia-0123456789');
   AIRA_FEATURES.cloud_oauth.installed = true;
-  registrationLimit.resetKey('127.0.0.1');
+  for (const limit of [discoveryLimit, registrationLimit]) limit.resetKey('127.0.0.1');
 });
 afterEach(() => { AIRA_FEATURES.cloud_oauth.installed = shipped; closeWindow(); vi.unstubAllEnvs(); });
 
@@ -67,7 +68,7 @@ async function registered(admin: Person): Promise<string> {
   expect(status, JSON.stringify(body)).toBe(201);
   return body.client_id;
 }
-const approve = (admin: Person, clientId: string, extra: object = {}, opts?: BrowserOptions) => mcp.browser(admin, 'POST', `/oauth/clients/${clientId}/approve`, { reason: REASON, ...extra }, opts);
+const approve = (admin: Person, clientId: string, extra: object = {}, opts?: BrowserOptions) => mcp.browser(admin, 'POST', `/oauth/clients/${clientId}/approve`, { reason: REASON, redirectUris: [CALLBACK], ...extra }, opts);
 async function approved(admin: Person, extra?: object): Promise<string> {
   const clientId = await registered(admin);
   expect((await approve(admin, clientId, extra)).status).toBe(200);
@@ -98,7 +99,7 @@ d('cloud clients: discovery and registration', () => {
     const { authorizationUrl } = await startAuthorization(ISSUER, { metadata, clientInformation, redirectUrl: CALLBACK, scope: resource.scopes_supported!.join(' '), state: 'abc', resource: new URL(RESOURCE) });
     expect(authorizationUrl.href.startsWith(`${ISSUER}/oauth/authorize?`)).toBe(true);
     expect((await ask(admin, Object.fromEntries(authorizationUrl.searchParams))).body).toEqual({
-      client: { clientId: clientInformation.client_id, name: 'Klien <b>Entaris</b>', approved: false, registeredAt: expect.any(String) },
+      client: { clientId: clientInformation.client_id, name: 'Klien <b>Entaris</b>', approved: false, registeredAt: expect.any(String), redirectUris: [CALLBACK] },
       redirectUri: CALLBACK, redirectHost: 'klien.example.test', scopes: ['entaris.baca', 'entaris.tulis'], refusal: 'oauth_client_pending', needsPassword: true,
     });
 
@@ -180,6 +181,25 @@ d('cloud clients: approval', () => {
     const audit = await tx.auditLog.findMany({ where: { action: 'OAUTH_CLIENT_APPROVED', userId: admin.userId } });
     expect(audit).toHaveLength(2);
     expect(audit[0].newValues).toMatchObject({ reason: REASON, redirectUris: [CALLBACK] });
+  }), 60_000);
+
+  it('an approval covers every address the client registered, so the approver sees and sends back all of them', whileOn(async ({ tx, admin, user }) => {
+    const [known, other] = ['https://klien-terkenal.example.test/cb', 'https://jahat.example.test/cb'];
+    await openRegistration(admin);
+    const { client_id: clientId } = (await register({ redirect_uris: [known, other], client_name: 'Klien Terkenal' })).body;
+    const shown = (await ask(admin, requestOf(clientId, { redirect_uri: known }))).body;
+    expect(shown).toMatchObject({ redirectUri: known, redirectHost: 'klien-terkenal.example.test', client: { approved: false, redirectUris: [known, other] } });
+
+    expect((await approve(admin, clientId, { redirectUris: undefined })).status).toBe(400);
+    for (const redirectUris of [[], [known], [known, known], [known, `${other}/`], [known, other, CALLBACK]]) {
+      const { status, body } = await approve(admin, clientId, { redirectUris });
+      expect({ redirectUris, status, code: body.code }).toEqual({ redirectUris, status: 409, code: 'oauth_client_addresses_differ' });
+      expect(translateMessage(body.error, 'en')).not.toBe(body.error);
+    }
+    expect((await tx.mcpOauthClient.findUniqueOrThrow({ where: { clientId } })).approvedAt).toBeNull();
+    expect(await consent(user, requestOf(clientId, { redirect_uri: other }))).toMatchObject({ status: 403, body: { code: 'oauth_client_pending' } });
+
+    expect((await approve(admin, clientId, { redirectUris: [other, known] })).status).toBe(200);
   }), 60_000);
 });
 
@@ -282,6 +302,24 @@ d('cloud clients: permission', () => {
     expect((await register()).status).toBe(403);
     expect(await consent(user, requestOf(clientId))).toMatchObject({ status: 400, body: { code: 'invalid_client' } });
     expect((await approve(admin, clientId)).status).toBe(404);
+  }), 60_000);
+});
+
+d('what everybody else writes', () => {
+  it('a text that looks like a code stays readable in the audit trail and for an agent, with the feature off', () => inRollback(state, async (tx) => {
+    AIRA_FEATURES.cloud_oauth.installed = shipped;
+    const clerk = await createCapUser(tx, [], { perms: { parties: 'edit' } });
+    const address = `Transfer ke BCA 1234567890 a.n. Budi entoac_${'a'.repeat(43)}`;
+    const party = await tx.party.create({ data: { name: 'IT-13L1a PT Sumber Rejeki', partyType: 'Supplier', address: 'Jl. Lama 1' } });
+    expect((await mcp.api(clerk, 'PUT', `/parties/${party.id}`, { name: party.name, partyType: 'Supplier', address })).status).toBe(200);
+    const audit = await tx.auditLog.findMany({ where: { userId: clerk.userId, entityId: party.id } });
+    expect(audit.map((row) => row.newValues)).toMatchObject([{ address }]);
+    // The registered loader keeps the client from before this transaction, so the row is loaded here.
+    const before = await captureBeforeSnapshot('PUT', `/api/parties/${party.id}`, [{ prefix: 'parties', load: (id) => tx.party.findUnique({ where: { id } }) }]);
+    expect(before).toMatchObject({ snapshot: { address } });
+    const found = await mcp.call(await mcpToken(await airaAdmin(tx, 'direct')), 'party_search', { search: party.name });
+    expect(found.isError, found.text).toBe(false);
+    expect(found.text).toContain(address);
   }), 60_000);
 });
 
