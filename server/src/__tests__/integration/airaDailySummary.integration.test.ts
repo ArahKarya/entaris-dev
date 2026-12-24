@@ -143,7 +143,7 @@ d('Daily summary of what agents did', () => {
 
     const first = (await summaryAt(tx, a, '10 17:00:30'))!;
     expect(first).toContain('0 diposting, 0 dibatalkan');
-    expect(first).toContain(`PERSETUJUAN YANG DIPUTUS AGEN (1)\n- 10 Mar 09.03 Ani menolak: Jurnal, diajukan Citra`);
+    expect(first).toContain(`PERSETUJUAN YANG DIPUTUS AGEN (1)\n- 10 Mar 09.03 Ani menolak: Jurnal, ${rp(4_000)}, diajukan Citra`);
     expect(first).toContain('DIAJUKAN, MENUNGGU PERSETUJUAN DOKUMEN (1)\n- Dedi: Invoice pembelian 1');
 
     setClock('11 08:00');
@@ -153,6 +153,40 @@ d('Daily summary of what agents did', () => {
     const { body } = await mcp.api(a, 'GET', '/ai/mcp/calls?posted=true');
     expect(body.data).toEqual([expect.objectContaining({ approvalId: waiting, docId: entry.id, docNumber: entry.entryNumber, amount: '3000.00', mode: 'persetujuan', decision: 'queued' })]);
     await assertReportsAgree(tx, { day: `${Y}-12-31`, fyStart: `${Y}-01-01`, agingParties: [] });
+  }), 120_000);
+
+  it('a document whose own approval was given counts on that day, once, with its value; a rejected one waits for nobody', world(async ({ tx, w, a }) => {
+    const clerk = await airaAccountant(tx, 'direct');
+    await tx.user.update({ where: { id: clerk.userId }, data: { fullName: 'Dedi' } });
+    const token = await mcpToken(clerk);
+    const submit = async (tool: string, args: Record<string, unknown>) => {
+      const { body } = await call(token, tool, args);
+      expect(body, tool).toMatchObject({ ok: true, status: 202 });
+      return body.approvalId as string;
+    };
+    const decide = async (id: string, verdict: 'approve' | 'reject') => expect((await mcp.api(a, 'POST', `/approvals/requests/${id}/${verdict}`, { notes: 'IT-13E1' })).body).toMatchObject({ ok: true });
+    const bill = (rate: number) => submit('pi_create', { date: DAY, partyId: w.supplierA.id, items: [piServiceLine(w.accounts.expense.id, { itemName: 'IT-13O4 jasa', rate, timbanganDiterima: 1 })] });
+    const first = await bill(5_000);
+    expect(await summaryAt(tx, a, '10 17:00:30')).toContain('0 diposting, 0 dibatalkan');
+
+    setClock('11 08:00');
+    await decide(first, 'approve');
+    await decide(await bill(6_000), 'reject');
+    const day2 = (await summaryAt(tx, a, '11 17:00:30'))!;
+    expect(day2).toContain('1 diposting, 0 dibatalkan');
+    expect(day2).toContain(`DIPOSTING (1)\n- Dedi: Invoice pembelian 1, ${rp(5_000)}; 1 lewat persetujuan`);
+    expect(day2).not.toContain('MENUNGGU PERSETUJUAN DOKUMEN');
+
+    // An edit posts the difference, or what was left; the approval holds the figure.
+    setClock('12 08:00');
+    const { documentId } = await tx.approvalRequest.findUniqueOrThrow({ where: { id: first } });
+    const [line] = await tx.purchaseInvoiceItem.findMany({ where: { purchaseInvoiceId: documentId! } });
+    await decide(await submit('pi_revise_price', { id: documentId, lines: [{ itemId: line.id, newRate: 4_200 }], reason: 'IT-13O4 harga dikoreksi' }), 'approve');
+    await bill(7_000);
+    const day3 = (await summaryAt(tx, a, '12 17:00:30'))!;
+    expect(day3).toContain(`DIPOSTING (1)\n- Dedi: Revisi harga Invoice pembelian (selisih) 1, turun ${rp(800)}; 1 lewat persetujuan`);
+    expect(day3).toContain('DIAJUKAN, MENUNGGU PERSETUJUAN DOKUMEN (1)\n- Dedi: Invoice pembelian 1');
+    await assertReportsAgree(tx, { day: `${Y}-12-31`, fyStart: `${Y}-01-01`, agingParties: [w.supplierA.id] });
   }), 120_000);
 
   it('controls come first: a bank account with its old value, and a period opened and locked again on one day', world(async ({ tx, w, a, tokenA }) => {

@@ -1,8 +1,8 @@
 /**
  * Daily summary of what agents did (plan step 13 PR-13.O4, §0.5): sent at 17:00 WIB to every active
  * super-admin, in the app and on their linked Telegram. It only reads: the call history
- * (mcp_call_logs), the AIRA requests a person approved (approval_requests), and the audit trail for
- * the values of a control. Only server text, document numbers, dates and amounts are shown; names,
+ * (mcp_call_logs), the requests of agents that were approved (approval_requests), and the audit trail
+ * for the values of a control. Only server text, document numbers, dates and amounts are shown; names,
  * notes and reasons an agent wrote are not.
  *
  * The window runs from the end of the last summary sent (at most 7 days back) to the last 17:00, so a
@@ -19,7 +19,7 @@ import { addDays, businessDayOf, startOfBusinessDay } from '../utils/businessDat
 import { withAuditValues, type AuditedCall } from './airaControlAudit';
 import { BANK_TARGET, code, controlLines, CONTROL_AUDIT_TOOLS, dayText, docCode, rupiah, type ControlLine } from './airaControlText';
 import { appText, controlSection, section, telegramText, totalsSection, type SummaryLine } from './airaSummaryText';
-import { GATED_LABELS } from './approvalGate';
+import { GATED_DOCUMENT_TYPES, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { notifyUsers } from './notificationService';
 
 export const AIRA_SUMMARY_TYPE = 'aira_daily_summary';
@@ -30,14 +30,19 @@ const MAX_WINDOW_MS = 7 * 24 * HOUR_MS;
 const TWIN_MS = 10 * 60_000;
 const MAX_NAME = 40;
 
-/** The 14 tools that decide on someone's request (§2.2; 13.C1a moves the control tools to mcp/toolPolicy.ts). */
-const DECISIONS: Readonly<Record<string, string>> = {
+/** The 14 tools that decide on someone's request; mcp/toolPolicy.ts has the same ones as CONTROL_TOOLS (airaControlTools.test.ts). */
+export const DECISIONS: Readonly<Record<string, string>> = {
   appr_approve: 'menyetujui', appr_reject: 'menolak', appr_request_revision: 'meminta revisi',
   payreq_approve: 'menyetujui pengajuan dana', payreq_reject: 'menolak pengajuan dana', payreq_return: 'mengembalikan pengajuan dana',
   payreq_settlement_approve: 'menyetujui pertanggungjawaban', payreq_settlement_return: 'mengembalikan pertanggungjawaban',
   gmr_approve: 'menyetujui permintaan barang', gmr_reject: 'menolak permintaan barang',
   ga_veh_approve_service: 'menyetujui servis kendaraan', ga_veh_reject_service: 'menolak servis kendaraan',
   ga_veh_approve_tax_request: 'menyetujui pajak kendaraan', ga_veh_reject_tax_request: 'menolak pajak kendaraan',
+};
+/** The tool behind an approval of a document itself, which its route asked for (202). */
+const DOCUMENT_TOOL: Readonly<Record<GatedDocumentType, string>> = {
+  PurchaseInvoice: 'pi_create', ProductionRun: 'prod_draft_post', SalesReturn: 'sret_create', DeliveryOrder: 'do_create', PurchaseReturn: 'pret_create',
+  ProductionRunEdit: 'prod_run_update', PurchaseInvoiceRevisePrice: 'pi_revise_price', SalesInvoiceCloseRemainder: 'si_close_remainder',
 };
 const RECURRING: Readonly<Record<string, string>> = { rec_create: 'membuat', rec_update: 'mengubah', rec_delete: 'mematikan' };
 const FREQUENCY: Readonly<Record<string, string>> = { daily: 'harian', weekly: 'mingguan', monthly: 'bulanan', quarterly: 'triwulanan', yearly: 'tahunan' };
@@ -61,8 +66,9 @@ interface Done extends AuditedCall {
   /** Whether it posted anything is not known. */
   unsure: boolean;
   argsHash?: string;
-  /** Its route only queued the document's own approval (202). */
+  /** Its route only queued the document's own approval (202), which is `requestId`. */
   submitted: boolean;
+  requestId?: string;
 }
 type Posting = Omit<Done, 'facts'> & { facts: NamedFacts };
 
@@ -90,14 +96,18 @@ async function directCalls(w: SummaryWindow, openBefore: string[]): Promise<Done
       ...SUMMARY_TOOLS, risk: { not: 'read' }, decision: 'allowed',
       AND: [{ OR: [WENT_THROUGH, { httpStatus: 202 }] }, { OR: [{ id: { in: openBefore } }, { createdAt: { gt: new Date(w.from.getTime() - HOUR_MS), lte: w.until } }] }],
     },
-    select: { id: true, actorUserId: true, tool: true, createdAt: true, durationMs: true, httpStatus: true, argsHash: true, docId: true, docNumber: true, amount: true },
+    select: { id: true, actorUserId: true, tool: true, createdAt: true, durationMs: true, httpStatus: true, approvalId: true, argsHash: true, docId: true, docNumber: true, amount: true },
     orderBy: { createdAt: 'asc' },
   });
   return rows.flatMap((r) => {
     const at = new Date(r.createdAt.getTime() + r.durationMs);
     if (!inWindow(at, w) && !openBefore.includes(r.id)) return [];
     const facts = factsOf(r);
-    return [{ callId: r.id, userId: r.actorUserId ?? '', tool: r.tool, start: r.createdAt, at, since: r.createdAt, facts, unsure: postingUnknown(r.tool, facts), argsHash: r.argsHash, submitted: r.httpStatus === 202 }];
+    const submitted = r.httpStatus === 202;
+    return [{
+      callId: r.id, userId: r.actorUserId ?? '', tool: r.tool, start: r.createdAt, at, since: r.createdAt, facts, unsure: postingUnknown(r.tool, facts), argsHash: r.argsHash,
+      submitted, ...(submitted && r.approvalId ? { requestId: r.approvalId } : {}),
+    }];
   });
 }
 
@@ -114,9 +124,38 @@ async function approvedRequests(w: SummaryWindow): Promise<Done[]> {
     const tool = r.documentType.slice(AI_TOOL_DOC_PREFIX.length);
     return {
       userId: r.requestedBy, tool, start: r.decidedAt!, at: r.decidedAt!, since: r.createdAt, approvalId: r.id, submitted: result?.status === 202,
-      facts, unsure: postingUnknown(tool, result?.facts ?? {}),
+      facts, unsure: postingUnknown(tool, result?.facts ?? {}), requestId: result?.approvalId,
     };
   });
+}
+
+/** What an edit of a document posted when it was approved: the figure its approval holds it to. Other documents say it themselves. */
+function editAmount(r: { documentType: string; amount: Prisma.Decimal | null; payload: Prisma.JsonValue }): Prisma.Decimal | null {
+  if (r.documentType === 'SalesInvoiceCloseRemainder') return r.amount;
+  if (r.documentType !== 'PurchaseInvoiceRevisePrice') return null;
+  const delta = (r.payload as { previewTotalDelta?: unknown } | null)?.previewTotalDelta;
+  return typeof delta === 'number' ? new Prisma.Decimal(delta) : null;
+}
+
+/** Documents an agent submitted whose own approval was given: made then, on nobody's call. */
+async function approvedDocuments(w: SummaryWindow): Promise<Done[]> {
+  const rows = await prisma.approvalRequest.findMany({
+    where: { documentType: { in: [...GATED_DOCUMENT_TYPES] }, via: 'mcp', status: 'Approved', decidedAt: { gt: w.from, lte: w.until } },
+    select: { id: true, requestedBy: true, documentType: true, documentId: true, documentNumber: true, amount: true, createdAt: true, decidedAt: true, payload: true },
+    orderBy: { decidedAt: 'asc' },
+  });
+  return rows.map((r) => ({
+    userId: r.requestedBy, tool: DOCUMENT_TOOL[r.documentType as GatedDocumentType], start: r.decidedAt!, at: r.decidedAt!, since: r.createdAt, approvalId: r.id,
+    submitted: false, unsure: false, facts: factsOf({ docId: r.documentId, docNumber: r.documentNumber, amount: editAmount(r) }),
+  }));
+}
+
+/** Submitted documents nobody had decided on yet at the end of the window. */
+async function stillWaiting(submitted: readonly Done[], w: SummaryWindow): Promise<Done[]> {
+  const decided = new Set((await prisma.approvalRequest.findMany({
+    where: { id: { in: submitted.flatMap((d) => d.requestId ?? []) }, decidedAt: { lte: w.until } }, select: { id: true },
+  })).map((r) => r.id));
+  return submitted.filter((d) => !d.requestId || !decided.has(d.requestId));
 }
 
 const viaApproval = (d: Done | Posting): string => (d.approvalId ? ' (lewat persetujuan)' : '');
@@ -288,7 +327,7 @@ export interface AiraSummary {
 
 /** The summary of one window, or null when agents did nothing worth telling. */
 export async function buildAiraSummary(w: SummaryWindow, last: Pick<LastSummary, 'openCalls' | 'toldOpen'>, now: Date): Promise<AiraSummary | null> {
-  const done = [...await directCalls(w, last.openCalls ?? []), ...await approvedRequests(w)].sort((a, b) => a.start.getTime() - b.start.getTime());
+  const done = [...await directCalls(w, last.openCalls ?? []), ...await approvedRequests(w), ...await approvedDocuments(w)].sort((a, b) => a.start.getTime() - b.start.getTime());
   const undecided = await prisma.mcpCallLog.findMany({
     where: { risk: { not: 'read' }, decision: { in: ['uncertain', 'inflight'] } }, select: { id: true }, orderBy: { createdAt: 'asc' },
   });
@@ -304,7 +343,7 @@ export async function buildAiraSummary(w: SummaryWindow, last: Pick<LastSummary,
   const postings: Posting[] = posted.map((d, i) => ({ ...d, facts: facts[i] }));
   const made = postings.filter((p) => !POSTING_TOOLS[p.tool].cancels);
   const cancelled = postings.filter((p) => POSTING_TOOLS[p.tool].cancels);
-  const waiting = posting.filter((d) => d.submitted);
+  const waiting = await stillWaiting(posting.filter((d) => d.submitted), w);
 
   const controls = await changeLines(done, nameOf);
   const decisions = await decisionLines(done.filter((d) => !d.submitted), nameOf);
