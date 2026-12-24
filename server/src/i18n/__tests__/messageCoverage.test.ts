@@ -168,6 +168,13 @@ const IGNORED = new Set<string>([
   // Alignment of the inventory ledger (services/repair/inventoryGlAlign.ts), CLI only.
   'The inventory ledger cannot be aligned yet: {0}',
   'These decisions take an account further from its value book, decide its other rows as well or skip more of them: {0}',
+  // Guarantees file and safety stops of e11-guarantee-register (services/repair/guarantee*.ts), CLI only.
+  'The guarantees file lacks the columns: {0}',
+  'The guarantees file cannot be used: {0}',
+  '{0}: the guarantee is {1} after its status was recomputed',
+  '{0}: the service registered it on account {1}, the approved plan on {2}',
+  '{0}: {1} is the account itself',
+  '{0}: the journal would move its counter account away from the register of that account, which changed since the dry run; make a new dry run',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */

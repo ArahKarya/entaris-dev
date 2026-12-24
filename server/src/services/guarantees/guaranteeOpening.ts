@@ -7,13 +7,16 @@
 // Lock order: role moves (holdRemaps) -> fiscal year -> document number -> guarantee accounts (current
 // and former) -> company settings (cut-over date), the order of setOpeningBalanceInTx. The account rows
 // make two registrations take turns: neither posts a journal.
+//
+// checkExistingGuarantee answers what a registration would do without a lock or a write, for the dry run
+// of a repair script.
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { SYSTEM_ACCOUNT_ROLES, type SystemAccountRole } from '../../types/systemAccounts';
 import { addDays, startOfBusinessDay } from '../../utils/businessDate';
 import { generateDocumentNumber } from '../../utils/documentNumber';
 import { BusinessError } from '../../utils/errors';
-import { assertPeriodOpen, fiscalYearOn, fiscalYearRange } from '../../utils/periodGuard';
+import { FISCAL_YEAR_MISSING, assertPeriodOpen, fiscalYearOn, fiscalYearRange } from '../../utils/periodGuard';
 import { lockAccounts } from '../coa/accountStructure';
 import { accountBalancesAsOf, accountMovements, type Day } from '../ledger/ledgerQueries';
 import { earliestOpenYearStart, OPENING_DATE_MISMATCH, peekCutoverDate, resolveCutoverDate } from '../ledger/openingBalance';
@@ -34,12 +37,30 @@ export const GUARANTEE_BALANCE_UNAVAILABLE = 'GUARANTEE_BALANCE_UNAVAILABLE';
 /** Error code: another system account role uses the account whose balance would cover the guarantee. */
 export const GUARANTEE_ACCOUNT_SHARED = 'GUARANTEE_ACCOUNT_SHARED';
 
-/** The first day the guarantee counts, and its (open) fiscal year. */
-async function openingYear(tx: Tx, cutover: Day): Promise<{ day: Day; fiscalYearId: string }> {
+/** What names an existing guarantee: no cash account, because nothing is posted. */
+export type ExistingGuaranteeInput = Omit<CreateGuaranteeInput, 'accountId' | 'registerOnly'>;
+
+/** The cut-over date; a guarantee paid from that day on is refused. */
+async function cutoverAfter(tx: Tx, depositDay: Day): Promise<Day> {
+  const { day: cutover } = await peekCutoverDate(tx);
+  if (depositDay >= cutover) {
+    throw new BusinessError(
+      `Jaminan yang sudah ada di buku besar harus disetor sebelum tanggal cut-over ${cutover}. Setoran mulai tanggal itu dicatat dengan akun kas/bank.`,
+      GUARANTEE_NOT_BEFORE_CUTOVER,
+    );
+  }
+  return cutover;
+}
+
+/** The first day the guarantee counts. */
+async function openingDayOf(tx: Tx, cutover: Day): Promise<Day> {
   const cutoverYear = await fiscalYearOn(tx, startOfBusinessDay(cutover));
-  const day = cutoverYear?.isClosed
-    ? await earliestOpenYearStart(tx, addDays(fiscalYearRange(cutoverYear).endDay, 1))
-    : cutover;
+  return cutoverYear?.isClosed ? earliestOpenYearStart(tx, addDays(fiscalYearRange(cutoverYear).endDay, 1)) : cutover;
+}
+
+/** That day and its (open) fiscal year. */
+async function openingYear(tx: Tx, cutover: Day): Promise<{ day: Day; fiscalYearId: string }> {
+  const day = await openingDayOf(tx, cutover);
   // Nothing is posted, so the monthly lock does not apply; the year row stays locked against a close.
   const fiscalYear = await assertPeriodOpen(tx, { date: dateOf(day) }, 'uang jaminan', { ignoreLock: true });
   return { day, fiscalYearId: fiscalYear.id };
@@ -92,19 +113,26 @@ interface OpeningCandidate {
   withHandMade: Decimal;
 }
 
+interface CandidateOptions {
+  /** Holds the account rows, so two registrations take turns. */
+  lock: boolean;
+  /** Registrations planned before this one, counted as if they were there. */
+  pending?: readonly GuaranteeFacts[];
+}
+
 /**
  * The guarantee account and every account the role left, the current one first: a role can move without
- * its balance, and the opening balance may stand on the new account all along. Locks them all.
+ * its balance, and the opening balance may stand on the new account all along.
  */
-async function openingCandidates(tx: Tx, openingDay: Day): Promise<OpeningCandidate[]> {
+async function openingCandidates(tx: Tx, openingDay: Day, { lock, pending = [] }: CandidateOptions): Promise<OpeningCandidate[]> {
   const mapped = await mappedAccount(tx, 'PROJECT_GUARANTEE');
   const former = (await loadFormerRoleMoves(tx)).filter((m) => m.role === 'PROJECT_GUARANTEE').map((m) => m.accountId);
   const trail = await loadRoleTrail(tx, 'PROJECT_GUARANTEE');
   const heldBy = new Map([mapped.id, ...former.reverse()].map((id) => [id, openingHolding(trail, { accountId: id, day: openingDay })]));
   const ids = [...new Set([...heldBy.keys(), ...heldBy.values()])];
-  await lockAccounts(tx, ids);
+  if (lock) await lockAccounts(tx, ids);
 
-  const facts = await loadGuaranteeFacts(tx);
+  const facts = [...await loadGuaranteeFacts(tx), ...pending];
   const onOpening = await unregisteredBalances(tx, ids, facts, trail, openingDay);
   const now = await unregisteredBalances(tx, ids, facts, trail);
   const accounts = await tx.account.findMany({ where: { id: { in: ids } }, select: { id: true, accountNumber: true, name: true } });
@@ -149,12 +177,12 @@ const handMadeBalanceError = ({ account, handMade }: OpeningCandidate, current: 
  * balance covers the whole amount, then and now. Balances of several accounts are never added up, and
  * an account shared with another role is refused: its balance does not show whose money it is.
  */
-async function openingAccount(tx: Tx, amount: Decimal, openingDay: Day): Promise<MappedAccount> {
-  const candidates = await openingCandidates(tx, openingDay);
+async function openingAccount(tx: Tx, amount: Decimal, openingDay: Day, options: CandidateOptions): Promise<OpeningCandidate> {
+  const candidates = await openingCandidates(tx, openingDay, options);
   let shared: SharedAccount | null = null;
   for (const c of candidates.filter((x) => x.available.gte(amount))) {
     const found = await sharedAccountOf(tx, c);
-    if (found === null) return c.account;
+    if (found === null) return c;
     shared ??= found;
   }
   if (shared) {
@@ -173,27 +201,55 @@ async function openingAccount(tx: Tx, amount: Decimal, openingDay: Day): Promise
   );
 }
 
+export interface CheckedGuarantee {
+  party: { id: string; name: string };
+  /** First day it counts in the register. */
+  openingDay: Day;
+  /** The account that held it at the end of that day, and the one its balance is on now. */
+  account: MappedAccount;
+  heldBy: MappedAccount;
+  /** The guarantee as the register would read it, `pending` for the next check. */
+  facts: GuaranteeFacts;
+}
+
+/**
+ * What registerExistingGuaranteeInTx would store, or the refusal it would throw, read without a lock and
+ * without a write, so it also runs in a READ ONLY transaction. `pending`: registrations planned before it.
+ */
+export async function checkExistingGuarantee(
+  tx: Tx, input: ExistingGuaranteeInput, { pending, now = new Date() }: { pending?: readonly GuaranteeFacts[]; now?: Date } = {},
+): Promise<CheckedGuarantee> {
+  const party = await activeParty(tx, input.partyId);
+  const openingDay = await openingDayOf(tx, await cutoverAfter(tx, input.date));
+  if (!(await fiscalYearOn(tx, dateOf(openingDay)))) {
+    throw new BusinessError(`Belum ada tahun buku untuk tanggal ${openingDay}. Buat tahun bukunya terlebih dahulu.`, FISCAL_YEAR_MISSING);
+  }
+  const amount = new Decimal(input.amount);
+  const { account, heldBy } = await openingAccount(tx, amount, openingDay, { lock: false, pending });
+  return {
+    party: { id: party.id, name: party.name }, openingDay, account, heldBy,
+    facts: {
+      id: '', outFrom: input.date, isOpening: true, guaranteeAccountId: account.id, settlements: [],
+      deposit: { day: openingDay, writtenAt: now, amount, isCancelled: false, cancelledAt: null },
+    },
+  };
+}
+
 /**
  * Registers a guarantee without a journal or a cash account. The caller owns the transaction and has
  * checked the journal.control right. `input.date` is the day the money really left, before the cut-over.
  */
 export async function registerExistingGuaranteeInTx(
-  tx: Tx, input: Omit<CreateGuaranteeInput, 'accountId' | 'registerOnly'>, userId: string, now: Date = new Date(),
+  tx: Tx, input: ExistingGuaranteeInput, userId: string, now: Date = new Date(),
 ) {
   await holdRemaps(tx);
   const party = await activeParty(tx, input.partyId);
-  const { day: cutover } = await peekCutoverDate(tx);
-  if (input.date >= cutover) {
-    throw new BusinessError(
-      `Jaminan yang sudah ada di buku besar harus disetor sebelum tanggal cut-over ${cutover}. Setoran mulai tanggal itu dicatat dengan akun kas/bank.`,
-      GUARANTEE_NOT_BEFORE_CUTOVER,
-    );
-  }
+  const cutover = await cutoverAfter(tx, input.date);
   const opening = await openingYear(tx, cutover);
   const date = dateOf(input.date);
   const guaranteeNumber = await generateDocumentNumber(tx, 'UJ', date, opening.fiscalYearId);
   const amount = new Decimal(input.amount);
-  const account = await openingAccount(tx, amount, opening.day);
+  const { account } = await openingAccount(tx, amount, opening.day, { lock: true });
   const stored = await resolveCutoverDate(tx, userId);
   if (stored !== cutover) {
     throw new BusinessError(`Tanggal cut-over berubah menjadi ${stored} saat saldo awal diproses. Ulangi penyimpanan.`, OPENING_DATE_MISMATCH);
