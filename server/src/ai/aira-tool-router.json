@@ -24867,7 +24867,8 @@
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA); batalkan pendaftaran asetnya dulu (fa_cancel_registration)",
         "400: butuh hak doc.cancel (pengajuan yang membayar Invoice Pembelian)",
-        "400 PAYMENT_HAS_ACTIVE_REFUND: Payment-nya punya refund aktif; batalkan refund itu dulu lewat pay_cancel"
+        "400 PAYMENT_HAS_ACTIVE_REFUND: Payment-nya punya refund aktif; batalkan refund itu dulu lewat pay_cancel",
+        "400 PAYMENT_HAS_REPAIR_CREDIT: kelebihan bayar Payment-nya sudah dijadikan uang muka oleh skrip perbaikan data lama, atau sudah ikut dalam uang muka dari pembayaran lain pihak yang sama; minta operator meng-undo run perbaikannya dulu dengan persetujuan akuntan"
       ],
       "related": [
         "payreq_pay"
@@ -26053,6 +26054,7 @@
         "400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan atau sisa hutang Invoice pembelian akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)",
         "400 CUSTOMER_CREDIT_APPLIED / VENDOR_CREDIT_APPLIED: uang muka dari kelebihan bayar pembayaran ini sudah dipakai di Invoice; batalkan penggunaannya dulu (cdep_apply_cancel / vdep_apply_cancel)",
         "400 CUSTOMER_CREDIT_REFUNDED / VENDOR_CREDIT_REFUNDED: uang muka dari kelebihan bayar pembayaran ini sudah di-refund; batalkan refund-nya dulu",
+        "400 PAYMENT_HAS_REPAIR_CREDIT: kelebihan bayar pembayaran ini sudah dijadikan uang muka oleh skrip perbaikan data lama, atau sudah ikut dalam uang muka dari pembayaran lain pihak yang sama; tidak ada tool untuk membatalkannya, minta operator meng-undo run perbaikannya dulu dengan persetujuan akuntan",
         "400: alasan pembatalan maksimal 500 karakter",
         "400 PI_REVISION_CREDIT_ACTIVE: Pay ini melunasi Invoice yang revisi harga turunnya membuat kredit Supplier, pembatalannya akan membuka Invoice melebihi grand total, dan kredit yang belum dipakai tidak cukup menutup kelebihan itu karena sisanya sudah dipakai di Invoice lain atau di-refund; batalkan penggunaan/refund kredit itu dulu",
         "409 PI_REVISION_CREDIT_RACE: Invoice yang dilunasi Pay ini baru saja direvisi dan menghasilkan kredit Supplier saat pembatalan berjalan; ulangi pembatalan"

@@ -15,6 +15,9 @@ export const REPAIR_MESSAGES: MessageDictionary = {
   // value of stock (services/repair/repairRevaluation.ts)
   "Stok {0} sudah habis, jadi tidak ada nilai persediaan yang bisa dikoreksi.": "There is no stock of {0} left, so there is no inventory value to correct.",
   "Koreksi nilai ini sudah diposting lewat jurnal {0} dengan item, jumlah, atau lawan yang berbeda. Undo run itu dulu, lalu jalankan koreksi yang baru.": "This value correction was already posted by journal {0} with another item, amount or counter account. Undo that run first, then run the new correction.",
+  // payment cancel (services/paymentCancel.ts)
+  "Kelebihan bayar {0} sudah dijadikan Uang Muka oleh perbaikan data lama (jurnal {1}). Minta operator meng-undo run perbaikannya dulu, dengan persetujuan akuntan, lalu batalkan pembayaran ini.": "The overpayment of {0} was made a deposit by a repair of old data (journal {1}). Ask the operator to undo that repair run first, with the accountant's approval, then cancel this payment.",
+  "Sisa {0} sudah ikut dalam Uang Muka yang dibuat perbaikan data lama dari {1} (jurnal {2}). Minta operator meng-undo run perbaikannya dulu, dengan persetujuan akuntan, lalu batalkan pembayaran ini.": "The unallocated rest of {0} is part of the deposit a repair of old data made from {1} (journal {2}). Ask the operator to undo that repair run first, with the accountant's approval, then cancel this payment.",
   // Journal menu (services/journalCancelGuard.ts)
   "Jurnal ini dibuat skrip perbaikan data lama. Membatalkannya hanya lewat undo run perbaikannya oleh operator, dengan persetujuan akuntan.": "This journal was made by a repair script for old data. Only the operator can take it back, by undoing its repair run with the accountant's approval.",
 };

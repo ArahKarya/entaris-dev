@@ -16,13 +16,16 @@ import { assertPeriodOpen } from '../utils/periodGuard';
 import { lockAccounts } from './coa/accountStructure';
 import { assertDepositCreditReleasableInTx, lockPaymentCreditsInTx, releaseDepositCreditInTx } from './depositCredit';
 import { cancelJournalsInTx } from './ledger/cancelJournals';
+import { sourceKeys } from './ledger/journalSource';
 import {
-  allocationSideOfPayment, lockPaymentReversalInTx, netPaymentAllocationsInTx, reversePaymentAllocationInTx,
+  allocationSideOfPayment, lockPaymentReversalInTx, netPaymentAllocationsInTx, partySideCreditInTx, reversePaymentAllocationInTx, sourceRestInTx,
+  type AllocationSide,
 } from './paymentAllocation';
 import { assertNoActiveRefundInTx, cancelPaymentRefundInTx, lockRefundParentInTx, refundSideOfPayment } from './paymentRefund';
 import {
   lockRevisionCreditsInTx, planRevisionCreditReleaseInTx, releaseRevisionCreditsInTx, revisionCreditAccountIds,
 } from './purchaseRevisionCredit';
+import { OUTSTANDING_TOLERANCE } from './salesInvoiceStatus';
 import { systemAccounts } from './systemAccounts';
 
 type Tx = Prisma.TransactionClient;
@@ -32,6 +35,16 @@ export const DEPOSIT_REFUND_USE_DEPOSIT_MODULE = 'DEPOSIT_REFUND_USE_DEPOSIT_MOD
 
 /** The Payment was made by a payment request, which has to go back to APPROVED with it. */
 export const PAYMENT_OF_REQUEST = 'PAYMENT_OF_REQUEST';
+
+/** A repair run made the old overpayment of this Receive / Pay a deposit: undo that run first. */
+export const PAYMENT_HAS_REPAIR_CREDIT = 'PAYMENT_HAS_REPAIR_CREDIT';
+
+/** The script that makes old overpayments deposits, and the kind of its journals. */
+export const OVERPAYMENT_REPAIR = { script: 'e11-overpayment-to-deposit', kind: 'overpay' } as const;
+
+/** sourceKey of the repair journal that moved the overpayment of a payment from AR/AP to the deposit account. */
+export const overpaymentRepairKey = (paymentId: string): string =>
+  sourceKeys.repair(OVERPAYMENT_REPAIR.script, OVERPAYMENT_REPAIR.kind, paymentId);
 
 export interface CancelledPayment {
   id: string;
@@ -111,6 +124,8 @@ async function cancelSettlingPaymentInTx(tx: Tx, payment: Payment, trail: Cancel
   // An overpaid rest made a deposit goes with the payment; refused while that deposit is applied
   // to an Invoice or refunded (cancel those first).
   const creditIds = await lockPaymentCreditsInTx(tx, payment.id);
+  await assertNoRepairCreditInTx(tx, payment);
+  await assertRestNotInRepairCreditInTx(tx, payment, side);
   for (const creditId of creditIds) await assertDepositCreditReleasableInTx(tx, creditId, { side: creditSide });
   const net = await netPaymentAllocationsInTx(tx, payment.id);
   // A Pay on a purchase invoice whose price revision made a Supplier credit (PR-8.P9): the cancel
@@ -134,6 +149,48 @@ async function cancelSettlingPaymentInTx(tx: Tx, payment: Payment, trail: Cancel
   const creditReleased = await releaseRevisionCreditsInTx(tx, creditReleases, { userId: trail.cancelledById, trail });
   await reversePaymentAllocationInTx(tx, payment.id, trail, { creditReleased });
   for (const creditId of creditIds) await releaseDepositCreditInTx(tx, creditId, { side: creditSide, trail });
+}
+
+/**
+ * Refuses the cancel while the overpayment of this payment is a deposit made by a repair (plan step 11,
+ * PR-11.S1). A journal of its own posted that deposit; the cancel would release the deposit and leave
+ * the journal, so AR/AP and the deposit account would both be off by it. Here and not in the route, so
+ * that the cancel from a payment request is refused as well.
+ */
+async function assertNoRepairCreditInTx(tx: Tx, payment: Payment): Promise<void> {
+  const journal = await tx.journalEntry.findFirst({
+    where: { sourceType: 'SYSTEM_DOC', sourceKey: overpaymentRepairKey(payment.id), status: 'Submitted' }, select: { entryNumber: true },
+  });
+  if (!journal) return;
+  throw new BusinessError(
+    `Kelebihan bayar ${payment.paymentNumber} sudah dijadikan Uang Muka oleh perbaikan data lama (jurnal ${journal.entryNumber}). Minta operator meng-undo run perbaikannya dulu, dengan persetujuan akuntan, lalu batalkan pembayaran ini.`,
+    PAYMENT_HAS_REPAIR_CREDIT,
+  );
+}
+
+/**
+ * The same refusal for a payment of a party whose repair deposit was made from another one. The repair gives
+ * what the party has too much to its oldest payments first, so a deposit may hold the rest of this payment.
+ * The cancel would give that rest back as well and leave the deposit without money behind it. While the
+ * party still has the rest on the receivable or payable, the deposit does not hold it and the cancel is fine.
+ */
+async function assertRestNotInRepairCreditInTx(tx: Tx, payment: Payment, side: AllocationSide): Promise<void> {
+  const { rest } = await sourceRestInTx(tx, payment.id);
+  if (rest.lte(OUTSTANDING_TOLERANCE)) return;
+  const prefix = overpaymentRepairKey(payment.id).slice(0, -payment.id.length);
+  const journals = await tx.journalEntry.findMany({
+    where: { sourceType: 'SYSTEM_DOC', sourceKey: { startsWith: prefix }, status: 'Submitted', items: { some: { partyId: payment.partyId } } },
+    select: { entryNumber: true, sourceKey: true }, orderBy: { entryNumber: 'asc' },
+  });
+  const other = await tx.payment.findFirst({
+    where: { id: { in: journals.map((j) => j.sourceKey!.slice(prefix.length)) }, paymentType: payment.paymentType }, orderBy: { paymentNumber: 'asc' },
+  });
+  if (!other || rest.minus(await partySideCreditInTx(tx, side, payment.partyId)).lte(OUTSTANDING_TOLERANCE)) return;
+  const { entryNumber } = journals.find((j) => j.sourceKey === overpaymentRepairKey(other.id))!;
+  throw new BusinessError(
+    `Sisa ${payment.paymentNumber} sudah ikut dalam Uang Muka yang dibuat perbaikan data lama dari ${other.paymentNumber} (jurnal ${entryNumber}). Minta operator meng-undo run perbaikannya dulu, dengan persetujuan akuntan, lalu batalkan pembayaran ini.`,
+    PAYMENT_HAS_REPAIR_CREDIT,
+  );
 }
 
 /**

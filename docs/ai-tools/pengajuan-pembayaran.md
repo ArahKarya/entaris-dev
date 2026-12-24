@@ -807,6 +807,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - 400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA); batalkan pendaftaran asetnya dulu (fa_cancel_registration)
 - 400: butuh hak doc.cancel (pengajuan yang membayar Invoice Pembelian)
 - 400 PAYMENT_HAS_ACTIVE_REFUND: Payment-nya punya refund aktif; batalkan refund itu dulu lewat pay_cancel
+- 400 PAYMENT_HAS_REPAIR_CREDIT: kelebihan bayar Payment-nya sudah dijadikan uang muka oleh skrip perbaikan data lama, atau sudah ikut dalam uang muka dari pembayaran lain pihak yang sama; minta operator meng-undo run perbaikannya dulu dengan persetujuan akuntan
 
 **Tool terkait:** [`payreq_pay`](#payreq_pay)
 
