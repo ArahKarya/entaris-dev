@@ -50,7 +50,7 @@ describe('registry of the step-11 repair scripts', () => {
     }
   });
 
-  it.each(['e11-cogs-queue-legacy', 'e11-delivery-order-split', 'e11-cancelled-pi-revisions'])('%s, once listed, cannot be undone beneath a later alignment', (name) => {
+  it.each(['e11-ale-stale-void', 'e11-cogs-queue-legacy', 'e11-delivery-order-split', 'e11-cancelled-pi-revisions'])('%s, once listed, cannot be undone beneath a later alignment', (name) => {
     expect(registryEntry(name)?.undoBlockedBy ?? [INVENTORY_ALIGN_SCRIPT]).toContain(INVENTORY_ALIGN_SCRIPT);
   });
 

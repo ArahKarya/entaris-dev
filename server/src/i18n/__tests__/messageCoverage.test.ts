@@ -175,6 +175,10 @@ const IGNORED = new Set<string>([
   '{0}: the service registered it on account {1}, the approved plan on {2}',
   '{0}: {1} is the account itself',
   '{0}: the journal would move its counter account away from the register of that account, which changed since the dry run; make a new dry run',
+  // scripts/repair/e11-ale-stale-void.ts (services/repair/aleStaleVoid.ts), CLI only.
+  'Ledger rows to void or reactivate changed under the lock: {0} of {1} left',
+  'The audit row of {0} names no ledger rows to reactivate',
+  'Refused: with these decisions the void would widen the difference of a party or register, decide skip for: {0}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
