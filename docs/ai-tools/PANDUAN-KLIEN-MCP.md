@@ -236,6 +236,7 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `403 actor_unknown / actor_inactive / actor_not_registered` | `uid` salah, user nonaktif, atau **Akses AIRA** belum dinyalakan di Manajemen Pengguna |
 | `503 agentic_disabled` | kill switch mati; nyalakan di Pengaturan > AIRA (MCP) |
 | `400 actor_mixed` | satu kiriman memuat panggilan dari lebih dari satu orang; tidak ada yang dijalankan. Kirim panggilan tiap orang dalam permintaan terpisah |
+| `400 one_call_only` | Admin menyalakan pengaman "Satu panggilan tool per kiriman"; tidak ada yang dijalankan. Kirim tiap `tools/call` dalam permintaan terpisah |
 | `429 token_attempts_limited` | terlalu banyak token tak dikenal dari alamat ini; periksa token di konfigurasi klien. Token yang benar tetap diterima |
 | `429 rate_limited` | lebih dari batas per menit (lihat `Retry-After`); naikkan batas token bila perlu |
 | `413 payload_too_large` | body > 256 KB; kecilkan argumen |
@@ -245,5 +246,6 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `IDEMPOTENCY_KEY_REQUIRED` | Admin menyalakan pengaman "Panggilan tulis wajib membawa kunci pengulangan"; kirim `idempotencyKey` baru per transaksi, sama persis saat mengulang |
 | `pending_approval` dengan `ditahan_oleh` | pengaman Admin menahan panggilan itu; `message` menyebut pengamannya dan cara melepasnya. Hanya orang yang bisa memutusnya |
 | `HUMAN_ONLY` | pengaman Admin menyerahkan hal itu kepada orang di layar Entaris; sampaikan tautan di `layar` kepada pengguna, jangan mencoba tool lain |
+| `GROUP_LIMITED`, atau jawaban dengan `ringkasan_grup` | Admin menyalakan pengaman "Chat grup hanya stok dan status dokumen"; di chat grup harga tidak ikut dan tool lain ditolak. Minta pengguna melanjutkan di chat pribadi |
 | Persetujuan gagal "Eksekusi gagal: ..." | handler menolak (stok/validasi/izin); pengajuan kembali Pending dengan `lastError`; perbaiki lalu setujui lagi atau tolak |
 | `tools/list` penuh terlalu besar untuk model | pakai `X-Entaris-Tools: compact` + `cari_tool`/`panggil_tool` |
