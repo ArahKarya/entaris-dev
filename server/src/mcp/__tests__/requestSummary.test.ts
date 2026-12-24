@@ -5,10 +5,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => { process.env.JWT_SECRET = 'unit-test-jwt-secret-value-0123456789'; });
 // No label is found, as for an id that does not exist, unless a test puts a row in `rows` (by model).
 const rows = vi.hoisted(() => new Map<string, Record<string, unknown>>());
-vi.mock('../../lib/prisma', () => ({ prisma: new Proxy({}, { get: (_t, model: string) => ({ findUnique: async () => rows.get(model) ?? null, findMany: async () => [], findFirst: async () => null }) }) }));
+/** While on, every id that is asked for in a list exists, named after itself. */
+const named = vi.hoisted(() => ({ on: false }));
+vi.mock('../../lib/prisma', () => {
+  const list = (model: string) => async (query?: { where?: { id?: { in?: string[] }; items?: { some: { id: { in: string[] } } } } }) => {
+    if (!named.on) return [];
+    if (model === 'systemAccountMapping') return ['SALES', 'SERVICE_REVENUE'].map((role) => ({ role, account: { id: role, accountNumber: role, name: role } }));
+    const ids = query?.where?.id?.in ?? query?.where?.items?.some.id.in ?? [];
+    return ids.map((id) => ({ id, name: `${model} ${id}`, accountNumber: '4', accountId: id, unit: 'Kg', invoiceNumber: `${model} ${id}`, doNumber: id, currentStock: 0, stockValue: 0, averageCost: 0 }));
+  };
+  return { prisma: new Proxy({}, { get: (_t, model: string) => ({ findUnique: async () => rows.get(model) ?? null, findMany: list(model), findFirst: async () => null }) }) };
+});
 
 import { listTools } from '../../ai/registry';
 import type { ToolParam } from '../../ai/types';
+import { systemAccounts } from '../../services/systemAccounts';
 import { LABEL_SOURCES } from '../docLabels';
 import { CONTENT_READERS, FAMILIES, MASTER_DATA_TOOLS } from '../requestFamilies';
 import { describeRequest, messageLines } from '../requestSummary';
@@ -77,6 +88,47 @@ const STATED: Record<string, string[]> = {
 
 /** Columns that hold a sentence somebody typed, also an agent whose tool runs at once. */
 const FREE_TEXT = { crmActivity: 'summary', partyContact: 'name', cashBookDraftRow: 'description', recurringTemplate: 'name', gaWorkOrder: 'title', gaDocument: 'title', approvalRequest: 'documentNumber' };
+
+const OTHER_ID = '7a1c2b3d-2222-4222-8222-222222222222';
+/** A list a family states in full: a call with one plain line, and the fields that may differ without a word, by reason. */
+const LINES: { tool: string; list: string; line: Record<string, unknown>; rest: Record<string, unknown>; silent: Record<string, string> }[] = [
+  {
+    tool: 'si_create', list: 'items', line: { itemName: 'jasa', quantity: 2, rate: 10 }, rest: { partyId: ID },
+    silent: { warehouseId: 'has to be the one of the Surat Jalan', sourceMovementId: 'is only kept: the Surat Jalan holds the cost' },
+  },
+  {
+    tool: 'gr_create', list: 'items', line: { inventoryItemId: ID, warehouseId: ID, itemName: 'gabah', quantity: 2, unit: 'Kg', lockedUnitCost: 5 }, rest: { partyId: ID },
+    silent: { purchaseOrderItemId: 'a line of the PO that is named; its price is the one shown' },
+  },
+  { tool: 'do_create', list: 'items', line: { inventoryItemId: ID, warehouseId: ID, itemName: 'beras', quantity: 2, unit: 'Kg' }, rest: { partyId: ID }, silent: { salesOrderItemId: 'refused on a new Surat Jalan' } },
+  { tool: 'je_create', list: 'items', line: { accountId: ID, debit: 5, credit: 0 }, rest: { narration: 'x' }, silent: {} },
+  { tool: 'pay_record', list: 'allocations', line: { invoiceType: 'SalesInvoice', invoiceId: ID, amount: 5 }, rest: { partyId: ID, amount: 5, paymentType: 'Pay', accountId: ID }, silent: {} },
+  { tool: 'pay_record', list: 'splits', line: { accountId: ID, amount: 5 }, rest: { partyId: ID, amount: 5, paymentType: 'Pay', accountId: ID }, silent: {} },
+];
+const otherValue = (f: ToolParam): unknown => (f.type === 'number' ? 7.5 : f.enum?.at(-1) ?? (f.type === 'uuid' || f.name.endsWith('Id') ? OTHER_ID : 'lain'));
+
+describe('lines a family states in full', () => {
+  afterEach(() => { named.on = false; systemAccounts.invalidateCache(); });
+
+  it('another value in any field of a line shows in the summary, unless there is a reason', async () => {
+    named.on = true;
+    for (const { tool: name, list, line, rest, silent } of LINES) {
+      const tool = writes.find((t) => t.name === name)!;
+      const fields = tool.params!.find((p) => p.name === list)!.fields!;
+      const told = async (first: Record<string, unknown>) => {
+        const lines = name === 'je_create' ? [first, { accountId: ID, debit: 0, credit: 5 }] : [first];
+        const { amountState, summary } = await describeRequest(tool, { date: '2606-01-01', ...rest, [list]: lines }, WHO);
+        expect(amountState, name).toBe(name === 'do_create' ? 'tanpa_nilai' : 'rupiah');
+        expect(summary.teksAgen.map((t) => t.kolom), name).not.toContain(list);
+        return JSON.stringify(summary);
+      };
+      const plain = await told(line);
+      const unseen: string[] = [];
+      for (const f of fields) if (await told({ ...line, [f.name]: otherValue(f) }) === plain) unseen.push(f.name);
+      expect(unseen.sort(), `${name}.${list}`).toEqual(Object.keys(silent).sort());
+    }
+  });
+});
 
 describe('titles and messages', () => {
   afterEach(() => rows.clear());

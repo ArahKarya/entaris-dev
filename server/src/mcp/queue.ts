@@ -30,6 +30,8 @@ export interface QueuedToolPayload {
   confirm: string;
   /** What was asked, as the server read it then; absent on requests from before 13.A1a. */
   summary?: RequestSummary;
+  /** requestSummary.RequestDigest.fixedContent */
+  fixedContent?: unknown;
   actor: { userId: string; name: string; role: string; jabatan: string | null };
   via: 'mcp';
   tokenName: string;
@@ -70,7 +72,7 @@ const HELD_NOTICE = 'Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Se
 
 export async function queueToolCall(input: QueueInput): Promise<{ approvalId: string; confirm: string }> {
   const digest = await describeRequest(input.tool, input.args, input.actor);
-  const { amount, amountState, contentHash, summary } = digest;
+  const { amount, amountState, contentHash, fixedContent, summary } = digest;
   const confirm = summary.judul;
   const payload: QueuedToolPayload = {
     tool: input.tool.name,
@@ -79,6 +81,7 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     risk: input.tool.risk,
     confirm,
     summary,
+    ...(fixedContent ? { fixedContent } : {}),
     actor: { userId: input.actor.id, name: input.actor.fullName, role: input.actor.role, jabatan: input.actor.airaJabatan },
     via: 'mcp',
     tokenName: input.tokenName,

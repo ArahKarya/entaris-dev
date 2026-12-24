@@ -16,7 +16,10 @@ import { paymentRequestViewer } from '../services/paymentRequestViewer';
 import { isOpeningDeposit } from '../services/paymentSubmit';
 import { sameUnit } from '../services/purchasing/poPricing';
 import { lineAmount, salesDocTotals } from '../services/salesDocTotals';
+import { ownRevenueAccountId } from '../services/salesInvoiceSubmit';
+import { systemAccounts } from '../services/systemAccounts';
 import { BusinessError } from '../utils/errors';
+import { businessDay } from '../utils/periodGuard';
 import {
   CreateDeliveryOrderSchema, CreateGoodsReceiptSchema, CreateJournalSchema, CreatePaymentSchema, CreateSalesInvoiceSchema, PaymentRequestPaySchema,
 } from '../utils/schemas';
@@ -53,11 +56,33 @@ export function oneLine(value: string): string {
 }
 
 const text = (...parts: (string | null | undefined)[]): string | undefined => oneLine(parts.filter(Boolean).join(' · ')) || undefined;
-const day = (date: string): string | undefined => /^\d{4}-\d{2}-\d{2}/.exec(date)?.[0];
 const money = (v: Decimal.Value): string => new Decimal(v).toFixed(2);
 const qtyText = (v: Decimal.Value): string => new Decimal(v).toString();
 const sum = (values: readonly Decimal.Value[]): Decimal => values.reduce<Decimal>((total, v) => total.plus(v), new Decimal(0));
 const ids = (values: readonly (string | null | undefined)[]): string[] => [...new Set(values.filter((v): v is string => !!v))];
+
+type Family = (input: FamilyInput) => Promise<FamilySummary>;
+
+const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/** The day a route posts on that reads its date with new Date(); undefined when it refuses it. */
+export function postingDay(date: string): string | undefined {
+  const parsed = new Date(date);
+  return Number.isNaN(parsed.getTime()) ? undefined : businessDay(parsed);
+}
+
+/**
+ * The summary with the day the document gets. new Date() takes more than dates: "2606-12-01 Jan" is a day
+ * in January. Such a date says something else than it does, so the request has no known value.
+ */
+const dated = (family: Family): Family => async (input) => {
+  const typed = String(input.args.date);
+  const tanggal = postingDay(typed);
+  if (!tanggal) throw new BusinessError('Format tanggal tidak valid.');
+  const summary = { ...(await family(input)), tanggal };
+  if (PLAIN_DATE.test(typed) && typed.startsWith(tanggal)) return summary;
+  return { ...summary, state: 'tidak_diketahui', warnings: ['tanggal_tidak_baku', ...(summary.warnings ?? [])] };
+};
 
 /** The body as its route parses it, defaults and all. One it refuses is a BusinessError here too. */
 function parseBody<T>(schema: z.ZodType<T>, { tool, args }: CallInput): T {
@@ -120,7 +145,6 @@ async function payment(input: FamilyInput): Promise<FamilySummary> {
     state: 'rupiah',
     total: new Decimal(body.amount),
     pihak: names.party,
-    tanggal: day(body.date),
     // An opening balance moves no cash.
     ...(cash && !opening ? { akun: [{ akun: cash, arah: MONEY_IN.has(body.paymentType) ? 'masuk' as const : 'keluar' as const }] } : {}),
     rujukan: [
@@ -155,10 +179,21 @@ async function goodsReceiptContent(input: CallInput) {
 type GoodsReceiptContent = Awaited<ReturnType<typeof goodsReceiptContent>>;
 const hasPrice = ({ line }: EstimatedReceiptLine): boolean => Number(line.lockedUnitCost ?? 0) > 0;
 
-/** The line values the approver reads when the request leaves a price to the PO or the average; those can move while it waits. */
+/**
+ * The line values the approver reads when the request leaves a price to the PO or the average; those can
+ * move while it waits. Also 0 for a line without any price yet, and no line at all when they cannot be
+ * told: a request the approver was told will be refused does not post at a price that came later.
+ */
 function borrowedValues(content: GoodsReceiptContent): string[] | null {
-  if (!content?.own || content.lines.every(hasPrice) || content.lines.some((l) => l.unitCost.lte(0))) return null;
+  if (!content) return [];
+  if (!content.own || content.lines.every(hasPrice)) return null;
   return content.lines.map((l) => money(l.value));
+}
+
+/** The same values but for the cents: every posting of the item rounds its stock value, which shifts the average. */
+function sameButRounding(shown: unknown, content: unknown): boolean {
+  const lines = (content as GoodsReceiptContent)?.lines ?? [];
+  return Array.isArray(shown) && shown.length > 0 && shown.length === lines.length && lines.every((l, i) => l.value.minus(shown[i]).abs().lte(l.slack));
 }
 
 async function goodsReceipt(input: FamilyInput): Promise<FamilySummary> {
@@ -182,7 +217,6 @@ async function goodsReceipt(input: FamilyInput): Promise<FamilySummary> {
     state: own ? 'rupiah' : 'tanpa_nilai',
     ...(own ? { total: sum(costed.map((c) => c.cost.value)) } : {}),
     pihak: names.party,
-    tanggal: day(body.date),
     efekStok: 'masuk',
     rujukan: order ? [{ jenis: 'PO', nomor: order.poNumber }] : [],
     lines: costed.map((c) => c.line),
@@ -198,9 +232,10 @@ async function goodsReceipt(input: FamilyInput): Promise<FamilySummary> {
 
 async function salesInvoice(input: FamilyInput): Promise<FamilySummary> {
   const body = parseBody(CreateSalesInvoiceSchema, input);
-  const [names, services, notes] = await Promise.all([
-    namesOf(body.partyId, ids(body.items.map((l) => l.inventoryItemId)), []),
-    nameMap(prisma.serviceItem.findMany({ where: { id: { in: ids(body.items.map((l) => l.serviceItemId)) } }, select: { id: true, name: true } })),
+  const [serviceItems, sales, serviceRevenue, notes] = await Promise.all([
+    prisma.serviceItem.findMany({ where: { id: { in: ids(body.items.map((l) => l.serviceItemId)) } }, select: { id: true, name: true, accountId: true } }),
+    systemAccounts.getAccountId('SALES'),
+    systemAccounts.getAccountId('SERVICE_REVENUE'),
     prisma.deliveryOrder.findMany({ where: { items: { some: { id: { in: ids(body.items.map((l) => l.deliveryOrderItemId)) } } } }, select: { doNumber: true }, orderBy: { doNumber: 'asc' } }),
   ]);
   const amounts = body.items.map((l) => ({ amount: lineAmount(l.quantity, l.rate, l.discount), taxPct: l.taxPct, pphPct: l.pphPct }));
@@ -209,16 +244,21 @@ async function salesInvoice(input: FamilyInput): Promise<FamilySummary> {
     { kode: 'subtotal' as const, jumlah: totals.subtotal }, { kode: 'ppn' as const, jumlah: totals.taxAmount }, { kode: 'pph' as const, jumlah: totals.pphAmount },
     { kode: 'potongan' as const, jumlah: new Decimal(body.potongan) }, { kode: 'biaya_lain' as const, jumlah: new Decimal(body.biayaLain) },
   ];
+  const services = new Map(serviceItems.map((s) => [s.id, { name: oneLine(s.name), accountId: s.accountId }]));
+  const own = body.items.map((l) => ownRevenueAccountId(l, services.get(l.serviceItemId ?? ''), { sales, serviceRevenue }));
+  const accounts = body.items.map((l, i) => l.accountId || own[i]);
+  const names = await namesOf(body.partyId, ids(body.items.map((l) => l.inventoryItemId)), ids(accounts));
   const shown = body.items.map((l) => goodsLine(names, l));
   return {
     state: 'rupiah',
     total: totals.grandTotal,
     pihak: names.party,
-    tanggal: day(body.date),
     rincian: parts.filter((p) => !p.jumlah.isZero()).map((p) => ({ ...p, jumlah: money(p.jumlah) })),
     rujukan: notes.map((n) => ({ jenis: 'Surat Jalan', nomor: n.doNumber })),
-    lines: shown.map(({ line }, i) => ({ nama: services.get(body.items[i].serviceItemId ?? ''), ...line, harga: money(body.items[i].rate), jumlah: money(amounts[i].amount) })),
-    warnings: [...(body.allowNegativeStock ? ['stok_minus' as const] : []), ...(shown.some((s) => s.otherUnit) ? ['satuan_beda' as const] : [])],
+    lines: shown.map(({ line }, i) => ({
+      nama: services.get(body.items[i].serviceItemId ?? '')?.name, ...line, harga: money(body.items[i].rate), jumlah: money(amounts[i].amount), akun: names.account(accounts[i]),
+    })),
+    warnings: [...(accounts.some((id, i) => id !== own[i]) ? ['akun_pendapatan_lain' as const] : []), ...(body.allowNegativeStock ? ['stok_minus' as const] : []), ...(shown.some((s) => s.otherUnit) ? ['satuan_beda' as const] : [])],
     states: ['date', 'partyId', 'items', 'potongan', 'biayaLain', 'allowNegativeStock'],
   };
 }
@@ -231,7 +271,6 @@ async function deliveryNote(input: FamilyInput): Promise<FamilySummary> {
   return {
     state: 'tanpa_nilai',
     pihak: names.party,
-    tanggal: day(body.date),
     efekStok: 'keluar',
     lines: shown.map(({ line }, i) => ({ ...line, gudang: warehouses.get(from[i] ?? '') })),
     warnings: [...(body.allowNegativeStock ? ['stok_minus' as const] : []), ...(shown.some((s) => s.otherUnit) ? ['satuan_beda' as const] : [])],
@@ -319,6 +358,12 @@ async function paymentRequestContent(id: string) {
   };
 }
 
+/** A name without its order, punctuation and company form: a bank writes "PT Sumber Padi" as "SUMBER PADI PT". */
+function nameKey(name: string): string {
+  const words = name.toLowerCase().replace(/\b([pcu])\.\s?([tvd])\b/g, '$1$2').split(/[^\p{L}\p{N}]+/u);
+  return words.filter((w) => w && !['pt', 'cv', 'ud', 'tbk'].includes(w)).sort().join(' ');
+}
+
 async function payRequest(input: FamilyInput): Promise<FamilySummary> {
   const { requester } = input;
   const body = parseBody(PaymentRequestPaySchema, input);
@@ -341,21 +386,27 @@ async function payRequest(input: FamilyInput): Promise<FamilySummary> {
   const names = await namesOf(pr.partyId, [], ids([body.cashAccountId, ...pr.lines.map((l) => l.expenseAccountId)]));
   const cash = names.account(body.cashAccountId);
   const account = pr.bankAccountNo?.trim() ?? '';
+  const readable = /^[\d .-]{4,40}$/.test(account);
+  const pihak = names.party ?? (pr.payeeKind === 'EMPLOYEE' ? oneLine(seen.requester.fullName) : undefined);
+  const otherPayee = !!pihak && [pr.payeeName, pr.bankAccountHolder].some((n) => n?.trim() && nameKey(n) !== nameKey(pihak));
   return {
     state: 'rupiah',
     total: new Decimal(pr.totalAmount),
-    pihak: names.party ?? (pr.payeeKind === 'EMPLOYEE' ? oneLine(seen.requester.fullName) : undefined),
+    pihak,
     penerima: text(pr.payeeName, pr.bankName, account, pr.bankAccountHolder, pr.purpose),
-    tanggal: day(body.paymentDate),
+    tanggal: body.paymentDate,
     ...(cash ? { akun: [{ akun: cash, arah: 'keluar' as const }] } : {}),
-    ...(/^[\d .-]{4,40}$/.test(account) ? { rekeningTujuan: account } : {}),
+    ...(readable ? { rekeningTujuan: account } : {}),
     lampiran: seen._count.attachments,
     rujukan: [
       { jenis: 'Pengajuan Pembayaran', nomor: pr.number }, ...(seen.purchaseInvoice ? [{ jenis: 'Invoice', nomor: seen.purchaseInvoice.invoiceNumber, jumlah: pr.totalAmount }] : []),
       ...[...similar].map(([nomor, jumlah]) => ({ jenis: 'Invoice yang mungkin sama', nomor, jumlah })),
     ],
     lines: pr.lines.map((l) => ({ nama: names.account(l.expenseAccountId), jumlah: l.amount, teks: text(l.description) })),
-    warnings: [...(open.length > 0 || waved.length > 0 || duplicateReason ? ['kemungkinan_tagihan_ganda' as const] : []), ...(unconfirmed ? ['tidak_lolos' as const] : [])],
+    warnings: [
+      ...(account && !readable ? ['rekening_tidak_tampil' as const] : []), ...(otherPayee ? ['penerima_beda' as const] : []),
+      ...(open.length > 0 || waved.length > 0 || duplicateReason ? ['kemungkinan_tagihan_ganda' as const] : []), ...(unconfirmed ? ['tidak_lolos' as const] : []),
+    ],
     // A number that is no invoice of this Supplier stays text of the agent.
     states: ['cashAccountId', 'paymentDate', ...(waved.every((n) => similar.has(n)) ? ['duplicateInvoices'] : [])],
   };
@@ -371,22 +422,24 @@ interface ContentReader {
   read: (input: CallInput) => Promise<unknown>;
   /** What must still be the same at the approval; null when nothing has to. */
   fixed: (content: unknown) => unknown;
+  /** Whether content that is no longer what was `fixed` differs by rounding only. */
+  sameButRounding?: (fixed: unknown, content: unknown) => boolean;
 }
 const byId = (read: (id: string) => Promise<unknown>): ContentReader => ({ read: ({ args }) => read(String(args.id ?? '')), fixed: (content) => content });
 
 /** Per tool, what it only points at; null when that does not exist. A person or an agent can still change it while the request waits. */
 export const CONTENT_READERS: Readonly<Record<string, ContentReader>> = {
-  gr_create: { read: goodsReceiptContent, fixed: (content) => borrowedValues(content as GoodsReceiptContent) },
+  gr_create: { read: goodsReceiptContent, fixed: (content) => borrowedValues(content as GoodsReceiptContent), sameButRounding },
   kas_draft_posting: byId(cashBookContent),
   payreq_pay: byId(paymentRequestContent),
   prod_draft_post: byId(productionDraftContent),
 };
 
-export const FAMILIES: Readonly<Record<string, (input: FamilyInput) => Promise<FamilySummary>>> = {
-  pay_record: payment,
-  gr_create: goodsReceipt,
-  si_create: salesInvoice,
-  do_create: deliveryNote,
+export const FAMILIES: Readonly<Record<string, Family>> = {
+  pay_record: dated(payment),
+  gr_create: dated(goodsReceipt),
+  si_create: dated(salesInvoice),
+  do_create: dated(deliveryNote),
   je_create: journal,
   kas_draft_posting: cashBook,
   payreq_pay: payRequest,

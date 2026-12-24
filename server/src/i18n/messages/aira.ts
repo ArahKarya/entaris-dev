@@ -191,6 +191,10 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Menerima barang melebihi jumlah di PO.": "Receives more goods than the PO ordered.",
   "Boleh membuat stok minus.": "May take stock below zero.",
   "Satuan yang ditulis agen berbeda dari satuan barangnya. Jumlah dihitung dalam satuan barang.": "The unit the agent wrote differs from the unit of the item. The quantity counts in the unit of the item.",
+  "Tanggalnya tidak ditulis sebagai YYYY-MM-DD, jadi bisa terbaca lain dari tanggal dokumennya. Baca tanggal dokumennya di layar Persetujuan.": "The date is not written as YYYY-MM-DD, so it can read differently from the date of the document. Read the date of the document on the Approvals screen.",
+  "Ada baris dengan akun pendapatan yang dipilih agen, bukan akun bawaannya. Periksa akun di tiap baris.": "A line has a revenue account the agent chose instead of its own one. Check the account of each line.",
+  "Nomor rekening di pengajuan bukan angka saja, jadi tidak ditampilkan di sini. Baca di layar Persetujuan.": "The account number on the payment request is not digits only, so it is not shown here. Read it on the Approvals screen.",
+  "Nama penerima atau pemilik rekening di pengajuan berbeda dari nama Supplier atau karyawannya.": "The payee or account holder on the payment request differs from the name of the Supplier or employee.",
   "Debit dan kredit tidak sama.": "Debit and credit are not equal.",
   "Baris yang bermasalah dilewati, jadi yang tercatat bisa kurang dari total ini.": "Lines with a problem are skipped, so less than this total may be recorded.",
 };

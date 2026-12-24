@@ -8,9 +8,16 @@ export interface EstimatedReceiptLine {
   line: SubmitGoodsReceiptInput['items'][number];
   unitCost: Decimal;
   value: Decimal;
+  /** How far cents rounded off in the stock value may move this value while no price changes. */
+  slack: Decimal;
 }
 
 const NO_STOCK = { stock: new Decimal(0), value: new Decimal(0), average: new Decimal(0) };
+/** Every posting of an item rounds its stock value by up to half a cent; this allows for ten of them. */
+const ROUNDED_OFF = 0.05;
+const MIN_SLACK = 1;
+/** No more than this part of the value, however little stock is left. */
+const MAX_SLACK_PART = 0.00001;
 const dec = (v: { toString(): string }) => new Decimal(v.toString());
 
 /**
@@ -35,7 +42,9 @@ export async function estimateGoodsReceipt(db: Prisma.TransactionClient, body: P
     const id = line.inventoryItemId;
     const book = books.get(id) ?? NO_STOCK;
     const cost = provisionalCost(line, { id, averageCost: book.average }, poLines.get(line.purchaseOrderItemId ?? ''));
-    estimated.push({ line, ...cost });
+    const held = dec(items.find((i) => i.id === id)?.currentStock ?? 0);
+    const shift = held.gt(0) ? new Decimal(line.quantity).times(ROUNDED_OFF).div(held) : 0;
+    estimated.push({ line, ...cost, slack: Decimal.max(MIN_SLACK, Decimal.min(shift, cost.value.times(MAX_SLACK_PART))) });
     const settled = book.stock.lt(0) && !(await hasOpenLegacyCogsQueue(db, id)) ? negativeSettlement(book.stock, book.value, line.quantity, cost.value) : 0;
     const [stock, value] = [book.stock.plus(line.quantity), book.value.plus(cost.value).plus(settled)];
     books.set(id, { stock, value, average: averageAfter(stock, value, book.average) });

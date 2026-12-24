@@ -13,7 +13,7 @@ import { approvalIdempotencyKey, CLEARED } from './constants';
 import { labelArgs } from './docLabels';
 import { ArgsError } from './execute';
 import { isEntityId } from './idShape';
-import { CONTENT_READERS, FAMILIES, MASTER_DATA_TOOLS, oneLine, type FamilySummary } from './requestFamilies';
+import { CONTENT_READERS, FAMILIES, MASTER_DATA_TOOLS, oneLine, postingDay, type FamilySummary } from './requestFamilies';
 
 export type AmountState = 'rupiah' | 'tanpa_nilai' | 'tidak_diketahui';
 
@@ -32,6 +32,10 @@ const WARNINGS = {
   melebihi_po: 'Menerima barang melebihi jumlah di PO.',
   stok_minus: 'Boleh membuat stok minus.',
   satuan_beda: 'Satuan yang ditulis agen berbeda dari satuan barangnya. Jumlah dihitung dalam satuan barang.',
+  tanggal_tidak_baku: 'Tanggalnya tidak ditulis sebagai YYYY-MM-DD, jadi bisa terbaca lain dari tanggal dokumennya. Baca tanggal dokumennya di layar Persetujuan.',
+  akun_pendapatan_lain: 'Ada baris dengan akun pendapatan yang dipilih agen, bukan akun bawaannya. Periksa akun di tiap baris.',
+  rekening_tidak_tampil: 'Nomor rekening di pengajuan bukan angka saja, jadi tidak ditampilkan di sini. Baca di layar Persetujuan.',
+  penerima_beda: 'Nama penerima atau pemilik rekening di pengajuan berbeda dari nama Supplier atau karyawannya.',
   tidak_seimbang: 'Debit dan kredit tidak sama.',
   kemungkinan_tagihan_ganda: 'Kemungkinan tagihan ganda. Periksa Invoice Pembelian Supplier ini sebelum membayar.',
   boleh_sebagian: 'Baris yang bermasalah dilewati, jadi yang tercatat bisa kurang dari total ini.',
@@ -46,6 +50,8 @@ export interface SummaryLine {
   qty?: string;
   satuan?: string;
   gudang?: string;
+  /** Revenue account a line of a sales invoice posts to. */
+  akun?: string;
   harga?: string;
   jumlah?: string;
   /** Stock or money coming in or going out; for a journal line its side. */
@@ -87,6 +93,8 @@ export interface RequestDigest {
   amountState: AmountState;
   amount: Prisma.Decimal | null;
   contentHash: string | null;
+  /** What contentHash is of, only when rounding may still move it. */
+  fixedContent?: unknown;
   summary: RequestSummary;
 }
 
@@ -108,7 +116,8 @@ function plainValue(param: ToolParam | undefined, value: unknown): string | unde
   if (typeof value === 'boolean') return value ? 'ya' : 'tidak';
   if (typeof value !== 'string') return undefined;
   if (isEntityId(value)) return `#${value.slice(0, 8)}`;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value) || /^-?\d{1,15}(\.\d{1,4})?$/.test(value)) return value;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return postingDay(value) === value ? value : undefined;
+  if (/^-?\d{1,15}(\.\d{1,4})?$/.test(value)) return value;
   return param?.enum?.includes(value) ? value : undefined;
 }
 
@@ -175,18 +184,18 @@ async function summarize(tool: SummaryTool, args: Record<string, unknown>, conte
   }
 }
 
-async function readContent(tool: SummaryTool, args: Record<string, unknown>): Promise<{ content?: unknown; hash: string | null }> {
+async function readContent(tool: SummaryTool, args: Record<string, unknown>): Promise<{ content?: unknown; kept?: unknown; hash: string | null }> {
   if (!Object.hasOwn(CONTENT_READERS, tool.name)) return { hash: null };
   const { read, fixed } = CONTENT_READERS[tool.name];
   const content = await read({ tool, args });
   const kept = fixed(content);
-  return { content, hash: kept === null ? null : hashArgs(kept) };
+  return { content, kept, hash: kept === null ? null : hashArgs(kept) };
 }
 
 /** Everything the server can say about a call that is about to wait for a decision. */
 export async function describeRequest(tool: SummaryTool, args: Record<string, unknown>, requester: Requester): Promise<RequestDigest> {
   // Read once, so the summary and the fingerprint are of the same content.
-  const { content, hash } = await readContent(tool, args);
+  const { content, kept, hash } = await readContent(tool, args);
   const [{ safe, written, nested, unknown: others }, family] = await Promise.all([showArgs(tool, args), summarize(tool, args, content, requester)]);
   const { state, total, warnings = [], lines = [], states = [], ...rest } = family;
   const amount = state === 'rupiah' && total ? new Prisma.Decimal(total.toFixed(2)) : null;
@@ -199,6 +208,7 @@ export async function describeRequest(tool: SummaryTool, args: Record<string, un
     amountState: unknown ? 'tidak_diketahui' : state,
     amount,
     contentHash: hash,
+    ...(hash && CONTENT_READERS[tool.name].sameButRounding ? { fixedContent: kept } : {}),
     summary: {
       judul: titleOf(tool, safe),
       ...rest,
@@ -217,12 +227,16 @@ export async function describeRequest(tool: SummaryTool, args: Record<string, un
  * fingerprint existed have none. Neither does it matter once a run of this request holds its
  * Idempotency-Key: the route then answers from that run and posts nothing.
  */
-export async function contentChanged(request: Pick<ApprovalRequest, 'id' | 'requestedBy' | 'contentHash'>, tool: SummaryTool, args: Record<string, unknown>): Promise<boolean> {
+export async function contentChanged(request: Pick<ApprovalRequest, 'id' | 'requestedBy' | 'contentHash' | 'payload'>, tool: SummaryTool, args: Record<string, unknown>): Promise<boolean> {
   if (!request.contentHash) return false;
   const run = await prisma.idempotencyKey.findUnique({
     where: { userId_key: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id) } }, select: { id: true },
   });
-  return !run && (await readContent(tool, args)).hash !== request.contentHash;
+  if (run) return false;
+  const now = await readContent(tool, args);
+  if (now.hash === request.contentHash) return false;
+  const { fixedContent } = request.payload as { fixedContent?: unknown };
+  return !CONTENT_READERS[tool.name]?.sameButRounding?.(fixedContent, now.content);
 }
 
 const rupiah = (amount: string): string => `Rp ${Number(amount).toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
@@ -231,20 +245,21 @@ function lineText(line: SummaryLine, index: number): string {
   const parts = [
     line.tanggal, line.arah, line.nama ?? `baris ${index + 1} ${AGENT_TEXT}`, line.pihak,
     line.qty && `${line.qty}${line.satuan ? ` ${line.satuan}` : ''}`,
-    line.gudang && `gudang ${line.gudang}`, line.jumlah && rupiah(line.jumlah),
+    line.gudang && `gudang ${line.gudang}`, line.jumlah && rupiah(line.jumlah), line.akun && `akun ${line.akun}`,
   ];
   return `- ${parts.filter(Boolean).join(', ')}`.slice(0, MESSAGE_LINE_CHARS);
 }
 
 /** The summary for a notification: it also goes to Telegram, so nothing the agent wrote is in it. */
 export function messageLines({ amountState, summary }: RequestDigest): string {
-  const { pihak, tanggal, total, rekeningTujuan, rujukan = [], baris, barisLain = 0, kolom = [], teksAgen, peringatan } = summary;
+  const { pihak, tanggal, total, rekeningTujuan, penerima, rujukan = [], baris, barisLain = 0, kolom = [], teksAgen, peringatan } = summary;
   const more = Math.max(0, baris.length - MESSAGE_LINES) + barisLain;
   const facts = amountState === 'tidak_diketahui' ? [] : [
     pihak && `Pihak: ${pihak}`,
     tanggal && `Tanggal: ${tanggal}`,
     total && `Nilai: ${rupiah(total)}`,
     rekeningTujuan && `Rekening tujuan: ${rekeningTujuan}`,
+    penerima && 'Nama penerima dan rekening ditulis di pengajuan, baca di layar Persetujuan',
     ...rujukan.slice(0, MESSAGE_LINES).map((r) => `${r.jenis}: ${r.nomor}${r.jumlah ? `, ${rupiah(r.jumlah)}` : ''}`),
     rujukan.length > MESSAGE_LINES && `… dan ${rujukan.length - MESSAGE_LINES} rujukan lain`,
     ...baris.slice(0, MESSAGE_LINES).map(lineText),

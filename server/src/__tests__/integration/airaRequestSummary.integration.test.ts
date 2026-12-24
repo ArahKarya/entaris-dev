@@ -25,6 +25,8 @@ vi.mock('../../services/telegramService', () => ({
 import { createCashBookDraft } from '../../services/cashBookDraft';
 import { createPaymentRequestInTx } from '../../services/paymentRequestService';
 import { invalidatePermissionCache } from '../../services/permissionService';
+import { systemAccounts } from '../../services/systemAccounts';
+import { businessDay } from '../../utils/periodGuard';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { createPaymentFlowWorld, customerDeposit, purchaseInvoice, receive, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
@@ -232,6 +234,61 @@ d('The value an approver reads is the value that is posted', () => {
   }), 120_000);
 });
 
+d('A date or an account that is not what the request looks like', () => {
+  it('a date that new Date() reads as another day: the day of the document is told, without a value or buttons', withWorld(async (c) => {
+    const p = await createPaymentFlowWorld(c.tx, Y);
+    const code = `IT13A1A-${Date.now()}`;
+    const warehouse = await c.tx.warehouse.create({ data: { code, name: code } });
+    const item = await c.tx.inventoryItem.create({ data: { code, name: code, unit: 'Kg', isActive: true, accountId: p.accounts.vendorDeposit.id } });
+    const goods = { inventoryItemId: item.id, warehouseId: warehouse.id, itemName: item.name, unit: 'Kg', quantity: 10 };
+    const calls: [string, Args][] = [
+      ['pay_record', { partyId: p.supplierA.id, paymentType: 'VendorDeposit', accountId: p.accounts.cash.id, amount: 50_000 }],
+      ['gr_create', { partyId: p.supplierA.id, items: [{ ...goods, lockedUnitCost: 5_000 }] }],
+      ['si_create', { partyId: p.customerA.id, items: [{ itemName: 'IT-13A1a', itemType: 'service', quantity: 1, rate: 7_000 }] }],
+      ['do_create', { partyId: p.customerA.id, items: [goods] }],
+    ];
+    for (const [tool, args] of calls) {
+      const odd = await ask(c, tool, { ...args, date: `${day('12-01')} Jan` });
+      expect(odd, tool).toMatchObject({ amountState: 'tidak_diketahui', amount: null, message: { withApprovalButtons: false }, summary: { tanggal: day('01-12') } });
+      expect(odd.summary.peringatan.map((x: { code: string }) => x.code), tool).toContain('tanggal_tidak_baku');
+      expect(odd.summary.teksAgen, tool).toContainEqual({ kolom: 'date', isi: `${day('12-01')} Jan` });
+      expect(`${odd.notes} ${odd.message.message}`, tool).not.toContain(day('12-01'));
+      // The same instant written as a timestamp is an ordinary date.
+      expect((await ask(c, tool, { ...args, date: `${day('12-01')}T09:30:00+07:00` })).summary, tool).toMatchObject({ tanggal: day('12-01') });
+      if (tool === 'pay_record') {
+        await approved(c, odd.id);
+        expect(businessDay((await c.tx.payment.findFirstOrThrow({ where: { partyId: p.supplierA.id } })).date)).toBe(day('01-12'));
+      }
+    }
+    const noSuchDay = await ask(c, 'pay_record', { ...calls[0][1], date: day('02-31') });
+    expect(noSuchDay).toMatchObject({ amountState: 'tidak_diketahui', summary: { tanggal: day('03-03') } });
+    expect(noSuchDay.notes).not.toContain(day('02-31'));
+  }), 170_000);
+
+  it('a sales invoice line on a revenue account the agent chose names that account, with a warning', withWorld(async (c) => {
+    const w = await createPaymentFlowWorld(c.tx, Y);
+    const revenue = (label: string) => c.tx.account.create({ data: { name: `IT-13A1a ${label}`, accountNumber: `IT-13A1a-${label}`, accountType: 'REVENUE', rootType: 'REVENUE' } });
+    const [own, other] = [await revenue('jasa'), await revenue('lain')];
+    const service = await c.tx.serviceItem.create({ data: { code: `IT13A1A-${Date.now()}`, name: 'IT-13A1a giling', accountId: own.id } });
+    const line = { itemName: service.name, itemType: 'service', serviceItemId: service.id, quantity: 1, rate: 200_000 };
+    const invoice = (items: Args[]) => ask(c, 'si_create', { date: day('02-07'), partyId: w.customerA.id, items });
+
+    const usual = await invoice([{ ...line, accountId: own.id }, line, { ...line, serviceItemId: undefined, accountId: await systemAccounts.getAccountId('SERVICE_REVENUE') }]);
+    expect(usual.summary.peringatan).toEqual([]);
+    for (const i of [0, 1]) expect(usual.summary.baris[i]).toMatchObject({ akun: `${own.accountNumber} ${own.name}` });
+
+    const moved = await invoice([{ ...line, accountId: other.id }]);
+    expect(moved.summary).toMatchObject({ baris: [{ nama: service.name, akun: `${other.accountNumber} ${other.name}` }], peringatan: [{ code: 'akun_pendapatan_lain' }] });
+    expect(moved.message.message).toContain(`Rp 200.000, akun ${other.accountNumber} ${other.name}`);
+    expect(moved.message.message).toContain('akun pendapatan yang dipilih agen');
+    await approved(c, moved.id);
+    expectValue(moved, 200_000);
+    const credited = await c.tx.accountingLedgerEntry.findMany({ where: { accountId: { in: [own.id, other.id] } } });
+    expect(credited.map((e) => [e.accountId, e.credit.toFixed(2)])).toEqual([[other.id, '200000.00']]);
+    await reports(c.tx, [w.customerA.id]);
+  }), 120_000);
+});
+
 d('What the server cannot value, and master data', () => {
   it('an unknown value: no Telegram buttons, no amount taken from an argument; master data keeps them', withWorld(async (c) => {
     // A deposit is applied on a day up to today, so today is in the fixture year.
@@ -300,6 +357,47 @@ d('Content that changes after the request was made', () => {
     await approved(c, tiny.id);
     await refusedAsChanged(c, large.id);
     expect(await posted()).toBe(4);
+    await assertLedgerInvariant(c.tx, [w.item.id]);
+    await reports(c.tx, [w.supplierA.id]);
+  }), 170_000);
+
+  it('a goods receipt that had no price when it was asked does not post at a price that came later', withWorld(async (c) => {
+    const w = await createPurchaseFlowWorld(c.tx, Y);
+    const line = { inventoryItemId: w.item.id, itemName: w.item.name, quantity: 1_000, unit: 'Kg' };
+    const twice = [{ qty: 1_000, rate: 0 }, { qty: 1_000, rate: 0 }];
+    // One PO line without a price, and two that both fit, so the line of the request belongs to neither.
+    for (const lines of [twice.slice(0, 1), twice]) {
+      const po = await orderPurchase(c.tx, w, { day: day('02-01'), lines });
+      const asked = await ask(c, 'gr_create', { date: day('02-02'), partyId: w.supplierA.id, purchaseOrderId: po.id, items: [{ ...line, warehouseId: w.warehouse.id }] });
+      expect(asked).toMatchObject({ amountState: 'tidak_diketahui', contentHash: expect.any(String), message: { withApprovalButtons: false } });
+      const { body, text } = await mcp.call(c.token, 'po_update', { id: po.id, partyId: w.supplierA.id, date: day('02-01'), items: [{ ...line, estimatedRate: 500_000 }] });
+      expect(body, text).toMatchObject({ ok: true, status: 200 });
+      await refusedAsChanged(c, asked.id);
+    }
+    expect(await c.tx.goodsReceipt.count({ where: { partyId: w.supplierA.id } })).toBe(0);
+  }), 120_000);
+
+  it('a goods receipt at the average still posts after deliveries that only rounded that average', withWorld(async (c) => {
+    const w = await createPurchaseFlowWorld(c.tx, Y);
+    const customer = await c.tx.party.create({ data: { name: 'IT-13A1a Customer', partyType: 'Customer', isActive: true } });
+    const line = { inventoryItemId: w.item.id, warehouseId: w.warehouse.id, itemName: w.item.name, unit: 'Kg' };
+    const receive = (item: Args) => ask(c, 'gr_create', { date: day('02-02'), partyId: w.supplierA.id, items: [{ ...line, ...item }] });
+    const deliver = async (quantity: number) => approved(c, (await ask(c, 'do_create', { date: day('02-03'), partyId: customer.id, items: [{ ...line, quantity }] })).id);
+    const average = async () => new Decimal((await c.tx.inventoryItem.findUniqueOrThrow({ where: { id: w.item.id } })).averageCost.toString());
+    const posted = async () => new Decimal((await c.tx.stockMovement.findFirstOrThrow({ where: { itemId: w.item.id, quantity: 10_000 }, orderBy: { createdAt: 'desc' } })).valueDelta.toString());
+    await approved(c, (await receive({ quantity: 900, lockedUnitCost: 5_000.111111 })).id);
+
+    // The second one leaves 1 kg: half a cent of its value is half a cent on every kg of the receipt.
+    for (const [quantity, atLeast] of [[100, 0], [10_799, 1]]) {
+      const asked = await receive({ quantity: 10_000 });
+      const before = await average();
+      await deliver(quantity);
+      expect((await average()).eq(before)).toBe(false);
+      await approved(c, asked.id);
+      const off = (await posted()).minus(asked.amount!.toString()).abs().toNumber();
+      expect(off).toBeGreaterThan(atLeast);
+      expect(off).toBeLessThanOrEqual(500);
+    }
     await assertLedgerInvariant(c.tx, [w.item.id]);
     await reports(c.tx, [w.supplierA.id]);
   }), 170_000);
@@ -413,13 +511,38 @@ d('Content that changes after the request was made', () => {
     await reports(c.tx, [w.supplierA.id]);
   }), 120_000);
 
+  it('paying a payment request says that the payee is typed there, and when it is not the Supplier', withWorld(async (c) => {
+    const w = await createPaymentFlowWorld(c.tx, Y);
+    await c.tx.party.update({ where: { id: w.supplierA.id }, data: { name: 'PT IT-13A1a Sumber Padi' } });
+    const type = await c.tx.paymentRequestType.create({ data: { code: `IT13A1A-${Date.now()}`, name: 'IT-13A1a penerima', kind: 'OTHER' } });
+    const requester = await createCapUser(c.tx, []);
+    const pay = async (payee: { payeeName: string; bankAccountNo: string; bankAccountHolder: string }) => {
+      const pr = await createPaymentRequestInTx(c.tx, { id: requester.userId, role: requester.role, isSuperAdmin: false, isFinance: false }, {
+        typeId: type.id, payeeKind: 'VENDOR', partyId: w.supplierA.id, purpose: 'IT-13A1a', ...payee, lines: [{ description: 'IT-13A1a', amount: 50_000, expenseAccountId: w.accounts.expense.id }],
+      });
+      await c.tx.paymentRequest.update({ where: { id: pr.id }, data: { status: 'APPROVED' } });
+      const asked = await ask(c, 'payreq_pay', { id: pr.id, cashAccountId: w.accounts.cash.id, paymentDate: day('03-05') });
+      expect(asked.message.message).toContain('Nama penerima dan rekening ditulis di pengajuan');
+      return { asked, codes: asked.summary.peringatan.map((p: { code: string }) => p.code) };
+    };
+    const usual = await pay({ payeeName: 'P.T. IT-13A1a Sumber Padi', bankAccountNo: '1234567890', bankAccountHolder: 'IT 13A1A SUMBER PADI PT' });
+    expect(usual.codes).toEqual([]);
+    const other = await pay({ payeeName: 'PT IT-13A1a Sumber Padi', bankAccountNo: '1234567890 BCA', bankAccountHolder: 'JOKO S' });
+    expect(other.codes).toEqual(['rekening_tidak_tampil', 'penerima_beda']);
+    expect(other.asked.summary).not.toHaveProperty('rekeningTujuan');
+    expect(other.asked.summary.penerima).toContain('1234567890 BCA · JOKO S');
+    expect(other.asked.message.message).toContain('berbeda dari nama Supplier');
+    for (const typed of ['JOKO', 'BCA', '1234567890']) expect(other.asked.message.message).not.toContain(typed);
+    expect((await pay({ payeeName: 'JOKO S', bankAccountNo: '1234567890', bankAccountHolder: '' })).codes).toEqual(['penerima_beda']);
+  }), 120_000);
+
   it('paying what may be a bill that is already an open purchase invoice says so and names it', withWorld(async (c) => {
     const w = await createPaymentFlowWorld(c.tx, Y);
     const type = await c.tx.paymentRequestType.create({ data: { code: `IT13A1A-${Date.now()}`, name: 'IT-13A1a tagihan', kind: 'VENDOR_PAYMENT' } });
     const requester = await createCapUser(c.tx, []);
     const bill = await purchaseInvoice(c.tx, w, { day: day('03-01'), amount: 75_000 });
     const pr = await createPaymentRequestInTx(c.tx, { id: requester.userId, role: requester.role, isSuperAdmin: false, isFinance: false }, {
-      typeId: type.id, payeeKind: 'VENDOR', partyId: w.supplierA.id, payeeName: 'IT-13A1a', purpose: 'IT-13A1a', vendorInvoiceNo: 'IT-13A1a',
+      typeId: type.id, payeeKind: 'VENDOR', partyId: w.supplierA.id, payeeName: w.supplierA.name, purpose: 'IT-13A1a', vendorInvoiceNo: 'IT-13A1a',
       lines: [{ description: 'IT-13A1a', amount: 75_000, expenseAccountId: w.accounts.expense.id, expenseDate: day('03-02') }],
     });
     await c.tx.paymentRequest.update({ where: { id: pr.id }, data: { status: 'APPROVED' } });
