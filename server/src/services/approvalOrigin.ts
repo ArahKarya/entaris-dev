@@ -31,11 +31,24 @@ export const viaAiraNote = (session: Pick<RequestSession, 'via'> | undefined): s
 /** Who hears what became of a request: its requester, or whoever made the schedule, since nobody reads the inbox of the service account. */
 export const requesterToTell = (r: Pick<ApprovalRequest, 'requestedBy' | 'scheduledBy'>): string => r.scheduledBy ?? r.requestedBy;
 
-/** Who made the schedule a call came from, by its token. */
-async function scheduleMaker(tx: Tx, session: RequestSession | undefined): Promise<string | null> {
+/** A schedule of another person made this request or draft (409). */
+export const SCHEDULE_OTHER_MAKER = 'SCHEDULE_OTHER_MAKER';
+
+/** Who made the schedule a call came from, by its token; null for every other session. */
+export async function scheduleMaker(db: Pick<Tx, 'mcpToken'>, session: RequestSession | undefined): Promise<string | null> {
   if (session?.via !== 'mcp' || !session.mcpTokenId) return null;
-  const token = await tx.mcpToken.findUnique({ where: { id: session.mcpTokenId }, select: { tokenKind: true, createdById: true } });
+  const token = await db.mcpToken.findUnique({ where: { id: session.mcpTokenId }, select: { tokenKind: true, createdById: true } });
   return token?.tokenKind === 'jadwal' ? token.createdById : null;
+}
+
+/**
+ * For what only its own maker may change or submit again. All schedules act as one service account, so
+ * that account being the maker is not enough: `scheduledBy` would become the maker of the later
+ * schedule, and the first one could approve their own content.
+ */
+export async function assertSameScheduleMaker(db: Pick<Tx, 'mcpToken'>, session: RequestSession | undefined, scheduledBy: string | null): Promise<void> {
+  if ((await scheduleMaker(db, session)) === scheduledBy) return;
+  throw new BusinessError('Ini dibuat jadwal milik orang lain, jadi hanya jadwal buatan orang itu yang bisa mengubah atau mengajukannya. Jangan membuat salinannya; beri tahu pembuat jadwalnya.', SCHEDULE_OTHER_MAKER, 409);
 }
 
 async function assertRoomForRequest(tx: Tx, requestedBy: string): Promise<void> {

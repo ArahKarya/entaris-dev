@@ -29,6 +29,8 @@ import { MODULE_KEYS } from '../../constants/modules';
 import { translateMessage } from '../../i18n/translateMessage';
 import authRouter from '../../routes/auth';
 import usersRouter from '../../routes/users';
+import { notifyApprovers } from '../../services/approvalNotice';
+import { invalidatePermissionCache } from '../../services/permissionService';
 import { ensureServiceAccount } from '../../services/serviceAccount';
 import type { ActorClaims } from '../helpers/actorSigner';
 import { purgeAuditRows } from '../helpers/auditPurge';
@@ -184,14 +186,17 @@ d('A schedule token', () => {
     await expect(tx.$executeRaw`UPDATE users SET aira_tier = 'direct' WHERE id = ${token.uid}`).rejects.toThrow('users_service_account_level_check');
   }), 60_000);
 
-  it('the level limit is in the folder and in its loose pair, since a fresh database only has the level after the folder ran', () => inRollback(state, async (tx) => {
+  it('the level limit and the maker of a draft are in the folder and in its loose pair, since a fresh database only has their tables after the folder ran', () => inRollback(state, async (tx) => {
     const folder = join(__dirname, '../../../prisma/migrations/20261206850000_user_service_account');
     const block = (file: string) => { const sql = readFileSync(file, 'utf8'); return sql.slice(sql.indexOf('DO $')); };
     const limit = block(`${folder}_loose.sql`);
     expect(limit).toBe(block(join(folder, 'migration.sql')));
     const present = () => tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_constraint WHERE conname = 'users_service_account_level_check'`;
+    // The column also comes where the limit is there already.
+    await tx.$executeRaw`ALTER TABLE production_run_drafts DROP COLUMN scheduled_by`;
     await tx.$executeRawUnsafe(limit);
     expect(await present()).toEqual([{ n: 1 }]);
+    expect(await tx.productionRunDraft.count({ where: { scheduledBy: 'IT-13N1b' } })).toBe(0);
     await tx.$executeRaw`ALTER TABLE users DROP CONSTRAINT users_service_account_level_check`;
     await tx.$executeRawUnsafe(limit);
     expect(await present()).toEqual([{ n: 1 }]);
@@ -263,6 +268,36 @@ d('A request of a schedule', () => {
     expect(await approve({ userId: token.uid, role: other.role }, request.id)).toMatchObject({ status: 403, body: { code: 'APPROVAL_NOT_PERMITTED' } });
   }), 90_000);
 
+  it('is not cleared for its maker by a schedule of somebody else: only the same maker corrects it, and posts a production draft', withWorld(async (c) => {
+    const { tx, admin } = c;
+    const second = await airaAdmin(tx, 'read');
+    const [own, others] = [await schedule(admin), await schedule(second, { name: 'IT-13N1b lain' })];
+    expect(others.uid).toBe(own.uid);
+    const id: string = ran(await own.call('pi_create', purchase(c, 4_000)), 202).request.id;
+    expect(await mcp.api(admin, 'POST', `/approvals/requests/${id}/request-revision`, { notes: 'cek lagi' })).toMatchObject({ status: 200, body: { status: 'NeedsRevision' } });
+
+    const corrected = { id, payload: purchase(c, 4_100) };
+    const elsewhere = { ok: false, status: 409, details: { code: 'SCHEDULE_OTHER_MAKER' } };
+    expect((await others.call('appr_resubmit', corrected)).body).toMatchObject(elsewhere);
+    expect(await requestOf(tx, id)).toMatchObject({ status: 'NeedsRevision', scheduledBy: admin.userId, mcpTokenId: own.id });
+    // Another token of the same maker may.
+    ran(await (await schedule(admin, { name: 'IT-13N1b pengganti' })).call('appr_resubmit', corrected), 200);
+    expect(await requestOf(tx, id)).toMatchObject({ status: 'Pending', scheduledBy: admin.userId });
+    expect(await approve(admin, id, REASON)).toMatchObject({ status: 403, body: { code: 'APPROVAL_SCHEDULE_OWNER' } });
+    expect((await approve(second, id)).body).toMatchObject({ ok: true, status: 'Approved' });
+
+    const [padi, beras] = await Promise.all(['A', 'B'].map((n) => tx.inventoryItem.create({ data: { code: `IT-13N1b-${n}-${Date.now()}`, name: `IT-13N1b ${n}`, unit: 'kg' } })));
+    const body = { date: DAY, inputs: [{ itemId: padi.id, quantity: 100 }], outputs: [{ itemId: beras.id, quantity: 60 }] };
+    const draftId: string = ran(await own.call('prod_draft_create', body)).draft.id;
+    for (const [tool, args] of [['prod_draft_update', { ...body, notes: 'ubah' }], ['prod_draft_post', {}], ['prod_draft_delete', {}]] as const) {
+      expect((await others.call(tool, { id: draftId, ...args })).body, tool).toMatchObject(elsewhere);
+    }
+    expect(await tx.productionRunDraft.findUniqueOrThrow({ where: { id: draftId } })).toMatchObject({ status: 'Draft', notes: null, lastError: null });
+    const posted: string = ran(await own.call('prod_draft_post', { id: draftId }), 202).request.id;
+    expect(await requestOf(tx, posted)).toMatchObject({ requestedBy: own.uid, scheduledBy: admin.userId });
+    await reportsAgree(c);
+  }), 170_000);
+
   it('cannot ask for money: a payment request needs a person who answers for it', withWorld(async ({ tx, w, admin }) => {
     const type = await tx.paymentRequestType.create({ data: { code: `N1B-${Date.now()}`, name: 'IT-13N1b', kind: 'OTHER' } });
     const args = { typeId: type.id, payeeKind: 'EMPLOYEE', payeeName: 'IT', purpose: 'IT-13N1b', lines: [{ description: 'IT-13N1b', amount: 10_000, expenseAccountId: w.accounts.expense.id }] };
@@ -274,6 +309,7 @@ d('A request of a schedule', () => {
 
 d('Who hears about a request', () => {
   const DECIDE = { perms: { approvals: 'edit' as const } };
+  const DECIDER = ['approval.decide', 'approval.view_all'];
   const submit = async (c: World, by: Person, rate: number): Promise<string> => {
     const { status, body } = await mcp.api(by, 'POST', '/purchase/invoices', purchase(c, rate));
     expect(status, JSON.stringify(body)).toBe(202);
@@ -283,20 +319,48 @@ d('Who hears about a request', () => {
   it('everybody who may decide it, own roles too, and nobody else', withWorld(async (c) => {
     const { tx, admin } = c;
     const staff = await airaAccountant(tx, 'standard');
-    const decider = await createCapUser(tx, ['approval.decide'], DECIDE);
-    await createCapUser(tx, ['approval.decide'], { perms: { approvals: 'view' } });
+    const decider = await createCapUser(tx, DECIDER, DECIDE);
+    await createCapUser(tx, DECIDER, { perms: { approvals: 'view' } });
     await createCapUser(tx, ['approval.view_all'], DECIDE);
-    const left = await createCapUser(tx, ['approval.decide'], DECIDE);
+    const left = await createCapUser(tx, DECIDER, DECIDE);
     await tx.user.update({ where: { id: left.userId }, data: { isActive: false } });
     expect(await told(tx, await submit(c, staff, 1_000))).toEqual(ids(admin, decider));
 
     // A rule that names a role: that role, and the super-admins.
-    const director = await createCapUser(tx, ['approval.decide'], DECIDE);
+    const director = await createCapUser(tx, DECIDER, DECIDE);
     await tx.approvalRule.create({ data: { documentType: 'PurchaseInvoice', minAmount: 1_000_000, requiredRole: director.role } });
     const large = await submit(c, staff, 2_000_000);
     expect(await told(tx, large)).toEqual(ids(admin, director));
     expect(await approve(decider, large)).toMatchObject({ status: 403, body: { code: 'APPROVAL_ROLE_REQUIRED' } });
     expect((await approve(director, large)).body).toMatchObject({ ok: true, status: 'Approved' });
+  }), 90_000);
+
+  it('someone who may decide but not see requests of others only that they lack that right', withWorld(async (c) => {
+    const { tx, admin } = c;
+    const blind = await createCapUser(tx, ['approval.decide'], DECIDE);
+    await tx.user.update({ where: { id: blind.userId }, data: { telegramChatId: '2624' } });
+    await tx.user.update({ where: { id: admin.userId }, data: { airaTier: 'standard' } });
+    const token = await mcpToken(admin);
+    const journalOf = async (amount: number): Promise<string> => (await mcp.call(token, 'je_create', journal(c, amount))).body.approvalId;
+    const id = await journalOf(85_000_000);
+    expect(await mcp.api(blind, 'GET', `/approvals/requests/${id}`)).toMatchObject({ status: 404 });
+    // Nobody else can open it, so the Admin who asked is told as well.
+    expect(await told(tx, id)).toEqual(ids(admin));
+    await journalOf(85_000_001);
+    const got = await notices(tx, blind.userId);
+    expect(got).toHaveLength(1);
+    expect(got[0].message).toContain('Lihat semua pengajuan');
+    expect(translateMessage(got[0].message, 'en')).toContain('see all requests');
+    expect(JSON.stringify([got[0].title, got[0].message, got[0].metadata])).not.toMatch(/85|jurnal|Uji|\/approvals|requestId/i);
+    await vi.waitFor(() => expect(telegram.push).toHaveBeenCalledTimes(1));
+    expect(telegram.push.mock.calls[0][0]).toMatchObject({ chatId: '2624', withApprovalButtons: false });
+
+    // With the right to see it, the same person gets the request itself.
+    await tx.roleCapability.create({ data: { role: { connect: { key: blind.role } }, capability: 'approval.view_all' } });
+    invalidatePermissionCache();
+    const open = await journalOf(85_000_002);
+    expect(await told(tx, open)).toEqual(ids(blind));
+    expect(await mcp.api(blind, 'GET', `/approvals/requests/${open}`)).toMatchObject({ status: 200, body: { id: open } });
   }), 90_000);
 
   it('the only Admin about a request of their own, without Telegram buttons that cannot work', withWorld(async (c) => {
@@ -323,7 +387,7 @@ d('Who hears about a request', () => {
   it('the maker of a schedule when nobody else could approve it, with what to do about it', withWorld(async (c) => {
     const { body } = await (await schedule(c.admin)).call('je_create', journal(c, 1_000));
     expect(await told(c.tx, body.approvalId)).toEqual(ids(c.admin));
-    expect((await notices(c.tx, c.admin.userId))[0].message).toContain('belum ada orang lain yang berhak');
+    expect((await notices(c.tx, c.admin.userId))[0].message).toContain('belum ada orang lain yang bisa membuka dan memutusnya');
   }), 60_000);
 
   it('three requests in a row one by one, the rest of the burst in one notice', withWorld(async (c) => {
@@ -350,4 +414,39 @@ d('Who hears about a request', () => {
     expect(await notices(tx, admin.userId)).toHaveLength(6);
     expect(await tx.approvalRequest.count({ where: { requestedBy: staff.userId, status: 'Pending' } })).toBe(8);
   }), 120_000);
+
+  it('a request by itself after others nobody was told of, or that were decided since', withWorld(async (c) => {
+    const { tx, admin } = c;
+    const staff = await airaAccountant(tx, 'standard');
+    // Purchase orders wait without a notice.
+    await tx.approvalRequest.createMany({ data: [1, 2, 3, 4].map((amount) => ({ documentType: 'PurchaseOrder', requestedBy: staff.userId, amount })) });
+    for (let i = 1; i <= 4; i++) {
+      const id = await submit(c, staff, 1_000 + i);
+      expect(await told(tx, id)).toEqual(ids(admin));
+      expect(await mcp.api(admin, 'POST', `/approvals/requests/${id}/reject`, { notes: 'IT-13N1b' })).toMatchObject({ status: 200 });
+    }
+  }), 90_000);
+
+  it('three of five requests made at once one by one, and the other two in one notice (separate connections)', async () => {
+    const db = state.real!;
+    const staff = await createCapUser(db, []);
+    const decider = await createCapUser(db, DECIDER, DECIDE);
+    try {
+      const requests = await Promise.all([1, 2, 3, 4, 5].map((amount) => db.approvalRequest.create({
+        data: { documentType: 'IT-13N1b', requestedBy: staff.userId, amount, requiredRole: decider.role },
+      })));
+      await Promise.all(requests.map((r) => notifyApprovers(r, { title: 'IT-13N1b', message: 'IT-13N1b' })));
+      const got = (await notices(db, decider.userId)).map((n) => (n.metadata as { requestId?: string }).requestId);
+      expect(got).toHaveLength(4);
+      expect(new Set(got.filter(Boolean)).size).toBe(3);
+    } finally {
+      // Super-admins of this database were told as well.
+      await db.notification.deleteMany({ where: { type: 'approval_pending', OR: ['requestedBy', 'burstOf'].map((key) => ({ metadata: { path: [key], equals: staff.userId } })) } });
+      await db.notification.deleteMany({ where: { title: 'IT-13N1b' } });
+      await db.approvalRequest.deleteMany({ where: { requestedBy: staff.userId } });
+      await db.user.deleteMany({ where: { id: { in: [staff.userId, decider.userId] } } });
+      await db.role.deleteMany({ where: { key: { in: [staff.role, decider.role] } } });
+      invalidatePermissionCache();
+    }
+  }, 60_000);
 });

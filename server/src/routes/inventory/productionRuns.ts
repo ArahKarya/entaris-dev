@@ -208,7 +208,7 @@ router.post('/', async (req: AuthRequest, res) => {
     // Raw body is stored as-is (full modal payload). Typed `any` only keeps the
     // baselined violation count of this file unchanged (eslint-suppressions.json is frozen).
     const rawBody: any = req.body;
-    const result = await prisma.$transaction((tx) => createDraft(tx, body, rawBody, req.user!.userId));
+    const result = await prisma.$transaction((tx) => createDraft(tx, body, rawBody, req.user!.userId, req.user));
     return res.status(201).json(result);
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /inventory/production-runs', 'Gagal menyimpan draft proses produksi.');

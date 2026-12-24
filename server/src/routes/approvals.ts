@@ -22,7 +22,7 @@ import { receiptLineBillingView } from '../services/purchaseBilling';
 import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SCHEDULE_OWNER, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
-import { requestOriginInTx } from '../services/approvalOrigin';
+import { assertSameScheduleMaker, requestOriginInTx } from '../services/approvalOrigin';
 import { listApprovalRequests, parseApprovalRequestQuery } from '../services/approvalRequestList';
 import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from '../services/approvalRequestDocument';
 import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
@@ -448,6 +448,7 @@ router.put('/requests/:id/resubmit', async (req: AuthRequest, res) => {
     if (request.requestedBy !== req.user!.userId) {
       return res.status(403).json({ error: 'Bukan pengajuan Anda.' });
     }
+    await assertSameScheduleMaker(prisma, req.user, request.scheduledBy);
     if (request.status !== 'NeedsRevision') {
       return res.status(400).json({ error: 'Hanya pengajuan berstatus Perlu Revisi yang dapat diajukan ulang.' });
     }
@@ -473,7 +474,8 @@ router.put('/requests/:id/resubmit', async (req: AuthRequest, res) => {
     logger.info({ requestId: request.id, by: req.user!.userId }, 'Approval resubmitted');
     res.json(updated);
   } catch (error) {
-    // Resubmitted or decided by someone else since the status check above, or an agent at its pending limit.
+    // Resubmitted or decided by someone else since the status check above, an agent at its pending limit,
+    // or a schedule of another person.
     if (error instanceof BusinessError && (error.code === STALE_STATUS || error.status === 409)) {
       return res.status(409).json({ error: error.message, code: error.code });
     }

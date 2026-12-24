@@ -17,6 +17,8 @@ interface NotifyOpts {
   skipTelegram?: boolean;
   /** An approval_pending its reader cannot decide with a button. */
   withoutApprovalButtons?: boolean;
+  /** Not mirrored to the Telegram group: another notice about the same thing is, or it only concerns its readers. */
+  withoutGroup?: boolean;
 }
 
 interface NotifyInput {
@@ -71,7 +73,7 @@ export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts)
           }
           // Mirror grup (opsional) utk pengumuman broadcast.
           const broadcastTypes = ['approval_pending', 'invoice_overdue', 'low_stock', 'guarantee_due'];
-          if (broadcastTypes.includes(input.type)) {
+          if (broadcastTypes.includes(input.type) && !opts?.withoutGroup) {
             void pushTelegram({ type: input.type, title: input.title, message: input.message });
           }
         } catch { /* never throw */ }

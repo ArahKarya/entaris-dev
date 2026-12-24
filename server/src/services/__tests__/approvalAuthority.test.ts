@@ -70,7 +70,9 @@ describe('approversOf', () => {
     ['a schedule of the only one with the role', request({ requestedBy: 'robot', scheduledBy: 'director', requiredRole: 'Direktur' })],
   ])('names exactly those assertCanDecide lets approve: %s', async (_label, req) => {
     const may = async (id: string, reason?: string) => assertCanDecide(db, req, id, { reason }).then(() => true, () => false);
-    const { others, self } = await approversOf(db, req);
+    const { others, self, cannotOpen } = await approversOf(db, req);
+    // Only the super-admin sees every request here.
+    expect(cannotOpen).toEqual(others.filter((id) => id !== 'admin'));
     for (const id of Object.keys(users)) {
       expect(others.includes(id), id).toBe(await may(id));
       expect(self === id, id).toBe(!(await may(id)) && (await may(id, 'alasan yang panjang')));

@@ -1605,6 +1605,8 @@ model ProductionRunDraft {
   // Draft | PendingApproval | Posted | Discarded
   status            String    @default("Draft")
   createdById       String    @map("created_by_id")
+  /// who made the schedule it came from (services/approvalOrigin.ts); null = not from a schedule token
+  scheduledBy       String?   @map("scheduled_by")
   updatedById       String?   @map("updated_by_id")
   postedRunId       String?   @map("posted_run_id")
   postedRunNumber   String?   @map("posted_run_number")

@@ -139,6 +139,8 @@ export async function assertCanDecide(
 export interface Approvers {
   /** Everybody assertCanDecide lets approve the request without giving a reason. */
   others: string[];
+  /** Those of `others` without approval.view_all: they may decide it, but the Approvals menu does not show it to them. */
+  cannotOpen: string[];
   /** The requester, when they may decide their own request (a super-admin, with a reason). */
   self: string | null;
 }
@@ -156,8 +158,12 @@ export async function approversOf(
     if ((superAdmins.has(role) || !requiredRole || requiredRole === role) && (await canDecideApprovals(role))) deciding.add(role);
   }
   const able = people.filter((p) => deciding.has(p.role) && p.id !== request.scheduledBy);
+  const others = able.filter((p) => p.id !== request.requestedBy);
+  const seesAll = new Map<string, boolean>();
+  for (const role of deciding) seesAll.set(role, await hasCap(role, 'approval.view_all'));
   return {
-    others: able.filter((p) => p.id !== request.requestedBy).map((p) => p.id),
+    others: others.map((p) => p.id),
+    cannotOpen: others.filter((p) => !seesAll.get(p.role)).map((p) => p.id),
     self: able.find((p) => p.id === request.requestedBy && superAdmins.has(p.role))?.id ?? null,
   };
 }

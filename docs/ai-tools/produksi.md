@@ -33,7 +33,7 @@ DATA PRODUKSI (ProductionRun, nomor run) -> prod_run_list / prod_run_get
 
 Status draft: `Draft`, `PendingApproval`, `Posted`, `Discarded` (yang terakhir tidak tampil di daftar). Hanya draft berstatus `Draft` yang bisa diubah/dibuang/diposting. Status run: aktif atau `isCancelled`.
 
-Siapa yang boleh mengubah/membuang/memposting draft: **pembuat draft** atau pemegang capability `approval.bypass`. Siapa pun yang punya izin `production` dapat MELIHAT semua draft.
+Siapa yang boleh mengubah/membuang/memposting draft: **pembuat draft** atau pemegang capability `approval.bypass`. Draft dari jadwal (AIRA Otomatis) hanya bisa dikelola jadwal yang tokennya dibuat orang yang sama, selain itu 409 `SCHEDULE_OTHER_MAKER`. Siapa pun yang punya izin `production` dapat MELIHAT semua draft.
 
 Pada saat simpan draft sistem hanya menghitung `warnings` (mis. stok input kurang); cek stok keras baru terjadi saat posting. Bila posting gagal (mis. stok tidak cukup), draft tetap `Draft` dan alasannya disimpan di `lastError`. Klaim draft atomik (`updateMany where status Draft`), jadi dua posting bersamaan tidak akan menghasilkan dua run.
 
@@ -947,6 +947,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 **Error umum**
 
 - 403: hanya pembuat draft yang boleh menghapusnya
+- 409 SCHEDULE_OTHER_MAKER: draft ini dibuat jadwal (AIRA Otomatis) yang tokennya dibuat orang lain; hanya jadwal buatan orang itu, atau pemegang approval.bypass, yang bisa mengelolanya. Jangan membuat salinannya
 - 404: draft tidak ditemukan
 - 400: draft bukan berstatus Draft
 
@@ -1102,6 +1103,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 **Error umum**
 
 - 403: hanya pembuat draft yang boleh memostingnya
+- 409 SCHEDULE_OTHER_MAKER: draft ini dibuat jadwal (AIRA Otomatis) yang tokennya dibuat orang lain; hanya jadwal buatan orang itu, atau pemegang approval.bypass, yang bisa mengelolanya. Jangan membuat salinannya
 - 400: stok input tidak cukup (draft tetap Draft, lastError terisi)
 - 404: draft tidak ditemukan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
@@ -1234,6 +1236,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 **Error umum**
 
 - 403: hanya pembuat draft yang boleh mengubahnya
+- 409 SCHEDULE_OTHER_MAKER: draft ini dibuat jadwal (AIRA Otomatis) yang tokennya dibuat orang lain; hanya jadwal buatan orang itu, atau pemegang approval.bypass, yang bisa mengelolanya. Jangan membuat salinannya
 - 404: draft tidak ditemukan
 - 400: draft bukan berstatus Draft
 - 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi

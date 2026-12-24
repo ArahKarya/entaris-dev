@@ -160,11 +160,11 @@ async function waitFor(check: () => Promise<boolean>, what: string) {
 
 interface Fixture { requester: { userId: string; role: string }; decider: { userId: string; role: string }; prefix: string; args: Record<string, unknown> }
 
-/** A requester with AIRA, a decider with approvals edit + approval.decide, and `count` assets to import that the ledger holds already. */
+/** A requester with AIRA, a decider with approvals edit + approval.decide who sees every request, and `count` assets to import that the ledger holds already. */
 async function fixture(tx: Tx, count: number): Promise<Fixture> {
   const requester = await createCapUser(tx, [], { perms: { fixed_assets: 'edit' } });
   await tx.user.update({ where: { id: requester.userId }, data: { airaEnabled: true } });
-  const decider = await createCapUser(tx, ['approval.decide'], { perms: { approvals: 'edit' } });
+  const decider = await createCapUser(tx, ['approval.decide', 'approval.view_all'], { perms: { approvals: 'edit' } });
   const w = await createReportWorld(tx, Y);
   const accounts = await createAssetAccounts(tx);
   await setCutoverDay(tx, `${Y}-01-01`);
