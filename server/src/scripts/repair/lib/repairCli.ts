@@ -9,7 +9,7 @@ import {
   matchApproval, needsDecisions, nextAttempt, parseDecisionsCsv, reuseProblem, takesDecision, type ApprovedRow, type RepairDecision, type RowMatch,
 } from '../../../services/repair/repairApproval';
 import { registryEntry, type RepairRegistryEntry } from '../../../services/repair/registry';
-import { endRun, startRun } from '../../../services/repair/repairAudit';
+import { endRun, loadAppliedKeys, startRun } from '../../../services/repair/repairAudit';
 import {
   RepairBatchError, acquireRunLock, assertWriteFreeze, runBatchTx, withRepairBatch,
   type RepairRunContext, type RepairStep, type RowOutcome,
@@ -302,15 +302,17 @@ function settled(matches: readonly RowMatch[], outcomes: readonly RowOutcome[]):
 
 /** `gone`: rows that left the plan of a resumed run, most of them repaired before the interruption. */
 function exitCodeOf(plan: RepairPlan, matches: readonly RowMatch[], gone: readonly RowMatch[]): number {
-  const approved = matches.filter((m) => m.status === 'apply' || (m.status === 'changed-since-plan' && isWriteDecision(m.decision)));
-  if (gone.length === 0 && approved.length > 0 && approved.every((m) => m.status !== 'apply')) return 3;
-  return leavesRows(plan) || matches.some((m) => m.status !== 'apply') ? 1 : 0;
+  const written = (m: RowMatch): boolean => m.status === 'apply' || m.status === 'applied-before';
+  const approved = matches.filter((m) => written(m) || (m.status === 'changed-since-plan' && isWriteDecision(m.decision)));
+  if (gone.length === 0 && approved.length > 0 && !approved.some(written)) return 3;
+  return leavesRows(plan) || !matches.every(written) ? 1 : 0;
 }
 
 function logLeftAlone(s: Session, matches: readonly RowMatch[], gone: readonly RowMatch[]): void {
   const report = (what: string, rows: readonly RowMatch[]): void => {
     if (rows.length > 0) s.log(`${what} (${rows.length}): ${rows.map((m) => m.key).join(', ')}`);
   };
+  report('Written by this run before the interruption', matches.filter((m) => m.status === 'applied-before'));
   report('Changed since the plan, not written', matches.filter((m) => m.status === 'changed-since-plan'));
   report('Not in the approved plan, not written', matches.filter((m) => m.status === 'not-in-plan'));
   report('No longer in the plan, repaired before the interruption or changed since', gone);
@@ -319,7 +321,7 @@ function logLeftAlone(s: Session, matches: readonly RowMatch[], gone: readonly R
 /** Last columns of the result CSV per approved, new or gone row. */
 function resultMarks(ctx: RepairRunContext, matches: readonly RowMatch[], gone: readonly RowMatch[], outcomes: readonly RowOutcome[]): Map<string, RowMark> {
   const applied = new Set(outcomes.filter((o) => o.status === 'applied').map((o) => o.key));
-  const cell = (m: RowMatch): string => (applied.has(m.key) ? 'yes' : m.status === 'apply' ? 'no' : m.status);
+  const cell = (m: RowMatch): string => (applied.has(m.key) || m.status === 'applied-before' ? 'yes' : m.status === 'apply' ? 'no' : m.status);
   const mark = (m: RowMatch, text: string): [string, RowMark] =>
     [m.key, { decision: m.decision, applied: text, runId: ctx.runId, approvedBy: ctx.approvedBy }];
   return new Map([...settled(matches, outcomes).map((m) => mark(m, cell(m))), ...gone.map((m) => mark(m, 'left-the-plan'))]);
@@ -331,7 +333,7 @@ async function runApproved(
 ): Promise<number> {
   const resumed = s.args.resumeRunId !== null;
   // A script may go on listing a row it settled, as `handled-elsewhere` ('already-posted').
-  const gone = resumed ? all.filter((m) => m.row === null || m.row.cls === 'handled-elsewhere') : [];
+  const gone = resumed ? all.filter((m) => m.status !== 'applied-before' && (m.row === null || m.row.cls === 'handled-elsewhere')) : [];
   const matches = all.filter((m) => !gone.includes(m));
   const rows = approvedOf(matches);
   const out = outOf(s);
@@ -394,7 +396,8 @@ async function apply(s: Session, audit: RepairRunAudit): Promise<number> {
       approvedBy, approvalRef, operatorId, applicationName: APPLICATION_NAME, allowActiveSessions: args.allowActiveSessions,
       batchSize: args.batchSize, now: s.now, lock, transaction: runBatchTx,
     };
-    return await runApproved(s, audit, ctx, plan, matchApproval(plan, manifest, s.decisions));
+    const applied = await loadAppliedKeys(prisma, args.resumeRunId);
+    return await runApproved(s, audit, ctx, plan, matchApproval(plan, manifest, s.decisions, applied));
   } finally {
     await lock.release();
   }

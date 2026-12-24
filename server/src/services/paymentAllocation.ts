@@ -323,6 +323,22 @@ const CREDIT_TYPES = ['VendorDeposit', 'CustomerDeposit'] as const;
  * refund limit, readers and audit.
  */
 export async function sourceUnallocatedInTx(tx: Tx, sourcePaymentId: string, opts: { postedRefund?: Decimal.Value } = {}): Promise<Decimal> {
+  const { source, rest } = await sourceRestInTx(tx, sourcePaymentId);
+  if (!rest.gt(0)) return new Decimal(0);
+  const side = allocationSideOfPayment(source.paymentType);
+  if (!side || !source.partyId) return new Decimal(0);
+  const credit = (await partySideCreditInTx(tx, side, source.partyId)).plus(opts.postedRefund ?? 0);
+  return Decimal.max(Decimal.min(rest, credit), 0);
+}
+
+/**
+ * The formula of sourceUnallocatedInTx without its cap: what the rows of the payment leave, whether or
+ * not the party really has that credit. Below 0 when the rows hold more than the payment. For a caller
+ * that caps several payments of one party together (services/repair/overpaymentToDeposit.ts).
+ */
+export async function sourceRestInTx(
+  tx: Tx, sourcePaymentId: string,
+): Promise<{ source: { partyId: string; paymentType: string }; rest: Decimal }> {
   const source = await tx.payment.findUniqueOrThrow({ where: { id: sourcePaymentId }, select: { amount: true, partyId: true, paymentType: true } });
   const own = await tx.paymentAllocation.aggregate({ where: { paymentId: sourcePaymentId, isCancelled: false }, _sum: { allocatedAmount: true } });
   const children = await tx.payment.findMany({
@@ -337,11 +353,7 @@ export async function sourceUnallocatedInTx(tx: Tx, sourcePaymentId: string, opt
       for (const row of child.allocations) rest = rest.minus(row.allocatedAmount.toString());
     }
   }
-  if (!rest.gt(0)) return new Decimal(0);
-  const side = allocationSideOfPayment(source.paymentType);
-  if (!side || !source.partyId) return new Decimal(0);
-  const credit = (await partySideCreditInTx(tx, side, source.partyId)).plus(opts.postedRefund ?? 0);
-  return Decimal.max(Decimal.min(rest, credit), 0);
+  return { source, rest };
 }
 
 /**
@@ -350,7 +362,7 @@ export async function sourceUnallocatedInTx(tx: Tx, sourcePaymentId: string, opt
  * (services/ledger/arSubledgerCheck.ts) compares them. A Receive / Pay that left money in AR/AP with
  * no row shows up here; 0 when the two agree within 0.01.
  */
-async function partySideCreditInTx(tx: Tx, side: AllocationSide, partyId: string): Promise<Decimal> {
+export async function partySideCreditInTx(tx: Tx, side: AllocationSide, partyId: string): Promise<Decimal> {
   const diffs = side === 'RECEIVABLE'
     ? await findArSubledgerDiffs(tx, { partyIds: [partyId] })
     : await findApSubledgerDiffs(tx, { partyIds: [partyId] });

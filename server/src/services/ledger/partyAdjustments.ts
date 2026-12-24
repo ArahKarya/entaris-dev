@@ -10,6 +10,7 @@
 // a source type (legacy rows the E1 backfill has not classified) are not adjustments.
 
 import { Prisma, type JournalSourceType } from '@prisma/client';
+import { OPENING_NARRATION } from './journalSource';
 import { roleAccountIds, type PartyRole } from './partyRules';
 
 type Tx = Prisma.TransactionClient;
@@ -108,4 +109,66 @@ export async function manualAdjustmentJournals(tx: Tx, role: PartyRole, partyIds
      GROUP BY je.id, ale.party_id
      ORDER BY je.date, je.entry_number`;
   return rows.map((r) => ({ ...r, amount: new Prisma.Decimal(r.amount) }));
+}
+
+/** `je` was written by hand, not by a document: see handMadePartyRaises for the journals without a source type. */
+const HAND_MADE_SQL = Prisma.sql`(je.source_type IN (${SOURCES_SQL}, 'CASH_BOOK')
+  OR (je.source_type IS NULL AND je.entry_number ~ '^JV-[0-9]' AND COALESCE(je.narration, '') !~ ${OPENING_NARRATION.source}))`;
+
+const netSql = (role: PartyRole): Prisma.Sql => signedAmount(ADJUSTMENT_SIGN[role]);
+
+/**
+ * Party id -> what journals no document made added to the role's accounts on their normal side, gross:
+ * per journal, so a journal of the same party the other way does not hide one. For a caller asking whether
+ * money left the subledger by hand (services/repair/overpaymentToDeposit.ts). Wider than an adjustment: the
+ * cash book too, and journals without a source type under a plain JV number: those the E1 backfill could not
+ * tell from hand-made ones, while a document names its journal after itself (JV-<document>)
+ * and an old opening has its narration. `adjustmentsOnly` keeps those the subledger follows (MANUAL_ADJUSTMENT_SOURCES).
+ */
+export async function handMadePartyRaises(
+  tx: Tx, role: PartyRole, partyIds: readonly string[], { adjustmentsOnly = false } = {},
+): Promise<Map<string, Prisma.Decimal>> {
+  const accountIds = await roleAccountIds(tx, role, { includeFormer: true });
+  if (accountIds.length === 0 || partyIds.length === 0) return new Map();
+  const net = Prisma.sql`SUM(${netSql(role)})`;
+  const rows = await tx.$queryRaw<{ party_id: string; amount: string }[]>`
+    SELECT j.party_id, SUM(j.net)::text AS amount
+      FROM (SELECT ale.party_id, ${net} AS net
+              FROM accounting_ledger_entries ale
+              JOIN journal_entries je ON je.id = ale.reference_id
+             WHERE ale.is_cancelled = false
+               AND ale.reference_type = 'JournalEntry'
+               AND je.status = 'Submitted'
+               AND ${adjustmentsOnly ? Prisma.sql`je.source_type IN (${SOURCES_SQL})` : HAND_MADE_SQL}
+               AND ale.party_id IN (${Prisma.join(partyIds)})
+               AND ale.account_id IN (${Prisma.join(accountIds)})
+             GROUP BY ale.party_id, je.id
+            HAVING ${net} > 0) j
+     GROUP BY j.party_id`;
+  return new Map(rows.map((r) => [r.party_id, new Prisma.Decimal(r.amount)]));
+}
+
+/**
+ * What openings and hand-made journals added to the role's accounts without a party, on their normal side, and
+ * no journal gave to a party since. Gross, as handMadePartyRaises: a receipt posted without a party takes the
+ * balance down but does not say whose opening is in there.
+ */
+export async function partylessRaises(tx: Tx, role: PartyRole): Promise<Prisma.Decimal> {
+  const accountIds = await roleAccountIds(tx, role, { includeFormer: true });
+  if (accountIds.length === 0) return new Prisma.Decimal(0);
+  const [{ amount }] = await tx.$queryRaw<{ amount: string }[]>`
+    SELECT COALESCE(SUM(CASE WHEN j.by_hand THEN GREATEST(j.loose + LEAST(j.given, 0), 0) ELSE 0 END
+                        - LEAST(GREATEST(-j.loose, 0), GREATEST(j.given, 0))), 0)::text AS amount
+      FROM (SELECT COALESCE(SUM(${netSql(role)}) FILTER (WHERE ale.party_id IS NULL), 0) AS loose,
+                   COALESCE(SUM(${netSql(role)}) FILTER (WHERE ale.party_id IS NOT NULL), 0) AS given,
+                   (${HAND_MADE_SQL} OR je.source_type = 'OPENING'
+                    OR (je.source_type IS NULL AND (je.entry_number LIKE 'OB-%' OR je.narration ~ ${OPENING_NARRATION.source}))) IS TRUE AS by_hand
+              FROM accounting_ledger_entries ale
+              JOIN journal_entries je ON je.id = ale.reference_id
+             WHERE ale.is_cancelled = false
+               AND ale.reference_type = 'JournalEntry'
+               AND je.status = 'Submitted'
+               AND ale.account_id IN (${Prisma.join(accountIds)})
+             GROUP BY je.id) j`;
+  return new Prisma.Decimal(amount);
 }

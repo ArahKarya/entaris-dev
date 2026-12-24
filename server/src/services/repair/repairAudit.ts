@@ -136,6 +136,12 @@ async function appliedKeys(db: Tx, run: RunRecord): Promise<string[]> {
   return [...items, ...handled].flatMap((r) => (metaOf(r).rowKey as string | undefined) ?? []);
 }
 
+/** Keys of the plan rows a run to resume has applied already; none for a new run (`runId` null). */
+export async function loadAppliedKeys(db: Tx, runId: string | null): Promise<Set<string>> {
+  const run = runId === null ? null : await loadRun(db, runId);
+  return new Set(run ? await appliedKeys(db, run) : []);
+}
+
 /**
  * Writes REPAIR_RUN_END. `applied` counts the whole run, the batches before an interruption included;
  * `changed-since-plan` only the rows the last process found changed. Returns `applied`.

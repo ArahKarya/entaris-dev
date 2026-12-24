@@ -33,7 +33,8 @@ export interface ApprovedRow {
   counter: string;
 }
 
-export type RowStatus = 'apply' | 'changed-since-plan' | 'not-in-plan' | 'skipped-by-decision';
+/** 'applied-before': by an earlier process of the resumed run. */
+export type RowStatus = 'apply' | 'applied-before' | 'changed-since-plan' | 'not-in-plan' | 'skipped-by-decision';
 
 export interface RowMatch {
   key: string;
@@ -148,13 +149,17 @@ function asApproved(row: RepairPlanRow, entry: string): RepairPlanRow | null {
 
 /**
  * Compares the plan of this moment with the approved one, row by row. Rows the approval never covered
- * (reported only, then and now) are not listed. A planned row that is gone counts as changed.
+ * (reported only, then and now) are not listed. A planned row that is gone counts as changed, unless the run
+ * itself wrote it before it was resumed (`applied`, loadAppliedKeys): what is left of it may stay in the plan.
  */
-export function matchApproval(plan: RepairPlan, manifest: Pick<RepairManifest, 'rows'>, decisions: readonly RepairDecision[]): RowMatch[] {
+export function matchApproval(
+  plan: RepairPlan, manifest: Pick<RepairManifest, 'rows'>, decisions: readonly RepairDecision[], applied: ReadonlySet<string> = new Set(),
+): RowMatch[] {
   const given = new Map(decisions.map((d) => [d.key, d]));
   const current = new Map(plan.rows.map((r) => [r.key, r]));
-  const statusOf = (row: RepairPlanRow | null, entry: string | null, decision: string): RowStatus => {
+  const statusOf = (key: string, row: RepairPlanRow | null, entry: string | null, decision: string): RowStatus => {
     if (entry === null) return 'not-in-plan';
+    if (applied.has(key)) return 'applied-before';
     if (row === null || asApproved(row, entry) === null) return 'changed-since-plan';
     return mayWrite({ row, decision }) ? 'apply' : 'skipped-by-decision';
   };
@@ -165,7 +170,7 @@ export function matchApproval(plan: RepairPlan, manifest: Pick<RepairManifest, '
     const row = (found && entry !== null ? asApproved(found, entry) : null) ?? found;
     const byDefault = entry !== null ? approvedDefault(entry) : row ? defaultDecision(row) : '';
     const decision = given.get(key)?.decision || byDefault;
-    return { key, status: statusOf(row, entry, decision), row, decision, counter: given.get(key)?.counter ?? '' };
+    return { key, status: statusOf(key, row, entry, decision), row, decision, counter: given.get(key)?.counter ?? '' };
   });
 }
 

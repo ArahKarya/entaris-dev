@@ -6,7 +6,7 @@ import { registryEntry } from '../../services/repair/registry';
 import {
   approvalHashOf, approvalProblems, findApprovedRuns, matchApproval, needsDecisions, reuseProblem, APPROVED_HASH_LENGTH, type ApprovedRow, type RepairDecision, type RowMatch,
 } from '../../services/repair/repairApproval';
-import { endRun, startRun } from '../../services/repair/repairAudit';
+import { endRun, loadAppliedKeys, startRun } from '../../services/repair/repairAudit';
 import { RepairBatchError, withRepairBatch, type RepairRunContext, type RowOutcome } from '../../services/repair/repairBatch';
 import { buildManifest, readInstance, type RepairManifest } from '../../services/repair/repairManifest';
 import { buildRepairPlan } from '../../services/repair/repairPlan';
@@ -41,6 +41,8 @@ export interface ApplyArgs {
   decisions?: Decisions;
   /** Finishes a run that stopped without an end. */
   resumeRunId?: string;
+  /** A failing batch stands for a process that died: the run keeps no end and can be resumed. */
+  crash?: boolean;
   batchSize?: number;
 }
 
@@ -103,7 +105,7 @@ async function apply(script: RepairScript, args: ApplyArgs, tx: Tx): Promise<App
   if (reuse) refuse([reuse]);
   refuse(await readOnly(tx, async () => (await script.blockers?.(tx, { now, options: manifest.options, resumeRunId })) ?? []));
   const plan = await readOnly(tx, async () => buildRepairPlan(name, version, await script.plan(tx, { now, options: manifest.options })));
-  const matches = matchApproval(plan, manifest, decisions);
+  const matches = matchApproval(plan, manifest, decisions, await loadAppliedKeys(tx, resumeRunId));
   const rows = matches.flatMap((m): ApprovedRow[] => (m.status === 'apply' && m.row ? [{ row: m.row, decision: m.decision, counter: m.counter }] : []));
   const ctx: RepairRunContext = {
     script: name, version, runId: resumeRunId ?? randomUUID(), planHash: manifest.planHash, approvalHash, approvedBy: 'Akuntan Uji',
@@ -116,7 +118,7 @@ async function apply(script: RepairScript, args: ApplyArgs, tx: Tx): Promise<App
     await endRun(ctx, 'completed', outcomes);
     return { runId: ctx.runId, matches, outcomes };
   } catch (e) {
-    await endRun(ctx, 'failed', e instanceof RepairBatchError ? e.outcomes : []);
+    if (!args.crash) await endRun(ctx, 'failed', e instanceof RepairBatchError ? e.outcomes : []);
     throw e;
   }
 }

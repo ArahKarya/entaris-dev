@@ -16,6 +16,8 @@ export interface PaymentSqlOptions {
   softCancel: boolean;
   /** payments.source_payment_id exists (8.F1). */
   sourceLink: boolean;
+  /** Only these parties (scripts/repair/e11-overpayment-to-deposit.ts); default every party. */
+  partyIds?: readonly string[];
 }
 
 /** Withheld income tax account (PPh dipotong): found by number, as the sales invoice does; it has no role yet. */
@@ -26,6 +28,9 @@ const roleList = (roles: readonly string[]) => Prisma.join(roles.map((r) => Pris
 /** The account is mapped under one of the roles (system_account_mappings). */
 export const mappedTo = (account: Prisma.Sql, roles: readonly string[]): Prisma.Sql =>
   Prisma.sql`EXISTS (SELECT 1 FROM system_account_mappings m WHERE m.account_id = ${account} AND m.role IN (${roleList(roles)}))`;
+
+const ofParties = (o: PaymentSqlOptions, column: string): Prisma.Sql =>
+  (o.partyIds ? Prisma.sql`AND ${Prisma.raw(column)} = ANY(${[...o.partyIds]}::text[])` : Prisma.empty);
 
 /** Remainder of a live Receive/Pay: amount less its live allocations (Opening* included) and, once linked, its deposit credits (CTE `rem`). */
 const remainderCte = (o: PaymentSqlOptions) => {
@@ -44,7 +49,7 @@ const remainderCte = (o: PaymentSqlOptions) => {
                SUM(pa.allocated_amount) FILTER (WHERE pa.invoice_type LIKE 'Opening%') AS opening
           FROM payment_allocations pa WHERE ${allocWhere} /* is_cancelled: allocWhere filters it once the column exists (o.softCancel) */
       ) a ON true
-     WHERE p.payment_type::text IN ('Receive', 'Pay') AND p.status::text <> 'Cancelled'
+     WHERE p.payment_type::text IN ('Receive', 'Pay') AND p.status::text <> 'Cancelled' ${ofParties(o, 'p.party_id')}
   )`;
 };
 
@@ -140,7 +145,7 @@ export function overpaymentSql(o: PaymentSqlOptions): Prisma.Sql {
       JOIN system_account_mappings m ON m.account_id = e.account_id AND m.role = ${role}
       JOIN accounts a ON a.id = e.account_id
       JOIN parties pt ON pt.id = e.party_id
-     WHERE NOT e.is_cancelled
+     WHERE NOT e.is_cancelled ${ofParties(o, 'e.party_id')}
      GROUP BY pt.id, pt.name, a."accountNumber", a.name
     HAVING ${sign} < 0`;
   return Prisma.sql`WITH ${remainderCte(o)} ${ordered([
@@ -160,7 +165,7 @@ export function refundUnsourcedSql(o: PaymentSqlOptions): Prisma.Sql {
     SELECT f.id AS key, f.payment_number AS document, f.date AS "date", pt.name AS party, f.amount::text AS amount,
            'refund-without-source'::text AS cause, format('%s %s without a source payment', f.payment_type, f.amount) AS detail
       FROM payments f LEFT JOIN parties pt ON pt.id = f.party_id
-     WHERE f.payment_type::text IN ('CustomerRefund', 'VendorRefund') AND f.status::text <> 'Cancelled' AND ${unsourced(o, 'f')}`;
+     WHERE f.payment_type::text IN ('CustomerRefund', 'VendorRefund') AND f.status::text <> 'Cancelled' AND ${unsourced(o, 'f')} ${ofParties(o, 'f.party_id')}`;
   const inPlace = Prisma.sql`
     SELECT r.id AS key, r.payment_number AS document, r.date AS "date", pt.name AS party, r.remainder::text AS amount,
            'refund-in-place-candidate'::text AS cause,

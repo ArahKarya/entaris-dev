@@ -214,7 +214,7 @@ const CASH_BOOK_NARRATION = /^Buku Kas DKB-/;
 const DEPOSIT_REFUND_NARRATION = /^Refund UM (Vendor|Pelanggan):/;
 const DEPOSIT_OFFSET_NARRATION = /^Offset UM (Vendor|Pelanggan):/;
 // "Saldo awal aset tetap:" (demo data) is posted through POST /journals and stays out on purpose.
-const OPENING_NARRATION = /^Saldo awal (piutang|hutang|uang muka vendor|uang muka pelanggan|akun|stok):/;
+export const OPENING_NARRATION = /^Saldo awal (piutang|hutang|uang muka vendor|uang muka pelanggan|akun|stok):/;
 // Document-derived numbers: JV-<letters>… (JV-STT-, JV-COGS-, JV-COR-, …-CXL, …-R<n>).
 const DOCUMENT_NUMBER = /^JV-[A-Z]/;
 const SYSTEM_DOC_NARRATION =
