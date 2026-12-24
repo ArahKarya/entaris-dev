@@ -45,6 +45,10 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     // 11.I2 reads 'accept': its detail.lines are AcceptedLine[] (deliveryOrderSplit.ts).
     decisionKey: 'DO-<deliveryOrderId>', undo: 'full', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
+  {
+    script: INVENTORY_ALIGN_SCRIPT, runbook: [{ stage: 'R5', order: 7 }], lockSteps: [2, 3, 4], detection: ['Inventory vs GL', 'e11-legacy-inventory-audit --section inventory-components'],
+    decisionKey: '<accountId>-<cause>-<side>-<fiscalYearId>', undo: 'full', undoBlockedBy: [],
+  },
 ];
 
 export function registryEntry(script: string, registry: readonly RepairRegistryEntry[] = REPAIR_REGISTRY): RepairRegistryEntry | null {

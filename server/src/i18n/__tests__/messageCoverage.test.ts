@@ -137,6 +137,8 @@ const IGNORED = new Set<string>([
   '"{0}" names no account of the chart',
   '"{0}" of {1} would be refused: {2}',
   'These decisions do not fit together, skip one or more of them: {0}',
+  // Alignment of the inventory ledger (services/repair/inventoryGlAlign.ts), CLI only.
+  'The inventory ledger cannot be aligned yet: {0}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
