@@ -4,6 +4,7 @@
 import type { Prisma } from '@prisma/client';
 import { hasCap } from './permissionService';
 import { snapshotRequiredRoleInTx } from './approvalAuthority';
+import { requestOriginInTx, type RequestSession } from './approvalOrigin';
 
 type Tx = Prisma.TransactionClient;
 
@@ -56,6 +57,7 @@ export async function queueApproval(
     payload: unknown;     // body submit asli (akan dieksekusi saat approve)
     amount: number;       // nilai dokumen utk ditampilkan di antrian
     requestedBy: string;
+    session?: RequestSession; // req.user: asal pengajuan (layar atau AIRA)
     label?: string;       // ringkasan utk document_number sementara
   },
 ) {
@@ -69,6 +71,7 @@ export async function queueApproval(
       requestedBy: params.requestedBy,
       requiredRole: await snapshotRequiredRoleInTx(tx, params.documentType, params.amount),
       status: 'Pending',
+      ...(await requestOriginInTx(tx, params.session, params.requestedBy)),
     },
   });
 }

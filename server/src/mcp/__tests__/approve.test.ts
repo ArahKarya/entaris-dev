@@ -5,8 +5,11 @@ const m = vi.hoisted(() => {
   return {
     db: {
       approvalRequest: { updateMany: vi.fn(), update: vi.fn().mockResolvedValue({}), create: vi.fn(), findUnique: vi.fn() },
-      user: { findUnique: vi.fn() },
+      user: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([{ id: 'u1', airaEnabled: true, airaTier: 'standard' }]) },
       purchaseOrder: { findUnique: vi.fn() },
+      airaSwitch: { findMany: vi.fn().mockResolvedValue([]) },
+      aiSetting: { findFirst: vi.fn().mockResolvedValue({ agenticEnabled: true }) },
+      aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
       auditLog: { create: vi.fn().mockResolvedValue({}), findFirst: vi.fn().mockResolvedValue(null) },
     },
     selfDecisionReason: null as string | null,

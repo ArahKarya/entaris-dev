@@ -21,6 +21,8 @@ import { closeInvoiceRemainderInTx } from './arAdjustment';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { assertCanDecide, assertPersonDecides, SELF_DECISION_AUDIT_ACTION } from './approvalAuthority';
+import { isFromAgent } from './approvalOrigin';
+import type { OriginWarning } from '../mcp/originState';
 import {
   APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, isDatabaseAnswer, isTransactionBusyError,
 } from './approvalClaim';
@@ -44,6 +46,8 @@ export interface DecideApprovalResult {
   error?: string;
   /** BusinessError code of a failed execution (e.g. PERIOD_CLOSED); the request stays Pending. OUTCOME_UNCERTAIN: the COMMIT got no answer. */
   code?: string;
+  /** What the approver should know about the agent request just approved (mcp/originState.ts). */
+  originWarnings?: OriginWarning[];
 }
 
 type Tx = Prisma.TransactionClient;
@@ -78,6 +82,9 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
       ? afterDecision(() => recordSelfDecision(request, action, status, actorUserId, selfDecisionReason))
       : Promise.resolve());
 
+    const originWarnings = action === 'approve' ? await warningsBeforeApproval(request) : [];
+    const told = originWarnings.length ? { originWarnings } : {};
+
     if (action === 'approve' && isAiToolDocumentType(request.documentType)) {
       // Permintaan agen (MCP): jalankan panggilan tersimpan sebagai aktor asli lewat handler internal.
       const [{ approveQueuedToolCall }, { AIRA_NEEDS_CHECK }] = await Promise.all([import('../mcp/approve'), import('../mcp/needsCheck')]);
@@ -85,14 +92,14 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
       // An uncertain run may have posted under this self-approval, so it is audited as well.
       if (outcome.ok) await recordSelf('Approved');
       else if (outcome.code === AIRA_NEEDS_CHECK) await recordSelf('NeedsCheck');
-      return outcome;
+      return outcome.ok ? { ...outcome, ...told } : outcome;
     }
 
     if (action === 'approve') {
       const createdDoc = await approveInTx(request, actorUserId, note, progress);
       await recordSelf('Approved');
       await afterDecision(() => afterApprove(request, createdDoc, actorUserId));
-      return { ok: true, status: 'Approved', docNumber: createdDoc?.number, documentType: request.documentType };
+      return { ok: true, status: 'Approved', docNumber: createdDoc?.number, documentType: request.documentType, ...told };
     }
 
     const decided = await rejectInTx(request, action, actorUserId, note, progress);
@@ -111,6 +118,13 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     const code = error instanceof BusinessError ? error.code : undefined;
     return { ok: false, error: error?.message || 'Gagal memproses keputusan approval.', ...(code ? { code } : {}) };
   }
+}
+
+// Throws a 409 while the option tahan_antrean_dicabut holds the request. Loaded on demand like mcp/approve.
+async function warningsBeforeApproval(request: ApprovalRequest): Promise<OriginWarning[]> {
+  if (!isFromAgent(request)) return [];
+  const { assertMayApproveNow } = await import('../mcp/originState');
+  return assertMayApproveNow(request);
 }
 
 // Approve: claim → execute the document → store its id/number, all in one transaction.

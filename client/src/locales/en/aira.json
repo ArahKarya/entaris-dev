@@ -211,6 +211,14 @@
           "name": "Accounting tools cannot be set to automatic",
           "effect": "The automatic setting cannot be chosen for tools that change or control the books, including those that decide approvals, and existing ones are ignored: on the Standard level and in group chats those tools wait for approval again. The Direct level in a private chat is not affected."
         },
+        "tahan_antrean_dicabut": {
+          "name": "Hold requests while AIRA is off or their token is revoked",
+          "effect": "A request submitted through AIRA cannot be approved while AIRA is switched off, its token is revoked, its tool is turned off, or its requester was deactivated, lost AIRA access or is on the Read only level. The request keeps waiting and can still be rejected. A token that merely expired holds nothing. Replacing a token means revoking the old one, so requests from the old token are held too."
+        },
+        "batas_pending": {
+          "name": "At most 20 waiting requests per person",
+          "effect": "Once someone has 20 requests from AIRA waiting for a decision, further requests through AIRA are refused until one is decided. This includes documents that need approval anyway, also on the Direct level. Requests made on the Entaris screens are not counted and never refused."
+        },
         "direct_limits": {
           "name": "Direct posting below an amount limit",
           "effect": "Small transactions by agents on the Standard level post without a button, up to the limits you set per role, token and company. All limits start at 0."

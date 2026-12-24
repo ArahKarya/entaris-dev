@@ -128,7 +128,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe('approvalRequest.create guard', () => {
-  it('every creator sets requiredRole through snapshotRequiredRoleInTx', () => {
+  it('every creator sets requiredRole and its origin through their snapshot', () => {
     const found: string[] = [];
     for (const file of sourceFiles(SRC)) {
       const text = readFileSync(file, 'utf8');
@@ -138,8 +138,21 @@ describe('approvalRequest.create guard', () => {
         // The data block of this create (up to the next blank line or create) names the snapshot.
         const block = text.slice(m.index, m.index + 800);
         expect(block, `${rel}: approvalRequest.create without requiredRole`).toMatch(/requiredRole:\s*await snapshotRequiredRoleInTx\(/);
+        expect(block, `${rel}: approvalRequest.create without its origin`).toContain('...(await requestOriginInTx(');
       }
     }
     expect(found.sort()).toEqual([...CREATORS].sort());
+  });
+
+  it('every caller of a creator passes the session, so a request of an agent is known as one', () => {
+    const calls: string[] = [];
+    for (const file of sourceFiles(SRC)) {
+      const text = readFileSync(file, 'utf8');
+      for (const m of text.matchAll(/(?<!function )\b(queueApproval|queueEditApproval|postDraftForApproval|submitPurchaseOrderInTx|submitPurchaseOrderDraftInTx)\(\s*(?:prisma|tx)\b/g)) {
+        calls.push(m[1]);
+        expect(text.slice(m.index, m.index + 700).split(/\n\s*\n/)[0], `${path.relative(SRC, file)}: ${m[1]} without session`).toMatch(/\bsession\b|, req\.user[,)]/);
+      }
+    }
+    expect([...new Set(calls)]).toHaveLength(5);
   });
 });

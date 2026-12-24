@@ -98,6 +98,31 @@ describe('ApprovalPanel decision buttons', () => {
     expect(screen.queryByRole('button', { name: /Setuju/ })).not.toBeInTheDocument();
   });
 
+  it('shows no amount, not Rp 0, on a request whose document its requester may not open', async () => {
+    stubUser(decider);
+    renderPanel([{ ...pending('hidden', 'u-acc'), documentId: 'po-1', payload: null, amount: null }]);
+    expect(await screen.findByText('-')).toBeInTheDocument();
+    expect(screen.queryByText('Rp 0')).not.toBeInTheDocument();
+  });
+
+  // PR-13.C1b: the approver reads that an agent submitted it, and what changed since.
+  it('tells where a request of an agent comes from, and approves it unless an option holds it', async () => {
+    stubUser(decider);
+    renderPanel([
+      { ...pending('warned', 'u-staff'), via: 'mcp', originWarnings: [{ code: 'token_dicabut' }], originHeld: false },
+      { ...pending('held', 'u-staff'), via: 'mcp', originWarnings: [{ code: 'aira_mati' }], originHeld: true },
+      { ...pending('screen', 'u-staff'), via: null, originWarnings: [], originHeld: false },
+    ]);
+    expect(await screen.findAllByText('Diajukan lewat AIRA')).toHaveLength(2);
+    expect(screen.getByText('Token AIRA yang mengajukan ini sudah dicabut.')).toBeInTheDocument();
+    expect(screen.getByText(/Belum bisa disetujui karena pengaman/)).toBeInTheDocument();
+    const [warned, held, fromScreen] = screen.getAllByRole('button', { name: /Setuju/ });
+    expect([warned, held, fromScreen].map((b) => (b as HTMLButtonElement).disabled)).toEqual([false, true, false]);
+    expect(screen.getAllByRole('button', { name: /Tolak/ }).every((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
+    fireEvent.click(warned);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/warned/approve', { notes: '' }));
+  });
+
   it('asks a super-admin for a reason before approving their own request', async () => {
     stubUser({ id: 'u-admin', role: 'Admin', isSuperAdmin: true });
     renderPanel([pending('own-po', 'u-admin')]);
