@@ -1,7 +1,7 @@
 /**
  * "Off means off" (plan step 13 §2.9, PR-13.W0): the switches of the three risky features and the AIRA
  * kill switch. M1, M6-M9 here, M11 in services/__tests__/airaSwitches.test.ts, the rows of one feature
- * in helpers/airaFeatureMatrix.ts. No feature is built yet, so tests mark them installed where needed.
+ * in helpers/airaFeatureMatrix.ts. No feature ships installed yet, so tests mark them installed where needed.
  * M9 runs the real restore and data reset on a scratch database. No fiscal year is created.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -128,6 +128,7 @@ d('features ship off', () => {
   it.each(probes)('$label', ({ key, probe, toggled }) => inRollback(state, async (tx) => {
     const admin = await airaAdmin(tx, 'direct');
     if (toggled) {
+      install();
       if (key === 'opening_tools') await cutover(tx);
       for (const enabled of [true, false]) await turn(admin, key, enabled);
     }
