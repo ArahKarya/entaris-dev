@@ -107,6 +107,7 @@ export const WO_DEFAULT_ORDER: Prisma.GaWorkOrderOrderByWithRelationInput[] = [
   { status: 'asc' },
   { priority: 'desc' },
   { createdAt: 'desc' },
+  { code: 'desc' },
 ];
 
 /** Requested sort plus the code as a stable tie-breaker; no sort → legacy order. */

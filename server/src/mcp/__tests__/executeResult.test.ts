@@ -46,6 +46,11 @@ describe('buildRequest', () => {
     expect(r.body).toBeUndefined();
   });
 
+  it('GET: params documented as body still go in the query (a GET with a body never leaves)', () => {
+    const r = buildRequest(getTool('gm_wo_list')!, { page: 2, limit: 25, status: 'OPEN' });
+    expect(r).toEqual({ method: 'GET', path: '/api/ga/maintenance/work-orders', query: 'page=2&limit=25&status=OPEN' });
+  });
+
   it('encodes path values and refuses traversal / separators', () => {
     const tool = getTool('so_submit')!;
     expect(() => buildRequest(tool, { id: '..' })).toThrow(ArgsError);

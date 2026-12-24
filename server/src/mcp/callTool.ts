@@ -7,7 +7,7 @@ import { logger } from '../lib/logger';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { emitCall } from './callBus';
 import { buildCard, type CardHint } from './cards';
-import { buildIdentityBlock, type IdentityChannel } from '../ai/identityBlock';
+import { buildIdentityBlock, neutralizeUserText, type IdentityChannel } from '../ai/identityBlock';
 import {
   claimIdempotency, findEarlierCalls, finishClaimed, hashArgs, markChecked, openCall, PROCESS_LOST, recordCall, releaseClaim, routeKeyOf,
   type CallDecision, type EarlierCalls, type IdempotencyClaim,
@@ -23,6 +23,7 @@ import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { neutralizeDeep } from './resultSource';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
 import { allowedToolsFor, asksDocumentApproval, decideCall, isGroupLimited, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 import type { HumanOnlyLock } from './toolPolicy';
@@ -74,6 +75,12 @@ function innerArgs(outer: Record<string, unknown>): Record<string, unknown> {
 /** The arguments without the two about retries, as runDomainTool hashes them: a later identical call must find this one. */
 const withoutRetryArgs = (args: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'idempotencyKey' && k !== 'sudahDicek'));
+
+/** The result as the agent may read it: text from the data cannot pose as an identity block or turn marker. */
+function neutralized(r: AgentResult): AgentResult {
+  const structured = neutralizeDeep(r.structured) as Record<string, unknown>;
+  return { isError: r.isError, structured, text: r.isError ? neutralizeUserText(r.text) : JSON.stringify(structured) };
+}
 
 const fromMeta = (m: MetaResult): AgentResult => ({ isError: m.isError, structured: m.structured, text: JSON.stringify(m.structured) });
 
@@ -248,7 +255,7 @@ async function previewDomainTool(ctx: CallContext, rawArgs: Record<string, unkno
   const missing = await missingIdOutcome(entry, args);
   if (missing) return missing;
   const structured = (await buildPreview(entry.tool, verdict.awaitsDocument ? 'queue' : verdict.decision, args, verdict.brief)) as unknown as Record<string, unknown>;
-  return { result: { isError: false, structured, text: JSON.stringify(structured) }, decision: 'allowed' };
+  return { result: neutralized({ isError: false, structured, text: '' }), decision: 'allowed' };
 }
 
 function withFields(result: AgentResult, fields: Record<string, unknown>): AgentResult {
@@ -285,7 +292,7 @@ async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' 
   const own = stored?.konfirmasi_sendiri === true ? await ownPressAnswer(String(stored.approvalId), readTool) : null;
   if (own) return withCard(name, { result: own, decision: 'allowed', error: 'idempotent_replay' });
   const body = { ...(stored ?? { ok: true }), replayed: true };
-  return { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: 'idempotent_replay' };
+  return { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: 'idempotent_replay' };
 }
 
 interface LookBack {
@@ -385,8 +392,9 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
 }
 
 function withCard(name: string, o: Outcome): Outcome {
-  const card = o.result.isError ? null : buildCard(name, o.result.structured);
-  return card ? { ...o, card, result: withFields(o.result, { card }) } : o;
+  const result = neutralized(o.result);
+  const card = result.isError ? null : buildCard(name, result.structured);
+  return card ? { ...o, card, result: withFields(result, { card }) } : { ...o, result };
 }
 
 /** Queues the call or runs its route. Never throws; an outcome nobody knows is `uncertain`. */
@@ -417,7 +425,9 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
       actor: { id: ctx.actor.id, role: ctx.actor.role },
       tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, idempotencyKey: routeKey,
     });
-    const formatted = verdict.brief ? withGroupNote(formatHandlerResult(groupAnswer(tool.name, res))) : formatHandlerResult(res);
+    const answer = verdict.brief ? groupAnswer(tool.name, res) : res;
+    const read = formatHandlerResult(answer, undefined, { tool, args });
+    const formatted = verdict.brief ? withGroupNote(read) : read;
     const error = res.ok ? undefined : String(formatted.structured.error ?? '');
     const code = res.body.kind === 'json' && isPlainObject(res.body.data) ? res.body.data.code : undefined;
     if (tool.risk !== 'read' && !res.ok && isUncertainFailure(res.status, typeof code === 'string' ? code : undefined)) {
