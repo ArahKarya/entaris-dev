@@ -27,6 +27,13 @@ function findArrayHolder(data: unknown): { holder: Record<string, unknown>; key:
   return { holder: null, key: null };
 }
 
+/** Rows in an answer: of the list it is, or of the list it holds; undefined when it holds none. */
+export function rowsIn(data: unknown): number | undefined {
+  if (Array.isArray(data)) return data.length;
+  const { holder, key } = findArrayHolder(data);
+  return holder ? (holder[key] as unknown[]).length : undefined;
+}
+
 /** The list to cut: the one the tool's cursor pages through when cutting it is enough, else as findArrayHolder. */
 function cutTarget(data: unknown, maxChars: number, call: ResultCall | undefined): ReturnType<typeof findArrayHolder> {
   const key = call && CURSOR_LISTS[call.tool.name]?.rows;

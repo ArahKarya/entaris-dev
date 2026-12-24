@@ -13,6 +13,7 @@ const row = (id: string, decision: string) => ({
   id, tokenId: 't', tokenName: 'aira', actorUserId: 'u', actorName: 'Budi', channel: null, tool: `tool_${id}`, risk: 'critical', decision,
   httpStatus: null, durationMs: 5, approvalId: null, error: null, createdAt: '2026-10-01T03:00:00Z',
   docId: null, docNumber: null, amount: null, amountUnknown: false, mode: null,
+  clientIp: null, rowCount: null,
 });
 const show = () => render(
   <MemoryRouter><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><McpCallsCard /></QueryClientProvider></MemoryRouter>,
@@ -50,6 +51,13 @@ describe('McpCallsCard', { timeout: 20_000 }, () => {
     expect(screen.getByText('nilai tidak diketahui')).toBeTruthy();
     expect([screen.getByText('langsung'), screen.getByText('lewat persetujuan')]).toHaveLength(2);
     expect(screen.getAllByText('Dijalankan')).toHaveLength(2); // an approved request no longer waits
+  });
+
+  it('shows where a call came from and how many rows a read handed over', async () => {
+    get.mockImplementation(async (url: string) => ({ data: url === '/ai/mcp/calls' ? { total: 1, page: 1, limit: 25, data: [{ ...row('a', 'allowed'), risk: 'read', clientIp: '10.0.0.7', rowCount: 1200 }] } : [] }));
+    show();
+    expect(await screen.findByText('1.200 baris', {}, WAIT)).toBeTruthy();
+    expect(screen.getByText('dari 10.0.0.7')).toBeTruthy();
   });
 
   it('filters on postings and downloads the filtered history as CSV', async () => {

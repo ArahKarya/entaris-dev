@@ -324,7 +324,7 @@
     },
     "calls": {
       "title": "Riwayat panggilan",
-      "description": "Setiap panggilan tool dari engine AIRA: siapa, lewat channel apa, keputusan, dokumen beserta nilainya, dan tautan ke persetujuan. Panggilan yang hasilnya belum pasti tampil paling atas. Argumen tidak disimpan.",
+      "description": "Setiap panggilan tool dari engine AIRA: siapa, lewat channel apa, keputusan, dokumen beserta nilainya, dan tautan ke persetujuan. Panggilan yang hasilnya belum pasti tampil paling atas. Argumen tidak disimpan; isi jawaban dihapus sesudah 7 hari dan barisnya sesudah 12 bulan.",
       "columns": {
         "time": "Waktu",
         "token": "Token",
@@ -343,6 +343,9 @@
       "closed": "Panggilan ditutup.",
       "closeFailed": "Gagal menutup panggilan.",
       "via": "via {{channel}}",
+      "from": "dari {{ip}}",
+      "rows_one": "{{total}} baris",
+      "rows_other": "{{total}} baris",
       "open": "Buka",
       "mode": {
         "langsung": "langsung",
@@ -364,6 +367,34 @@
       "itemLabel": "panggilan",
       "emptyTitle": "Belum ada panggilan",
       "emptyDescription": "Panggilan dari engine AIRA akan tampil di sini."
+    },
+    "monitor": {
+      "title": "Pemantauan AIRA",
+      "description": "Keadaan yang perlu diketahui Admin. Kartu ini hanya memberi tahu; tidak ada panggilan agen yang dihentikan.",
+      "loading": "Memuat pemantauan AIRA…",
+      "loadFailed": "Gagal memuat pemantauan AIRA. Dicoba lagi tiap menit.",
+      "items": {
+        "registry": "Daftar tool",
+        "pending": "Permintaan menunggu persetujuan",
+        "needsCheck": "Permintaan Perlu Cek",
+        "uncertain": "Panggilan belum pasti",
+        "surge": "Posting langsung hari ini",
+        "tokens": "Token hampir habis",
+        "pdf": "PDF dokumen untuk agen"
+      },
+      "registryLoaded": "{{total}} tool",
+      "registryEmpty": "Tidak terbaca",
+      "registrySkipped": "{{total}} tool dilewati karena salah di daftar server: {{names}}",
+      "oldest": "Tertua: {{at}}",
+      "openApprovals": "Buka Persetujuan",
+      "uncertainHint": "Tampil paling atas di Riwayat panggilan. Periksa datanya, lalu tutup.",
+      "average": "Biasanya {{average}} per hari.",
+      "surgeHigh": "Lebih dari 3 kali biasanya ({{average}} per hari). Periksa Riwayat panggilan bila ini tidak Anda duga.",
+      "noAverage": "Riwayat belum cukup untuk dibandingkan.",
+      "tokenUntil": "{{name}} sampai {{date}}",
+      "pdfYes": "Tersedia",
+      "pdfNo": "Tidak tersedia",
+      "pdfHint": "Bundel PDF tidak ada di server, jadi agen tidak bisa mengirim PDF. Pasang ulang dengan langkah build:pdf."
     },
     "status": {
       "enabled": "AIRA (MCP) diaktifkan.",

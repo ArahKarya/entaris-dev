@@ -35,6 +35,7 @@ import { clock, resolveUncertainCall } from '../../mcp/retry';
 import { SUMMARY_CALLS } from '../../services/airaDailySummary';
 import { airaSetting, setAiraOn } from '../../services/airaKillSwitch';
 import { asHeld } from '../../services/airaRestoreHold';
+import { readAiraMonitor } from '../../services/airaMonitor';
 import { listAiraSwitches, maySetAiraSwitch, setAiraSwitch } from '../../services/airaSwitches';
 
 const router = Router();
@@ -72,6 +73,14 @@ router.get('/status', async (_req, res) => {
     });
   } catch (error) {
     return handleRouteError(res, error, 'GET /ai/mcp/status', 'Gagal mengambil status MCP.');
+  }
+});
+
+router.get('/monitor', async (_req, res) => {
+  try {
+    return res.json(await readAiraMonitor(new Date()));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /ai/mcp/monitor', 'Gagal mengambil pemantauan AIRA.');
   }
 });
 
@@ -304,6 +313,7 @@ async function callRows(where: Prisma.McpCallLogWhereInput, page: { skip?: numbe
     select: {
       id: true, tokenId: true, actorUserId: true, channel: true, tool: true, risk: true, decision: true, httpStatus: true,
       durationMs: true, approvalId: true, error: true, idempotencyKey: true, createdAt: true, docId: true, docNumber: true, amount: true,
+      clientIp: true, rowCount: true,
       token: { select: { name: true } },
     },
   });
@@ -338,7 +348,7 @@ async function callPage(where: Prisma.McpCallLogWhereInput, { page, limit }: Cal
   return { data: [...first, ...rest], total, page, limit };
 }
 
-const CSV_HEADER = ['Waktu', 'Orang', 'Channel', 'Token', 'Tool', 'Risiko', 'Keputusan', 'Cara', 'Status HTTP', 'Nomor dokumen', 'ID dokumen', 'Nilai', 'ID persetujuan', 'Galat'];
+const CSV_HEADER = ['Waktu', 'Orang', 'Channel', 'Token', 'Tool', 'Risiko', 'Keputusan', 'Cara', 'Status HTTP', 'Nomor dokumen', 'ID dokumen', 'Nilai', 'ID persetujuan', 'Galat', 'Alamat IP', 'Jumlah baris'];
 const CSV_BATCH = 500;
 
 /** Every call the filter finds, read in batches, so nothing is cut off. */
@@ -352,6 +362,7 @@ async function sendCallsCsv(res: Response, where: Prisma.McpCallLogWhereInput): 
     res.write(rows.map((r) => line([
       `${businessDayOf(r.createdAt)} ${clock(r.createdAt)}`, r.actorName, r.channel, r.tokenName, r.tool, r.risk, r.decision, r.mode, r.httpStatus,
       r.docNumber, r.docId, r.amount === null ? (r.amountUnknown ? 'tidak diketahui' : null) : Number(r.amount), r.approvalId, r.error,
+      r.clientIp, r.rowCount,
     ])).join(''));
     rows = rows.length < CSV_BATCH ? [] : await callRows(where, { take: CSV_BATCH, skip: 1, cursor: { id: rows[rows.length - 1].id } });
   }

@@ -103,6 +103,7 @@ const TYPE_META: Record<string, { key: TypeKey; tone: StatusTone; icon: LucideIc
   document_expiring: { key: 'document_expiring', tone: 'warning', icon: CalendarClock },
   rental_expiring: { key: 'rental_expiring', tone: 'warning', icon: CalendarClock },
   aira_daily_summary: { key: 'aira_daily_summary', tone: 'info', icon: Bot },
+  aira_monitor: { key: 'aira_monitor', tone: 'warning', icon: Bot },
   system: { key: 'system', tone: 'neutral', icon: Info },
 };
 

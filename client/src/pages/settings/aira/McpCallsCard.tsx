@@ -7,7 +7,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Download } from 'lucide-react';
 import api from '@/lib/api';
 import { airaDocumentLink } from '@/lib/airaDocumentLink';
-import { formatDateTime, formatRupiah } from '@/lib/format';
+import { formatDateTime, formatNumber, formatRupiah } from '@/lib/format';
 import { decisionViewer } from '@/components/approvals/decision-access';
 import { Button } from '@/components/ui/button';
 import { CALL_DECISIONS, DECISION_TONE, decisionLabel, type CallDecision } from '@/lib/mcpEndpoint';
@@ -44,6 +44,9 @@ interface CallRow {
   amountUnknown: boolean;
   /** langsung = at once; persetujuan = after, or waiting for, an approval; null = nothing ran. */
   mode: 'langsung' | 'persetujuan' | null;
+  clientIp: string | null;
+  /** Rows a read tool handed to the agent. */
+  rowCount: number | null;
 }
 
 const FILTERS = ['decision', 'tokenId', 'actor', 'startDate', 'endDate', 'posted', 'summary'] as const;
@@ -129,6 +132,7 @@ export function McpCallsCard() {
           <div className="min-w-0">
             <p className="truncate">{row.original.actorName ?? <span className="text-muted-foreground">—</span>}</p>
             {row.original.channel && <p className="truncate text-xs text-muted-foreground">{t('mcp.calls.via', { channel: row.original.channel })}</p>}
+            {row.original.clientIp && <p className="truncate text-xs text-muted-foreground">{t('mcp.calls.from', { ip: row.original.clientIp })}</p>}
           </div>
         ),
       },
@@ -139,6 +143,7 @@ export function McpCallsCard() {
         cell: ({ row }) => (
           <div className="min-w-0">
             <p className="truncate font-mono">{row.original.tool}</p>
+            {row.original.rowCount !== null && <p className="text-muted-foreground">{t('mcp.calls.rows', { count: row.original.rowCount, total: formatNumber(row.original.rowCount) })}</p>}
             {row.original.error && <p className="mt-0.5 whitespace-normal break-words text-danger-text">{row.original.error}</p>}
           </div>
         ),

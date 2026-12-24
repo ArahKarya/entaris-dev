@@ -2,7 +2,7 @@
 // eksekusi langsung / antrian approval) → catat riwayat. Selalu mengembalikan CallToolResult
 // (kegagalan = isError dengan teks Indonesia), tidak pernah melempar ke transport.
 
-import type { McpToken, Prisma } from '@prisma/client';
+import type { McpCallLog, McpToken, Prisma } from '@prisma/client';
 import { logger } from '../lib/logger';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { getTool } from '../ai/registry';
@@ -24,17 +24,19 @@ import { nextStepsFor } from './nextSteps';
 import { ownPressAnswer } from './ownPressAnswer';
 import { IDEMPOTENT_REPLAY } from './resentCalls';
 import { effectiveUserTier } from './policy';
-import { postedFacts, type PostedFacts } from './postedFacts';
+import { closedAsRecorded, postedFacts, type PostedFacts } from './postedFacts';
 import { buildPreview } from './preview';
-import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
+import { isUncertainFailure, pendingApproval, queueToolCall, forwardedRequestOf } from './queue';
 import { requestNow } from './requestFate';
-import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { formatHandlerResult, type AgentResult, rowsIn } from './resultFormat';
 import { neutralizeDeep } from './resultSource';
+import { RESULT_KEPT_DAYS } from './callRetention';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
 import { allowedToolsFor, asksDocumentApproval, decideCall, describedToolsFor, isGroupLimited, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
 import { entarisLink } from '../services/approvalGate';
+import { businessDayOf } from '../utils/businessDate';
 import { BusinessError } from '../utils/errors';
 import { HUMAN_ONLY } from './constants';
 
@@ -55,6 +57,8 @@ interface Outcome {
   card?: CardHint;
   /** Document a successful write recorded (call history, daily summary). */
   facts?: PostedFacts;
+  /** Rows a read tool handed to the agent. */
+  rowCount?: number;
   /** id baris mcp_call_logs bila sudah ditulis runDomainTool. */
   logId?: string;
 }
@@ -163,6 +167,8 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
       error: out.error,
       ref,
       card: out.card as unknown as Prisma.InputJsonValue | undefined,
+      clientIp: ctx.clientIp,
+      rowCount: out.rowCount,
     });
   }
   if (callId && out.facts) await recordFacts({ id: callId }, out.facts);
@@ -303,6 +309,31 @@ function withFields(result: AgentResult, fields: Record<string, unknown>): Agent
 
 const withGroupNote = (result: AgentResult): AgentResult => (result.isError ? result : withFields(result, { ringkasan_grup: GROUP_NOTE }));
 
+/** What the history still knows of an answer whose text was removed (mcp/callRetention.ts), so the agent does not take the repeat for a new call. */
+async function forgottenAnswer(row: McpCallLog): Promise<Record<string, unknown>> {
+  const day = businessDayOf(row.createdAt);
+  const gone = `Isi jawabannya hanya disimpan ${RESULT_KEPT_DAYS} hari; baca datanya dengan tool baca. Untuk transaksi baru pakai idempotencyKey baru.`;
+  if (row.httpStatus === 202) {
+    // The route made a request for approval of the document and recorded nothing.
+    const approvalId = (row.decision === 'queued' && row.approvalId && (await forwardedRequestOf(row.approvalId))) || row.approvalId;
+    return {
+      ok: true, status: 202, data: { pendingApproval: true }, diteruskan_ke_persetujuan: true, ...(approvalId ? { approvalId } : {}),
+      keterangan: `Panggilan ini pada ${day} diteruskan ke persetujuan dokumen dan tidak dijalankan lagi: datanya belum tercatat sampai permintaan itu disetujui. Periksa dengan ${APPROVAL_LIST_TOOL} apakah sudah disetujui atau ditolak. ${gone}`,
+    };
+  }
+  if (closedAsRecorded(row) && (row.httpStatus ?? 500) >= 300) {
+    return { ok: true, status: 200, data: null, keterangan: `Panggilan pada ${day} ini sudah diperiksa di Entaris dan dinyatakan sudah tercatat; tidak dijalankan lagi. ${gone}` };
+  }
+  const queued = row.decision === 'queued' && row.httpStatus === null; // a status = approved and carried out since
+  return {
+    ok: true,
+    status: row.httpStatus ?? (queued ? 'pending_approval' : 200),
+    data: row.docId || row.docNumber ? { id: row.docId, nomor: row.docNumber } : null,
+    ...(row.approvalId ? { approvalId: row.approvalId } : {}),
+    keterangan: `Panggilan ini sudah ${queued ? 'diajukan untuk disetujui' : 'dijalankan'} pada ${day} dan tidak dijalankan lagi. ${gone}`,
+  };
+}
+
 /** Answer to a key that was used before. Nothing runs. */
 async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, { kind: 'claimed' }>, { name, args, readTool }: { name: string; args: Record<string, unknown>; readTool: string }): Promise<Outcome> {
   if (claim.kind === 'reused') {
@@ -326,10 +357,13 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
     await settleRecorded(claim.row, { ...fate, result });
     stored = result.structured;
   }
-  const own = stored?.konfirmasi_sendiri === true ? await ownPressAnswer(String(stored.approvalId), readTool) : null;
+  const known = stored ?? (await forgottenAnswer(claim.row));
+  // Once the stored answer is gone (mcp/callRetention.ts), the request itself tells whose press it waited for.
+  const mayBeOwn = stored ? stored.konfirmasi_sendiri === true : claim.row.decision === 'queued';
+  const own = mayBeOwn && typeof known.approvalId === 'string' ? await ownPressAnswer(known.approvalId, readTool) : null;
   if (own) return withExtras(ctx, name, args, { result: own, decision: 'allowed', error: IDEMPOTENT_REPLAY });
-  const now = typeof stored?.approvalId === 'string' && claim.row.actorUserId ? await requestNow(stored.approvalId, claim.row.actorUserId) : {};
-  const body = { ...(stored ?? { ok: true }), ...now, replayed: true };
+  const now = typeof known.approvalId === 'string' && claim.row.actorUserId ? await requestNow(known.approvalId, claim.row.actorUserId) : {};
+  const body = { ...known, ...now, replayed: true };
   return { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: IDEMPOTENT_REPLAY };
 }
 
@@ -383,6 +417,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
     argsHash: hashArgs(args),
     durationMs: 0,
     ref: ctx.actor.ref ?? null,
+    clientIp: ctx.clientIp,
   };
   // What such a route records first is a request for approval, not the document.
   const readTool = (await asksDocumentApproval(ctx.actor.role, name)) ? APPROVAL_LIST_TOOL : readToolFor(tool);
@@ -478,10 +513,12 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
     }
     const decision: CallDecision = res.status === 401 || res.status === 403 ? 'denied' : res.status >= 500 ? 'error' : 'allowed';
     const { approvalId } = formatted.structured;
+    const rowCount = tool.risk === 'read' && res.ok ? rowsIn(formatted.structured.data) : undefined;
     const facts = tool.risk === 'read' ? {} : postedFacts(tool.name, args, res.status, res.body.kind === 'json' ? res.body.data : null);
     return {
       result: formatted, decision, httpStatus: res.status, error,
       ...(typeof approvalId === 'string' ? { approvalId } : {}), ...(Object.keys(facts).length ? { facts } : {}),
+      ...(rowCount === undefined ? {} : { rowCount }),
     };
   } catch (err) {
     if (err instanceof ArgsError) {

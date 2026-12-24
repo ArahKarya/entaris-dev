@@ -16,6 +16,7 @@ import { redactSecrets } from '../utils/redact';
 import { toolShape } from './args';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
+import { displayArgs } from './docLabels';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType, approvalIdempotencyKey, CONFIRM_SELF, CONFIRM_SELF_HOURS } from './constants';
@@ -245,6 +246,12 @@ export function pickRef(data: unknown): { id?: string; number?: string } {
   const number = [inner.documentNumber, inner.invoiceNumber, inner.poNumber, inner.runNumber, inner.number, inner.doNumber, inner.draftNumber]
     .find((x) => typeof x === 'string') as string | undefined;
   return { id: typeof inner.id === 'string' ? inner.id : undefined, number };
+}
+
+/** Id of the document request that the route of an approved AIRA request made (202). */
+export async function forwardedRequestOf(approvalId: string): Promise<string | undefined> {
+  const request = await prisma.approvalRequest.findUnique({ where: { id: approvalId }, select: { payload: true } });
+  return (request?.payload as QueuedToolPayload | null | undefined)?.result?.approvalId;
 }
 
 /**

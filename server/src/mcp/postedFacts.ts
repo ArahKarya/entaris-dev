@@ -199,11 +199,14 @@ export const WENT_THROUGH: Prisma.McpCallLogWhereInput = {
   ],
 };
 
+/** A person closed the call as recorded; its row may still hold the status of the failure. */
+export const closedAsRecorded = (r: { decision: string; error: string | null }): boolean => r.decision === 'allowed' && !!r.error?.endsWith(CLOSED_AS_RECORDED);
+
 /** The same as WENT_THROUGH, for a row already read. */
 export function wentThrough(r: { decision: string; httpStatus: number | null; error: string | null }): boolean {
   const ok = r.httpStatus !== null && r.httpStatus >= 200 && r.httpStatus < 300;
   if (ok) return r.httpStatus !== 202 && (r.decision === 'allowed' || r.decision === 'queued');
-  return r.decision === 'allowed' && !!r.error?.endsWith(CLOSED_AS_RECORDED);
+  return closedAsRecorded(r);
 }
 
 /** Tools that may go through without posting anything. */

@@ -42,6 +42,9 @@ export const CONTROL_TOOLS: ReadonlyMap<string, HumanOnlyLock> = new Map(
     Object.entries(CONTROL_SCREENS[option]).flatMap(([screen, tools]) => tools.map((tool) => [tool, { option, screen }] as const))),
 );
 
+/** The control tools one option leaves to people: those that decide on requests, or those that control the books. */
+export const controlToolsOf = (option: HumanOnlyOption): readonly string[] => Object.values(CONTROL_SCREENS[option]).flat();
+
 /** Arguments that make a call of another tool a control of the books: an opening balance, a system account. */
 const CONTROL_ARGS: Readonly<Record<string, HumanOnlyLock & { arg: string }>> = {
   pay_record: { arg: 'isOpeningBalance', option: 'kendali_oleh_orang', screen: '/payments' },

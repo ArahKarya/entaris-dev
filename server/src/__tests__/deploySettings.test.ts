@@ -77,8 +77,10 @@ describe('deploy settings: code = compose = examples = guides', () => {
   });
 
   it('the guides document exactly the AIRA settings the code reads', () => {
+    // The troubleshooting table lists error codes of answers, which look like settings.
+    const settingsPart = (text: string) => text.replace(/^## 7\. Pemecahan masalah$[\s\S]*?(?=^## )/m, '');
     const rows = ['PANDUAN-KLIEN-MCP.md', 'PANEL-CHAT.md'].flatMap((doc) =>
-      matches(read(`docs/ai-tools/${doc}`), /^\| `([A-Z][A-Z0-9_]+)` \|/gm),
+      matches(settingsPart(read(`docs/ai-tools/${doc}`)), /^\| `([A-Z][A-Z0-9_]+)` \|/gm),
     );
     expect(sorted(rows)).toEqual(codeNames.filter(isAiraSetting));
   });

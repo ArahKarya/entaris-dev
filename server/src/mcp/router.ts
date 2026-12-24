@@ -13,6 +13,7 @@ import { shownTools } from './listView';
 import { activeOauth, resourceMetadataUrl } from './oauth/metadata';
 import { checkRate, countWrongToken } from './rateLimit';
 import { AIRA_SWITCHES, readAiraSwitches } from '../services/airaSwitches';
+import { isServiceable } from './readiness';
 import { buildActorServer, buildAnonymousServer, isCompactMode } from './server';
 import { authenticateBearer, touchToken } from './tokenService';
 import { wellKnownNotFound } from './wellKnown';
@@ -119,8 +120,11 @@ router.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
   return next(err);
 });
 
-// Cek jangkauan tanpa auth (tidak membocorkan apa pun selain bahwa layanan hidup).
-router.get('/health', (_req, res) => res.json({ status: 'ok', service: 'entaris-mcp', transport: 'streamable-http', stateless: true }));
+// Open to anyone: whether agents can work, never why not (that is on Settings > AIRA, for admins).
+router.get('/health', async (_req, res) => {
+  const ok = await isServiceable();
+  res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'unavailable', service: 'entaris-mcp', transport: 'streamable-http', stateless: true });
+});
 
 // Stateless: tidak ada stream SSE server→klien maupun session untuk dihentikan.
 router.get('/', (_req, res) => rpcError(res, 405, -32000, 'Metode tidak didukung: endpoint MCP ini stateless, gunakan POST.', { code: 'method_not_allowed' }));
@@ -148,7 +152,7 @@ router.post('/', async (req: Request, res: Response) => {
     const { token, connection } = auth;
 
     if (!(await isAiraOn())) {
-      await recordCall({ tokenId: token.id, tool: '(gate)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: 503, durationMs: Date.now() - started, error: 'agentic_disabled' });
+      await recordCall({ tokenId: token.id, tool: '(gate)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: 503, durationMs: Date.now() - started, error: 'agentic_disabled', clientIp: req.ip });
       return rpcError(res, 503, -32002, 'Layanan AIRA sedang dinonaktifkan oleh admin (kill switch). Coba lagi nanti.', { code: 'agentic_disabled' });
     }
 
@@ -198,7 +202,7 @@ router.post('/', async (req: Request, res: Response) => {
       ? await resolveCloudActor(connection, token, hasHeaderAssertion || !!embedded || incomplete)
       : await resolveActor(headers, token, needsActor);
     if (!who.ok) {
-      await recordCall({ tokenId: token.id, tool: '(auth)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: who.status, durationMs: Date.now() - started, error: who.code });
+      await recordCall({ tokenId: token.id, tool: '(auth)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: who.status, durationMs: Date.now() - started, error: who.code, clientIp: req.ip });
       logger.warn({ token: token.name, code: who.code, ip: req.ip }, 'MCP: aktor ditolak');
       return rpcError(res, who.status, -32001, who.message, { code: who.code });
     }

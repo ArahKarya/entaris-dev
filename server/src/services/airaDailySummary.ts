@@ -15,12 +15,14 @@ import { openCallsWhere } from '../mcp/callLog';
 import { completeFacts, nothingPosted, POSTING_TOOLS, postingUnknown, WENT_THROUGH, type NamedFacts, type PostedFacts } from '../mcp/postedFacts';
 import type { QueuedToolPayload } from '../mcp/queue';
 import { clock } from '../mcp/retry';
+import { controlToolsOf } from '../mcp/toolPolicy';
 import { addDays, businessDayOf, startOfBusinessDay } from '../utils/businessDate';
 import { withAuditValues, type AuditedCall } from './airaControlAudit';
 import { BANK_TARGET, code, controlLines, CONTROL_AUDIT_TOOLS, dayText, docCode, rupiah, type ControlLine } from './airaControlText';
 import { appText, controlSection, section, telegramText, totalsSection, type SummaryLine } from './airaSummaryText';
 import { GATED_LABELS } from './approvalGate';
 import { notifyUsers } from './notificationService';
+import { activeSuperAdminIds } from './superAdmins';
 
 export const AIRA_SUMMARY_TYPE = 'aira_daily_summary';
 const SEND_HOUR = 17;
@@ -30,8 +32,9 @@ const MAX_WINDOW_MS = 7 * 24 * HOUR_MS;
 const TWIN_MS = 10 * 60_000;
 const MAX_NAME = 40;
 
-/** The 14 tools that decide on someone's request (§2.2; 13.C1a moves the control tools to mcp/toolPolicy.ts). */
-const DECISIONS: Readonly<Record<string, string>> = {
+/** The tools that decide on someone's request, and what each did. */
+const DECISIONS: ReadonlySet<string> = new Set(controlToolsOf('putusan_oleh_orang'));
+export const DECISION_TEXT: Readonly<Record<string, string>> = {
   appr_approve: 'menyetujui', appr_reject: 'menolak', appr_request_revision: 'meminta revisi',
   payreq_approve: 'menyetujui pengajuan dana', payreq_reject: 'menolak pengajuan dana', payreq_return: 'mengembalikan pengajuan dana',
   payreq_settlement_approve: 'menyetujui pertanggungjawaban', payreq_settlement_return: 'mengembalikan pertanggungjawaban',
@@ -41,7 +44,7 @@ const DECISIONS: Readonly<Record<string, string>> = {
 };
 const RECURRING: Readonly<Record<string, string>> = { rec_create: 'membuat', rec_update: 'mengubah', rec_delete: 'mematikan' };
 const FREQUENCY: Readonly<Record<string, string>> = { daily: 'harian', weekly: 'mingguan', monthly: 'bulanan', quarterly: 'triwulanan', yearly: 'tahunan' };
-const SUMMARY_TOOLS: Prisma.McpCallLogWhereInput = { tool: { in: [...new Set([...Object.keys(POSTING_TOOLS), ...CONTROL_AUDIT_TOOLS, ...Object.keys(DECISIONS), ...Object.keys(RECURRING)])] } };
+const SUMMARY_TOOLS: Prisma.McpCallLogWhereInput = { tool: { in: [...new Set([...Object.keys(POSTING_TOOLS), ...CONTROL_AUDIT_TOOLS, ...DECISIONS, ...Object.keys(RECURRING)])] } };
 /** Calls the summary tells about, for the filter of the call history (`summary=true`): they went through, wait for an approval, or nobody knows their outcome. */
 export const SUMMARY_CALLS: Prisma.McpCallLogWhereInput = {
   risk: { not: 'read' },
@@ -163,7 +166,7 @@ async function typedRequests(ids: string[]): Promise<Set<string>> {
 }
 
 async function decisionLines(done: readonly Done[], nameOf: NameOf): Promise<string[]> {
-  const calls = done.filter((d) => d.tool in DECISIONS);
+  const calls = done.filter((d) => DECISIONS.has(d.tool));
   const ids = calls.flatMap((d) => (d.tool.startsWith('appr_') && d.facts.docId ? [d.facts.docId] : []));
   const requests = new Map((await prisma.approvalRequest.findMany({
     where: { id: { in: ids } }, select: { id: true, documentType: true, documentNumber: true, amount: true, requester: { select: { fullName: true } } },
@@ -177,7 +180,7 @@ async function decisionLines(done: readonly Done[], nameOf: NameOf): Promise<str
     const number = d.facts.docNumber ?? request?.documentNumber;
     const figures = [number ? docCode(number) : null, request?.amount ? rupiah(request.amount) : null].filter(Boolean).join(', ');
     const parts = [kind, figures && typed.has(request?.id ?? '') ? `${figures} (ditulis pengaju)` : figures, request ? `diajukan ${request.requester.fullName.slice(0, MAX_NAME)}` : null].filter(Boolean);
-    return `${stamp(d.at)} ${nameOf(d.userId)}${viaApproval(d)} ${DECISIONS[d.tool]}${parts.length ? `: ${parts.join(', ')}` : ''}`;
+    return `${stamp(d.at)} ${nameOf(d.userId)}${viaApproval(d)} ${DECISION_TEXT[d.tool] ?? `memutus (${d.tool})`}${parts.length ? `: ${parts.join(', ')}` : ''}`;
   });
 }
 
@@ -344,9 +347,8 @@ export async function runAiraDailySummary(now: Date = new Date()): Promise<numbe
   if (lastEnd && lastEnd >= until) return 0;
   const from = new Date(Math.max(until.getTime() - MAX_WINDOW_MS, lastEnd?.getTime() ?? 0));
 
-  const roles = await prisma.role.findMany({ where: { isSuperAdmin: true, isActive: true }, select: { key: true } });
-  const users = await prisma.user.findMany({ where: { isActive: true, role: { in: roles.map((r) => r.key) } }, select: { id: true } });
-  if (!users.length) return 0;
+  const userIds = await activeSuperAdminIds();
+  if (!userIds.length) return 0;
   const summary = await buildAiraSummary({ from, until }, last, now);
   if (!summary) return 0;
 
@@ -354,7 +356,7 @@ export async function runAiraDailySummary(now: Date = new Date()): Promise<numbe
   const base = (process.env.APP_BASE_URL ?? '').replace(/\/+$/, '');
   const details = `\n\nRincian: Pengaturan > AIRA (MCP) > Riwayat panggilan${base ? `\n${base}${link}` : ''}`;
   return notifyUsers(prisma, {
-    userIds: users.map((u) => u.id),
+    userIds,
     type: AIRA_SUMMARY_TYPE,
     title: summary.title,
     message: summary.message + details,

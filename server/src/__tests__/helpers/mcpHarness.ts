@@ -51,6 +51,7 @@ import quotationsRouter from '../../routes/quotations';
 import reconciliationRouter from '../../routes/reconciliation';
 import purchaseOrdersRouter from '../../routes/purchaseOrders';
 import purchaseReturnsRouter from '../../routes/purchaseReturns';
+import quotationsRouter from '../../routes/quotations';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
@@ -91,7 +92,6 @@ const ROUTES: readonly ApiMount[] = [
   ['/purchase/returns', requirePerm('purchase_return'), purchaseReturnsRouter],
   ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
   ['/payments', requirePerm('payment'), paymentsRouter],
-  ['/payment-requests', anyone, paymentRequestsRouter],
   ['/reconciliation', requirePerm('reconciliation'), reconciliationRouter],
   ['/customer-deposits', requirePerm('customer_deposit'), customerDepositsRouter],
   ['/recurring', requirePerm('recurring'), recurringRouter],
@@ -116,9 +116,8 @@ const ROUTES: readonly ApiMount[] = [
   ['/ga/vehicle', requirePerm('ga_vehicle'), vehicleRouter],
   ['/ai/config', requirePerm('settings'), aiConfigRouter],
   ['/ai/mcp', requirePerm('settings'), mcpAdminRouter],
-  ['/notifications', anyone, notificationsRouter],
+  ['/notifications', open, notificationsRouter],
   ['/quotations', requirePerm('quotation'), quotationsRouter],
-  ['/settings', anyone, settingsRouter],
   ['/oauth', open, oauthConsentRouter],
   ['/users', open, usersRouter],
   ['/ai/chat', open, aiChatRouter],
