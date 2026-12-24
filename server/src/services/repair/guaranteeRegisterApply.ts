@@ -2,8 +2,8 @@
 // services and postRepairJournal, and takes a run back.
 //
 // Every row is measured by findGuaranteeRegisterDiffs before and after it is written, and rolls its batch back
-// when an account it touches would end further from the register, or when the services arrive elsewhere than
-// the plan the accountant approved.
+// when an account it touches, the counter account included, would end further from its register, or when the
+// services arrive elsewhere than the plan the accountant approved.
 import type { RootType } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { businessToday, startOfBusinessDay } from '../../utils/businessDate';
@@ -11,6 +11,7 @@ import { cancelTrail } from '../../utils/cancelClaim';
 import { businessDay, fiscalYearOn, type PeriodRef } from '../../utils/periodGuard';
 import { registerExistingGuaranteeInTx } from '../guarantees/guaranteeOpening';
 import { cancelGuaranteeInTx, recomputeGuaranteeStatusInTx } from '../guarantees/guaranteePosting';
+import { storedCutoverDay } from '../ledger/openingBalance';
 import { holdRemaps } from '../systemAccountRemap';
 import { guaranteeInputOf, lineOf } from './guaranteeLines';
 import {
@@ -20,7 +21,7 @@ import type { ApprovedRow } from './repairApproval';
 import { recordRepairItem } from './repairAudit';
 import type { RepairRunContext, RepairStep, StepResult } from './repairBatch';
 import { loadRegisterBaseline } from './repairImpact';
-import { checkRepairJournal, postRepairJournal, repairDate, voidRepairJournal } from './repairJournal';
+import { checkRepairJournal, postRepairJournal, repairDate, voidRepairJournal, type RepairJournalLine } from './repairJournal';
 import type { EffectiveLine } from './repairManifest';
 import type { ImpactRow, Tx } from './repairPlan';
 import type { UndoHandlers } from './repairUndo';
@@ -90,6 +91,7 @@ async function applyReopen(tx: Tx, { row }: ApprovedRow, id: string, ctx: Repair
 }
 
 async function applyRegister(tx: Tx, { row }: ApprovedRow, ctx: RepairRunContext): Promise<StepResult> {
+  const hadCutover = await storedCutoverDay(tx) !== null;
   const created = await registerExistingGuaranteeInTx(tx, guaranteeInputOf(lineOf(row), String(row.detail.party_id)), ctx.operatorId, ctx.now);
   const stored = [created.guaranteeAccountId, created.openingAsOf && businessDay(created.openingAsOf)].join(' from ');
   const approved = [row.detail.account_id, row.detail.counts_from].join(' from ');
@@ -97,6 +99,14 @@ async function applyRegister(tx: Tx, { row }: ApprovedRow, ctx: RepairRunContext
   await recordRepairItem(tx, ctx, {
     action: row.action, entityType: GUARANTEE_ENTITY, entityId: created.id, before: null, after: await guaranteeNow(tx, created.id), undo: { kind: 'cancel-guarantee' },
   });
+  if (!hadCutover) {
+    // Other opening balances may rest on the date by the time of an undo, so the undo names it as left. It
+    // belongs to no plan row: without an undo of its own it would keep the guarantee from being taken back.
+    const cutoverDate = await storedCutoverDay(tx);
+    await recordRepairItem(tx, { ...ctx, rowKey: undefined }, {
+      action: 'store-cutover-date', entityType: 'CompanySettings', entityId: `cutover_date ${cutoverDate}`, before: { cutoverDate: null }, after: { cutoverDate }, undo: null,
+    });
+  }
   return {};
 }
 
@@ -131,16 +141,31 @@ async function restJournal(tx: Tx, item: ApprovedRow, accountId: string, now: Da
   return input;
 }
 
+/**
+ * The decisions dry run measured the counter account, but the fingerprint of the row does not hold its
+ * register, and another row may have used the same counter since. Read after the posting, which holds both
+ * accounts: the impact of taking the lines back, turned round, is what they did.
+ */
+async function assertRegistersKept(tx: Tx, key: string, lines: readonly RepairJournalLine[], now: Date): Promise<void> {
+  const change = { lines: lines.map((l) => ({ ...l, debit: l.credit, credit: l.debit })) };
+  const back = impactOf(await loadRegisterBaseline(tx, [change], { now }), change);
+  if (worse(back.map((i) => ({ ...i, before: i.after, after: i.before })))) {
+    throw new Error(`${key}: the journal would move its counter account away from the register of that account, which changed since the dry run; make a new dry run`);
+  }
+}
+
 async function applyRest(tx: Tx, item: ApprovedRow, accountId: string, ctx: RepairRunContext): Promise<StepResult> {
   const { row } = item;
+  const journal = await restJournal(tx, item, accountId, ctx.now);
   const { journalId, entryNumber, created } = await postRepairJournal(tx, ctx, {
-    ...await restJournal(tx, item, accountId, ctx.now), kind: 'register', id: `${accountId}-${businessToday(ctx.now)}`, createdBy: ctx.operatorId,
+    ...journal, kind: 'register', id: `${accountId}-${businessToday(ctx.now)}`, createdBy: ctx.operatorId,
     narration: `penyesuaian akun ${row.detail.accounts} ke register uang jaminan (${ctx.approvalRef})`,
   });
   if (!created) throw new Error(`${row.key}: ${entryNumber} adjusted this account today already`);
   // The posting holds the account row now, as a registration does: what came in since the plan was read shows here.
   const { rest } = await restOf(tx, item, accountId);
   if (!rest.isZero()) throw new Error(`${row.key}: the difference changed while the run was writing, ${rest.toFixed(2)} would be left; make a new dry run`);
+  await assertRegistersKept(tx, row.key, journal.lines, ctx.now);
   await recordRepairItem(tx, ctx, {
     action: row.action, entityType: 'JournalEntry', entityId: journalId, before: null, after: { status: 'Submitted' }, undo: { kind: 'void-journal' },
   });

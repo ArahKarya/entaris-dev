@@ -4,14 +4,16 @@
 //   SET-<settlement id>  settled before the deposit; only reported
 //   REG-<ref>            a guarantee from before the cut-over date the accountant names (guaranteeLines.ts),
 //                        registered without a journal within the balance nobody registered
+//   DONE-<ref>           such a line that is in the register already. A key of its own: a row that is written
+//                        leaves the plan, which is how a resumed run knows the ones it wrote before it stopped
 //   GL-<account id>      what is left of the difference of an account once the REG- rows are written; posted
-//                        only when the accountant says so
+//                        only when the accountant says so (when it arose: guaranteeOrigin.ts)
 // Status and registration touch no journal and no ledger row, so a closed year keeps every row of its own.
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { businessToday, startOfBusinessDay } from '../../utils/businessDate';
 import { BusinessError } from '../../utils/errors';
-import { FISCAL_YEAR_MISSING, businessDay, fiscalYearOn, fiscalYearRange } from '../../utils/periodGuard';
+import { FISCAL_YEAR_MISSING, businessDay, fiscalYearOn } from '../../utils/periodGuard';
 import type { RawAuditRow } from '../audit/registersAuditTypes';
 import { guaranteesSql } from '../audit/registersAuditMoneySql';
 import { UNKNOWN_ACCOUNT, loadGuaranteeFacts, registerPerAccount, type GuaranteeFacts } from '../guarantees/guaranteeAsOf';
@@ -22,9 +24,9 @@ import { GUARANTEE_ROUNDING_LIMIT, sumSettled } from '../guarantees/guaranteePos
 import { findGuaranteeRegisterDiffs, type GuaranteeRegisterDiff } from '../guarantees/guaranteeRegisterCheck';
 import { loadPartyCandidates, matchPartyCode, type PartyLite } from '../journalImportParties';
 import { peekCutoverDate } from '../ledger/openingBalance';
-import { loadRoleTrail, type RoleTrail } from '../ledger/roleAccountTrail';
-import { mappedAccount } from '../systemAccounts';
+import { loadRoleTrail } from '../ledger/roleAccountTrail';
 import { exactKey, guaranteeInputOf, looseKey, type GuaranteeLine } from './guaranteeLines';
+import { opensLater, originOf, type Origin, type RegisterState } from './guaranteeOrigin';
 import { loadRegisterBaseline, registerImpactOf, worsens, type RegisterBaseline, type RegisterChange } from './repairImpact';
 import { repairDate, type RepairJournalLine } from './repairJournal';
 import { periodStatusNoLock, rowFingerprint, type ImpactRow, type PeriodStatus, type RepairPlanRow, type Tx } from './repairPlan';
@@ -33,6 +35,7 @@ export const GUARANTEE_SCRIPT = 'e11-guarantee-register';
 export const STATUS_KEY = 'UJ-';
 export const EARLY_KEY = 'SET-';
 export const LINE_KEY = 'REG-';
+export const DONE_KEY = 'DONE-';
 export const GL_KEY = 'GL-';
 
 /** The accounts of a test; the command line covers the whole register. */
@@ -144,6 +147,8 @@ async function knownOf(tx: Tx, partyIds: readonly string[]): Promise<Known[]> {
   });
 }
 
+const ALREADY_REGISTERED = 'already-registered';
+
 interface Verdict { cls: 'review' | 'handled-elsewhere'; cause: string; reason: string }
 const review = (cause: string, reason: string): Verdict => ({ cls: 'review', cause, reason });
 
@@ -151,7 +156,7 @@ const review = (cause: string, reason: string): Verdict => ({ cls: 'review', cau
 function duplicateOf(line: GuaranteeLine, identities: ReadonlyMap<string, { exact: string; loose: string }>, known: readonly Known[]): Verdict | null {
   const own = identities.get(line.ref)!;
   const registered = known.find((k) => k.exact === own.exact);
-  if (registered) return { cls: 'handled-elsewhere', cause: 'already-registered', reason: `registered as ${registered.number}` };
+  if (registered) return { cls: 'handled-elsewhere', cause: ALREADY_REGISTERED, reason: `registered as ${registered.number}` };
   const others = [...identities].filter(([ref]) => ref !== line.ref);
   const twice = others.filter(([, o]) => o.exact === own.exact).map(([ref]) => ref);
   if (twice.length > 0) return review('listed-twice', `the same guarantee as ref ${twice.join(', ')}: take one line out, or tell them apart by project or reference`);
@@ -174,7 +179,7 @@ async function checkLine(tx: Tx, line: GuaranteeLine, party: PartyLite, pending:
 function lineRow(line: GuaranteeLine, party: PartyLite | null, verdict: Verdict): PlannedLine {
   const { cls, cause, reason } = verdict;
   return { row: {
-    ...NOT_WRITTEN, key: `${LINE_KEY}${line.ref}`, cls, action: 'register', cause, amount: money(line.amount), fiscalYear: null, yearClosed: false,
+    ...NOT_WRITTEN, key: `${cause === ALREADY_REGISTERED ? DONE_KEY : LINE_KEY}${line.ref}`, cls, action: 'register', cause, amount: money(line.amount), fiscalYear: null, yearClosed: false,
     fingerprint: rowFingerprint(cls, 'register', [line, cause]), detail: { ...line, party_name: party?.name ?? null, document: line.ref, date: line.deposit_date, reason },
   } };
 }
@@ -216,13 +221,16 @@ async function registerRow(tx: Tx, line: GuaranteeLine, party: PartyLite, checke
     return lineRow(line, party, review('register-worsens', `account ${heldBy.accountNumber} would end further from the register: sweep the former role accounts (Settings > System Accounts) and plan again`));
   }
   const year = await fiscalYearOn(tx, startOfBusinessDay(openingDay));
+  const cutover = await peekCutoverDate(tx);
   return { facts, row: {
     ...NOT_WRITTEN, key: `${LINE_KEY}${line.ref}`, cls: 'repair', action: 'register', cause: 'unregistered', amount: money(line.amount), impact,
     fiscalYear: year?.name ?? null, yearClosed: false,
-    fingerprint: rowFingerprint('repair', 'register', [line, party.id, account.id, openingDay, year?.id]),
+    fingerprint: rowFingerprint('repair', 'register', [line, party.id, account.id, openingDay, year?.id, cutover.day]),
     detail: {
       ...line, party_id: party.id, party_name: party.name, document: line.ref, date: line.deposit_date, accounts: `${account.accountNumber} ${account.name}`,
       account_id: account.id, counts_from: openingDay, posting_day: businessToday(now),
+      // The first registration stores the date for the whole company, and an undo leaves it there.
+      cutover_date: cutover.day, ...(cutover.stored ? {} : { stores_cutover_date: cutover.day }),
     },
   } };
 }
@@ -234,55 +242,15 @@ export async function accountDiffs(tx: Tx, asOf: string): Promise<Map<string, Gu
   return new Map((await findGuaranteeRegisterDiffs(tx, { asOf })).map((d) => [d.accountId, d]));
 }
 
-/**
- * What the ledger holds on the account at the end of `day` for guarantees that count from a later day only:
- * those registered after the cut-over year was closed. When a role move carried the balance over in between,
- * it is looked for on the later account, and the period of the difference is not recognized then.
- */
-const opensLater = (facts: readonly GuaranteeFacts[], accountId: string, day: string): Decimal => facts
-  .filter((g) => g.isOpening && !g.deposit.isCancelled && g.guaranteeAccountId === accountId && g.deposit.day > day)
-  .reduce((sum, g) => sum.plus(g.deposit.amount), ZERO);
-
-interface RegisterState { facts: readonly GuaranteeFacts[]; pending: readonly GuaranteeFacts[]; trail: RoleTrail }
-
-/** The part of the difference on `day` that the planned registrations explain. */
+/** The part of the difference at the end of `day` that the planned registrations explain. */
 const plannedOn = ({ pending, trail }: RegisterState, accountId: string, day: string): Decimal =>
-  (registerPerAccount(pending, trail, day).get(accountId)?.register ?? ZERO).plus(opensLater(pending, accountId, day));
+  (registerPerAccount(pending, trail, day).get(accountId)?.register ?? ZERO).plus(opensLater(pending, trail, accountId, day));
 
-async function restOn(tx: Tx, state: RegisterState, accountId: string, day: string): Promise<Decimal> {
-  const difference = (await accountDiffs(tx, day)).get(accountId)?.difference ?? ZERO;
-  return dec(difference).minus(plannedOn(state, accountId, day)).minus(opensLater(state.facts, accountId, day));
-}
-
-/** restOn today, from the amount a plan row holds back for its registrations. */
+/** What is left of the difference of an account today; `planned`: the part held back for the registrations of the plan. */
 export async function restNow(tx: Tx, accountId: string, today: string, planned: Decimal): Promise<{ rest: Decimal; note: string | null }> {
   const diff = (await accountDiffs(tx, today)).get(accountId);
-  const rest = dec(diff?.difference ?? 0).minus(planned).minus(opensLater(await loadGuaranteeFacts(tx), accountId, today));
+  const rest = dec(diff?.difference ?? 0).minus(planned).minus(opensLater(await loadGuaranteeFacts(tx), await loadRoleTrail(tx, 'PROJECT_GUARANTEE'), accountId, today));
   return { rest, note: diff?.note ?? null };
-}
-
-interface Origin { from: 'opening' | 'closed-year' | 'open-year' | 'several-periods'; year: string | null; closed: boolean; counter: string | null }
-
-/**
- * When the rest arose, with the counter account that follows from it: opening equity when it was there on the
- * cut-over date, retained earnings when it came in the closed years since (question #17). None is proposed for
- * the open years, where the wrong journal can still be cancelled, or when it arose in parts.
- */
-async function originOf(tx: Tx, state: RegisterState, accountId: string, rest: Decimal, today: string): Promise<Origin> {
-  const yearOf = (day: string) => fiscalYearOn(tx, startOfBusinessDay(day));
-  const cutover = (await peekCutoverDate(tx)).day;
-  const opened = await restOn(tx, state, accountId, cutover);
-  if (opened.equals(rest)) {
-    const year = await yearOf(cutover);
-    return { from: 'opening', year: year?.name ?? null, closed: year?.isClosed ?? false, counter: (await mappedAccount(tx, 'OPENING_EQUITY')).accountNumber };
-  }
-  const lastClosed = (await tx.fiscalYear.findMany({ where: { isClosed: true } })).map((y) => fiscalYearRange(y).endDay).filter((d) => d >= cutover && d < today).sort().at(-1);
-  const latest = lastClosed ? await restOn(tx, state, accountId, lastClosed) : opened;
-  if (lastClosed && latest.equals(rest) && opened.isZero()) {
-    return { from: 'closed-year', year: (await yearOf(lastClosed))?.name ?? null, closed: true, counter: (await mappedAccount(tx, 'RETAINED_EARNINGS')).accountNumber };
-  }
-  if (latest.isZero()) return { from: 'open-year', year: (await yearOf(today))?.name ?? null, closed: false, counter: null };
-  return { from: 'several-periods', year: null, closed: false, counter: null };
 }
 
 const NOTE_ROW: Readonly<Record<NonNullable<GuaranteeRegisterDiff['note']>, Verdict>> = {
@@ -292,6 +260,7 @@ const NOTE_ROW: Readonly<Record<NonNullable<GuaranteeRegisterDiff['note']>, Verd
 };
 const REST_REASON: Readonly<Record<Origin['from'], string>> = {
   opening: 'in the opening balance', 'closed-year': 'from the closed years', 'several-periods': 'it arose in several periods: name a counter account',
+  unknown: 'the period it arose in is not known, it may be a closed one (retained earnings): look it up and name a counter account',
   'open-year': 'from an open year: cancel the journal that caused it and enter the deposit or settlement in the menu, or name a counter account',
 };
 const NAME_FIRST = '; a balance nobody registered can be named with --guarantees, a journal takes it off the account for good';
@@ -316,7 +285,7 @@ async function restRow(tx: Tx, diff: GuaranteeRegisterDiff, state: RegisterState
     return { ...NOT_WRITTEN, ...base, cls, cause, amount: diff.difference, fingerprint: rowFingerprint(cls, cause, [accountId, diff.difference]), detail: { ...detail, reason } };
   }
   const planned = plannedOn(state, accountId, day);
-  const rest = await restOn(tx, state, accountId, day);
+  const { rest } = await restNow(tx, accountId, day, planned);
   if (rest.isZero()) return null;
   const origin = await originOf(tx, state, accountId, rest, day);
   const at = await loadRegisterBaseline(tx, [{ lines: [{ accountId }] }], { now });
@@ -341,6 +310,7 @@ export async function planGuaranteeRegister(tx: Tx, lines: readonly GuaranteeLin
   const open = planned.filter(({ row }) => row.cls === 'review').map(({ row }) => row.key);
   const state: RegisterState = {
     facts: await loadGuaranteeFacts(tx), pending: planned.flatMap((p) => (p.facts ? [p.facts] : [])), trail: await loadRoleTrail(tx, 'PROJECT_GUARANTEE'),
+    shared: new Set((await tx.systemAccountMapping.findMany({ where: { role: { not: 'PROJECT_GUARANTEE' } }, select: { accountId: true } })).map((m) => m.accountId)),
   };
   const today = await periodStatusNoLock(tx, [{ date: repairDate({ now }) }]);
   const rests: RepairPlanRow[] = [];

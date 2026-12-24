@@ -7,10 +7,13 @@
  * - Two lines above the balance: the second is refused, and the rest of the account waits until it is corrected.
  * - Completed with something left: open again, no journal; a remainder of Rp 1 is rounded off in the menu.
  * - Paid from the cut-over date on, on a shared account, named twice or registered already: not written.
- * - What is left of an account: by the period it arose in, posted on decision only.
+ * - What is left of an account: by the period it arose in, posted on decision only. Closed years before the
+ *   cut-over date and a role move since do not hide that period.
+ * - A row that would take an account, or the counter account, away from its register: review, or rolled back.
+ * - A run that stopped is resumed; a cut-over date the run stored is named as left by the undo.
  * - A closed year keeps every row, one of an open journal stamped with that year included.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -25,7 +28,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 import projectGuaranteesRouter from '../../routes/projectGuarantees';
 import systemAccountsRouter from '../../routes/systemAccounts';
 import { guaranteeRegisterScript } from '../../scripts/repair/e11-guarantee-register';
-import type { RepairScript } from '../../scripts/repair/lib/repairCli';
+import { runRepairCli, type RepairRunAudit, type RepairScript } from '../../scripts/repair/lib/repairCli';
 import type { RawAuditRow } from '../../services/audit/registersAuditTypes';
 import { guaranteesSql } from '../../services/audit/registersAuditMoneySql';
 import { registerExistingGuaranteeInTx } from '../../services/guarantees/guaranteeOpening';
@@ -34,6 +37,7 @@ import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { LINE_COLUMNS, type GuaranteeLine } from '../../services/repair/guaranteeLines';
+import { startRun } from '../../services/repair/repairAudit';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
@@ -79,6 +83,7 @@ interface World extends RegisterWorld {
   account: string;
   customerName: string;
   retained: string;
+  yearName: string;
   script: RepairScript;
   /** Register differences before the fixture. */
   before: RegisterSnapshot;
@@ -104,7 +109,7 @@ async function inWorld(year: number, fn: (tx: Tx, w: World) => Promise<void>, { 
       await setCutoverDay(tx, `${year}-01-01`);
       const account = base.registers.guarantee.id;
       const w: World = {
-        ...base, retained, account, today, now: new Date(`${today}T03:00:00Z`), script: guaranteeRegisterScript({ accountIds: [account] }),
+        ...base, retained, yearName: (await tx.fiscalYear.findUniqueOrThrow({ where: { id: base.fy.id } })).name, account, today, now: new Date(`${today}T03:00:00Z`), script: guaranteeRegisterScript({ accountIds: [account] }),
         customerName: (await tx.party.findUniqueOrThrow({ where: { id: base.customer.id } })).name, before: await registerDifferences(tx, today, ['guarantees']),
       };
       await fn(tx, w);
@@ -130,6 +135,34 @@ const book = (tx: Tx, w: World, at: string, amount: number, accountId = w.accoun
   const value = Math.abs(amount) * JT;
   return postReportJournal(tx, w, { at, accountRule: DOCUMENT_RULE, lines: [{ accountId: debit, debit: value }, { accountId: credit, credit: value }] });
 };
+
+/** The role moves to `to` and takes its balance along, through the settings page on `day`. */
+async function moveRole(w: World, to: string, day: string): Promise<void> {
+  clockAt(day);
+  const moved = await callRoute(systemAccountsRouter, 'put', '/', {
+    userId: w.userId, role: 'Admin', body: { mappings: [{ role: 'PROJECT_GUARANTEE', accountId: to }], transferBalance: true, reason: 'Pindah akun jaminan' },
+  });
+  expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+}
+
+/** No cut-over date is stored and every year before `openYear` is closed, so the date is derived as its first day. */
+async function deriveCutover(tx: Tx, openYear: number): Promise<void> {
+  await tx.$executeRaw`UPDATE company_settings SET cutover_date = NULL`;
+  await tx.$executeRaw`UPDATE fiscal_years SET is_closed = true, closed_at = now() WHERE end_date < ${new Date(`${openYear}-01-01`)}`;
+}
+
+/** Takes what is left on the former accounts of the role to its account of today. */
+async function sweep(w: World): Promise<void> {
+  const swept = await callRoute(systemAccountsRouter, 'post', '/:role/sweep', {
+    params: { role: 'PROJECT_GUARANTEE' }, body: { reason: 'Sisa akun bekas peran' }, userId: w.userId, role: 'Admin',
+  });
+  expect(swept.status, JSON.stringify(swept.body)).toBe(200);
+}
+
+async function cancelDeposit(tx: Tx, id: string): Promise<void> {
+  const canceller = await createCapUser(tx, ['doc.cancel']);
+  expect((await callRoute(projectGuaranteesRouter, 'patch', '/:id/cancel', { ...canceller, params: { id }, body: { reason: 'Salah input' } })).status).toBe(200);
+}
 
 const settle = (w: World, id: string, date: string, returnAmount: number, more: Record<string, unknown> = {}) =>
   callRoute(projectGuaranteesRouter, 'post', '/:id/settle', { userId: w.userId, params: { id }, body: { date, returnAmount, returnAccountId: w.accounts.cash.id, ...more } });
@@ -160,7 +193,7 @@ const plan = (tx: Tx, w: World, guarantees: string | null = null, decisions: Dec
   runRepairInTx(w.script, { mode: 'dry-run', ...input(w, guarantees, decisions) }, tx);
 const apply = (tx: Tx, w: World, approved: DryRunResult, batchSize?: number) => runRepairInTx(w.script, { mode: 'apply', now: w.now, approved, batchSize }, tx);
 const rowOf = ({ plan: { rows } }: DryRunResult, key: string) => rows.find((r) => r.key === key);
-const causes = ({ plan: { rows } }: DryRunResult) => rows.map((r) => [r.key.replace(/-.*/, r.key.startsWith('REG-') ? r.key.slice(3) : ''), r.cls, r.cause]);
+const causes = ({ plan: { rows } }: DryRunResult) => rows.map((r) => [/^(REG|DONE)-/.test(r.key) ? r.key : r.key.replace(/-.*/, ''), r.cls, r.cause]);
 const statuses = (run: { outcomes: { status: string }[] }) => run.outcomes.map((o) => o.status);
 
 const balanceOf = async (tx: Tx, w: World, id: string) => Number((await accountBalancesAsOf(tx, w.today, { accountIds: [id] })).get(id)?.balance ?? 0) / JT;
@@ -207,7 +240,7 @@ d('guarantees from before the cut-over date', () => {
       expect([await journalCount(tx, w), await balanceOf(tx, w, w.accounts.cash.id)]).toEqual([journals, 0]);
       await assertRepairIdempotent(w.script, named, tx);
       const again = await plan(tx, w, file);
-      expect(causes(again)).toEqual([['REG-A', 'handled-elsewhere', 'already-registered']]);
+      expect(causes(again)).toEqual([['DONE-A', 'handled-elsewhere', 'already-registered']]);
 
       const { id } = await tx.projectGuarantee.findFirstOrThrow({ where: { partyId: w.customer.id, status: 'Disetor' } });
       expect((await settle(w, id, w.today, 200 * JT)).body).toMatchObject({ outstanding: 0, status: 'Selesai' });
@@ -271,7 +304,7 @@ d('guarantees from before the cut-over date', () => {
       const file = linesFile({ ...a, not_a_duplicate: 'yes' }, { ...other, not_a_duplicate: 'yes' });
       expect(statuses(await apply(tx, w, await plan(tx, w, file), 1))).toEqual(['applied', 'applied']);
       await assertRepairIdempotent(w.script, input(w, file), tx);
-      expect(causes(await plan(tx, w, file)).slice(1)).toEqual([['REG-A', 'handled-elsewhere', 'already-registered'], ['REG-B', 'handled-elsewhere', 'already-registered']]);
+      expect(causes(await plan(tx, w, file))).toEqual([['DONE-A', 'handled-elsewhere', 'already-registered'], ['DONE-B', 'handled-elsewhere', 'already-registered'], ['GL', 'review', 'from-opening']]);
       // The same one under another name, against what is registered now.
       const third = lineOf(w, { ref: 'C', project_name: 'IT-A2 Gudang Baru', amount: String(50 * JT) });
       expect(rowOf(await plan(tx, w, linesFile(third)), 'REG-C')).toMatchObject({ cause: 'looks-registered', detail: { reason: expect.stringContaining('UJ-') } });
@@ -316,6 +349,77 @@ d('guarantees from before the cut-over date', () => {
       await closeFixtureYear(tx, w.fy.id);
       await expect(runRepairInTx(w.script, { mode: 'undo', now: w.now, runId }, tx)).rejects.toThrow('sudah ditutup');
       expect(await diff(tx, w)).toBe(0);
+    });
+  }, T);
+
+  it('that takes the account further from the register today is review, each line after the ones before it (i)', async () => {
+    await inWorld(Y, async (tx, w) => {
+      // The service weighs the whole ledger: a journal dated later in the year brings back what is missing today.
+      await book(tx, w, `${Y}-01-01`, 200);
+      await book(tx, w, `${Y}-02-01`, -110);
+      await book(tx, w, `${Y}-12-01`, 110);
+      expect(await diff(tx, w)).toBe(90);
+      const worsens = async (...lines: Partial<GuaranteeLine>[]) => {
+        const { plan: { rows } } = await plan(tx, w, linesFile(...lines));
+        return rows.map((r) => [r.key.replace(w.account, ''), r.cls, r.cause, r.choices ?? null, r.detail.reason ?? null]);
+      };
+      const line = (ref: string, amount: number) => lineOf(w, { ref, project_name: `IT-A2 ${ref}`, amount: String(amount * JT), not_a_duplicate: 'yes' });
+      const refused = expect.stringContaining('would end further from the register');
+      const open = expect.stringContaining('correct these lines');
+      // 90 -> -110 on its own; after the first 100 the second one makes -10 -> -110.
+      expect(await worsens(line('A', 200))).toEqual([['GL-', 'review', 'lines-open', null, open], ['REG-A', 'review', 'register-worsens', null, refused]]);
+      expect(await worsens(line('A', 100), line('B', 100))).toEqual([
+        ['GL-', 'review', 'lines-open', null, open], ['REG-A', 'repair', 'unregistered', null, null], ['REG-B', 'review', 'register-worsens', null, refused],
+      ]);
+      // 150 is nearer (90 -> -60), but a journal over the 60 left would make 150 of the 90 until the line is written.
+      expect(await worsens(line('A', 150))).toEqual([
+        ['GL-', 'review', 'register-worsens', null, expect.stringContaining('write the other rows')], ['REG-A', 'repair', 'unregistered', null, null],
+      ]);
+    });
+  }, T);
+
+  it('registered before the run stopped: a resume counts it as written, not as changed', async () => {
+    await inWorld(Y, async (tx, w) => {
+      await book(tx, w, `${Y}-01-01`, 200);
+      const operator = await createCapUser(tx, [], { perms: { audit: 'view' } });
+      const file = (name: string) => path.join(dir, `resume-${name}`);
+      const lines = linesFile(lineOf(w, { amount: String(150 * JT) }), lineOf(w, { ref: 'B', project_name: 'IT-A2 Jalan', amount: String(50 * JT) }));
+      const cli = async (script: RepairScript, argv: string[], audit?: RepairRunAudit) => {
+        const text: string[] = [];
+        return { code: await runRepairCli(script, ['--guarantees', lines, ...argv], { now: () => w.now, log: (l) => text.push(l), audit }), text: text.join('\n') };
+      };
+      const dry = await cli(w.script, ['--out', file('plan.csv')]);
+      expect(dry.code, dry.text).toBe(0);
+      const { approvalHash } = JSON.parse(readFileSync(file('plan.manifest.json'), 'utf8')) as { approvalHash: string };
+      const args = [
+        '--apply', '--approved-plan', file('plan.manifest.json'), '--approved-hash', approvalHash.slice(0, 12), '--approved-by', 'Akuntan Uji',
+        '--approval-ref', 'MEMO-UJI-1', '--operator-user', operator.role, '--batch-size', '1',
+      ];
+
+      // The process dies at REG-B, and at the first resume before it writes the end of the run.
+      const killed: RepairRunAudit = { startRun, endRun: async () => undefined };
+      const { step } = w.script;
+      const dying: RepairScript = { ...w.script, step: { ...step, apply: async (t, item, ctx) => {
+        if (item.row.key === 'REG-B') throw new Error('proses mati');
+        return step.apply(t, item, ctx);
+      } } };
+      const first = await cli(dying, [...args, '--out', file('1.csv')], killed);
+      expect(first, first.text).toMatchObject({ code: 2, text: expect.stringContaining('proses mati') });
+      const runId = /Run ([0-9a-f-]{36}): /.exec(first.text)?.[1] ?? '';
+      expect(await active(tx, w)).toHaveLength(1);
+
+      const second = await cli(w.script, [...args, '--resume', runId, '--out', file('2.csv')], killed);
+      expect(second.text).toContain('changed since (1): REG-A');
+      expect(second.text).not.toContain('Changed since the plan');
+      expect(await active(tx, w)).toHaveLength(2);
+      // Everything is written; 3 would send the operator back for a new memo. 1: the lines are listed as registered.
+      const third = await cli(w.script, [...args, '--resume', runId, '--out', file('3.csv')]);
+      expect(third.code, third.text).toBe(1);
+      expect(third.text).toContain('changed since (2): REG-A, REG-B');
+      expect(third.text).not.toContain('Changed since the plan');
+      expect(readFileSync(file('3.csv'), 'utf8')).not.toContain('changed-since-plan');
+      expect((await active(tx, w)).map((g) => Number(g.amount) / JT)).toEqual([150, 50]);
+      await registersMatch(tx, w);
     });
   }, T);
 });
@@ -411,6 +515,133 @@ d('what is left of the guarantee account', () => {
     }, { nextYear: true });
   }, T);
 
+  it('of a closed year before the cut-over date goes to retained earnings too, its opening journals to opening equity (e, f)', async () => {
+    await inWorld(CLOSED, async (tx, w) => {
+      await postReportJournal(tx, w, {
+        at: `${CLOSED}-01-01`, sourceType: 'OPENING', accountRule: DOCUMENT_RULE,
+        lines: [{ accountId: w.account, debit: 5 * JT }, { accountId: w.accounts.capital.id, credit: 5 * JT }],
+      });
+      await deriveCutover(tx, CLOSED + 1);
+      const key = `GL-${w.account}`;
+      const [equity, retained] = [(await mappedAccount(tx, 'OPENING_EQUITY')).accountNumber, (await mappedAccount(tx, 'RETAINED_EARNINGS')).accountNumber];
+      expect(rowOf(await plan(tx, w), key)).toMatchObject({ cause: 'from-opening', originFiscalYear: w.yearName, originClosed: true, detail: { counter: equity } });
+
+      await legacyJournal(tx, { fyId: w.fy.id, userId: w.userId }, {
+        day: `${CLOSED}-05-10`, lines: [{ accountId: w.account, debit: 7 * JT }, { accountId: w.accounts.revenue.id, credit: 7 * JT }],
+      });
+      // 5 of 12 opened the account: one counter would be wrong for a part of it.
+      expect(rowOf(await plan(tx, w), key)).toMatchObject({ cause: 'from-unknown', originFiscalYear: null, choices: ['skip', 'counter:'], detail: { counter: null } });
+
+      const file = linesFile(lineOf(w, { amount: String(5 * JT) }));
+      const decided = input(w, file, { [key]: 'apply' });
+      const fromClosed = { cause: 'from-closed-year', originFiscalYear: w.yearName, originClosed: true, detail: { counter: retained } };
+      const approved = await assertDryRunWritesNothing(w.script, decided, tx);
+      expect(rowOf(approved, key)).toMatchObject(fromClosed);
+      expect(Number(rowOf(approved, key)!.amount)).toBe(7 * JT);
+      expect(rowOf(approved, 'REG-A')).toMatchObject({ detail: { counts_from: `${CLOSED + 1}-01-01`, stores_cutover_date: `${CLOSED + 1}-01-01` } });
+
+      // The date is part of what was approved, also when the guarantee would count from the same day.
+      const undecided = await plan(tx, w, file);
+      await setCutoverDay(tx, `${CLOSED}-06-01`);
+      expect((await apply(tx, w, undecided)).matches.find((m) => m.key === 'REG-A')?.status).toBe('changed-since-plan');
+      await tx.$executeRaw`UPDATE company_settings SET cutover_date = NULL`;
+
+      const stored = async () => (await tx.companySettings.findUniqueOrThrow({ where: { slug: 'default' } })).cutoverDate?.toISOString().slice(0, 10) ?? null;
+      const { left, undone } = await assertClosedYearUntouched(tx, [w.fy.id], async () => {
+        const { runId } = await apply(tx, w, await runRepairInTx(w.script, { mode: 'dry-run', ...decided }, tx));
+        expect([await balanceOf(tx, w, w.account), await balanceOf(tx, w, w.retained), await stored()]).toEqual([5, -7, `${CLOSED + 1}-01-01`]);
+        return runRepairInTx(w.script, { mode: 'undo', now: w.now, runId }, tx);
+      });
+      // The undo takes the guarantee and the journal back, and says that the date stays.
+      expect(undone).toHaveLength(2);
+      expect(left).toEqual([`CompanySettings cutover_date ${CLOSED + 1}-01-01`]);
+      expect([await balanceOf(tx, w, w.account), await active(tx, w), await stored()]).toEqual([12, [], `${CLOSED + 1}-01-01`]);
+      // Stored after the year was closed, it hides that year no more than the derived one did.
+      const later = await plan(tx, w, file);
+      expect(rowOf(later, key)).toMatchObject(fromClosed);
+      expect(rowOf(later, 'REG-A')!.detail).not.toHaveProperty('stores_cutover_date');
+    }, { nextYear: true });
+  }, T);
+
+  it('of a closed year, carried to another account by a role move since, keeps its year', async () => {
+    await inWorld(CLOSED, async (tx, w) => {
+      clockAt(`${CLOSED}-05-10`);
+      await book(tx, w, `${CLOSED}-01-01`, 200);
+      await book(tx, w, `${CLOSED}-05-10`, 7);
+      await closeFixtureYear(tx, w.fy.id);
+      const b = (await leaf(tx, 'JAMINAN-B', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING')).id;
+      await moveRole(w, b, `${CLOSED + 1}-02-10`);
+      clockAt(w.today);
+      const both: World = { ...w, script: guaranteeRegisterScript({ accountIds: [w.account, b] }) };
+      const key = `GL-${b}`;
+      const retained = (await mappedAccount(tx, 'RETAINED_EARNINGS')).accountNumber;
+      const approved = await plan(tx, both, linesFile(lineOf(w)), { [key]: 'apply' });
+      expect(causes(approved)).toEqual([['GL', 'review', 'from-closed-year'], ['REG-A', 'repair', 'unregistered']]);
+      expect(rowOf(approved, key)).toMatchObject({ originFiscalYear: w.yearName, originClosed: true, choices: ['skip', 'apply', 'counter:'], detail: { counter: retained } });
+      // The former account belongs to another role now: whose balance it held cannot be told.
+      await mapRegisterRole(tx, 'EMPLOYEE_ADVANCE', w.account);
+      expect(rowOf(await plan(tx, both), key)).toMatchObject({ cause: 'from-unknown', originFiscalYear: null, choices: ['skip', 'counter:'], detail: { counter: null } });
+      await mapRegisterRole(tx, 'EMPLOYEE_ADVANCE', w.registers.employeeAdvance.id);
+
+      await assertClosedYearUntouched(tx, [w.fy.id], () => apply(tx, both, approved));
+      expect([await balanceOf(tx, w, b), await balanceOf(tx, w, w.retained)]).toEqual([200, -7]);
+      await registersMatch(tx, w);
+    }, { nextYear: true });
+  }, T);
+
+  it('of a closed year on both accounts of a role, swept since: each keeps its own part', async () => {
+    await inWorld(CLOSED, async (tx, w) => {
+      clockAt(`${CLOSED}-02-10`);
+      const { id } = await depositGuarantee(w, { day: `${CLOSED}-02-10`, amount: 3 * JT });
+      const b = (await leaf(tx, 'JAMINAN-B', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING')).id;
+      await moveRole(w, b, `${CLOSED}-04-01`);
+      clockAt(`${CLOSED}-04-02`);
+      await cancelDeposit(tx, id);
+      // Written by hand after the move: 7 on the account of the role, 2 on the former one, which a sweep leaves there.
+      await book(tx, w, `${CLOSED}-05-10`, 7, b);
+      await book(tx, w, `${CLOSED}-05-10`, 2);
+      await closeFixtureYear(tx, w.fy.id);
+      clockAt(w.today);
+      await sweep(w);
+      const both: World = { ...w, script: guaranteeRegisterScript({ accountIds: [w.account, b] }) };
+      const { plan: { rows } } = await plan(tx, both);
+      expect(rows.map((r) => [r.key, r.cause, r.originFiscalYear, Number(r.amount) / JT]).sort()).toEqual([
+        [`GL-${w.account}`, 'from-closed-year', w.yearName, 2], [`GL-${b}`, 'from-closed-year', w.yearName, 7],
+      ].sort());
+    }, { nextYear: true });
+  }, T);
+
+  it('against a counter account whose register changed since, or that two rows use up, is rolled back (d, i)', async () => {
+    await inWorld(Y, async (tx, w) => {
+      const { account } = w;
+      const advance = w.registers.employeeAdvance.id;
+      const b = (await leaf(tx, 'JAMINAN-B', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING')).id;
+      // A guarantee deposited while the role was on B stands there: both accounts are in the register.
+      await mapRegisterRole(tx, 'PROJECT_GUARANTEE', b);
+      await depositGuarantee(w, { day: `${Y}-02-10`, amount: 50 * JT });
+      await mapRegisterRole(tx, 'PROJECT_GUARANTEE', account);
+      for (const [id, amount] of [[account, 8], [b, 8], [advance, -8]] as const) await book(tx, w, `${Y}-04-01`, amount, id);
+      const both: World = { ...w, script: guaranteeRegisterScript({ accountIds: [account, b] }) };
+      const counter = `counter:${(await tx.account.findUniqueOrThrow({ where: { id: advance } })).accountNumber}`;
+      const balances = async () => [await balanceOf(tx, w, account), await balanceOf(tx, w, b), await balanceOf(tx, w, advance)];
+
+      // Each one alone brings the advances to 0.
+      const twice = await plan(tx, both, null, { [`GL-${account}`]: counter, [`GL-${b}`]: counter });
+      await expect(apply(tx, both, twice)).rejects.toThrow('away from the register of that account');
+      expect(await balances()).toEqual([8, 58, -8]);
+
+      const one = { [`GL-${account}`]: counter };
+      const approved = await plan(tx, both, null, one);
+      await book(tx, w, `${Y}-04-02`, 8, advance);
+      await expect(apply(tx, both, approved)).rejects.toThrow('away from the register of that account');
+      expect(await balances()).toEqual([8, 58, 0]);
+
+      await book(tx, w, `${Y}-04-03`, -8, advance);
+      expect(statuses(await apply(tx, both, await plan(tx, both, null, one)))).toEqual(['applied']);
+      expect(await balances()).toEqual([0, 58, 0]);
+    });
+  }, T);
+
   it('less than the register: debited on decision; a counter of another register or of a party is refused (i)', async () => {
     await inWorld(Y, async (tx, w) => {
       await depositGuarantee(w, { day: `${Y}-02-10`, amount: 50 * JT });
@@ -465,24 +696,16 @@ d('what is left of the guarantee account', () => {
       // A deposit cancelled after the role took its balance to B leaves its amount there.
       clockAt(`${Y}-02-10`);
       const { id } = await depositGuarantee(w, { day: `${Y}-02-10`, amount: 3 * JT });
-      clockAt(`${Y}-04-01`);
       const b = (await leaf(tx, 'JAMINAN-B', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING')).id;
-      const moved = await callRoute(systemAccountsRouter, 'put', '/', {
-        userId: w.userId, role: 'Admin', body: { mappings: [{ role: 'PROJECT_GUARANTEE', accountId: b }], transferBalance: true, reason: 'Pindah akun jaminan' },
-      });
-      expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+      await moveRole(w, b, `${Y}-04-01`);
       clockAt(`${Y}-04-02`);
-      const canceller = await createCapUser(tx, ['doc.cancel']);
-      expect((await callRoute(projectGuaranteesRouter, 'patch', '/:id/cancel', { ...canceller, params: { id }, body: { reason: 'Salah input' } })).status).toBe(200);
+      await cancelDeposit(tx, id);
       clockAt(w.today);
 
       const both: World = { ...w, script: guaranteeRegisterScript({ accountIds: [account, b] }) };
       const left = await plan(tx, both);
       expect(causes(left)).toEqual([['GL', 'handled-elsewhere', 'remap-residue'], ['GL', 'handled-elsewhere', 'remap-residue']]);
-      const swept = await callRoute(systemAccountsRouter, 'post', '/:role/sweep', {
-        params: { role: 'PROJECT_GUARANTEE' }, body: { reason: 'Sisa akun bekas peran' }, userId: w.userId, role: 'Admin',
-      });
-      expect(swept.status, JSON.stringify(swept.body)).toBe(200);
+      await sweep(w);
 
       // The 200 jt opened on the old account and stand on B now.
       const file = linesFile(lineOf(w));

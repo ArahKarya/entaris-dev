@@ -141,6 +141,7 @@ const IGNORED = new Set<string>([
   '{0}: {1} adjusted this account today already',
   '{0}: the difference changed while the run was writing, {1} would be left; make a new dry run',
   '{0}: this counter account would move away from its own register',
+  '{0}: the journal would move its counter account away from the register of that account, which changed since the dry run; make a new dry run',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
