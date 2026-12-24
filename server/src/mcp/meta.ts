@@ -3,6 +3,7 @@
 
 import { TOOLSETS } from '../ai/types';
 import { summarizeToolsets, tierMeaning } from '../ai/identityBlock';
+import { GROUP_MEANING } from './groupAnswer';
 import { effectiveUserTier } from './policy';
 import { docForTool, docForToolset } from './catalogDocs';
 import type { AllowedTool } from './toolAccess';
@@ -148,7 +149,7 @@ export function whoami(actor: ActorContext, tokenName: string, allowed: AllowedT
         level: actor.airaTier,
         level_efektif: effective,
         lantai_grup: actor.groupFloor,
-        arti: tierMeaning(effective, actor.groupFloor),
+        arti: allowed.some((a) => a.brief) ? GROUP_MEANING : tierMeaning(effective, actor.groupFloor),
       },
       channel: actor.channel,
       ref: actor.ref ?? null,

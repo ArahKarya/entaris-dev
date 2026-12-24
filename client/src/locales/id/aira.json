@@ -197,6 +197,14 @@
         "kunci_auto": {
           "name": "Tool pembukuan tidak bisa disetel otomatis",
           "effect": "Setelan otomatis pada tool yang mengubah atau mengendalikan pembukuan, termasuk yang memutus persetujuan, tidak bisa dibuat, dan yang sudah ada diabaikan: di level Standar dan di chat grup tool itu menunggu persetujuan lagi. Level Langsung di chat pribadi tidak terpengaruh."
+        },
+        "grup_ringkas": {
+          "name": "Chat grup hanya stok dan status dokumen",
+          "effect": "Di chat grup agen hanya membaca stok serta Sales Order, Purchase Order, dan Surat Jalan: nomor, tanggal, status, barang, dan jumlah, tanpa harga, HPP, total, atau nama Customer dan Supplier. Tool lain dan semua pencatatan ditolak di sana, di semua level; chat pribadi tidak terpengaruh. Yang memberi tahu bahwa sebuah chat adalah grup hanya engine AIRA, dan Entaris tidak bisa memeriksa siapa yang membacanya."
+        },
+        "satu_panggilan": {
+          "name": "Satu panggilan tool per kiriman",
+          "effect": "Kiriman yang memuat lebih dari satu panggilan tool ditolak seluruhnya, di semua level, sehingga tiap panggilan dihitung ke batas panggilan per menit. Bila engine AIRA mengirim beberapa panggilan sekaligus, panggilan itu gagal sampai engine mengirimnya satu per satu."
         }
       }
     },

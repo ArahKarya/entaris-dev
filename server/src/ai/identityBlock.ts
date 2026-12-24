@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { prisma } from '../lib/prisma';
 import { effectiveUserTier } from '../mcp/policy';
+import { GROUP_MEANING } from '../mcp/groupAnswer';
 import { allowedToolsFor, type AllowedTool } from '../mcp/toolAccess';
 import { hasCap } from '../services/permissionService';
 
@@ -92,6 +93,8 @@ export interface IdentityFacts {
   effectiveTier: string;
   airaJabatan: string | null;
   groupFloor: boolean;
+  /** The option grup_ringkas shortens what this group chat gets. */
+  groupBrief?: boolean;
   channel: IdentityChannel;
   company: string | null;
   capabilities: string[];
@@ -150,6 +153,7 @@ export async function loadIdentityFacts(userId: string, opts: IdentityOptions = 
     effectiveTier: effectiveUserTier(user.airaTier, groupFloor, opts.maxTier),
     airaJabatan: user.airaJabatan,
     groupFloor,
+    groupBrief: allowed.some((a) => a.brief),
     channel: opts.channel ?? 'panel',
     company: company?.companyName?.trim() || null,
     capabilities: caps,
@@ -189,7 +193,7 @@ export function renderIdentityBlock(f: IdentityFacts, now: Date): string {
     `- ID pengguna Entaris: ${f.userId}`,
     `- Peran di Entaris: ${f.roleLabel} (kunci: ${f.roleKey})`,
     `- Jabatan AIRA: ${f.airaJabatan?.trim() || '(tidak diisi)'}`,
-    `- Level AIRA: ${tierLabel(f.effectiveTier)} — ${tierMeaning(f.effectiveTier, f.groupFloor)}`,
+    `- Level AIRA: ${tierLabel(f.effectiveTier)} — ${f.groupBrief ? GROUP_MEANING : tierMeaning(f.effectiveTier, f.groupFloor)}`,
     `- Perusahaan: ${f.company ?? '(belum diisi)'}`,
     `- Waktu sekarang: ${formatNow(now)}`,
     `- Kanal: ${channelText}`,

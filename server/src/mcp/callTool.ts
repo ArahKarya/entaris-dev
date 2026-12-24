@@ -14,6 +14,7 @@ import {
 } from './callLog';
 import type { ActorContext } from './context';
 import { callHandler, ArgsError, missingRequired, validateArgs } from './execute';
+import { GROUP_NOTE, GROUP_TOOL_NAMES, groupAnswer, groupArgsProblem } from './groupAnswer';
 import { findBadIds, formatBadIds } from './idShape';
 import { findMissingIds, formatMissingIds } from './idExists';
 import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './meta';
@@ -160,6 +161,12 @@ function humanOnlyOutcome({ option, screen }: HumanOnlyLock): Outcome {
   return { result: errorResult(message, { code: HUMAN_ONLY, layar: link }), decision: 'denied', httpStatus: 403, error: 'human_only' };
 }
 
+/** Refusal of a tool that `grup_ringkas` keeps out of group chats. */
+function groupOutcome(name: string): Outcome {
+  const message = `Tidak dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES.grup_ringkas.name}", jadi '${name}' tidak tersedia di chat grup. Yang bisa di sini: ${GROUP_TOOL_NAMES.join(', ')}. Minta pengguna melanjutkan di chat pribadi.`;
+  return { result: errorResult(message, { code: 'GROUP_LIMITED' }), decision: 'denied', httpStatus: 403, error: 'group_limited' };
+}
+
 /** Tool aktif, tier + RBAC, argumen wajib dan valid: sama untuk panggilan dan pratinjau. */
 async function checkDomainCall(
   ctx: CallContext,
@@ -178,6 +185,7 @@ async function checkDomainCall(
   const verdict = await decideCall(entry, ctx.actor, rawArgs);
   if (verdict.decision === 'deny') {
     if (verdict.reason === 'human_only') return { ok: false, risk: tool.risk, outcome: humanOnlyOutcome(verdict.lock) };
+    if (verdict.reason === 'group') return { ok: false, risk: tool.risk, outcome: groupOutcome(name) };
     const { airaTier, groupFloor, maxTier, toolsets = [] } = ctx.actor;
     const byToken = airaTier !== 'read' && maxTier === 'read' ? ', dibatasi oleh token ini' : '';
     const msg = verdict.reason === 'tier'
@@ -200,7 +208,8 @@ async function checkDomainCall(
     return { ok: false, risk: tool.risk, outcome: { result: errorResult(`Argumen wajib belum diisi: ${missing.join(', ')}. Lihat dokumen_tool(name="${name}").`), decision: 'error', httpStatus: 400, error: 'missing_args' } };
   }
 
-  const invalid = validateArgs(tool, args);
+  const groupProblem = verdict.brief ? groupArgsProblem(name, args) : undefined;
+  const invalid = [...validateArgs(tool, args), ...(groupProblem ? [groupProblem] : [])];
   if (invalid.length) {
     return { ok: false, risk: tool.risk, outcome: { result: errorResult(`Argumen tidak valid: ${invalid.join('; ')}.`), decision: 'error', httpStatus: 400, error: 'invalid_args' } };
   }
@@ -238,6 +247,8 @@ function withFields(result: AgentResult, fields: Record<string, unknown>): Agent
   const structured = { ...result.structured, ...fields };
   return { ...result, structured, text: JSON.stringify(structured) };
 }
+
+const withGroupNote = (result: AgentResult): AgentResult => (result.isError ? result : withFields(result, { ringkasan_grup: GROUP_NOTE }));
 
 /** Answer to a key that was used before. Nothing runs. */
 async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' }>, name: string, readTool: string): Promise<Outcome> {
@@ -394,7 +405,7 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
       actor: { id: ctx.actor.id, role: ctx.actor.role },
       tokenName: ctx.token.name, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, idempotencyKey: routeKey,
     });
-    const formatted = formatHandlerResult(res);
+    const formatted = verdict.brief ? withGroupNote(formatHandlerResult(groupAnswer(tool.name, res))) : formatHandlerResult(res);
     const error = res.ok ? undefined : String(formatted.structured.error ?? '');
     const code = res.body.kind === 'json' && isPlainObject(res.body.data) ? res.body.data.code : undefined;
     if (tool.risk !== 'read' && !res.ok && isUncertainFailure(res.status, typeof code === 'string' ? code : undefined)) {

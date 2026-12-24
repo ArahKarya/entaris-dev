@@ -10,6 +10,7 @@ import { claimedUid } from './assertion';
 import { recordCall } from './callLog';
 import { resolveActor, type ActorContext } from './context';
 import { checkRate, countWrongToken } from './rateLimit';
+import { AIRA_SWITCHES, readAiraSwitches } from '../services/airaSwitches';
 import { buildActorServer, buildAnonymousServer, isCompactMode } from './server';
 import { authenticateBearer, touchToken } from './tokenService';
 import { wellKnownNotFound } from './wellKnown';
@@ -151,6 +152,13 @@ router.post('/', async (req: Request, res: Response) => {
       await recordCall({ tokenId: token.id, tool: '(auth)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: 400, durationMs: Date.now() - started, error: 'actor_mixed' });
       logger.warn({ token: token.name, code: 'actor_mixed', ip: req.ip }, 'MCP: aktor ditolak');
       return rpcError(res, 400, -32600, 'Kiriman ini memuat panggilan dari lebih dari satu orang, jadi tidak ada yang dijalankan. Kirim panggilan tiap orang dalam permintaan terpisah.', { code: 'actor_mixed' });
+    }
+    // Unreadable options: the calls run on to decideCall, where writes answer "try again".
+    const calls = methods.filter((m) => m === 'tools/call').length;
+    if (calls > 1 && (await readAiraSwitches(prisma)).on.has('satu_panggilan')) {
+      // Also before any nonce is spent.
+      await recordCall({ tokenId: token.id, tool: '(gate)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: 400, durationMs: Date.now() - started, error: 'one_call_only' });
+      return rpcError(res, 400, -32600, `Tidak ada yang dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES.satu_panggilan.name}", dan kiriman ini memuat ${calls} panggilan. Kirim tiap panggilan dalam permintaan terpisah.`, { code: 'one_call_only' });
     }
     const incomplete = hasIncompleteIdentity(req.body);
     const embedded = extractEmbeddedAssertion(req.body);

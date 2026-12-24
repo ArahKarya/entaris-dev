@@ -7,6 +7,7 @@
 
 import type { EffectiveTool } from '../ai/types';
 import type { AiraSwitchKey } from '../services/airaSwitches';
+import { isGroupTool } from './groupAnswer';
 import { effectiveUserTier } from './policy';
 
 /** kendali: decides approvals or controls the books. bebas: runs at once on level Standar. biasa: no effect on figures. uang: all others. */
@@ -116,8 +117,9 @@ export interface PolicyInput {
 }
 
 export type PolicyVerdict =
-  | { decision: 'execute' | 'queue' }
-  | { decision: 'deny'; reason: 'tier' | 'toolset' }
+  /** `brief`: a group chat gets the answer cut down (mcp/groupAnswer.ts). */
+  | { decision: 'execute' | 'queue'; brief?: true }
+  | { decision: 'deny'; reason: 'tier' | 'toolset' | 'group' }
   | { decision: 'deny'; reason: 'human_only'; lock: HumanOnlyLock };
 
 const NO_GUARDS: ReadonlySet<AiraSwitchKey> = new Set();
@@ -126,10 +128,13 @@ const NO_GUARDS: ReadonlySet<AiraSwitchKey> = new Set();
 export function decideTool({ tool, pinned, airaTier, groupFloor, maxTier, toolsets = [], guards = NO_GUARDS, args }: PolicyInput): PolicyVerdict {
   // Before the table, reads included: the token does not reach this tool at all.
   if (toolsets.length > 0 && !(tool.toolset && toolsets.includes(tool.toolset))) return { decision: 'deny', reason: 'toolset' };
-  if (tool.risk === 'read') return { decision: 'execute' };
   // 1
   const lock = humanOnlyLock(tool.name, args);
   if (lock && guards.has(lock.option)) return { decision: 'deny', reason: 'human_only', lock };
+  // 2 (reads too)
+  const brief = groupFloor && guards.has('grup_ringkas');
+  if (brief && !isGroupTool(tool)) return { decision: 'deny', reason: 'group' };
+  if (tool.risk === 'read') return brief ? { decision: 'execute', brief } : { decision: 'execute' };
   // 3
   const level = effectiveUserTier(airaTier, groupFloor, maxTier);
   if (level === 'read') return { decision: 'deny', reason: 'tier' };

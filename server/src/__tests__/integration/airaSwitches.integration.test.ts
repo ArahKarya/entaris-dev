@@ -30,7 +30,7 @@ const Y = 2632;
 const DAY = `${Y}-05-10`;
 const REASON = 'Uji pilihan pengaman';
 const AUDIT = 'AIRA_SWITCH_CHANGED';
-const OPTIONS = ['wajib_kunci', 'tahan_sesudah_tak_pasti', 'putusan_oleh_orang', 'kendali_oleh_orang', 'kunci_auto'];
+const OPTIONS = ['wajib_kunci', 'tahan_sesudah_tak_pasti', 'putusan_oleh_orang', 'kendali_oleh_orang', 'kunci_auto', 'grup_ringkas', 'satu_panggilan'];
 const mcp = new McpHarness();
 
 beforeAll(async () => { if (hasDb) await mcp.start(); });
