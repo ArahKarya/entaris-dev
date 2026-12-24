@@ -14,7 +14,7 @@ export const MCP_SERVER_VERSION = '1.0.0';
 const INSTRUCTIONS = [
   'Entaris ERP (AIRA). Anda bertindak atas nama satu user Entaris; izin efektif = RBAC user tersebut ∩ level akses AIRA-nya.',
   'Mulai dengan whoami. Bila belum tahu nama tool, pakai cari_tool lalu dokumen_tool.',
-  'Tool baca dijalankan langsung. Tool tulis yang hanya membuat draft dijalankan langsung; tulis lain dan semua tool kritis TIDAK dijalankan — hasilnya status "pending_approval" dan harus disetujui manusia di Entaris. Sampaikan hal itu apa adanya kepada pengguna.',
+  'Tool baca dijalankan langsung. Tool tulis mengikuti level akses di whoami: level direct menjalankannya saat itu juga; level standard hanya draft dan langkah ringan. Yang lain, dan apa pun yang ditahan Admin, TIDAK dijalankan: hasilnya status "pending_approval" dan harus disetujui manusia di Entaris. Sampaikan hal itu apa adanya kepada pengguna.',
   'Jangan mengarang angka: semua data berasal dari hasil tool. Untuk tool tulis, sertakan idempotencyKey unik per niat agar pengulangan tidak menggandakan transaksi.',
   'Bila jawaban berisi needs_check, datanya mungkin sudah tercatat: periksa dulu dengan tool di periksa_dengan, lalu ikuti petunjuk. Bila berisi peringatan, sampaikan kepada pengguna.',
   'Untuk menghapus isi sebuah kolom, sebut namanya di kosongkan (mis. ["dueDate"]); null dan teks kosong dianggap tidak dikirim. Bila jawaban berisi argumen_diabaikan, isinya tidak tersimpan; transaksi yang sudah diproses jangan dikirim ulang, lengkapi lewat tool ubah.',
