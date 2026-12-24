@@ -428,6 +428,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Alasan revisi wajib diisi.": "A revision reason is required.",
   "Pengajuan {0}: {1}. Draft dikembalikan. Perbaiki lalu posting ulang.": "Request {0}: {1}. The draft has been returned. Fix it and post again.",
   "Pengajuan ditolak: {0}": "Request rejected: {0}",
+  "Pengajuan perlu diperbaiki: {0}. Pengajuan ini ditutup; ajukan yang baru sesudah diperbaiki.": "The request needs fixing: {0}. This request is closed; submit a new one after fixing it.",
   "Pengajuan perlu revisi: {0}": "Request needs revision: {0}",
   "Gagal memproses keputusan approval.": "Failed to process the approval decision.",
   "{0} {1} ({2}) dari {3} menunggu persetujuan Anda.{4}": "{0} {1} ({2}) from {3} is waiting for your approval.{4}",

@@ -376,7 +376,9 @@ async function handleRevisionReply(botToken: string, chatId: string, text: strin
       botToken,
       chatId,
       result.ok
-        ? '✍️ <b>Revisi diminta</b>\nPengaju telah diberi tahu untuk memperbaiki pengajuan.'
+        ? result.newRequestNeeded
+          ? '✍️ <b>Pengajuan ditutup sebagai Ditolak</b>\nJenis ini tidak bisa diajukan ulang. Pengaju telah diberi tahu alasannya untuk mengajukan yang baru.'
+          : '✍️ <b>Revisi diminta</b>\nPengaju telah diberi tahu untuk memperbaiki pengajuan.'
         : `⚠️ ${escapeHtml(result.error || 'Gagal meminta revisi.')}`,
     );
   } catch (err) {
