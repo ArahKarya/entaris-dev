@@ -2061,6 +2061,7 @@ model StockOpnameDraft {
   createdAt      DateTime                      @default(now()) @map("created_at")
   updatedAt      DateTime                      @updatedAt @map("updated_at")
   items          StockOpnameDraftItem[]
+  changes        StockOpnameDraftChange[]
   itemHistory    StockOpnameDraftItemHistory[]
 
   @@index([warehouseId])
@@ -2079,10 +2080,30 @@ model StockOpnameDraftItem {
   // When someone confirmed the count of a line whose system stock changed.
   recheckedAt         DateTime?        @map("rechecked_at")
   notes               String?
+  // Who last added or changed the line.
+  changedById         String           @map("changed_by_id")
 
   @@unique([draftId, itemId])
   @@index([itemId])
   @@map("stock_opname_draft_items")
+}
+
+// A change of a draft's lines or date, made at `version`.
+model StockOpnameDraftChange {
+  id           String           @id @default(uuid())
+  draftId      String           @map("draft_id")
+  draft        StockOpnameDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  version      Int
+  linesAdded   Int              @map("lines_added")
+  linesChanged Int              @map("lines_changed")
+  linesRemoved Int              @map("lines_removed")
+  // The count date before the change; null when the change kept it.
+  previousDate DateTime?        @map("previous_date")
+  changedById  String           @map("changed_by_id")
+  changedAt    DateTime         @default(now()) @map("changed_at")
+
+  @@unique([draftId, version])
+  @@map("stock_opname_draft_changes")
 }
 
 // The lines each change of a draft replaced or removed, as they were at `version`.
@@ -2098,8 +2119,6 @@ model StockOpnameDraftItemHistory {
   expectedSystemStock Decimal?         @map("expected_system_stock") @db.Decimal(15, 3)
   recheckedAt         DateTime?        @map("rechecked_at")
   notes               String?
-  changedById         String           @map("changed_by_id")
-  changedAt           DateTime         @default(now()) @map("changed_at")
 
   @@unique([draftId, itemId, version])
   @@index([itemId])

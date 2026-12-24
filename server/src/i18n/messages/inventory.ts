@@ -288,6 +288,7 @@ export const INVENTORY_MESSAGES: MessageDictionary = {
   "Draf opname {0} sudah diposting, jadi tidak bisa diubah.": "Stock count draft {0} is already posted, so it cannot be changed.",
   "Draf opname {0} sudah dibuang. Buka lagi draf itu dulu untuk mengubahnya.": "Stock count draft {0} was discarded. Open it again first to change it.",
   "Draf opname {0} sudah berubah (sekarang versi {1}). Baca ulang drafnya, lalu ulangi perubahan Anda.": "Stock count draft {0} has changed (now version {1}). Read the draft again, then repeat your change.",
+  "Riwayat draf opname {0} sudah penuh, jadi barisnya tidak bisa diubah lagi. Hitungannya tetap tersimpan: buang draf ini, lalu lanjutkan di draf baru.": "The history of stock count draft {0} is full, so its lines cannot be changed any more. Its count is kept: discard this draft, then continue in a new one.",
   "Gagal mengambil draf opname.": "Failed to load the stock count draft.",
   "Gagal menyimpan draf opname.": "Failed to save the stock count draft.",
   "Gagal membuang draf opname.": "Failed to discard the stock count draft.",

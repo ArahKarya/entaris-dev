@@ -23,7 +23,7 @@ import stockOpnameRouter from '../../routes/stockOpname';
 import draftsRouter from '../../routes/stockOpnameDrafts';
 import warehousesRouter from '../../routes/warehouses';
 import {
-  OPNAME_DRAFT_CHANGED, OPNAME_DRAFT_EXISTS, OPNAME_DRAFT_NOT_EDITABLE,
+  OPNAME_DRAFT_CHANGED, OPNAME_DRAFT_EXISTS, OPNAME_DRAFT_MAX_HISTORY, OPNAME_DRAFT_NOT_EDITABLE,
 } from '../../services/inventory/opnameDraft';
 import { systemAccounts } from '../../services/systemAccounts';
 import { airaAccountant, airaAdmin, inRollback, McpHarness, mcpToken } from '../helpers/mcpHarness';
@@ -182,7 +182,13 @@ d('a count draft', () => {
       expect((await edit(w, draft.id, { versi: 2, items: [line(w.item.id, 0, 1_000), line(c.id, 1)] })).body.versi).toBe(3);
       expect((await edit(w, draft.id, { versi: 3, hapusItemIds: [w.item.id, a.id, b.id, c.id, randomUUID()] })).body).toMatchObject({ versi: 4, jumlahBaris: 0 });
       const { body: emptied } = await read(draft.id);
-      expect(emptied).toMatchObject({ jumlahRiwayat: 2, riwayat: [{ versi: 3, barisBerubah: 4, oleh: expect.any(String) }, { versi: 2, barisBerubah: 1 }], items: [] });
+      expect(emptied).toMatchObject({
+        jumlahRiwayat: 3, items: [],
+        riwayat: [
+          { versi: 3, barisDitambah: 0, barisBerubah: 0, barisDihapus: 4, oleh: expect.any(String) },
+          { versi: 2, barisDitambah: 1, barisBerubah: 1, barisDihapus: 0 }, { versi: 1, barisDitambah: 1, barisBerubah: 0, barisDihapus: 0 },
+        ],
+      });
 
       expect((await edit(w, draft.id, { versi: 4, kembalikanVersi: 2 })).body).toMatchObject({ versi: 5, jumlahBaris: 3 });
       expect(quantities((await read(draft.id)).body)).toEqual(whole);
@@ -194,6 +200,41 @@ d('a count draft', () => {
       expect(quantities((await read(draft.id)).body)).toEqual(whole);
       expect((await edit(w, draft.id, { versi: 8, kembalikanVersi: 1 })).body.jumlahBaris).toBe(2);
       expect(await tx.stockOpnameDraftItem.count({ where: { draftId: draft.id } })).toBe(2);
+    });
+  }, TIMEOUT);
+
+  it('stores only lines that really change, and stops at the history limit without losing the count', async () => {
+    await inWorld(async (tx, w) => {
+      const [a, b] = w.others;
+      const { body: draft } = await save(w, w.warehouseA.id, [line(w.item.id, 990, 1_000, 'rak 2'), line(a.id, 7)]);
+      const stored = () => tx.stockOpnameDraftItemHistory.count({ where: { draftId: draft.id } });
+      expect((await edit(w, draft.id, { versi: 1, items: [line(w.item.id, '990.0001', 1_000), line(a.id, 7), line(b.id, 8)] })).body).toMatchObject({ versi: 2, jumlahBaris: 3 });
+      expect(await stored()).toBe(1);
+      expect((await edit(w, draft.id, { versi: 2, items: [line(a.id, 9)] })).status).toBe(200);
+      expect((await edit(w, draft.id, { versi: 3, kembalikanVersi: 2 })).status).toBe(200);
+      expect((await edit(w, draft.id, { versi: 4, kembalikanVersi: 2 })).status).toBe(200);
+      expect(await stored()).toBe(3);
+      expect((await read(draft.id)).body).toMatchObject({ versi: 5, jumlahRiwayat: 3, riwayat: [{ versi: 3 }, { versi: 2 }, { versi: 1 }] });
+
+      // Room for one more line; the limit of bringing lines back is twice as high.
+      const fill = (from: number, rows: number) => tx.$executeRaw`
+        INSERT INTO stock_opname_draft_item_history (id, draft_id, item_id, version)
+        SELECT gen_random_uuid()::text, ${draft.id}, ${b.id}, ${from}::int + n FROM generate_series(1, ${rows}::int) n`;
+      await fill(1_000, OPNAME_DRAFT_MAX_HISTORY - 4);
+      const full = async (body: object) => {
+        const refused = await edit(w, draft.id, body);
+        expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining('Riwayat draf opname')]);
+      };
+      await full({ versi: 5, items: [line(a.id, 1), line(b.id, 1)] });
+      await full({ versi: 5, hapusItemIds: [a.id, b.id] });
+      expect((await edit(w, draft.id, { versi: 5, hapusItemIds: [w.item.id] })).body).toMatchObject({ versi: 6, jumlahBaris: 2 });
+      await full({ versi: 6, items: [line(a.id, 1)] });
+      expect((await edit(w, draft.id, { versi: 6, kembalikanVersi: 5 })).body).toMatchObject({ versi: 7, jumlahBaris: 3 });
+      await fill(100_000, OPNAME_DRAFT_MAX_HISTORY - 1);
+      await full({ versi: 7, kembalikanVersi: 6 });
+      expect((await edit(w, draft.id, { versi: 7, notes: 'penuh' })).body).toMatchObject({ versi: 8, notes: 'penuh' });
+      expect((await discard(w, draft.id, 8)).status).toBe(200);
+      expect(quantities((await read(draft.id)).body)).toEqual(new Map([[w.item.id, [990, 1_000, 'rak 2']], [a.id, [7, 0, null]], [b.id, [8, 0, null]]]));
     });
   }, TIMEOUT);
 
@@ -283,6 +324,46 @@ d('agents over /mcp', () => {
       // The trail names the agent and what each change left (auditSnapshot.test.ts: what it replaced).
       const trail = await tx.auditLog.findMany({ where: { entityId: id, via: 'mcp', action: 'UPDATE' }, orderBy: { createdAt: 'asc' } });
       expect(trail.map((t) => (t.newValues as { versi: number }).versi)).toEqual([2, 3, 4, 5, 7]);
+    });
+  }, TIMEOUT);
+
+  it('still names who added or changed a line after someone else edited the draft', async () => {
+    await inWorld(async (tx, w) => {
+      const people = { andi: await airaAccountant(tx, 'direct'), budi: await airaAccountant(tx, 'standard') };
+      const { fullName: andi } = await tx.user.update({ where: { id: people.andi.userId }, data: { fullName: 'Andi Uji' } });
+      const { fullName: budi } = await tx.user.update({ where: { id: people.budi.userId }, data: { fullName: 'Budi Uji' } });
+      const tokens = { andi: await mcpToken(people.andi), budi: await mcpToken(people.budi) };
+      const ran = async (who: 'andi' | 'budi', tool: string, args: Record<string, unknown>) => {
+        const answer = await mcp.call(tokens[who], tool, args);
+        expect(answer.body, answer.text).toMatchObject({ ok: true });
+        return answer.body.data;
+      };
+      const [a, b, c] = w.others;
+      const { id } = await ran('andi', 'opn_draft_create', { date: day('03-31'), warehouseId: w.warehouseA.id, items: [line(a.id, 1), line(b.id, 2)] });
+      const authors = async () => {
+        const { items } = await ran('andi', 'opn_draft_get', { id });
+        return new Map(items.map((i: { itemId: string; diubahOleh: string }) => [i.itemId, i.diubahOleh]));
+      };
+      expect(await authors()).toEqual(new Map([[a.id, andi], [b.id, andi]]));
+
+      // The added line matches the stock of its day, so it is not `berubah`.
+      expect((await ran('budi', 'opn_draft_update', { id, versi: 1, items: [line(w.item.id, 0, 1_000), line(b.id, 5)] })).items.map((i: { diubahOleh: string }) => i.diubahOleh)).toEqual([budi, budi]);
+      await ran('budi', 'opn_draft_update', { id, versi: 2, date: day('03-30') });
+      await ran('budi', 'opn_draft_update', { id, versi: 3, hapusItemIds: [a.id] });
+      // Sending Budi's line again as it is does not make it Andi's.
+      await ran('andi', 'opn_draft_update', { id, versi: 4, items: [line(c.id, 3), line(w.item.id, 0, 1_000)] });
+      expect(await ran('andi', 'opn_draft_get', { id })).toMatchObject({
+        updatedBy: andi, jumlahBerubah: 0, jumlahRiwayat: 4,
+        riwayat: [
+          { versi: 4, barisDitambah: 1, barisBerubah: 0, barisDihapus: 0, tanggalSebelumnya: null, oleh: andi },
+          { versi: 3, barisDitambah: 0, barisBerubah: 0, barisDihapus: 1, tanggalSebelumnya: null, oleh: budi },
+          { versi: 2, barisDitambah: 0, barisBerubah: 0, barisDihapus: 0, tanggalSebelumnya: `${day('03-31')}T00:00:00.000Z`, oleh: budi },
+          { versi: 1, barisDitambah: 1, barisBerubah: 1, barisDihapus: 0, tanggalSebelumnya: null, oleh: budi },
+        ],
+      });
+      expect(await authors()).toEqual(new Map([[w.item.id, budi], [b.id, budi], [c.id, andi]]));
+      await ran('andi', 'opn_draft_update', { id, versi: 5, items: [line(w.item.id, 995, 1_000)] });
+      expect((await authors()).get(w.item.id)).toBe(andi);
     });
   }, TIMEOUT);
 

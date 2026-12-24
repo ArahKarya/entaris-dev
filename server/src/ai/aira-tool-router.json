@@ -13195,7 +13195,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
-      "desc": "Isi satu draf Stok Opname. Stok sistem per tanggal opname dihitung ulang tiap kali dibaca: baris yang stoknya berubah sejak dihitung ditandai `berubah`, dengan nilai lama (expectedSystemStock) dan baru (systemStock). Hitungan fisiknya tidak diubah. `riwayat` menyebut versi yang masih memuat baris yang kemudian diganti atau dihapus.",
+      "desc": "Isi satu draf Stok Opname. Stok sistem per tanggal opname dihitung ulang tiap kali dibaca: baris yang stoknya berubah sejak dihitung ditandai `berubah`, dengan nilai lama (expectedSystemStock) dan baru (systemStock). Hitungan fisiknya tidak diubah. `diubahOleh` di tiap baris menyebut siapa yang terakhir menambah atau mengubahnya: orang lain juga bisa mengubah draf ini. `riwayat` menyebut perubahan baris dan tanggal, dengan versi sebelum perubahan itu.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -13232,7 +13232,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes}], jumlahRiwayat, riwayat:[{versi, barisBerubah, oleh, pada}]}. `riwayat`: 20 perubahan terakhir yang mengganti atau menghapus baris; `versi` di situ bisa dikirim sebagai kembalikanVersi. Baris `berubah` tampil paling atas. Draf yang sudah diposting tidak dibandingkan (systemStock null).",
+      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes, diubahOleh}], jumlahRiwayat, riwayat:[{versi, barisDitambah, barisBerubah, barisDihapus, tanggalSebelumnya, oleh, pada}]}. `riwayat`: 20 perubahan terakhir pada baris atau tanggal draf; `versi` di situ bisa dikirim sebagai kembalikanVersi. `tanggalSebelumnya` hanya terisi bila tanggal opname diganti; tanggal tidak ikut dikembalikan. Baris `berubah` tampil paling atas. Draf yang sudah diposting tidak dibandingkan (systemStock null).",
       "handler": "GET /api/stock-opname/drafts/:id",
       "permAction": "view",
       "enabled": true,
@@ -29643,7 +29643,7 @@
         "id": "string",
         "draftNumber": "string"
       },
-      "outputSummary": "201 {id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes}]}. Baris `berubah` tampil paling atas.",
+      "outputSummary": "201 {id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes, diubahOleh}]}. Baris `berubah` tampil paling atas.",
       "handler": "POST /api/stock-opname/drafts",
       "permAction": "edit",
       "enabled": true,
@@ -29777,7 +29777,7 @@
         "id": "string",
         "versi": "number"
       },
-      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes}]}. `items` hanya memuat baris yang dikirim di permintaan ini; sesudah mengganti tanggal, membuka lagi, atau mengembalikan versi, baca isinya lewat opn_draft_get.",
+      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes, diubahOleh}]}. `items` hanya memuat baris yang dikirim di permintaan ini; sesudah mengganti tanggal, membuka lagi, atau mengembalikan versi, baca isinya lewat opn_draft_get.",
       "handler": "PATCH /api/stock-opname/drafts/:id",
       "permAction": "edit",
       "enabled": true,
@@ -29791,6 +29791,7 @@
         "404: draf opname tidak ditemukan",
         "409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting atau dibuang",
         "409 OPNAME_DRAFT_EXISTS: saat bukaLagi, gudang itu sudah punya draf terbuka lain",
+        "409: riwayat draf sudah penuh (perubahan berulang); buang drafnya, lalu lanjutkan di draf baru",
         "400: tidak ada perubahan yang dikirim",
         "400: kembalikanVersi tidak lebih kecil dari versi, atau dikirim bersama items/hapusItemIds",
         "400: item tidak ditemukan / muncul dua kali"

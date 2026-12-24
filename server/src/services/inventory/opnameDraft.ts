@@ -4,7 +4,8 @@
  *
  * Every change names the version it was made on and raises it, so of two changes made on the same
  * version one is refused. Nothing counted is lost: a discarded draft keeps its lines and can be opened
- * again, and the lines a change replaces or removes stay in the draft's history (kembalikanVersi).
+ * again, and the lines a change replaces or removes stay in the draft's history (kembalikanVersi). Each
+ * line names who last added or changed it, since anyone with the right may change someone else's draft.
  */
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -28,6 +29,12 @@ export const OPNAME_DRAFT_EXISTS = 'OPNAME_DRAFT_EXISTS';
 export const OPNAME_DRAFT_CHANGED = 'OPNAME_DRAFT_CHANGED';
 /** Error code (409): the draft is posted, or discarded and not being opened again. */
 export const OPNAME_DRAFT_NOT_EDITABLE = 'OPNAME_DRAFT_NOT_EDITABLE';
+
+/**
+ * Old lines kept per draft. Without a limit a client that repeats changes fills the table; a real count
+ * stays far below it. Bringing lines back may go to twice this, so the last changes can still be undone.
+ */
+export const OPNAME_DRAFT_MAX_HISTORY = 50_000;
 
 const notFound = () => new BusinessError('Draf opname tidak ditemukan.', undefined, 404);
 
@@ -69,7 +76,7 @@ export async function createOpnameDraft(tx: Tx, body: z.infer<typeof CreateOpnam
       warehouseId: body.warehouseId,
       notes: body.notes || null,
       createdById: userId,
-      items: { create: body.items.map((l) => ({ itemId: l.itemId, actualStock: l.actualStock, expectedSystemStock: l.expectedSystemStock, notes: l.notes || null })) },
+      items: { create: body.items.map((l) => ({ itemId: l.itemId, actualStock: l.actualStock, expectedSystemStock: l.expectedSystemStock, notes: l.notes || null, changedById: userId })) },
     },
   });
   return opnameDraftView(tx, draft.id);
@@ -95,36 +102,58 @@ async function refuseChange(tx: Tx, id: string, editable: readonly OpnameDraftSt
   );
 }
 
-type StoredLine = Pick<Prisma.StockOpnameDraftItemCreateManyInput, 'itemId' | 'actualStock' | 'expectedSystemStock' | 'recheckedAt' | 'notes'>;
-interface DraftChange { draftId: string; versi: number; userId: string }
+type Quantity = number | Prisma.Decimal;
+interface StoredLine { itemId: string; actualStock: Quantity; expectedSystemStock: Quantity; recheckedAt?: Date | null; notes?: string | null }
+interface DraftChange { draftId: string; draftNumber: string; versi: number; userId: string }
+interface LineCounts { linesAdded: number; linesChanged: number; linesRemoved: number }
+
+const NO_LINES: LineCounts = { linesAdded: 0, linesChanged: 0, linesRemoved: 0 };
+
+/** Equal once stored: quantities keep 3 decimals. */
+const sameQuantity = (a: Quantity, b: Quantity) => new Decimal(a.toString()).toDecimalPlaces(3).equals(new Decimal(b.toString()).toDecimalPlaces(3));
+
+const sameLine = (a: StoredLine | undefined, b: StoredLine | undefined): boolean => a === b || (!!a && !!b
+  && sameQuantity(a.actualStock, b.actualStock) && sameQuantity(a.expectedSystemStock, b.expectedSystemStock)
+  && a.recheckedAt?.getTime() === b.recheckedAt?.getTime() && a.notes === b.notes);
 
 /**
- * Puts `next` in place of the lines of `itemIds`; the other lines stay. What was there is kept in the
- * draft's own history in the same transaction: it may be hours of counting, and an agent changes a draft
- * without approval. An item that had no line is kept without quantities, so bringing back that version
- * takes the line away again.
+ * Puts `next` in place of the lines of `itemIds`; the other lines stay, and so does a line that is sent
+ * as it already is. What was there is kept in the draft's own history in the same transaction: it may be
+ * hours of counting, and an agent changes a draft without approval. An item that had no line is kept
+ * without quantities, so bringing back that version takes the line away again.
  */
-async function replaceLines(tx: Tx, { draftId, versi, userId }: DraftChange, itemIds: readonly string[], next: readonly StoredLine[]): Promise<void> {
-  const where = { draftId, itemId: { in: [...itemIds] } };
-  const old = new Map((await tx.stockOpnameDraftItem.findMany({ where })).map((l) => [l.itemId, l]));
-  const touched = new Set([...old.keys(), ...next.map((l) => l.itemId)]);
+async function replaceLines(
+  tx: Tx, { draftId, draftNumber, versi, userId }: DraftChange, itemIds: readonly string[], next: readonly StoredLine[], maxHistory = OPNAME_DRAFT_MAX_HISTORY,
+): Promise<LineCounts> {
+  const old = new Map((await tx.stockOpnameDraftItem.findMany({ where: { draftId, itemId: { in: [...itemIds] } } })).map((l) => [l.itemId, l]));
+  const wanted = new Map(next.map((l) => [l.itemId, { ...l, notes: l.notes === undefined ? old.get(l.itemId)?.notes ?? null : l.notes || null }]));
+  const touched = [...new Set([...old.keys(), ...wanted.keys()])].filter((id) => !sameLine(old.get(id), wanted.get(id)));
+  if (touched.length === 0) return NO_LINES;
+  if (await tx.stockOpnameDraftItemHistory.count({ where: { draftId } }) + touched.length > maxHistory) {
+    throw new BusinessError(
+      `Riwayat draf opname ${draftNumber} sudah penuh, jadi barisnya tidak bisa diubah lagi. Hitungannya tetap tersimpan: buang draf ini, lalu lanjutkan di draf baru.`,
+      undefined,
+      409,
+    );
+  }
   await tx.stockOpnameDraftItemHistory.createMany({
-    data: [...touched].map((itemId) => {
+    data: touched.map((itemId) => {
       const line = old.get(itemId);
       return {
-        draftId, itemId, version: versi, changedById: userId, actualStock: line?.actualStock, expectedSystemStock: line?.expectedSystemStock,
+        draftId, itemId, version: versi, actualStock: line?.actualStock, expectedSystemStock: line?.expectedSystemStock,
         recheckedAt: line?.recheckedAt, notes: line?.notes,
       };
     }),
   });
-  await tx.stockOpnameDraftItem.deleteMany({ where });
-  await tx.stockOpnameDraftItem.createMany({
-    data: next.map((l) => ({ ...l, draftId, notes: l.notes === undefined ? old.get(l.itemId)?.notes ?? null : l.notes || null })),
-  });
+  const written = touched.flatMap((id) => wanted.get(id) ?? []);
+  await tx.stockOpnameDraftItem.deleteMany({ where: { draftId, itemId: { in: touched } } });
+  await tx.stockOpnameDraftItem.createMany({ data: written.map((l) => ({ ...l, draftId, changedById: userId })) });
+  const linesAdded = written.filter((l) => !old.has(l.itemId)).length;
+  return { linesAdded, linesChanged: written.length - linesAdded, linesRemoved: touched.length - written.length };
 }
 
 /** Puts every line changed since `target` back as it was then; the first change after it kept that state. */
-async function restoreLines(tx: Tx, change: DraftChange, target: number): Promise<void> {
+async function restoreLines(tx: Tx, change: DraftChange, target: number): Promise<LineCounts> {
   const first = await tx.$queryRaw<{ id: string }[]>`
     SELECT DISTINCT ON (item_id) id FROM stock_opname_draft_item_history
     WHERE draft_id = ${change.draftId} AND version >= ${target} AND version < ${change.versi}
@@ -132,15 +161,14 @@ async function restoreLines(tx: Tx, change: DraftChange, target: number): Promis
   const past = await tx.stockOpnameDraftItemHistory.findMany({ where: { id: { in: first.map((r) => r.id) } } });
   const lines = past.flatMap(({ itemId, actualStock, expectedSystemStock, recheckedAt, notes }) =>
     (actualStock && expectedSystemStock ? [{ itemId, actualStock, expectedSystemStock, recheckedAt, notes }] : []));
-  await replaceLines(tx, change, past.map((l) => l.itemId), lines);
+  return replaceLines(tx, change, past.map((l) => l.itemId), lines, 2 * OPNAME_DRAFT_MAX_HISTORY);
 }
 
 export async function updateOpnameDraft(tx: Tx, id: string, body: z.infer<typeof UpdateOpnameDraftSchema>, userId: string) {
   const editable: OpnameDraftStatus[] = body.bukaLagi ? ['Draft', 'Discarded'] : ['Draft'];
-  if (body.bukaLagi) {
-    const draft = await tx.stockOpnameDraft.findUnique({ where: { id }, select: { status: true, warehouseId: true } });
-    if (draft?.status === 'Discarded') await claimWarehouse(tx, draft.warehouseId);
-  }
+  const before = await tx.stockOpnameDraft.findFirst({ where: { id, version: body.versi } });
+  if (!before) return refuseChange(tx, id, editable);
+  if (body.bukaLagi && before.status === 'Discarded') await claimWarehouse(tx, before.warehouseId);
   // First write: it locks the draft, so of two changes on one version the second matches no row.
   const { count } = await tx.stockOpnameDraft.updateMany({
     where: { id, version: body.versi, status: { in: editable } },
@@ -151,13 +179,19 @@ export async function updateOpnameDraft(tx: Tx, id: string, body: z.infer<typeof
     },
   });
   if (count === 0) return refuseChange(tx, id, editable);
-  const change = { draftId: id, versi: body.versi, userId };
+  const change = { draftId: id, draftNumber: before.draftNumber, versi: body.versi, userId };
   const lines = body.items ?? [];
   const sent = lines.map((l) => l.itemId);
-  if (body.kembalikanVersi !== undefined) await restoreLines(tx, change, body.kembalikanVersi);
-  if (lines.length || body.hapusItemIds?.length) {
+  let counts = NO_LINES;
+  if (body.kembalikanVersi !== undefined) {
+    counts = await restoreLines(tx, change, body.kembalikanVersi);
+  } else if (lines.length || body.hapusItemIds?.length) {
     await assertItemsExist(tx, lines);
-    await replaceLines(tx, change, [...(body.hapusItemIds ?? []), ...sent], lines.map(({ itemId, actualStock, expectedSystemStock, notes }) => ({ itemId, actualStock, expectedSystemStock, notes })));
+    counts = await replaceLines(tx, change, [...(body.hapusItemIds ?? []), ...sent], lines.map(({ itemId, actualStock, expectedSystemStock, notes }) => ({ itemId, actualStock, expectedSystemStock, notes })));
+  }
+  const previousDate = body.date !== undefined && new Date(body.date).getTime() !== before.date.getTime() ? before.date : null;
+  if (previousDate || Object.values(counts).some((n) => n > 0)) {
+    await tx.stockOpnameDraftChange.create({ data: { draftId: id, version: body.versi, changedById: userId, previousDate, ...counts } });
   }
   return changedLinesView(tx, id, sent);
 }
@@ -173,7 +207,7 @@ export async function discardOpnameDraft(tx: Tx, id: string, versi: number, user
 }
 
 async function userNames(db: Tx, ids: readonly (string | null)[]): Promise<Map<string, string>> {
-  const users = await db.user.findMany({ where: { id: { in: ids.filter((i): i is string => i !== null) } }, select: { id: true, fullName: true } });
+  const users = await db.user.findMany({ where: { id: { in: [...new Set(ids)].filter((i): i is string => i !== null) } }, select: { id: true, fullName: true } });
   return new Map(users.map((u) => [u.id, u.fullName]));
 }
 
@@ -209,6 +243,7 @@ async function checkedLines(db: Tx, draft: { warehouseId: string; date: Date; st
   const stock = draft.status === 'Posted'
     ? new Map<string, Decimal>()
     : await qtyAsOf(db, { warehouseId: draft.warehouseId, itemIds: lines.map((l) => l.itemId), day: businessDayOf(draft.date) });
+  const names = await userNames(db, lines.map((l) => l.changedById));
   return lines.map((l) => {
     const system = stock.get(l.itemId);
     return {
@@ -217,7 +252,7 @@ async function checkedLines(db: Tx, draft: { warehouseId: string; date: Date; st
       expectedSystemStock: l.expectedSystemStock.toNumber(),
       systemStock: system?.toNumber() ?? null,
       berubah: system !== undefined && opnameStockChanged(system, l.expectedSystemStock.toString()),
-      recheckedAt: l.recheckedAt, notes: l.notes,
+      recheckedAt: l.recheckedAt, notes: l.notes, diubahOleh: names.get(l.changedById) ?? null,
     };
   });
 }
@@ -241,17 +276,19 @@ async function changedLinesView(db: Tx, id: string, itemIds: string[]) {
 
 const HISTORY_SHOWN = 20;
 
-/** The latest changes that replaced or removed lines; `versi` is the version that still had them. */
-async function lineHistory(db: Tx, draftId: string) {
-  const changes = await db.stockOpnameDraftItemHistory.groupBy({
-    by: ['version', 'changedById'], where: { draftId, actualStock: { not: null } },
-    _count: { _all: true }, _max: { changedAt: true }, orderBy: { version: 'desc' },
-  });
-  const shown = changes.slice(0, HISTORY_SHOWN);
+/** The latest changes of the lines or the date; `versi` is the version each was made on, before it. */
+async function changeHistory(db: Tx, draftId: string) {
+  const [jumlahRiwayat, shown] = await Promise.all([
+    db.stockOpnameDraftChange.count({ where: { draftId } }),
+    db.stockOpnameDraftChange.findMany({ where: { draftId }, orderBy: { version: 'desc' }, take: HISTORY_SHOWN }),
+  ]);
   const names = await userNames(db, shown.map((c) => c.changedById));
   return {
-    jumlahRiwayat: changes.length,
-    riwayat: shown.map((c) => ({ versi: c.version, barisBerubah: c._count._all, oleh: names.get(c.changedById) ?? null, pada: c._max.changedAt })),
+    jumlahRiwayat,
+    riwayat: shown.map((c) => ({
+      versi: c.version, barisDitambah: c.linesAdded, barisBerubah: c.linesChanged, barisDihapus: c.linesRemoved,
+      tanggalSebelumnya: c.previousDate, oleh: names.get(c.changedById) ?? null, pada: c.changedAt,
+    })),
   };
 }
 
@@ -273,6 +310,6 @@ export async function opnameDraftView(db: Tx, id: string, page?: { page: number;
     jumlahBaris: rows.length, jumlahBerubah: changed.length,
     ...(page && { page: page.page, limit: page.limit, total: rows.length }),
     items: page ? sorted.slice(page.skip, page.skip + page.limit) : sorted,
-    ...await lineHistory(db, id),
+    ...await changeHistory(db, id),
   };
 }
