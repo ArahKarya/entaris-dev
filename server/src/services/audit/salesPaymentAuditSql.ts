@@ -100,13 +100,16 @@ export const liveAllocation = (softCancel: boolean): Prisma.Sql => (softCancel
 /**
  * return-credit: invoices whose active returns created more Customer credit than the money received
  * on them. Received = live Receive allocations to the invoice (refund rows included once they are
- * negative allocation rows) + active deposit applications, a return's own credit applied back excluded.
+ * negative allocation rows) + active deposit applications, as receivedOnInvoice in salesReturnPlan.ts:
+ * credit of a return applied back to its invoice is no longer owed to the Customer, so a finding
+ * corrected that way (scripts/repair/e11-return-credit-excess.ts) is gone. `invoiceIds` narrows it.
  */
-export function returnCreditSql(opts: { softCancel: boolean }): Prisma.Sql {
+export function returnCreditSql(opts: { softCancel: boolean; invoiceIds?: readonly string[] }): Prisma.Sql {
+  const only = opts.invoiceIds ? Prisma.sql`AND sales_invoice_id = ANY(${[...opts.invoiceIds]}::text[])` : Prisma.empty;
   return Prisma.sql`
     WITH r AS (
       SELECT sales_invoice_id AS id, SUM(credit_created_amount) AS credit, string_agg(return_number, ' ' ORDER BY return_number) AS numbers
-        FROM sales_returns WHERE status <> 'Cancelled' AND credit_created_amount > 0 GROUP BY sales_invoice_id
+        FROM sales_returns WHERE status <> 'Cancelled' AND credit_created_amount > 0 ${only} GROUP BY sales_invoice_id
     ), alloc AS (
       SELECT pa.invoice_id AS id, SUM(pa.allocated_amount) AS amount
         FROM payment_allocations pa JOIN payments p ON p.id = pa.payment_id
@@ -114,9 +117,7 @@ export function returnCreditSql(opts: { softCancel: boolean }): Prisma.Sql {
     ), apps AS (
       SELECT a.sales_invoice_id AS id, SUM(a.applied_amount) AS amount
         FROM customer_deposit_applications a
-       WHERE NOT a.is_cancelled
-         AND NOT EXISTS (SELECT 1 FROM sales_returns sr WHERE sr.customer_deposit_id = a.deposit_payment_id)
-       GROUP BY a.sales_invoice_id
+       WHERE NOT a.is_cancelled GROUP BY a.sales_invoice_id
     )
     SELECT si.id AS key, si.invoice_number AS document, si.date AS "date", p.name AS party,
            ${money(Prisma.sql`r.credit - COALESCE(alloc.amount, 0) - COALESCE(apps.amount, 0)`)} AS amount,

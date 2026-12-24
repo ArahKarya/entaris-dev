@@ -43,7 +43,7 @@ describe('section registry', () => {
 describe('query builders', () => {
   it('every query is a plain SELECT (WITH or SELECT), never a write or a lock', () => {
     const all = [
-      deliveryBillingSql(), returnCreditSql(off), returnCreditSql(on), salesAccountsSql(), salesTotalsSql(), soLinksSql(),
+      deliveryBillingSql(), returnCreditSql(off), returnCreditSql({ ...on, invoiceIds: ['si-1'] }), salesAccountsSql(), salesTotalsSql(), soLinksSql(),
       paymentSplitsSql(), allocationHistorySql(), overpaymentSql(off), overpaymentSql(on), refundUnsourcedSql(off), refundUnsourcedSql(on),
       depositsSql({ purchaseReturns: false }), depositsSql({ purchaseReturns: true }), smallRemaindersSql(10000), purchaseInvoiceStatusSql(),
     ];

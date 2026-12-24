@@ -78,6 +78,11 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     decisionKey: '<key-of-corrections.csv>', undo: 'full', undoBlockedBy: [],
   },
   {
+    script: 'e11-return-credit-excess', runbook: [{ stage: 'R6', order: 1 }], lockSteps: [0, 1, 3, 4],
+    detection: ['e8-sales-payment-audit --section return-credit', 'AR vs Subledger', 'Customer Deposit vs Subledger'],
+    decisionKey: 'RN-<salesReturnId>', undo: 'full', undoBlockedBy: [],
+  },
+  {
     // No row locks: a table lock per batch, SHARE UPDATE EXCLUSIVE, which does not stop posting.
     script: 'e11-sales-total-validate', runbook: [{ stage: 'R6b', order: 1 }], lockSteps: [], detection: ['Required Database Constraints', '8.0a sales-totals'],
     decisionKey: null, undo: 'none', undoBlockedBy: [],
