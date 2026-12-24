@@ -118,7 +118,10 @@ Manusia di Entaris > Persetujuan:
   - Permintaan yang lahir dari pilihan pengaman ditandai server di payload (`hanya_orang`) dan hanya bisa diputus dari sesi manusia; `appr_approve`, `appr_reject`, dan `appr_request_revision` dijawab 403 `APPROVAL_HUMAN_ONLY`. Permintaan lain tidak terpengaruh.
   - Tabel belum ada = semua mati. Galat baca lain: bacaan jalan, panggilan tulis dan pratinjaunya dijawab "coba lagi" tanpa dijalankan.
   - Mengubahnya: super-admin aktif (dibaca ulang dari `users`), sesi tanpa `via`, alasan minimal 10 karakter, satu transaksi dengan baris audit `AIRA_SWITCH_CHANGED`. Bila audit gagal ditulis, mengetatkan tetap jadi dan melonggarkan batal.
-- **Mode ringkas** (`X-Entaris-Tools: compact` atau `?mode=compact`): `tools/list` hanya memuat meta-tool + `panggil_tool({tool,args})` dan **tidak butuh aktor**. Wajib dipakai klien yang membatasi konteks: `tools/list` penuh untuk Admin ~445 KB (±465 definisi).
+- **Mode ringkas** (`X-Entaris-Tools: compact` atau `?mode=compact`): `tools/list` hanya memuat meta-tool + `baca_tool({tool,args})` + `panggil_tool({tool,args})` dan **tidak butuh aktor**. Wajib dipakai klien yang membatasi konteks: `tools/list` penuh untuk Admin ~770 KB (542 definisi). `baca_tool` menolak semua tool tulis dan kritis di semua level (`READ_TOOL_ONLY`), supaya klien bisa mengizinkan bacaan tanpa bertanya.
+- **Tampilan daftar per token** (`mcp_tokens.list_view`, `mcp/listView.ts`): `penuh` (bawaan, juga untuk token lama), `ringkas`, atau `toolset` (meta-tool + toolset di `list_toolsets`). Hanya mengubah isi `tools/list`: tool di luar tampilan mengikuti keputusan yang sama. Header dan query mode ringkas menang atas setelan token.
+- **`outputSchema`** semua tool = amplop hasil (`RESULT_ENVELOPE`), tanpa kolom wajib, karena klien menolak hasil yang tidak cocok dengan skemanya.
+- **`dokumen_tool` mengikuti yang tersedia** (`toolAccess.describedToolsFor`): tool yang dimatikan Admin dan tool di luar toolset token dijawab tidak ditemukan, baris tentangnya hilang dari panduan, dan penyebutan lain menjadi "(tool tidak tersedia)". Tool yang bukan hak orangnya, atau diserahkan Admin kepada orang, tetap dijelaskan dengan `boleh_dipakai: false`. Alasan penolakan baru di `decideTool` otomatis menyembunyikan tool-nya.
 
 ## Keputusan keamanan
 
