@@ -39,6 +39,11 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
   {
+    // No step of stockLocks.ts: it locks fiscal years, journals and ledger rows, and no balance moves.
+    script: 'e11-fiscal-year-retag', runbook: [{ stage: 'R3', order: 1 }], lockSteps: [],
+    detection: ['ALE vs Fiscal Year', 'e2-ledger-audit --section aleGroups'], decisionKey: 'JE-<journalId>', undo: 'full', undoBlockedBy: [],
+  },
+  {
     script: 'e11-cogs-queue-legacy', runbook: [{ stage: 'R5', order: 3 }], lockSteps: [1, 2, 3, 4], detection: ['Legacy COGS Queue', 'Inventory vs GL'],
     // 11.I2 reads JV-: 'accept' on cause cancelled-jv-unbacked, and on cancelled-jv-shared with value_row 'no'.
     decisionKey: 'ITEM-<inventoryItemId>,JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],

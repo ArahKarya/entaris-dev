@@ -183,6 +183,10 @@ const IGNORED = new Set<string>([
   'Ledger rows to resync changed under the lock: {0} of {1} left',
   'The audit row of {0} names no ledger rows to take back',
   'Refused: with these decisions the resync would widen the difference of a party or register, decide skip for: {0}',
+  // scripts/repair/e11-fiscal-year-retag.ts (services/repair/fiscalYearRetag.ts), CLI only.
+  'Journal {0} changed under the lock: {1} journal and {2} of {3} ledger rows left to move',
+  'No fiscal year holds the date of journal {0}',
+  'The audit row of {0} names no fiscal year to restore',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
