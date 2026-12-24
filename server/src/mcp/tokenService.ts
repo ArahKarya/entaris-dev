@@ -21,6 +21,7 @@ import {
   withConfirmedPeople, withoutOutgrownConfirmation, type TokenKind, type TokenLimits, type TokenLimitsInput,
 } from './tokenLimits';
 import type { SessionActor } from '../services/superAdminGuard';
+import { changedListView, type ListViewInput } from './listView';
 
 export type McpTokenStatus = 'active' | 'revoked' | 'expired';
 export type PublicMcpToken = Omit<McpToken, 'tokenHash' | 'signingSecretEnc'> & { status: McpTokenStatus; /** Old token nobody has limited yet. */ unlimited: boolean };
@@ -52,6 +53,8 @@ export interface CreateTokenInput {
   createdById: string;
   /** Left out: a token without limits, like those made before them. issueMcpToken always sends them. */
   limits?: TokenLimits;
+  /** What tools/list shows; left out: every tool. */
+  view?: ReturnType<typeof changedListView>;
 }
 
 export async function createMcpToken(input: CreateTokenInput, db: Pick<Prisma.TransactionClient, 'mcpToken'> = prisma): Promise<{ record: PublicMcpToken; token: string; signingSecret: string }> {
@@ -69,20 +72,22 @@ export async function createMcpToken(input: CreateTokenInput, db: Pick<Prisma.Tr
       rateLimitPerMin: input.rateLimitPerMin ?? DEFAULT_RATE_LIMIT_PER_MIN,
       createdById: input.createdById,
       ...input.limits,
+      ...input.view,
     },
   });
   return { record: toPublicToken(row), token, signingSecret };
 }
 
-export interface IssueTokenInput extends TokenLimitsInput { name: string; tokenKind?: TokenKind; rateLimitPerMin?: number }
+export interface IssueTokenInput extends TokenLimitsInput, ListViewInput { name: string; tokenKind?: TokenKind; rateLimitPerMin?: number }
 
 /** A new token from the settings screen: always with limits, for people who may use AIRA. */
-export async function issueMcpToken({ name, rateLimitPerMin, ...input }: IssueTokenInput, actor: SessionActor): ReturnType<typeof createMcpToken> {
+export async function issueMcpToken({ name, rateLimitPerMin, listView, listToolsets, ...input }: IssueTokenInput, actor: SessionActor): ReturnType<typeof createMcpToken> {
   await assertManagesTokens(actor, prisma);
+  const view = changedListView(null, { listView, listToolsets });
   const limits = await withConfirmedPeople(actor, newTokenLimits(input), prisma);
   await assertMayGrant(actor, null, limits, prisma);
   for (const id of limits.allowedUserIds) await assertRegisteredActor(id);
-  return createMcpToken({ name, rateLimitPerMin, createdById: actor.userId, limits });
+  return createMcpToken({ name, rateLimitPerMin, createdById: actor.userId, limits, view });
 }
 
 /** The row of a cloud connection has no settings: its limits are rules of the code (plan step 13 §2.10). */
@@ -93,7 +98,7 @@ function assertHasSettings(token: Pick<McpToken, 'tokenKind'>): void {
 }
 
 /** Changes a token under a row lock: whether the change widens it is judged against its state of now. */
-export async function updateMcpToken(id: string, { name, rateLimitPerMin, ...input }: Partial<IssueTokenInput>, actor: SessionActor): Promise<PublicMcpToken> {
+export async function updateMcpToken(id: string, { name, rateLimitPerMin, listView, listToolsets, ...input }: Partial<IssueTokenInput>, actor: SessionActor): Promise<PublicMcpToken> {
   const row = await prisma.$transaction(async (tx) => {
     await assertManagesTokens(actor, tx);
     await tx.$queryRaw`SELECT id FROM mcp_tokens WHERE id = ${id} FOR UPDATE`;
@@ -116,7 +121,7 @@ export async function updateMcpToken(id: string, { name, rateLimitPerMin, ...inp
     }
     return tx.mcpToken.update({
       where: { id },
-      data: { ...(name !== undefined && { name }), ...(rateLimitPerMin !== undefined && { rateLimitPerMin }), ...limits },
+      data: { ...(name !== undefined && { name }), ...(rateLimitPerMin !== undefined && { rateLimitPerMin }), ...changedListView(before, { listView, listToolsets }), ...limits },
     });
   });
   if (Object.keys(input).length > 0) keepToken(id, { defaultActorUserId: row.defaultActorUserId, expiresAt: row.expiresAt });

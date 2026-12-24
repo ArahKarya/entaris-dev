@@ -23,6 +23,7 @@ const META_LABELS: Record<string, string> = {
   cari_tool: 'Mencari tool yang sesuai…',
   dokumen_tool: 'Membaca panduan tool…',
   whoami: 'Memeriksa identitas dan hak akses…',
+  baca_tool: 'Membaca data…',
   panggil_tool: 'Memanggil tool…',
   chat_cari_riwayat: 'Mencari di riwayat percakapan…',
   chat_ambil_sesi: 'Membaca sesi percakapan lama…',

@@ -8,7 +8,7 @@ Endpoint Entaris adalah **MCP standar** (Streamable HTTP, stateless, respons JSO
 |---|---|
 | URL endpoint MCP | `ENTARIS_URL/mcp` |
 | Header Authorization | `Authorization: Bearer entmcp_...` (token dari *Pengaturan > AIRA (MCP)*) |
-| Mode ringkas (opsional) | header `X-Entaris-Tools: compact` atau query `?mode=compact` |
+| Mode ringkas (opsional) | header `X-Entaris-Tools: compact`, query `?mode=compact`, atau setelan "Daftar tool" pada token |
 | Identitas orang (opsional, disarankan) | actor assertion bertanda tangan (bagian 3) |
 
 Tanpa assertion, panggilan bertindak sebagai **aktor default** token (token "Satu orang", cocok untuk CLI/dev/klien desktop). Assertion dipakai agar engine AIRA dapat bertindak atas nama orang yang sedang dilayani.
@@ -17,7 +17,7 @@ Tanpa assertion, panggilan bertindak sebagai **aktor default** token (token "Sat
 
 1. Aktifkan layanan: *Pengaturan > AIRA (MCP)* -> saklar **Layanan AIRA aktif** menyala.
 2. *Manajemen Pengguna*: untuk tiap orang yang boleh memakai AIRA nyalakan **Akses AIRA**, pilih level (**Baca saja / Standar / Langsung**) dan isi **Jabatan AIRA**. Mulailah dengan **Standar**; **Langsung** hanya untuk orang tepercaya (tindakan tulis/kritis jalan tanpa persetujuan terpisah).
-3. *Pengaturan > AIRA (MCP) > Token MCP > Buat token*: beri nama (mis. `aira-dev`) dan pilih jenisnya. **Beberapa orang** untuk engine AIRA: pilih orangnya, atau "Semua pengguna AIRA"; tiap panggilan wajib membawa assertion. **Satu orang** untuk klien yang hanya punya header statis: tanpa assertion, paling lama 90 hari. Batas level dan toolset opsional. Salin **token**, **signing secret**, dan konfigurasi klien (tampil sekali!) ke pengelola rahasia.
+3. *Pengaturan > AIRA (MCP) > Token MCP > Buat token*: beri nama (mis. `aira-dev`) dan pilih jenisnya. **Beberapa orang** untuk engine AIRA: pilih orangnya, atau "Semua pengguna AIRA"; tiap panggilan wajib membawa assertion. **Satu orang** untuk klien yang hanya punya header statis: tanpa assertion, paling lama 90 hari. Batas level dan toolset opsional, begitu juga **Daftar tool** (bagian 2). Salin **token**, **signing secret**, dan konfigurasi klien (tampil sekali!) ke pengelola rahasia.
 4. Env server (opsional tapi disarankan): `MCP_SECRET_KEY` (>= 32 karakter acak), diisi **sebelum** token pertama dibuat. Bila token sudah ada, baca dulu bagian 8.
 5. Catat `uid` (id user Entaris) tiap orang dengan tombol salin di formulir token (atau `GET /api/users`). Sisi klien/engine bertugas memetakan identitas channel -> `uid` (Entaris tidak menyimpan nomor WhatsApp/Telegram).
 
@@ -41,6 +41,8 @@ Daftarkan server MCP pada klien dengan **URL endpoint** dan **header statis** di
 }
 ```
 
+Contoh ini, juga konfigurasi yang tampil sesudah membuat token (kecuali untuk Toolset pilihan), meminta daftar ringkas lewat `X-Entaris-Tools: compact`. Header itu menang atas **Daftar tool** pada token. Agar klien mendapat daftar yang dipilih di token, hapus baris itu beserta koma di akhir baris sebelumnya.
+
 Simpan token dan signing secret di variabel lingkungan/pengelola rahasia, bukan di berkas yang dilacak git.
 
 Uji jangkauan:
@@ -52,9 +54,21 @@ curl -s ENTARIS_URL/mcp -H "Authorization: Bearer entmcp_..." \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
 ```
 
+### Daftar tool: penuh, ringkas, atau toolset
+
+`tools/list` penuh untuk Admin sekitar 770 KB (542 definisi), terlalu besar untuk konteks model. Isinya bisa dipilih per token di *Pengaturan > AIRA (MCP)*, kolom **Daftar tool**:
+
+| Pilihan | Isi `tools/list` | Ukuran untuk Admin |
+|---|---|---|
+| Penuh (bawaan) | meta-tool + semua tool yang boleh dipakai orangnya | ~770 KB |
+| Ringkas | `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool`, `baca_tool`, `panggil_tool` | ~5 KB |
+| Toolset pilihan | isi Ringkas + tool dari toolset yang dicentang | mis. `penjualan` ~140 KB |
+
+Ini hanya tampilan. Tool yang tidak tampil tetap bisa dipanggil dengan namanya atau lewat `baca_tool` / `panggil_tool`, dengan izin, persetujuan, dan penolakan yang sama. Yang membatasi hak adalah **Toolset** dan **Batas level** pada token. Header `X-Entaris-Tools: compact` dan `?mode=compact` selalu menang atas setelan token, jadi jangan mengirimnya bila memakai Toolset pilihan.
+
 ### Mode ringkas (compact)
 
-`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->547<!--/--> definisi (ratusan KB), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
+`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->547<!--/--> definisi (ratusan KB), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, `baca_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. `baca_tool({tool,args})` hanya menjalankan tool baca dan bertanda `readOnlyHint: true`, jadi klien yang meminta izin per tool bisa mengizinkan semua bacaan sekaligus. Tool tulis dan kritis ditolak di sana (`READ_TOOL_ONLY`), juga untuk level Langsung; panggil lewat `panggil_tool({tool,args})`, yang menerima keduanya. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
 
 `cari_tool` menerima permintaan sehari-hari dalam bahasa Indonesia atau Inggris, mis. "buat faktur penjualan". Yang dibandingkan kata utuh beserta padanannya (faktur = invoice, pemasok = supplier); yang disebut lebih dulu dan yang ada di nama tool berbobot lebih besar. Imbuhan, bahasa obrolan ("batalin SJ"), singkatan (SO, PO, STT, SJ, PI), dan salah ketik satu huruf dikenali; tanpa kata kerja, jumlah ("8 ton") dibaca sebagai mencatat dan waktu ("bulan ini") sebagai melihat. Beberapa jenis kalimat dibaca utuh: keputusan pelanggan atas penawaran, dokumen untuk diteruskan ("minta file invoice"), data baru beserta rinciannya, kewajiban yang akan datang, dan bahan yang menjadi hasil produksi. Pencarian bisa meleset: bila tool yang dicari tidak ada di hasil teratas, sebut tindakan dan nama dokumennya atau isi `toolset`. Hanya 500 karakter pertama dari `query` yang dibaca; bila terpotong, `hint` menyebutkannya.
 
@@ -122,6 +136,7 @@ Actor assertion membuat Entaris tahu SIAPA yang memanggil, tetapi model juga har
 
 ### Membaca hasil tool
 
+- Tiap tool punya `outputSchema`, isinya amplop hasil saja: `ok`, `status` (kode HTTP, atau `"pending_approval"`), `data`, `pagination`, `error`. Tidak ada yang wajib dan kolom lain boleh ada; bentuk `data` dijelaskan di `dokumen_tool`.
 - `ulangi_dengan` ada = datanya belum semua. Panggil lagi tool yang sama dengan argumen yang sama ditambah isi `ulangi_dengan`, sampai kolom itu tidak ada lagi. Jangan menghitung halaman sendiri dari `pagination`: sesudah hasil dipotong, halaman berikutnya melewati baris.
 - `complete: false` = hasil ini dipotong karena terlalu besar. Tanpa `ulangi_dengan`, tool itu tidak berhalaman; `truncated.notice` menyebut filter yang dimilikinya. Bila `truncated.notice` menyebut barisnya akan muncul lagi, pakai jawaban berikutnya sebagai pengganti, jangan dijumlahkan.
 - `rpt_ledger_book`: `ulangi_dengan` melanjutkan daftar akun. Akun dengan `truncated: true` masih punya baris lain; baca lewat `rpt_ledger_detail`.
@@ -270,11 +285,7 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `429 token_attempts_limited` | terlalu banyak token tak dikenal dari alamat ini; periksa token di konfigurasi klien. Token yang benar tetap diterima |
 | `429 rate_limited` | lebih dari batas per menit (lihat `Retry-After`); naikkan batas token bila perlu |
 | `413 payload_too_large` | body > 256 KB; kecilkan argumen |
-| `500 internal_error` pada setiap panggilan ber-assertion, padahal tokennya aktif | signing secret tersimpan tidak terbaca karena `MCP_SECRET_KEY` (atau `JWT_SECRET`) berubah; kembalikan kunci lama atau **Putar secret** (bagian 8) |
-| `504` atau halaman galat proxy | batas waktu proxy lebih pendek dari 60 detik server (bagian 8); transaksinya mungkin tetap tercatat, periksa datanya sebelum mengulang |
-| Tool tidak muncul di `tools/list` | level AIRA `Baca saja`, role tak punya izin modul/capability, tool dinonaktifkan di override, atau mode ringkas aktif (pakai `cari_tool`) |
-| Hasil `needs_check: true` (`OUTCOME_UNCERTAIN`) | jawaban rutenya tidak sampai; transaksinya mungkin sudah tercatat, atau masih berjalan dan belum terlihat. Tunggu beberapa menit, lalu kirim lagi panggilan yang persis sama dengan `idempotencyKey` yang sama: tidak dijalankan lagi, dan hasil aslinya diberikan bila sudah ada. Bila tetap belum pasti, periksa dengan tool di `periksa_dengan`. Baru bila datanya memang belum ada, kirim dengan `sudahDicek: true` dan `idempotencyKey` baru; ini benar-benar dijalankan |
-| Sebuah kolom tidak ikut kosong | `null` dan `''` dianggap tidak dikirim; pakai `kosongkan: ["dueDate"]`. Lihat `argumen_diabaikan` di jawabannya |
+`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->547<!--/--> definisi (ratusan KB), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
 | Hasil `isError` "Argumen tidak valid" | enum/wajib salah; baca `dokumen_tool` |
 | Hasil `pending_approval` padahal ingin langsung | level `Standar` (kritis dan tulis di luar draf dan langkah ringan selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
 | `IDEMPOTENCY_KEY_REQUIRED` | Admin menyalakan pengaman "Panggilan tulis wajib membawa kunci pengulangan"; kirim `idempotencyKey` baru per transaksi, sama persis saat mengulang |

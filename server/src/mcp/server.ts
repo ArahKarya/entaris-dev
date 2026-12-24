@@ -4,6 +4,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { handleToolCall, type CallContext } from './callTool';
+import type { ShownTools } from './listView';
 import { metaToolDefs } from './meta';
 import { toMcpTool } from './schema';
 import { allowedToolsFor } from './toolAccess';
@@ -33,21 +34,23 @@ export function isCompactMode(headers: Record<string, string | string[] | undefi
 
 export interface ServerInput {
   ctx: CallContext;
-  compact: boolean;
+  shown: ShownTools;
 }
 
-export async function listToolsFor(actor: ActorContext, compact: boolean): Promise<Tool[]> {
-  const meta = metaToolDefs(compact) as unknown as Tool[];
-  if (compact) return meta;
-  const allowed = await allowedToolsFor(actor);
+/** The view `toolset` keeps the wrappers of the compact list: with them the tools it leaves out stay within reach. */
+export async function listToolsFor(actor: ActorContext, shown: ShownTools): Promise<Tool[]> {
+  const meta = metaToolDefs(shown.view !== 'penuh') as unknown as Tool[];
+  if (shown.view === 'ringkas') return meta;
+  const toolsets = shown.view === 'toolset' ? shown.toolsets : undefined;
+  const allowed = (await allowedToolsFor(actor)).filter(({ tool }) => !toolsets || (!!tool.toolset && toolsets.includes(tool.toolset)));
   const domain = allowed.map((a) => toMcpTool(a.tool, a.decision, a) as unknown as Tool);
   return [...meta, ...domain];
 }
 
 /** Server untuk request yang BERAKTOR (tools/list, tools/call). */
-export function buildActorServer({ ctx, compact }: ServerInput): Server {
+export function buildActorServer({ ctx, shown }: ServerInput): Server {
   const server = new Server({ name: 'entaris', version: MCP_SERVER_VERSION }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await listToolsFor(ctx.actor, compact) }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await listToolsFor(ctx.actor, shown) }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => handleToolCall(ctx, req.params.name, req.params.arguments));
   return server;
 }

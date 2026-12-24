@@ -20,13 +20,14 @@ import { CodeLine, CopyButton } from './CopyButton';
 import { MCP_STATUS_KEY, MCP_TOKENS_KEY } from './keys';
 import { McpTokenCheckDialog } from './McpTokenCheckDialog';
 import { McpTokenDialog } from './McpTokenDialog';
-import { clientConfig, type McpTokenRow } from './mcpTokenForm';
+import { clientConfig, type ListView, type McpTokenRow } from './mcpTokenForm';
 
 interface Revealed {
   title: string;
   name: string;
   token?: string;
   signingSecret: string;
+  listView?: ListView;
 }
 
 const STATUS_BADGE = {
@@ -59,7 +60,8 @@ function RevealDialog({ revealed, onClose }: { revealed: Revealed | null; onClos
               <SecretField label={t('mcp.tokens.tokenField')} value={revealed.token} what={t('mcp.tokens.tokenWhat')} />
             )}
             <SecretField label={t('mcp.tokens.secretField')} value={revealed.signingSecret} what={t('mcp.tokens.secretWhat')} />
-            {revealed.token && <CodeLine label={t('mcp.tokens.config')} value={clientConfig(savedBaseUrl(), revealed.token)} what={t('mcp.tokens.config')} />}
+            {revealed.token && <CodeLine label={t('mcp.tokens.config')} value={clientConfig(savedBaseUrl(), revealed.token, revealed.listView)} what={t('mcp.tokens.config')} />}
+            {revealed.token && (revealed.listView ?? 'penuh') === 'penuh' && <p className="text-xs text-muted-foreground">{t('mcp.tokens.configCompact')}</p>}
 
             <p className="flex items-start gap-2 rounded-md bg-warning-subtle px-3 py-2 text-xs text-warning-text">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -132,6 +134,12 @@ function TokenItem({ t, canEdit, onCheck, onEdit, onLimit, onRotate, onRevoke }:
             <>
               <dt>{tr('mcp.tokens.toolsets')}</dt>
               <dd className="break-words text-foreground">{t.allowedToolsets.join(', ')}</dd>
+            </>
+          )}
+          {t.listView !== 'penuh' && (
+            <>
+              <dt>{tr('mcp.tokens.view')}</dt>
+              <dd className="break-words text-foreground">{tr(`mcp.tokens.views.${t.listView}`)}{t.listToolsets.length > 0 && `: ${t.listToolsets.join(', ')}`}</dd>
             </>
           )}
           <dt>{tr('mcp.tokens.expires')}</dt>
@@ -226,7 +234,7 @@ export function McpTokensCard() {
       {form && (
         <McpTokenDialog
           {...form} onClose={() => setForm(null)}
-          onCreated={(d) => { setForm(null); setRevealed({ title: t('mcp.tokens.createdTitle'), name: d.name, token: d.token, signingSecret: d.signingSecret }); }}
+          onCreated={(d) => { setForm(null); setRevealed({ title: t('mcp.tokens.createdTitle'), name: d.name, token: d.token, signingSecret: d.signingSecret, listView: d.listView }); }}
         />
       )}
       {checking && <McpTokenCheckDialog row={checking} onClose={() => setChecking(null)} />}

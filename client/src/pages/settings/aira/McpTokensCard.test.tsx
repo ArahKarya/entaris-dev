@@ -7,11 +7,11 @@ vi.mock('@/lib/api', () => ({ default: { get, post, patch } }));
 vi.mock('@/lib/permissions', () => ({ can: () => true }));
 
 import { McpTokensCard } from './McpTokensCard';
-import type { McpTokenRow } from './mcpTokenForm';
+import { clientConfig, type McpTokenRow } from './mcpTokenForm';
 
 const OLD: McpTokenRow = {
   id: 't1', name: 'aira-lama', prefix: 'entmcp_abc', status: 'active', defaultActorUserId: 'u1', defaultActorName: 'Adi Admin', expiresAt: null, lastUsedAt: null, lastUsedIp: null,
-  createdAt: '2026-01-05T00:00:00Z', rateLimitPerMin: 120, tokenKind: null, allUsers: true, allowPrivileged: true, allowedUserIds: [], allowedUsers: [], maxTier: null, allowedToolsets: [], unlimited: true,
+  createdAt: '2026-01-05T00:00:00Z', rateLimitPerMin: 120, tokenKind: null, allUsers: true, allowPrivileged: true, allowedUserIds: [], allowedUsers: [], maxTier: null, allowedToolsets: [], listView: 'penuh', listToolsets: [], unlimited: true,
   actsAsSuperAdmin: true, unconfirmedSuperAdmins: [], createdByName: 'Adi Admin',
 };
 const PEOPLE = [
@@ -27,6 +27,7 @@ function show(rows: McpTokenRow[] = [OLD], canChooseSuperAdmin = true) {
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const tick = (name: string | RegExp) => screen.findByRole('checkbox', { name }, WAIT);
 
+Element.prototype.scrollIntoView ??= () => {}; // jsdom has none; the select needs it
 beforeEach(() => vi.clearAllMocks());
 
 describe('McpTokensCard', { timeout: 30_000 }, () => {
@@ -139,6 +140,43 @@ describe('McpTokensCard', { timeout: 30_000 }, () => {
     fireEvent.change(screen.getByRole('textbox', { name: /Nama/ }), { target: { value: 'aira-baru' } });
     press('Simpan');
     await waitFor(() => expect(patch).toHaveBeenCalledWith('/ai/mcp/tokens/t1', { name: 'aira-baru' }), WAIT);
+  });
+
+  it('the tool list is chosen apart from the limits, and a view of toolsets needs at least one', async () => {
+    show([{ ...OLD, listView: 'ringkas' }]);
+    patch.mockResolvedValue({ data: {} });
+    expect(await screen.findByText('Ringkas (cari dulu, lalu panggil)', {}, WAIT)).toBeInTheDocument();
+    press('Ubah');
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Daftar tool' }, WAIT));
+    fireEvent.click(await screen.findByRole('option', { name: 'Toolset pilihan' }, WAIT));
+    press('Simpan');
+    expect(await screen.findByText('Pilih minimal satu toolset untuk ditampilkan.')).toBeInTheDocument();
+    expect(patch).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Toolset yang ditampilkan' })).getByRole('checkbox', { name: 'penjualan' }));
+    press('Simpan');
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/ai/mcp/tokens/t1', { listView: 'toolset', listToolsets: ['penjualan'] }), WAIT);
+  });
+
+  it('the configuration asks for the compact list, except for a view of toolsets', () => {
+    const headers = (view?: 'toolset') => JSON.parse(clientConfig('https://e.test', 'entmcp_x', view)).mcpServers.entaris.headers;
+    expect(headers()).toEqual({ Authorization: 'Bearer entmcp_x', 'X-Entaris-Tools': 'compact' });
+    expect(headers('toolset')).toEqual({ Authorization: 'Bearer entmcp_x' });
+  });
+
+  it.each([
+    ['penuh', true],
+    ['ringkas', false],
+    ['toolset', false],
+  ] as const)('a new token with the view %s: the dialog says its configuration asks for the compact list: %s', async (listView, told) => {
+    show([]);
+    post.mockResolvedValue({ data: { name: 'engine', token: 'entmcp_baru', signingSecret: 'entsig_x', listView } });
+    await screen.findByText('Belum ada token', {}, WAIT);
+    press('Buat token');
+    fireEvent.change(await screen.findByRole('textbox', { name: /Nama/ }, WAIT), { target: { value: 'engine' } });
+    fireEvent.click(await tick('Budi Kasir'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Buat token' }));
+    await screen.findByRole('textbox', { name: 'Konfigurasi klien MCP' }, WAIT);
+    expect(screen.queryAllByText(/Konfigurasi ini meminta daftar ringkas/)).toHaveLength(told ? 1 : 0);
   });
 
   it('someone who is not a super-admin cannot choose one', async () => {

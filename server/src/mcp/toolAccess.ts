@@ -3,7 +3,7 @@
 // tetap menegakkan RBAC sebenarnya — penyaringan ini hanya agar tools/list jujur.
 
 import { prisma } from '../lib/prisma';
-import { effectiveTools } from '../ai/registry';
+import { effectiveTools, listTools } from '../ai/registry';
 import type { EffectiveTool } from '../ai/types';
 import { readAiraSwitches, type AiraSwitchKey } from '../services/airaSwitches';
 import { can, hasCap } from '../services/permissionService';
@@ -105,6 +105,24 @@ export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id:
   // Whatever the level or tool setting makes of it: an unmarked request could be approved by an agent.
   const held = on.has('tahan_sesudah_tak_pasti') && touchesBooks(tool) && (await hasUncertainCall(actor.id, tool.name));
   return held ? { decision: 'queue', heldBy: 'tahan_sesudah_tak_pasti', keyRequired } : { ...own, keyRequired };
+}
+
+/** Refusals about the person, or something an Admin left to people: the tool is there and stays described. */
+const STILL_DESCRIBED: ReadonlySet<string> = new Set(['tier', 'human_only']);
+
+/**
+ * For the documentation: what the actor may call, and the tools that do not exist for this caller
+ * (switched off, or outside the token). A refusal for a reason not listed above hides the tool too.
+ */
+export async function describedToolsFor(actor: ActorForAccess): Promise<{ allowed: ReadonlySet<string>; hidden: ReadonlySet<string> }> {
+  const entries = await loadActiveTools();
+  const allowed = await allowedToolsFor(actor, entries);
+  const { on } = await readAiraSwitches(prisma);
+  const described = new Set(entries.filter((e) => {
+    const own = decideTool({ ...e, ...levelOf(actor), guards: on });
+    return own.decision !== 'deny' || STILL_DESCRIBED.has(own.reason);
+  }).map((e) => e.tool.name));
+  return { allowed: new Set(allowed.map((a) => a.tool.name)), hidden: new Set(listTools().map((t) => t.name).filter((n) => !described.has(n))) };
 }
 
 /** Tool yang boleh dipanggil aktor (dengan keputusan eksekusi: langsung / antrian). */

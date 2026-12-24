@@ -9,6 +9,7 @@ import { MCP_BODY_LIMIT } from './constants';
 import { claimsOf } from './assertion';
 import { recordCall } from './callLog';
 import { resolveActor, type ActorContext } from './context';
+import { shownTools } from './listView';
 import { checkRate, countWrongToken } from './rateLimit';
 import { AIRA_SWITCHES, readAiraSwitches } from '../services/airaSwitches';
 import { buildActorServer, buildAnonymousServer, isCompactMode } from './server';
@@ -149,7 +150,8 @@ router.post('/', async (req: Request, res: Response) => {
     touchToken(token.id, req.ip);
 
     const methods = methodsOf(req.body);
-    const compact = isCompactMode(req.headers, req.query);
+    const shown = shownTools(token, isCompactMode(req.headers, req.query));
+    const compact = shown.view === 'ringkas';
     // tools/list mode ringkas hanya memuat definisi meta-tool statis → tak perlu aktor
     // (klien dengan header statis dapat menemukan tool tanpa assertion).
     const needsActor = methods.some((m) => m === 'tools/call' || (m === 'tools/list' && !compact));
@@ -194,7 +196,7 @@ router.post('/', async (req: Request, res: Response) => {
       logger.warn({ token: token.name, code: 'actor_incomplete', ip: req.ip }, 'MCP: identitas di argumen tidak lengkap, panggilan dijalankan sebagai aktor default');
     }
     const server = actor
-      ? buildActorServer({ ctx: { token, actor, clientIp: req.ip, guardsUnreadable: guards?.readable === false }, compact })
+      ? buildActorServer({ ctx: { token, actor, clientIp: req.ip, guardsUnreadable: guards?.readable === false }, shown })
       : buildAnonymousServer(compact);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {

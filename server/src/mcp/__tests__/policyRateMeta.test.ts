@@ -102,9 +102,9 @@ describe('inputSchemaFor / toMcpTool (real registry)', () => {
     expect(missed.map((t) => t.name)).toEqual([]);
   });
 
-  it('meta tool list: compact adds panggil_tool', () => {
+  it('meta tool list: compact adds baca_tool and panggil_tool', () => {
     expect(metaToolDefs(false).map((d) => d.name)).toEqual(['cari_tool', 'dokumen_tool', 'whoami', 'pratinjau_tool']);
-    expect(metaToolDefs(true).map((d) => d.name)).toContain('panggil_tool');
+    expect(metaToolDefs(true).map((d) => d.name)).toEqual(['cari_tool', 'dokumen_tool', 'whoami', 'pratinjau_tool', 'baca_tool', 'panggil_tool']);
   });
 });
 

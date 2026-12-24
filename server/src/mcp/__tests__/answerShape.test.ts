@@ -31,7 +31,7 @@ let savedPort: string | undefined;
 
 beforeAll(async () => {
   savedPort = process.env.PORT;
-  m.mcpToken.findUnique.mockResolvedValue({ id: 't1', name: 'aira', defaultActorUserId: 'u1', expiresAt: null, revokedAt: null, rateLimitPerMin: 1000 });
+  m.mcpToken.findUnique.mockResolvedValue({ id: 't1', name: 'aira', defaultActorUserId: 'u1', expiresAt: null, revokedAt: null, rateLimitPerMin: 1000, tokenKind: null, allUsers: true, allowPrivileged: true, allowedUserIds: [], confirmedUserIds: [], maxTier: null, allowedToolsets: [] });
   const app = express();
   app.use('/mcp', router);
   app.use('/api', (_req, res) => res.status(upstream.status).json(upstream.body));
