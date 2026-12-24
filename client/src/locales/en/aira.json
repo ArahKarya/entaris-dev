@@ -366,6 +366,15 @@
       "maxTierHint": "When set, an agent with this token never goes above this level, also for Direct users.",
       "toolsets": "Toolsets",
       "toolsetsAll": "all",
+      "view": "Tool list",
+      "views": {
+        "penuh": "Full",
+        "ringkas": "Compact (search first, then call)",
+        "toolset": "Chosen toolsets"
+      },
+      "viewHint": "Only what the client shows. The agent's rights stay the same, and a tool that is not shown can still be called. A client that asks for the compact list always gets it.",
+      "viewToolsets": "Toolsets shown",
+      "viewToolsetsRequired": "Choose at least one toolset to show.",
       "dateIncomplete": "The expiry date is incomplete.",
       "onePersonExpiry": "Required, at most {{days}} days.",
       "config": "MCP client configuration"
