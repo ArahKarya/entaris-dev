@@ -260,6 +260,70 @@ d('production output above its cost (E6-R7)', () => {
     });
   });
 
+  /** The old run and a queue row of 1.000 kg, with the script that settles it. */
+  async function queued(tx: Tx, w: World, costAtSale = 9_500) {
+    await oldRun(tx, w, `${Y}-02-10`);
+    const owe = async (qty: number) => legacyCogsQueue(tx, bookOf(w, `${Y}-02-20`), {
+      partyId: w.customer.id, day: `${Y}-02-20`, itemId: w.item.id, revenueAccountId: (await mappedAccount(tx, 'SALES')).id, qty, costAtSale,
+    });
+    await owe(1_000);
+    const queues = cogsQueueLegacyScript({ itemIds: [w.item.id] });
+    const plan = (decisions: Decisions = {}) => runRepairInTx(queues, { mode: 'dry-run', now: NOW, decisions }, tx);
+    const settle = async (decisions: Decisions = {}) => runRepairInTx(queues, { mode: 'apply', now: NOW, approved: await plan(decisions) }, tx);
+    const undo = (runId: string) => runRepairInTx(queues, { mode: 'undo', now: NOW, runId }, tx);
+    return { key: `OUT-${w.item.id}-${w.fyId}`, item: `ITEM-${w.item.id}`, origin: `${(await tx.fiscalYear.findUniqueOrThrow({ where: { id: w.fyId } })).name}`, owe, plan, settle, undo };
+  }
+
+  it('that queue stays settled: only the part still in stock is taken, and the settlement is not undone beneath that amount', async () => {
+    await inWorld(async (tx, w) => {
+      const { key, item, origin, settle, undo } = await queued(tx, w);
+      const { runId } = await settle({ [item]: 'settle' });
+      const [held] = (await suggest(tx, w)).rows;
+      expect(held.detail).toMatchObject({ left_in_stock: '-4500000.00', settled_by: runId, accounts: w.role.conversion.accountNumber, average_cost_after: null });
+      expect([held.amount, String(held.detail.note)]).toEqual([null, expect.stringMatching(/took -500000\.00 of it to COGS.*-4500000\.00 still in the stock value/)]);
+      // The whole error is refused, also with the present amount named as none.
+      const whole = (await dryRun(tx, w, planFile(w, [{ key, amount: -5 * JT, origin, decision: 'apply instead-of:none' }]))).plan;
+      expect([causes(whole), whole.rows[0].detail.present_amount]).toEqual([[[key, 'review amount-changed', -5 * JT]], '-4500000.00']);
+      const { run } = await repair(tx, w, planFile(w, [{ key, amount: -4.5 * JT, origin }]));
+      expect(await itemOf(tx, w)).toEqual([10_000, 9_500, 95 * JT]);
+
+      const undone = undo(runId);
+      await expect(undone).rejects.toMatchObject({ code: 'REPAIR_VALUE_CORRECTED_SINCE' });
+      await expect(undone).rejects.toThrow(run.runId);
+      expect([await itemOf(tx, w), await gap(tx, w)]).toEqual([[10_000, 9_500, 95 * JT], 0]);
+
+      await runRepairInTx(scriptOf(w), { mode: 'undo', now: NOW, runId: run.runId }, tx);
+      await undo(runId);
+      await repair(tx, w, decided(await suggest(tx, w)));
+      await settle();
+      expect([await itemOf(tx, w), await gap(tx, w)]).toEqual([[10_000, 9_500, 95 * JT], 0]);
+    });
+  });
+
+  it('rows of a settled queue open again: they wait for the correction like the first ones', async () => {
+    await inWorld(async (tx, w) => {
+      const { item, owe, plan, settle } = await queued(tx, w);
+      await settle({ [item]: 'settle' });
+      await owe(100);
+      const [row] = (await plan()).plan.rows;
+      expect([row.key, row.cls, row.choices, String(row.detail.settle_refused).includes(VALUE_CORRECTION_SCRIPT)]).toEqual([item, 'review', ['skip', 'settle', 'close'], true]);
+    });
+  });
+
+  it('a queue settled while the correction was in force took nothing of the error: once that correction is undone the whole amount is proposed again', async () => {
+    await inWorld(async (tx, w) => {
+      const { key, settle } = await queued(tx, w, 9_000);
+      const { run } = await repair(tx, w, decided(await suggest(tx, w)));
+      await settle();
+      expect((await itemOf(tx, w))[2]).toBe(94.5 * JT);
+      await runRepairInTx(scriptOf(w), { mode: 'undo', now: NOW, runId: run.runId }, tx);
+      const suggested = await suggest(tx, w);
+      expect([causes(suggested), suggested.rows[0].detail.note]).toEqual([[[key, 'review output-above-cost', -5 * JT]], null]);
+      await repair(tx, w, decided(suggested));
+      expect([(await itemOf(tx, w))[2], await gap(tx, w)]).toEqual([94.5 * JT, 0]);
+    });
+  });
+
   it('a queue settled at that average took a part of the error to COGS: nothing is proposed until that run is undone, then the books come out right', async () => {
     await inWorld(async (tx, w) => {
       await oldRun(tx, w, `${Y}-02-10`);
@@ -277,7 +341,7 @@ d('production output above its cost (E6-R7)', () => {
       const [held] = (await suggest(tx, w)).rows;
       expect([held.key, held.amount, String(held.detail.note).includes(`undo that run`), String(held.detail.note).includes(runId)]).toEqual([key, null, true, true]);
       const { approved, run } = await repair(tx, w, stale);
-      expect([causes(approved.plan), approved.plan.rows[0].detail.present_amount, run.outcomes]).toEqual([[[key, 'review amount-changed', -5 * JT]], 'none', []]);
+      expect([causes(approved.plan), approved.plan.rows[0].detail.present_amount, run.outcomes]).toEqual([[[key, 'review amount-changed', -5 * JT]], '-4500000.00', []]);
 
       await runRepairInTx(queues, { mode: 'undo', now: NOW, runId }, tx);
       await repair(tx, w, decided(await suggest(tx, w)));

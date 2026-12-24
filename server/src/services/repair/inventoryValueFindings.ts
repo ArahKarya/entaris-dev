@@ -17,14 +17,15 @@
 // ledger there, and lowering both sides would leave the difference. inventoryValueGap.ts says how much.
 //
 // Neither is one of an item whose old COGS queue e11-cogs-queue-legacy settled at the wrong average: a part of
-// the error went to COGS with it, which the replay takes for a fixed amount and would count as still in stock.
+// the error went to COGS with it. The row says how much, and what is left in stock for the case that the
+// settlement cannot be undone.
 import { readFileSync } from 'node:fs';
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { fiscalYearOn } from '../../utils/periodGuard';
 import { loadItemValueRows, type ItemValueRow } from '../../utils/weightedAverageReplay';
 import { inventoryAccountFor } from '../inventory/itemMasterGuard';
-import { COGS_QUEUE_SCRIPT, findRepairSettlements, settlingRuns } from '../inventory/legacyCogsQueue';
+import { COGS_QUEUE_SCRIPT, settlingRuns } from '../inventory/legacyCogsQueue';
 import { valuationBaselineDays } from '../inventory/stockAsOf';
 import { assertVarianceAccountUsable } from '../inventory/varianceAccount';
 import { findDocumentJournals } from '../ledger/cancelJournals';
@@ -34,9 +35,10 @@ import { findOutputAboveCost, findOutputExcess } from '../production/productionA
 import { OPNAME_REVALUATION_LINE } from '../stockOpnameList';
 import type { MappedAccount } from '../systemAccounts';
 import { ROUNDING, loadLedgerGap, outputExcessInGap, type LedgerGap } from './inventoryValueGap';
-import { correctionInStock, type ValueStep } from './inventoryValuePortion';
+import { correctionInStock, settledParts, withSettlements, type ValueStep } from './inventoryValuePortion';
 import { csvColumns, readCsv } from './repairManifest';
 import { rowFingerprint, type RepairPlanRow, type Tx } from './repairPlan';
+import { loadSettledErrors } from './settledErrors';
 
 /** Limits the suggestions to the items of a test. */
 export interface ValueFindingScope {
@@ -184,6 +186,8 @@ export interface Proposal {
   /** Null when nothing is to be posted, or it cannot be told how much; `note` says why. */
   amount: Decimal | null;
   note: string | null;
+  /** Set when a settlement of the old COGS queue took a part of it to COGS: the runs to undo first, and what is left in stock if that is refused. */
+  settled?: { by: string; left: Decimal };
 }
 
 export interface StandingFindings {
@@ -204,7 +208,8 @@ async function loadFindings(tx: Tx, script: string, openings: readonly string[],
     ...(await countFindings(tx, [...counts, ...countIds(corrected.keys())], scope)),
   ];
   const findings = new Map([...found].sort((a, b) => (a.key < b.key ? -1 : 1)).map((f) => [f.key, f]));
-  const settlements = await findRepairSettlements(tx, [...new Set(found.map((f) => f.itemId))]);
+  const settlementsOf = await loadSettledErrors(tx, script, [...new Set(found.map((f) => f.itemId))]);
+  const stepOf = (f: Finding, step: ValueStep = f.correct) => withSettlements(step, settlementsOf(f.itemId, f.key));
   const items = new Map<string, Promise<{ rows: ItemValueRow[]; stock: string }>>();
   const historyOf = (itemId: string) => {
     const load = async () => ({
@@ -223,28 +228,35 @@ async function loadFindings(tx: Tx, script: string, openings: readonly string[],
       const { rows, stock } = await historyOf(f.itemId);
       // A corrected finding goes out of the history together with the value row that corrected it.
       const done = [...findings.values()].filter((o) => o.itemId === f.itemId && corrected.has(o.key))
-        .map((o): ValueStep => (all) => o.correct(all.filter((r) => r.id !== corrected.get(o.key))));
-      const part = correctionInStock(rows, [...done, ...earlier.map((k) => findings.get(k)!.correct)], f.correct, stock);
+        .map((o) => stepOf(o, (all) => o.correct(all.filter((r) => r.id !== corrected.get(o.key)))));
+      const before = [...done, ...earlier.map((k) => stepOf(findings.get(k)!))];
+      const part = correctionInStock(rows, before, stepOf(f), stock);
       if (part === null) return { amount: null, note: 'the value replay cannot value this item without the error' };
-      if (part.amount.isZero()) return { amount: null, note: 'nothing of it is left in the average of the stock on hand' };
-      const settled = settlements.filter((s) => s.itemId === f.itemId);
-      if (settled.length > 0) {
-        return { amount: null, note: `${COGS_QUEUE_SCRIPT} settled the old COGS queue of the item at this average, so a part of it is in COGS: undo that run (${settlingRuns(settled)}), correct the value here, then run it again. An amount of your own needs instead-of:none` };
+      const estimate = part.explained ? [] : ['the movement history does not explain the stock on hand, estimate only'];
+      const settlements = settlementsOf(f.itemId, f.key);
+      const parts = settledParts(before.reduce<readonly ItemValueRow[]>((left, step) => step(left), rows), f.correct, settlements);
+      const settling = settlements.filter((_, i) => !parts[i].isZero());
+      // With goods on hand the settlement may have taken all of it, which only its undo puts right.
+      if (part.amount.isZero() && (settling.length === 0 || new Decimal(stock).lte(0))) return { amount: null, note: 'nothing of it is left in the average of the stock on hand' };
+      if (settling.length > 0) {
+        const [by, taken, left] = [settlingRuns(settling), money(parts.reduce((sum, p) => sum.plus(p))), money(part.amount)];
+        const settledNote = `${COGS_QUEUE_SCRIPT} settled the old COGS queue of the item at this average and took ${taken} of it to COGS: undo that run (${by}), correct the value here, then run it again. When that undo is refused, correct no more than the ${left} still in the stock value`;
+        return { amount: null, settled: { by, left: part.amount }, note: [settledNote, ...(f.inGap ? [f.inGap.note] : []), ...estimate].join(', ') };
       }
       const notes = [
         ...(earlier.length > 0 ? [`counts on ${earlier.join(', ')} being corrected too`] : []), ...(f.inGap ? [f.inGap.note] : []),
-        ...(part.explained ? [] : ['the movement history does not explain the stock on hand, estimate only']),
+        ...estimate,
       ];
       return { amount: part.amount, note: notes.length > 0 ? notes.join(', ') : null };
     },
   };
 }
 
-async function suggestionRow(tx: Tx, f: Finding, { amount, note }: Proposal): Promise<RepairPlanRow> {
+async function suggestionRow(tx: Tx, f: Finding, { amount, note, settled }: Proposal): Promise<RepairPlanRow> {
   const item: Item = await tx.inventoryItem.findUniqueOrThrow({ where: { id: f.itemId }, select: itemSelect });
   const year = await fiscalYearOn(tx, f.date);
   // An error of a closed year sits in its result, which is in Retained Earnings by now (question #17).
-  const counter = amount && (year?.isClosed ? await postableMappedAccount(tx, 'RETAINED_EARNINGS') : await COUNTERS[f.cause](tx));
+  const counter = (amount ?? settled) && (year?.isClosed ? await postableMappedAccount(tx, 'RETAINED_EARNINGS') : await COUNTERS[f.cause](tx));
   return {
     key: f.key, cls: f.elsewhere ? 'handled-elsewhere' : 'review', action: 'suggest', cause: f.cause, fingerprint: rowFingerprint('review', 'suggest', [f.key, amount]),
     fiscalYear: year?.name ?? null, yearClosed: year?.isClosed ?? false, originFiscalYear: year?.name ?? null, originClosed: year?.isClosed ?? false,
@@ -252,7 +264,8 @@ async function suggestionRow(tx: Tx, f: Finding, { amount, note }: Proposal): Pr
     detail: {
       document: item.code, accounts: counter?.accountNumber ?? null, item: item.name, source: f.source, error: money(f.error), stock: item.currentStock.toString(),
       average_cost: item.averageCost.toString(), stock_value: item.stockValue.toString(),
-      average_cost_after: amount && new Decimal(item.stockValue.toString()).plus(amount).div(item.currentStock.toString()).toDecimalPlaces(6).toString(), note,
+      average_cost_after: amount && new Decimal(item.stockValue.toString()).plus(amount).div(item.currentStock.toString()).toDecimalPlaces(6).toString(),
+      ...(settled ? { left_in_stock: money(settled.left), settled_by: settled.by } : {}), note,
     },
   };
 }

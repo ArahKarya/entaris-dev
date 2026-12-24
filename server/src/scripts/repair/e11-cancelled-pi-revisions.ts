@@ -5,7 +5,8 @@
 //                  it, takes the part in stock off the item value and puts the part sold back against COGS.
 //                  void-only voids it and nothing else: choose it when the item average never held the amount.
 //                  Alone where the parts cannot be told (items-unclear, not-in-average, goods-cancelled, goods-returned),
-//                  or where e11-cogs-queue-legacy took a part to COGS (queue-settled): undo that run first
+//                  or where e11-cogs-queue-legacy took a part to COGS (queue-settled): undo that run first; `items` has
+//                  the part still in stock for the case that its undo is refused
 //                  Cause used-elsewhere: void-split:<account number>, the account for the part used without a sale
 //   closed-year    correct-today: the journal stays, journals of today take the amount off the payable, against
 //                  stock (with its value) and Retained Earnings. No default (the list starts with '|') for

@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js';
 import { describe, expect, it } from 'vitest';
-import { quantityLeft, type LaterMovement, type RevisionFacts } from '../cancelledPiRevisionFacts';
+import { quantityLeft, type LaterChange, type LaterMovement, type RevisionFacts } from '../cancelledPiRevisionFacts';
 import { misfits } from '../cancelledPiRevisionFit';
 import { classifyRevision } from '../cancelledPiRevisions';
 
@@ -59,6 +59,17 @@ describe('quantityLeft', () => {
     expect(left(40, [{ movementType: 'Out', quantity: 100 }, { movementType: 'In', quantity: 30, returns: 'M0' }, { movementType: 'In', quantity: 10, returns: 'M0' }])).toEqual(['100', '40', 'sold 60']);
     // Half of what the delivery took was the revised goods; so is half of what comes back.
     expect(left(120, [{ movementType: 'In', quantity: 100 }, { movementType: 'Out', quantity: 100 }, { movementType: 'In', quantity: 20, returns: 'M1' }])).toEqual(['100', '60', 'sold 40']);
+  });
+  it('a settlement of the old COGS queue takes its share of the value to COGS without moving goods', () => {
+    const settled = (stockNow: number, since: LaterChange[]) => {
+      const r = quantityLeft(stockNow, since);
+      return [r.atRevision.toString(), r.left.toString(), [...r.out].map(([use, qty]) => `${use} ${qty}`).join(', '), [...r.settled].map(([id, qty]) => `${id} ${qty}`).join(', ')];
+    };
+    const sale = (id: string, quantity: number): LaterChange => ({ id, movementType: 'Out', quantity });
+    expect(settled(50, [{ id: 'S', settles: 20 }, sale('M', 50)])).toEqual(['100', '40', 'sold 40', 'S 20']);
+    // Half of the stock held the revision.
+    expect(settled(200, [{ id: 'I', movementType: 'In', quantity: 100 }, { id: 'S', settles: 20 }])).toEqual(['100', '90', '', 'S 10']);
+    expect(settled(80, [sale('M', 100), { id: 'I', movementType: 'In', quantity: 80 }, { id: 'S', settles: 20 }])).toEqual(['100', '0', 'sold 100', '']);
   });
   it('returned goods of a delivery before the revision bring back nothing', () => {
     expect(left(120, [{ movementType: 'In', quantity: 20, returns: 'before' }])).toEqual(['100', '100', '']);

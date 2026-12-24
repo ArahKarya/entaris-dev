@@ -16,7 +16,7 @@ import { REVERSAL_NEEDS_TRUE_UP, reverseMovement } from '../inventory/inventoryL
 import { NEGATIVE_STOCK_SETTLE_REFERENCE } from '../inventory/inventoryValueMath';
 import { inventoryAccountFor } from '../inventory/itemMasterGuard';
 import {
-  COGS_CLOSED_KIND, COGS_QUEUE_SCRIPT, findCancelledSettleJournals, findLegacyCogsQueues, type LegacyCogsScope, type LegacyQueueRow, type LegacySettleJournal,
+  COGS_CLOSED_KIND, COGS_QUEUE_SCRIPT, findCancelledSettleJournals, findLegacyCogsQueues, findRepairSettlements, type LegacyCogsScope, type LegacyQueueRow, type LegacySettleJournal,
 } from '../inventory/legacyCogsQueue';
 import { valuationBaselineDays } from '../inventory/stockAsOf';
 import { lockInventoryRows } from '../inventory/stockLocks';
@@ -26,13 +26,14 @@ import { missingMappingError } from '../systemAccounts';
 import {
   byItem, correctionLines, inventorySideOf, periodRefsOf, planCogsQueueLegacy, queueFacts, revaluationOf, settlementOf, splitAtBaseline,
 } from './cogsQueueLegacy';
+import { VALUE_CORRECTION_SCRIPT } from './inventoryValueCorrection';
 import type { ApprovedRow } from './repairApproval';
 import { recordRepairItem, type RepairItemRecord } from './repairAudit';
 import type { RepairRunContext, RepairStep, StepResult } from './repairBatch';
 import { postRepairJournal, repairDate, voidRepairJournal, type RepairJournalLine } from './repairJournal';
 import type { EffectiveLine } from './repairManifest';
 import { assertRepairPeriodsOpen, type Tx } from './repairPlan';
-import { repairRevaluation } from './repairRevaluation';
+import { REPAIR_REVALUATION_REFERENCE, repairRevaluation } from './repairRevaluation';
 import type { UndoContext, UndoHandlers } from './repairUndo';
 
 const idOf = (key: string): string => key.slice(key.indexOf('-') + 1);
@@ -245,6 +246,27 @@ async function assertNotSettledSince(tx: Tx, { itemId, settledBefore }: Partial<
   );
 }
 
+export const REPAIR_VALUE_CORRECTED_SINCE = 'REPAIR_VALUE_CORRECTED_SINCE';
+
+/**
+ * Refuses to undo a settlement while a value correction of the item made after it stands: its amount may
+ * leave out what the settlement took to COGS. The undo would bring that back into the stock value, where no
+ * script would find it, because the finding counts as corrected.
+ */
+async function assertNotCorrectedSince(tx: Tx, itemId: string, runId: string): Promise<void> {
+  const settlement = (await findRepairSettlements(tx, [itemId])).find((s) => s.runId === runId);
+  if (!settlement) return;
+  const later = await tx.stockMovement.findMany({
+    where: { itemId, referenceType: REPAIR_REVALUATION_REFERENCE, referenceNumber: VALUE_CORRECTION_SCRIPT, isCancelled: false, createdAt: { gt: settlement.at } },
+    select: { referenceId: true, item: { select: { code: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+  });
+  if (later.length === 0) return;
+  throw new BusinessError(
+    `Undo ditolak: nilai item ${later[0].item.code} sudah dikoreksi ${VALUE_CORRECTION_SCRIPT} sesudah antrean HPP-nya diselesaikan. Undo dulu run ${[...new Set(later.map((r) => r.referenceId))].join(', ')}, lalu run ini.`,
+    REPAIR_VALUE_CORRECTED_SINCE, 409,
+  );
+}
+
 /** Refused with REVERSAL_NEEDS_TRUE_UP when goods of the item went out, or its negative stock was settled, since the repair. */
 const undo: UndoHandlers = {
   'reverse-cogs-settle': {
@@ -256,6 +278,7 @@ const undo: UndoHandlers = {
     },
     undo: async (tx, { undo: spec }, ctx) => {
       await assertNotSettledSince(tx, spec as unknown as SettleUndo);
+      await assertNotCorrectedSince(tx, (spec as unknown as SettleUndo).itemId, ctx.runId);
       await reverseCogsSettlementsByTrigger(tx, 'Repair', (spec as unknown as SettleUndo).triggerRefId, trailOf(ctx, UNDO_REASON));
     },
   },

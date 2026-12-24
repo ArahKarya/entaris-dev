@@ -34,7 +34,7 @@ import {
   assertClosedYearUntouched, assertDryRunWritesNothing, assertImpactNotWorse, assertRepairIdempotent, assertUndoRestores, runRepairInTx, type Decisions,
 } from '../helpers/repairRun';
 import { assertReportsAgree } from '../helpers/reportFixture';
-import { createSalesFlowWorld, glBalance, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { addItem, createSalesFlowWorld, glBalance, type SalesFlowWorld } from '../helpers/salesFlowFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -548,7 +548,9 @@ d('open queue rows', () => {
       expect([await valueOf(tx, w), await cogsOf(tx, w) - cogs]).toEqual([1_800_000, 200_000]);
 
       expect(await verdict()).toEqual([refused]);
-      expect((await plan()).plan.rows[0].detail).toMatchObject({ settled_by: expect.stringContaining(run.runId), note: expect.stringContaining('undo that run') });
+      expect((await plan()).plan.rows[0].detail).toMatchObject({
+        settled_by: run.runId, note: expect.stringMatching(/undo that run.*When the undo of that run is refused/), items: expect.stringContaining('in stock 800000.00, settled to COGS 200000.00, sold 0.00'),
+      });
       await expect(plan({ [key]: decision })).rejects.toThrow(`does not take the decision "${decision}"`);
       const script = cancelledPiRevisionsScript({ journalIds: [key.slice('JV-'.length)] });
       expect((await runRepairInTx(script, { mode: 'apply', now: NOW, approved: stale }, tx)).matches.map((m) => m.status)).toEqual(['changed-since-plan']);
@@ -611,13 +613,75 @@ d('open queue rows', () => {
 
       await undoOf(tx, w, skip.runId);
       const row = (await dryRun(tx, w)).plan.rows.find((r) => r.key === jv);
-      expect([row?.cls, row?.cause, row?.choices, String(row?.detail.reason).includes(settle.runId)]).toEqual(['review', 'item-settled-since', undefined, true]);
+      expect([row?.cls, row?.cause, row?.choices, String(row?.detail.reason).includes(settle.runId)]).toEqual(['review', 'item-settled-since', ['', 'skip'], true]);
       expect(await health(w)).toEqual(['warning', 'journal-kept']);
 
       await undoOf(tx, w, settle.runId);
       await repair(tx, w, { [jv]: 'apply' });
       await repair(tx, w);
       expect([await valueOf(tx, w), await gap(tx, w), await queueOf(tx, queueId), await health(w)]).toEqual([3 * JT, 0, 'Settled 0', ['ok']]);
+    });
+  });
+
+  it('that settlement cannot be undone because another item of its run was sold: the row says what to correct instead, can be skipped, and holds later rows of the item until then', async () => {
+    await inWorld(async (tx, w) => {
+      const other = await addItem(tx, 'Lain', w.accounts.inventory.id);
+      const both = cogsQueueLegacyScript({ itemIds: [w.item.id, other.id] });
+      const run = async (decisions: Decisions = {}) =>
+        runRepairInTx(both, { mode: 'apply', now: NOW, approved: await runRepairInTx(both, { mode: 'dry-run', now: NOW, decisions }, tx) }, tx);
+      const undo = (runId: string) => runRepairInTx(both, { mode: 'undo', now: NOW, runId }, tx);
+      const rowOf = async (key: string) => (await runRepairInTx(both, { mode: 'dry-run', now: NOW }, tx)).plan.rows.find((r) => r.key === key);
+      await stock(tx, w, 200, 20_000);
+      await stock(tx, { ...w, item: other }, 200, 20_000);
+      const { journalId } = await backedSettlement(tx, w, `${Y}-02-10`);
+      await queue(tx, w, `${Y}-02-11`);
+      await queue(tx, w, `${Y}-02-11`, { itemId: other.id });
+      const [item, jv] = [`ITEM-${w.item.id}`, `JV-${journalId}`];
+      const skip = await run({ [jv]: 'skip', [item]: 'skip', [`ITEM-${other.id}`]: 'skip' });
+      const settle = await run();
+      await undo(skip.runId);
+      await sellAtAverage(tx, { ...w, item: other }, 50);
+      await expect(undo(settle.runId)).rejects.toMatchObject({ code: REVERSAL_NEEDS_TRUE_UP });
+
+      // Without the journal the 100 kg would have been settled at 20.000, not 15.000: 500.000 of its 1.000.000 is not in stock.
+      const row = await rowOf(jv);
+      expect([row?.cause, row?.choices, row?.detail.reason]).toEqual(['item-settled-since', ['', 'skip'], expect.stringMatching(/When that undo is refused.* 500000\.00 .*e11-inventory-value-correction/)]);
+      await queue(tx, w, `${Y}-02-12`, { qty: 10 });
+      const held = await rowOf(item);
+      expect([held?.cls, held?.choices, held?.detail.settle_refused]).toEqual(['review', ['skip', 'close'], 'a settlement journal of the item is corrected first']);
+      await run({ [jv]: 'skip', [item]: 'skip' });
+      expect([(await rowOf(jv))?.cause, (await rowOf(item))?.cls]).toEqual(['cancelled-jv-skipped', 'repair']);
+    });
+  });
+
+  it('a settlement made while the correction of a journal was in force took nothing of it: undone, the correction is offered again', async () => {
+    await inWorld(async (tx, w) => {
+      await stock(tx, w, 200, 20_000);
+      const { journalId } = await backedSettlement(tx, w, `${LAST}-02-10`);
+      await closeFixtureYear(tx, w.last.id);
+      const correction = (await repair(tx, w)).run;
+      await queue(tx, w, `${Y}-02-11`);
+      await repair(tx, w);
+      expect(await valueOf(tx, w)).toBe(3 * JT);
+      await undoOf(tx, w, correction.runId);
+      const { approved } = await repair(tx, w);
+      expect(causes(approved)[`JV-${journalId}`]).toBe('repair closed-year-correct');
+      expect([await valueOf(tx, w), await gap(tx, w)]).toEqual([3 * JT, 0]);
+    });
+  });
+
+  it('the same for a price revision corrected today and undone after the settlement', async () => {
+    await inWorld(async (tx, w) => {
+      const { key, plan, decide } = await revisedStock(tx, w, `${LAST}-01-15`);
+      await closeFixtureYear(tx, w.last.id);
+      const { runId } = await decide('correct-today');
+      await repair(tx, w);
+      const script = cancelledPiRevisionsScript({ journalIds: [key.slice('JV-'.length)] });
+      await runRepairInTx(script, { mode: 'undo', now: NOW, runId }, tx);
+      const [row] = (await plan()).plan.rows;
+      expect([row.cause, row.choices, row.detail.in_stock, row.detail.settled_by]).toEqual(['active-revision', ['correct-today'], '1000000.00', null]);
+      await decide('correct-today');
+      expect([await valueOf(tx, w), await gap(tx, w)]).toEqual([JT, 0]);
     });
   });
 

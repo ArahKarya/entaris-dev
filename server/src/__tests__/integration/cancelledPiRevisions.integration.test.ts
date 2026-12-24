@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import { cancelledPiRevisionsScript } from '../../scripts/repair/e11-cancelled-pi-revisions';
+import { cogsQueueLegacyScript } from '../../scripts/repair/e11-cogs-queue-legacy';
 import { postOutbound } from '../../services/inventory/inventoryLedger';
 import { findInventoryGlDiffs } from '../../services/inventory/inventoryGlCheck';
 import { findApSubledgerDiffs } from '../../services/ledger/arSubledgerCheck';
@@ -26,7 +27,7 @@ import { INVENTORY_ALIGN_SCRIPT } from '../../services/repair/registry';
 import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
-import { activeRevisionOfCancelledInvoice, closeFixtureYear, insertRow, legacyJournal, type LegacyBook } from '../helpers/repairFixture';
+import { activeRevisionOfCancelledInvoice, closeFixtureYear, insertRow, legacyCogsQueue, legacyJournal, type LegacyBook } from '../helpers/repairFixture';
 import {
   assertClosedYearUntouched, assertDryRunWritesNothing, assertImpactNotWorse, assertRepairIdempotent, assertUndoRestores, runRepairInTx, type Decisions,
 } from '../helpers/repairRun';
@@ -449,6 +450,27 @@ d('e11-cancelled-pi-revisions', () => {
     expect(await bookOf(tx, w.item.id)).toEqual({ stock: '100.000', value: '10000000.00', average: '100000.000000' });
     expect([await payable(tx, w), await gap(tx, w), (await glBalance(tx, w.accounts.cogs.id)).minus(cogs).toFixed(2)]).toEqual([[], '0.00', '0.00']);
     expect(await repairJournals(tx)).toEqual([]);
+  }), 180_000);
+
+  it('two items, both settled by e11-cogs-queue-legacy: settled_by names only the run that keeps the journal from being split', () => inWorld(async (tx, w) => {
+    const r = await revision(tx, w, { deltas: [5, 1] });
+    await repair(tx, r, { [r.key]: 'skip' });
+    const settle = async (itemId: string) => {
+      await legacyCogsQueue(tx, w.book, { partyId: w.customer.id, day: `${Y}-07-15`, itemId, revenueAccountId: (await mappedAccount(tx, 'SALES')).id, qty: 20, costAtSale: 100_000 });
+      const queues = cogsQueueLegacyScript({ itemIds: [itemId] });
+      return { queues, ...(await runRepairInTx(queues, { mode: 'apply', now: NOW, approved: await runRepairInTx(queues, { mode: 'dry-run', now: NOW, decisions: {} }, tx) }, tx)) };
+    };
+    const first = await settle(w.goods[0].itemId);
+    const both = await settle(w.goods[1].itemId);
+    expect((await dryRun(tx, r)).plan.rows[0].detail.settled_by).toBe(`${first.runId}, ${both.runId}`);
+    // All of the first item is sold: its whole part is in COGS, whichever way it went there.
+    const note = await deliver(tx, w, `${Y}-08-01`, [{ qty: 100 }]);
+    await invoiceDelivery(tx, w, `${Y}-08-01`, await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.id }, include: { items: true } }), { rate: 200_000 });
+    const { detail } = (await dryRun(tx, r)).plan.rows[0];
+    expect(detail.settled_by).toBe(both.runId);
+    expect(String(detail.items).split(' | ').map((i) => i.slice(i.indexOf('in stock'))).sort()).toEqual(['in stock 0.00, sold 5000000.00', 'in stock 800000.00, settled to COGS 200000.00, sold 0.00']);
+    await runRepairInTx(both.queues, { mode: 'undo', now: NOW, runId: both.runId }, tx);
+    expect(await verdict(tx, r)).toBe('irreversible active-revision void-split|void-only');
   }), 180_000);
 
   it('a closed-year journal this script cannot correct proposes its payable to 11.G1 and never recommends a void', () => inWorld(async (tx, w) => {

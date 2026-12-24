@@ -10,7 +10,8 @@
 //                     still holds an error: a settlement journal corrected here, a price revision of 11.S4 or a
 //                     value 11.I3 corrects. Settled at that average, the part taken along would come off twice.
 //                     A `skip` on such an error lets it settle and is not final: 11.S4, 11.I3 and the JV- rows
-//                     below ask to undo the settlement first (findRepairSettlements) before they correct it
+//                     below ask to undo the settlement first (settledErrors.ts) before they correct it, and
+//                     rows that open again meanwhile wait like the first ones
 //   JV-<journal>      an active settlement journal of a cancelled invoice: voided with its value row in an
 //                     open year, corrected today against Retained Earnings in a closed one. With a value row
 //                     only while no goods went out since: what was sold took its part of the amount along
@@ -23,24 +24,29 @@ import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../../utils/errors';
 import { businessDay } from '../../utils/periodGuard';
+import { loadItemValueRows } from '../../utils/weightedAverageReplay';
 import { NEAR_ZERO_QTY, settleDifferential } from '../cogsBackfillService';
 import { INVENTORY_GL_TOLERANCE, findInventoryGlDiffs, inventoryAccountSet } from '../inventory/inventoryGlCheck';
 import { NEGATIVE_STOCK_SETTLE_REFERENCE } from '../inventory/inventoryValueMath';
 import {
-  COGS_QUEUE_SCRIPT, findCancelledSettleJournals, findLegacyCogsQueues, findRepairSettlements, isInvoiceCancelled, settlingRuns, type LegacyCogsScope, type LegacyQueueRow, type LegacySettleJournal,
+  COGS_QUEUE_SCRIPT, findCancelledSettleJournals, findLegacyCogsQueues, isInvoiceCancelled, settlingRuns, type LegacyCogsScope, type LegacyQueueRow, type LegacySettleJournal, type RepairSettlement,
 } from '../inventory/legacyCogsQueue';
 import { valuationBaselineDays } from '../inventory/stockAsOf';
 import { postableMappedAccount } from '../ledger/systemRoleAccounts';
 import { CANCELLED_PI_REVISIONS_SCRIPT, loadRevisionFacts, revisionJournalKey } from './cancelledPiRevisionFacts';
 import { VALUE_CORRECTION_SCRIPT } from './inventoryValueCorrection';
 import { suggestValueCorrections } from './inventoryValueFindings';
+import { correctionInStock, withSettlements } from './inventoryValuePortion';
 import type { CorrectionLine } from './repairCorrections';
 import { loadRepairDecisions } from './repairDecisions';
 import { checkRepairJournal, type RepairJournalLine } from './repairJournal';
 import { periodStatusNoLock, rowFingerprint, type PeriodStatus, type RepairPlanRow, type Tx } from './repairPlan';
 import { planRepairRevaluation } from './repairRevaluation';
+import { loadSettledErrors } from './settledErrors';
 
 const ZERO = new Decimal(0);
+/** First choice of a row without a default. */
+const UNDECIDED = '';
 const dec = (v: { toString(): string }) => new Decimal(v.toString());
 
 type Year = Pick<PeriodStatus, 'fiscalYear' | 'yearClosed'>;
@@ -118,7 +124,9 @@ async function openValueErrors(tx: Tx, itemIds: readonly string[]): Promise<Aver
   const revisions = (await loadRevisionFacts(tx)).filter((f) => !decided.has(revisionJournalKey(f.journal.id)))
     // Known to have left the stock whole: no void changes the average.
     .filter((f) => f.doubt !== null || f.unknown !== null || f.shares.some((s) => !s.inStock.isZero()));
-  const outputs = (await suggestValueCorrections(tx, VALUE_CORRECTION_SCRIPT, null, { itemIds })).filter((r) => r.amount && !r.amount.isZero());
+  const outputs = (await suggestValueCorrections(tx, VALUE_CORRECTION_SCRIPT, null, { itemIds }))
+    // Without an amount where an earlier settlement took a part of it along.
+    .filter((r) => (r.amount && !r.amount.isZero()) || Number(r.detail.left_in_stock ?? 0) !== 0);
   const output: AverageHold = { reason: `production output of the item is valued above its cost: ${VALUE_CORRECTION_SCRIPT} first, or settle when that is not to be corrected`, open: true };
   return new Map([
     ...itemIds.filter((id) => outputs.some((r) => r.key.startsWith(`OUT-${id}-`))).map((id): [string, AverageHold] => [id, output]),
@@ -206,6 +214,18 @@ async function valueUsedSince(tx: Tx, itemId: string, value: { id: string; creat
     select: { id: true },
   });
   return later !== null;
+}
+
+/** Why a journal is not taken back: `settlements` were made at the average it left, and what to do when they cannot be undone. */
+async function settledSince(tx: Tx, { item, je }: Case, settlements: readonly RepairSettlement[]): Promise<Verdict> {
+  const without = withSettlements((rows) => rows.filter((r) => r.id !== je.value!.id), settlements);
+  const left = correctionInStock(await loadItemValueRows(tx, item.id), [], without, item.currentStock.toString());
+  const inStock = left ? `the ${left.amount.toFixed(2)} still in its stock value` : 'the part still in its stock value';
+  return leave('item-settled-since', {
+    choices: [UNDECIDED, 'skip'],
+    reason: `the open rows of the item were settled at the average this journal left; undo run ${settlingRuns(settlements)}, correct the journal, then settle them again. `
+      + `When that undo is refused, correct no more than ${inStock} with ${VALUE_CORRECTION_SCRIPT}, because the rest went out of it with the settlement or with goods, and skip this row`,
+  });
 }
 
 /** What the rows planned so far leave: the lowest value an item can pass through, whatever is skipped, and the difference left per account. */
@@ -347,7 +367,7 @@ export async function journalRows(tx: Tx, journals: readonly LegacySettleJournal
   const { accounts } = await findInventoryGlDiffs(tx, { accountIds: [...sides.values()].flatMap((s) => (s ? [s.accountId] : [])) });
   const otherLedger = new Map(accounts.map((a) => [a.accountId, a.nonJournalOther]));
   const skipped = await skippedBefore(tx);
-  const settlements = await findRepairSettlements(tx, journals.map((j) => j.itemId));
+  const settlementsOf = await loadSettledErrors(tx, COGS_QUEUE_SCRIPT, [...new Set(journals.map((j) => j.itemId))]);
   let left: Left = {
     value: new Map([...items.values()].map((i) => [i.id, dec(i.stockValue)])), gap: new Map(accounts.map((a) => [a.accountId!, a.difference])),
   };
@@ -362,10 +382,10 @@ export async function journalRows(tx: Tx, journals: readonly LegacySettleJournal
     const run = je.value && skipped.get(`JV-${je.journal.id}`);
     const judged = await judge(tx, c, left);
     const { value } = je;
-    const since = value ? settlements.filter((s) => s.itemId === je.itemId && s.at > value.createdAt && s.journalEntryId !== je.journal.id) : [];
+    const since = value ? settlementsOf(je.itemId, je.journal.id).filter((s) => s.at > value.createdAt && s.journalEntryId !== je.journal.id) : [];
     const verdict = !isWritten(judged) ? judged
       : run ? leave('cancelled-jv-skipped', { reason: `skipped in run ${run}; undo that run to decide it again` })
-        : since.length > 0 ? leave('item-settled-since', { reason: `the open rows of the item were settled at the average this journal left; undo run ${settlingRuns(since)}, correct the journal, then settle them again` })
+        : since.length > 0 ? await settledSince(tx, c, since)
           : judged;
     rows.push(journalRow(c, side ? left.gap.get(side.accountId) : undefined, verdict));
     left = { ...left, ...verdict.left };
@@ -373,9 +393,9 @@ export async function journalRows(tx: Tx, journals: readonly LegacySettleJournal
   return rows;
 }
 
-/** Items whose average changes when a settlement journal is corrected, now or once its period is unlocked. */
+/** Items whose average changes when a settlement journal is corrected: now, once its period is unlocked, or once a later settlement is undone. */
 function itemsToRevalue(rows: readonly RepairPlanRow[]): AverageHolds {
-  return new Map(rows.filter((r) => r.detail.value_row === 'yes' && (isWritten(r) || r.cls === 'period-locked'))
+  return new Map(rows.filter((r) => r.detail.value_row === 'yes' && (isWritten(r) || r.cls === 'period-locked' || r.cause === 'item-settled-since'))
     .map((r) => [String(r.detail.item_id), { reason: 'a settlement journal of the item is corrected first' }]));
 }
 

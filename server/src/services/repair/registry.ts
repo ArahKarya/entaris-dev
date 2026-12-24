@@ -47,6 +47,7 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     // Twice: ITEM- rows wait for the value corrections of 11.I3 and 11.S4, which change the average they settle at.
     script: 'e11-cogs-queue-legacy', runbook: [{ stage: 'R5', order: 3 }, { stage: 'R5', order: 6 }], lockSteps: [1, 2, 3, 4], detection: ['Legacy COGS Queue', 'Inventory vs GL'],
     // 11.I2 reads JV-: 'accept' on cause cancelled-jv-unbacked, and on cancelled-jv-shared with value_row 'no'.
+    // The undo itself refuses an item 11.I3 corrected since; listing 11.I3 here would refuse it for every item.
     decisionKey: 'ITEM-<inventoryItemId>,JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
   {

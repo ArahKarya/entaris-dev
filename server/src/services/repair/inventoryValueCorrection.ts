@@ -16,7 +16,9 @@
 // Goods move while the accountant decides, so the amount of a finding is worked out again on the stock of
 // --plan. A line that asks for another one is `review` and shows the present amount. To post another amount
 // on purpose, name the present one after the decision: `apply instead-of:-1000000.00` (`instead-of:none`
-// where the finding has no amount). A key of the accountant's own has no finding to be held against.
+// where the finding has no amount). Where a settlement of the old COGS queue took a part of the error to COGS,
+// the present amount is what is left in stock (`left_in_stock` of --suggest). A key of the accountant's own has
+// no finding to be held against.
 //
 // Several lines may correct one item, in the order of their keys: each one starts from what the lines before
 // it leave. Leave a line out of the file rather than skip it in --decisions, or the lines after it no longer
@@ -172,8 +174,9 @@ interface PlanContext {
 async function findingProblem(c: ValueCorrection, itemId: string, standing: StandingFindings, corrected: readonly string[]): Promise<{ cause: string; detail: RepairPlanRow['detail'] } | null> {
   const finding = standing.findings.get(c.key);
   if (finding?.itemId !== itemId) return { cause: 'finding-gone', detail: { reason: 'no finding with this key stands for this item any more' } };
-  const { amount, note } = await standing.propose(c.key, corrected);
+  const { amount: proposed, note, settled } = await standing.propose(c.key, corrected);
   if (finding.elsewhere) return { cause: 'handled-elsewhere', detail: { reason: note } };
+  const amount = proposed ?? settled?.left ?? null;
   const present = amount?.toFixed(2) ?? NO_AMOUNT;
   const agrees = c.insteadOf !== '' ? c.insteadOf === present : amount !== null && amount.minus(c.amount).abs().lte(ROUNDING);
   return agrees ? null : { cause: 'amount-changed', detail: { present_amount: present, reason: note } };

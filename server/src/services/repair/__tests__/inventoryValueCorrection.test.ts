@@ -3,7 +3,7 @@ import { splitOutputExcess } from '../../production/productionAudit';
 import type { ItemValueRow } from '../../../utils/weightedAverageReplay';
 import { parseValueCorrections } from '../inventoryValueCorrection';
 import { auditKeys } from '../inventoryValueFindings';
-import { correctionInStock, type ValueStep } from '../inventoryValuePortion';
+import { correctionInStock, settledParts, withSettlements, type ValueStep } from '../inventoryValuePortion';
 
 const HEADER = 'script,key,document,amount,accounts,origin_fy,decision';
 
@@ -62,6 +62,20 @@ describe('part of an error still in stock', () => {
     expect(read([...short, ...after], at('run', 95_000_000), 6_000)).toEqual(['-3000000.00', true]);
     // Sold again after it: the rest keeps its share.
     expect(read([...short, ...after, row('sell2', 'Out', 3_000, -30_000_000, 5)], at('run', 95_000_000), 3_000)).toEqual(['-1500000.00', true]);
+  });
+
+  // 10.000 at 10.000 that should have cost 9.500; 1.000 owed at 9.000 are settled at 10.000, then half of the stock is sold.
+  it.each([
+    ['with a value row', 9_000, [row('settle', 'Revaluation', 0, -1_000_000, 2)], 'settle', '49500000'],
+    ['that came to nothing', 10_000, [], null, '50000000'],
+  ])('leaves out what a settlement of the old COGS queue took: %s', (_name, _costAtSale, settle, movementId, sold) => {
+    const history = [row('run', 'In', 10_000, 100_000_000, 1), ...settle, row('sell', 'Out', 5_000, -Number(sold), 4)];
+    const [step, settlements] = [at('run', 95_000_000), [{ at: new Date(3_000), qty: 1_000, movementId }]];
+    expect(settledParts(history, step, settlements).map((p) => p.toFixed(2))).toEqual(['-500000.00']);
+    expect([read(history, step, 5_000), read(history, withSettlements(step, settlements), 5_000)]).toEqual([['-2500000.00', true], ['-2250000.00', true]]);
+    // Settled before the error arose, it took nothing of it.
+    const early = [{ at: new Date(500), qty: 1_000, movementId: null }];
+    expect([settledParts(history, step, early).map((p) => p.toFixed(2)), read(history, withSettlements(step, early), 5_000)]).toEqual([['0.00'], ['-2500000.00', true]]);
   });
 
   it('is worked out on top of the errors before it, so the amounts add up', () => {

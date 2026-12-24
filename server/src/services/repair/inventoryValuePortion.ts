@@ -84,3 +84,31 @@ export function correctionInStock(
   const unit = unitValue(step(base.rows));
   return unit && { amount: unit.minus(base.unit).times(stock).toDecimalPlaces(VALUE_DP), explained: now.stock.minus(stock).abs().lte(QTY_TOLERANCE) };
 }
+
+/** A settlement of the item's old COGS queue (e11-cogs-queue-legacy): `qty` at the average of that moment went from the stock value to COGS. */
+export interface QueueSettlement {
+  at: Date;
+  qty: Decimal.Value;
+  /** Its value row; null when it came to nothing. */
+  movementId: string | null;
+}
+
+/** What `settlement` took to COGS of the error `step` takes out, with the sign of its correction. */
+function settledPart(rows: readonly ItemValueRow[], step: ValueStep, { at, qty, movementId }: QueueSettlement): Decimal {
+  const before = (all: readonly ItemValueRow[]) => all.filter((r) => r.createdAt < at && r.id !== movementId);
+  return correctionInStock(before(rows), [], (all) => before(step(all)), qty)?.amount ?? new Decimal(0);
+}
+
+/**
+ * `step` with the settlements made at the average the error leaves behind: their value rows are fixed amounts
+ * to the replay, which would count the part that went to COGS as still in stock.
+ */
+export function withSettlements(step: ValueStep, settlements: readonly QueueSettlement[]): ValueStep {
+  return settlements.reduce((inner, s, i): ValueStep => (rows) => [...inner(rows), {
+    id: `settled:${i}`, movementNumber: '', movementType: 'Revaluation', quantity: 0, valueDelta: settledPart(rows, inner, s).neg(), createdAt: s.at, referenceType: null,
+  }], step);
+}
+
+/** What each of the settlements took to COGS of the error, with the sign of its correction. */
+export const settledParts = (rows: readonly ItemValueRow[], step: ValueStep, settlements: readonly QueueSettlement[]): Decimal[] =>
+  settlements.map((s, i) => settledPart(rows, withSettlements(step, settlements.slice(0, i)), s));

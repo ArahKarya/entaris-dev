@@ -8,20 +8,22 @@
 // share its delivery took, any other stock-in holds none.
 //
 // A settlement of the old COGS queue by e11-cogs-queue-legacy moves value without goods. While the amount was in
-// the average it took a part to COGS that the movements do not show, so the share is not known then.
+// the average it took a part to COGS. The CSV shows the parts then, but this script does not correct them: the
+// settlement has to be undone first.
 
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import type { PeriodRef } from '../../utils/periodGuard';
 import { inventoryAccountSet } from '../inventory/inventoryGlCheck';
 import { inventoryAccountFor } from '../inventory/itemMasterGuard';
-import { findRepairSettlements, settlingRuns } from '../inventory/legacyCogsQueue';
+import { settlingRuns, type RepairSettlement } from '../inventory/legacyCogsQueue';
 import { signedQuantity } from '../inventory/stockAsOf';
 import { findAleJournalMismatches } from '../ledger/aleSyncCheck';
 import { MANUAL_ADJUSTMENT_SOURCES, manualAdjustmentJournals, type ManualAdjustmentJournal } from '../ledger/partyAdjustments';
 import { loadPartyRoleMap, type PartyRole } from '../ledger/partyRules';
 import { legacyRevisionsSql } from '../purchasing/purchaseAuditSql';
 import type { Tx } from './repairPlan';
+import { loadSettledErrors, type SettledErrors } from './settledErrors';
 
 export const CANCELLED_PI_REVISIONS_SCRIPT = 'e11-cancelled-pi-revisions';
 
@@ -59,7 +61,7 @@ const journalSelect = {
 export type RevisionJournal = Prisma.JournalEntryGetPayload<{ select: typeof journalSelect }>;
 type StockItem = NonNullable<NonNullable<RevisionJournal['purchaseInvoiceRevision']>['purchaseInvoice']['items'][number]['inventoryItem']>;
 
-/** What one item took of the revision, and where it is now: inStock + sold + used = delta. */
+/** What one item took of the revision, and where it is now: inStock + settled + sold + used = delta. */
 export interface ItemShare {
   item: StockItem;
   accountId: string;
@@ -70,6 +72,9 @@ export interface ItemShare {
   /** Of that quantity, what is still there. */
   qtyLeft: Decimal;
   inStock: Decimal;
+  /** Went to COGS with settlements of the old COGS queue, `settledBy`; counted in `sold` once nothing is left and no goods were used. */
+  settled: Decimal;
+  settledBy: readonly RepairSettlement[];
   /** Went out with deliveries and direct sales, so it is in COGS (or will be, once the delivery is billed). */
   sold: Decimal;
   /** Went out for anything else: production, a purchase return, a count, a manual stock-out. No sale stands behind it. */
@@ -96,8 +101,8 @@ export interface RevisionFacts {
   stock: { accountId: string; accountNumber: string; amount: Decimal }[];
   shares: ItemShare[];
   unknown: UnknownShare | null;
-  /** With 'queue-settled': the runs of e11-cogs-queue-legacy to undo first. */
-  settledBy: string | null;
+  /** With 'queue-settled': the parts of the items as far as they are known, for the CSV only, and the runs of e11-cogs-queue-legacy to undo first. */
+  settled: { shares: readonly ItemShare[]; by: string } | null;
   /** Manual journals that moved the Supplier's payable the other way since the revision: one may have corrected it already. */
   manual: ManualAdjustmentJournal[];
 }
@@ -135,33 +140,53 @@ export interface LaterMovement {
   returns?: string;
 }
 
+/** A settlement of the item's old COGS queue: the value of `settles` at the average went to COGS, the goods stayed. */
+export interface LaterSettlement {
+  id: string;
+  settles: Decimal.Value;
+}
+export type LaterChange = LaterMovement | LaterSettlement;
+
+interface QuantityLeft {
+  atRevision: Decimal;
+  left: Decimal;
+  out: ReadonlyMap<string, Decimal>;
+  /** Per settlement, the quantity whose part it took. */
+  settled: ReadonlyMap<string, Decimal>;
+}
+
 /**
- * Where the goods are that the item held at the revision, given the stock-ins and stock-outs since, in the
- * order they were posted: `left` in stock, the rest per `use`. Without a stock-in in between, `left` is
- * simply the stock now.
+ * Where the goods are that the item held at the revision, given what changed since, in the order it was
+ * posted: `left` in stock, the rest per `use`, or `settled`. Without a stock-in or a settlement in between,
+ * `left` is simply the stock now.
  */
-export function quantityLeft(stockNow: Decimal.Value, since: readonly LaterMovement[]): { atRevision: Decimal; left: Decimal; out: ReadonlyMap<string, Decimal> } {
+export function quantityLeft(stockNow: Decimal.Value, since: readonly LaterChange[]): QuantityLeft {
   interface Taken { use: string; moved: Decimal; carried: Decimal; still: Decimal }
-  interface State { stock: Decimal; left: Decimal; taken: ReadonlyMap<string, Taken> }
-  const atRevision = new Decimal(stockNow).minus(sum(since.map((m) => signedQuantity(m.movementType, m.quantity))));
-  const start: State = { stock: atRevision, left: Decimal.max(atRevision, 0), taken: new Map() };
-  const end = since.reduce(({ stock, left, taken }: State, m): State => {
+  interface State { stock: Decimal; left: Decimal; taken: ReadonlyMap<string, Taken>; settled: ReadonlyMap<string, Decimal> }
+  const atRevision = new Decimal(stockNow).minus(sum(since.map((m) => ('settles' in m ? new Decimal(0) : signedQuantity(m.movementType, m.quantity)))));
+  const start: State = { stock: atRevision, left: Decimal.max(atRevision, 0), taken: new Map(), settled: new Map() };
+  const end = since.reduce(({ stock, left, taken, settled }: State, m): State => {
+    if ('settles' in m) {
+      const part = stock.lte(0) ? new Decimal(0) : Decimal.min(left, left.times(m.settles).div(stock));
+      return { stock, left: left.minus(part), taken, settled: new Map([...settled, [m.id, part]]) };
+    }
     const change = signedQuantity(m.movementType, m.quantity);
     const next = stock.plus(change);
     if (change.gte(0)) {
       const from = m.returns === undefined ? undefined : taken.get(m.returns);
-      if (!from || from.moved.isZero()) return { stock: next, left, taken };
+      if (!from || from.moved.isZero()) return { stock: next, left, taken, settled };
       const back = Decimal.min(from.still, from.carried.times(change).div(from.moved));
-      return { stock: next, left: left.plus(back), taken: new Map([...taken, [m.returns!, { ...from, still: from.still.minus(back) }]]) };
+      return { stock: next, left: left.plus(back), taken: new Map([...taken, [m.returns!, { ...from, still: from.still.minus(back) }]]), settled };
     }
     const kept = next.lte(0) ? new Decimal(0) : left.times(next).div(stock);
     const carried = left.minus(kept);
-    return { stock: next, left: kept, taken: new Map([...taken, [m.id, { use: m.use ?? SOLD, moved: change.negated(), carried, still: carried }]]) };
+    return { stock: next, left: kept, taken: new Map([...taken, [m.id, { use: m.use ?? SOLD, moved: change.negated(), carried, still: carried }]]), settled };
   }, start);
   const out = [...end.taken.values()].reduce((all, t) => new Map([...all, [t.use, (all.get(t.use) ?? new Decimal(0)).plus(t.still)]]), new Map<string, Decimal>());
   // The divisions leave a residue far below the 3 decimals of a quantity.
   const qty = (v: Decimal): Decimal => v.toDecimalPlaces(6);
-  return { atRevision, left: qty(end.left), out: new Map([...out].map(([use, v]) => [use, qty(v)] as const).filter(([, v]) => !v.isZero())) };
+  const rounded = (all: ReadonlyMap<string, Decimal>) => new Map([...all].map(([k, v]) => [k, qty(v)] as const).filter(([, v]) => !v.isZero()));
+  return { atRevision, left: qty(end.left), out: rounded(out), settled: rounded(end.settled) };
 }
 
 /**
@@ -230,15 +255,16 @@ async function laterMovements(tx: Tx, rows: readonly LaterRow[]): Promise<LaterM
   }));
 }
 
-/** Whether a repair run settled the item's old COGS queue while goods of the revision were in stock. `rows` and `since` are the same movements. */
-async function settledWhileHeld(tx: Tx, { createdAt }: RevisionJournal, itemId: string, atRevision: Decimal, rows: readonly LaterRow[], since: readonly LaterMovement[]): Promise<boolean> {
-  return (await findRepairSettlements(tx, [itemId])).filter((s) => s.at > createdAt).some(({ at }) => {
-    const before = since.filter((_, i) => rows[i].createdAt <= at);
-    return quantityLeft(atRevision.plus(sum(before.map((m) => signedQuantity(m.movementType, m.quantity)))), before).left.gt(0);
-  });
+/** The movements with the settlements among them, in the order they were posted. `rows` and `since` are the same movements. */
+function withSettled(rows: readonly LaterRow[], since: readonly LaterMovement[], settlements: readonly RepairSettlement[]): LaterChange[] {
+  const changes = [...rows.map((r, i) => ({ at: r.createdAt, change: since[i] as LaterChange })), ...settlements.map((s) => ({ at: s.at, change: { id: s.runId, settles: s.qty } }))];
+  // Stable, so movements of one moment keep the order of their numbers.
+  return changes.sort((a, b) => a.at.getTime() - b.at.getTime()).map(({ change }) => change);
 }
 
-async function shareOf(tx: Tx, journal: RevisionJournal, item: StockItem, account: RevisionFacts['stock'][number], delta: Decimal): Promise<ItemShare | UnknownShare> {
+async function shareOf(
+  tx: Tx, journal: RevisionJournal, item: StockItem, account: RevisionFacts['stock'][number], delta: Decimal, settledErrors: SettledErrors,
+): Promise<ItemShare | UnknownShare> {
   const moved = { itemId: item.id, movementType: { in: [...MOVES_STOCK] } };
   // A cancel moved goods at the average of its day and posted no COGS for them: neither in stock nor sold.
   const cancelled = await tx.stockMovement.count({
@@ -250,40 +276,55 @@ async function shareOf(tx: Tx, journal: RevisionJournal, item: StockItem, accoun
   });
   const since = await laterMovements(tx, rows);
   if (!since) return 'goods-returned';
-  const { atRevision, left, out } = quantityLeft(item.currentStock.toString(), since);
+  const settlements = settledErrors(item.id, `${journal.id}-${item.id}`).filter((s) => s.at > journal.createdAt);
+  const { atRevision, left, out, settled } = quantityLeft(item.currentStock.toString(), withSettled(rows, since, settlements));
   if (atRevision.lte(0)) return 'not-in-average';
   const usedBy = new Map([...out].filter(([use]) => use !== SOLD));
+  const amountOf = (qty: Decimal): Decimal => delta.times(qty).div(atRevision).toDecimalPlaces(2);
+  const inStock = amountOf(left);
   // With all of it sold, the settlement and the sales took the whole amount to COGS, where a void-split takes it back.
   const isAllSold = left.isZero() && usedBy.size === 0;
-  if (!isAllSold && (await settledWhileHeld(tx, journal, item.id, atRevision, rows, since))) return 'queue-settled';
-  const inStock = delta.times(left).div(atRevision).toDecimalPlaces(2);
-  // The part sold takes the rounding; without one the part used does.
-  const used = out.has(SOLD) ? delta.times(sum([...usedBy.values()])).div(atRevision).toDecimalPlaces(2) : usedBy.size > 0 ? delta.minus(inStock) : new Decimal(0);
-  return { item, ...account, delta, qtyAtRevision: atRevision, qtyLeft: left, inStock, sold: delta.minus(inStock).minus(used), used, usedBy };
+  const settledBy = isAllSold ? [] : settlements.filter((s) => settled.has(s.runId));
+  // The part sold takes the rounding; without one the part used does, and without both the part settled.
+  const toCogs = settledBy.length === 0 ? new Decimal(0) : out.size > 0 ? amountOf(sum([...settled.values()])) : delta.minus(inStock);
+  const gone = delta.minus(inStock).minus(toCogs);
+  const used = out.has(SOLD) ? amountOf(sum([...usedBy.values()])) : usedBy.size > 0 ? gone : new Decimal(0);
+  return { item, ...account, delta, qtyAtRevision: atRevision, qtyLeft: left, inStock, settled: toCogs, settledBy, sold: gone.minus(used), used, usedBy };
 }
 
-/** The share of every item on the journal's inventory lines, or why it cannot be told. */
-async function sharesOf(tx: Tx, journal: RevisionJournal, stock: RevisionFacts['stock'], roleAccountId: string | null): Promise<ItemShare[] | UnknownShare> {
+/** The share of every item on the journal's inventory lines; `unknown` says why one cannot be told, and `shares` holds the others then. */
+async function sharesOf(tx: Tx, journal: RevisionJournal, stock: RevisionFacts['stock'], { roleAccountId, settledErrors }: Readings): Promise<Pick<RevisionFacts, 'shares' | 'unknown'>> {
   const invoice = journal.purchaseInvoiceRevision!.purchaseInvoice;
   const items = [...new Map(invoice.items.flatMap(({ inventoryItem: i }) => (i ? [[i.id, i] as const] : []))).values()];
   const shares: ItemShare[] = [];
+  let unknown: UnknownShare | null = null;
   for (const account of stock) {
     const own = items.filter((i) => (i.accountId ?? roleAccountId) === account.accountId);
     const amounts = own.length > 0 ? await amountPerItem(tx, invoice.id, own, account.amount) : null;
-    if (!amounts) return 'items-unclear';
+    if (!amounts) {
+      unknown ??= 'items-unclear';
+      continue;
+    }
     for (const item of own.filter((i) => !(amounts.get(i.id) ?? new Decimal(0)).isZero())) {
-      const share = await shareOf(tx, journal, item, account, amounts.get(item.id)!);
-      if (typeof share === 'string') return share;
-      shares.push(share);
+      const share = await shareOf(tx, journal, item, account, amounts.get(item.id)!, settledErrors);
+      if (typeof share === 'string') unknown ??= share;
+      else shares.push(share);
     }
   }
-  return shares;
+  return { shares, unknown };
+}
+
+/** Settled shares come first among the reasons: the undo of the settlement can be refused later, and the amounts are known now. */
+function settledOf(shares: readonly ItemShare[]): RevisionFacts['settled'] {
+  const settlements = shares.flatMap((s) => s.settledBy).sort((a, b) => a.at.getTime() - b.at.getTime());
+  return settlements.length > 0 ? { shares, by: settlingRuns(settlements) } : null;
 }
 
 interface Readings {
   inventoryIds: ReadonlySet<string>;
   roles: ReadonlyMap<string, PartyRole>;
   roleAccountId: string | null;
+  settledErrors: SettledErrors;
   /** Journals whose ledger rows differ from their lines. */
   mismatched: ReadonlySet<string>;
   /** Manual journals on the payables of the Suppliers, other price revisions left out. */
@@ -341,22 +382,24 @@ async function factsOf(tx: Tx, journal: RevisionJournal, readings: Readings): Pr
   const periods = [journal, ...ledger].map(({ date, fiscalYearId }) => ({ date, fiscalYearId }));
   const doubt = await doubtOf(tx, journal, readings);
   const lines = doubt ? null : readLines(journal, readings);
-  if (!lines) return { journal, periods, doubt: doubt ?? 'unexpected-line', payable: null, stock: [], shares: [], unknown: null, settledBy: null, manual: [] };
-  const shares = await sharesOf(tx, journal, lines.stock, readings.roleAccountId);
+  if (!lines) return { journal, periods, doubt: doubt ?? 'unexpected-line', payable: null, stock: [], shares: [], unknown: null, settled: null, manual: [] };
+  const { shares, unknown } = await sharesOf(tx, journal, lines.stock, readings);
+  const settled = settledOf(shares);
+  const reason = settled ? 'queue-settled' : unknown;
   const manual = lines.payable ? correctionsOf(journal, lines.payable, readings.manual) : [];
-  const itemIds = (journal.purchaseInvoiceRevision?.purchaseInvoice.items ?? []).flatMap(({ inventoryItem }) => inventoryItem?.id ?? []);
-  const settledBy = shares === 'queue-settled' ? settlingRuns((await findRepairSettlements(tx, itemIds)).filter((s) => s.at > journal.createdAt)) : null;
-  return { journal, periods, doubt, ...lines, manual, settledBy, ...(typeof shares === 'string' ? { shares: [], unknown: shares } : { shares, unknown: null }) };
+  return { journal, periods, doubt, ...lines, manual, settled, shares: reason ? [] : shares, unknown: reason };
 }
 
 export async function loadRevisionFacts(tx: Tx, scope: RevisionScope = {}): Promise<RevisionFacts[]> {
   const journals = await findCancelledPiRevisions(tx, scope);
   if (journals.length === 0) return [];
   const { rows } = await findAleJournalMismatches(tx, { journalIds: journals.map((j) => j.id) });
+  const itemIds = journals.flatMap((j) => (j.purchaseInvoiceRevision?.purchaseInvoice.items ?? []).flatMap(({ inventoryItem }) => inventoryItem?.id ?? []));
   const readings: Readings = {
     inventoryIds: new Set((await inventoryAccountSet(tx)).map((a) => a.id)),
     roles: await loadPartyRoleMap(tx, journals.flatMap((j) => j.items.map((l) => l.accountId))),
     roleAccountId: await inventoryAccountFor(tx, { accountId: null }),
+    settledErrors: await loadSettledErrors(tx, CANCELLED_PI_REVISIONS_SCRIPT, [...new Set(itemIds)]),
     mismatched: new Set(rows.map((r) => r.journalId)),
     manual: await manualJournalsOf(tx, journals),
   };

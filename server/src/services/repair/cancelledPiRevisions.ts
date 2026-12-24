@@ -86,7 +86,8 @@ const mayBeWritten = ({ choices }: RevisionVerdict): boolean => choices.some(isW
 
 const ONLY_WHOLE = 'only the whole journal can go: void-only leaves the item values to e11-inventory-value-correction and the rest to e11-inventory-gl-align';
 
-const SETTLED = 'e11-cogs-queue-legacy settled the old COGS queue of an item at an average that held a part of the amount, which went to COGS then and would leave the stock twice now: undo that run (see settled_by), decide here, then run it again';
+const SETTLED = 'e11-cogs-queue-legacy settled the old COGS queue of an item at an average that held a part of the amount, which went to COGS then and would leave the stock twice now: undo that run (see settled_by), decide here, then run it again. When the undo of that run is refused';
+const SETTLED_VALUES = 'correct each item value with e11-inventory-value-correction by no more than its part in stock (see items), because the part settled is in COGS already';
 
 const PROPOSED = 'post the journal in corrections.csv with e11-correction-journals (payable of the Supplier against Retained Earnings); the item values are left to e11-inventory-value-correction and the rest to e11-inventory-gl-align';
 
@@ -109,7 +110,7 @@ const WAY_OUT: Record<RevisionCause, string> = {
   'not-in-average': `the item value cannot hold the amount, or there was no stock at the revision; ${ONLY_WHOLE}`,
   'goods-cancelled': `goods in stock at the revision were cancelled later and took a part along; ${ONLY_WHOLE}`,
   'goods-returned': `goods that went out after the revision came back, and it is not certain what they brought along; ${ONLY_WHOLE}`,
-  'queue-settled': `${SETTLED}. When its undo is refused because goods went out since, ${ONLY_WHOLE}`,
+  'queue-settled': `${SETTLED}: void-only, then ${SETTLED_VALUES}, and leave the rest to e11-inventory-gl-align`,
   'today-closed': 'today is in no open period, so nothing can be posted next to the void',
   'journal-refused': 'the journal of today would be refused, see refused_by',
 };
@@ -121,7 +122,7 @@ const CLOSED_WAY_OUT: Partial<Record<RevisionCause, string>> = {
   'not-in-average': `the item value cannot hold the amount, or there was no stock at the revision: ${PROPOSED}`,
   'goods-cancelled': `goods in stock at the revision were cancelled later and took a part along: ${PROPOSED}`,
   'goods-returned': `goods that went out after the revision came back, and it is not certain what they brought along: ${PROPOSED}`,
-  'queue-settled': `${SETTLED}. When its undo is refused because goods went out since, correct the item value with e11-inventory-value-correction and the payable with e11-correction-journals`,
+  'queue-settled': `${SETTLED}: ${SETTLED_VALUES}, and post the payable of the Supplier against Retained Earnings with e11-correction-journals`,
   'manual-journal': 'a manual journal, which the subledger follows, of a closed year: correct the payable with e11-correction-journals (kind party-adjust)',
   'ledger-differs': 'the ledger rows differ from the journal: see the corrections.csv of e11-ale-stale-void and e11-ale-resync first',
   'today-closed': 'today is in no open period: open one and run again',
@@ -208,8 +209,12 @@ async function closedOrigin(tx: Tx, { journal }: RevisionFacts): Promise<Origin 
 const byAccount = (values: readonly { accountNumber: string; amount: { toFixed(digits: number): string } }[]): string | null =>
   values.map((v) => `${v.accountNumber} ${v.amount.toFixed(2)}`).join(', ') || null;
 
-const shareText = ({ item, delta, qtyAtRevision, qtyLeft, inStock, sold, used }: ItemShare): string =>
-  `${item.code} ${item.name} ${delta.toFixed(2)}: stock at revision ${qtyAtRevision.toFixed(3)}, left ${qtyLeft.toFixed(3)}, stock now ${item.currentStock.toFixed(3)}, in stock ${inStock.toFixed(2)}, sold ${sold.toFixed(2)}${used.isZero() ? '' : `, used without a sale ${used.toFixed(2)}`}`;
+/** A settlement takes value without goods, so `left` says nothing about the stock then. */
+const shareText = ({ item, delta, qtyAtRevision, qtyLeft, inStock, settled, sold, used }: ItemShare): string => [
+  `${item.code} ${item.name} ${delta.toFixed(2)}: stock at revision ${qtyAtRevision.toFixed(3)}`, ...(settled.isZero() ? [`left ${qtyLeft.toFixed(3)}`] : []),
+  `stock now ${item.currentStock.toFixed(3)}`, `in stock ${inStock.toFixed(2)}`, ...(settled.isZero() ? [] : [`settled to COGS ${settled.toFixed(2)}`]), `sold ${sold.toFixed(2)}`,
+  ...(used.isZero() ? [] : [`used without a sale ${used.toFixed(2)}`]),
+].join(', ');
 
 const usedByText = (shares: readonly ItemShare[]): string | null =>
   shares.flatMap(({ item, usedBy }) => [...usedBy].map(([use, qty]) => `${item.code} ${use} ${qty.toFixed(3)}`)).join(', ') || null;
@@ -226,10 +231,10 @@ function detailOf(facts: RevisionFacts, verdict: RevisionVerdict, refusedBy: str
     accounts: [...new Set(journal.items.map((l) => l.account.accountNumber))].join(' '),
     invoice: invoice ? `${invoice.invoiceNumber} ${invoice.status}` : null,
     // What the journal holds on each inventory account; e11-inventory-gl-align leaves it alone while the row is skipped.
-    inventory_delta: byAccount(stock), items: shares.map(shareText).join(' | ') || null,
+    inventory_delta: byAccount(stock), items: (facts.settled?.shares ?? shares).map(shareText).join(' | ') || null,
     in_stock: total((s) => s.inStock), sold: total((s) => s.sold), used: usedByText(shares) && total((s) => s.used), used_by: usedByText(shares),
     manual_journals: manual.map((m) => `${m.entryNumber} ${businessDay(m.date)} ${m.amount.toFixed(2)}`).join(', ') || null,
-    settled_by: facts.settledBy, refused_by: refusedBy, note: noteOf(verdict),
+    settled_by: facts.settled?.by ?? null, refused_by: refusedBy, note: noteOf(verdict),
   };
 }
 

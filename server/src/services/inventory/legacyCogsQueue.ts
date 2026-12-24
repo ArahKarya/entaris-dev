@@ -49,22 +49,37 @@ export interface RepairSettlement {
   itemId: string;
   runId: string;
   journalEntryId: string | null;
+  /** Its value row; null when the settlement came to nothing. */
+  movementId: string | null;
+  qty: Decimal;
   at: Date;
 }
 
 /**
  * Settlements by repair runs, oldest first. An error the average held at the time went to COGS in part, also
  * where the settlement came to nothing, so whatever takes that error off the stock later must look here first:
- * a decision `skip` on it is not final. The undo of the run deletes them.
+ * a decision `skip` on it is not final. The undo of the run deletes them. repair/settledErrors.ts tells the errors apart.
  */
 export async function findRepairSettlements(db: Db, itemIds: readonly string[]): Promise<RepairSettlement[]> {
   const rows = await db.cogsBackfillSettlement.findMany({
     where: { triggerSource: 'Repair', queue: { inventoryItemId: { in: [...itemIds] } } },
-    select: { triggerRefId: true, journalEntryId: true, createdAt: true, queue: { select: { inventoryItemId: true } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: {
+      triggerRefId: true, qtySettled: true, journalEntryId: true, createdAt: true, queue: { select: { inventoryItemId: true } },
+      journalEntry: { select: { stockMovement: { select: { id: true } } } },
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
-  return rows.map(({ triggerRefId, journalEntryId, createdAt, queue: { inventoryItemId: itemId } }) => (
-    // '<run>-<item>' (cogsQueueLegacyApply.ts).
-    { itemId, runId: (triggerRefId ?? '').replace(`-${itemId}`, ''), journalEntryId, at: createdAt }));
+  // One settlement of an item closes several queue rows at one average.
+  const settlements = new Map<string, RepairSettlement>();
+  for (const { triggerRefId, qtySettled, journalEntryId, journalEntry, createdAt, queue: { inventoryItemId: itemId } } of rows) {
+    const refId = triggerRefId ?? '';
+    const first = settlements.get(refId);
+    settlements.set(refId, first ? { ...first, qty: first.qty.plus(qtySettled.toString()) } : {
+      // '<run>-<item>' (cogsQueueLegacyApply.ts).
+      itemId, runId: refId.replace(`-${itemId}`, ''), journalEntryId, movementId: journalEntry?.stockMovement?.id ?? null, qty: dec(qtySettled), at: createdAt,
+    });
+  }
+  return [...settlements.values()];
 }
 
 /** The runs behind `settlements`, for the CSV. */
