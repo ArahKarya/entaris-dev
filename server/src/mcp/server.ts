@@ -36,7 +36,7 @@ export interface ServerInput {
 export async function listToolsFor(actor: ActorContext, compact: boolean): Promise<Tool[]> {
   const meta = metaToolDefs(compact) as unknown as Tool[];
   if (compact) return meta;
-  const allowed = await allowedToolsFor({ role: actor.role, airaTier: actor.airaTier, groupFloor: actor.groupFloor });
+  const allowed = await allowedToolsFor(actor);
   const domain = allowed.map((a) => toMcpTool(a.tool, a.decision, a.awaitsDocument) as unknown as Tool);
   return [...meta, ...domain];
 }

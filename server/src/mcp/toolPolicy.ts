@@ -113,12 +113,15 @@ export const isAutoOnBooks = (tool: Pick<EffectiveTool, 'name' | 'risk' | 'draft
 
 export interface PolicyInput {
   /** `tier`: the registry default, or the Admin's setting when `pinned`. */
-  tool: Pick<EffectiveTool, 'name' | 'risk' | 'draftCapable' | 'tier'>;
+  tool: Pick<EffectiveTool, 'name' | 'risk' | 'draftCapable' | 'tier' | 'toolset'>;
   pinned: boolean;
   airaTier: string | null | undefined;
   groupFloor: boolean;
   /** The route will ask for approval of the document: one of DOCUMENT_APPROVAL_TOOLS and a role without approval.bypass. */
   documentApproval?: boolean;
+  /** Limits of the token (mcp/tokenLimits.ts): highest level (null = the person's own) and toolsets (empty = all). */
+  maxTier?: string | null;
+  toolsets?: readonly string[];
   /** Guard options that are on; none by default. */
   guards?: ReadonlySet<AiraSwitchKey>;
   args?: Record<string, unknown>;
@@ -127,19 +130,21 @@ export interface PolicyInput {
 export type PolicyVerdict =
   /** `awaitsDocument`: it runs because its route makes the one request a person decides (rows 5 and 7). */
   | { decision: 'execute' | 'queue'; awaitsDocument?: true }
-  | { decision: 'deny'; reason: 'tier' }
+  | { decision: 'deny'; reason: 'tier' | 'toolset' }
   | { decision: 'deny'; reason: 'human_only'; lock: HumanOnlyLock };
 
 const NO_GUARDS: ReadonlySet<AiraSwitchKey> = new Set();
 
 /** What a call comes to by level, tool class, tool setting and guard options. The first row that applies decides. */
-export function decideTool({ tool, pinned, airaTier, groupFloor, documentApproval, guards = NO_GUARDS, args }: PolicyInput): PolicyVerdict {
+export function decideTool({ tool, pinned, airaTier, groupFloor, documentApproval, maxTier, toolsets = [], guards = NO_GUARDS, args }: PolicyInput): PolicyVerdict {
+  // Before the table, reads included: the token does not reach this tool at all.
+  if (toolsets.length > 0 && !(tool.toolset && toolsets.includes(tool.toolset))) return { decision: 'deny', reason: 'toolset' };
   if (tool.risk === 'read') return { decision: 'execute' };
   // 1
   const lock = humanOnlyLock(tool.name, args);
   if (lock && guards.has(lock.option)) return { decision: 'deny', reason: 'human_only', lock };
   // 3
-  const level = effectiveUserTier(airaTier, groupFloor);
+  const level = effectiveUserTier(airaTier, groupFloor, maxTier);
   if (level === 'read') return { decision: 'deny', reason: 'tier' };
   // A group chat stays as it was: there such a call waits for AIRA first.
   const awaitsDocument = !!documentApproval && !groupFloor;

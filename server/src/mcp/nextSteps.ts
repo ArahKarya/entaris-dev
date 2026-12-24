@@ -167,7 +167,7 @@ function restOfRequests(args: Rec, answer: Rec): NextStep[] {
 }
 
 export interface AnsweredCall {
-  actor: Pick<ActorContext, 'id' | 'role' | 'airaTier' | 'groupFloor'>;
+  actor: Pick<ActorContext, 'id' | 'role' | 'airaTier' | 'groupFloor' | 'maxTier' | 'toolsets'>;
   tool: string;
   args: Rec;
   /** structuredContent of the answer. */

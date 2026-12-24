@@ -24,6 +24,8 @@ export const HANDLER_TIMEOUT_MS = 60_000;
 export const INTERNAL_JWT_TTL_SEC = 120;
 /** Default batas panggilan per menit per token. */
 export const DEFAULT_RATE_LIMIT_PER_MIN = 120;
+/** Unknown tokens answered 401 per address and minute; further ones get 429. A valid token is never counted. */
+export const WRONG_TOKEN_LIMIT_PER_MIN = 20;
 
 export const TOKEN_PREFIX = 'entmcp_';
 export const SECRET_PREFIX = 'entsig_';

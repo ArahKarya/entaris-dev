@@ -3,9 +3,9 @@ import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { authMiddleware, requireAnyPerm, requirePerm, requireWrite } from './middleware/auth';
+import { apiRateLimit } from './middleware/apiRateLimit';
 import { auditTrailMiddleware } from './middleware/auditTrail';
 import { drainPendingSettles, idempotencyMiddleware, releaseOrphanedClaims } from './middleware/idempotency';
 import { sweepStaleExecuting } from './mcp/needsCheck';
@@ -41,6 +41,7 @@ import aiMcpAdminRoutes from './routes/ai/mcp';
 import aiChatRoutes from './routes/ai/chat';
 import chatHistoryRoutes from './routes/chatHistory';
 import mcpRouter from './mcp/router';
+import { wellKnownNotFound } from './mcp/wellKnown';
 import settingsRoutes from './routes/settings';
 import fiscalYearRoutes from './routes/fiscalYears';
 import periodLockRoutes from './routes/periodLock';
@@ -169,18 +170,12 @@ app.use(
 // Stateless MCP endpoint for the AIRA engine. It has its own auth (MCP bearer token + actor assertion) and body limit,
 // so it mounts before the global body parser and /api auth.
 app.use('/mcp', mcpRouter);
+// MCP clients look for login metadata here; without this the SPA fallback would answer index.html with 200.
+app.use('/.well-known', wellKnownNotFound);
 
 // Body Parsing
 // 5mb agar upload logo (base64 ~4MB) bisa masuk sebelum sampai ke /api/settings
 app.use(express.json({ limit: '5mb' }));
-
-// Rate Limiter
-const apiRateLimit = rateLimit({
-  windowMs: 60_000,
-  max: 300,
-  standardHeaders: true,
-  legacyHeaders: false,
-});
 
 // Health Check
 app.get('/health', (_req, res) => res.json({ status: 'ok', timestamp: new Date() }));
@@ -189,7 +184,7 @@ app.get('/health', (_req, res) => res.json({ status: 'ok', timestamp: new Date()
 // Registered first so rate-limit and auth rejections are translated too.
 app.use('/api', responseLanguage);
 
-// Rate-limit ALL /api routes (including /api/auth/*)
+// Rate-limit ALL /api routes (including /api/auth/*), except the MCP layer's own loopback calls
 app.use('/api', apiRateLimit);
 
 // Public Routes

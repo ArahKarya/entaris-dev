@@ -4235,6 +4235,16 @@ model McpToken {
   createdById        String       @map("created_by_id")
   createdAt          DateTime     @default(now()) @map("created_at")
   rateLimitPerMin    Int          @default(120) @map("rate_limit_per_min")
+  /// banyak_orang | satu_orang | jadwal; null = made before the limits below (mcp/tokenLimits.ts)
+  tokenKind          String?      @map("token_kind")
+  allUsers           Boolean      @default(true) @map("all_users")
+  allowPrivileged    Boolean      @default(true) @map("allow_privileged")
+  allowedUserIds     String[]     @default([]) @map("allowed_user_ids")
+  /// those of allowedUserIds the token may serve as a super-admin (mcp/tokenLimits.ts personRefusal)
+  confirmedUserIds   String[]     @default([]) @map("confirmed_user_ids")
+  /// read | standard | confirm; null = the person's own level
+  maxTier            String?      @map("max_tier")
+  allowedToolsets    String[]     @default([]) @map("allowed_toolsets")
   calls              McpCallLog[]
   nonces             McpNonce[]
 

@@ -138,11 +138,12 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
 }
 
 async function runMeta(ctx: CallContext, name: string, args: Record<string, unknown>): Promise<AgentResult> {
-  const allowed = await allowedToolsFor({ role: ctx.actor.role, airaTier: ctx.actor.airaTier, groupFloor: ctx.actor.groupFloor });
+  const allowed = await allowedToolsFor(ctx.actor);
   if (name === 'cari_tool') return fromMeta(cariTool(allowed, args));
   if (name === 'dokumen_tool') return fromMeta(dokumenTool(args, new Set(allowed.map((a) => a.tool.name))));
   const channel: IdentityChannel = ctx.actor.channel ?? 'cli';
-  const identity = await buildIdentityBlock(ctx.actor.id, { channel, groupFloor: ctx.actor.groupFloor }).catch(() => null);
+  const { groupFloor, maxTier, toolsets } = ctx.actor;
+  const identity = await buildIdentityBlock(ctx.actor.id, { channel, groupFloor, maxTier, toolsets }).catch(() => null);
   return fromMeta(whoami(ctx.actor, ctx.token.name, allowed, identity?.text));
 }
 
@@ -180,9 +181,13 @@ async function checkDomainCall(
   const verdict = await decideCall(entry, ctx.actor, rawArgs);
   if (verdict.decision === 'deny') {
     if (verdict.reason === 'human_only') return { ok: false, risk: tool.risk, outcome: humanOnlyOutcome(verdict.lock) };
+    const { airaTier, groupFloor, maxTier, toolsets = [] } = ctx.actor;
+    const byToken = airaTier !== 'read' && maxTier === 'read' ? ', dibatasi oleh token ini' : '';
     const msg = verdict.reason === 'tier'
-      ? `Level akses AIRA Anda (${effectiveUserTier(ctx.actor.airaTier, ctx.actor.groupFloor)}) hanya mengizinkan tool baca. Tool '${name}' bersifat ${tool.risk}.`
-      : `Akses ditolak: peran ${ctx.actor.role} tidak memiliki izin untuk '${name}' (modul ${tool.module}).`;
+      ? `Level akses AIRA Anda (${effectiveUserTier(airaTier, groupFloor, maxTier)}${byToken}) hanya mengizinkan tool baca. Tool '${name}' bersifat ${tool.risk}.`
+      : verdict.reason === 'toolset'
+        ? `Token ini hanya boleh memakai toolset ${toolsets.join(', ')}. Tool '${name}' ada di toolset ${tool.toolset ?? 'lain'}. Beri tahu pengguna; Admin bisa mengubah batas token di Pengaturan > AIRA (MCP).`
+        : `Akses ditolak: peran ${ctx.actor.role} tidak memiliki izin untuk '${name}' (modul ${tool.module}).`;
     return { ok: false, risk: tool.risk, outcome: { result: errorResult(msg), decision: 'denied', error: verdict.reason } };
   }
   if (verdict.decision === 'retry') {

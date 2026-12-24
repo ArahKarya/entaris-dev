@@ -34,10 +34,30 @@ Payload JSON:
 - `ts` epoch detik. **TTL 120 detik**; `ts` boleh maksimal 30 detik di depan jam server.
 - `nonce` **sekali pakai**. Disimpan di tabel `mcp_nonces` (unique `(token_id, nonce)`): insert unik = atomik lintas replika dan tahan restart; dibersihkan scheduler tiap jam (retensi = TTL + skew). Dipilih dibanding Map in-memory karena TTL 120 detik akan terbuka untuk replay setelah restart bila hanya di memori.
 - Verifikasi (urutan): bentuk base64url -> **tanda tangan constant-time** (`timingSafeEqual`) sebelum payload dipercaya -> skema payload -> TTL -> nonce -> user ada/aktif/**terdaftar AIRA** (`airaEnabled`).
-- Tanpa assertion: panggilan bertindak sebagai `defaultActorUserId` token (untuk CLI/dev/Claude Desktop), channel `cli`. Tanpa aktor default -> `401 actor_required`. Assertion yang *dikirim tetapi salah* tidak pernah jatuh ke aktor default.
+- Tanpa assertion: panggilan bertindak sebagai `defaultActorUserId` token (token lama dan token `satu_orang`), channel `cli`. Tanpa aktor default, atau pada token `banyak_orang` -> `401 actor_required`. Assertion lengkap (payload + tanda tangan) yang *dikirim tetapi salah* tidak pernah jatuh ke aktor default, begitu juga header yang hanya terisi salah satunya. Pengecualian: pasangan **di dalam argumen** yang tidak lengkap dianggap tidak dikirim, jadi pada token yang punya aktor default panggilannya berjalan atas nama aktor default; server menulis peringatan `actor_incomplete` di log.
 - **Alternatif pembawa** untuk klien yang hanya punya header statis (lihat [PANDUAN-KLIEN-MCP.md](PANDUAN-KLIEN-MCP.md)): assertion yang sama boleh dikirim di `params.arguments._entaris_actor` + `_entaris_actor_sig` pada `tools/call`. Kunci itu dibuang sebelum tool dijalankan; keamanan identik (HMAC + TTL + nonce, model AI tidak memegang secret sehingga tak bisa memalsukan). Header menang bila keduanya ada.
+- **Satu permintaan, satu orang.** Satu kiriman JSON-RPC boleh berisi beberapa `tools/call` milik orang yang sama. Bila identitas di dalamnya (argumen, atau header + argumen pada kiriman berisi beberapa panggilan) menyebut dua orang berbeda, seluruh kiriman ditolak `400 actor_mixed`: tidak ada yang dijalankan dan nonce belum terpakai, jadi panggilan yang sama bisa dikirim ulang terpisah per orang. Panggilan tanpa identitas sendiri tidak menyebut siapa pun: ia berjalan atas nama identitas kirimannya (header, atau assertion lengkap pertama di argumen), dan baru atas nama aktor default bila satu kiriman itu tidak membawa identitas sama sekali.
 
-Kode galat (HTTP + JSON-RPC `error.data.code`): `token_missing|token_invalid|token_revoked|token_expired` (401), `actor_assertion_malformed|actor_signature_invalid|actor_assertion_expired|actor_assertion_future|actor_nonce_replayed|actor_required` (401), `actor_unknown|actor_inactive|actor_not_registered` (403), `agentic_disabled` (503), `rate_limited` (429, `Retry-After`), `payload_too_large` (413), `method_not_allowed` (405).
+Kode galat (HTTP + JSON-RPC `error.data.code`): `token_missing|token_invalid|token_revoked|token_expired` (401), `actor_assertion_malformed|actor_signature_invalid|actor_assertion_expired|actor_assertion_future|actor_nonce_replayed|actor_required` (401), `actor_unknown|actor_inactive|actor_not_registered|actor_not_allowed|actor_not_confirmed|actor_privileged` (403; tiga yang terakhir dari batas token), `agentic_disabled` (503), `actor_mixed` (400), `rate_limited` dan `token_attempts_limited` (429, `Retry-After`), `payload_too_large` (413), `method_not_allowed` (405). Setiap 401 membawa `WWW-Authenticate: Bearer realm="entaris-mcp"`, ditambah `error="invalid_token"` bila tokennya yang salah, dicabut, atau kedaluwarsa. `/.well-known/*` dijawab 404 JSON: Entaris tidak menerbitkan metadata login.
+
+### Batas token
+
+Kolom di `mcp_tokens` (`mcp/tokenLimits.ts`), diperiksa pada setiap permintaan. Batas hanya mempersempit hak orangnya, tidak pernah menambah.
+
+| Kolom | Arti |
+|---|---|
+| `token_kind` | `banyak_orang`: tiap panggilan wajib bertanda tangan. `satu_orang`: tepat satu orang, tanpa tanda tangan, paling lama 90 hari. `NULL`: token lama |
+| `allowed_user_ids`, `all_users` | orang yang dipilih, atau semua yang punya Akses AIRA. Orang lain -> `403 actor_not_allowed` |
+| `confirmed_user_ids` | bagian dari orang yang dipilih yang boleh dilayani selagi ia super-admin; diisi server saat super-admin menyimpan orang-orangnya, dikosongkan saat orang lain melebarkan token |
+| `allow_privileged` | hanya untuk `all_users`: ikutkan orang berhak tinggi (super-admin, atau peran dengan `approval.bypass`, `period.lock`, `rbac.manage`, atau `journal.control`). Tanpa ini -> `403 actor_privileged`. Orang yang dipilih namanya tidak butuh centang ini |
+| `max_tier` | level tertinggi lewat token ini (`read`, `standard`); `NULL` = mengikuti level orangnya. Level efektif = yang terendah dari keduanya, lalu lantai grup. Nilai yang tidak dikenal kode = hanya membaca |
+| `allowed_toolsets` | kosong = semua. Tool di luar daftar ditolak (juga bacaan, `panggil_tool`, dan pratinjau) dan tidak tampil |
+
+- **Token baru** wajib memilih orang atau `allUsers`, berlaku 180 hari bila tidak diisi. Pengguna Langsung yang dipilih tetap langsung.
+- **Token lama** (`token_kind` NULL) tidak berubah: `all_users` dan `allow_privileged` menyala, aktor default tetap jalan tanpa tanda tangan. Layar memberi lencana "Belum dibatasi" (`unlimited`) dan tombol "Batasi token ini". Aktor defaultnya harus termasuk orang yang dipilih.
+- **Super-admin.** Membuat token yang bisa bertindak sebagai super-admin dan melebarkannya (orang, level, toolset, atau masa berlaku yang lebih panjang) hanya bisa dilakukan super-admin dari sesinya sendiri: `403 TOKEN_SUPER_ADMIN_ONLY`. Begitu juga memutar secret token **baru** semacam itu; secret token lama tetap boleh diputar pemegang `rbac.manage`. Mereka juga tetap boleh mengganti nama, mempersempit, memperpendek, dan mencabut. Token yang sudah ada tetap jalan.
+- **Orang yang naik menjadi super-admin** sesudah namanya dipilih tetap dilayani bila yang memilihnya super-admin, atau bila tokennya token lama yang sebelumnya berlaku untuk semua orang. Bila yang memilihnya bukan super-admin, panggilannya dijawab `403 actor_not_confirmed` sampai seorang super-admin menyimpan token itu dari tombol "Ubah" (`PATCH` yang memuat `allowedUserIds`). Konfirmasi super-admin hanya berlaku untuk token seperti saat dikonfirmasi: bila orang lain kemudian menaikkan levelnya, menambah toolset, atau memperpanjangnya, atau memutar secret token **baru**, konfirmasinya gugur (`confirmed_user_ids` dikosongkan). Token itu tetap melayani orang-orangnya, tetapi yang naik menjadi super-admin sesudahnya menunggu konfirmasi lagi. `GET /tokens` menyebut nama yang menunggu (`unconfirmedSuperAdmins`, lencana "Perlu konfirmasi super-admin"), token yang bertindak sebagai super-admin (`actsAsSuperAdmin`), dan pembuatnya (`createdByName`).
+- **Pengelola token** dibaca ulang dari `users` dan `roles` saat membuat, mengubah, atau memutar secret, bukan dari JWT yang masih berlaku sampai sehari sesudah akunnya dimatikan atau diturunkan: `403 TOKEN_MANAGER_ONLY`. Token yang kedaluwarsa bisa diberi tanggal baru; yang dicabut tidak.
 
 ### Registrasi pengguna AIRA
 
@@ -60,7 +80,7 @@ Override per tool (`AiToolConfig`): `enabled=false` menyembunyikan tool; tier `m
 ## Alur eksekusi
 
 ```
-Engine AIRA --POST /mcp (Bearer + assertion)--> gerbang: token -> kill switch -> rate limit -> aktor
+Engine AIRA --POST /mcp (Bearer + assertion)--> gerbang: token -> kill switch -> rate limit -> satu orang -> aktor
    tools/call:
      meta-tool            -> hasil langsung
      tool domain:
@@ -114,10 +134,11 @@ Manusia di Entaris > Persetujuan:
 
 | Topik | Keputusan |
 |---|---|
-| Token | `sha256` saja di DB; tampil sekali; dapat dicabut; opsional kedaluwarsa; `lastUsedAt/IP` (ditulis maks. sekali/menit) |
+| Token | `sha256` saja di DB; tampil sekali; dapat dicabut; kedaluwarsa bawaan 180 hari untuk token baru; dibatasi orang, level, dan toolset (lihat Batas token); `lastUsedAt/IP` (ditulis maks. sekali/menit) |
 | Signing secret | AES-256-GCM at-rest, kunci HKDF-SHA256 dari env `MCP_SECRET_KEY` (fallback `JWT_SECRET`). Tampil sekali; **rotate-secret** menggantikan seketika. Memutar `JWT_SECRET` tanpa `MCP_SECRET_KEY` membuat secret lama tak terbaca (wajib rotate semua token) |
 | Nonce | tabel DB `mcp_nonces`, insert unik (lihat di atas) |
-| Rate limit | jendela geser in-memory per token (`rateLimitPerMin`, default 120). Per proses: multi-replika = batas x jumlah replika |
+| Rate limit | jendela geser in-memory per token (`rateLimitPerMin`, default 120). Per proses: multi-replika = batas x jumlah replika. Yang dihitung adalah permintaan HTTP: satu kiriman boleh berisi sampai 100 panggilan. Tiap panggilan dihitung di `/api`: panggilan loopback MCP (dikenali dari JWT internalnya, bukan dari header) punya batas sendiri, 1200/menit per token dan alamat klien, terpisah dari batas 300/menit per alamat milik layar |
+| Token tak dikenal | 20 per menit per alamat soket dijawab `401`, selebihnya `429 token_attempts_limited`. Token yang benar dari alamat yang sama selalu diterima. Hanya tercatat di log server (alamat klien + alamat soket, tanpa tokennya) |
 | Ukuran | body JSON-RPC maks. 256 KB (413); hasil dipotong 60.000 karakter |
 | Kill switch | `AiSetting.agenticEnabled=false` -> semua panggilan `503` seketika (dicek tiap request, dicatat) |
 | Denylist | endpoint di `catalog/denylist.ts` (auth, user/role admin, backup, import, `/api/ai/*`, ...) tidak ada di registry sehingga tak dapat dipanggil |
@@ -127,7 +148,7 @@ Manusia di Entaris > Persetujuan:
 
 ## Admin REST (`requireCap('rbac.manage')`)
 
-`GET/PUT /api/ai/mcp/status` · `GET/POST /api/ai/mcp/tokens` · `PATCH/DELETE /api/ai/mcp/tokens/:id` (+ `POST .../revoke`) · `POST /api/ai/mcp/tokens/:id/rotate-secret` · `GET /api/ai/mcp/calls` (halaman `{data,total,page,limit}`; filter `decision,tool,tokenId,actor,startDate,endDate`) · `POST /api/ai/mcp/calls/:id/resolve` · `GET /api/ai/mcp/switches` · `PUT /api/ai/mcp/switches/:key {enabled, reason}` (super-admin). Override per tool: `GET /api/ai/config/tools`, `PATCH /api/ai/config/tools/:name`.
+`GET/PUT /api/ai/mcp/status` · `GET/POST /api/ai/mcp/tokens` · `PATCH/DELETE /api/ai/mcp/tokens/:id` (+ `POST .../revoke`) · `POST /api/ai/mcp/tokens/:id/rotate-secret` · `GET /api/ai/mcp/token-people` (pengguna AIRA beserta tanda hak tinggi) · `GET /api/ai/mcp/calls` (halaman `{data,total,page,limit}`; filter `decision,tool,tokenId,actor,startDate,endDate`) · `POST /api/ai/mcp/calls/:id/resolve` · `GET /api/ai/mcp/switches` · `PUT /api/ai/mcp/switches/:key {enabled, reason}` (super-admin). Override per tool: `GET /api/ai/config/tools`, `PATCH /api/ai/config/tools/:name`.
 
 ## Konteks & fakta terverifikasi
 
