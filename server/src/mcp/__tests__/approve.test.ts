@@ -16,12 +16,13 @@ const m = vi.hoisted(() => {
     selfDecisionReason: null as string | null,
     callHandler: vi.fn(),
     notifyUsers: vi.fn().mockResolvedValue(1),
-    notifyAdmins: vi.fn().mockResolvedValue(1),
+    notifyApprovers: vi.fn().mockResolvedValue(1),
   };
 });
 // decideApproval decides inside one transaction; here it runs on the same mock client.
 vi.mock('../../lib/prisma', () => ({ prisma: { ...m.db, $transaction: (fn: (t: unknown) => unknown) => fn(m.db) } }));
-vi.mock('../../services/notificationService', () => ({ notifyUsers: m.notifyUsers, notifyAdmins: m.notifyAdmins }));
+vi.mock('../../services/notificationService', () => ({ notifyUsers: m.notifyUsers }));
+vi.mock('../../services/approvalNotice', () => ({ notifyApprovers: m.notifyApprovers }));
 // Who may decide is approvalAuthority's own test (approvalAuthority.test.ts); here every actor may.
 vi.mock('../../services/approvalAuthority', async (orig) => ({
   ...(await orig<typeof import('../../services/approvalAuthority')>()),
@@ -62,7 +63,7 @@ describe('queueToolCall', () => {
     const data = m.db.approvalRequest.create.mock.calls[0][0].data;
     expect(data).toMatchObject({ documentType: 'ai_tool:payreq_pay', status: 'Pending', requestedBy: 'u1', amount: 150000 });
     expect(data.payload).toMatchObject({ tool: 'payreq_pay', handler: 'POST /api/payment-requests/:id/pay', via: 'mcp', tokenName: 'aira-dev', channel: 'whatsapp', actor: { userId: 'u1' }, args: { id: 'pr-1' } });
-    expect(m.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ type: 'approval_pending', excludeUserId: 'u1' }));
+    expect(m.notifyApprovers).toHaveBeenCalledWith({ id: 'apr-9' }, { alone: false, title: '🔔 Persetujuan: Permintaan AIRA', message: expect.stringContaining('Budi (via AIRA/whatsapp) meminta: Bayar pengajuan pr-1') });
   });
 
   it('shows the document number in the approval note but keeps the UUID in the stored args', async () => {
@@ -193,7 +194,7 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     expect(moved.data.payload.lastError).toBeTruthy();
     expect(moved.data.payload).not.toHaveProperty('executingSince');
     expect(m.db.approvalRequest.update).not.toHaveBeenCalled();
-    expect(m.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ title: 'Perlu Cek: Permintaan AIRA', excludeUserId: 'u1' }));
+    expect(m.notifyApprovers).toHaveBeenCalledWith(REQ, expect.objectContaining({ title: 'Perlu Cek: Permintaan AIRA', alone: true }));
   });
 
   it('another 409 (IDEMPOTENCY_KEY_REUSED) is a sure refusal: back to Pending', async () => {

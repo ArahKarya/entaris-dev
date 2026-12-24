@@ -13,7 +13,7 @@ import { BusinessError, handleRouteError } from '../../utils/errors';
 import { firstString, localDayRange, parseDateParam, parseListPaging } from '../../utils/listQuery';
 import { needsApproval, approvalsLink } from '../../services/approvalGate';
 import { viaAiraNote } from '../../services/approvalOrigin';
-import { notifyAdmins } from '../../services/notificationService';
+import { notifyApprovers } from '../../services/approvalNotice';
 import {
   DRAFT_STATUSES, updateDraft, discardDraft, postDraftDirect,
   postDraftForApproval, recordDraftError,
@@ -135,12 +135,9 @@ router.post('/:id/post', async (req: AuthRequest, res) => {
       const { request, amount } = await prisma.$transaction((tx) => postDraftForApproval(tx, id, req.user!.userId, req.user));
       const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
       const link = approvalsLink(request.id);
-      await notifyAdmins({
-        type: 'approval_pending',
+      await notifyApprovers(request, {
         title: '🔔 Persetujuan: Data Produksi',
         message: `Data Produksi (${amount.toLocaleString('id-ID')} kg input) dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-        metadata: { kind: 'approval', requestId: request.id, documentType: 'ProductionRun' },
-        excludeUserId: req.user!.userId,
       });
       return res.status(202).json({ pendingApproval: true, request, message: 'Data produksi menunggu persetujuan manajer sebelum diproses.' });
     }

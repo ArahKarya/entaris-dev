@@ -19,6 +19,8 @@ const INCLUDE = {
   approver: { select: { fullName: true } },
   rejecter: { select: { fullName: true } },
 } satisfies Prisma.ApprovalRequestInclude;
+/** A hundred rows only just fit the answer an agent gets (MAX_RESULT_CHARS), and nobody reads this id in a list. */
+const OMIT = { scheduledBy: true } satisfies Prisma.ApprovalRequestOmit;
 const NEWEST_FIRST = [{ createdAt: 'desc' }, { id: 'desc' }] satisfies Prisma.ApprovalRequestOrderByWithRelationInput[];
 
 export type ApprovalRequestQuery =
@@ -49,10 +51,10 @@ export async function listApprovalRequests(db: Db, where: Prisma.ApprovalRequest
   const settled: Prisma.ApprovalRequestWhereInput = { AND: [where, { status: { notIn: WAITING } }] };
   const waitingCount = await db.approvalRequest.count({ where: waiting });
   const first = skip < waitingCount
-    ? await db.approvalRequest.findMany({ where: waiting, include: INCLUDE, orderBy: NEWEST_FIRST, skip, take: limit })
+    ? await db.approvalRequest.findMany({ where: waiting, include: INCLUDE, omit: OMIT, orderBy: NEWEST_FIRST, skip, take: limit })
     : [];
   const room = limit - first.length;
   if (room === 0) return first;
-  const rest = await db.approvalRequest.findMany({ where: settled, include: INCLUDE, orderBy: NEWEST_FIRST, skip: Math.max(0, skip - waitingCount), take: room });
+  const rest = await db.approvalRequest.findMany({ where: settled, include: INCLUDE, omit: OMIT, orderBy: NEWEST_FIRST, skip: Math.max(0, skip - waitingCount), take: room });
   return [...first, ...rest];
 }

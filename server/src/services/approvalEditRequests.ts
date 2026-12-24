@@ -20,7 +20,7 @@ import { UpdateProductionRunSchema } from '../utils/schemas';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { snapshotRequiredRoleInTx } from './approvalAuthority';
 import { requestOriginInTx, viaAiraNote, type RequestSession } from './approvalOrigin';
-import { notifyAdmins } from './notificationService';
+import { notifyApprovers } from './approvalNotice';
 import { assertLandedLinesRevisable, assertNoExternalLanded } from './purchaseInvoiceRevise';
 import { previewPurchaseInvoiceRevision } from './purchaseInvoiceRevisePreview';
 import { buildCloseRemainderComparison, prepareCloseRemainderApproval, type CloseRemainderBefore } from './arAdjustmentApproval';
@@ -410,12 +410,9 @@ export async function queueEditApproval(
 
   const requester = await db.user.findUnique({ where: { id: userId }, select: { fullName: true } });
   const link = approvalsLink(request.id);
-  await notifyAdmins({
-    type: 'approval_pending',
+  await notifyApprovers(request, {
     title: `🔔 Persetujuan: ${GATED_LABELS[documentType as GatedDocumentType]}`,
     message: `${GATED_LABELS[documentType as GatedDocumentType]} ${prepared.number} (${prepared.summary}) dari ${requester?.fullName ?? 'staf'}${viaAiraNote(session)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-    metadata: { kind: 'approval', requestId: request.id, documentType },
-    excludeUserId: userId,
   });
   return {
     ok: true,

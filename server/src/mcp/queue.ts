@@ -10,7 +10,7 @@ import { approvalsLink } from '../services/approvalGate';
 import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
 import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
-import { notifyAdmins } from '../services/notificationService';
+import { notifyApprovers } from '../services/approvalNotice';
 import { redactSecrets } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
@@ -106,13 +106,11 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     },
   }));
   const link = approvalsLink(req.id);
-  await notifyAdmins({
-    type: 'approval_pending',
+  await notifyApprovers(req, {
+    alone: !!input.heldBy, // its warning is only in this notice
     title: '🔔 Persetujuan: Permintaan AIRA',
     message: `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-    metadata: { kind: 'approval', requestId: req.id, documentType: `${AI_TOOL_DOC_PREFIX}${input.tool.name}` },
-    excludeUserId: input.actor.id,
-  }).catch((err) => logger.error({ err }, 'MCP: notifikasi approval gagal'));
+  });
   return { approvalId: req.id, confirm };
 }
 
