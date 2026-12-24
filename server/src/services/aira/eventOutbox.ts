@@ -5,7 +5,7 @@
 // Nothing is written while the events are not set up (chat/config.getEventsConfig).
 
 import { randomUUID } from 'node:crypto';
-import type { McpToken, Prisma } from '@prisma/client';
+import type { McpToken, Prisma, PrismaClient } from '@prisma/client';
 import { getEventsConfig } from '../chat/config';
 
 type Tx = Prisma.TransactionClient;
@@ -20,6 +20,8 @@ export const EVENT_SENT = 'terkirim';
 export const EVENT_FAILED = 'gagal';
 const KEPT_DAYS = 30;
 const DAY_MS = 86_400_000;
+/** For a free connection and for the write. Prisma's 2 s for the first would fail a request whose document is already posted. */
+const PATIENT = { maxWait: 60_000, timeout: 60_000 };
 
 /** Tokens the engine calls with; null = made before tokens had a kind. A client of one person hears of nothing, nor does a kind not listed. */
 const ENGINE_TOKENS: readonly McpToken['tokenKind'][] = [null, 'banyak_orang', 'jadwal'];
@@ -41,11 +43,21 @@ export async function recordRequestEvent(tx: Tx, requestId: string, jenis: Reque
   });
 }
 
+/** Runs a write that moves a request together with its event; as a plain write while no event would be written. */
+export function movingRequest<T>(db: PrismaClient, move: (tx: Tx) => Promise<T>): Promise<T> {
+  return getEventsConfig().state === 'aktif' ? db.$transaction(move, PATIENT) : move(db);
+}
+
 export async function purgeOldEvents(db: Pick<Tx, 'airaEventOutbox'>, now: Date = new Date()): Promise<number> {
   return (await db.airaEventOutbox.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - KEPT_DAYS * DAY_MS) } } })).count;
 }
 
-/** After a restore: what waited when the backup was made is old news, or was sent since. */
-export async function discardWaitingEvents(db: Pick<Tx, 'airaEventOutbox'>): Promise<number> {
-  return (await db.airaEventOutbox.deleteMany({ where: { status: EVENT_WAITING } })).count;
-}
+/**
+ * Last statement of a backup restore, in its transaction: what waited when the backup was made is old news,
+ * or was sent since. Deleted later, a sender waiting for the restored table would send it first.
+ */
+export const DISCARD_WAITING_EVENTS_SQL = `DO $$ BEGIN
+  IF to_regclass('public.aira_event_outbox') IS NOT NULL THEN
+    DELETE FROM public.aira_event_outbox WHERE status = '${EVENT_WAITING}';
+  END IF;
+END $$;`;

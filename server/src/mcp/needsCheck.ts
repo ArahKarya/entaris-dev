@@ -8,7 +8,7 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
 import { STALE_STATUS } from '../utils/cancelClaim';
-import { recordRequestEvent } from '../services/aira/eventOutbox';
+import { movingRequest, recordRequestEvent } from '../services/aira/eventOutbox';
 import { notifyApprovers, notifyRequester } from '../services/approvalNotice';
 import { approvalsLink } from '../services/approvalGate';
 import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from '../services/approvalAuthority';
@@ -58,7 +58,7 @@ async function notifyNeedsCheck(request: ApprovalRequest): Promise<void> {
 export async function markNeedsCheck(request: ApprovalRequest, error: string): Promise<void> {
   const original = request.payload as StoredPayload | null;
   const payload = { ...(original ?? {}), lastError: error, lastErrorAt: new Date().toISOString() };
-  const moved = await prisma.$transaction(async (tx) => {
+  const moved = await movingRequest(prisma, async (tx) => {
     const { count } = await tx.approvalRequest.updateMany({
       where: { id: request.id, status: AI_TOOL_EXECUTING },
       data: { status: AI_TOOL_NEEDS_CHECK, payload: payload as unknown as Prisma.InputJsonValue },
@@ -78,7 +78,7 @@ export async function markNeedsCheck(request: ApprovalRequest, error: string): P
  * string: a bare Date parameter is a timestamp without zone, read in the session's TimeZone.
  */
 export async function sweepStaleExecuting(before: Date): Promise<number> {
-  const moved = await prisma.$transaction(async (tx) => {
+  const moved = await movingRequest(prisma, async (tx) => {
     const rows = await tx.$queryRaw<{ id: string }[]>`
       UPDATE approval_requests
          SET status = ${AI_TOOL_NEEDS_CHECK},

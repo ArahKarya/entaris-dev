@@ -8,7 +8,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createHmac } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
 import { txOrRealPrisma, type Tx } from '../helpers/routeHarness';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null, real: null as PrismaClient | null }));
@@ -19,7 +20,7 @@ vi.mock('../../lib/prisma', async () => {
 
 import { markNeedsCheck, sweepStaleExecuting } from '../../mcp/needsCheck';
 import { expireWaitingRequests } from '../../mcp/requestExpiry';
-import { purgeOldEvents } from '../../services/aira/eventOutbox';
+import { movingRequest, purgeOldEvents } from '../../services/aira/eventOutbox';
 import { sendWaitingEvents } from '../../services/aira/eventSender';
 import { handleApprovalCallback } from '../../services/telegramService';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
@@ -338,4 +339,19 @@ d('Sending', () => {
       await db.airaEventOutbox.deleteMany({ where: mine });
     }
   }, 60_000);
+
+  it.each([['off', ''], ['on', 'http://127.0.0.1:9/x']])('a busy database only delays the outcome of a run (events %s)', async (_l, url) => {
+    vi.stubEnv('AIRA_EVENTS_URL', url);
+    const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 1 }) });
+    try {
+      let busy = (): void => undefined;
+      const started = new Promise<void>((r) => { busy = r; });
+      const report = db.$transaction(async (tx) => { busy(); await tx.$queryRaw`SELECT 1 FROM pg_sleep(3)`; }, { timeout: 10_000 });
+      await started;
+      expect(await movingRequest(db, (tx) => tx.approvalRequest.updateMany({ where: { id: 'it-13j1-tidak-ada' }, data: { status: 'Approved' } }))).toEqual({ count: 0 });
+      await report;
+    } finally {
+      await db.$disconnect();
+    }
+  }, 30_000);
 });

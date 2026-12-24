@@ -9,6 +9,7 @@
  *     before any safety backup or psql run: psql would otherwise commit the decompressed prefix.
  * (b) A backup made by createBackup from the test database is restored into a scratch database
  *     (created here, dropped in afterAll) and has the same row counts.
+ * (d) The minute sender of AIRA events, waiting for the lock of the restore, finds nothing to send.
  * Skipped with a message when psql or pg_dump 16+ is missing, or (b only) the role cannot create
  * databases; under CI a missing client fails instead, so the test is never skipped silently there.
  * No fiscal year is created.
@@ -16,20 +17,23 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
-import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
+import { callRoute, txOrRealPrisma, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 
-const state = vi.hoisted(() => ({ tx: null as Tx | null }));
-vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
+const state = vi.hoisted(() => ({ tx: null as Tx | null, real: null as PrismaClient | null }));
+vi.mock('../../lib/prisma', () => ({ prisma: txOrRealPrisma(state) }));
 
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { createBackup, restoreBackup } from '../../services/backupService';
+import { sendWaitingEvents } from '../../services/aira/eventSender';
 import backupRouter from '../../routes/backup';
 
 const DB_URL = process.env.DATABASE_URL ?? '';
@@ -186,4 +190,45 @@ d('backup restore against a real database', () => {
     // An event that waited in the backup is not sent again; the database it came from keeps it.
     expect([events(DB_URL), events(scratchUrl)]).toEqual(['menunggu\nterkirim', 'terkirim']);
   }, 180_000);
+
+  it.skipIf(!canCreateDb)('(d) a sender waiting for the restore delivers no event of the backup and gives none up', async () => {
+    if (!scratchCreated) {
+      const dump = await createBackup('backup');
+      psql(DB_URL, `CREATE DATABASE ${scratchDb}`);
+      scratchCreated = true;
+      await restoreBackup(path.join(dir, dump.filename), { databaseUrl: scratchUrl });
+    }
+    psql(scratchUrl, `INSERT INTO aira_event_outbox (id, event_type, request_id, payload, status, next_attempt_at, created_at)
+      SELECT '${tag}-d' || n, 'permintaan.ditolak', '${tag}-d' || n, '{}', 'menunggu', now() - interval '1 day', now() - n * interval '1 day' FROM unnest(ARRAY[0, 4]) n`);
+    const dump = await createBackup('backup', { databaseUrl: scratchUrl });
+    // Keeps the restore open long enough for the sender to queue behind its lock.
+    const slow = path.join(dir, `slow-${tag}.sql.gz`);
+    const sql = zlib.gunzipSync(fs.readFileSync(path.join(dir, dump.filename))).toString('utf8');
+    fs.writeFileSync(slow, zlib.gzipSync(`${sql}\nSELECT pg_sleep(4);\n`));
+
+    let delivered = 0;
+    const engine = http.createServer((_req, res) => { delivered += 1; res.end('ok'); });
+    await new Promise<void>((r) => { engine.listen(0, '127.0.0.1', r); });
+    vi.stubEnv('AIRA_EVENTS_URL', `http://127.0.0.1:${(engine.address() as AddressInfo).port}/`);
+    vi.stubEnv('AIRA_ENGINE_TURN_SECRET', 'it-rahasia-uji-0123456789abcdef');
+    const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: scratchUrl }) });
+    // Every query and transaction of the sender goes to the scratch database.
+    state.real = db;
+    const active = (what: string) => psql(DB_URL, `SELECT count(*) FROM pg_stat_activity WHERE datname = '${scratchDb}' AND state = 'active' AND ${what}`);
+    try {
+      const restoring = restoreBackup(slow, { databaseUrl: scratchUrl });
+      await vi.waitFor(() => { expect(active("query LIKE '%pg_sleep%'")).toBe('1'); }, { timeout: 90_000, interval: 100 });
+      const sending = sendWaitingEvents();
+      await vi.waitFor(() => { expect(active("wait_event_type = 'Lock' AND query LIKE '%aira_event_outbox%'")).toBe('1'); }, { timeout: 3_000, interval: 50 });
+      await Promise.all([restoring, sending]);
+      expect(await sendWaitingEvents()).toBe(0);
+      expect(delivered).toBe(0);
+      expect(psql(scratchUrl, `SELECT status FROM aira_event_outbox WHERE id LIKE '${tag}-d%'`)).toBe('');
+    } finally {
+      state.real = null;
+      await db.$disconnect();
+      engine.closeAllConnections();
+      await new Promise((r) => { engine.close(r); });
+    }
+  }, 240_000);
 });

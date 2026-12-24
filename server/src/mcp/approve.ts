@@ -9,7 +9,7 @@ import { notifyRequester } from '../services/approvalNotice';
 import { executeApprovedToolCall, type QueuedToolPayload } from './queue';
 import { requestSubject } from './docLabels';
 import { explainExecutionError } from './idShape';
-import { recordRequestEvent } from '../services/aira/eventOutbox';
+import { movingRequest, recordRequestEvent } from '../services/aira/eventOutbox';
 import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere } from '../services/approvalClaim';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { AI_TOOL_EXECUTING } from './constants';
@@ -71,7 +71,7 @@ export async function approveQueuedToolCall(
     // Tak ada efek (handler menolak / aktor tak valid) → kembali Pending; approver boleh menolak.
     const reason = explainExecutionError(exec.error ?? 'Eksekusi gagal.');
     const failed = { ...(original ?? {}), ...waitsAgain(original), lastError: reason, lastErrorAt: new Date().toISOString() };
-    await prisma.$transaction(async (tx) => {
+    await movingRequest(prisma, async (tx) => {
       await tx.approvalRequest.update({
         where: { id: request.id },
         data: { status: 'Pending', payload: failed as unknown as Prisma.InputJsonValue },
@@ -86,7 +86,7 @@ export async function approveQueuedToolCall(
   // Read by the daily summary (the request) and the call history (the call that queued it).
   const facts = postedFacts(original?.tool ?? '', original?.args ?? {}, exec.status ?? 200, exec.answer);
   const executed = exec.payload?.result ? { ...exec.payload, result: { ...exec.payload.result, facts } } : exec.payload;
-  await prisma.$transaction(async (tx) => {
+  await movingRequest(prisma, async (tx) => {
     await tx.approvalRequest.update({
       where: { id: request.id },
       data: {
