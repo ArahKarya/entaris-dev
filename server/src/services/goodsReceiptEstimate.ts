@@ -20,6 +20,12 @@ const MIN_SLACK = 1;
 const MAX_SLACK_PART = 0.00001;
 const dec = (v: { toString(): string }) => new Decimal(v.toString());
 
+/** How far cents rounded off in the stock value may move `value` of `quantity` at the average of `held`. */
+export function roundingSlack(quantity: Decimal.Value, held: Decimal, value: Decimal): Decimal {
+  const shift = held.gt(0) ? new Decimal(quantity).times(ROUNDED_OFF).div(held) : 0;
+  return Decimal.max(MIN_SLACK, Decimal.min(shift, value.times(MAX_SLACK_PART)));
+}
+
 /**
  * What submitGoodsReceiptInTx would post now for these lines of the company's own goods, without posting
  * or locking anything. Like there, a line that repeats an item sees the average after the earlier line.
@@ -43,8 +49,7 @@ export async function estimateGoodsReceipt(db: Prisma.TransactionClient, body: P
     const book = books.get(id) ?? NO_STOCK;
     const cost = provisionalCost(line, { id, averageCost: book.average }, poLines.get(line.purchaseOrderItemId ?? ''));
     const held = dec(items.find((i) => i.id === id)?.currentStock ?? 0);
-    const shift = held.gt(0) ? new Decimal(line.quantity).times(ROUNDED_OFF).div(held) : 0;
-    estimated.push({ line, ...cost, slack: Decimal.max(MIN_SLACK, Decimal.min(shift, cost.value.times(MAX_SLACK_PART))) });
+    estimated.push({ line, ...cost, slack: roundingSlack(line.quantity, held, cost.value) });
     const settled = book.stock.lt(0) && !(await hasOpenLegacyCogsQueue(db, id)) ? negativeSettlement(book.stock, book.value, line.quantity, cost.value) : 0;
     const [stock, value] = [book.stock.plus(line.quantity), book.value.plus(cost.value).plus(settled)];
     books.set(id, { stock, value, average: averageAfter(stock, value, book.average) });

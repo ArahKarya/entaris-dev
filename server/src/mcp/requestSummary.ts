@@ -1,6 +1,6 @@
 // What an approver reads about an AIRA request that waits for a decision (plan step 13 §2.3): title, value
 // and lines from Entaris itself, and apart from them what the agent wrote. A call that runs at once never
-// gets here. The families that can be summarised are in requestFamilies.ts; anything else is
+// gets here. The families that can be summarised are in requestFamilyTable.ts; anything else is
 // `tidak_diketahui`, which the approver is told and which takes the buttons out of Telegram.
 
 import { Prisma, type ApprovalRequest } from '@prisma/client';
@@ -13,11 +13,12 @@ import { approvalIdempotencyKey, CLEARED } from './constants';
 import { labelArgs } from './docLabels';
 import { ArgsError } from './execute';
 import { isEntityId } from './idShape';
-import { CONTENT_READERS, FAMILIES, MASTER_DATA_TOOLS, oneLine, postingDay, type FamilySummary } from './requestFamilies';
+import { MASTER_DATA_TOOLS, oneLine, postingDay, type FamilySummary } from './requestFamilies';
+import { CONTENT_READERS, FAMILIES } from './requestFamilyTable';
 
 export type AmountState = 'rupiah' | 'tanpa_nilai' | 'tidak_diketahui';
 
-/** Code of a refusal: the draft, payment request or price behind the approval request is not the one that was summarised. */
+/** Code of a refusal: the draft, document or price behind the approval request is not the one that was summarised. */
 export const REQUEST_CONTENT_CHANGED = 'REQUEST_CONTENT_CHANGED';
 export const REQUEST_CONTENT_CHANGED_MESSAGE = 'Isi atau harganya berubah sejak permintaan ini diajukan, jadi tidak dijalankan. Tolak permintaan ini, lalu minta agen mengajukannya lagi.';
 /** The same for whoever pressed Jalankan on their own request: they may not be able to reject it, and it expires by itself. */
@@ -30,17 +31,20 @@ export const WARNINGS = {
   saldo_awal: 'Ini mencatat saldo awal, bukan uang yang bergerak.',
   alokasi_otomatis: 'Tidak menyebut Invoice: dipakai untuk Invoice terbuka yang paling lama.',
   sisa_jadi_uang_muka: 'Kelebihan bayar dicatat sebagai uang muka.',
-  nilai_perkiraan: 'Harga tidak ditulis di permintaan: nilainya dari PO atau rata-rata stok saat diajukan. Bila harganya berubah sebelum disetujui, permintaan ini tidak dijalankan.',
+  nilai_perkiraan: 'Harga tidak ditulis di permintaan: nilainya dari PO, standar biaya, atau rata-rata stok saat diajukan. Bila harganya berubah sebelum disetujui, permintaan ini tidak dijalankan.',
   barang_titipan: 'Barang titipan: stok bertambah tanpa nilai.',
   melebihi_po: 'Menerima barang melebihi jumlah di PO.',
   stok_minus: 'Boleh membuat stok minus.',
-  satuan_beda: 'Satuan yang ditulis agen berbeda dari satuan barangnya. Jumlah dihitung dalam satuan barang.',
+  satuan_beda: 'Satuan yang ditulis berbeda dari satuan barangnya. Jumlah dihitung dalam satuan barang.',
   tanggal_tidak_baku: 'Tanggalnya tidak ditulis sebagai YYYY-MM-DD, jadi bisa terbaca lain dari tanggal dokumennya. Baca tanggal dokumennya di layar Persetujuan.',
   akun_pendapatan_lain: 'Ada baris dengan akun pendapatan yang dipilih agen, bukan akun bawaannya. Periksa akun di tiap baris.',
   rekening_tidak_tampil: 'Nomor rekening di pengajuan bukan angka saja, jadi tidak ditampilkan di sini. Baca di layar Persetujuan.',
   penerima_beda: 'Nama penerima atau pemilik rekening di pengajuan berbeda dari nama Supplier atau karyawannya.',
   tidak_seimbang: 'Debit dan kredit tidak sama.',
   kemungkinan_tagihan_ganda: 'Kemungkinan tagihan ganda. Periksa Invoice Pembelian Supplier ini sebelum membayar.',
+  tanpa_jurnal: 'Hanya dicatat di daftarnya: tidak ada jurnal yang dibuat.',
+  posting_berkala: 'Nilai ini dicatat lagi pada setiap jatuh tempo, tanpa persetujuan baru.',
+  templat_nonaktif: 'Templat ini sudah dinonaktifkan. Bila disetujui, jurnalnya tetap dicatat.',
   boleh_sebagian: 'Baris yang bermasalah dilewati, jadi yang tercatat bisa kurang dari total ini.',
 } as const;
 export type WarningCode = keyof typeof WARNINGS;
@@ -189,18 +193,24 @@ async function summarize(tool: SummaryTool, args: Record<string, unknown>, conte
   }
 }
 
-async function readContent(tool: SummaryTool, args: Record<string, unknown>): Promise<{ content?: unknown; kept?: unknown; hash: string | null }> {
+async function readContent(tool: SummaryTool, args: Record<string, unknown>, requesterId: string): Promise<{ content?: unknown; kept?: unknown; hash: string | null }> {
   if (!Object.hasOwn(CONTENT_READERS, tool.name)) return { hash: null };
   const { read, fixed } = CONTENT_READERS[tool.name];
-  const content = await read({ tool, args });
+  const content = await read({ tool, args, requesterId });
   const kept = fixed(content);
   return { content, kept, hash: kept === null ? null : hashArgs(kept) };
+}
+
+/** Content that cannot be read for another reason than the request itself must not keep it from waiting: its value is unknown then. */
+function unreadable(tool: SummaryTool, err: unknown): Awaited<ReturnType<typeof readContent>> {
+  logger.error({ err, tool: tool.name }, 'MCP: isi permintaan tidak terbaca');
+  return { hash: null };
 }
 
 /** Everything the server can say about a call that is about to wait for a decision. */
 export async function describeRequest(tool: SummaryTool, args: Record<string, unknown>, requester: Requester): Promise<RequestDigest> {
   // Read once, so the summary and the fingerprint are of the same content.
-  const { content, kept, hash } = await readContent(tool, args);
+  const { content, kept, hash } = await readContent(tool, args, requester.id).catch((err) => unreadable(tool, err));
   const [{ safe, written, nested, unknown: others }, family] = await Promise.all([showArgs(tool, args), summarize(tool, args, content, requester)]);
   const { state, total, warnings = [], lines = [], states = [], ...rest } = family;
   const amount = state === 'rupiah' && total ? new Prisma.Decimal(total.toFixed(2)) : null;
@@ -238,7 +248,7 @@ export async function contentChanged(request: Pick<ApprovalRequest, 'id' | 'requ
     where: { userId_key: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id) } }, select: { id: true },
   });
   if (run) return false;
-  const now = await readContent(tool, args);
+  const now = await readContent(tool, args, request.requestedBy);
   if (now.hash === request.contentHash) return false;
   const { fixedContent } = request.payload as { fixedContent?: unknown };
   return !CONTENT_READERS[tool.name]?.sameButRounding?.(fixedContent, now.content);

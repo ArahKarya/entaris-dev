@@ -145,7 +145,7 @@ function assertSettlementDay(day: string, guarantee: { date: Date; openingAsOf: 
 }
 
 /** The small remainder the settlement writes off: 0 unless asked for, refused above the limit. */
-function roundedRemainder(left: Decimal, requested: boolean): Decimal {
+export function roundedRemainder(left: Decimal, requested: boolean): Decimal {
   if (!requested) return ZERO;
   if (left.gt(GUARANTEE_ROUNDING_LIMIT)) {
     throw new BusinessError(

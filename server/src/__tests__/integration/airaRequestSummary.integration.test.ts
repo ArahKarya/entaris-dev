@@ -29,7 +29,7 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { businessDay } from '../../utils/periodGuard';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
-import { createPaymentFlowWorld, customerDeposit, purchaseInvoice, receive, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
+import { createPaymentFlowWorld, purchaseInvoice, receive, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { createProductionWorld, seedWorldStock, worldDate } from '../helpers/productionFixture';
 import { createPurchaseFlowWorld, orderPurchase } from '../helpers/purchaseFlowFixture';
 import { createCapUser } from '../helpers/rbacFixture';
@@ -291,12 +291,12 @@ d('A date or an account that is not what the request looks like', () => {
 
 d('What the server cannot value, and master data', () => {
   it('an unknown value: no Telegram buttons, no amount taken from an argument; master data keeps them', withWorld(async (c) => {
-    // A deposit is applied on a day up to today, so today is in the fixture year.
+    // A remainder is closed on a day up to today, so today is in the fixture year.
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${day('06-30')}T05:00:00Z`) });
     const w = await createPaymentFlowWorld(c.tx, Y);
     const invoice = await salesInvoice(c.tx, w, { day: day('02-01'), amount: 50_000 });
-    const { payment } = await customerDeposit(c.tx, w, { day: day('02-02'), amount: 20_000 });
-    const unknown = await ask(c, 'cdep_apply', { depositPaymentId: payment.id, salesInvoiceId: invoice!.id, amount: 20_000, date: day('02-03') });
+    await receive(c.tx, w, { day: day('02-02'), amount: 49_000 });
+    const unknown = await ask(await asAdmin(c, 'standard'), 'si_close_remainder', { id: invoice!.id, reason: 'IT-13A1a dibulatkan', amount: 1_000 });
     expect(unknown).toMatchObject({ amountState: 'tidak_diketahui', amount: null, contentHash: null, message: { withApprovalButtons: false } });
     expect(unknown.message.message).toContain('Nilai permintaan ini tidak diketahui');
     await approved(c, unknown.id);
@@ -475,7 +475,7 @@ d('Content that changes after the request was made', () => {
     });
     const { id } = (await mcp.call(admin.token, 'prod_draft_create', body(650))).body.data.draft;
     const first = await ask(admin, 'prod_draft_post', { id });
-    expect(first).toMatchObject({ amountState: 'tidak_diketahui', contentHash: expect.any(String), message: { withApprovalButtons: false } });
+    expect(first).toMatchObject({ amountState: 'rupiah', contentHash: expect.any(String), message: { withApprovalButtons: true } });
     expect((await mcp.call(admin.token, 'prod_draft_update', { id, ...body(700) })).body).toMatchObject({ ok: true, status: 200 });
     await refusedAsChanged(admin, first.id);
     expect(await c.tx.productionRunDraft.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'Draft', postedRunId: null });

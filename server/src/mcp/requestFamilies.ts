@@ -1,6 +1,7 @@
 // The daily families of requestSummary.ts: payment, goods receipt, sales invoice, delivery note, journal,
-// cash book and paying a payment request. Every figure comes from the formula the tool's route posts with,
-// and every name from the database. What else can be summarised follows in 13.A1b.
+// cash book and paying a payment request. Every figure comes from the formula
+// the tool's route posts with, and every name from the database. The other families are in requestStock.ts,
+// requestFinance.ts and requestCancels.ts; requestFamilyTable.ts lists them all.
 
 import Decimal from 'decimal.js';
 import type { z } from 'zod';
@@ -36,12 +37,17 @@ export interface FamilySummary extends Partial<Omit<RequestSummary, 'judul' | 'b
   states?: string[];
 }
 
-interface CallInput {
+export interface CallInput {
   tool: Pick<ToolDef, 'handler' | 'params'>;
   args: Record<string, unknown>;
 }
 
-interface FamilyInput extends CallInput {
+/** Who asked is also who runs it once it is approved. */
+export interface ReaderInput extends CallInput {
+  requesterId: string;
+}
+
+export interface FamilyInput extends CallInput {
   /** What CONTENT_READERS read for this tool. */
   content: unknown;
   requester: Requester;
@@ -56,13 +62,16 @@ export function oneLine(value: string, max: number = MAX_TEXT): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
-const text = (...parts: (string | null | undefined)[]): string | undefined => oneLine(parts.filter(Boolean).join(' · ')) || undefined;
-const money = (v: Decimal.Value): string => new Decimal(v).toFixed(2);
-const qtyText = (v: Decimal.Value): string => new Decimal(v).toString();
-const sum = (values: readonly Decimal.Value[]): Decimal => values.reduce<Decimal>((total, v) => total.plus(v), new Decimal(0));
-const ids = (values: readonly (string | null | undefined)[]): string[] => [...new Set(values.filter((v): v is string => !!v))];
+export const text = (...parts: (string | null | undefined)[]): string | undefined => oneLine(parts.filter(Boolean).join(' · ')) || undefined;
+export const money = (v: Decimal.Value): string => new Decimal(v).toFixed(2);
+export const qtyText = (v: Decimal.Value): string => new Decimal(v).toString();
+export const sum = (values: readonly Decimal.Value[]): Decimal => values.reduce<Decimal>((total, v) => total.plus(v), new Decimal(0));
+export const ids = (values: readonly (string | null | undefined)[]): string[] => [...new Set(values.filter((v): v is string => !!v))];
 
-type Family = (input: FamilyInput) => Promise<FamilySummary>;
+/** Its own route would refuse the request. Nobody reads this text: the summary only warns `tidak_lolos`. */
+export const refused = (): BusinessError => new BusinessError('Isi permintaan tidak lolos pemeriksaan dan kemungkinan ditolak saat dijalankan.');
+
+export type Family = (input: FamilyInput) => Promise<FamilySummary>;
 
 const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
@@ -76,7 +85,7 @@ export function postingDay(date: string): string | undefined {
  * The summary with the day the document gets. new Date() takes more than dates: "2606-12-01 Jan" is a day
  * in January. Such a date says something else than it does, so the request has no known value.
  */
-const dated = (family: Family): Family => async (input) => {
+export const dated = <I extends CallInput, S extends FamilySummary>(family: (input: I) => Promise<S>) => async (input: I): Promise<S> => {
   const typed = String(input.args.date);
   const tanggal = postingDay(typed);
   if (!tanggal) throw new BusinessError('Format tanggal tidak valid.');
@@ -86,19 +95,19 @@ const dated = (family: Family): Family => async (input) => {
 };
 
 /** The body as its route parses it, defaults and all. One it refuses is a BusinessError here too. */
-function parseBody<T>(schema: z.ZodType<T>, { tool, args }: CallInput): T {
+export function parseBody<T>(schema: z.ZodType<T>, { tool, args }: CallInput): T {
   const parsed = schema.safeParse(buildRequest(tool as ToolDef, args).body ?? {});
   if (!parsed.success) throw new BusinessError(parsed.error.issues[0].message);
   return parsed.data;
 }
 
-interface Names {
+export interface Names {
   party?: string;
   account: (id: string | null | undefined) => string | undefined;
   item: (id: string | null | undefined) => { nama: string; satuan: string } | undefined;
 }
 
-async function namesOf(partyId: string | null | undefined, itemIds: readonly string[], accountIds: readonly string[]): Promise<Names> {
+export async function namesOf(partyId: string | null | undefined, itemIds: readonly string[], accountIds: readonly string[]): Promise<Names> {
   const found = await loadApprovalLookups(prisma, { partyId, inputs: itemIds.map((itemId) => ({ itemId })), items: accountIds.map((accountId) => ({ accountId })) });
   const label = (a: AccountLabel | undefined) => a && oneLine(`${a.accountNumber} ${a.name}`);
   return {
@@ -108,14 +117,14 @@ async function namesOf(partyId: string | null | undefined, itemIds: readonly str
   };
 }
 
-async function nameMap(rows: Promise<{ id: string; name: string }[]>): Promise<Map<string, string>> {
+export async function nameMap(rows: Promise<{ id: string; name: string }[]>): Promise<Map<string, string>> {
   return new Map((await rows).map((r) => [r.id, oneLine(r.name)]));
 }
 
-const warehouseNames = (warehouseIds: string[]) => nameMap(prisma.warehouse.findMany({ where: { id: { in: warehouseIds } }, select: { id: true, name: true } }));
+export const warehouseNames = (warehouseIds: string[]) => nameMap(prisma.warehouse.findMany({ where: { id: { in: warehouseIds } }, select: { id: true, name: true } }));
 
 /** Stock lines: name and unit of the item; the name and unit the agent typed only when they differ. */
-function goodsLine(names: Names, line: { inventoryItemId?: string | null; itemName: string; unit?: string | null; quantity: number; description?: string | null }): { line: SummaryLine; otherUnit: boolean } {
+export function goodsLine(names: Names, line: { inventoryItemId?: string | null; itemName: string; unit?: string | null; quantity: number; description?: string | null }): { line: SummaryLine; otherUnit: boolean } {
   const item = names.item(line.inventoryItemId);
   const otherUnit = !!item && !!line.unit && !sameUnit(line.unit, item.satuan);
   const typedUnit = item && !otherUnit ? null : line.unit;
@@ -279,29 +288,34 @@ async function deliveryNote(input: FamilyInput): Promise<FamilySummary> {
   };
 }
 
-async function journal(input: FamilyInput): Promise<FamilySummary> {
-  const body = parseBody(CreateJournalSchema, input);
+interface JournalItemInput { accountId: string; partyId?: string | null; debit?: string | number | null; credit?: string | number | null; description?: string | null }
+
+/** Value and lines of a journal, also of one a recurring template posts. */
+export async function journalSummary(items: readonly JournalItemInput[]): Promise<FamilySummary> {
   const [names, parties] = await Promise.all([
-    namesOf(null, [], ids(body.items.map((l) => l.accountId))),
-    nameMap(prisma.party.findMany({ where: { id: { in: ids(body.items.map((l) => l.partyId)) } }, select: { id: true, name: true } })),
+    namesOf(null, [], ids(items.map((l) => l.accountId))),
+    nameMap(prisma.party.findMany({ where: { id: { in: ids(items.map((l) => l.partyId)) } }, select: { id: true, name: true } })),
   ]);
   const amountOf = (v: string | number | null | undefined): Decimal => {
     if (!Number.isFinite(Number(v || 0))) throw new BusinessError('Jumlah harus berupa angka.');
     return new Decimal(String(v || 0).trim());
   };
-  const lines = body.items.map((l) => ({ source: l, debit: amountOf(l.debit), credit: amountOf(l.credit) }));
+  const lines = items.map((l) => ({ source: l, debit: amountOf(l.debit), credit: amountOf(l.credit) }));
   const total = sum(lines.map((l) => l.debit));
   return {
     state: 'rupiah',
     total,
-    tanggal: body.date,
     lines: lines.map(({ source, debit, credit }) => ({
       nama: names.account(source.accountId), pihak: parties.get(source.partyId ?? ''), arah: debit.isZero() ? 'kredit' as const : 'debit' as const,
       jumlah: money(debit.isZero() ? credit : debit), teks: text(source.description),
     })),
     warnings: total.eq(sum(lines.map((l) => l.credit))) ? [] : ['tidak_seimbang'],
-    states: ['date', 'items'],
   };
+}
+
+async function journal(input: FamilyInput): Promise<FamilySummary> {
+  const body = parseBody(CreateJournalSchema, input);
+  return { ...(await journalSummary(body.items)), tanggal: body.date, states: ['date', 'items'] };
 }
 
 /** What posting a cash book draft reads. Checks and confirmations of a row are not content: approving again after one is the point. */
@@ -414,14 +428,8 @@ async function payRequest(input: FamilyInput): Promise<FamilySummary> {
   };
 }
 
-/** The content of a production draft is its whole body; its summary follows with the production family (13.A1b). */
-async function productionDraftContent(id: string) {
-  const draft = await prisma.productionRunDraft.findUnique({ where: { id }, select: { payload: true } });
-  return draft && { payload: draft.payload };
-}
-
-interface ContentReader {
-  read: (input: CallInput) => Promise<unknown>;
+export interface ContentReader {
+  read: (input: ReaderInput) => Promise<unknown>;
   /** What must still be the same at the approval; null when nothing has to. */
   fixed: (content: unknown) => unknown;
   /** Whether content that is no longer what was `fixed` differs by rounding only. */
@@ -430,14 +438,13 @@ interface ContentReader {
 const byId = (read: (id: string) => Promise<unknown>): ContentReader => ({ read: ({ args }) => read(String(args.id ?? '')), fixed: (content) => content });
 
 /** Per tool, what it only points at; null when that does not exist. A person or an agent can still change it while the request waits. */
-export const CONTENT_READERS: Readonly<Record<string, ContentReader>> = {
+export const DAILY_READERS: Readonly<Record<string, ContentReader>> = {
   gr_create: { read: goodsReceiptContent, fixed: (content) => borrowedValues(content as GoodsReceiptContent), sameButRounding },
   kas_draft_posting: byId(cashBookContent),
   payreq_pay: byId(paymentRequestContent),
-  prod_draft_post: byId(productionDraftContent),
 };
 
-export const FAMILIES: Readonly<Record<string, Family>> = {
+export const DAILY_FAMILIES: Readonly<Record<string, Family>> = {
   pay_record: dated(payment),
   gr_create: dated(goodsReceipt),
   si_create: dated(salesInvoice),

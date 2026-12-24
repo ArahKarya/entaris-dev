@@ -29,6 +29,7 @@ import customerDepositsRouter from '../../routes/customerDeposits';
 import deliveryOrdersRouter from '../../routes/deliveryOrders';
 import fiscalYearsRouter from '../../routes/fiscalYears';
 import maintenanceRouter from '../../routes/ga/maintenance';
+import fixedAssetsRouter from '../../routes/fixedAssets';
 import materialRequestRouter from '../../routes/ga/materialRequest';
 import vehicleRouter from '../../routes/ga/vehicle';
 import goodsReceiptsRouter from '../../routes/goodsReceipts';
@@ -46,20 +47,25 @@ import notificationsRouter from '../../routes/notifications';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import proformaInvoicesRouter from '../../routes/proformaInvoices';
+import projectGuaranteesRouter from '../../routes/projectGuarantees';
 import purchaseRouter from '../../routes/purchase';
 import quotationsRouter from '../../routes/quotations';
 import reconciliationRouter from '../../routes/reconciliation';
 import purchaseOrdersRouter from '../../routes/purchaseOrders';
 import purchaseReturnsRouter from '../../routes/purchaseReturns';
 import quotationsRouter from '../../routes/quotations';
+import reconciliationRouter from '../../routes/reconciliation';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
 import salesReturnsRouter from '../../routes/salesReturns';
 import settingsRouter from '../../routes/settings';
 import stockOpnameRouter from '../../routes/stockOpname';
+import stockTransfersRouter from '../../routes/stockTransfers';
 import systemAccountsRouter from '../../routes/systemAccounts';
 import usersRouter from '../../routes/users';
+import temporaryDeliveryNotesRouter from '../../routes/temporaryDeliveryNotes';
+import vendorDepositsRouter from '../../routes/vendorDeposits';
 import { signActor, type ActorClaims } from './actorSigner';
 import { createCapUser } from './rbacFixture';
 import type { Tx } from './routeHarness';
@@ -94,11 +100,18 @@ const ROUTES: readonly ApiMount[] = [
   ['/payments', requirePerm('payment'), paymentsRouter],
   ['/reconciliation', requirePerm('reconciliation'), reconciliationRouter],
   ['/customer-deposits', requirePerm('customer_deposit'), customerDepositsRouter],
+  ['/vendor-deposits', requirePerm('vendor_deposit'), vendorDepositsRouter],
+  ['/project-guarantees', requirePerm('project_guarantee'), projectGuaranteesRouter],
+  ['/fixed-assets', requirePerm('fixed_assets'), fixedAssetsRouter],
+  ['/reconciliation', requirePerm('reconciliation'), reconciliationRouter],
+  ['/stock-opname', requirePerm('stock_opname'), stockOpnameRouter],
+  ['/stock-transfers', requirePerm('stock_transfer'), stockTransfersRouter],
   ['/recurring', requirePerm('recurring'), recurringRouter],
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],
   ['/stock-opname', requirePerm('stock_opname'), stockOpnameRouter],
   ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
+  ['/temporary-delivery-notes', requirePerm('delivery_order'), temporaryDeliveryNotesRouter],
   ['/inventory', open, inventoryRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
   ['/notifications', open, notificationsRouter],
