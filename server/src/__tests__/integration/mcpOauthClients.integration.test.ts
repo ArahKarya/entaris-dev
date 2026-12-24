@@ -34,7 +34,7 @@ const ISSUER = 'https://erp.example.test';
 const RESOURCE = `${ISSUER}/mcp`;
 const CALLBACK = 'https://klien.example.test/cb?tenant=7';
 const REASON = 'Uji klien di cloud';
-const PASSWORD = 'uji-sandi-admin';
+const PASSWORD = 'uji-sandi-orangnya';
 const mcp = new McpHarness();
 const shipped = AIRA_FEATURES.cloud_oauth.installed;
 
@@ -51,12 +51,13 @@ afterEach(() => { AIRA_FEATURES.cloud_oauth.installed = shipped; closeWindow(); 
 const turn = (admin: Person, enabled: boolean) => setAiraSwitch({ key: 'cloud_oauth', enabled, reason: REASON, actor: admin });
 
 interface World { tx: Tx; admin: Person; user: Person }
-/** The feature on; `user` has AIRA access and no high right, `admin` a password. */
+/** The feature on; `user` has AIRA access and no high right. Both have PASSWORD. */
 const whileOn = (fn: (w: World) => Promise<void>) => () => inRollback(state, async (tx) => {
   const admin = await airaAdmin(tx, 'direct');
-  await tx.user.update({ where: { id: admin.userId }, data: { passwordHash: await bcrypt.hash(PASSWORD, 4) } });
+  const passwordHash = await bcrypt.hash(PASSWORD, 4);
+  await tx.user.update({ where: { id: admin.userId }, data: { passwordHash } });
   const user = await createCapUser(tx, [], { perms: { payment: 'edit' } });
-  await tx.user.update({ where: { id: user.userId }, data: { airaEnabled: true, airaTier: 'direct' } });
+  await tx.user.update({ where: { id: user.userId }, data: { airaEnabled: true, airaTier: 'direct', passwordHash } });
   await turn(admin, true);
   await fn({ tx, admin, user });
 });
@@ -208,8 +209,8 @@ d('cloud clients: permission', () => {
 
   it('gives a code that is stored as a hash, for a minute, with state and iss untouched and no trace in the logs', whileOn(async ({ tx, admin, user }) => {
     const clientId = await approved(admin);
-    expect((await ask(user, requestOf(clientId))).body).toMatchObject({ refusal: null, needsPassword: false });
-    const { status, body } = await consent(user, requestOf(clientId), {}, { headers: { 'idempotency-key': 'uji-izin-1' } });
+    expect((await ask(user, requestOf(clientId))).body).toMatchObject({ refusal: null, needsPassword: true });
+    const { status, body } = await consent(user, requestOf(clientId), { password: PASSWORD }, { headers: { 'idempotency-key': 'uji-izin-1' } });
     expect(status, JSON.stringify(body)).toBe(200);
     expect(body.redirectTo.startsWith(`${CALLBACK}&`)).toBe(true);
     const back = new URL(body.redirectTo).searchParams;
@@ -224,7 +225,7 @@ d('cloud clients: permission', () => {
     const kept = await tx.idempotencyKey.findMany({ where: { userId: user.userId } });
     expect([audit.length, kept.length]).toEqual([1, 1]);
     expect(audit[0].newValues).toMatchObject({ allowed: true, clientId, redirectTo: '[REDACTED]' });
-    expect(JSON.stringify([audit, kept])).not.toContain(code);
+    for (const secret of [code, PASSWORD]) expect(JSON.stringify([audit, kept])).not.toContain(secret);
   }), 60_000);
 
   it('refuses a request that differs from what was registered, also when it changes after the screen was shown', whileOn(async ({ tx, admin, user }) => {
@@ -232,7 +233,7 @@ d('cloud clients: permission', () => {
     const good = requestOf(clientId);
     expect((await ask(user, good)).status).toBe(200);
     const bad: [string, Record<string, string>][] = [
-      ['invalid_client', requestOf('entcli_lain')], ['invalid_client', without(good, 'client_id')],
+      ['invalid_client', requestOf('entcli_lain')], ['invalid_client', requestOf('entcli_a\u0000')], ['invalid_client', without(good, 'client_id')],
       ...['https://klien.example.test/cb/?tenant=7', 'https://klien.example.test/cb', 'https://klien.example.test:8443/cb?tenant=7', 'http://klien.example.test/cb?tenant=7', `${CALLBACK}#x`, ''].map(
         (redirect_uri): [string, Record<string, string>] => ['invalid_redirect_uri', { ...good, redirect_uri }]),
       ['invalid_redirect_uri', without(good, 'redirect_uri')],
@@ -249,7 +250,7 @@ d('cloud clients: permission', () => {
       }
     }
     expect(await codes(tx)).toEqual([]);
-    expect((await consent(user, without(good, 'scope'))).body.scopes).toEqual(['entaris.baca']);
+    expect((await consent(user, without(good, 'scope'), { password: PASSWORD })).body.scopes).toEqual(['entaris.baca']);
     expect((await codes(tx)).map((c) => c.scope)).toEqual(['entaris.baca']);
   }), 60_000);
 
@@ -270,8 +271,11 @@ d('cloud clients: permission', () => {
     expect(await codes(tx)).toEqual([]);
   }), 60_000);
 
-  it('a person with a high right needs a super-admin to add the name, and the password again', whileOn(async ({ tx, admin }) => {
+  it('a person with a high right needs a super-admin to add the name, and everybody types the password again', whileOn(async ({ tx, admin, user }) => {
     const clientId = await approved(admin);
+    for (const extra of [{}, { password: '' }, { password: 'salah' }]) {
+      expect(await consent(user, requestOf(clientId), extra)).toMatchObject({ status: 403, body: { code: 'access_denied' } });
+    }
     const accountant = await airaAccountant(tx, 'direct');
     for (const who of [admin, accountant]) {
       expect(await consent(who, requestOf(clientId), { password: PASSWORD })).toMatchObject({ status: 403, body: { code: 'oauth_privileged_user' } });
@@ -293,7 +297,7 @@ d('cloud clients: permission', () => {
 
   it('off and on again starts from nothing: codes, waiting clients, approvals and the window', whileOn(async ({ tx, admin, user }) => {
     const clientId = await approved(admin);
-    expect((await consent(user, requestOf(clientId))).status).toBe(200);
+    expect((await consent(user, requestOf(clientId), { password: PASSWORD })).status).toBe(200);
     expect((await register()).status).toBe(201);
     await turn(admin, false);
     expect(await codes(tx)).toEqual([]);

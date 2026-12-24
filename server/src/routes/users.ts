@@ -9,6 +9,7 @@ import { resolveLanguage } from '../utils/language';
 import { companyDefaultLanguage } from '../services/companyLanguage';
 import { handleRouteError } from '../utils/errors';
 import { assertMayChangeAccount } from '../services/superAdminGuard';
+import { revokeOauthGrantsForUser, type GrantEnd } from '../mcp/oauth/grants';
 import { randomBytes } from 'crypto';
 import { getBotUsername, sendTestToChat } from '../services/telegramService';
 import { parseListPaging } from '../utils/listQuery';
@@ -162,9 +163,9 @@ router.put('/me/password', async (req: AuthRequest, res) => {
     }
 
     const passwordHash = await bcrypt.hash(body.newPassword, 10);
-    await prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash },
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { passwordHash } });
+      await revokeOauthGrantsForUser(tx, userId, 'password_changed');
     });
 
     // Blacklist current token so old sessions are invalidated
@@ -205,6 +206,14 @@ router.put('/me/language', async (req: AuthRequest, res) => {
     return handleRouteError(res, error, 'PUT /users/me/language', 'Gagal menyimpan bahasa.');
   }
 });
+
+/** Why this edit ends the connections of the person's cloud clients (plan step 13 §2.10); null when it does not. */
+function endsConnections(oldRole: string | undefined, change: { password?: string; role?: string; isActive?: boolean; airaEnabled?: boolean }): GrantEnd | null {
+  if (change.isActive === false) return 'deactivated';
+  if (change.airaEnabled === false) return 'aira_access_removed';
+  if (change.role !== undefined && change.role !== oldRole) return 'role_changed';
+  return change.password ? 'password_changed' : null;
+}
 
 // PUT /api/users/:id (requires users edit permission)
 router.put('/:id', requirePerm('users'), async (req: AuthRequest, res) => {
@@ -261,22 +270,28 @@ router.put('/:id', requirePerm('users'), async (req: AuthRequest, res) => {
       updateData.passwordHash = await bcrypt.hash(body.password, 10);
     }
 
-    const user = await prisma.user.update({
-      where: { id },
-      data: updateData,
-      select: {
-        id: true,
-        username: true,
-        fullName: true,
-        email: true,
-        role: true,
-        isActive: true,
-        lastLoginAt: true,
-        createdAt: true,
-        airaEnabled: true,
-        airaTier: true,
-        airaJabatan: true,
-      },
+    const user = await prisma.$transaction(async (tx) => {
+      const before = await tx.user.findUnique({ where: { id }, select: { role: true } });
+      const updated = await tx.user.update({
+        where: { id },
+        data: updateData,
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          email: true,
+          role: true,
+          isActive: true,
+          lastLoginAt: true,
+          createdAt: true,
+          airaEnabled: true,
+          airaTier: true,
+          airaJabatan: true,
+        },
+      });
+      const reason = endsConnections(before?.role, body);
+      if (reason) await revokeOauthGrantsForUser(tx, id, reason);
+      return updated;
     });
 
     return res.json(user);
@@ -302,19 +317,23 @@ router.patch('/:id/toggle', requirePerm('users'), async (req: AuthRequest, res) 
     }
     await assertMayChangeAccount(req.user!, { userId: id });
 
-    const user = await prisma.user.update({
-      where: { id },
-      data: { isActive: !current.isActive },
-      select: {
-        id: true,
-        username: true,
-        fullName: true,
-        email: true,
-        role: true,
-        isActive: true,
-        lastLoginAt: true,
-        createdAt: true,
-      },
+    const user = await prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id },
+        data: { isActive: !current.isActive },
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          email: true,
+          role: true,
+          isActive: true,
+          lastLoginAt: true,
+          createdAt: true,
+        },
+      });
+      if (!updated.isActive) await revokeOauthGrantsForUser(tx, id, 'deactivated');
+      return updated;
     });
 
     return res.json(user);

@@ -4,7 +4,9 @@
  * The rows below belong to one feature: the PR that builds a path to it writes its probes here first,
  * and airaSwitches.test.ts fails while an installed feature still owes one.
  */
+import { createHash } from 'node:crypto';
 import { expect } from 'vitest';
+import { sha256Hex } from '../../mcp/crypto';
 import { openRegistration } from '../../mcp/oauth/clients';
 import type { AiraFeatureKey } from '../../services/airaFeatures';
 import type { McpHarness, McpToken, Person } from './mcpHarness';
@@ -29,6 +31,25 @@ async function cloudRequest({ tx, admin }: FeatureWorld): Promise<Record<string,
   };
 }
 
+/** A code and a connection of that client that would both work, so only the switch can refuse them. */
+async function cloudConnection({ tx, admin }: FeatureWorld, { client_id: clientId, redirect_uri: redirectUri, resource }: Record<string, string>) {
+  const verifier = 'v'.repeat(43);
+  const [code, refresh, access] = [`entoac_${'c'.repeat(43)}`, `entort_${'r'.repeat(43)}`, `entoat_${'a'.repeat(43)}`];
+  const expiresAt = new Date(Date.now() + 60_000);
+  const about = { clientId, userId: admin.userId, resource, scope: 'entaris.baca', expiresAt };
+  await tx.mcpOauthCode.create({ data: { ...about, codeHash: sha256Hex(code), redirectUri, codeChallenge: createHash('sha256').update(verifier).digest('base64url') } });
+  const row = await tx.mcpToken.create({ data: { name: 'it-uji-mati', prefix: 'it', tokenHash: 'it-uji-mati', signingSecretEnc: '-', createdById: admin.userId, tokenKind: 'oauth', allUsers: false, allowPrivileged: false, expiresAt } });
+  const grant = await tx.mcpOauthGrant.create({ data: { ...about, mcpTokenId: row.id } });
+  await tx.mcpOauthToken.createMany({ data: [{ tokenHash: sha256Hex(refresh), grantId: grant.id, kind: 'refresh', expiresAt }, { tokenHash: sha256Hex(access), grantId: grant.id, kind: 'access', expiresAt }] });
+  const state = async () => [await tx.mcpOauthCode.findMany(), await tx.mcpOauthGrant.findMany(), await tx.mcpOauthToken.findMany({ orderBy: { tokenHash: 'asc' } }), await tx.mcpToken.count()];
+  return {
+    access, grantId: grant.id, tokenId: row.id, state,
+    exchange: { grant_type: 'authorization_code', client_id: clientId, code, redirect_uri: redirectUri, code_verifier: verifier, resource },
+    refresh: { grant_type: 'refresh_token', client_id: clientId, refresh_token: refresh, resource },
+    revoke: { client_id: clientId, token: refresh },
+  };
+}
+
 const CLOUD_OFF: readonly OffProbe[] = [
   {
     row: 'M4', name: 'every address answers 404 JSON, a static token still works',
@@ -46,6 +67,27 @@ const CLOUD_OFF: readonly OffProbe[] = [
       expect(await w.mcp.browser(w.admin, 'GET', `/oauth/request?${new URLSearchParams(request)}`)).toMatchObject(off);
       expect(await w.mcp.browser(w.admin, 'POST', '/oauth/consent', { request, allow: true })).toMatchObject(off);
       expect((await w.mcp.rpc(w.token, { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(200);
+    },
+  },
+  {
+    row: 'M4', name: 'a code and tokens from before are not exchanged, renewed, revoked or accepted',
+    check: async (w) => {
+      const before = await cloudConnection(w, await cloudRequest(w));
+      const kept = await before.state();
+      for (const [path, params] of [['/oauth/token', before.exchange], ['/oauth/token', before.refresh], ['/oauth/revoke', before.revoke]] as const) {
+        const answer = await w.mcp.form(path, params);
+        expect({ path, status: answer.status, body: answer.body }).toEqual({ path, status: 404, body: { error: 'not_found' } });
+      }
+      expect(await before.state()).toEqual(kept);
+      expect((await w.mcp.rpc({ ...w.token, token: before.access }, { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(401);
+    },
+  },
+  {
+    row: 'M12', name: 'revoking the token row still ends its connection',
+    check: async (w) => {
+      const { grantId, tokenId } = await cloudConnection(w, await cloudRequest(w));
+      expect((await w.mcp.api(w.admin, 'DELETE', `/ai/mcp/tokens/${tokenId}`)).body).toMatchObject({ id: tokenId, status: 'revoked' });
+      expect(await w.tx.mcpOauthGrant.findUniqueOrThrow({ where: { id: grantId } })).toMatchObject({ revokedAt: expect.any(Date), revokedReason: 'token_revoked' });
     },
   },
   {

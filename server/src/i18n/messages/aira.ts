@@ -163,6 +163,14 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Gagal mengambil daftar token.": "Failed to load tokens.",
   "Gagal membuat token MCP.": "Failed to create the MCP token.",
   "Token sudah dicabut dan tidak dapat diubah.": "Token has been revoked and cannot be changed.",
+  "Token ini milik sambungan klien AI di cloud. Batasnya tidak bisa diubah dan rahasianya tidak bisa diputar; token ini hanya bisa dicabut.":
+    "This token belongs to the connection of a cloud AI client. Its limits cannot be changed and its secret cannot be rotated; it can only be revoked.",
+  "Isi permintaan tidak lengkap atau ada bagian yang dikirim dua kali.": "The request is incomplete, or a part of it was sent twice.",
+  "Klien ini tidak terdaftar atau sudah dicabut.": "This client is not registered or has been revoked.",
+  "Kode atau token ini tidak berlaku lagi untuk klien ini. Sambungkan lagi dari aplikasinya.": "This code or token is no longer valid for this client. Connect again from its application.",
+  "Cakupan sambungan tidak bisa dilebarkan. Sambungkan lagi dari aplikasinya.": "The scope of a connection cannot be widened. Connect again from its application.",
+  "grant_type harus authorization_code atau refresh_token.": "grant_type must be authorization_code or refresh_token.",
+  "Token hanya diberikan untuk alamat /mcp Entaris ini (resource).": "A token is only given for the /mcp address of this Entaris (resource).",
   // token limits (13.T1)
   "Token satu orang harus menunjuk tepat satu pengguna.": "A one-person token must name exactly one user.",
   "Token satu orang wajib punya tanggal kedaluwarsa, paling lama {0} hari dari sekarang.": "A one-person token needs an expiry date, at most {0} days from now.",

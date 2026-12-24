@@ -21,13 +21,11 @@ export function sha256Hex(input: string): string {
   return createHash('sha256').update(input, 'utf8').digest('hex');
 }
 
-export function generateMcpToken(): string {
-  return TOKEN_PREFIX + randomBytes(32).toString('base64url');
-}
+/** A new random secret; the prefix tells what it is. */
+export const generateSecret = (prefix: string): string => prefix + randomBytes(32).toString('base64url');
 
-export function generateSigningSecret(): string {
-  return SECRET_PREFIX + randomBytes(32).toString('base64url');
-}
+export const generateMcpToken = (): string => generateSecret(TOKEN_PREFIX);
+export const generateSigningSecret = (): string => generateSecret(SECRET_PREFIX);
 
 /** Teks aman ditampilkan (bukan rahasia) untuk mengenali token di daftar. */
 export function tokenPrefix(token: string): string {

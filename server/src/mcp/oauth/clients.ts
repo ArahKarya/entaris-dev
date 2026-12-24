@@ -20,7 +20,7 @@ type Db = Pick<Prisma.TransactionClient, 'mcpOauthClient'>;
 /** Answer of an address outside /api, in the form of the standards: `error` is the code. */
 export class OauthError extends Error {
   readonly name = 'OauthError';
-  constructor(readonly status: 400 | 403 | 413 | 429, readonly code: string, message: string) { super(message); }
+  constructor(readonly status: 400 | 401 | 403 | 413 | 429, readonly code: string, message: string) { super(message); }
 }
 
 /** Parameters the answer adds to the redirect address; one that already has them would be ambiguous. */
@@ -52,8 +52,12 @@ export async function purgePendingClients(now: Date = new Date(), db: Db = prism
   return (await db.mcpOauthClient.deleteMany({ where: { approvedAt: null, createdAt: { lt: staleBefore(now) } } })).count;
 }
 
+/** What registerClient makes. Anything else is no client, and never reaches the database, which fails on some characters. */
+const CLIENT_ID = new RegExp(`^${CLIENT_ID_PREFIX}[\\w-]{1,100}$`);
+
 /** A client that can still be used or approved. */
 export async function findClient(clientId: string, now: Date, db: Db = prisma): Promise<McpOauthClient | null> {
+  if (!CLIENT_ID.test(clientId)) return null;
   const client = await db.mcpOauthClient.findUnique({ where: { clientId } });
   if (!client || client.revokedAt || (!client.approvedAt && client.createdAt < staleBefore(now))) return null;
   return client;
