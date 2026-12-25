@@ -68,7 +68,7 @@ Pengajuan pajak (SUBMITTED) ──approve──▶ GaVehicleTax IN_PROCESS ─�
 
 - `ga_veh_create_tax_request` → `ga_veh_approve_tax_request` / `ga_veh_reject_tax_request` / `ga_veh_cancel_tax_request` (cancel hanya oleh pengaju).
 - `ga_veh_add_tax` mencatat langsung record pajak; status `IN_PROCESS` akan masuk antrian Tagihan. Status `PAID` = sudah dibayar & dicatat manual di luar antrian (tidak diposting lagi).
-- Record yang sudah `IN_PROCESS`/terjurnal/berfaktur tidak boleh diturunkan statusnya (409). Hapus (`ga_veh_delete_tax`) tidak dicek di kode terhadap jurnal/faktur — hindari menghapus record yang sudah diposting.
+- Record yang sudah terjurnal/berfaktur tidak bisa dihapus (`ga_veh_delete_tax`) dan jenis, tahun, nominal, tanggal bayar, serta statusnya tidak bisa diubah (409 `GA_BILL_POSTED`): batalkan dulu tagihannya di Pengajuan Pembayaran > Tagihan EAM. Status `IN_PROCESS` juga tidak bisa diubah (409).
 
 **Log operasional lain** (tanpa efek GL): BBM (`ga_veh_*_fuel_log`), oli (`ga_veh_*_oil_log`), ban per posisi (`ga_veh_*_tire`; satu ban ACTIVE per posisi), insiden (`ga_veh_*_incident`), asuransi (`ga_veh_*_insurance`), inspeksi berkala (`ga_veh_add_inspection`; `nextDueDate` otomatis = tanggal + `intervalDays`, default 30 hari). Foto inspeksi diunggah/diunduh lewat endpoint biner (denylist); hanya hapus foto (`ga_veh_delete_inspection_photo`) yang tersedia sebagai tool.
 

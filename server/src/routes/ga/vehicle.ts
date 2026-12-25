@@ -28,6 +28,7 @@ import {
 import { dueBoundaries } from '../../services/projectGuaranteeList';
 import { bumpVehicleOdometer } from '../../services/gaVehicleOdometer';
 import { effectiveTaxCost } from '../../services/gaVehicleTaxCost';
+import { deleteVehicleTaxInTx, updateVehicleTaxInTx } from '../../services/gaVehicleTaxEdit';
 import { parseListPaging } from '../../utils/listQuery';
 import { validateBody } from '../../utils/validate';
 import { handleRouteError, BusinessError } from '../../utils/errors';
@@ -122,6 +123,12 @@ const VehicleTaxSchema = z.object({
   status: z.enum(VEHICLE_TAX_STATUSES).default('ACTIVE'),
   documentId: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
+});
+
+// No status default here: an edit that does not send a status keeps it. PAID is accepted because the
+// edit form sends back the current status; only the bill queue sets it (gaVehicleTaxEdit.ts).
+const VehicleTaxUpdateSchema = VehicleTaxSchema.partial().extend({
+  status: z.enum([...VEHICLE_TAX_STATUSES, 'PAID']).optional(),
 });
 
 const VehicleTaxRequestSchema = z.object({
@@ -816,47 +823,13 @@ router.post('/assets/:id/taxes', async (req: AuthRequest, res) => {
 });
 
 router.patch('/assets/:id/taxes/:tid', async (req, res) => {
-  const input = validateBody(VehicleTaxSchema.partial(), req.body, res);
+  const input = validateBody(VehicleTaxUpdateSchema, req.body, res);
   if (!input) return;
   try {
-    // Guard keuangan: kalau record pajak sudah masuk antrian/pembukuan
-    // (IN_PROCESS / sudah terjurnal / sudah ada faktur), edit data aset
-    // TIDAK boleh menurunkan statusnya kembali ke ACTIVE — itu bikin
-    // tagihan hilang dari antrian Tagihan GA.
-    const current = await prisma.gaVehicleTax.findUnique({
-      where: { id: String(req.params.tid) },
-      select: { status: true, journalEntryId: true, purchaseInvoiceId: true },
-    });
-    if (!current) return res.status(404).json({ error: 'Data pajak tidak ditemukan.' });
-    const terkunci =
-      current.status === 'IN_PROCESS' ||
-      current.journalEntryId != null ||
-      current.purchaseInvoiceId != null;
-
-    // Kalau user memang minta ganti status tapi record terkunci → tolak
-    // eksplisit, jangan diam-diam skip (bikin user bingung "kok gak berubah").
-    if (input.status && input.status !== current.status && terkunci) {
-      const alasan = current.journalEntryId
-        ? 'sudah terjurnal di pembukuan'
-        : current.purchaseInvoiceId
-          ? 'sudah punya faktur pembelian'
-          : 'sudah masuk antrian Tagihan GA (IN_PROCESS)';
-      return res.status(409).json({
-        error: `Status tidak bisa diubah ke ${input.status}: data pajak ini ${alasan}. Batalkan dulu jurnal/invoice terkait di menu Tagihan GA, baru status bisa diubah.`,
-      });
-    }
-
-    const data: Prisma.GaVehicleTaxUpdateInput = {};
-    if (input.type) data.type = input.type;
-    if (input.periodYear !== undefined) data.periodYear = input.periodYear;
-    if (input.amount !== undefined) data.amount = input.amount != null ? new Prisma.Decimal(input.amount) : null;
-    if (input.paidAt !== undefined) data.paidAt = input.paidAt ? new Date(input.paidAt) : null;
-    if (input.dueDate) data.dueDate = new Date(input.dueDate);
-    if (input.status && !terkunci) data.status = input.status;
-    if (input.documentId !== undefined) data.document = input.documentId ? { connect: { id: input.documentId } } : { disconnect: true };
-    if (input.notes !== undefined) data.notes = input.notes ?? null;
-
-    const updated = await prisma.gaVehicleTax.update({ where: { id: String(req.params.tid) }, data });
+    const updated = await prisma.$transaction(
+      (tx) => updateVehicleTaxInTx(tx, String(req.params.tid), input), { timeout: 20000 },
+    );
+    if (!updated) return res.status(404).json({ error: 'Data pajak tidak ditemukan.' });
     return res.json(updated);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/taxes/:tid', 'Gagal update data pajak.');
@@ -865,7 +838,7 @@ router.patch('/assets/:id/taxes/:tid', async (req, res) => {
 
 router.delete('/assets/:id/taxes/:tid', async (req, res) => {
   try {
-    await prisma.gaVehicleTax.delete({ where: { id: String(req.params.tid) } });
+    await prisma.$transaction((tx) => deleteVehicleTaxInTx(tx, String(req.params.tid)), { timeout: 20000 });
     return res.status(204).end();
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/vehicle/assets/:id/taxes/:tid', 'Gagal hapus data pajak.');

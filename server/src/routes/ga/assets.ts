@@ -15,6 +15,7 @@ import { validateBody } from '../../utils/validate';
 import { handleRouteError } from '../../utils/errors';
 import { parseSort } from '../../utils/listQuery';
 import { buildAssetUpdateData } from '../../services/gaAssetUpdate';
+import { deleteGaAssetsInTx } from '../../services/gaBillGuard';
 import { assertGaStatusAllowed } from '../../services/fixedAssetGaLink';
 import { ASSET_STATUSES } from '../../services/gaFleetList';
 
@@ -396,16 +397,15 @@ router.post('/bulk/delete', async (req: AuthRequest, res) => {
   }
 
   try {
-    // Photo & QR rows cascade on asset delete (onDelete: Cascade), but we
-    // delete photo files from disk first to avoid orphans.
-    const photos = await prisma.gaAssetPhoto.findMany({
-      where: { assetId: { in: ids } },
-      select: { filePath: true },
-    });
+    // Photo and QR rows cascade with the asset; the files go only once the delete is committed.
+    const photos = await prisma.$transaction(async (tx) => {
+      const rows = await tx.gaAssetPhoto.findMany({ where: { assetId: { in: ids } }, select: { filePath: true } });
+      await deleteGaAssetsInTx(tx, ids);
+      return rows;
+    }, { timeout: 20000 });
     await Promise.all(
       photos.map((p) => fs.unlink(path.join(UPLOADS_DIR, p.filePath)).catch(() => undefined)),
     );
-    await prisma.gaAsset.deleteMany({ where: { id: { in: ids } } });
     return res.json({ deleted: ids.length });
   } catch (error) {
     return handleRouteError(res, error, 'POST /ga/assets/bulk/delete', 'Gagal bulk delete aset.');

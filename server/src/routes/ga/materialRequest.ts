@@ -12,6 +12,8 @@ import { validateBody } from '../../utils/validate';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { logger } from '../../lib/logger';
 import { parseListPaging, parseSort } from '../../utils/listQuery';
+import { assertBillNotPosted } from '../../services/gaBillGuard';
+import { lockMaterialRequest } from '../../services/gaFinance';
 import {
   DEFAULT_MR_SORT,
   MR_SORT_FIELDS,
@@ -314,6 +316,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
   if (!input) return;
   try {
     await prisma.$transaction(async (tx) => {
+      await lockMaterialRequest(tx, String(req.params.id));
       const mr = await tx.gaMaterialRequest.findUnique({ where: { id: String(req.params.id) }, select: { id: true, status: true } });
       if (!mr) throw new BusinessError('Permintaan barang tidak ditemukan.');
       if (mr.status !== 'DRAFT') throw new BusinessError('Hanya MR berstatus DRAFT yang bisa diubah.');
@@ -356,7 +359,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
 
 // Lifecycle
 
-/** Simple status-transition helper with a BusinessError guard. */
+/** Status transition with a BusinessError guard, under the row lock a pay takes too. A posted MR is not cancelled. */
 async function transitionStatus(
   id: string,
   allowedFrom: string[],
@@ -364,8 +367,15 @@ async function transitionStatus(
   errMsg: (cur: string) => string,
 ) {
   return prisma.$transaction(async (tx) => {
-    const mr = await tx.gaMaterialRequest.findUnique({ where: { id }, select: { id: true, status: true } });
+    await lockMaterialRequest(tx, id);
+    const mr = await tx.gaMaterialRequest.findUnique({
+      where: { id }, select: { id: true, status: true, journalEntryId: true, purchaseInvoiceId: true },
+    });
     if (!mr) throw new BusinessError('Permintaan barang tidak ditemukan.');
+    if (data.status === 'CANCELLED') {
+      await assertBillNotPosted(tx, mr, (number) =>
+        `MR ini sudah diposting (${number}). Batalkan dulu tagihannya lewat Pengajuan Pembayaran → Tagihan EAM sebelum membatalkan MR.`);
+    }
     if (!allowedFrom.includes(mr.status)) throw new BusinessError(errMsg(mr.status));
     return tx.gaMaterialRequest.update({ where: { id: mr.id }, data, select: { id: true, status: true } });
   });
@@ -443,9 +453,14 @@ router.patch('/:id/items/:itemId/procurement', async (req: AuthRequest, res) => 
   if (!input) return;
   try {
     const result = await prisma.$transaction(async (tx) => {
+      // The bill amount is the sum of the item prices: lock the MR so a pay sees this price or the old one.
+      await lockMaterialRequest(tx, String(req.params.id));
       const item = await tx.gaMaterialRequestItem.findFirst({
         where: { id: String(req.params.itemId), materialRequestId: String(req.params.id) },
-        select: { id: true, procurementStatus: true, materialRequest: { select: { status: true } } },
+        select: {
+          id: true, procurementStatus: true, unitPrice: true,
+          materialRequest: { select: { status: true, journalEntryId: true, purchaseInvoiceId: true } },
+        },
       });
       if (!item) throw new BusinessError('Item permintaan tidak ditemukan.');
       const mrStatus = item.materialRequest.status;
@@ -455,6 +470,10 @@ router.patch('/:id/items/:itemId/procurement', async (req: AuthRequest, res) => 
       // Guard: RECEIVED tidak boleh di-set manual lewat endpoint ini (harus lewat receive).
       if (input.procurementStatus === 'RECEIVED' && item.procurementStatus !== 'RECEIVED') {
         throw new BusinessError('Status RECEIVED hanya bisa lewat aksi Terima Barang (receive).');
+      }
+      if (input.unitPrice !== undefined && !item.unitPrice.equals(input.unitPrice)) {
+        await assertBillNotPosted(tx, item.materialRequest, (number) =>
+          `MR ini sudah diposting (${number}). Batalkan dulu tagihannya lewat Pengajuan Pembayaran → Tagihan EAM sebelum mengubah harga satuan.`);
       }
       const data: Prisma.GaMaterialRequestItemUpdateInput = {};
       if (input.vendorName !== undefined) data.vendorName = input.vendorName ?? null;
@@ -479,6 +498,8 @@ router.patch('/:id/items/:itemId/receive', async (req: AuthRequest, res) => {
   if (!input) return;
   try {
     const result = await prisma.$transaction(async (tx) => {
+      // A pay racing this receipt would otherwise have its PAID status overwritten with FULFILLED.
+      await lockMaterialRequest(tx, String(req.params.id));
       const mr = await tx.gaMaterialRequest.findUnique({
         where: { id: String(req.params.id) },
         select: { id: true, code: true, status: true },

@@ -967,7 +967,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Menghapus permanen record pajak kendaraan. PERHATIAN: kode tidak memeriksa apakah record sudah terjurnal/berfaktur sebelum menghapus.",
+      "desc": "Menghapus permanen record pajak kendaraan yang belum diposting. Record yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -1002,7 +1002,7 @@
       "level": 2,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Menghapus record pajak (dan tagihannya dari antrian EAM); jurnal/faktur yang sudah terbit TIDAK dibatalkan otomatis.",
+      "postingEffect": "Tidak ada efek GL. Menghapus record pajak dan tagihannya dari antrian EAM; tagihan yang sudah diposting ditolak.",
       "confirm_template": "HAPUS data pajak {tid} kendaraan {id}. Setujui?",
       "prerequisites": [
         "Pastikan record belum diposting di Pengajuan Pembayaran > Tagihan EAM."
@@ -14802,7 +14802,8 @@
       "postingEffect": "Tidak ada efek GL; stok yang sudah diterima via receive tetap ada (tidak di-reverse).",
       "confirm_template": "BATALKAN MR {id}. Setujui?",
       "errors": [
-        "Tidak bisa membatalkan MR berstatus REJECTED/CANCELLED/FULFILLED/PAID."
+        "Tidak bisa membatalkan MR berstatus REJECTED/CANCELLED/FULFILLED/PAID.",
+        "409: GA_BILL_POSTED: MR sudah diposting; batalkan dulu tagihannya di Tagihan EAM."
       ]
     },
     {
@@ -14881,6 +14882,7 @@
       "confirm_template": "Update pengadaan item {itemId} MR {id}: vendor {vendorName}, harga {unitPrice}. Setujui?",
       "errors": [
         "Tidak bisa mengubah procurement pada MR REJECTED/CANCELLED.",
+        "409: GA_BILL_POSTED: harga satuan tidak bisa diubah setelah MR diposting; batalkan dulu tagihannya di Tagihan EAM.",
         "RECEIVED hanya lewat receive."
       ],
       "related": [
@@ -15475,7 +15477,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Mengubah data pajak kendaraan. Status record yang sudah IN_PROCESS/terjurnal/berfaktur tidak boleh diturunkan (409).",
+      "desc": "Mengubah data pajak kendaraan. Record yang sudah terjurnal/berfaktur: jenis, tahun, nominal, tanggal bayar, dan status tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; catatan, jatuh tempo, dan dokumen tetap bisa. Status IN_PROCESS tidak bisa diubah (409). Status yang tidak dikirim tidak berubah.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -15585,7 +15587,7 @@
       "postingEffect": "Tidak ada jurnal GL. Mengubah nominal memengaruhi tagihan di antrian EAM bila belum diposting.",
       "confirm_template": "Ubah data pajak {tid} kendaraan {id}. Setujui?",
       "errors": [
-        "409: Status tidak bisa diubah — sudah terjurnal / berfaktur / di antrian Tagihan"
+        "409: GA_BILL_POSTED (sudah terjurnal/berfaktur), atau status masih IN_PROCESS di antrian Tagihan EAM"
       ]
     },
     {
@@ -20026,10 +20028,11 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada efek GL/stok; aset, foto (file fisik), dan QR dihapus permanen. File foto dihapus sebelum baris DB sehingga kegagalan relasi bisa meninggalkan foto hilang.",
+      "postingEffect": "Tidak ada efek GL/stok; aset, foto (file fisik), dan QR dihapus permanen, juga pajak dan service log yang belum diposting. File foto dihapus setelah baris DB terhapus.",
       "confirm_template": "HAPUS PERMANEN {ids} aset. Setujui?",
       "errors": [
         "400: ids kosong / >200.",
+        "409: GA_BILL_POSTED: aset punya pajak atau service log yang sudah diposting; batalkan dulu tagihannya di Tagihan EAM.",
         "500: aset masih dirujuk data lain (batasan relasi)."
       ]
     },

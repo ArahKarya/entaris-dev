@@ -18,6 +18,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
+import { AMOUNT, createBill, hold, linkBill, readBill, stillPending, tag, type Kind } from '../helpers/gaBillFixture';
 import { assertApClean } from '../helpers/purchaseFlowFixture';
 import { createReportWorld, mapCashAccount } from '../helpers/reportFixture';
 
@@ -36,10 +37,8 @@ const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
 const YEAR = 2542;
 const RACE_YEAR = 2543;
-const AMOUNT = 3_000_000;
 const REVISED = 3_500_000;
 
-type Kind = 'VEHICLE_TAX' | 'MATERIAL_REQUEST';
 type User = { userId: string; role: string };
 const KINDS: readonly Kind[] = ['VEHICLE_TAX', 'MATERIAL_REQUEST'];
 
@@ -55,30 +54,6 @@ afterAll(async () => {
   if (prisma) await prisma.$disconnect();
   if (pool) await pool.end();
 });
-
-const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-
-/** A vehicle with one unpaid bill of AMOUNT; every code carries `t`. */
-async function createBill(tx: Tx, kind: Kind, year: number, userId: string, t: string): Promise<string> {
-  const day = new Date(`${year}-03-10`);
-  const category = await tx.gaAssetCategory.create({ data: { code: `IT${year}-C-${t}`, name: 'Kendaraan uji' } });
-  const branch = await tx.gaBranch.create({ data: { code: `IT${year}-B-${t}`, name: 'Cabang uji' } });
-  const asset = await tx.gaAsset.create({ data: { code: `IT${year}-A-${t}`, name: 'Mobil uji', categoryId: category.id, branchId: branch.id } });
-  if (kind === 'VEHICLE_TAX') {
-    return (await tx.gaVehicleTax.create({ data: { assetId: asset.id, type: 'PAJAK_KENDARAAN', periodYear: year, amount: AMOUNT, dueDate: day } })).id;
-  }
-  return (await tx.gaMaterialRequest.create({
-    data: {
-      code: `IT${year}-MR-${t}`, status: 'APPROVED', assetId: asset.id, requestedById: userId, approvedAt: day,
-      items: { create: [{ itemName: 'Filter', quantity: 1, uom: 'pcs', unitPrice: AMOUNT }] },
-    },
-  })).id;
-}
-
-const readBill = (tx: Tx, kind: Kind, id: string) =>
-  kind === 'VEHICLE_TAX'
-    ? tx.gaVehicleTax.findUniqueOrThrow({ where: { id }, select: { status: true, journalEntryId: true, purchaseInvoiceId: true } })
-    : tx.gaMaterialRequest.findUniqueOrThrow({ where: { id }, select: { status: true, journalEntryId: true, purchaseInvoiceId: true } });
 
 class RollbackSentinel extends Error {
   constructor() { super('rollback'); this.name = 'RollbackSentinel'; }
@@ -184,14 +159,6 @@ d('cancelling a vehicle tax or material request bill', () => {
   }, 120_000);
 });
 
-/** Whether `p` is still waiting after `ms`: the racing writer must be. */
-async function stillPending(p: Promise<unknown>, ms = 300): Promise<boolean> {
-  let settled = false;
-  void p.finally(() => { settled = true; }).catch(() => undefined);
-  await new Promise((r) => setTimeout(r, ms));
-  return !settled;
-}
-
 /**
  * A committed bill; `journalId` is a Draft journal without lines, so no balance moves. `linked` puts it
  * on the bill, `invoiced` a Submitted invoice too.
@@ -228,33 +195,12 @@ async function seedBill(kind: Kind, opts: { linked?: boolean; invoiced?: boolean
         },
       })
       : null;
-    if (opts.linked) await link(prisma as unknown as Tx, kind, id, journal.id, invoice?.id ?? null);
+    if (opts.linked) await linkBill(prisma as unknown as Tx, kind, id, journal.id, invoice?.id ?? null);
     return { id, userId: admin.id, journalId: journal.id, invoiceId: invoice?.id ?? null, cleanup };
   } catch (e) {
     await cleanup();
     throw e;
   }
-}
-
-async function link(tx: Tx, kind: Kind, id: string, journalEntryId: string | null, purchaseInvoiceId: string | null = null) {
-  const data = { journalEntryId, purchaseInvoiceId };
-  if (kind === 'VEHICLE_TAX') await tx.gaVehicleTax.update({ where: { id }, data });
-  else await tx.gaMaterialRequest.update({ where: { id }, data });
-}
-
-/** Runs `write` in its own transaction and keeps it open until `release`. */
-async function hold(write: (tx: Tx) => Promise<unknown>) {
-  let release!: () => void;
-  const held = new Promise<void>((r) => { release = r; });
-  let written!: () => void;
-  const isWritten = new Promise<void>((r) => { written = r; });
-  const done = prisma.$transaction(async (t) => {
-    await write(t);
-    written();
-    await held;
-  }, { timeout: 20_000 });
-  await Promise.race([isWritten, done]);
-  return { release, done };
 }
 
 const cancelInTx = (kind: Kind, id: string) =>
@@ -267,7 +213,7 @@ d('vehicle tax and material request bills racing each other', () => {
   it.each(KINDS)('%s: a pay started during another pay waits and refuses the posted bill', async (kind) => {
     const f = await seedBill(kind);
     try {
-      const holder = await hold((t) => link(t, kind, f.id, f.journalId));
+      const holder = await hold(prisma, (t) => linkBill(t, kind, f.id, f.journalId));
       // No supplier: a pay that read the bill before the other one would stop at the supplier check instead.
       const args = { kind, id: f.id, method: 'PURCHASE_INVOICE' as const, userId: f.userId };
       const pay = prisma.$transaction<unknown>(
@@ -288,7 +234,7 @@ d('vehicle tax and material request bills racing each other', () => {
   it.each(KINDS)('%s: a cancel started during another cancel waits and leaves the journal alone', async (kind) => {
     const f = await seedBill(kind, { linked: true });
     try {
-      const holder = await hold((t) => link(t, kind, f.id, null));
+      const holder = await hold(prisma, (t) => linkBill(t, kind, f.id, null));
       const cancel = cancelInTx(kind, f.id);
       cancel.catch(() => undefined);
       await stillPending(cancel);
@@ -305,7 +251,7 @@ d('vehicle tax and material request bills racing each other', () => {
   it.each(KINDS)('%s: a cancel started while a payment holds the invoice waits and refuses the paid invoice', async (kind) => {
     const f = await seedBill(kind, { linked: true, invoiced: true });
     try {
-      const holder = await hold((t) => t.purchaseInvoice.update({ where: { id: f.invoiceId! }, data: { status: 'Paid', outstanding: 0 } }));
+      const holder = await hold(prisma, (t) => t.purchaseInvoice.update({ where: { id: f.invoiceId! }, data: { status: 'Paid', outstanding: 0 } }));
       const cancel = cancelInTx(kind, f.id);
       cancel.catch(() => undefined);
       await stillPending(cancel);

@@ -333,8 +333,11 @@ async function cancelBillInvoiceInTx(tx: Tx, purchaseInvoiceId: string, opts: Ca
 
 // Vehicle tax / STNK / KIR
 
-/** Locks the bill row, as lockServiceLog does: two pays or cancels of one bill run one after the other. */
-async function lockVehicleTax(tx: Tx, id: string): Promise<void> {
+/**
+ * Locks the bill row, as lockServiceLog does: pays, cancels, edits and deletes of one bill run one
+ * after the other.
+ */
+export async function lockVehicleTax(tx: Tx, id: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM ga_vehicle_taxes WHERE id = ${id} FOR UPDATE`;
 }
 
@@ -506,7 +509,7 @@ export async function cancelServiceLogInvoiceInTx(tx: Tx, id: string, opts: Canc
 // Material request (spare parts)
 
 /** Locks the bill row (see lockVehicleTax). */
-async function lockMaterialRequest(tx: Tx, id: string): Promise<void> {
+export async function lockMaterialRequest(tx: Tx, id: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM ga_material_requests WHERE id = ${id} FOR UPDATE`;
 }
 
