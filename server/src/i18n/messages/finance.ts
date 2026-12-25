@@ -728,6 +728,8 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Minimal satu split pembayaran harus akun Kas & Bank.": "At least one payment split must be a Cash & Bank account.",
   "Akun pembayaran harus salah satu split akun Kas & Bank.": "The payment account must be one of the Cash & Bank splits.",
   // GA vehicle (E7-R6): GA_VEHICLE_RULE
+  // EAM bills: BILL_EXPENSE_RULE in services/gaFinance.ts
+  "Akun beban": "Expense account",
   "Akun beban kendaraan": "Vehicle expense account",
   "Akun sumber dana kendaraan": "Vehicle funding account",
   // GA vehicle (E7-R6): services/gaVehicleServiceJournal.ts, routes/ga/vehicle.ts

@@ -6,6 +6,8 @@ import { updateBalancesForItems, recalcPartyOutstanding } from '../utils/account
 import { assertPartySideLocked } from './ledger/partySides';
 import { BusinessError } from '../utils/errors';
 import { mappedAccount } from './systemAccounts';
+import { lockAccounts } from './coa/accountStructure';
+import { PAYMENT_ACCOUNT_RULE, PURCHASE_LINE_RULE, assertPostableAccount, type PostableRule } from './ledger/accountGuard';
 import { voidJournalInTx } from '../utils/journalCancel';
 import type { CancelTrail } from '../utils/cancelClaim';
 import { lockServiceLog } from './gaVehicleServiceJournal';
@@ -15,6 +17,8 @@ import { cancelPurchaseInvoiceInTx } from './invoiceCancellation';
  * GA/EAM bill posting (vehicle tax, EAM service logs, spare-part MRs). Two paths:
  *   Journal (paid now):          DR expense / CR cash-bank
  *   Purchase invoice (billed):   DR expense / CR the mapped AP account, settled via Payments
+ * The writers check their accounts (services/ledger/accountGuard.ts): the expense under
+ * BILL_EXPENSE_RULE, the cash-bank account under PAYMENT_ACCOUNT_RULE (mapped to CASH, by id).
  * Each GA document has at most one journal (unique journal_entry_id); cancel before re-posting.
  */
 
@@ -56,20 +60,17 @@ async function accountByNumber(tx: Tx, accountNumber: string) {
   return acc;
 }
 
-async function assertDetailAccount(tx: Tx, accountId: string, label: string) {
-  const acc = await tx.account.findUnique({
-    where: { id: accountId },
-    select: { id: true, isGroup: true, accountNumber: true, name: true },
-  });
-  if (!acc || acc.isGroup) throw new BusinessError(`${label} tidak valid (harus akun detail, bukan grup).`);
-  return acc;
-}
+/**
+ * The expense side of a bill, on both paths: what a line of a purchase invoice without an item may take
+ * (active detail expense account or prepaid expense; never a control, tax or register account).
+ */
+const BILL_EXPENSE_RULE: PostableRule = { ...PURCHASE_LINE_RULE, label: 'Akun beban' };
 
-async function resolveCashAccount(tx: Tx, creditAccountId?: string | null) {
-  if (creditAccountId) return assertDetailAccount(tx, creditAccountId, 'Akun sumber dana');
-  const cash = await mappedAccount(tx, 'CASH');
-  return assertDetailAccount(tx, cash.id, 'Akun sumber dana');
-}
+const expenseAccountIdOf = async (tx: Tx, accountId: string | null | undefined, defaultNumber: string): Promise<string> =>
+  accountId || (await accountByNumber(tx, defaultNumber)).id;
+
+const cashAccountIdOf = async (tx: Tx, accountId?: string | null): Promise<string> =>
+  accountId || (await mappedAccount(tx, 'CASH')).id;
 
 /** Bikin JE 2 baris + ledger + update saldo. Dipakai jalur JOURNAL. */
 async function createSimpleJournal(
@@ -89,6 +90,10 @@ async function createSimpleJournal(
   }
   const fiscalYear = await getOpenFiscalYear(tx, opts.date);
   const entryNumber = await generateDocumentNumber(tx, 'JV', opts.date, fiscalYear.id);
+  // Locked after the number and before the first write, as postJournal does.
+  await lockAccounts(tx, [opts.debitAccountId, opts.creditAccountId]);
+  await assertPostableAccount(tx, opts.debitAccountId, BILL_EXPENSE_RULE);
+  await assertPostableAccount(tx, opts.creditAccountId, PAYMENT_ACCOUNT_RULE);
 
   const journalEntry = await tx.journalEntry.create({
     data: {
@@ -168,6 +173,7 @@ async function createExpensePurchaseInvoice(
   if (!party.isActive) throw new BusinessError('Supplier sudah tidak aktif.');
 
   const fiscalYear = await getOpenFiscalYear(tx, opts.date);
+  await assertPostableAccount(tx, opts.expenseAccountId, BILL_EXPENSE_RULE);
   const apAccount = await mappedAccount(tx, 'AP');
   const invoiceNumber = await generateDocumentNumber(tx, 'PI', opts.date, fiscalYear.id);
   const total = new Decimal(opts.amount).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber();
@@ -302,9 +308,7 @@ export async function payVehicleTaxInTx(tx: Tx, args: PayGaBillArgs) {
   const date = args.date ? new Date(args.date) : new Date(tax.dueDate);
   if (isNaN(date.getTime())) throw new BusinessError('Format tanggal tidak valid.');
 
-  const debitAcc = args.accountId
-    ? await assertDetailAccount(tx, args.accountId, 'Akun beban')
-    : await accountByNumber(tx, ACC_VEHICLE_TAX);
+  const expenseAccountId = await expenseAccountIdOf(tx, args.accountId, ACC_VEHICLE_TAX);
 
   const plat = tax.asset?.name ?? tax.asset?.code ?? '-';
   const label = `${tax.type.replace(/_/g, ' ')} ${plat} TA ${tax.periodYear}`;
@@ -320,7 +324,7 @@ export async function payVehicleTaxInTx(tx: Tx, args: PayGaBillArgs) {
       date,
       dueDate: args.dueDate ? new Date(args.dueDate) : null,
       partyId: args.partyId,
-      expenseAccountId: debitAcc.id,
+      expenseAccountId,
       amount,
       itemName: label,
       itemType: 'service',
@@ -332,17 +336,17 @@ export async function payVehicleTaxInTx(tx: Tx, args: PayGaBillArgs) {
     purchaseInvoiceId = invoice.id;
     creditAccountId = (await mappedAccount(tx, 'AP')).id;
   } else {
-    const cashAcc = await resolveCashAccount(tx, args.creditAccountId);
+    const cashAccountId = await cashAccountIdOf(tx, args.creditAccountId);
     const je = await createSimpleJournal(tx, {
       date,
       narration,
-      debitAccountId: debitAcc.id,
-      creditAccountId: cashAcc.id,
+      debitAccountId: expenseAccountId,
+      creditAccountId: cashAccountId,
       amount,
       userId: args.userId,
     });
     journalEntryId = je.id;
-    creditAccountId = cashAcc.id;
+    creditAccountId = cashAccountId;
   }
 
   return tx.gaVehicleTax.update({
@@ -354,7 +358,7 @@ export async function payVehicleTaxInTx(tx: Tx, args: PayGaBillArgs) {
       paidById: args.userId,
       journalEntryId,
       purchaseInvoiceId,
-      accountId: debitAcc.id,
+      accountId: expenseAccountId,
       creditAccountId,
     },
   });
@@ -422,9 +426,7 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
   if (!(amount > 0)) throw new BusinessError('Biaya service harus lebih besar dari 0.');
 
   const date = args.date ? new Date(args.date) : new Date(log.tanggal);
-  const debitAcc = args.accountId
-    ? await assertDetailAccount(tx, args.accountId, 'Akun beban')
-    : await accountByNumber(tx, ACC_VEHICLE_MAINTENANCE);
+  const expenseAccountId = await expenseAccountIdOf(tx, args.accountId, ACC_VEHICLE_MAINTENANCE);
 
   const plat = log.asset?.name ?? log.asset?.code ?? '-';
   const narration = `Biaya service kendaraan ${plat}: ${log.deskripsi}`;
@@ -433,7 +435,7 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
     date,
     dueDate: args.dueDate ? new Date(args.dueDate) : null,
     partyId: args.partyId,
-    expenseAccountId: debitAcc.id,
+    expenseAccountId,
     amount,
     itemName: `Service ${plat}: ${log.deskripsi}`.slice(0, 200),
     itemType: 'service',
@@ -449,7 +451,7 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
     data: {
       journalEntryId: journalEntry.id,
       purchaseInvoiceId: invoice.id,
-      accountId: debitAcc.id,
+      accountId: expenseAccountId,
       creditAccountId: apAccount.id,
     },
   });
@@ -537,9 +539,7 @@ export async function payMaterialRequestInTx(tx: Tx, args: PayGaBillArgs) {
   }
 
   const date = args.date ? new Date(args.date) : new Date(mr.approvedAt ?? mr.requestedAt);
-  const debitAcc = args.accountId
-    ? await assertDetailAccount(tx, args.accountId, 'Akun beban')
-    : await accountByNumber(tx, ACC_VEHICLE_MAINTENANCE);
+  const expenseAccountId = await expenseAccountIdOf(tx, args.accountId, ACC_VEHICLE_MAINTENANCE);
 
   const target = mr.asset?.name ?? mr.machineTarget ?? '-';
   const narration = `Pengadaan sparepart ${mr.code}: ${target}`;
@@ -554,7 +554,7 @@ export async function payMaterialRequestInTx(tx: Tx, args: PayGaBillArgs) {
       date,
       dueDate: args.dueDate ? new Date(args.dueDate) : null,
       partyId: args.partyId,
-      expenseAccountId: debitAcc.id,
+      expenseAccountId,
       amount,
       itemName: `Sparepart ${mr.code}`,
       itemType: 'product',
@@ -566,17 +566,17 @@ export async function payMaterialRequestInTx(tx: Tx, args: PayGaBillArgs) {
     purchaseInvoiceId = invoice.id;
     creditAccountId = (await mappedAccount(tx, 'AP')).id;
   } else {
-    const cashAcc = await resolveCashAccount(tx, args.creditAccountId);
+    const cashAccountId = await cashAccountIdOf(tx, args.creditAccountId);
     const je = await createSimpleJournal(tx, {
       date,
       narration,
-      debitAccountId: debitAcc.id,
-      creditAccountId: cashAcc.id,
+      debitAccountId: expenseAccountId,
+      creditAccountId: cashAccountId,
       amount,
       userId: args.userId,
     });
     journalEntryId = je.id;
-    creditAccountId = cashAcc.id;
+    creditAccountId = cashAccountId;
   }
 
   return tx.gaMaterialRequest.update({
@@ -588,7 +588,7 @@ export async function payMaterialRequestInTx(tx: Tx, args: PayGaBillArgs) {
       paidById: args.userId,
       journalEntryId,
       purchaseInvoiceId,
-      glAccountId: debitAcc.id,
+      glAccountId: expenseAccountId,
       creditAccountId,
     },
   });

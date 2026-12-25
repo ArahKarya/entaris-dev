@@ -256,7 +256,6 @@ export const EAM_MESSAGES: MessageDictionary = {
   "Status dokumen tidak dikenal.": "Unknown document status.",
   "Filter masa berlaku tidak dikenal.": "Unknown validity filter.",
   "Akun {0} tidak ditemukan di COA. Pilih akun secara manual.": "Account {0} not found in the chart of accounts. Choose an account manually.",
-  "{0} tidak valid (harus akun detail, bukan grup).": "{0} is invalid (must be a detail account, not a group).",
   "Akun beban dan akun sumber dana tidak boleh sama.": "The expense account and the funding account cannot be the same.",
   "Data supplier tidak ditemukan.": "Supplier data not found.",
   "Supplier sudah tidak aktif.": "Supplier is no longer active.",

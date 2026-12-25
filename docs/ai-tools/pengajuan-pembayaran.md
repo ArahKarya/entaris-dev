@@ -319,8 +319,8 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 | `kind` | path | `string` | ya | VEHICLE_TAX \| SERVICE_LOG \| MATERIAL_REQUEST. |
 | `id` | path | `string` | ya | ID dokumen EAM sumber. |
 | `method` | body | enum: `JOURNAL`, `PURCHASE_INVOICE` | ya | JOURNAL atau PURCHASE_INVOICE. |
-| `accountId` | body | `string` | tidak | Akun beban (default per jenis bila kosong). |
-| `creditAccountId` | body | `string` | tidak | Akun kas/bank (hanya JOURNAL). |
+| `accountId` | body | `string` | tidak | Akun beban atau biaya dibayar dimuka (coa_flat rule=purchase_line); SERVICE_LOG JOURNAL hanya akun beban. Default per jenis bila kosong. |
+| `creditAccountId` | body | `string` | tidak | Akun kas/bank yang dipetakan ke peran CASH di Akun Sistem (coa_flat rule=payment_account); hanya JOURNAL. Kosong = akun CASH pertama. |
 | `partyId` | body | `string` | tidak | Vendor (wajib untuk PURCHASE_INVOICE). |
 | `amount` | body | `number` | tidak | Override nominal (default dari dokumen EAM). SERVICE_LOG JOURNAL selalu memakai biaya service log; nilai lain ditolak. |
 | `date` | body | `date` | tidak | Tanggal transaksi (default tanggal dokumen). SERVICE_LOG JOURNAL selalu bertanggal service log; tanggal lain ditolak. |
@@ -373,8 +373,8 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - 400 ACCOUNT_MAPPING_MISSING: peran AP (PURCHASE_INVOICE) atau CASH (JOURNAL tanpa akun sumber) belum dipetakan di Akun Sistem
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 PARTY_TYPE_MISMATCH: vendor PURCHASE_INVOICE bertipe Customer tidak punya sisi Hutang; pilih Supplier atau Both
-- 400 ACCOUNT_ROOT_TYPE: SERVICE_LOG JOURNAL dengan akun debit bukan akun beban (EXPENSE)
-- 400 ACCOUNT_ROLE_REQUIRED: SERVICE_LOG JOURNAL dengan akun kredit yang tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem
+- 400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND / PURCHASE_LINE_INVENTORY: accountId bukan akun beban atau biaya dibayar dimuka yang aktif dan rinci. Aset tetap, akumulasi penyusutan, uang jaminan, uang muka, hutang reimburse, pajak, dan akun kontrol ditolak; pilih dari coa_flat rule=purchase_line. SERVICE_LOG JOURNAL hanya akun beban (EXPENSE)
+- 400 ACCOUNT_ROLE_REQUIRED: JOURNAL dengan creditAccountId yang tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem; pilih dari coa_flat rule=payment_account
 - 400 GA_VEHICLE_JOURNAL_VALUE_FIXED: SERVICE_LOG JOURNAL dengan amount/date selain biaya/tanggal service log; ubah service log-nya atau pakai PURCHASE_INVOICE
 
 **Tool terkait:** [`eambill_list`](#eambill_list), [`eambill_cancel`](#eambill_cancel)

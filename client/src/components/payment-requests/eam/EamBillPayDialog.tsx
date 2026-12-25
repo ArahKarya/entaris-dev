@@ -24,6 +24,7 @@ import { PR_ENDPOINT } from '../payment-request';
 import { KIND_META, type GaBill } from './eam-bills';
 import { useTranslation } from 'react-i18next';
 import { todayLocal } from '@/lib/date';
+import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 type Method = 'JOURNAL' | 'PURCHASE_INVOICE';
@@ -32,8 +33,7 @@ interface FlatAccount {
   id: string;
   accountNumber: string;
   name: string;
-  accountType?: string;
-  isGroup?: boolean;
+  rootType?: string;
 }
 
 interface EamBillPayDialogProps {
@@ -73,18 +73,15 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
     }
   }, [bill]);
 
+  // What the server accepts as the expense of a bill (PURCHASE_LINE_RULE): expense and prepaid expense accounts.
   const accountsQuery = useQuery({
-    queryKey: ['all-accounts-flat'],
-    queryFn: async () => {
-      const res = await api.get<FlatAccount[] | { data: FlatAccount[] }>('/coa/flat');
-      const all = Array.isArray(res.data) ? res.data : res.data.data;
-      return all.filter((a) => !a.isGroup);
-    },
+    queryKey: ['coa-flat', 'purchase_line'],
+    queryFn: async () => (await api.get<FlatAccount[]>('/coa/flat', { params: { rule: 'purchase_line' } })).data,
     enabled: open,
   });
   const accounts = accountsQuery.data;
   // A service log paid by journal posts under the vehicle journal rule (E7-R6): debit an EXPENSE
-  // account, credit an account mapped to CASH. Other bill kinds keep the wider expense list.
+  // account only. The other bills may also be booked to a prepaid expense account.
   const vehicleJournal = bill?.kind === 'SERVICE_LOG' && method === 'JOURNAL';
   const systemQuery = useQuery({
     queryKey: ['system-accounts'],
@@ -112,15 +109,11 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
 
   const apMapped = systemQuery.data?.mappings.AP?.[0];
   const expenseAccounts = useMemo(
-    () => (accounts ?? []).filter((a) => a.accountType === 'EXPENSE' || (!vehicleJournal && a.accountNumber.startsWith('1.3'))),
+    () => (accounts ?? []).filter((a) => !vehicleJournal || a.rootType === 'EXPENSE'),
     [accounts, vehicleJournal],
   );
   // The credit side of a journal payment: accounts mapped to Kas & Bank by id (E2-R19), every bill kind.
-  const cashMapped = systemQuery.data?.mappings.CASH;
-  const cashAccounts = useMemo(() => {
-    const mapped = new Set((cashMapped ?? []).map((m) => m.accountId));
-    return (accounts ?? []).filter((a) => mapped.has(a.id));
-  }, [accounts, cashMapped]);
+  const { data: cashAccounts = NO_CASH_ACCOUNTS, isLoading: cashLoading } = useCashAccounts(open);
 
   // The vehicle journal posts the log's own biaya and tanggal (the server refuses others): show those.
   useEffect(() => {
@@ -167,7 +160,7 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
     mutation.mutate();
   };
 
-  const label = (list: FlatAccount[], id: string) => {
+  const label = (list: readonly FlatAccount[], id: string) => {
     const a = list.find((x) => x.id === id);
     return a ? `${a.accountNumber} · ${a.name}` : null;
   };
@@ -270,7 +263,7 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
                   onChange={setCreditAccountId}
                   accounts={cashAccounts}
                   placeholder={t('eamBills.pay.cashPlaceholder')}
-                  loading={accountsQuery.isLoading}
+                  loading={cashLoading}
                 />
               ) : (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
