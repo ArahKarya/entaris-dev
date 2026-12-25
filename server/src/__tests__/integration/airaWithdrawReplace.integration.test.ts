@@ -191,6 +191,18 @@ d('menggantikan', () => {
     await assertReportsAgree(c.tx, { day: day('12-31'), fyStart: day('01-01'), agingParties: [c.w.supplierA.id] });
   }), 120_000);
 
+  it('the key of a replaced request sends the agent to the replacement, not to a third request; one plainly withdrawn may be made again', withWorld(standard, async (c) => {
+    const first = (await receive(c, 100, { idempotencyKey: 'r1' })).approvalId;
+    const second = (await receive(c, 90, { idempotencyKey: 'r2', menggantikan: first })).approvalId;
+    const old = await receive(c, 100, { idempotencyKey: 'r1' });
+    expect(old).toMatchObject({ replayed: true, approvalId: first, status_pengajuan: 'Withdrawn', message: expect.stringMatching(/digantikan.*appr_requests_list.*mine: true.*[Jj]angan mengirim/) });
+    expect(old.message).not.toMatch(/idempotencyKey baru|tidak ada yang dijalankan/);
+
+    expect((await mcp.call(c.token, 'appr_withdraw', { id: second, notes: 'Batal' })).body).toMatchObject({ ok: true });
+    expect(await receive(c, 90, { idempotencyKey: 'r2' })).toMatchObject({ replayed: true, status_pengajuan: 'Withdrawn', alasan: 'Batal', message: expect.stringContaining('idempotencyKey baru') });
+    expect(await waiting(c)).toBe(0);
+  }), 90_000);
+
   it('a request of someone else or an unusable id: nothing is made; null counts as left out', withWorld(standard, async (c) => {
     const colleague = await airaAccountant(c.tx, 'standard');
     const theirs = (await mcp.call(await mcpToken(colleague), 'gr_create', receipt(c.w, 50))).body.approvalId;

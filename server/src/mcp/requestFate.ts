@@ -6,6 +6,7 @@ import { getTool } from '../ai/registry';
 import { prisma } from '../lib/prisma';
 import { apiPath } from '../middleware/idempotency';
 import { comesBackAfterRevision } from '../services/approvalResubmit';
+import { wasReplaced } from '../services/approvalWithdraw';
 import { AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIdempotencyKey, isAiToolDocumentType } from './constants';
 import { ArgsError, buildRequest } from './execute';
 import { findAuditedAnswer, pickRef, type QueuedToolPayload } from './queue';
@@ -91,6 +92,8 @@ export async function earlierRunOf(request: Pick<ApprovalRequest, 'id' | 'docume
 }
 
 const CLOSED: Told = { message: 'Pengajuan ini sudah ditutup dan tidak ada yang dijalankan. Baca alasannya. Bila pengguna masih menginginkannya, perbaiki lalu panggil lagi dengan idempotencyKey baru; dengan kunci yang sama tidak ada yang diajukan.' };
+/** Not CLOSED: the old call under a new key would wait next to its replacement, or repeat what that one recorded. */
+const REPLACED: Told = { message: 'Pengajuan ini sudah digantikan pengajuan atau panggilan lain dari Anda, yang mungkin masih menunggu atau sudah tercatat. Cek penggantinya dengan appr_requests_list (mine: true); bila tidak ada di sana, cek datanya. Jangan mengirim panggilan ini lagi, juga dengan kunci lain.' };
 
 /**
  * What the agent hears about its request besides the answer stored when it was queued, which says for
@@ -107,7 +110,7 @@ export async function requestNow(approvalId: string, actorUserId: string): Promi
 
   if (status === 'Rejected' || status === 'Withdrawn' || status === 'Expired' || (status === 'NeedsRevision' && !comesBackAfterRevision(documentType))) {
     const ran = await earlierRunOf(request);
-    return { ...now, ...alasan, ...(ran ? ran.closed : CLOSED) };
+    return { ...now, ...alasan, ...(ran?.closed ?? (wasReplaced(request) ? REPLACED : CLOSED)) };
   }
   if (status === 'NeedsRevision') return { ...now, ...alasan, message: 'Penyetuju meminta pengajuan ini diperbaiki. Baca alasannya, lalu ajukan ulang dengan appr_resubmit; Purchase Order diperbaiki sebagai draf lalu diajukan lagi.' };
   if (status === 'Approved') {
