@@ -14,7 +14,8 @@ export interface WipeResult {
 /**
  * Delete demo data in exclusive mode: empty every data table, delete the masters the demo created,
  * drop the demo's audit and notification rows, then reset the balances that were derived from the
- * transactions and clear the cut-over date. Settings, users, chart of accounts and pre-existing masters are kept.
+ * transactions and clear the cut-over date. Settings, users, chart of accounts, pre-existing masters
+ * and CRM activities logged before the demo started are kept.
  */
 export async function wipeDemoData(): Promise<WipeResult> {
   return prisma.$transaction(
@@ -22,9 +23,17 @@ export async function wipeDemoData(): Promise<WipeResult> {
       const batches = await tx.demoDataBatch.findMany({ select: { id: true, startedAt: true } });
       const since = batches.reduce<Date | null>((min, b) => (min && min < b.startedAt ? min : b.startedAt), null);
 
+      // Older versions let a demo start beside existing CRM activities. Those are real data on the
+      // user's own Customers, so they are put back after the TRUNCATE.
+      const activitiesBeforeDemo = await tx.crmActivity.findMany({ where: since ? { createdAt: { lt: since } } : {} });
+
       // No CASCADE: if a table outside DATA_TABLES references one of them, Postgres refuses instead of
       // silently emptying a kept table.
       await tx.$executeRawUnsafe(`TRUNCATE TABLE ${DATA_TABLES.map((t) => `"${t}"`).join(', ')}`);
+      if (activitiesBeforeDemo.length) {
+        // Every Inquiry is gone: clear the link, as deleting one Inquiry does (ON DELETE SET NULL).
+        await tx.crmActivity.createMany({ data: activitiesBeforeDemo.map((a) => ({ ...a, inquiryId: null })) });
+      }
 
       const masters: Record<string, number> = {};
       for (const table of DEMO_MASTER_TABLES) {

@@ -244,10 +244,6 @@ d('Idempotency-Key on POST /payments (E7-R3 acceptance, rollback)', () => {
     await inRollback(async (tx) => {
       const key = newKey();
       await tx.idempotencyKey.create({ data: { userId: adminId, key, method: 'POST', path: '/payments', requestHash: 'h', status: 'done', responseStatus: 201, responseBody: { id: 'x' } } });
-      // Pre-existing and outside this PR: crm_activities (kept) references inquiries (data), so the
-      // TRUNCATE without CASCADE in wipeDemoData is refused on any database. Dropped inside this
-      // rollback only, so the check isolates idempotency_keys (its one foreign key goes to users).
-      await tx.$executeRawUnsafe('ALTER TABLE "crm_activities" DROP CONSTRAINT IF EXISTS "crm_activities_inquiry_id_fkey"');
       await wipeDemoData();
       expect(await tx.idempotencyKey.count({ where: { key } })).toBe(1);
     });

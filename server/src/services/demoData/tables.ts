@@ -4,6 +4,7 @@
 //       creates (parties, items, warehouses, ...) are tracked in demo_data_records and deleted one by one.
 // DATA: business transactions and EAM records. Demo data may only be generated while all of these are
 //       empty, and deleting demo data truncates all of them in one statement.
+//       The TRUNCATE has no CASCADE, so a table with a foreign key to a DATA table is DATA too.
 // Every table must be in exactly one list; a unit test parses schema.prisma to enforce it, so a new
 // table forces a deliberate decision here.
 
@@ -20,7 +21,6 @@ export const KEEP_TABLES = [
   'chat_messages',
   'chat_sessions',
   'company_settings',
-  'crm_activities',
   'crm_settings',
   'data_fix_markers',
   'demo_data_batches',
@@ -71,6 +71,7 @@ export const DATA_TABLES = [
   'close_check_baselines',
   'cogs_backfill_queue',
   'cogs_backfill_settlements',
+  'crm_activities',
   'customer_deposit_applications',
   'delivery_order_items',
   'delivery_orders',
@@ -197,7 +198,6 @@ export const RESET_EXTRA_TABLES = [
   'chat_messages',
   'chat_sessions',
   'company_settings',
-  'crm_activities',
   'demo_data_batches',
   'demo_data_records',
   'fiscal_years',

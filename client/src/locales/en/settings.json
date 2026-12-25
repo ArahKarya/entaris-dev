@@ -444,7 +444,7 @@
         "title": "Delete demo data?",
         "description": "Every transaction in every module will be emptied, including transactions you recorded after the demo data was created.",
         "items": {
-          "transactions": "All sales, purchasing, stock, journal, payment, approval, and EAM documents, and notifications since the demo data was created.",
+          "transactions": "All sales, purchasing, stock, journal, payment, approval, and EAM documents, plus CRM activities and notifications since the demo data was created.",
           "masters": "Partners, items, warehouses, and services the demo data created.",
           "kept": "Kept: users, roles, chart of accounts, system accounts, company settings, fiscal years, and masters you created yourself."
         },

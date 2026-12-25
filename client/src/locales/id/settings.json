@@ -444,7 +444,7 @@
         "title": "Hapus data uji coba?",
         "description": "Semua transaksi di semua modul akan dikosongkan, termasuk transaksi yang Anda catat setelah data uji coba dibuat.",
         "items": {
-          "transactions": "Semua dokumen penjualan, pembelian, stok, jurnal, pembayaran, persetujuan, data EAM, dan notifikasi sejak data uji coba dibuat.",
+          "transactions": "Semua dokumen penjualan, pembelian, stok, jurnal, pembayaran, persetujuan, dan data EAM, serta aktivitas CRM dan notifikasi sejak data uji coba dibuat.",
           "masters": "Mitra, item, gudang, dan jasa yang dibuat data uji coba.",
           "kept": "Tetap disimpan: pengguna, peran, bagan akun, Akun Sistem, pengaturan perusahaan, tahun buku, dan master yang Anda buat sendiri."
         },

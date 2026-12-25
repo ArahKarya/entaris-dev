@@ -53,6 +53,13 @@ describe('demo data table classification', () => {
     expect([...keep, ...data].filter((t) => !real.has(t))).toEqual([]);
   });
 
+  it('has no KEEP table with a foreign key to a DATA table', () => {
+    // The wipe truncates DATA_TABLES without CASCADE: one such key makes Postgres refuse it.
+    const fks = schemaForeignKeys();
+    expect(fks.length).toBeGreaterThan(100);
+    expect(fks.filter(([child, parent]) => keep.has(child) && data.has(parent)), 'move the child to DATA_TABLES').toEqual([]);
+  });
+
   it('deletes demo masters only from kept tables', () => {
     expect(DEMO_MASTER_TABLES.filter((t) => !keep.has(t))).toEqual([]);
   });
