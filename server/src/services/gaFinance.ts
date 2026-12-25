@@ -290,9 +290,56 @@ export async function cancelJournalInTx(tx: Tx, journalEntryId: string, trail?: 
   return entry;
 }
 
+/**
+ * Error code: cancelling a bill's purchase invoice needs the doc.cancel capability, as in the purchase
+ * module. The name is from when only the service log asked for it; every bill kind answers with it.
+ */
+export const GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN = 'GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN';
+
+export interface CancelGaBillOptions {
+  /** Who cancels and why; stored on the voided journals. */
+  trail?: CancelTrail;
+  /** The caller holds doc.cancel, which /purchase/invoices/:id/cancel asks for. */
+  canCancelInvoice?: boolean;
+}
+
+/** Cancels the purchase invoice of a bill (locked by the caller), unless it is cancelled already. */
+async function cancelBillInvoiceInTx(tx: Tx, purchaseInvoiceId: string, opts: CancelGaBillOptions): Promise<void> {
+  // The bill lock does not stop a payment, which locks the invoice row only: lock it before reading,
+  // so a payment that got there first is seen here and one that comes later waits for this cancel.
+  await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${purchaseInvoiceId} FOR UPDATE`;
+  const inv = await tx.purchaseInvoice.findUnique({
+    where: { id: purchaseInvoiceId },
+    select: { id: true, grandTotal: true, outstanding: true, status: true, invoiceNumber: true },
+  });
+  if (!inv || inv.status === 'Cancelled') return;
+  if (!opts.canCancelInvoice) {
+    throw new BusinessError(
+      `Membatalkan invoice ${inv.invoiceNumber} memerlukan hak batal dokumen (doc.cancel).`,
+      GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN,
+      403,
+    );
+  }
+  if (!inv.outstanding.equals(inv.grandTotal)) {
+    throw new BusinessError(
+      `Invoice ${inv.invoiceNumber} sudah dibayar sebagian/lunas. Batalkan pembayarannya dulu di modul Pembayaran.`,
+    );
+  }
+  // The purchase module's cancel: it also voids the invoice's price revision journals and checks
+  // the period, returns, allocations and deposit applications. It voids the submit journal (the
+  // bill's journalEntryId) too, so the caller's void finds it cancelled already.
+  await cancelPurchaseInvoiceInTx(tx, inv.id, opts.trail);
+}
+
 // Vehicle tax / STNK / KIR
 
+/** Locks the bill row, as lockServiceLog does: two pays or cancels of one bill run one after the other. */
+async function lockVehicleTax(tx: Tx, id: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM ga_vehicle_taxes WHERE id = ${id} FOR UPDATE`;
+}
+
 export async function payVehicleTaxInTx(tx: Tx, args: PayGaBillArgs) {
+  await lockVehicleTax(tx, args.id);
   const tax = await tx.gaVehicleTax.findUnique({
     where: { id: args.id },
     include: { asset: { select: { code: true, name: true } } },
@@ -364,30 +411,14 @@ export async function payVehicleTaxInTx(tx: Tx, args: PayGaBillArgs) {
   });
 }
 
-export async function cancelVehicleTaxPaymentInTx(tx: Tx, id: string, trail?: CancelTrail) {
+export async function cancelVehicleTaxPaymentInTx(tx: Tx, id: string, opts: CancelGaBillOptions = {}) {
+  await lockVehicleTax(tx, id);
   const tax = await tx.gaVehicleTax.findUnique({ where: { id } });
   if (!tax) throw new BusinessError('Data pajak kendaraan tidak ditemukan.');
   if (!tax.journalEntryId) throw new BusinessError('Pajak ini belum memiliki jurnal.');
 
-  if (tax.purchaseInvoiceId) {
-    const inv = await tx.purchaseInvoice.findUnique({
-      where: { id: tax.purchaseInvoiceId },
-      select: { id: true, grandTotal: true, outstanding: true, status: true, invoiceNumber: true },
-    });
-    if (inv && inv.status !== 'Cancelled') {
-      if (Number(inv.outstanding) !== Number(inv.grandTotal)) {
-        throw new BusinessError(
-          `Invoice ${inv.invoiceNumber} sudah dibayar sebagian/lunas. Batalkan pembayarannya dulu di modul Pembayaran.`,
-        );
-      }
-      await tx.purchaseInvoice.update({
-        where: { id: inv.id },
-        data: { status: 'Cancelled', cancelledAt: new Date(), outstanding: 0 },
-      });
-    }
-  }
-
-  await cancelJournalInTx(tx, tax.journalEntryId, trail);
+  if (tax.purchaseInvoiceId) await cancelBillInvoiceInTx(tx, tax.purchaseInvoiceId, opts);
+  await cancelJournalInTx(tx, tax.journalEntryId, opts.trail);
 
   return tx.gaVehicleTax.update({
     where: { id },
@@ -457,50 +488,13 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
   });
 }
 
-/** Error code: cancelling a service log's purchase invoice needs the doc.cancel capability, as in the purchase module. */
-export const GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN = 'GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN';
-
-export interface CancelServiceLogOptions {
-  /** Who cancels and why; stored on the voided journals. */
-  trail?: CancelTrail;
-  /** The caller holds doc.cancel, which /purchase/invoices/:id/cancel asks for. */
-  canCancelInvoice?: boolean;
-}
-
-export async function cancelServiceLogInvoiceInTx(tx: Tx, id: string, opts: CancelServiceLogOptions = {}) {
+export async function cancelServiceLogInvoiceInTx(tx: Tx, id: string, opts: CancelGaBillOptions = {}) {
   await lockServiceLog(tx, id);
   const log = await tx.gaVehicleServiceLog.findUnique({ where: { id } });
   if (!log) throw new BusinessError('Service log tidak ditemukan.');
   if (!log.journalEntryId) throw new BusinessError('Service log ini belum memiliki jurnal.');
 
-  if (log.purchaseInvoiceId) {
-    // The log lock does not stop a payment, which locks the invoice row only: lock it before reading,
-    // so a payment that got there first is seen here and one that comes later waits for this cancel.
-    await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${log.purchaseInvoiceId} FOR UPDATE`;
-    const inv = await tx.purchaseInvoice.findUnique({
-      where: { id: log.purchaseInvoiceId },
-      select: { id: true, grandTotal: true, outstanding: true, status: true, invoiceNumber: true },
-    });
-    if (inv && inv.status !== 'Cancelled') {
-      if (!opts.canCancelInvoice) {
-        throw new BusinessError(
-          `Membatalkan invoice ${inv.invoiceNumber} memerlukan hak batal dokumen (doc.cancel).`,
-          GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN,
-          403,
-        );
-      }
-      if (!inv.outstanding.equals(inv.grandTotal)) {
-        throw new BusinessError(
-          `Invoice ${inv.invoiceNumber} sudah dibayar sebagian/lunas. Batalkan pembayarannya dulu di modul Pembayaran.`,
-        );
-      }
-      // The purchase module's cancel: it also voids the invoice's price revision journals and checks
-      // the period, returns, allocations and deposit applications. It voids the submit journal (the
-      // log's journalEntryId) too, so the void below finds it cancelled already.
-      await cancelPurchaseInvoiceInTx(tx, inv.id, opts.trail);
-    }
-  }
-
+  if (log.purchaseInvoiceId) await cancelBillInvoiceInTx(tx, log.purchaseInvoiceId, opts);
   await cancelJournalInTx(tx, log.journalEntryId, opts.trail);
 
   return tx.gaVehicleServiceLog.update({
@@ -511,7 +505,13 @@ export async function cancelServiceLogInvoiceInTx(tx: Tx, id: string, opts: Canc
 
 // Material request (spare parts)
 
+/** Locks the bill row (see lockVehicleTax). */
+async function lockMaterialRequest(tx: Tx, id: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM ga_material_requests WHERE id = ${id} FOR UPDATE`;
+}
+
 export async function payMaterialRequestInTx(tx: Tx, args: PayGaBillArgs) {
+  await lockMaterialRequest(tx, args.id);
   const mr = await tx.gaMaterialRequest.findUnique({
     where: { id: args.id },
     include: {
@@ -594,30 +594,14 @@ export async function payMaterialRequestInTx(tx: Tx, args: PayGaBillArgs) {
   });
 }
 
-export async function cancelMaterialRequestPaymentInTx(tx: Tx, id: string, trail?: CancelTrail) {
+export async function cancelMaterialRequestPaymentInTx(tx: Tx, id: string, opts: CancelGaBillOptions = {}) {
+  await lockMaterialRequest(tx, id);
   const mr = await tx.gaMaterialRequest.findUnique({ where: { id } });
   if (!mr) throw new BusinessError('Material Request tidak ditemukan.');
   if (!mr.journalEntryId) throw new BusinessError('MR ini belum memiliki jurnal.');
 
-  if (mr.purchaseInvoiceId) {
-    const inv = await tx.purchaseInvoice.findUnique({
-      where: { id: mr.purchaseInvoiceId },
-      select: { id: true, grandTotal: true, outstanding: true, status: true, invoiceNumber: true },
-    });
-    if (inv && inv.status !== 'Cancelled') {
-      if (Number(inv.outstanding) !== Number(inv.grandTotal)) {
-        throw new BusinessError(
-          `Invoice ${inv.invoiceNumber} sudah dibayar sebagian/lunas. Batalkan pembayarannya dulu di modul Pembayaran.`,
-        );
-      }
-      await tx.purchaseInvoice.update({
-        where: { id: inv.id },
-        data: { status: 'Cancelled', cancelledAt: new Date(), outstanding: 0 },
-      });
-    }
-  }
-
-  await cancelJournalInTx(tx, mr.journalEntryId, trail);
+  if (mr.purchaseInvoiceId) await cancelBillInvoiceInTx(tx, mr.purchaseInvoiceId, opts);
+  await cancelJournalInTx(tx, mr.journalEntryId, opts.trail);
 
   // Kembalikan ke status sebelum bayar. FULFILLED kalau semua item sudah diterima.
   const items = await tx.gaMaterialRequestItem.findMany({ where: { materialRequestId: id } });

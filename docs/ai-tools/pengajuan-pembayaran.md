@@ -196,7 +196,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment_request` / `edit`)
-- **Catatan akses:** Hanya Keuangan: izin payment_request edit pada seluruh endpoint /payment-requests/eam. Membatalkan faktur pembelian service log juga butuh capability doc.cancel (sama dengan batal faktur di modul Pembelian).
+- **Catatan akses:** Hanya Keuangan: izin payment_request edit pada seluruh endpoint /payment-requests/eam. Membatalkan faktur pembelian tagihan (semua jenis) juga butuh capability doc.cancel (sama dengan batal faktur di modul Pembelian).
 - **Handler:** `POST /api/payment-requests/eam/:kind/:id/cancel` (src/routes/paymentRequestEam.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -244,7 +244,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Error umum**
 
-- 403 GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN: SERVICE_LOG yang ditagih lewat faktur pembelian, pengguna tanpa doc.cancel
+- 403 GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN: tagihan jenis apa pun yang ditagih lewat faktur pembelian, pengguna tanpa doc.cancel
 - 400: tagihan belum diposting
 - 400: faktur sudah dibayar (sebagian/lunas, ada alokasi pembayaran atau alokasi uang muka aktif)
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan

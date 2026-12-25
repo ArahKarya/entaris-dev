@@ -291,16 +291,16 @@ export function payGaBill(kindRaw: string, billId: string, input: EamPayInput, u
 export interface EamCancelInput {
   /** Who cancels and why; stored on the voided journals. */
   trail: CancelTrail;
-  /** The user holds doc.cancel: needed to cancel a service log's purchase invoice. */
+  /** The user holds doc.cancel: needed to cancel a bill's purchase invoice. */
   canCancelInvoice: boolean;
 }
 
 export function cancelGaBill(kindRaw: string, id: string, input: EamCancelInput) {
   const kind = kindRaw.toUpperCase();
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    if (kind === 'VEHICLE_TAX') return cancelVehicleTaxPaymentInTx(tx, id, input.trail);
+    if (kind === 'VEHICLE_TAX') return cancelVehicleTaxPaymentInTx(tx, id, input);
     if (kind === 'SERVICE_LOG') return cancelServiceLogInvoiceInTx(tx, id, input);
-    if (kind === 'MATERIAL_REQUEST') return cancelMaterialRequestPaymentInTx(tx, id, input.trail);
+    if (kind === 'MATERIAL_REQUEST') return cancelMaterialRequestPaymentInTx(tx, id, input);
     throw new BusinessError(`Jenis tagihan "${kind}" tidak dikenal.`);
   }, BILL_TX_OPTS);
 }
