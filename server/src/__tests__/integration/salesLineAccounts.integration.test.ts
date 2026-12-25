@@ -39,6 +39,7 @@ import proformaInvoicesRouter from '../../routes/proformaInvoices';
 import { SALES_LINE_SERVICE_NOT_FOUND } from '../../services/salesInvoiceSubmit';
 import { ACCOUNT_CONTROL, ACCOUNT_INACTIVE, ACCOUNT_NOT_FOUND, ACCOUNT_ROOT_TYPE } from '../../services/ledger/accountGuard';
 import { systemAccounts } from '../../services/systemAccounts';
+import { createCapUser } from '../helpers/rbacFixture';
 import { createSalesFlowWorld, type SalesFlowWorld } from '../helpers/salesFlowFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -291,7 +292,9 @@ d('sales invoice line accounts (E4-R11, PR-8.V1)', () => {
     await inTx(async (tx, w) => {
       const revenue = await account(tx, 'REVENUE', 'GILING');
       const svc = await serviceItem(tx, revenue.id);
-      const deleted = await callRoute(serviceItemsRouter, 'delete', '/:id', { userId: w.userId, params: { id: svc.id } });
+      // The built-in roles are made at boot, not by the seed.
+      const actor = await createCapUser(tx, ['doc.cancel'], { superAdmin: true });
+      const deleted = await callRoute(serviceItemsRouter, 'delete', '/:id', { ...actor, params: { id: svc.id } });
       expect(deleted.status).toBeLessThan(300);
       expect((await tx.serviceItem.findUniqueOrThrow({ where: { id: svc.id } })).isActive).toBe(false);
       const res = await postInvoice(w, { itemType: 'service', serviceItemId: svc.id, accountId: revenue.id });
