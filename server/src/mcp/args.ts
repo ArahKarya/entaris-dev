@@ -22,7 +22,7 @@ const isPlainObject = (v: unknown): v is Args => !!v && typeof v === 'object' &&
 export const CLEARED_LABELS: Readonly<Record<string, string>> = {
   accountId: 'akun', acquisitionCost: 'nilai perolehan', acquisitionDate: 'tanggal perolehan', actualCost: 'biaya aktual', address: 'alamat',
   amount: 'nominal', assetId: 'aset EAM', bengkel: 'bengkel', biaya: 'biaya', cashFlowCategory: 'kategori arus kas', category: 'kategori', closingBalance: 'saldo akhir',
-  costAccountId: 'akun biaya', costCenterId: 'cost center', coverageValue: 'nilai pertanggungan', dayOfMonth: 'tanggal bulanan',
+  costAccountId: 'akun biaya', costCenterId: 'cost center', coverageValue: 'nilai pertanggungan', dayOfMonth: 'tanggal bulanan', defaultExpenseAccountId: 'akun biaya default',
   description: 'keterangan', documentId: 'dokumen', driverName: 'nama supir', dueDate: 'jatuh tempo', effectiveDate: 'tanggal berlaku', email: 'email', endDate: 'tanggal akhir',
   estimatedCost: 'perkiraan biaya', expiryDate: 'tanggal kedaluwarsa', gaAssetId: 'aset EAM', idealRatePerHour: 'kapasitas ideal', installedOdometer: 'odometer pemasangan',
   insuranceClaimNo: 'nomor klaim asuransi', intervalDays: 'interval hari', intervalHours: 'interval jam', intervalKm: 'interval km', issuedBy: 'penerbit',

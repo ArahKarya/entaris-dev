@@ -1542,6 +1542,13 @@ export const PaymentRequestTypeSchema = z.object({
   sortOrder: z.number().int().min(0).max(9999).default(0),
 });
 
+/** The defaults are for a new type only: an edit without these fields keeps the stored values. */
+export const UpdatePaymentRequestTypeSchema = PaymentRequestTypeSchema.extend({
+  requiresAttachment: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
+});
+
 /** Opening balance of an employee advance: names money the ledger already holds, no journal. */
 export const EmployeeAdvanceOpeningSchema = z.object({
   employeeId: z.string({ error: 'Karyawan wajib dipilih.' }).min(1, 'Karyawan wajib dipilih.'),

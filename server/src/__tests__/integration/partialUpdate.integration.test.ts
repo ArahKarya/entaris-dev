@@ -21,6 +21,7 @@ import vehicleRouter from '../../routes/ga/vehicle';
 import machinesRouter from '../../routes/inventory/machines';
 import processesRouter from '../../routes/inventory/productionProcesses';
 import partiesRouter from '../../routes/parties';
+import paymentRequestTypesRouter from '../../routes/paymentRequestTypes';
 import serviceItemsRouter from '../../routes/serviceItems';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -57,6 +58,8 @@ interface Case {
   read: (tx: Tx, id: string) => Promise<object>;
   /** The one field sent; default a new name. */
   body?: Record<string, unknown>;
+  /** Fields the route requires beside it, sent with their stored values. */
+  required?: string[];
 }
 
 const branch = (tx: Tx, t: string) => tx.gaBranch.create({ data: { code: `B-${t}`, name: 'Cabang', address: 'Jl. Uji 1', isActive: false } });
@@ -64,6 +67,16 @@ const docType = (tx: Tx, t: string) => tx.gaDocumentType.create({ data: { code: 
 const assetCategory = (tx: Tx, t: string) => tx.gaAssetCategory.create({ data: { code: `C-${t}`, name: 'Kategori', isActive: false } });
 const asset = async (tx: Tx, t: string, picUserId?: string) => tx.gaAsset.create({
   data: { code: `A-${t}`, name: 'Mobil', categoryId: (await assetCategory(tx, t)).id, branchId: (await branch(tx, t)).id, picUserId },
+});
+
+const expenseAccount = (tx: Tx, t: string) => tx.account.create({
+  data: { accountNumber: `6.99.${t}`, name: `Biaya ${t}`, accountType: 'EXPENSE', rootType: 'EXPENSE' },
+});
+const requestType = async (tx: Tx, t: string) => tx.paymentRequestType.create({
+  data: {
+    code: `P-${t}`.toUpperCase(), name: 'Jenis', kind: 'OTHER', description: 'Keterangan', defaultExpenseAccountId: (await expenseAccount(tx, t)).id,
+    requiresAttachment: true, requiresSettlement: true, isActive: false, sortOrder: 7,
+  },
 });
 
 const CASES: Record<string, Case> = {
@@ -100,6 +113,10 @@ const CASES: Record<string, Case> = {
     create: (tx, t) => tx.party.create({ data: { name: `PT ${t}`, partyType: 'Customer', isWapu: true, taxId: '01.234', isActive: false } }),
     read: (tx, id) => tx.party.findUniqueOrThrow({ where: { id } }),
   },
+  'Payment request type': {
+    router: paymentRequestTypesRouter, method: 'put', path: '/:id', required: ['code', 'kind'], create: requestType,
+    read: (tx, id) => tx.paymentRequestType.findUniqueOrThrow({ where: { id } }),
+  },
   Machine: {
     router: machinesRouter, method: 'put', path: '/:id',
     create: (tx, t) => tx.machine.create({ data: { code: `M-${t}`, name: 'Mesin', unit: 'ton', isActive: false } }),
@@ -123,12 +140,13 @@ const adminId = async (tx: Tx) => (await tx.user.findFirstOrThrow({ where: { rol
 const withoutStamp = (row: object) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'updatedAt'));
 
 d('an edit that sends one field', () => {
-  it.each(Object.entries(CASES))('%s: every other field keeps its value', async (_name, { router, method, path, create, read, body }) => {
+  it.each(Object.entries(CASES))('%s: every other field keeps its value', async (_name, { router, method, path, create, read, body, required = [] }) => {
     await inRollback(async (tx) => {
       const t = tag();
       const { id } = await create(tx, t);
       const before = withoutStamp(await read(tx, id));
-      const sent = body ?? { name: `Baru ${t}` };
+      const stored = Object.fromEntries(Object.entries(before).filter(([key]) => required.includes(key)));
+      const sent = { ...stored, ...(body ?? { name: `Baru ${t}` }) };
       const res = await callRoute(router, method, path, { userId: await adminId(tx), params: { id }, body: sent });
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       expect(withoutStamp(await read(tx, id))).toEqual({ ...before, ...sent });
@@ -145,6 +163,30 @@ d('an edit that sends one field', () => {
       expect(doc).toMatchObject({ ...cleared, title: 'Izin usaha', status: 'ARCHIVED' });
       await callRoute(masterRouter, 'put', '/document-types/:id', { params: { id: doc.typeId }, body: { category: null } });
       expect(await tx.gaDocumentType.findUniqueOrThrow({ where: { id: doc.typeId } })).toMatchObject({ category: null, isActive: false });
+    });
+  });
+
+  it('payment request type: null clears the description and the default account, and nothing else', async () => {
+    await inRollback(async (tx) => {
+      const { id, code, name, kind } = await requestType(tx, tag());
+      const cleared = { description: null, defaultExpenseAccountId: null };
+      const res = await callRoute(paymentRequestTypesRouter, 'put', '/:id', { params: { id }, body: { code, name, kind, ...cleared } });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(await tx.paymentRequestType.findUniqueOrThrow({ where: { id } }))
+        .toMatchObject({ ...cleared, requiresAttachment: true, requiresSettlement: true, isActive: false, sortOrder: 7 });
+    });
+  });
+
+  it('payment request type: the rules read the stored values of what is not sent', async () => {
+    await inRollback(async (tx) => {
+      const { id, code, name, defaultExpenseAccountId } = await requestType(tx, tag());
+      const put = (body: object) => callRoute(paymentRequestTypesRouter, 'put', '/:id', { params: { id }, body: { code, name, kind: 'OTHER', ...body } });
+      expect((await put({ requiresSettlement: false })).body).toMatchObject({ requiresSettlement: false });
+      expect((await put({ kind: 'TRAVEL' })).body).toMatchObject({ requiresSettlement: true });
+      expect((await put({ kind: 'TRAVEL', requiresSettlement: false })).body).toMatchObject({ code: 'ADVANCE_TYPE_NEEDS_SETTLEMENT' });
+      await tx.account.update({ where: { id: defaultExpenseAccountId! }, data: { isActive: false } });
+      expect((await put({ isActive: true })).status).toBe(400);
+      expect((await put({ isActive: true, defaultExpenseAccountId: null })).body).toMatchObject({ isActive: true, defaultExpenseAccountId: null });
     });
   });
 

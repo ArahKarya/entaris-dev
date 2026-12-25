@@ -35,6 +35,32 @@ function leakedDefaults(source: string): string[] {
   });
 }
 
+const SHARED = schemas as unknown as Record<string, ZodType>;
+/** Top-level fields an object schema fills in itself. */
+const filledIn = (schema: ZodType): string[] => Object.entries((schema as { shape?: Record<string, ZodType> }).shape ?? {})
+  .filter(([, field]) => {
+    const parsed = field.safeParse(undefined);
+    return parsed.success && parsed.data !== undefined;
+  }).map(([name]) => name);
+
+/** Defaults in the body schema of a PUT or PATCH; a local schema built with partial() is read by leakedDefaults. */
+function editDefaults(source: string): string[] {
+  const handlers = source.split(/\n(?=\w*[rR]outer\.\w+\()/).filter((part) => /^\w+\.(put|patch)\(/.test(part));
+  const names = new Set(handlers.flatMap((part) => [...part.matchAll(/\bvalidateBody\((\w+),/g)].map((m) => m[1])));
+  return [...names].flatMap((name) => {
+    const local = definitionOf(source, name);
+    if (local.includes('.partial()')) return [];
+    return (local ? defaulted(source, local) : SHARED[name] ? filledIn(SHARED[name]) : []).map((field) => `${name}.${field}`);
+  });
+}
+
+/** Bodies of an edit that replaces the whole record (its tool says so), or of an action. */
+const WHOLE_RECORD = new Set([
+  'BuildingDataSchema', 'CreateDeliveryOrderSchema', 'CreateProductionRunSchema', 'CreatePurchaseOrderSchema', 'EquipmentDataSchema',
+  'UpdateInquirySchema', 'UpdateProductionRunSchema', 'UpdateProformaSchema', 'UpdateQuotationSchema', 'UpdateSalesOrderSchema',
+  'CancelTransferSchema', 'CompleteWoSchema',
+]);
+
 describe('update schemas', () => {
   it('the shared ones add nothing to an empty edit', () => {
     const updates = Object.entries(schemas).filter(([name]) => /^(Update|Patch)\w+Schema$/.test(name));
@@ -50,6 +76,15 @@ describe('update schemas', () => {
     const files = FOLDERS.flatMap((dir) => sources(path.join(SRC, dir)));
     const leaks = files.flatMap((file) => leakedDefaults(fs.readFileSync(file, 'utf8')).map((leak) => `${path.relative(SRC, file)}: ${leak}`));
     expect(leaks).toEqual([]);
+  });
+
+  it('an edit route validates with a schema that fills in nothing, unless it replaces the whole record', () => {
+    const found = sources(path.join(SRC, 'routes')).flatMap((file) => editDefaults(fs.readFileSync(file, 'utf8')).map((field) => `${path.relative(SRC, file)}: ${field}`));
+    const schemaOf = (entry: string) => /: (\w+)\./.exec(entry)?.[1] ?? '';
+    expect(found.filter((entry) => !WHOLE_RECORD.has(schemaOf(entry)))).toEqual([]);
+    expect([...WHOLE_RECORD].filter((name) => !found.some((entry) => schemaOf(entry) === name))).toEqual([]);
+    expect(editDefaults("\nrouter.put('/:id', async (req, res) => {\n  validateBody(PaymentRequestTypeSchema, req.body, res);\n"))
+      .toEqual(['requiresAttachment', 'isActive', 'sortOrder'].map((field) => `PaymentRequestTypeSchema.${field}`));
   });
 
   it('the check sees a default behind extend, and its replacement', () => {

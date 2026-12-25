@@ -6,7 +6,7 @@ import { prisma } from '../lib/prisma';
 import type { AuthRequest } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
-import { PaymentRequestTypeSchema } from '../utils/schemas';
+import { PaymentRequestTypeSchema, UpdatePaymentRequestTypeSchema } from '../utils/schemas';
 import { mayReadFigures } from '../services/agentFigures';
 import { isAdvanceKind } from '../services/paymentRequestRules';
 import { TYPE_DEFAULT_ACCOUNT_LABEL, assertDetailAccount, assertTypeDefaultAccount } from '../services/paymentRequestService';
@@ -71,18 +71,27 @@ router.post('/', async (req: AuthRequest, res) => {
   }
 });
 
+// PUT /:id: a field that is not sent keeps its value; null clears the description or the default account.
 router.put('/:id', async (req: AuthRequest, res) => {
-  const body = validateBody(PaymentRequestTypeSchema, req.body, res);
+  const body = validateBody(UpdatePaymentRequestTypeSchema, req.body, res);
   if (!body) return;
   try {
     const id = req.params.id as string;
-    const requiresSettlement = settlementFlag(body);
-    await assertDefaultAccount(body);
+    const stored = await prisma.paymentRequestType.findUniqueOrThrow({ where: { id } });
+    // A stored false is not a refusal: a type that becomes an advance type gets the flag.
+    const requiresSettlement = settlementFlag({
+      kind: body.kind,
+      requiresSettlement: body.requiresSettlement ?? (isAdvanceKind(body.kind) ? undefined : stored.requiresSettlement),
+    });
+    await assertDefaultAccount({
+      defaultExpenseAccountId: body.defaultExpenseAccountId === undefined ? stored.defaultExpenseAccountId : body.defaultExpenseAccountId,
+      isActive: body.isActive ?? stored.isActive,
+    });
     const dup = await prisma.paymentRequestType.findFirst({ where: { code: body.code, NOT: { id } } });
     if (dup) return res.status(400).json({ error: 'Kode jenis pengajuan sudah dipakai.' });
     const type = await prisma.paymentRequestType.update({
       where: { id },
-      data: { ...body, requiresSettlement, description: body.description || null, defaultExpenseAccountId: body.defaultExpenseAccountId ?? null },
+      data: { ...body, requiresSettlement, description: body.description === undefined ? undefined : body.description || null },
       include: INCLUDE,
     });
     return res.json(type);

@@ -18991,7 +18991,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "journal",
-      "desc": "Cek akhir bulan: apa yang masih terbuka di satu bulan, sebelum bulan itu dikunci. Hanya membaca; tidak mengunci atau menutup apa pun. Memakai pemeriksaan daftar cek tutup buku (arti tiap id ada di fy_close_checklist) dengan rentang satu bulan: draft, penyusutan, transaksi berulang yang belum diposting, belanja karyawan yang dibebankan di bulan lain, jurnal vs buku besar, serta piutang, hutang, uang muka Customer, persediaan, aset tetap, uang jaminan, dan uang muka karyawan vs Buku Besar per hari terakhir bulan itu. Ditambah tiga peringatan bulanan: stt-unbilled (STT s.d. akhir bulan yang belum ditagih penuh; amount = hutang belum tertagihnya), cash-unreconciled (akun kas/bank yang rekonsiliasi selesainya belum mencakup akhir bulan; date = tanggal terakhir yang tercakup, kosong bila belum pernah; amount = saldo buku), dan negative-stock (stok di bawah nol per gudang per akhir bulan; jumlahnya di quantity). severity block = juga akan menolak tutup buku tahunnya bila dibiarkan, warn = peringatan. Butir piutang, hutang, atau uang muka Customer dengan historyOnly=true: selisihnya hanya ada per akhir bulan itu, hari ini saldonya sudah cocok (riwayat lama yang tidak bisa disusun ulang, atau salah catat yang sudah dikoreksi di bulan sesudahnya); jangan dikoreksi, dan bila hanya itu temuannya, pemeriksaannya warn. Dua belas bulan yang clean berarti fy_close_checklist tidak punya butir pemblokir baru. Transaksi bulan sesudahnya tidak menambah selisih di bulan ini; status dokumen (sudah ditagih, sudah diposting, sudah direkonsiliasi) dan historyOnly dibaca menurut keadaan sekarang.",
+      "desc": "Cek akhir bulan: apa yang masih terbuka di satu bulan, sebelum bulan itu dikunci. Hanya membaca; tidak mengunci atau menutup apa pun. Memakai pemeriksaan daftar cek tutup buku (arti tiap id ada di fy_close_checklist) dengan rentang satu bulan: draft, penyusutan, transaksi berulang yang belum diposting, belanja karyawan yang dibebankan di bulan lain, jurnal vs buku besar, serta piutang, hutang, uang muka Customer, persediaan, aset tetap, uang jaminan, uang muka karyawan, dan hutang reimburse karyawan vs Buku Besar per hari terakhir bulan itu. Ditambah tiga peringatan bulanan: stt-unbilled (STT s.d. akhir bulan yang belum ditagih penuh; amount = hutang belum tertagihnya), cash-unreconciled (akun kas/bank yang rekonsiliasi selesainya belum mencakup akhir bulan; date = tanggal terakhir yang tercakup, kosong bila belum pernah; amount = saldo buku), dan negative-stock (stok di bawah nol per gudang per akhir bulan; jumlahnya di quantity). severity block = juga akan menolak tutup buku tahunnya bila dibiarkan, warn = peringatan. Butir piutang, hutang, atau uang muka Customer dengan historyOnly=true: selisihnya hanya ada per akhir bulan itu, hari ini saldonya sudah cocok (riwayat lama yang tidak bisa disusun ulang, atau salah catat yang sudah dikoreksi di bulan sesudahnya); jangan dikoreksi, dan bila hanya itu temuannya, pemeriksaannya warn. Dua belas bulan yang clean berarti fy_close_checklist tidak punya butir pemblokir baru. Transaksi bulan sesudahnya tidak menambah selisih di bulan ini; status dokumen (sudah ditagih, sudah diposting, sudah direkonsiliasi) dan historyOnly dibaca menurut keadaan sekarang.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -35357,7 +35357,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "settings",
-      "desc": "Mengubah jenis pengajuan (body lengkap seperti pembuatan). Pengajuan yang sudah ada tidak berubah jurnalnya; jenis nonaktif tidak bisa dipakai pengajuan baru.",
+      "desc": "Mengubah jenis pengajuan. code, name, dan kind selalu dikirim; field lain yang tidak dikirim tidak berubah, dan argumen kosongkan mengosongkan keterangan atau akun biaya default. Pengajuan yang sudah ada tidak berubah jurnalnya; jenis nonaktif tidak bisa dipakai pengajuan baru.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -35415,25 +35415,30 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Keterangan."
         },
         {
           "name": "defaultExpenseAccountId",
           "in": "body",
           "type": "string",
-          "required": false
+          "required": false,
+          "nullable": true,
+          "description": "Akun biaya default (akun detail aktif, bukan akun kontrol, pajak, atau register selain aset tetap)."
         },
         {
           "name": "requiresAttachment",
           "in": "body",
           "type": "boolean",
-          "required": false
+          "required": false,
+          "description": "Wajib lampiran saat submit."
         },
         {
           "name": "requiresSettlement",
           "in": "body",
           "type": "boolean",
-          "required": false
+          "required": false,
+          "description": "Wajib pertanggungjawaban setelah dibayar. CASH_ADVANCE/TRAVEL: selalu true; false ditolak."
         },
         {
           "name": "isActive",
@@ -35446,7 +35451,8 @@
           "name": "sortOrder",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "description": "Urutan tampil (0-9999)."
         }
       ],
       "output": {

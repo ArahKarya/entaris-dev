@@ -122,7 +122,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - **`payreq_settlement_preview`** adalah POST yang murni baca (tanpa simpan); aman dipanggil otomatis.
 - **Akun sistem Uang Muka Karyawan (1.5.6)** harus terpetakan, jika tidak pembayaran/pertanggungjawaban jenis uang muka gagal ("belum dipetakan").
 - **Hak `permAction` tool**: tool aksi pengaju sebenarnya terbuka bagi semua user login; field modul `payment_request` pada katalog hanya acuan batas AIRA. Lihat `accessNote` tiap tool.
-- **Jenis pengajuan** dibuat dengan `payreqtype_create`. Yang sudah dipakai tidak bisa dihapus (`payreqtype_delete`); nonaktifkan lewat `payreqtype_update`.
+- **Jenis pengajuan** dibuat dengan `payreqtype_create`. Yang sudah dipakai tidak bisa dihapus (`payreqtype_delete`); nonaktifkan lewat `payreqtype_update`, yang hanya mengubah field yang dikirim.
 - **Salah lampiran**: `payreq_attachment_delete` selama pengajuannya masih bisa diedit. **Pertanggungjawaban yang kurang**: atasan atau Keuangan mengembalikannya dengan `payreq_settlement_return` (alasan wajib).
 
 ### Peta istilah
@@ -2066,7 +2066,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 ### payreqtype_update
 
-**Ringkasan:** Mengubah jenis pengajuan (body lengkap seperti pembuatan). Pengajuan yang sudah ada tidak berubah jurnalnya; jenis nonaktif tidak bisa dipakai pengajuan baru.
+**Ringkasan:** Mengubah jenis pengajuan. code, name, dan kind selalu dikirim; field lain yang tidak dikirim tidak berubah, dan argumen kosongkan mengosongkan keterangan atau akun biaya default. Pengajuan yang sudah ada tidak berubah jurnalnya; jenis nonaktif tidak bisa dipakai pengajuan baru.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2083,11 +2083,13 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 | `name` | body | `string` | ya | Nama. |
 | `kind` | body | enum: `REIMBURSEMENT`, `VENDOR_PAYMENT`, `CASH_ADVANCE`, `TRAVEL`, `OTHER` | ya | Jenis rekaman (nilai valid mengikuti skema/endpoint). |
 | `description` | body | `string` | tidak | Keterangan. |
-| `defaultExpenseAccountId` | body | `string` | tidak |  |
-| `requiresAttachment` | body | `boolean` | tidak |  |
-| `requiresSettlement` | body | `boolean` | tidak |  |
+| `defaultExpenseAccountId` | body | `string` | tidak | Akun biaya default (akun detail aktif, bukan akun kontrol, pajak, atau register selain aset tetap). |
+| `requiresAttachment` | body | `boolean` | tidak | Wajib lampiran saat submit. |
+| `requiresSettlement` | body | `boolean` | tidak | Wajib pertanggungjawaban setelah dibayar. CASH_ADVANCE/TRAVEL: selalu true; false ditolak. |
 | `isActive` | body | `boolean` | tidak | Status aktif. |
-| `sortOrder` | body | `number` | tidak |  |
+| `sortOrder` | body | `number` | tidak | Urutan tampil (0-9999). |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["description"]`): `description`, `defaultExpenseAccountId`
 
 **Contoh pemanggilan**
 

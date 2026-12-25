@@ -112,7 +112,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - **`payreq_settlement_preview`** adalah POST yang murni baca (tanpa simpan); aman dipanggil otomatis.
 - **Akun sistem Uang Muka Karyawan (1.5.6)** harus terpetakan, jika tidak pembayaran/pertanggungjawaban jenis uang muka gagal ("belum dipetakan").
 - **Hak `permAction` tool**: tool aksi pengaju sebenarnya terbuka bagi semua user login; field modul `payment_request` pada katalog hanya acuan batas AIRA. Lihat `accessNote` tiap tool.
-- **Jenis pengajuan** dibuat dengan `payreqtype_create`. Yang sudah dipakai tidak bisa dihapus (`payreqtype_delete`); nonaktifkan lewat `payreqtype_update`.
+- **Jenis pengajuan** dibuat dengan `payreqtype_create`. Yang sudah dipakai tidak bisa dihapus (`payreqtype_delete`); nonaktifkan lewat `payreqtype_update`, yang hanya mengubah field yang dikirim.
 - **Salah lampiran**: `payreq_attachment_delete` selama pengajuannya masih bisa diedit. **Pertanggungjawaban yang kurang**: atasan atau Keuangan mengembalikannya dengan `payreq_settlement_return` (alasan wajib).
 
 ### Peta istilah

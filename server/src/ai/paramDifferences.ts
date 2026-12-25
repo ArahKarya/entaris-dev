@@ -63,7 +63,7 @@ const ACTION = 'isian sekali jalan dari sebuah tindakan, bukan kolom yang diubah
 export const NOT_CLEARABLE: Reasons = {
   ...Object.fromEntries([
     'crm_contact_update', 'do_update', 'ga_bld_update', 'ga_eqp_update', 'ga_veh_update', 'gmr_update', 'inq_update',
-    'inv_mov_update', 'payreq_settlement_save', 'payreq_update', 'payreqtype_update', 'po_update', 'prod_draft_update', 'prod_run_update',
+    'inv_mov_update', 'payreq_settlement_save', 'payreq_update', 'po_update', 'prod_draft_update', 'prod_run_update',
     'proforma_update', 'quot_update', 'set_company_update', 'so_update', 'tdn_update',
   ].map((name) => [name, REPLACES])),
   ...Object.fromEntries([
