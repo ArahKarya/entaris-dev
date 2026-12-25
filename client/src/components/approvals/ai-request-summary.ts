@@ -61,9 +61,10 @@ export const fieldValue = (value: string): string => labelOr('value', value, /^\
 export const exactRupiah = (value: string): string => formatRupiah(value, { decimals: Number.isInteger(Number(value)) ? 0 : 2 });
 
 /** Page of the record a request only points at, where its attachments and full content are. */
-export function sourcePath(tool: string | undefined, args: Record<string, unknown>): { to: string; key: 'paymentRequest' | 'cashBookDraft' } | null {
+export function sourcePath(tool: string | undefined, args: Record<string, unknown>): { to: string; key: 'paymentRequest' | 'cashBookDraft' | 'stockCountDraft' } | null {
   if (typeof args.id !== 'string' || !args.id) return null;
   const id = encodeURIComponent(args.id);
   if (tool === 'payreq_pay') return { to: `/payment-requests/${id}`, key: 'paymentRequest' };
+  if (tool?.startsWith('opn_draft_')) return { to: `/stock-opname?tab=drafts&draft=${id}`, key: 'stockCountDraft' };
   return tool === 'kas_draft_posting' ? { to: `/cash-book-drafts/${id}`, key: 'cashBookDraft' } : null;
 }

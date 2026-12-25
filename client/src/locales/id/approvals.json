@@ -315,7 +315,8 @@
     "attachmentCount_other": "{{count}} lampiran",
     "source": {
       "paymentRequest": "Buka pengajuan pembayaran",
-      "cashBookDraft": "Buka draf buku kas"
+      "cashBookDraft": "Buka draf buku kas",
+      "stockCountDraft": "Buka draf opname"
     },
     "listUnknown": "Nilai tidak diketahui. Buka Detail sebelum memutus.",
     "listWarnings_one": "{{count}} peringatan di Detail",
@@ -352,7 +353,8 @@
       "Surat Jalan": "Surat Jalan",
       "Pembayaran yang dikembalikan": "Pembayaran yang dikembalikan",
       "Pengajuan Pembayaran": "Pengajuan Pembayaran",
-      "Invoice yang mungkin sama": "Invoice yang mungkin sama"
+      "Invoice yang mungkin sama": "Invoice yang mungkin sama",
+      "Draf opname": "Draf opname"
     },
     "value": {
       "ya": "Ya",

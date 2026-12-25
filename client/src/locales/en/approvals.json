@@ -315,7 +315,8 @@
     "attachmentCount_other": "{{count}} attachments",
     "source": {
       "paymentRequest": "Open the payment request",
-      "cashBookDraft": "Open the cash book draft"
+      "cashBookDraft": "Open the cash book draft",
+      "stockCountDraft": "Open the count draft"
     },
     "listUnknown": "Value unknown. Open Details before deciding.",
     "listWarnings_one": "{{count}} warning in Details",
@@ -352,7 +353,8 @@
       "Surat Jalan": "Delivery Order",
       "Pembayaran yang dikembalikan": "Payment refunded",
       "Pengajuan Pembayaran": "Payment Request",
-      "Invoice yang mungkin sama": "Invoice that may be the same"
+      "Invoice yang mungkin sama": "Invoice that may be the same",
+      "Draf opname": "Count draft"
     },
     "value": {
       "ya": "Yes",

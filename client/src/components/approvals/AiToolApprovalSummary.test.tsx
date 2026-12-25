@@ -136,4 +136,10 @@ describe('AiToolApprovalSummary: what an approver reads', () => {
     expect(technical(root).open).toBe(true);
     expect(screen.getByRole('link', { name: 'Buka pengajuan pembayaran' })).toHaveAttribute('href', `/payment-requests/${ID}`);
   });
+
+  it('links to the stock count draft that would be posted', () => {
+    show('opn_draft_post', 'rupiah', { ...base, judul: 'Posting draf opname', total: '1000.00', rujukan: [{ jenis: 'Draf opname', nomor: 'DSO-1, versi 2, 3 baris' }], peringatan: [{ code: 'baris_orang_lain', message: 'x' }] });
+    expect(screen.getByRole('link', { name: 'Buka draf opname' })).toHaveAttribute('href', `/stock-opname?tab=drafts&draft=${ID}`);
+    expect(screen.getByText(/diisi atau diubah orang lain/)).toBeInTheDocument();
+  });
 });
