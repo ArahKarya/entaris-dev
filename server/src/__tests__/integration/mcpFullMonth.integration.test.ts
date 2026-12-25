@@ -22,6 +22,13 @@ vi.mock('../../lib/prisma', async () => {
   state.real = (await vi.importActual<typeof import('../../lib/prisma')>('../../lib/prisma')).prisma;
   return { prisma: txOrRealPrisma(state) };
 });
+// The daily summary goes to every super-admin of the database: no Telegram message leaves the test.
+vi.mock('../../services/telegramService', async (original) => ({
+  ...(await original<typeof import('../../services/telegramService')>()),
+  isPersonalTelegramOn: async () => false,
+  pushTelegram: async () => undefined,
+  pushTelegramToUser: async () => undefined,
+}));
 
 import '../../services/closeCheckPlugins';
 import { getTool } from '../../ai/registry';

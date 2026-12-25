@@ -4,14 +4,15 @@
  *   set -a && . ./.env && set +a && npm run mcp:load        (LOAD_AGENTS=4 LOAD_STEPS=20 LOAD_SCREENS=3)
  *
  * It copies the local database into a scratch one next to it, serves the real routes in this process on a
- * local port, and drops the copy at the end. Agents at level Langsung post journals and receipts of one
- * item, each receipt sent twice at once with one key, while people read and write through /api. It prints
- * how long the screen takes without and with the agents, and exits 1 when something was refused, recorded
- * twice or does not add up. The times are those of this laptop, not of an installation.
+ * local port, and drops the copy at the end, also after Ctrl-C or SIGTERM. Agents at level Langsung post
+ * journals and receipts of one item, each receipt sent twice at once with one key, while people read and
+ * write through /api. It prints how long the screen takes without and with the agents, and exits 1 when
+ * something was refused, recorded twice or does not add up. The times are those of this laptop, not of an
+ * installation.
  */
 import { execFileSync } from 'node:child_process';
 import { hasPgTools, psql, scratchDatabase } from '../src/__tests__/helpers/scratchDatabase';
-import type { McpHarness, McpToken, Person } from '../src/__tests__/helpers/mcpHarness';
+import type { McpAnswer, McpHarness, McpToken, Person } from '../src/__tests__/helpers/mcpHarness';
 import type { Tx } from '../src/__tests__/helpers/routeHarness';
 
 const YEAR = 2618;
@@ -50,6 +51,11 @@ interface World { mcp: McpHarness; agents: { person: Person; token: McpToken }[]
 const problems: string[] = [];
 const expectOk = (what: string, ok: boolean, body: unknown): void => { if (!ok) problems.push(`${what}: ${JSON.stringify(body).slice(0, 300)}`); };
 
+/** The second of two calls with one key gets the answer of the first, or is told that the first still runs. */
+const isRepeatOf = (first: McpAnswer | undefined, { body }: McpAnswer): boolean => (body.ok === true
+  ? body.replayed === true && !!first && body.data?.id === first.body.data?.id
+  : /idempotencyKey ini (sedang diproses|masih berjalan)/.test(body.error ?? ''));
+
 async function agentWork(w: World, times: Times, { person, token }: World['agents'][number], agent: number): Promise<void> {
   const as = { uid: person.userId, ch: 'cli' as const };
   const call = async (tool: string, args: Record<string, unknown> = {}) => {
@@ -66,8 +72,10 @@ async function agentWork(w: World, times: Times, { person, token }: World['agent
       items: [{ inventoryItemId: w.item, warehouseId: w.warehouse, itemName: 'Beban', quantity: QTY, unit: 'Kg', lockedUnitCost: 5_000 }],
     };
     const twice = await Promise.all([0, 1].map(() => timed(times, 'agen: gr_create', () => w.mcp.call(token, 'gr_create', receipt, as))));
-    // The second one gets the answer of the first, or is told that the first still runs.
-    expectOk('gr_create', twice.some((a) => a.body.ok === true && !a.body.replayed), twice.map((a) => a.body));
+    const first = twice.find((a) => a.body.ok === true && !a.body.replayed);
+    const second = twice.find((a) => a !== first)!;
+    expectOk('gr_create', !!first, twice.map((a) => a.body));
+    expectOk('gr_create, second of one key', isRepeatOf(first, second), second.body);
     await call('rpt_profit_loss', { startDate: `${YEAR}-01-01`, endDate: DAY });
   }
 }
@@ -116,6 +124,8 @@ async function prepare(db: Tx, mcp: McpHarness): Promise<World> {
   const { createPurchaseFlowWorld } = await import('../src/__tests__/helpers/purchaseFlowFixture');
   await h.resetAira(db);
   await db.mcpCallLog.deleteMany();
+  // A copied bot token would send real messages.
+  await db.telegramConfig.deleteMany();
   const flow = await createPurchaseFlowWorld(db, YEAR);
   const agents: World['agents'] = [];
   for (let i = 0; i < AGENTS; i += 1) {
@@ -161,6 +171,18 @@ async function main(): Promise<void> {
   if (!source || !['localhost', '127.0.0.1', '::1', '[::1]'].includes(new URL(source).hostname)) throw new Error('DATABASE_URL must point at a database on this machine');
   if (!hasPgTools) throw new Error('psql and pg_dump 16+ are needed');
   const scratch = scratchDatabase('entaris_beban');
+  // Without these a signal ends the process before `finally`, and the copy with all its data stays.
+  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) {
+    process.on(signal, () => {
+      try {
+        scratch.drop();
+      } catch (err) {
+        console.error(`could not drop ${scratch.name}: ${err instanceof Error ? err.message : err}`);
+      }
+      process.exit(code);
+    });
+  }
+  console.log(`scratch database ${scratch.name} (drop it by hand if this run is killed)`);
   scratch.create();
   try {
     const dump = execFileSync('pg_dump', ['--no-owner', '--no-privileges', source.replace(/\?.*$/, '')], { maxBuffer: 1024 ** 3 });
