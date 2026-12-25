@@ -134,7 +134,7 @@ export async function editDeliveryOrderInTx(
   // Customer may change on a standalone note, as long as the party is Customer/Both (same rule as
   // submit). Each line's Sales Order link is settled before any stock write.
   await assertCustomerChangeable(tx, oldDo, body.partyId);
-  const soLinks = await resolveSoLinksInTx(tx, oldDo.salesOrderId, body.items);
+  const soLinks = await resolveSoLinksInTx(tx, oldDo.salesOrderId, body.items, oldDo.items);
   const party = await tx.party.findUnique({ where: { id: body.partyId } });
   if (!party) throw new BusinessError('Data customer tidak ditemukan.');
   if (!party.isActive) throw new BusinessError('Customer sudah tidak aktif.');

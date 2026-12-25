@@ -23,11 +23,16 @@ export interface SoLinkLine {
  * instead of guessing (S-43: a guess counted both rice lines on the first SO line). A line of an
  * item the Sales Order does not have, or without an item, stays unlinked. A note without a Sales
  * Order takes no links.
+ *
+ * `currentLines` are the lines the edited note holds now. When none of them links the item (a legacy
+ * note whose lines lost their link under the old relink), the edit modal has no link to send back and
+ * no line picker, so the refusal points to cancel and re-create.
  */
 export async function resolveSoLinksInTx(
   tx: Tx,
   salesOrderId: string | null,
   lines: readonly SoLinkLine[],
+  currentLines: readonly Pick<SoLinkLine, 'inventoryItemId' | 'salesOrderItemId'>[] = [],
 ): Promise<(string | null)[]> {
   if (!salesOrderId) {
     const linked = lines.find((l) => l.salesOrderItemId);
@@ -65,8 +70,11 @@ export async function resolveSoLinksInTx(
     if (!itemId) return null;
     const candidates = soItems.filter((s) => s.inventoryItemId === itemId);
     if (candidates.length > 1) {
+      const linkKnown = currentLines.some((l) => l.inventoryItemId === itemId && l.salesOrderItemId);
       throw new BusinessError(
-        `Sales Order punya ${candidates.length} baris barang '${line.itemName}'. Pilih baris Sales Order untuk baris surat jalan ini.`,
+        linkKnown
+          ? `Sales Order punya ${candidates.length} baris barang '${line.itemName}'. Pilih baris Sales Order untuk baris surat jalan ini.`
+          : `Sales Order punya ${candidates.length} baris barang '${line.itemName}' dan baris surat jalan ini belum tertaut ke salah satunya. Batalkan surat jalan ini lalu buat ulang dari Sales Order.`,
         DELIVERY_ORDER_SO_LINE_AMBIGUOUS,
       );
     }

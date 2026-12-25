@@ -292,4 +292,5 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Baris Sales Order untuk '{0}' bukan milik Sales Order surat jalan ini.": "The Sales Order line for '{0}' does not belong to this Delivery Order's Sales Order.",
   "Barang baris '{0}' tidak sama dengan barang baris Sales Order yang dipilih.": "The item of line '{0}' does not match the item of the selected Sales Order line.",
   "Sales Order punya {0} baris barang '{1}'. Pilih baris Sales Order untuk baris surat jalan ini.": "The Sales Order has {0} lines of item '{1}'. Choose the Sales Order line for this Delivery Order line.",
+  "Sales Order punya {0} baris barang '{1}' dan baris surat jalan ini belum tertaut ke salah satunya. Batalkan surat jalan ini lalu buat ulang dari Sales Order.": "The Sales Order has {0} lines of item '{1}' and this Delivery Order line is not linked to one of them. Cancel this Delivery Order and create it again from the Sales Order.",
 };
