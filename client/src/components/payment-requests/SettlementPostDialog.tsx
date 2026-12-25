@@ -3,7 +3,7 @@
  * realization ≠ advance, and post one journal per expense month. The dated DR/CR preview comes from the server.
  */
 import { useMemo, useState } from 'react';
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -17,6 +17,7 @@ import { DateInput, Field } from '@/components/shared';
 import { AccountPicker, type AccountOption } from '@/components/fixed-assets/AccountPicker';
 import { apiError } from '@/components/fixed-assets/errors';
 import { PR_ENDPOINT, formatMoney, type PaymentRequestDetail, type SettlementPreview } from './payment-request';
+import { storeAnswer } from './requestAnswer';
 import { SettlementJournalsPreview } from './SettlementJournalsPreview';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
@@ -32,6 +33,7 @@ const today = () => new Date().toLocaleDateString('sv-SE');
 
 export function SettlementPostDialog({ request, expenseAccounts, cashAccounts, onClose, onPosted }: SettlementPostDialogProps) {
   const { t } = useTranslation('finance');
+  const qc = useQueryClient();
   const [settlementDate, setSettlementDate] = useState(today);
   const [accounts, setAccounts] = useState<Record<string, string>>(() =>
     Object.fromEntries(request.settlementLines.map((l) => [l.id, l.expenseAccountId ?? ''])),
@@ -67,8 +69,9 @@ export function SettlementPostDialog({ request, expenseAccounts, cashAccounts, o
         reference: reference.trim() || null,
         note: note.trim() || null,
       }, { idempotencyKey }),
-    onSuccess: () => {
+    onSuccess: async (res) => {
       toast.success(t('settlementPostDialog.posted'));
+      await storeAnswer(qc, request.id, res.data);
       onPosted();
     },
     onError: (e) => setError(apiError(e, t('settlementPostDialog.postFailed'))),

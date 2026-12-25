@@ -23,6 +23,7 @@ import { JournalPreview, type JournalPreviewLine } from '@/components/fixed-asse
 import { apiError } from '@/components/fixed-assets/errors';
 import { DuplicateBillNotice } from './DuplicateBillNotice';
 import { PR_ENDPOINT, duplicateBillAck, formatMoney, isAdvanceKind, type PaymentRequestDetail } from './payment-request';
+import { storeAnswer } from './requestAnswer';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface PayDialogProps {
@@ -81,8 +82,9 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
     mutationFn: () => api.post(`${PR_ENDPOINT}/${request!.id}/pay`, {
       cashAccountId, paymentDate, reference: reference.trim() || null, ...duplicateBillAck(duplicateBills, duplicateReason.trim()),
     }, { idempotencyKey }),
-    onSuccess: () => {
+    onSuccess: async (res) => {
       toast.success(t('payDialog.paid'));
+      await storeAnswer(qc, request!.id, res.data);
       onPaid();
     },
     onError: (e) => {

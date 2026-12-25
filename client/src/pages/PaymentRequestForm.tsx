@@ -22,6 +22,7 @@ import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker
 import { InvoicePaymentFields, PaysSwitch, type InvoiceTarget, type InvoiceTargetErrors } from '@/components/payment-requests/InvoicePayment';
 import { LinesEditor } from '@/components/payment-requests/LinesEditor';
 import { RequestLoadError } from '@/components/payment-requests/RequestLoadError';
+import { storeAnswer } from '@/components/payment-requests/requestAnswer';
 import { TravelLinesEditor } from '@/components/payment-requests/TravelLinesEditor';
 import { TravelSection } from '@/components/payment-requests/TravelSection';
 import { EMPTY_TRAVEL, validateTravelValue, type TravelErrors, type TravelValue } from '@/components/payment-requests/travel';
@@ -306,12 +307,13 @@ function PaymentRequestFormBody({
         await api.post(`${PR_ENDPOINT}/${savedId}/attachments`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
         setPending([]);
       }
-      const sent = submit ? await api.post<{ warnings?: string[] }>(`${PR_ENDPOINT}/${savedId}/submit`) : null;
-      return { savedId, submit, warnings: sent?.data?.warnings ?? [] };
+      const sent = submit ? await api.post<PaymentRequestDetail>(`${PR_ENDPOINT}/${savedId}/submit`) : null;
+      return { savedId, submit, answer: sent?.data };
     },
-    onSuccess: ({ savedId, submit, warnings }) => {
+    onSuccess: async ({ savedId, submit, answer }) => {
       toast.success(submit ? t('paymentRequestForm.toast.submitted') : t('paymentRequestForm.toast.draftSaved'));
-      warnings.forEach((w) => toast.warning(w));
+      answer?.warnings?.forEach((w) => toast.warning(w));
+      await storeAnswer(qc, savedId, answer);
       qc.invalidateQueries({ queryKey: ['payment-requests'] });
       navigate(`${PR_ENDPOINT}/${savedId}`);
     },
