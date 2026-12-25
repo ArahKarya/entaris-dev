@@ -380,6 +380,23 @@ d('An identical request that nobody can approve any more', () => {
     expect((await receive(renewed, 100, { memangKembar: true })).approvalId).not.toBe(ranOnce);
   }), 90_000);
 
+  it('still answers when it already ran and its value moved since; one that never ran does not', withWorld(standard, async (c) => {
+    const { tx, w } = c;
+    await seedStock(tx, { itemId: w.item.id, warehouseId: w.warehouse.id, qty: 100, avg: 5_000, date: day('01-05'), userId: w.userId });
+    const ask = async (quantity: number) => (await mcp.call(c.token, 'inv_mov_create', { itemId: w.item.id, warehouseId: w.warehouse.id, movementType: 'AdjustmentOut', quantity, date: day('02-01') })).body;
+    const [ran, neverRan] = [await ask(10), await ask(20)];
+    mcp.fault = { kind: 'lost', path: '/inventory/movements' };
+    expect((await decide(c, ran.approvalId)).body).toMatchObject({ code: 'AIRA_NEEDS_CHECK' });
+    expect((await decide(c, ran.approvalId, 'resolve-check', { outcome: 'belum_tercatat' })).body).toMatchObject({ status: 'Pending' });
+    await receiveGoods(tx, w, { day: day('01-20'), lines: [{ qty: 100, lockedUnitCost: 9_000 }] });
+
+    expect(await ask(10)).toMatchObject({ approvalId: ran.approvalId, sudah_diajukan: true, message: expect.stringContaining('sudah dijalankan') });
+    const again = await ask(20);
+    expect(again).not.toHaveProperty('sudah_diajukan');
+    expect(again.approvalId).not.toBe(neverRan.approvalId);
+    expect(await tx.stockMovement.count({ where: { itemId: w.item.id, movementType: 'AdjustmentOut' } })).toBe(1);
+  }), 90_000);
+
   it('still answers while it can be approved: with the option off a revoked token is only a warning', withWorld(standard, async (c) => {
     const first = (await receive(c, 100)).approvalId;
     await revoke(c);

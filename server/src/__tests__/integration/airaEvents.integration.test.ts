@@ -164,6 +164,17 @@ d('Which changes of a request make an event', () => {
     expect([await kinds(c, next), await kinds(c, old)]).toEqual([['kedaluwarsa'], ['diganti']]);
   }), 120_000);
 
+  it('the own press of its person (13.C2a): exactly one', world(async (c) => {
+    const direct = await airaAccountant(c.tx, 'direct');
+    await c.tx.airaSwitch.create({ data: { key: 'konfirmasi_sendiri', kind: 'pengaman', enabled: true } });
+    const { body } = await mcp.call(await mcpToken(direct), 'party_update', { id: c.w.supplierA.id, phone: `0${++phone}` });
+    expect(body).toMatchObject({ status: 'pending_approval', konfirmasi_sendiri: true });
+    const press = () => mcp.api(direct, 'POST', `/approvals/requests/${body.approvalId}/confirm`, { confirm_mode: 'self' });
+    expect((await press()).body).toMatchObject({ ok: true });
+    await press();
+    expect(await kinds(c, body.approvalId)).toEqual(['disetujui']);
+  }), 60_000);
+
   it('approval of a document: one event when it is posted, none when the posting is rolled back; none for a request from the screen', world(async (c) => {
     const { tx, w } = c;
     const stt = await receiveGoods(tx, w, { day: day('02-01'), lines: [{ qty: 100, lockedUnitCost: 5_000 }] });
