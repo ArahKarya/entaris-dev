@@ -107,6 +107,7 @@ export async function callRoute(
     status(code: number) { result.status = code; return res; },
     json(body: unknown) { result.body = body; ended = true; return res; },
     send(body: unknown) { result.body = body; ended = true; return res; },
+    end() { ended = true; return res; },
     setHeader() { return res; },
   };
   const headers = Object.fromEntries(Object.entries(opts.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));

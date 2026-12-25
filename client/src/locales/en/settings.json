@@ -601,6 +601,10 @@
           "title": "Employee advances match the General Ledger",
           "hint": "The employee advance balance in the General Ledger at year end differs from the advances per employee (payment requests and cash book). Correct it with a settlement or in the Cash Book; the System Check shows the details. Old differences are in the baseline."
         },
+        "reimbursement-payable-register": {
+          "title": "Employee reimbursement payable matches the General Ledger",
+          "hint": "The reimbursement payable balance in the General Ledger at year end differs from the approved reimbursements not paid yet. Correct it through Payment Requests; the System Check shows the details. Old differences are in the baseline."
+        },
         "recurring-backlog": {
           "title": "Recurring transactions not posted",
           "hint": "These due dates in this year have no journal yet. Post them with Catch up in Recurring Transactions, or switch the template off."

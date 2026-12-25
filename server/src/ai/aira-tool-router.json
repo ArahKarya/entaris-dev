@@ -867,7 +867,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Menghapus permanen satu log servis (ditolak bila sudah dijurnal). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM.",
+      "desc": "Menghapus permanen satu log servis yang belum diposting. Log yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM (eambill_cancel). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -903,7 +903,7 @@
       "postingEffect": "Tidak ada jurnal. Menghapus data servis dan tagihan EAM terkait yang belum diposting.",
       "confirm_template": "HAPUS log servis {sid} kendaraan {id}. Setujui?",
       "errors": [
-        "400: Service log sudah diposting ke jurnal"
+        "409: GA_BILL_POSTED: log sudah terjurnal/berfaktur; batalkan dulu tagihannya di Tagihan EAM (eambill_cancel)"
       ]
     },
     {
@@ -967,7 +967,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Menghapus permanen record pajak kendaraan. PERHATIAN: kode tidak memeriksa apakah record sudah terjurnal/berfaktur sebelum menghapus.",
+      "desc": "Menghapus permanen record pajak kendaraan yang belum diposting. Record yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM. Pajak PAID yang dicatat manual di keuangan juga ditolak (409 GA_TAX_PAID_MANUALLY).",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -1002,7 +1002,7 @@
       "level": 2,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Menghapus record pajak (dan tagihannya dari antrian EAM); jurnal/faktur yang sudah terbit TIDAK dibatalkan otomatis.",
+      "postingEffect": "Tidak ada efek GL. Menghapus record pajak dan tagihannya dari antrian EAM; tagihan yang sudah diposting ditolak.",
       "confirm_template": "HAPUS data pajak {tid} kendaraan {id}. Setujui?",
       "prerequisites": [
         "Pastikan record belum diposting di Pengajuan Pembayaran > Tagihan EAM."
@@ -15031,7 +15031,8 @@
       "postingEffect": "Tidak ada efek GL; stok yang sudah diterima via receive tetap ada (tidak di-reverse).",
       "confirm_template": "BATALKAN MR {id}. Setujui?",
       "errors": [
-        "Tidak bisa membatalkan MR berstatus REJECTED/CANCELLED/FULFILLED/PAID."
+        "Tidak bisa membatalkan MR berstatus REJECTED/CANCELLED/FULFILLED/PAID.",
+        "409: GA_BILL_POSTED: MR sudah diposting; batalkan dulu tagihannya di Tagihan EAM."
       ]
     },
     {
@@ -15112,6 +15113,7 @@
       "confirm_template": "Update pengadaan item {itemId} MR {id}: vendor {vendorName}, harga {unitPrice}. Setujui?",
       "errors": [
         "Tidak bisa mengubah procurement pada MR REJECTED/CANCELLED.",
+        "409: GA_BILL_POSTED: harga satuan tidak bisa diubah setelah MR diposting; batalkan dulu tagihannya di Tagihan EAM.",
         "RECEIVED hanya lewat receive."
       ],
       "related": [
@@ -15620,7 +15622,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Ditolak bila log sudah punya jurnal aktif untuk field tanggal/biaya/deskripsi.",
+      "desc": "Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Log yang sudah terjurnal/berfaktur: tanggal, biaya, dan deskripsi tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; nilai yang sama boleh dikirim ulang.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -15712,7 +15714,7 @@
       "postingEffect": "Tidak ada efek GL. Mengubah biaya mengubah nilai tagihan di antrian Tagihan EAM bila belum diposting.",
       "confirm_template": "Ubah log servis {sid} kendaraan {id}. Setujui?",
       "errors": [
-        "400: Service log sudah diposting ke jurnal — batalkan jurnal dulu"
+        "409: GA_BILL_POSTED: log sudah terjurnal/berfaktur; batalkan dulu tagihannya di Tagihan EAM (eambill_cancel)"
       ]
     },
     {
@@ -15720,7 +15722,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Mengubah data pajak kendaraan. Status record yang sudah IN_PROCESS/terjurnal/berfaktur tidak boleh diturunkan (409).",
+      "desc": "Mengubah data pajak kendaraan. Record yang sudah terjurnal/berfaktur: jenis, tahun, nominal, tanggal bayar, dan status tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; catatan, jatuh tempo, dan dokumen tetap bisa. Pajak PAID yang dicatat manual di keuangan juga begitu (409 GA_TAX_PAID_MANUALLY, dikoreksi di keuangan). Status IN_PROCESS tidak bisa diubah (409). Status yang tidak dikirim tidak berubah.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -15834,7 +15836,7 @@
       "postingEffect": "Tidak ada jurnal GL. Mengubah nominal memengaruhi tagihan di antrian EAM bila belum diposting.",
       "confirm_template": "Ubah data pajak {tid} kendaraan {id}. Setujui?",
       "errors": [
-        "409: Status tidak bisa diubah — sudah terjurnal / berfaktur / di antrian Tagihan"
+        "409: GA_BILL_POSTED (sudah terjurnal/berfaktur), GA_TAX_PAID_MANUALLY (PAID dan dicatat manual di keuangan), atau status masih IN_PROCESS di antrian Tagihan EAM"
       ]
     },
     {
@@ -18942,7 +18944,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "settings",
-      "desc": "Daftar cek tutup buku satu tahun buku (pratinjau, tidak mengubah data): butir yang memblokir tutup buku (block) dan yang hanya peringatan (warn), per pemeriksaan. Pemeriksaan bawaan: prev-year-open (tahun buku sebelumnya masih terbuka, block), drafts-ledger (jurnal/invoice/pembayaran Draft bertanggal di tahun ini, block), drafts-other (draft buku kas, draft produksi, transfer stok, stok opname Draft, dan draf hitungan opname DSO yang terbuka, warn), depreciation-unposted (penyusutan aset aktif bulan-bulan tahun ini belum diposting, block), ledger-balanced (baris ledger aktif per dokumen tidak seimbang, block), ale-vs-journal (baris ledger tidak sama dengan baris jurnal per jurnal dan akun, block), non-journal-ale-duplicate (dokumen yang punya baris ledger sendiri di samping jurnalnya sendiri di tahun buku yang sama (JV-<nomor> atau jurnal pembayarannya) sehingga laba tahun itu terhitung dua kali, butir berkunci <tipe>:<id>@<id tahun buku>, block; baris yang hanya mirip baris jurnal lain dengan nominal sama hanya dilaporkan di Pemeriksaan Sistem dan audit ledger), legacy-stt-cancel (STT yang dibatalkan dengan cara lama: jurnal asli Cancelled di samping JV-<STT>-CXL dan belum dipasangkan, kelas A/B/C/REVIEW, butir berkunci GoodsReceipt:<id>, warn; dibereskan dengan skrip e1-stt-cancel-model atas persetujuan akuntan), system-accounts (Laba Tahun Berjalan / Laba Ditahan belum dipetakan, block), do-uninvoiced (surat jalan Submitted s.d. akhir tahun yang belum ditagih, warn). Pemeriksaan tambahan: ar-subledger (Piutang di Buku Besar vs sisa tagihan invoice + saldo awal piutang per Customer, block), customer-deposit-subledger (Uang Muka Customer di Buku Besar vs sisa uang muka per Customer, block), dan ap-subledger (Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier, block); ketiganya memakai saldo hari ini, hanya untuk mitra yang punya baris ledger atau dokumen (invoice, uang muka, pemakaian uang muka) di tahun itu, butir berkunci Party:<id> atau Party:none:<id tahun buku> (baris tanpa party bertanggal di tahun itu). Lalu inventory-vs-gl (saldo akun persediaan di Buku Besar per akhir tahun vs nilai buku persediaan, Surat Jalan yang belum ditagih per akhir tahun diperhitungkan, butir berkunci Account:<id akun>, block; bila akun persediaan dipindah (remap INVENTORY atau ganti akun item) sesudah akhir tahun, yang memblokir hanya butir Total:<id tahun buku>) dan inventory-vs-gl-notes (warn: angka per akun yang tidak tepat karena pemindahan akun itu, atau akun yang nilai persediaannya tidak tersedia sebelum tanggal nilai awal buku nilai, tanpa nominal). Lalu tiga cek register per hari terakhir tahun itu, sehingga transaksi tahun berikutnya yang sudah diposting tidak dihitung, block, butir berkunci Account:<id akun>: fixed-asset-register (akun aset tetap dan akumulasi penyusutan di Buku Besar vs register aset), guarantee-register (uang jaminan vs jaminan yang belum kembali), employee-advance-register (uang muka karyawan vs uang muka per karyawan); rinciannya lewat hc_run (saldo hari ini), pg_summary dan payreq_advances_ledger dengan asOf akhir tahun. Dua peringatan (warn): recurring-backlog (jatuh tempo template jurnal berulang aktif di tahun itu yang belum punya jurnal) dan expense-cutoff (reimbursement atau pertanggungjawaban uang muka bertanggal belanja di tahun itu yang dibebankan di tahun lain atau belum dibebankan; amount = bagian itu, butir berkunci PaymentRequest:<id>). Selisih ledger lama yang tercatat di baseline dengan nominal yang sama ditandai baselined dan tidak memblokir; untuk ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl, dan ketiga cek register selisih bertanda sama yang tidak lebih besar dari baseline juga baselined (Total: terhadap jumlah baseline per akun).",
+      "desc": "Daftar cek tutup buku satu tahun buku (pratinjau, tidak mengubah data): butir yang memblokir tutup buku (block) dan yang hanya peringatan (warn), per pemeriksaan. Pemeriksaan bawaan: prev-year-open (tahun buku sebelumnya masih terbuka, block), drafts-ledger (jurnal/invoice/pembayaran Draft bertanggal di tahun ini, block), drafts-other (draft buku kas, draft produksi, transfer stok, stok opname Draft, dan draf hitungan opname DSO yang terbuka, warn), depreciation-unposted (penyusutan aset aktif bulan-bulan tahun ini belum diposting, block), ledger-balanced (baris ledger aktif per dokumen tidak seimbang, block), ale-vs-journal (baris ledger tidak sama dengan baris jurnal per jurnal dan akun, block), non-journal-ale-duplicate (dokumen yang punya baris ledger sendiri di samping jurnalnya sendiri di tahun buku yang sama (JV-<nomor> atau jurnal pembayarannya) sehingga laba tahun itu terhitung dua kali, butir berkunci <tipe>:<id>@<id tahun buku>, block; baris yang hanya mirip baris jurnal lain dengan nominal sama hanya dilaporkan di Pemeriksaan Sistem dan audit ledger), legacy-stt-cancel (STT yang dibatalkan dengan cara lama: jurnal asli Cancelled di samping JV-<STT>-CXL dan belum dipasangkan, kelas A/B/C/REVIEW, butir berkunci GoodsReceipt:<id>, warn; dibereskan dengan skrip e1-stt-cancel-model atas persetujuan akuntan), system-accounts (Laba Tahun Berjalan / Laba Ditahan belum dipetakan, block), do-uninvoiced (surat jalan Submitted s.d. akhir tahun yang belum ditagih, warn). Pemeriksaan tambahan: ar-subledger (Piutang di Buku Besar vs sisa tagihan invoice + saldo awal piutang per Customer, block), customer-deposit-subledger (Uang Muka Customer di Buku Besar vs sisa uang muka per Customer, block), dan ap-subledger (Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier, block); ketiganya memakai saldo hari ini, hanya untuk mitra yang punya baris ledger atau dokumen (invoice, uang muka, pemakaian uang muka) di tahun itu, butir berkunci Party:<id> atau Party:none:<id tahun buku> (baris tanpa party bertanggal di tahun itu). Lalu inventory-vs-gl (saldo akun persediaan di Buku Besar per akhir tahun vs nilai buku persediaan, Surat Jalan yang belum ditagih per akhir tahun diperhitungkan, butir berkunci Account:<id akun>, block; bila akun persediaan dipindah (remap INVENTORY atau ganti akun item) sesudah akhir tahun, yang memblokir hanya butir Total:<id tahun buku>) dan inventory-vs-gl-notes (warn: angka per akun yang tidak tepat karena pemindahan akun itu, atau akun yang nilai persediaannya tidak tersedia sebelum tanggal nilai awal buku nilai, tanpa nominal). Lalu empat cek register per hari terakhir tahun itu, sehingga transaksi tahun berikutnya yang sudah diposting tidak dihitung, block, butir berkunci Account:<id akun>: fixed-asset-register (akun aset tetap dan akumulasi penyusutan di Buku Besar vs register aset), guarantee-register (uang jaminan vs jaminan yang belum kembali), employee-advance-register (uang muka karyawan vs uang muka per karyawan), reimbursement-payable-register (hutang reimburse karyawan, kredit dikurangi debit, vs reimbursement disetujui yang belum dibayar); rinciannya lewat hc_run (saldo hari ini), pg_summary dan payreq_advances_ledger dengan asOf akhir tahun. Dua peringatan (warn): recurring-backlog (jatuh tempo template jurnal berulang aktif di tahun itu yang belum punya jurnal) dan expense-cutoff (reimbursement atau pertanggungjawaban uang muka bertanggal belanja di tahun itu yang dibebankan di tahun lain atau belum dibebankan; amount = bagian itu, butir berkunci PaymentRequest:<id>). Selisih ledger lama yang tercatat di baseline dengan nominal yang sama ditandai baselined dan tidak memblokir; untuk ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl, dan keempat cek register selisih bertanda sama yang tidak lebih besar dari baseline juga baselined (Total: terhadap jumlah baseline per akun).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -20644,10 +20646,12 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada efek GL/stok; aset, foto (file fisik), dan QR dihapus permanen. File foto dihapus sebelum baris DB sehingga kegagalan relasi bisa meninggalkan foto hilang.",
+      "postingEffect": "Tidak ada efek GL/stok; aset, foto (file fisik), dan QR dihapus permanen, juga pajak dan service log yang belum diposting. File foto dihapus setelah baris DB terhapus.",
       "confirm_template": "HAPUS PERMANEN {ids} aset. Setujui?",
       "errors": [
         "400: ids kosong / >200.",
+        "409: GA_BILL_POSTED: aset punya pajak atau service log yang sudah diposting; batalkan dulu tagihannya di Tagihan EAM.",
+        "409: GA_TAX_PAID_MANUALLY: aset punya pajak PAID yang dicatat manual di keuangan; ubah status asetnya saja.",
         "500: aset masih dirujuk data lain (batasan relasi)."
       ]
     },
@@ -26240,9 +26244,9 @@
       "draftCapable": false,
       "postingEffect": "Void jurnal / pembatalan faktur pembelian yang dibuat saat posting; saldo akun kembali. Faktur yang sudah dibayar tidak dapat dibatalkan sebelum pembayaran dibatalkan.",
       "confirm_template": "BATALKAN posting Tagihan EAM {kind} {id}?",
-      "accessNote": "Hanya Keuangan: izin payment_request edit pada seluruh endpoint /payment-requests/eam. Membatalkan faktur pembelian service log juga butuh capability doc.cancel (sama dengan batal faktur di modul Pembelian).",
+      "accessNote": "Hanya Keuangan: izin payment_request edit pada seluruh endpoint /payment-requests/eam. Membatalkan faktur pembelian tagihan (semua jenis) juga butuh capability doc.cancel (sama dengan batal faktur di modul Pembelian).",
       "errors": [
-        "403 GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN: SERVICE_LOG yang ditagih lewat faktur pembelian, pengguna tanpa doc.cancel",
+        "403 GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN: tagihan jenis apa pun yang ditagih lewat faktur pembelian, pengguna tanpa doc.cancel",
         "400: tagihan belum diposting",
         "400: faktur sudah dibayar (sebagian/lunas, ada alokasi pembayaran atau alokasi uang muka aktif)",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
@@ -26309,14 +26313,14 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Akun beban (default per jenis bila kosong)."
+          "description": "Akun beban atau biaya dibayar dimuka (coa_flat rule=purchase_line); SERVICE_LOG JOURNAL hanya akun beban. Default per jenis bila kosong."
         },
         {
           "name": "creditAccountId",
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Akun kas/bank (hanya JOURNAL)."
+          "description": "Akun kas/bank yang dipetakan ke peran CASH di Akun Sistem (coa_flat rule=payment_account); hanya JOURNAL. Kosong = akun CASH pertama."
         },
         {
           "name": "partyId",
@@ -26377,11 +26381,12 @@
         "400: akun debit = akun kredit",
         "400: vendor wajib untuk PURCHASE_INVOICE",
         "400: sudah diposting",
+        "409 GA_TAX_PAID_MANUALLY: pajak PAID yang dicatat manual di keuangan; memposting lagi menggandakan beban",
         "400 ACCOUNT_MAPPING_MISSING: peran AP (PURCHASE_INVOICE) atau CASH (JOURNAL tanpa akun sumber) belum dipetakan di Akun Sistem",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 PARTY_TYPE_MISMATCH: vendor PURCHASE_INVOICE bertipe Customer tidak punya sisi Hutang; pilih Supplier atau Both",
-        "400 ACCOUNT_ROOT_TYPE: SERVICE_LOG JOURNAL dengan akun debit bukan akun beban (EXPENSE)",
-        "400 ACCOUNT_ROLE_REQUIRED: SERVICE_LOG JOURNAL dengan akun kredit yang tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem",
+        "400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND / PURCHASE_LINE_INVENTORY: accountId bukan akun beban atau biaya dibayar dimuka yang aktif dan rinci. Aset tetap, akumulasi penyusutan, uang jaminan, uang muka, hutang reimburse, pajak, dan akun kontrol ditolak; pilih dari coa_flat rule=purchase_line. SERVICE_LOG JOURNAL hanya akun beban (EXPENSE)",
+        "400 ACCOUNT_ROLE_REQUIRED: JOURNAL dengan creditAccountId yang tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem; pilih dari coa_flat rule=payment_account",
         "400 GA_VEHICLE_JOURNAL_VALUE_FIXED: SERVICE_LOG JOURNAL dengan amount/date selain biaya/tanggal service log; ubah service log-nya atau pakai PURCHASE_INVOICE"
       ],
       "related": [
@@ -32459,7 +32464,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_documents",
-      "desc": "Mengubah metadata dokumen. PERHATIAN: field opsional yang tidak dikirim (aset, penerbit, nomor, tanggal berlaku, tanggal kedaluwarsa) akan di-NULL-kan; kirim ulang nilai yang dipertahankan.",
+      "desc": "Mengubah metadata dokumen (partial). Hanya field yang dikirim yang berubah; argumen kosongkan mengosongkan aset, penerbit, nomor, tanggal berlaku, atau tanggal kedaluwarsa.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -32490,7 +32495,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Kode dokumen; kosongkan agar dibuat otomatis (TIPE-TAHUN-0001)."
+          "description": "Kode dokumen; kosong = tidak diubah."
         },
         {
           "name": "title",
@@ -32511,6 +32516,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "ID aset terkait (opsional)."
         },
         {
@@ -32518,6 +32524,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Penerbit dokumen."
         },
         {
@@ -32525,6 +32532,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Nomor dokumen dari penerbit."
         },
         {
@@ -32532,6 +32540,7 @@
           "in": "body",
           "type": "date",
           "required": false,
+          "nullable": true,
           "description": "Tanggal berlaku (YYYY-MM-DD)."
         },
         {
@@ -32539,6 +32548,7 @@
           "in": "body",
           "type": "date",
           "required": false,
+          "nullable": true,
           "description": "Tanggal kedaluwarsa (YYYY-MM-DD)."
         },
         {
@@ -32893,7 +32903,7 @@
           "in": "body",
           "type": "boolean",
           "required": false,
-          "description": "Status aktif; default true."
+          "description": "Status aktif."
         },
         {
           "name": "customFieldsSchema",
@@ -32971,7 +32981,7 @@
           "in": "body",
           "type": "boolean",
           "required": false,
-          "description": "Status aktif; default true."
+          "description": "Status aktif."
         },
         {
           "name": "address",
@@ -33043,7 +33053,7 @@
           "in": "body",
           "type": "boolean",
           "required": false,
-          "description": "Status aktif; default true."
+          "description": "Status aktif."
         },
         {
           "name": "branchId",
@@ -33115,13 +33125,14 @@
           "in": "body",
           "type": "boolean",
           "required": false,
-          "description": "Status aktif; default true."
+          "description": "Status aktif."
         },
         {
           "name": "category",
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Pengelompokan bebas tipe dokumen."
         },
         {

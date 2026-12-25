@@ -189,8 +189,7 @@ d('GA vehicle service log writers racing each other (E7-R6)', () => {
       holder.release();
       await holder.done;
       const res = await patch;
-      expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/sudah diposting ke jurnal/);
+      expect([res.status, res.body.code]).toEqual([409, 'GA_BILL_POSTED']);
       const log = await prisma.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: f.logId } });
       expect(Number(log.biaya)).toBe(BIAYA);
     } finally {
@@ -209,8 +208,7 @@ d('GA vehicle service log writers racing each other (E7-R6)', () => {
       holder.release();
       await holder.done;
       const res = await del;
-      expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/sudah diposting ke jurnal/);
+      expect([res.status, res.body.code]).toEqual([409, 'GA_BILL_POSTED']);
       expect(await prisma.gaVehicleServiceLog.count({ where: { id: f.logId } })).toBe(1);
     } finally {
       await f.cleanup();

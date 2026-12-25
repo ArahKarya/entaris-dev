@@ -24,6 +24,7 @@ export const TIRE_STATUS_LABELS: Record<string, string> = labelMap(TIRE_STATUSES
 
 export const TAX_TYPES = ['STNK_TAHUNAN', 'STNK_5_TAHUNAN', 'KIR', 'PAJAK_KENDARAAN'] as const;
 export const TAX_TYPE_LABELS: Record<string, string> = labelMap(TAX_TYPES, 'vehicle.taxType');
+/** Statuses a user may choose; PAID comes from the EAM bill payment or from finance. */
 export const TAX_STATUSES = ['ACTIVE', 'EXPIRED', 'IN_PROCESS'] as const;
 
 export const INSURANCE_TYPES = ['ALL_RISK', 'TLO', 'KECELAKAAN_DIRI', 'LAINNYA'] as const;
@@ -32,7 +33,7 @@ export const INSURANCE_STATUSES = ['ACTIVE', 'EXPIRED', 'CANCELLED'] as const;
 
 /** Labels for the generic status values used by the forms (registry labels in lib/status). */
 export const RECORD_STATUS_LABELS: Record<string, string> = labelMap(
-  ['ACTIVE', 'EXPIRED', 'IN_PROCESS', 'CANCELLED'],
+  ['ACTIVE', 'EXPIRED', 'IN_PROCESS', 'CANCELLED', 'PAID'],
   'vehicle.recordStatus',
 );
 

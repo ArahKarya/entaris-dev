@@ -178,7 +178,7 @@ d('payment split accounts (PR-8.P1)', () => {
       ]));
       // A control account is never an expense/revenue account, so the root type check refuses it first.
       expect(err?.code).toBe(ACCOUNT_ROOT_TYPE);
-      expect(err?.message).toMatch(/^Akun split pembayaran: akun .* bertipe LIABILITY, seharusnya EXPENSE\/REVENUE\.$/);
+      expect(err?.message).toMatch(/^Akun split pembayaran: akun .* bertipe LIABILITY, seharusnya EXPENSE\/REVENUE atau akun yang dipetakan sebagai Kas & Bank di Akun Sistem\.$/);
       await assertArApClean(tx, [w.supplierA.id]);
     });
   });

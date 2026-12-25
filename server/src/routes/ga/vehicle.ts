@@ -15,7 +15,6 @@ import { humanOnlyWhen } from '../../middleware/humanOnly';
 import {
   assertCanPostVehicleJournal,
   cancelVehicleServiceJournalInTx,
-  lockServiceLog,
   postVehicleServiceJournalInTx,
 } from '../../services/gaVehicleServiceJournal';
 import {
@@ -29,9 +28,13 @@ import {
 import { dueBoundaries } from '../../services/projectGuaranteeList';
 import { bumpVehicleOdometer } from '../../services/gaVehicleOdometer';
 import { effectiveTaxCost } from '../../services/gaVehicleTaxCost';
+import { deleteServiceLogInTx, updateServiceLogInTx } from '../../services/gaVehicleServiceLogEdit';
+import { deleteVehicleTaxInTx, updateVehicleTaxInTx } from '../../services/gaVehicleTaxEdit';
+import { approveServiceRequestInTx, cancelServiceRequestInTx, rejectServiceRequestInTx } from '../../services/gaVehicleServiceRequest';
+import { approveTaxRequestInTx, cancelTaxRequestInTx, rejectTaxRequestInTx } from '../../services/gaVehicleTaxRequest';
 import { parseListPaging } from '../../utils/listQuery';
 import { validateBody } from '../../utils/validate';
-import { handleRouteError, BusinessError } from '../../utils/errors';
+import { handleRouteError } from '../../utils/errors';
 
 const router = Router();
 
@@ -125,6 +128,13 @@ const VehicleTaxSchema = z.object({
   notes: z.string().optional().nullable(),
 });
 
+// The update schemas have no status default (partial() keeps it): an edit that does not send a status
+// keeps the current one. A tax also accepts PAID because the edit form sends back the current status;
+// only the bill queue sets it (gaVehicleTaxEdit.ts).
+const VehicleTaxUpdateSchema = VehicleTaxSchema.partial().extend({
+  status: z.enum([...VEHICLE_TAX_STATUSES, 'PAID']).optional(),
+});
+
 const VehicleTaxRequestSchema = z.object({
   type: z.enum(VEHICLE_TAX_TYPES),
   periodYear: z.number().int().min(2000).max(2100),
@@ -146,6 +156,8 @@ const VehicleInsuranceSchema = z.object({
   documentId: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
 });
+
+const VehicleInsuranceUpdateSchema = VehicleInsuranceSchema.partial().extend({ status: z.enum(VEHICLE_INSURANCE_STATUSES).optional() });
 
 const VehicleFuelLogSchema = z.object({
   tanggal: z.string().min(1, 'Tanggal wajib diisi.'),
@@ -273,6 +285,8 @@ const VehicleIncidentSchema = z.object({
   insuranceClaimNo: z.string().max(100).optional().nullable(),
 });
 
+const VehicleIncidentUpdateSchema = VehicleIncidentSchema.partial().extend({ status: z.enum(VEHICLE_INCIDENT_STATUSES).optional() });
+
 // Tire & Oil schemas
 const TIRE_POSITIONS = [
   'DEPAN_KIRI', 'DEPAN_KANAN', 'BELAKANG_KIRI', 'BELAKANG_KANAN',
@@ -291,6 +305,8 @@ const VehicleTireSchema = z.object({
   notes: z.string().optional().nullable(),
   status: z.enum(TIRE_STATUSES).default('ACTIVE'),
 });
+
+const VehicleTireUpdateSchema = VehicleTireSchema.partial().extend({ status: z.enum(TIRE_STATUSES).optional() });
 
 const VehicleOilLogSchema = z.object({
   tanggal: z.string().min(1, 'Tanggal wajib diisi.'),
@@ -456,42 +472,14 @@ router.delete('/assets/:id/services/:sid/journal', async (req: AuthRequest, res)
   }
 });
 
-/** Locks the log and reads its journal link under the lock; a post racing the edit runs before or after it. */
-async function lockedServiceLog(tx: Prisma.TransactionClient, sid: string) {
-  await lockServiceLog(tx, sid);
-  const log = await tx.gaVehicleServiceLog.findUnique({ where: { id: sid }, select: { journalEntryId: true } });
-  if (!log) throw new BusinessError('Service log tidak ditemukan.');
-  return log;
-}
-
 router.patch('/assets/:id/services/:sid', async (req, res) => {
   const input = validateBody(VehicleServiceLogSchema.partial(), req.body, res);
   if (!input) return;
 
-  const data: Prisma.GaVehicleServiceLogUpdateInput = {};
-  if (input.tanggal) data.tanggal = new Date(input.tanggal);
-  if (input.odometer !== undefined) data.odometer = input.odometer ?? null;
-  if (input.jenisService) data.jenisService = input.jenisService;
-  if (input.deskripsi) data.deskripsi = input.deskripsi;
-  if (input.bengkel !== undefined) data.bengkel = input.bengkel ?? null;
-  if (input.biaya !== undefined) {
-    data.biaya = input.biaya != null ? new Prisma.Decimal(input.biaya) : null;
-  }
-  const touchesGl = input.biaya !== undefined || input.tanggal !== undefined || input.deskripsi !== undefined;
-
   try {
-    const sid = String(req.params.sid);
-    const updated = await prisma.$transaction(async (tx) => {
-      // Guard: log yang sudah punya jurnal aktif tidak boleh diubah nilainya —
-      // GL akan desync. Batalkan jurnalnya dulu lewat DELETE .../journal.
-      const existing = await lockedServiceLog(tx, sid);
-      if (existing.journalEntryId && touchesGl) {
-        throw new BusinessError(
-          'Service log ini sudah diposting ke jurnal. Batalkan jurnalnya dulu sebelum mengubah biaya/tanggal/deskripsi.',
-        );
-      }
-      return tx.gaVehicleServiceLog.update({ where: { id: sid }, data });
-    }, { timeout: 20000 });
+    const updated = await prisma.$transaction(
+      (tx) => updateServiceLogInTx(tx, String(req.params.sid), input), { timeout: 20000 },
+    );
     return res.json(updated);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/services/:sid', 'Gagal update service log.');
@@ -500,16 +488,7 @@ router.patch('/assets/:id/services/:sid', async (req, res) => {
 
 router.delete('/assets/:id/services/:sid', async (req, res) => {
   try {
-    const sid = String(req.params.sid);
-    await prisma.$transaction(async (tx) => {
-      const existing = await lockedServiceLog(tx, sid);
-      if (existing.journalEntryId) {
-        throw new BusinessError(
-          'Service log ini sudah diposting ke jurnal. Batalkan jurnalnya dulu sebelum menghapus log.',
-        );
-      }
-      await tx.gaVehicleServiceLog.delete({ where: { id: sid } });
-    }, { timeout: 20000 });
+    await prisma.$transaction((tx) => deleteServiceLogInTx(tx, String(req.params.sid)), { timeout: 20000 });
     return res.status(204).end();
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/vehicle/assets/:id/services/:sid', 'Gagal hapus service log.');
@@ -517,38 +496,6 @@ router.delete('/assets/:id/services/:sid', async (req, res) => {
 });
 
 // Service requests with an approval flow
-
-// Auto Work Order dari pengajuan servis
-/** Generate next WO code WO-YYYY-NNNN (advisory lock sama dgn maintenance.ts). */
-async function generateWorkOrderCodeTx(tx: Prisma.TransactionClient): Promise<string> {
-  const year = new Date().getFullYear();
-  const prefix = `WO-${year}-`;
-  const lockKey = 0xa70000 + (year - 2000);
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${lockKey})`;
-
-  const latest = await tx.gaWorkOrder.findFirst({
-    where: { code: { startsWith: prefix } },
-    orderBy: { code: 'desc' },
-    select: { code: true },
-  });
-  const lastSeq = latest ? parseInt(latest.code.slice(prefix.length), 10) : 0;
-  const next = Number.isFinite(lastSeq) ? lastSeq + 1 : 1;
-  return `${prefix}${String(next).padStart(4, '0')}`;
-}
-
-const SERVICE_TYPE_LABEL: Record<string, string> = {
-  OLI: 'Ganti Oli',
-  TUNE_UP: 'Tune Up',
-  SERVIS_BERKALA: 'Servis Berkala',
-  PERBAIKAN: 'Perbaikan',
-  GANTI_BAN: 'Ganti Ban',
-  ELEKTRIKAL: 'Perbaikan Elektrikal',
-  AC: 'Servis AC',
-  LAINNYA: 'Servis Lainnya',
-};
-
-/** Servis rutin = PREVENTIVE, sisanya CORRECTIVE. */
-const PREVENTIVE_SERVICE_TYPES = new Set(['OLI', 'TUNE_UP', 'SERVIS_BERKALA']);
 
 // Submit pengajuan
 router.post('/assets/:id/service-requests', async (req: AuthRequest, res) => {
@@ -622,132 +569,37 @@ router.get('/service-requests/:id', async (req, res) => {
   }
 });
 
-// Approve
 router.patch('/service-requests/:id/approve', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   try {
-    const sr = await prisma.gaVehicleServiceRequest.findUnique({
-      where: { id: String(req.params.id) },
-    });
-    if (!sr) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
-    if (sr.status !== 'SUBMITTED') {
-      return res.status(400).json({ error: `Tidak bisa approve dari status ${sr.status}.` });
-    }
-
-    const result = await prisma.$transaction(async (tx) => {
-      // WO dibuat sekali saja — kalau sudah ada, pakai yang lama (idempoten).
-      let workOrderId = sr.workOrderId;
-      let workOrderCode: string | null = null;
-
-      if (workOrderId) {
-        const existing = await tx.gaWorkOrder.findUnique({
-          where: { id: workOrderId },
-          select: { code: true },
-        });
-        workOrderCode = existing?.code ?? null;
-      } else {
-        const asset = await tx.gaAsset.findUnique({
-          where: { id: sr.assetId },
-          select: {
-            name: true,
-            code: true,
-            vehicleData: { select: { noPlat: true } },
-          },
-        });
-        const plat = asset?.vehicleData?.noPlat || asset?.code || '';
-        const label = SERVICE_TYPE_LABEL[sr.jenisService] || 'Servis Kendaraan';
-        const code = await generateWorkOrderCodeTx(tx);
-
-        const wo = await tx.gaWorkOrder.create({
-          data: {
-            code,
-            assetId: sr.assetId,
-            type: PREVENTIVE_SERVICE_TYPES.has(sr.jenisService) ? 'PREVENTIVE' : 'CORRECTIVE',
-            status: 'OPEN',
-            priority: sr.urgensi,
-            title: plat ? `${label} - ${plat}` : label,
-            description:
-              `${sr.deskripsi}\n\n[Dibuat otomatis dari pengajuan servis` +
-              (sr.odometer != null ? ` | Odometer: ${sr.odometer} km` : '') +
-              `]`,
-            reportedById: sr.requestedById,
-            reportedAt: sr.createdAt,
-          },
-          select: { id: true, code: true },
-        });
-        workOrderId = wo.id;
-        workOrderCode = wo.code;
-      }
-
-      const updated = await tx.gaVehicleServiceRequest.update({
-        where: { id: sr.id },
-        data: {
-          status: 'APPROVED',
-          approvedById: req.user!.userId,
-          approvedAt: new Date(),
-          workOrderId,
-        },
-        select: { id: true, status: true },
-      });
-
-      return { ...updated, workOrderId, workOrderCode };
-    });
-
+    const result = await prisma.$transaction((tx) => approveServiceRequestInTx(tx, String(req.params.id), req.user!.userId));
+    if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     return res.json(result);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ga/vehicle/service-requests/:id/approve', 'Gagal approve.');
   }
 });
 
-// Reject
 router.patch('/service-requests/:id/reject', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   const input = validateBody(RejectServiceRequestSchema, req.body, res);
   if (!input) return;
 
   try {
-    const sr = await prisma.gaVehicleServiceRequest.findUnique({
-      where: { id: String(req.params.id) },
-      select: { id: true, status: true, requestedById: true },
-    });
-    if (!sr) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
-    if (sr.status !== 'SUBMITTED') {
-      return res.status(400).json({ error: `Tidak bisa reject dari status ${sr.status}.` });
-    }
-
-    const updated = await prisma.gaVehicleServiceRequest.update({
-      where: { id: sr.id },
-      data: {
-        status: 'REJECTED',
-        approvedById: req.user!.userId,
-        approvedAt: new Date(),
-        rejectedReason: input.reason,
-      },
-    });
-    return res.json({ id: updated.id, status: updated.status });
+    const result = await prisma.$transaction(
+      (tx) => rejectServiceRequestInTx(tx, String(req.params.id), req.user!.userId, input.reason),
+    );
+    if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
+    return res.json(result);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ga/vehicle/service-requests/:id/reject', 'Gagal reject.');
   }
 });
 
-// Cancel oleh requester (selama masih SUBMITTED)
+// Cancel by the requester, while still SUBMITTED.
 router.patch('/service-requests/:id/cancel', async (req: AuthRequest, res) => {
   try {
-    const sr = await prisma.gaVehicleServiceRequest.findUnique({
-      where: { id: String(req.params.id) },
-      select: { id: true, status: true, requestedById: true },
-    });
-    if (!sr) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
-    if (sr.requestedById !== req.user!.userId) {
-      return res.status(403).json({ error: 'Hanya pengaju yang bisa membatalkan.' });
-    }
-    if (sr.status !== 'SUBMITTED') {
-      return res.status(400).json({ error: `Tidak bisa cancel dari status ${sr.status}.` });
-    }
-
-    const updated = await prisma.gaVehicleServiceRequest.update({
-      where: { id: sr.id },
-      data: { status: 'CANCELLED' },
-    });
-    return res.json({ id: updated.id, status: updated.status });
+    const result = await prisma.$transaction((tx) => cancelServiceRequestInTx(tx, String(req.params.id), req.user!.userId));
+    if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
+    return res.json(result);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ga/vehicle/service-requests/:id/cancel', 'Gagal cancel.');
   }
@@ -763,7 +615,7 @@ router.patch('/assets/:id/driver', async (req: AuthRequest, res) => {
   try {
     const updated = await prisma.gaAsset.update({
       where: { id: assetId },
-      data: { picUserId: input.picUserId ?? null },
+      data: { picUserId: input.picUserId }, // null removes the driver, an omitted one stays
       select: { id: true, picUserId: true },
     });
     let picName: string | null = null;
@@ -817,47 +669,13 @@ router.post('/assets/:id/taxes', async (req: AuthRequest, res) => {
 });
 
 router.patch('/assets/:id/taxes/:tid', async (req, res) => {
-  const input = validateBody(VehicleTaxSchema.partial(), req.body, res);
+  const input = validateBody(VehicleTaxUpdateSchema, req.body, res);
   if (!input) return;
   try {
-    // Guard keuangan: kalau record pajak sudah masuk antrian/pembukuan
-    // (IN_PROCESS / sudah terjurnal / sudah ada faktur), edit data aset
-    // TIDAK boleh menurunkan statusnya kembali ke ACTIVE — itu bikin
-    // tagihan hilang dari antrian Tagihan GA.
-    const current = await prisma.gaVehicleTax.findUnique({
-      where: { id: String(req.params.tid) },
-      select: { status: true, journalEntryId: true, purchaseInvoiceId: true },
-    });
-    if (!current) return res.status(404).json({ error: 'Data pajak tidak ditemukan.' });
-    const terkunci =
-      current.status === 'IN_PROCESS' ||
-      current.journalEntryId != null ||
-      current.purchaseInvoiceId != null;
-
-    // Kalau user memang minta ganti status tapi record terkunci → tolak
-    // eksplisit, jangan diam-diam skip (bikin user bingung "kok gak berubah").
-    if (input.status && input.status !== current.status && terkunci) {
-      const alasan = current.journalEntryId
-        ? 'sudah terjurnal di pembukuan'
-        : current.purchaseInvoiceId
-          ? 'sudah punya faktur pembelian'
-          : 'sudah masuk antrian Tagihan GA (IN_PROCESS)';
-      return res.status(409).json({
-        error: `Status tidak bisa diubah ke ${input.status}: data pajak ini ${alasan}. Batalkan dulu jurnal/invoice terkait di menu Tagihan GA, baru status bisa diubah.`,
-      });
-    }
-
-    const data: Prisma.GaVehicleTaxUpdateInput = {};
-    if (input.type) data.type = input.type;
-    if (input.periodYear !== undefined) data.periodYear = input.periodYear;
-    if (input.amount !== undefined) data.amount = input.amount != null ? new Prisma.Decimal(input.amount) : null;
-    if (input.paidAt !== undefined) data.paidAt = input.paidAt ? new Date(input.paidAt) : null;
-    if (input.dueDate) data.dueDate = new Date(input.dueDate);
-    if (input.status && !terkunci) data.status = input.status;
-    if (input.documentId !== undefined) data.document = input.documentId ? { connect: { id: input.documentId } } : { disconnect: true };
-    if (input.notes !== undefined) data.notes = input.notes ?? null;
-
-    const updated = await prisma.gaVehicleTax.update({ where: { id: String(req.params.tid) }, data });
+    const updated = await prisma.$transaction(
+      (tx) => updateVehicleTaxInTx(tx, String(req.params.tid), input), { timeout: 20000 },
+    );
+    if (!updated) return res.status(404).json({ error: 'Data pajak tidak ditemukan.' });
     return res.json(updated);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/taxes/:tid', 'Gagal update data pajak.');
@@ -866,7 +684,7 @@ router.patch('/assets/:id/taxes/:tid', async (req, res) => {
 
 router.delete('/assets/:id/taxes/:tid', async (req, res) => {
   try {
-    await prisma.gaVehicleTax.delete({ where: { id: String(req.params.tid) } });
+    await prisma.$transaction((tx) => deleteVehicleTaxInTx(tx, String(req.params.tid)), { timeout: 20000 });
     return res.status(204).end();
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/vehicle/assets/:id/taxes/:tid', 'Gagal hapus data pajak.');
@@ -946,35 +764,8 @@ router.get('/tax-requests/:id', async (req, res) => {
 // Approve — buat record pajak IN_PROCESS lalu tautkan (atomik).
 router.patch('/tax-requests/:id/approve', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   try {
-    const result = await prisma.$transaction(async (tx) => {
-      const tr = await tx.gaVehicleTaxRequest.findUnique({ where: { id: String(req.params.id) } });
-      if (!tr) throw new BusinessError('Pengajuan tidak ditemukan.');
-      if (tr.status !== 'SUBMITTED') throw new BusinessError(`Tidak bisa approve dari status ${tr.status}.`);
-
-      const tax = await tx.gaVehicleTax.create({
-        data: {
-          assetId: tr.assetId,
-          type: tr.type,
-          periodYear: tr.periodYear,
-          amount: tr.estimatedAmount,
-          dueDate: tr.dueDate,
-          status: 'IN_PROCESS',
-          notes: tr.deskripsi ? `Dari pengajuan: ${tr.deskripsi}` : 'Dibuat dari pengajuan pajak.',
-          createdById: tr.requestedById,
-        },
-      });
-
-      const updated = await tx.gaVehicleTaxRequest.update({
-        where: { id: tr.id },
-        data: {
-          status: 'APPROVED',
-          approvedById: req.user!.userId,
-          approvedAt: new Date(),
-          taxId: tax.id,
-        },
-      });
-      return { id: updated.id, status: updated.status, taxId: tax.id };
-    });
+    const result = await prisma.$transaction((tx) => approveTaxRequestInTx(tx, String(req.params.id), req.user!.userId));
+    if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     return res.json(result);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ga/vehicle/tax-requests/:id/approve', 'Gagal approve pengajuan pajak.');
@@ -986,23 +777,11 @@ router.patch('/tax-requests/:id/reject', humanOnlyWhen('putusan_oleh_orang'), as
   if (!input) return;
 
   try {
-    const tr = await prisma.gaVehicleTaxRequest.findUnique({
-      where: { id: String(req.params.id) },
-      select: { id: true, status: true },
-    });
-    if (!tr) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
-    if (tr.status !== 'SUBMITTED') return res.status(400).json({ error: `Tidak bisa reject dari status ${tr.status}.` });
-
-    const updated = await prisma.gaVehicleTaxRequest.update({
-      where: { id: tr.id },
-      data: {
-        status: 'REJECTED',
-        approvedById: req.user!.userId,
-        approvedAt: new Date(),
-        rejectedReason: input.reason,
-      },
-    });
-    return res.json({ id: updated.id, status: updated.status });
+    const result = await prisma.$transaction(
+      (tx) => rejectTaxRequestInTx(tx, String(req.params.id), req.user!.userId, input.reason),
+    );
+    if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
+    return res.json(result);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ga/vehicle/tax-requests/:id/reject', 'Gagal reject pengajuan pajak.');
   }
@@ -1010,19 +789,9 @@ router.patch('/tax-requests/:id/reject', humanOnlyWhen('putusan_oleh_orang'), as
 
 router.patch('/tax-requests/:id/cancel', async (req: AuthRequest, res) => {
   try {
-    const tr = await prisma.gaVehicleTaxRequest.findUnique({
-      where: { id: String(req.params.id) },
-      select: { id: true, status: true, requestedById: true },
-    });
-    if (!tr) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
-    if (tr.requestedById !== req.user!.userId) return res.status(403).json({ error: 'Hanya pengaju yang bisa membatalkan.' });
-    if (tr.status !== 'SUBMITTED') return res.status(400).json({ error: `Tidak bisa cancel dari status ${tr.status}.` });
-
-    const updated = await prisma.gaVehicleTaxRequest.update({
-      where: { id: tr.id },
-      data: { status: 'CANCELLED' },
-    });
-    return res.json({ id: updated.id, status: updated.status });
+    const result = await prisma.$transaction((tx) => cancelTaxRequestInTx(tx, String(req.params.id), req.user!.userId));
+    if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
+    return res.json(result);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ga/vehicle/tax-requests/:id/cancel', 'Gagal cancel pengajuan pajak.');
   }
@@ -1070,7 +839,7 @@ router.post('/assets/:id/insurances', async (req: AuthRequest, res) => {
 });
 
 router.patch('/assets/:id/insurances/:iid', async (req, res) => {
-  const input = validateBody(VehicleInsuranceSchema.partial(), req.body, res);
+  const input = validateBody(VehicleInsuranceUpdateSchema, req.body, res);
   if (!input) return;
   try {
     const data: Prisma.GaVehicleInsuranceUpdateInput = {};
@@ -1353,7 +1122,7 @@ router.post('/assets/:id/incidents', async (req: AuthRequest, res) => {
 });
 
 router.patch('/assets/:id/incidents/:iid', async (req, res) => {
-  const input = validateBody(VehicleIncidentSchema.partial(), req.body, res);
+  const input = validateBody(VehicleIncidentUpdateSchema, req.body, res);
   if (!input) return;
   try {
     const data: Prisma.GaVehicleIncidentUpdateInput = {};
@@ -1436,7 +1205,7 @@ router.post('/assets/:id/tires', async (req: AuthRequest, res) => {
 });
 
 router.patch('/assets/:id/tires/:tid', async (req, res) => {
-  const input = validateBody(VehicleTireSchema.partial(), req.body, res);
+  const input = validateBody(VehicleTireUpdateSchema, req.body, res);
   if (!input) return;
   const assetId = String(req.params.id);
   const tireId = String(req.params.tid);

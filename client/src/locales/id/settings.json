@@ -601,6 +601,10 @@
           "title": "Uang muka karyawan sesuai Buku Besar",
           "hint": "Saldo uang muka karyawan di Buku Besar per akhir tahun berbeda dengan uang muka per karyawan (Pengajuan Dana dan Buku Kas). Koreksi lewat pertanggungjawaban atau Buku Kas; rinciannya ada di Pemeriksaan Sistem. Selisih lama tercatat di baseline."
         },
+        "reimbursement-payable-register": {
+          "title": "Hutang reimburse karyawan sesuai Buku Besar",
+          "hint": "Saldo hutang reimburse karyawan di Buku Besar per akhir tahun berbeda dengan reimbursement yang sudah disetujui dan belum dibayar. Koreksi lewat Pengajuan Dana; rinciannya ada di Pemeriksaan Sistem. Selisih lama tercatat di baseline."
+        },
         "recurring-backlog": {
           "title": "Transaksi berulang belum diposting",
           "hint": "Jatuh tempo di tahun ini belum punya jurnal. Posting lewat Susulkan di Transaksi Berulang, atau nonaktifkan templatenya."

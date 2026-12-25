@@ -62,7 +62,7 @@ const ACTION = 'isian sekali jalan dari sebuah tindakan, bukan kolom yang diubah
 /** Tools that change something and whose route accepts null, but that do not offer `kosongkan` for (all of) it. */
 export const NOT_CLEARABLE: Reasons = {
   ...Object.fromEntries([
-    'crm_contact_update', 'do_update', 'ga_bld_update', 'ga_eqp_update', 'ga_veh_update', 'gam_doctype_update', 'gd_update', 'gmr_update', 'inq_update',
+    'crm_contact_update', 'do_update', 'ga_bld_update', 'ga_eqp_update', 'ga_veh_update', 'gmr_update', 'inq_update',
     'inv_mov_update', 'payreq_settlement_save', 'payreq_update', 'payreqtype_update', 'po_update', 'prod_draft_update', 'prod_run_update',
     'proforma_update', 'quot_update', 'set_company_update', 'so_update', 'tdn_update',
   ].map((name) => [name, REPLACES])),
@@ -71,6 +71,8 @@ export const NOT_CLEARABLE: Reasons = {
   ].map((name) => [name, ACTION])),
   ga_asset_update: 'customFields: rutenya tidak mengubah apa pun untuk null',
   gam_asset_cat_update: 'rutenya tidak mengubah apa pun untuk null',
+  gam_doctype_update: 'customFieldsSchema: rutenya tidak mengubah apa pun untuk null',
+  gd_update: 'customFields: rutenya tidak mengubah apa pun untuk null',
   period_lock_set: 'membuka kunci memakai argumen clear',
   stf_update: 'rutenya tidak mengubah apa pun untuk null',
 };

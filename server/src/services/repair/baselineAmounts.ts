@@ -19,6 +19,7 @@ import { INVENTORY_GL_TOLERANCE, type InventoryGlDiff } from '../inventory/inven
 import { findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositDiffs } from '../ledger/arSubledgerCheck';
 import { roleAccountIds, type PartyRole } from '../ledger/partyRules';
 import { loadRoleTrail } from '../ledger/roleAccountTrail';
+import { compareReimbursePayableAccounts } from '../paymentRequest/reimbursePayableCheck';
 import { endedBeforeCutover, linkedAccounts, type RegisterDifference } from '../registerCloseChecks';
 import type { Tx } from './repairPlan';
 
@@ -106,6 +107,7 @@ const REGISTER_CHECKS: Readonly<Record<string, RegisterCheck>> = {
   'fixed-asset-register': { compare: compareFixedAssetAccounts, linked: false },
   'guarantee-register': { compare: compareGuaranteeAccounts, linked: true },
   'employee-advance-register': { compare: (tx, asOf) => compareAdvanceAccounts(tx, asOf), linked: true },
+  'reimbursement-payable-register': { compare: compareReimbursePayableAccounts, linked: true },
 };
 
 const measured = (current: Prisma.Decimal): Measured => ({ current, reason: null });

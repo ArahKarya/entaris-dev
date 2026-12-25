@@ -1,8 +1,8 @@
 // Year-close checks of the step-10 modules (plan step 10 PR-10.X1), plugged into the E1 checklist with
 // registerCloseCheck and loaded through services/closeCheckPlugins.ts.
 //
-// fixed-asset-register, guarantee-register and employee-advance-register compare each register with the
-// ledger as of the last day of the year being closed, so documents of the next year that are already
+// fixed-asset-register, guarantee-register, employee-advance-register and reimbursement-payable-register
+// compare each register with the ledger as of the last day of the year being closed, so documents of the next year that are already
 // posted make no difference. They block (open question step 10 #17) and are baseline-aware: old
 // differences are captured once at deploy, and only a new difference, or one that grew or changed sign,
 // blocks (subledgerBaselineCovers). A difference is cumulative, so its key has no year.
@@ -19,6 +19,7 @@ import { subledgerBaselineCovers } from './ledger/arSubledgerCloseChecks';
 import { storedCutoverDay } from './ledger/openingBalance';
 import { loadRoleTrail, type RoleTrailStep } from './ledger/roleAccountTrail';
 import { findExpenseCutoff } from './paymentRequest/expenseCutoff';
+import { findReimbursePayableDiffs } from './paymentRequest/reimbursePayableCheck';
 import { pendingDueDays } from './recurringExecute';
 import { hasSchedule, scheduleOf } from './recurringSchedule';
 
@@ -106,6 +107,10 @@ export const guaranteeRegisterCloseCheck = registerCheck('guarantee-register', a
 export const employeeAdvanceRegisterCloseCheck = registerCheck('employee-advance-register', async (tx, asOf) =>
   registerItems(await findEmployeeAdvanceDiffs(tx, { asOf }), (await loadRoleTrail(tx, 'EMPLOYEE_ADVANCE')).steps));
 
+/** Employee reimbursement payable vs the approved, unpaid reimbursements; the amounts are credit minus debit. */
+export const reimbursementPayableRegisterCloseCheck = registerCheck('reimbursement-payable-register', async (tx, asOf) =>
+  registerItems(await findReimbursePayableDiffs(tx, { asOf }), (await loadRoleTrail(tx, 'EMPLOYEE_REIMBURSE_PAYABLE')).steps));
+
 /** Due days of active journal templates inside the year that have no journal yet; one item per due day. */
 export const recurringBacklogCloseCheck: CloseCheck = {
   id: 'recurring-backlog',
@@ -143,5 +148,6 @@ export const expenseCutoffCloseCheck: CloseCheck = {
 registerCloseCheck(fixedAssetRegisterCloseCheck);
 registerCloseCheck(guaranteeRegisterCloseCheck);
 registerCloseCheck(employeeAdvanceRegisterCloseCheck);
+registerCloseCheck(reimbursementPayableRegisterCloseCheck);
 registerCloseCheck(recurringBacklogCloseCheck);
 registerCloseCheck(expenseCutoffCloseCheck);

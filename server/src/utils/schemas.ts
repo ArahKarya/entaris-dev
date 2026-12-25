@@ -564,6 +564,8 @@ export const CreatePartySchema = z.object({
 });
 
 export const UpdatePartySchema = CreatePartySchema.partial().extend({
+  // partial() keeps the default, which would reset an omitted flag.
+  isWapu: z.boolean().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -736,9 +738,10 @@ export const CreateProductionProcessSchema = z.object({
   sortOrder: z.coerce.number().int().optional().default(0),
 });
 
+// partial() keeps the default, which would reset an omitted order.
 export const UpdateProductionProcessSchema = CreateProductionProcessSchema
   .partial()
-  .extend({ isActive: z.boolean().optional() });
+  .extend({ isActive: z.boolean().optional(), sortOrder: z.coerce.number().int().optional() });
 
 // Machine (master mesin untuk OEE tracking)
 // idealRatePerHour = kapasitas ideal (kg/jam) untuk komponen Performance OEE.
@@ -751,7 +754,8 @@ export const CreateMachineSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
-export const UpdateMachineSchema = CreateMachineSchema.partial();
+// partial() keeps the default, which would reset an omitted unit.
+export const UpdateMachineSchema = CreateMachineSchema.partial().extend({ unit: z.string().max(20).optional() });
 
 // User Management
 // role is a Role key (string); the users route checks it against the roles table.
@@ -1083,6 +1087,8 @@ export const CreateServiceItemSchema = z.object({
 });
 
 export const UpdateServiceItemSchema = CreateServiceItemSchema.partial().extend({
+  // partial() keeps the default, which would reset an omitted unit.
+  unit: z.string().optional(),
   isActive: z.boolean().optional(),
 });
 

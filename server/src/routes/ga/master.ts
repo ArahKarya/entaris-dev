@@ -45,6 +45,13 @@ const LocationSchema = CodeNameSchema.omit({ isActive: true }).extend({
   branchId: z.string().min(1, 'Cabang wajib dipilih.'),
 });
 
+// partial() keeps the isActive default, so an edit without it would activate the record again.
+const optionalActive = { isActive: z.boolean().optional() };
+const BranchUpdateSchema = BranchSchema.partial().extend(optionalActive);
+const CostCenterUpdateSchema = CostCenterSchema.partial().extend(optionalActive);
+const AssetCategoryUpdateSchema = AssetCategorySchema.partial().extend(optionalActive);
+const DocumentTypeUpdateSchema = DocumentTypeSchema.partial().extend(optionalActive);
+
 function asJson(value: unknown): Prisma.InputJsonValue | undefined {
   return (value as Prisma.InputJsonValue | undefined) ?? undefined;
 }
@@ -72,7 +79,7 @@ router.post('/branches', async (req: AuthRequest, res) => {
 });
 
 router.put('/branches/:id', async (req: AuthRequest, res) => {
-  const input = validateBody(BranchSchema.partial(), req.body, res);
+  const input = validateBody(BranchUpdateSchema, req.body, res);
   if (!input) return;
   try {
     const updated = await prisma.gaBranch.update({
@@ -122,7 +129,7 @@ router.post('/cost-centers', async (req: AuthRequest, res) => {
 });
 
 router.put('/cost-centers/:id', async (req: AuthRequest, res) => {
-  const input = validateBody(CostCenterSchema.partial(), req.body, res);
+  const input = validateBody(CostCenterUpdateSchema, req.body, res);
   if (!input) return;
   try {
     const updated = await prisma.gaCostCenter.update({
@@ -177,7 +184,7 @@ router.post('/asset-categories', async (req: AuthRequest, res) => {
 });
 
 router.put('/asset-categories/:id', async (req: AuthRequest, res) => {
-  const input = validateBody(AssetCategorySchema.partial(), req.body, res);
+  const input = validateBody(AssetCategoryUpdateSchema, req.body, res);
   if (!input) return;
   try {
     const updated = await prisma.gaAssetCategory.update({
@@ -238,7 +245,7 @@ router.post('/document-types', async (req: AuthRequest, res) => {
 });
 
 router.put('/document-types/:id', async (req: AuthRequest, res) => {
-  const input = validateBody(DocumentTypeSchema.partial(), req.body, res);
+  const input = validateBody(DocumentTypeUpdateSchema, req.body, res);
   if (!input) return;
   try {
     const updated = await prisma.gaDocumentType.update({
@@ -246,7 +253,7 @@ router.put('/document-types/:id', async (req: AuthRequest, res) => {
       data: {
         code: input.code,
         name: input.name,
-        category: input.category ?? null,
+        category: input.category,
         isActive: input.isActive,
         customFieldsSchema: asJson(input.customFieldsSchema),
       },

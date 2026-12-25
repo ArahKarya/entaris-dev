@@ -977,6 +977,8 @@
       "taxFailed": "Gagal simpan data pajak.",
       "taxEditTitle": "Edit Data Pajak/STNK",
       "taxNewTitle": "Tambah Data Pajak/STNK",
+      "lockedPosted": "Pajak ini sudah diposting. Untuk mengubah jenis, tahun, biaya, tanggal bayar, atau status, batalkan dulu tagihannya di Pengajuan Pembayaran → Tagihan EAM.",
+      "lockedPaid": "Pajak ini sudah dibayar dan dicatat manual di keuangan. Jenis, tahun, biaya, tanggal bayar, dan status hanya dikoreksi di keuangan.",
       "uploading": "Mengunggah…",
       "type": "Jenis",
       "year": "Tahun",
@@ -2042,7 +2044,8 @@
       "ACTIVE": "Aktif",
       "EXPIRED": "Kedaluwarsa",
       "IN_PROCESS": "Diproses",
-      "CANCELLED": "Dibatalkan"
+      "CANCELLED": "Dibatalkan",
+      "PAID": "Lunas"
     },
     "inspectionResult": {
       "BAIK": "Baik",
