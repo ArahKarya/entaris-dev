@@ -28,6 +28,7 @@ import { purgeExpiredOauth } from '../../mcp/oauth/grants';
 import { closeWindow } from '../../mcp/oauth/window';
 import { resetRateLimits } from '../../mcp/rateLimit';
 import { PRIVILEGED_CAPS } from '../../mcp/tokenLimits';
+import { checkUploader } from '../../mcp/uploadGate';
 import { AIRA_FEATURES } from '../../services/airaFeatures';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { signActor } from '../helpers/actorSigner';
@@ -254,6 +255,20 @@ d('cloud clients at /mcp: every call is checked again', () => {
     expect(await refusal(tokens.access_token)).toEqual([status, code]);
     state.block = null;
   })(), 60_000);
+
+  it('an upload link (13.F1) made through a connection ends with it, and is only for its person', withWorld(async (c) => {
+    const upload = (tokenId: string, userId = c.user.userId) => checkUploader({ tokenId, userId, standsFor: 'att_upload' });
+    const { mcpTokenId, id } = await grantOf(c.tx, await connect(c));
+    expect(await upload(mcpTokenId)).toMatchObject({ ok: true, role: c.user.role });
+    expect(await upload(mcpTokenId, c.admin.userId)).toMatchObject({ ok: false, status: 403 });
+    expect(await upload((await grantOf(c.tx, await connect(c, 'entaris.baca'))).mcpTokenId)).toMatchObject({ ok: false, status: 403 });
+    await c.tx.mcpOauthGrant.update({ where: { id }, data: { revokedAt: new Date() } });
+    expect(await upload(mcpTokenId)).toMatchObject({ ok: false, status: 403, error: expect.stringContaining('dicabut') });
+    const other = await grantOf(c.tx, await connect(c));
+    expect(await upload(other.mcpTokenId)).toMatchObject({ ok: true });
+    await c.tx.airaSwitch.updateMany({ where: { key: 'cloud_oauth' }, data: { enabled: false } });
+    expect(await upload(other.mcpTokenId)).toMatchObject({ ok: false, status: 403 });
+  }), 60_000);
 
   it('someone who gets a high right after the permission waits until a super-admin names them on the client', withWorld(async (c) => {
     const tokens = await connect(c);
