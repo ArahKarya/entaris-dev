@@ -4,8 +4,10 @@
 // texts are the server's own (no text from the data), and a tool this person may not call is never named.
 
 import { logger } from '../lib/logger';
+import { prisma } from '../lib/prisma';
 import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, isAiToolDocumentType } from './constants';
 import type { ActorContext } from './context';
+import { earlierRunOf, type EarlierRun } from './requestFate';
 import { resentSince, type Resent } from './resentCalls';
 import { waitingDocumentRequest } from './resultFormat';
 import { APPROVAL_LIST_TOOL, readToolFor } from './retry';
@@ -104,6 +106,9 @@ const DOCUMENT_TOOLS: Readonly<Record<string, string>> = { PurchaseInvoice: 'pi_
 /** What appr_resubmit accepts (services/approvalResubmit.ts). */
 const RESUBMITTABLE = new Set(['PurchaseInvoice', 'PurchaseReturn', 'ProductionRun']);
 
+/** Added for a request that ran although it waits. */
+const RAN_AND_WAITS = 'Pemutus menutupnya di Entaris tanpa menjalankannya lagi.';
+
 /** Asked to be corrected: such a request is closed as Rejected (services/approvalDecision.ts); one from before that rule stays NeedsRevision. */
 const isSentBack = (r: Rec): boolean => r.status === 'NeedsRevision' || (r.status === 'Rejected' && rec(r.payload).dimintaRevisi === true);
 
@@ -113,6 +118,16 @@ function sentBack({ actor, tool, answer }: AnsweredCall): Parameters<typeof rese
   const [id, documentType, decidedAt] = [str(r.id), str(r.documentType), str(r.decidedAt)];
   if (tool !== REQUEST_TOOL || !isSentBack(r) || r.requestedBy !== actor.id || !id || !documentType || !decidedAt) return undefined;
   return isAiToolDocumentType(documentType) ? { id, requestedBy: actor.id, documentType, since: new Date(decidedAt) } : undefined;
+}
+
+/** What the own request this answer shows left when it ran before, asked when its steps could name another call: sent back, or waiting after a run that failed. */
+async function earlierRunShown({ actor, tool, answer }: AnsweredCall): Promise<EarlierRun | null> {
+  const r = rec(answer.data);
+  if (tool !== REQUEST_TOOL || typeof r.id !== 'string' || r.requestedBy !== actor.id) return null;
+  if (!isSentBack(r) && !(r.status === 'Pending' && rec(r.payload).lastError)) return null;
+  // The stored arguments: those of the answer may be cut.
+  const request = await prisma.approvalRequest.findUnique({ where: { id: r.id } });
+  return request && earlierRunOf(request);
 }
 
 const NOT_THE_CORRECTION = 'Bila ternyata transaksi lain, tanyakan kepada pengguna sebelum mengirim perbaikannya.';
@@ -132,9 +147,9 @@ function afterSentBack(tool: string, r: Rec, resent?: Resent): NextStep[] {
 }
 
 /** After reading one's own request: what its status asks for. Nothing for someone else's: that person's agent goes on. */
-function afterRequest(r: Rec, actorId: string, resent: Resent | undefined, now: Date): NextStep[] {
+function afterRequest(r: Rec, { actor, resent, ran }: Pick<AnsweredCall, 'actor' | 'resent' | 'ran'>, now: Date): NextStep[] {
   const [id, documentType] = [str(r.id), str(r.documentType)];
-  if (!id || !documentType || r.requestedBy !== actorId) return [];
+  if (!id || !documentType || r.requestedBy !== actor.id) return [];
   const payload = rec(r.payload);
   const fromAgent = isAiToolDocumentType(documentType);
   const tool = fromAgent ? documentType.slice(AI_TOOL_DOC_PREFIX.length) : DOCUMENT_TOOLS[documentType];
@@ -145,6 +160,7 @@ function afterRequest(r: Rec, actorId: string, resent: Resent | undefined, now: 
         if (new Date(String(r.expiresAt)) <= now) return [];
         return lookAt(id, payload.lastError ? PRESS_FAILED : PRESS_WAITS);
       }
+      if (ran) return lookAt(id, `${ran.closed.message} ${RAN_AND_WAITS}`);
       return lookAt(id, fromAgent && payload.lastError
         ? 'Sudah disetujui tetapi gagal dijalankan (payload.lastError), dan masih menunggu. Sampaikan sebabnya; sesudah sebabnya beres, pemutus bisa menyetujuinya lagi. Jangan mengirim ulang panggilannya. Bila isinya yang harus berubah, kirim panggilan yang benar dengan menggantikan: id ini.'
         : fromAgent ? CALL_WAITS : DOCUMENT_WAITS);
@@ -154,7 +170,7 @@ function afterRequest(r: Rec, actorId: string, resent: Resent | undefined, now: 
       return lookAt(id, 'Hasilnya belum pasti: orang di Entaris sedang memeriksa apakah sudah tercatat. Cek lagi nanti, dan jangan mengirim ulang panggilannya.');
     case 'NeedsRevision':
     case 'Rejected':
-      if (!isSentBack(r)) return [];
+      if (!isSentBack(r) || ran) return [];
       if (RESUBMITTABLE.has(documentType)) return [step('appr_resubmit', { id }, 'Perbaiki isinya menurut catatan pemutus (notes), lalu ajukan lagi.')];
       return fromAgent && tool ? afterSentBack(tool, r, resent) : [];
     case 'Approved': {
@@ -186,17 +202,19 @@ export interface AnsweredCall {
   answer: Rec;
   /** What followed the request this answer shows as sent back for revision. */
   resent?: Resent;
+  /** What that request, or one that waits after a failed run, left when it ran before. */
+  ran?: EarlierRun | null;
   now?: Date;
 }
 
 /** Every step this answer suggests, whoever asks. */
-export function suggestedSteps({ actor, tool, args, answer, resent, now = new Date() }: AnsweredCall): NextStep[] {
+export function suggestedSteps({ actor, tool, args, answer, resent, ran, now = new Date() }: AnsweredCall): NextStep[] {
   if (answer.ok !== true) return [];
   if (answer.status === 'pending_approval') return lookAt(String(answer.approvalId), answer.konfirmasi_sendiri === true ? PRESS_WAITS : CALL_WAITS);
   const data = rec(answer.data);
   const requestId = waitingDocumentRequest(answer);
   if (requestId) return lookAt(requestId, DOCUMENT_WAITS);
-  if (tool === REQUEST_TOOL) return afterRequest(data, actor.id, resent, now);
+  if (tool === REQUEST_TOOL) return afterRequest(data, { actor, resent, ran }, now);
   if (tool === APPROVAL_LIST_TOOL) return restOfRequests(args, answer);
   if (!Object.hasOwn(FLOWS, tool) || !(str(data.id) ?? str(rec(data.draft).id))) return [];
   return FLOWS[tool](data);
@@ -206,7 +224,8 @@ export function suggestedSteps({ actor, tool, args, answer, resent, now = new Da
 export async function nextStepsFor(call: AnsweredCall): Promise<NextStep[]> {
   try {
     const revised = sentBack(call);
-    const steps = suggestedSteps(revised ? { ...call, resent: await resentSince(revised) } : call);
+    const ran = await earlierRunShown(call);
+    const steps = suggestedSteps({ ...call, ran, ...(revised && !ran ? { resent: await resentSince(revised) } : {}) });
     if (steps.length === 0) return [];
     const named = new Set(steps.map((s) => s.tool));
     const entries = (await loadActiveTools()).filter((e) => named.has(e.tool.name));

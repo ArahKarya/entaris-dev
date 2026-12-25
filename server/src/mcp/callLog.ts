@@ -120,6 +120,14 @@ export function routeKeyOf(row: Pick<McpCallLog, 'id' | 'actorUserId' | 'idempot
   return `mcp:${createHash('sha256').update(JSON.stringify([row.actorUserId, key])).digest('hex')}`;
 }
 
+/** Route keys of the calls whose outcome nobody has settled: their claim is what still tells it (mcp/retry.fateOf). */
+export async function unsettledRouteKeys(): Promise<string[]> {
+  const rows = await prisma.mcpCallLog.findMany({
+    where: { decision: { in: ['uncertain', 'inflight'] } }, select: { id: true, actorUserId: true, idempotencyKey: true },
+  });
+  return rows.map(routeKeyOf);
+}
+
 export type IdempotencyClaim =
   | { kind: 'claimed'; logId: string }
   | { kind: 'replay'; row: McpCallLog }

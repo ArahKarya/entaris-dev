@@ -311,8 +311,8 @@ function ownRunNumber(data: unknown): string | undefined {
  * row. Those versions audit refused answers too, so only a stored 2xx status proves that it ran; rows
  * without a status prove nothing.
  */
-export function findAuditedAnswer(userId: string, by: 'approvalId' | 'callId', id: string): Promise<{ newValues: Prisma.JsonValue } | null> {
-  return prisma.auditLog.findFirst({
+export function findAuditedAnswer(userId: string, by: 'approvalId' | 'callId', id: string, db: Pick<Prisma.TransactionClient, 'auditLog'> = prisma): Promise<{ newValues: Prisma.JsonValue } | null> {
+  return db.auditLog.findFirst({
     where: { userId, via: 'mcp', AND: [{ viaMeta: { path: [by], equals: id } }, { viaMeta: { path: ['status'], gte: 200, lt: 300 } }] },
     select: { newValues: true },
   });

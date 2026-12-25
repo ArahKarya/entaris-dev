@@ -14,6 +14,7 @@ import { STALE_STATUS } from '../utils/cancelClaim';
 import { AI_TOOL_EXECUTING } from './constants';
 import { isOverdue, REQUEST_DAYS, waitsAgain } from './requestAge';
 import { expireRequest } from './requestExpiry';
+import { earlierRunOf } from './requestFate';
 import { handOnRequestFiles } from './requestDocument';
 import { AIRA_NEEDS_CHECK, NEEDS_CHECK_MESSAGE, markNeedsCheck } from './needsCheck';
 import { recordFacts } from './callLog';
@@ -39,8 +40,9 @@ export async function approveQueuedToolCall(
   note: string,
   now: Date = new Date(),
 ): Promise<AiToolApprovalOutcome> {
-  // The requester was told when it ends; the hourly job may not have come by yet.
-  if (isOverdue(request.payload, now)) {
+  // The requester was told when it ends; the hourly job may not have come by yet. One that ran before is
+  // still closed by this approval, which only repeats the answer of that run.
+  if (isOverdue(request.payload, now) && !(await earlierRunOf(request))) {
     const closed = await expireRequest(request, now);
     return {
       ok: false, code: STALE_STATUS,

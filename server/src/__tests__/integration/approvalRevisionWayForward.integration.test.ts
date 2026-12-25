@@ -17,6 +17,8 @@ vi.mock('../../lib/prisma', async () => {
 import { translateMessage } from '../../i18n/translateMessage';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { getTool } from '../../ai/registry';
+import { purgeExpiredIdempotencyKeys } from '../../middleware/idempotency';
+import { expireWaitingRequests } from '../../mcp/requestExpiry';
 import { requestNow } from '../../mcp/requestFate';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type Person } from '../helpers/mcpHarness';
 
@@ -123,7 +125,7 @@ async function ranUnnoticed(c: World) {
   mcp.fault = { kind: 'lost', path: '/parties' };
   expect(await decide(c, id, 'approve')).toMatchObject({ status: 409, body: { code: 'AIRA_NEEDS_CHECK' } });
   expect((await mcp.api(c.approver, 'POST', `/approvals/requests/${id}/resolve-check`, { outcome: 'belum_tercatat' })).body).toMatchObject({ ok: true, status: 'Pending' });
-  return { id, token, made: () => c.tx.party.count({ where: { name } }) };
+  return { id, token, name, made: () => c.tx.party.count({ where: { name: { startsWith: name } } }) };
 }
 const decide = (c: World, id: string, action: 'approve' | 'reject') => mcp.api(c.approver, 'POST', `/approvals/requests/${id}/${action}`, action === 'reject' ? { notes: REASON } : {});
 const noticeOf = async (c: World) => (await c.tx.notification.findFirstOrThrow({ where: { userId: c.requester.userId, type: 'approval_rejected' } })).message;
@@ -203,6 +205,102 @@ d('a waiting AIRA request that already ran is not sent back to be made again', (
       });
       expect((await askRevision(c, id)).status).toBe(answered);
     }
+  }));
+});
+
+d('a request that already ran is recognised however it is closed or replaced (13.N2)', () => {
+  const AGAIN = 'Jangan mengajukannya lagi';
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
+  type Ran = Awaited<ReturnType<typeof ranUnnoticed>>;
+  const replace = async (r: Ran) => (await mcp.call(r.token, 'party_create', { name: `${r.name} PT`, partyType: 'Supplier', menggantikan: r.id })).body;
+  const refusal = { ok: false, code: 'APPROVAL_NOT_REPLACEABLE', error: expect.stringContaining(AGAIN) };
+
+  it('no request takes its place, also not once it was rejected, and the agent is not told to try', () => withWorld(async (c) => {
+    const r = await ranUnnoticed(c);
+    const steps = (await mcp.call(r.token, 'appr_request_get', { id: r.id })).body.langkah_berikutnya;
+    expect(steps).toEqual([{ tool: 'appr_request_get', args: { id: r.id }, untuk: expect.stringContaining(AGAIN) }]);
+    expect(JSON.stringify(steps)).not.toContain('menggantikan');
+    const refused = await replace(r);
+    expect(refused).toMatchObject(refusal);
+    expect(translateMessage(refused.error, 'en')).toMatch(/^Not run: .*Do not submit it again/);
+    expect((await rowOf(c, r.id)).status).toBe('Pending');
+    await decide(c, r.id, 'reject');
+    expect(await replace(r)).toMatchObject(refusal);
+    expect([await r.made(), await c.tx.approvalRequest.count({ where: { requestedBy: c.requester.userId } })]).toEqual([1, 1]);
+  }));
+
+  it('nor does a call that runs at once', () => withWorld(async (c) => {
+    const r = await ranUnnoticed(c);
+    await c.tx.aiToolConfig.update({ where: { toolName: 'party_create' }, data: { tier: 'auto' } });
+    expect(await replace(r)).toMatchObject(refusal);
+    expect([await r.made(), (await rowOf(c, r.id)).status]).toEqual([1, 'Pending']);
+  }));
+
+  it('taking it back says that it is recorded, and nothing takes its place after that', () => withWorld(async (c) => {
+    const r = await ranUnnoticed(c);
+    const { body } = await mcp.call(r.token, 'appr_withdraw', { id: r.id, notes: 'Batal' });
+    expect(body).toMatchObject({ ok: true, data: { status: 'Withdrawn', alreadyRan: true, message: expect.stringContaining(AGAIN) } });
+    expect((await rowOf(c, r.id)).notes).toMatch(new RegExp(`^Batal.*${AGAIN}`));
+    expect(await replace(r)).toMatchObject(refusal);
+    expect(await r.made()).toBe(1);
+  }));
+
+  it('when nobody decides it in time, its requester hears that it is recorded and not to submit it again', () => withWorld(async (c) => {
+    const r = await ranUnnoticed(c);
+    await expireWaitingRequests(inDays(8));
+    expect(await rowOf(c, r.id)).toMatchObject({ status: 'Expired', notes: expect.stringContaining(AGAIN) });
+    const { message } = await c.tx.notification.findFirstOrThrow({ where: { userId: c.requester.userId, type: 'approval_expired' } });
+    expect(message).toContain(AGAIN);
+    expect(message).not.toMatch(/tanpa dijalankan|Ajukan lagi/);
+    expect(translateMessage(message, 'en')).toMatch(/was not decided within 7 days.*Do not submit it again/);
+    expect(await replace(r)).toMatchObject(refusal);
+  }));
+
+  it.each([['done', 200, 'Approved'], ['abandoned', 409, 'NeedsCheck']])('Setuju after its time still closes it from its run (%s) and runs nothing', (claim, status, ends) => withWorld(async (c) => {
+    const r = await ranUnnoticed(c);
+    await c.tx.idempotencyKey.updateMany({ where: { key: `approval:${r.id}` }, data: { status: claim } });
+    const payload = (await rowOf(c, r.id)).payload as Prisma.JsonObject;
+    await c.tx.approvalRequest.update({ where: { id: r.id }, data: { payload: { ...payload, expiresAt: inDays(-1).toISOString() } } });
+    expect((await decide(c, r.id, 'approve')).status).toBe(status);
+    expect([(await rowOf(c, r.id)).status, await r.made()]).toEqual([ends, 1]);
+  }));
+
+  it('the proof of its run outlives the 7 days of other keys, for as long as a request can still refer to it', () => withWorld(async (c) => {
+    const r = await ranUnnoticed(c);
+    const proof = () => c.tx.idempotencyKey.count({ where: { key: `approval:${r.id}` } });
+    const { id: approved } = await waitingTool(c, 'pay_record');
+    await ranAs(c, approved, '/payments', { id: 'x' });
+    await c.tx.approvalRequest.update({ where: { id: approved }, data: { status: 'Approved' } });
+    await c.tx.idempotencyKey.create({ data: { userId: c.requester.userId, key: 'approval:tidak-ada', method: 'POST', path: '/payments', requestHash: 'x', status: 'done' } });
+
+    await purgeExpiredIdempotencyKeys(inDays(8));
+    expect(await c.tx.idempotencyKey.findMany({ where: { userId: c.requester.userId }, select: { key: true } })).toEqual([{ key: `approval:${r.id}` }]);
+    expect((await decide(c, r.id, 'approve')).body).toMatchObject({ ok: true, status: 'Approved' });
+    expect(await r.made()).toBe(1);
+    await purgeExpiredIdempotencyKeys(inDays(8));
+    expect(await proof()).toBe(0);
+  }));
+
+  it.each(['NeedsCheck', 'Rejected', 'Withdrawn', 'Expired'])('and also while it is %s', (status) => withWorld(async (c) => {
+    const { id } = await waitingTool(c, 'pay_record');
+    await ranAs(c, id, '/payments', { id: 'x' });
+    await c.tx.approvalRequest.update({ where: { id }, data: { status } });
+    await purgeExpiredIdempotencyKeys(inDays(8));
+    expect(await c.tx.idempotencyKey.count({ where: { key: `approval:${id}` } })).toBe(1);
+  }));
+
+  it('a call whose outcome nobody settled keeps the claim of its route too', () => withWorld(async (c) => {
+    const person = await airaAccountant(c.tx, 'direct');
+    const token = await mcpToken(person);
+    const claims = () => c.tx.idempotencyKey.count({ where: { userId: person.userId } });
+    const args = { name: `IT-13A2 Supplier ${Date.now()}`, partyType: 'Supplier', idempotencyKey: 'it-13a2-lama' };
+    mcp.fault = { kind: 'lost', path: '/parties' };
+    expect((await mcp.call(token, 'party_create', args)).body.needs_check).toBe(true);
+    await purgeExpiredIdempotencyKeys(inDays(8));
+    expect(await claims()).toBe(1);
+    expect((await mcp.call(token, 'party_create', args)).body).toMatchObject({ ok: true, replayed: true, data: { name: args.name } });
+    await purgeExpiredIdempotencyKeys(inDays(8));
+    expect(await claims()).toBe(0);
   }));
 });
 

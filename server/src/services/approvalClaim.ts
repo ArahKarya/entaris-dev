@@ -33,6 +33,9 @@ export interface ApprovalDecisionClaim {
   decidedAt: Date;
 }
 
+/** `notes` of a request that is closed: the reason somebody gave, and what an earlier run of it left (mcp/requestFate.ts). */
+export const closingNote = (reason: string, ran: { closed: { message: string } } | null): string => (ran ? [reason, ran.closed.message].filter(Boolean).join(' · ') : reason);
+
 /** The fields of a request a decision was checked against and will execute. */
 export type ApprovalDecisionSnapshot = Pick<ApprovalRequest, 'id' | 'amount' | 'requiredRole' | 'payload'>;
 

@@ -5,6 +5,7 @@ import type { AuthRequest } from './auth';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { redactForStorage } from '../utils/redact';
+import { unsettledRouteKeys } from '../mcp/callLog';
 import { approvalIdempotencyKey } from '../mcp/constants';
 
 // Idempotency-Key (E7-R3, owner decision #29): global and opt-in. A non-GET /api request that
@@ -28,7 +29,7 @@ export const IDEMPOTENCY_NEEDS_CHECK = 'IDEMPOTENCY_NEEDS_CHECK';
 
 /** Stored response bodies above this size lose their largest fields (replayed in that compact form, see storedBody). */
 export const MAX_STORED_BODY_BYTES = 64 * 1024;
-/** Claims older than this are purged by the scheduler. */
+/** Claims older than this are purged by the scheduler, except a proof that is still needed (purgeExpiredIdempotencyKeys). */
 export const RETENTION_DAYS = 7;
 
 const KEY_RE = /^[A-Za-z0-9:._-]{1,200}$/;
@@ -312,9 +313,27 @@ export async function releaseOrphanedClaims(processStartedAt: Date): Promise<num
   return count;
 }
 
-/** Scheduler: deletes claims older than RETENTION_DAYS. */
+/** Claims from before `cutoff` of AIRA requests that exist and are not Approved. */
+async function openApprovalKeys(cutoff: Date): Promise<string[]> {
+  const prefix = approvalIdempotencyKey('');
+  const claims = await prisma.idempotencyKey.findMany({ where: { createdAt: { lt: cutoff }, key: { startsWith: prefix } }, select: { key: true } });
+  if (claims.length === 0) return [];
+  const requests = await prisma.approvalRequest.findMany({
+    where: { id: { in: claims.map((c) => c.key.slice(prefix.length)) }, status: { not: 'Approved' } }, select: { id: true },
+  });
+  return requests.map((r) => approvalIdempotencyKey(r.id));
+}
+
+/**
+ * Scheduler: deletes claims older than RETENTION_DAYS. The claim of an agent's call is the only proof
+ * that it ran, so it stays as long as something can ask for that (mcp/requestFate, mcp/retry): the
+ * AIRA request it belongs to exists and is not Approved (a closed one may still be named by
+ * `menggantikan`), or nobody has settled the outcome of the call.
+ */
 export async function purgeExpiredIdempotencyKeys(now: Date = new Date()): Promise<number> {
   const cutoff = new Date(now.getTime() - RETENTION_DAYS * 24 * 60 * 60 * 1000);
-  const { count } = await prisma.idempotencyKey.deleteMany({ where: { createdAt: { lt: cutoff } } });
+  const { count } = await prisma.idempotencyKey.deleteMany({
+    where: { createdAt: { lt: cutoff }, key: { notIn: [...(await openApprovalKeys(cutoff)), ...(await unsettledRouteKeys())] } },
+  });
   return count;
 }

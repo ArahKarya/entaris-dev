@@ -1,7 +1,7 @@
-// What became of a request an agent queued (PR-13.A2): whether a request that waits (again) already ran,
-// so nobody is told to make it once more, and what a repeated key hears about a request decided since.
+// What became of a request an agent queued (PR-13.A2): whether a request already ran, so nobody is told
+// to make it once more and nothing takes its place (every way out of Pending asks earlierRunOf), and what a repeated key hears about a request decided since.
 
-import type { ApprovalRequest, IdempotencyKey } from '@prisma/client';
+import type { ApprovalRequest, IdempotencyKey, Prisma } from '@prisma/client';
 import { getTool } from '../ai/registry';
 import { prisma } from '../lib/prisma';
 import { apiPath } from '../middleware/idempotency';
@@ -74,18 +74,21 @@ function statedNumber(answer: unknown, call: StoredCall): string | undefined {
 /**
  * The run of an AIRA request that was put back to Pending without its answer: its claim is still there
  * (needsCheck.resolveNeedsCheck keeps a done one), or a version 4.2.x audited it. null = it never ran,
- * or was refused, which releases the claim.
+ * or was refused, which releases the claim. The claim outlives its request (middleware/idempotency.ts).
  */
-export async function earlierRunOf(request: Pick<ApprovalRequest, 'id' | 'documentType' | 'requestedBy' | 'payload'>): Promise<EarlierRun | null> {
+export async function earlierRunOf(
+  request: Pick<ApprovalRequest, 'id' | 'documentType' | 'requestedBy' | 'payload'>,
+  db: Pick<Prisma.TransactionClient, 'idempotencyKey' | 'auditLog'> = prisma,
+): Promise<EarlierRun | null> {
   if (!isAiToolDocumentType(request.documentType)) return null;
   const call = request.payload as StoredCall;
-  const claim = await prisma.idempotencyKey.findUnique({
+  const claim = await db.idempotencyKey.findUnique({
     where: { userId_key: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id) } },
     select: { method: true, path: true, status: true, responseBody: true },
   });
   const run = claim && isOwnCall(claim, call) ? claim : null;
   if (run && run.status !== 'done') return UNKNOWN;
-  const answer = run ? run.responseBody : (await findAuditedAnswer(request.requestedBy, 'approvalId', request.id))?.newValues;
+  const answer = run ? run.responseBody : (await findAuditedAnswer(request.requestedBy, 'approvalId', request.id, db))?.newValues;
   if (answer === undefined) return null;
   return documentRequestOf(answer) ? PASSED_ON : recorded(statedNumber(answer, call));
 }

@@ -52,7 +52,7 @@ export interface ApprovalRequest {
 }
 
 // NeedsCheck: an AIRA run that ended without a certain answer, waiting for a person to check it (E7-R4).
-// Withdrawn by the requester, Expired: an AIRA request nobody decided; neither ever took effect.
+// Withdrawn by the requester, Expired: an AIRA request nobody decided. One that ran before says so in its notes.
 const STATUS_TABS = ['Pending', 'Approved', 'Rejected', 'NeedsRevision', 'NeedsCheck', 'Withdrawn', 'Expired'] as const;
 type StatusKey = typeof STATUS_TABS[number];
 const REASON_ACTION = { approve: 'approve', reject: 'reject', revision: 'requestEdit', recorded: 'alreadyRecorded', notRecorded: 'notRecorded' } as const;
@@ -240,7 +240,11 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
 
   const withdrawMut = useMutation({
     mutationFn: async (id: string) => (await api.post(`/approvals/requests/${id}/withdraw`, {})).data,
-    onSuccess: () => { toast.success(t('panel.toast.withdrawn')); invalidateAll(); },
+    onSuccess: (data: { alreadyRan?: boolean; message?: string }) => {
+      if (data?.alreadyRan && data.message) toast.warning(`${t('panel.toast.withdrawn')} ${data.message}`);
+      else toast.success(t('panel.toast.withdrawn'));
+      invalidateAll();
+    },
     onError: (e: unknown) => toast.error((e as { response?: { data?: { error?: string } } })?.response?.data?.error || t('panel.toast.withdrawFailed')),
   });
 

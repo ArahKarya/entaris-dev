@@ -7,12 +7,18 @@ const m = vi.hoisted(() => ({
   update: vi.fn(),
   updateMany: vi.fn(),
   deleteMany: vi.fn(),
+  claims: vi.fn(async () => [] as unknown[]),
+  requests: vi.fn(async () => [] as unknown[]),
+  calls: vi.fn(async () => [] as unknown[]),
   info: vi.fn(),
   warn: vi.fn(),
   error: vi.fn(),
 }));
 vi.mock('../../lib/prisma', () => ({
-  prisma: { idempotencyKey: { createMany: m.createMany, findUnique: m.findUnique, update: m.update, updateMany: m.updateMany, deleteMany: m.deleteMany } },
+  prisma: {
+    idempotencyKey: { createMany: m.createMany, findUnique: m.findUnique, findMany: m.claims, update: m.update, updateMany: m.updateMany, deleteMany: m.deleteMany },
+    approvalRequest: { findMany: m.requests }, mcpCallLog: { findMany: m.calls },
+  },
 }));
 vi.mock('../../lib/logger', () => ({ logger: { info: m.info, warn: m.warn, error: m.error } }));
 
@@ -311,9 +317,18 @@ describe('maintenance', () => {
     expect(m.updateMany).toHaveBeenCalledWith({ where: { status: 'inflight', createdAt: { lt: start } }, data: { status: 'abandoned' } });
   });
 
+  it('keeps the claims that still prove what an agent call did', async () => {
+    m.claims.mockResolvedValueOnce([{ key: 'approval:r1' }, { key: 'approval:r2' }]);
+    m.requests.mockResolvedValueOnce([{ id: 'r1' }]);
+    m.calls.mockResolvedValueOnce([{ id: 'c1', actorUserId: 'u1', idempotencyKey: null }]);
+    await purgeExpiredIdempotencyKeys(new Date('2326-01-08T00:00:00Z'));
+    expect(m.requests).toHaveBeenCalledWith({ where: { id: { in: ['r1', 'r2'] }, status: { not: 'Approved' } }, select: { id: true } });
+    expect(m.deleteMany.mock.calls[0][0].where.key).toEqual({ notIn: ['approval:r1', 'mcp-auto:c1'] });
+  });
+
   it('purges claims older than 7 days', async () => {
     m.deleteMany.mockResolvedValue({ count: 3 });
     expect(await purgeExpiredIdempotencyKeys(new Date('2326-01-08T00:00:00Z'))).toBe(3);
-    expect(m.deleteMany).toHaveBeenCalledWith({ where: { createdAt: { lt: new Date('2326-01-01T00:00:00Z') } } });
+    expect(m.deleteMany).toHaveBeenCalledWith({ where: { createdAt: { lt: new Date('2326-01-01T00:00:00Z') }, key: { notIn: [] } } });
   });
 });

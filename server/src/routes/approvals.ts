@@ -455,15 +455,15 @@ router.post('/requests/:id/resolve-check', requireCap('approval.decide'), async 
 const WithdrawSchema = z.object({ notes: z.string().trim().max(500, 'Alasan paling panjang 500 karakter.').nullish() });
 
 // POST /requests/:id/withdraw: the requester takes back a request nobody has approved, of any type.
-// Needs no approval.decide: nothing is decided, and nothing was carried out.
+// Needs no approval.decide: nothing is decided. `alreadyRan` with `message` as after a rejection.
 router.post('/requests/:id/withdraw', async (req: AuthRequest, res) => {
   const parsed = WithdrawSchema.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
   const id = req.params.id as string;
   try {
-    await prisma.$transaction((tx) => withdrawOwnRequestInTx(tx, req.user!, id, parsed.data.notes ?? ''));
+    const ran = await prisma.$transaction((tx) => withdrawOwnRequestInTx(tx, req.user!, id, parsed.data.notes ?? ''));
     logger.info({ requestId: id, by: req.user!.userId }, 'Approval request withdrawn by its requester');
-    res.json({ ok: true, id, status: WITHDRAWN });
+    res.json({ ok: true, id, status: WITHDRAWN, ...(ran ? { alreadyRan: true, ...ran.closed } : {}) });
   } catch (error) {
     return handleRouteError(res, error, 'POST /approvals/requests/:id/withdraw', 'Gagal menarik pengajuan.');
   }

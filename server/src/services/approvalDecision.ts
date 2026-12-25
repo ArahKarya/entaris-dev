@@ -30,7 +30,7 @@ import { isFromAgent } from './approvalOrigin';
 import type { OriginWarning } from '../mcp/originState';
 import type { EarlierRun } from '../mcp/requestFate';
 import {
-  APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, isDatabaseAnswer, isTransactionBusyError,
+  APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, closingNote, isDatabaseAnswer, isTransactionBusyError,
 } from './approvalClaim';
 
 /** `confirm`: the requester runs their own request (confirm_mode 'self', mcp/ownConfirm.ts). */
@@ -130,7 +130,7 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     }
 
     const ran = await earlierRunToTell(request, action, input.via);
-    const decided = await rejectInTx(request, action, actorUserId, ran ? [note, ran.closed.message].filter(Boolean).join(' · ') : note, progress, !!ran);
+    const decided = await rejectInTx(request, action, actorUserId, closingNote(note, ran), progress, !!ran);
     await recordSelf(decided.status);
     await afterDecision(() => afterReject(request, action, decided, actorUserId));
     return {

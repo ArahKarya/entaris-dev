@@ -102,6 +102,18 @@ describe('ApprovalPanel decision buttons', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/own/withdraw', {}));
   });
 
+  it('taking back an AIRA request that already ran shows what the server says about it', async () => {
+    stubUser(decider);
+    renderPanel([{ ...pending('own', 'u-acc'), documentType: 'ai_tool:pay_record' }]);
+    const message = 'Permintaan ini sudah dijalankan dan tercatat (PAY-9). Jangan mengajukannya lagi.';
+    post.mockResolvedValue({ data: { ok: true, status: 'Withdrawn', alreadyRan: true, message } });
+    const warned = vi.spyOn(toast, 'warning');
+    fireEvent.click(await screen.findByRole('button', { name: 'Tarik' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Tarik' }));
+    await waitFor(() => expect(warned).toHaveBeenCalledWith(expect.stringContaining(message)));
+    warned.mockRestore();
+  });
+
   it('shows no buttons without the approvals edit right', async () => {
     stubUser({ ...decider, permissions: { approvals: { view: true, edit: false } } });
     renderPanel([pending('a', 'u-staff')]);
