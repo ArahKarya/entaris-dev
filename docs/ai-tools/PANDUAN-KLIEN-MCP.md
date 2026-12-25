@@ -308,7 +308,7 @@ Tautan adalah kredensial sementara: jangan ditampilkan ke pengguna atau ditulis 
 |---|---|
 | `401 token_invalid / token_revoked / token_expired` | token salah/dicabut/kedaluwarsa; buat token baru. Pastikan header `Authorization: Bearer entmcp_...` (tanpa spasi/kutip tambahan) |
 | `401 token_held` | backup yang dipulihkan belum menyimpan batas token ini; super-admin mengonfirmasinya di Pengaturan > AIRA (MCP), tokennya tidak perlu diganti |
-| `403 TOKEN_TOOLSET` | dokumen, laporan, atau pencarian itu di luar toolset token; Admin bisa mengubah batas token |
+| `403 TOKEN_TOOLSET` | dokumen (juga lampirannya), laporan, atau pencarian itu di luar toolset token; Admin bisa mengubah batas token |
 | `401 actor_signature_invalid` | signing secret salah (atau sudah diputar), atau HMAC dihitung atas JSON mentah, bukan atas **string base64url persis**; base64 harus url-safe tanpa padding |
 | `401 actor_assertion_expired` / `actor_assertion_future` | jam klien melenceng. TTL 120 dtk, toleransi maju 30 dtk. Periksa NTP |
 | `401 actor_nonce_replayed` | header assertion dipakai ulang; buat nonce baru tiap panggilan (jangan cache/retry dengan header lama) |

@@ -112,7 +112,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 - Jejak audit memuat `oldValues`/`newValues` yang bisa berisi data sensitif (nama, email, nilai transaksi). Ringkas, jangan menempelkan seluruh JSON ke chat grup.
 - `audit_*` dan `hc_*` default hanya untuk Admin; Accountant mendapat 403 kecuali izin `audit` diberikan.
-- `att_list`, `att_counts`, dan `att_invoice_related` mengikuti izin lihat modul dokumen induknya; tanpa izin itu 403.
+- `att_list`, `att_counts`, dan `att_invoice_related` mengikuti izin lihat modul dokumen induknya; tanpa izin itu 403. Token yang dibatasi toolset juga harus memuat toolset dokumen induknya, begitu pula untuk `att_download_link`: `403 TOKEN_TOOLSET`.
 - `set_company_update` tanpa membaca nilai lama akan menghapus data profil (lihat di atas).
 
 ### Peta istilah
