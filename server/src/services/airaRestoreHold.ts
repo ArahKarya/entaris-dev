@@ -1,5 +1,5 @@
 // What a database restore must not undo in the AIRA layer (plan step 13 §2.9, §2.11): the guards that
-// are on, every token as it is (revoked, secret, expiry, default actor), and an AIRA that is stopped.
+// are on, every token as it is (revoked, secret, expiry, default actor, limits), and an AIRA that is stopped.
 // Held from before psql starts until services/airaRestore.ts has written it into the restored database.
 // Until then the tables may say otherwise, so their readers ask here too: airaSwitches.ts,
 // airaKillSwitch.ts and mcp/tokenService.ts. What a person changes meanwhile is kept as well.
@@ -13,16 +13,29 @@ import type { Prisma } from '@prisma/client';
 import { logger } from '../lib/logger';
 
 const date = z.coerce.date().nullable();
+// Optional: a copy written before a token had limits lacks them.
+const limits = {
+  tokenKind: z.string().nullable(), maxTier: z.string().nullable(), allUsers: z.boolean(), allowPrivileged: z.boolean(),
+  allowedUserIds: z.array(z.string()), confirmedUserIds: z.array(z.string()), allowedToolsets: z.array(z.string()),
+};
 const Kept = z.object({
   guards: z.array(z.object({ key: z.string(), kind: z.string(), enabled: z.boolean(), reason: z.string().nullable(), changedBy: z.string().nullable(), changedAt: z.coerce.date() })),
-  tokens: z.array(z.object({ id: z.string(), revokedAt: date, expiresAt: date, signingSecretEnc: z.string(), defaultActorUserId: z.string().nullable() })),
+  tokens: z.array(z.object({ id: z.string(), revokedAt: date, expiresAt: date, signingSecretEnc: z.string(), defaultActorUserId: z.string().nullable() }).extend(z.object(limits).partial().shape)),
   airaOff: z.boolean(),
 });
 export type AiraKept = z.infer<typeof Kept>;
 export type KeptGuard = AiraKept['guards'][number];
 export type KeptToken = AiraKept['tokens'][number];
 /** The columns of KeptToken, for a query. */
-export const KEPT_TOKEN = { id: true, revokedAt: true, expiresAt: true, signingSecretEnc: true, defaultActorUserId: true } satisfies Prisma.McpTokenSelect;
+export const KEPT_TOKEN = {
+  id: true, revokedAt: true, expiresAt: true, signingSecretEnc: true, defaultActorUserId: true,
+  tokenKind: true, maxTier: true, allUsers: true, allowPrivileged: true, allowedUserIds: true, confirmedUserIds: true, allowedToolsets: true,
+} satisfies Prisma.McpTokenSelect;
+
+/** What a kept token overrides in a database whose token table is older than the limits. */
+export function withoutLimits({ tokenKind: _k, maxTier: _m, allUsers: _a, allowPrivileged: _p, allowedUserIds: _u, confirmedUserIds: _c, allowedToolsets: _t, ...access }: Partial<KeptToken>): Partial<KeptToken> {
+  return access;
+}
 
 let hold: { kept: AiraKept; file: string } | null = null;
 

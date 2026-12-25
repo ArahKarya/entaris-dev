@@ -22,6 +22,7 @@ const RUNTIME = ['TZ'];
 const NOT_A_DEPLOY_SETTING: Record<string, string> = {
   AI_CATALOG_PATH: 'test/dev override; the image ships dist/ai/catalog.json',
   PDF_BUNDLE_PATH: 'test/dev override; the image ships server/pdf-dist',
+  PGAPPNAME: 'set by the data repair scripts for their own database connection',
   DB_DOCKER_SERVICE: 'backup from a development host into the compose database',
 };
 /** Only for a server without Docker: a development switch, and a folder the image fixes inside its volume. */

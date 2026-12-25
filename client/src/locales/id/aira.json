@@ -261,6 +261,7 @@
       "status": { "off": "Mati", "auto": "Langsung untuk semua", "must_approve": "Selalu perlu persetujuan", "locked": "Dikunci pengaman" },
       "default": "Bawaan kelasnya",
       "runsForAll": "Langsung untuk semua, juga Standar dan grup",
+      "documentApproval": "Untuk peran tanpa hak langsung, persetujuan dokumennya sudah cukup: tidak ada persetujuan kedua.",
       "locks": {
         "tool": "Pengaman \"{{name}}\" menyala: agen tidak bisa memakai tool ini.",
         "argument": "Pengaman \"{{name}}\" menyala: agen tidak bisa memakai argumen {{arg}}.",

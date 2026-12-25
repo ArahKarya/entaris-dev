@@ -27,6 +27,7 @@ export interface ToolRow {
   enabled: boolean;
   setting: Setting | null;
   runsForAll: boolean;
+  documentApproval: boolean;
   locks: { option: AiraSwitchKey; scope: 'tool' | 'argument' | 'auto'; arg?: string }[];
 }
 type ToolPage = Paginated<ToolRow> & { guardsReadable: boolean };
@@ -59,6 +60,7 @@ function ToolItem({ row, canEdit, busy, onChange }: { row: ToolRow; canEdit: boo
         </div>
         <p className="line-clamp-2 break-words text-xs text-muted-foreground">{row.desc}</p>
         {row.runsForAll && <p className="text-xs font-medium text-warning-text">{t('mcp.tools.runsForAll')}</p>}
+        {row.documentApproval && row.setting === 'must_approve' && <p className="text-xs text-muted-foreground">{t('mcp.tools.documentApproval')}</p>}
         {row.locks.map((lock) => (
           <p key={lock.option} className="break-words text-xs text-info-text">
             {t(`mcp.tools.locks.${lock.scope}`, { name: t(`mcp.switches.items.${lock.option}.name`), arg: lock.arg })}

@@ -213,7 +213,8 @@ const heldAfterUncertain = (heldBy: AiraSwitchKey): string => `Belum dijalankan:
   + 'Panggilan berikutnya ke tool ini juga ditahan sampai hasil yang belum pasti itu jelas: kirim ulang panggilan itu persis sama dengan idempotencyKey-nya, atau minta orang menutupnya di Pengaturan > AIRA (MCP) > Riwayat panggilan, atau di Persetujuan bila berstatus Perlu Cek. Beri tahu pengguna.';
 
 const heldMessage = (heldBy: AiraSwitchKey): string => (heldBy === 'konfirmasi_sendiri'
-  ? `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan di chat grup, atau bila aturan persetujuan meminta peran lain, orang lain yang memutus. `
+  // Also a cloud connection with that option off (toolPolicy row 5a), so the message does not name it.
+  ? 'Belum dijalankan: orang lain yang memutus panggilan ini, karena datang dari chat grup atau karena aturan persetujuan meminta peran lain. '
     + 'Permintaan ini menunggu persetujuan orang di Entaris (menu Persetujuan) dan tidak bisa diputus lewat AIRA. Beri tahu pengguna.'
   : heldAfterUncertain(heldBy));
 

@@ -56,6 +56,10 @@ describe('airaRestoreHold', () => {
     expect(hold.asHeld(row)).toEqual({ ...row, expiresAt: later, signingSecretEnc: 'v1.t2' });
     expect(hold.asHeld(token('t1')).revokedAt).toEqual(at);
     expect(hold.asHeld(token('lain'))).toEqual(token('lain'));
+    const limits = { tokenKind: 'satu_orang', maxTier: 'read', allUsers: false, allowPrivileged: false, allowedUserIds: ['u1'], confirmedUserIds: [], allowedToolsets: ['sistem'] };
+    hold.keepToken('t2', limits);
+    expect(hold.asHeld({ ...row, maxTier: null, allUsers: true })).toMatchObject(limits);
+    expect(hold.withoutLimits({ expiresAt: later, ...limits })).toEqual({ expiresAt: later });
     hold.endHold();
   });
 

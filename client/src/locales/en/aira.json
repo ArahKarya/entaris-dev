@@ -261,6 +261,7 @@
       "status": { "off": "Off", "auto": "At once for everybody", "must_approve": "Always needs approval", "locked": "Locked by a guard" },
       "default": "Default of its class",
       "runsForAll": "At once for everybody, also on Standard and in groups",
+      "documentApproval": "For a role that cannot post directly, the approval of the document is enough: there is no second approval.",
       "locks": {
         "tool": "Guard \"{{name}}\" is on: agents cannot use this tool.",
         "argument": "Guard \"{{name}}\" is on: agents cannot use the argument {{arg}}.",

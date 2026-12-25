@@ -13,6 +13,7 @@ const m = vi.hoisted(() => {
     $executeRaw: vi.fn(),
     $transaction: vi.fn(async (work: (tx: unknown) => unknown): Promise<unknown> => work(m)),
     aiToolConfig: { findMany: vi.fn().mockResolvedValue([]) },
+    approvalRequest: { groupBy: vi.fn().mockResolvedValue([]) },
     user: { findUnique: vi.fn(), findMany: vi.fn() },
     role: { findUnique: vi.fn(), findMany: vi.fn() },
     $queryRaw: vi.fn(),

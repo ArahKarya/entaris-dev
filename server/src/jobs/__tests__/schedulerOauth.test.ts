@@ -1,6 +1,7 @@
 /** The hourly job also cleans up what cloud clients leave behind (PR-13.L1b). */
 import { afterEach, expect, it, vi } from 'vitest';
 
+vi.hoisted(() => { process.env.JWT_SECRET ??= 'unit-test-jwt-secret-value-0123456789'; });
 const cron = vi.hoisted(() => ({ jobs: new Map<string, () => void>() }));
 const purged = vi.hoisted(() => ({ oauth: vi.fn(async () => undefined), clients: vi.fn(async () => 0), nonces: vi.fn(async () => 0) }));
 vi.mock('node-cron', () => ({ default: { schedule: (when: string, job: () => void) => { cron.jobs.set(when, job); return { stop: () => undefined }; } } }));

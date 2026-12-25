@@ -6,7 +6,7 @@ import { effectiveTools } from '../ai/registry';
 import { TOOLSETS, type EffectiveTool } from '../ai/types';
 import { prisma } from '../lib/prisma';
 import { readAiraSwitches, type AiraSwitchKey } from '../services/airaSwitches';
-import { decideTool, isAutoSetting, locksOn, toolClass, type ToolClass, type ToolLock } from './toolPolicy';
+import { decideTool, DOCUMENT_APPROVAL_TOOLS, isAutoSetting, locksOn, toolClass, type ToolClass, type ToolLock } from './toolPolicy';
 
 export const ToolSettingsQuery = z.object({
   page: z.coerce.number().int().min(1),
@@ -30,6 +30,8 @@ export interface ToolSettingRow {
   setting: 'auto' | 'must_approve' | null;
   /** That choice makes it run at once for everybody, level Standar and group chats included. */
   runsForAll: boolean;
+  /** For a role without approval.bypass the approval of the document is the one `must_approve` asks for (toolPolicy row 5). */
+  documentApproval: boolean;
   locks: ToolLock[];
 }
 
@@ -41,6 +43,7 @@ function toRow(tool: EffectiveTool, pinned: boolean, guards: ReadonlySet<AiraSwi
     toolClass: writes ? toolClass(tool) : null,
     setting: auto ? 'auto' : writes && pinned && tool.tier === 'must_approve' ? 'must_approve' : null,
     runsForAll: auto && tool.enabled && decideTool({ tool, pinned, airaTier: 'standard', groupFloor: true, guards }).decision === 'execute',
+    documentApproval: DOCUMENT_APPROVAL_TOOLS.has(tool.name),
     locks: locksOn(tool, guards),
   };
 }

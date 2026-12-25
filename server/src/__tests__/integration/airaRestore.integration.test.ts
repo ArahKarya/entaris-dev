@@ -101,7 +101,7 @@ describe.skipIf(!support.createDb)('restore: what an Admin changed in the AIRA l
     await revokeMcpToken(revoked.id);
     const signingSecret = (await mcp.api(admin, 'POST', `/ai/mcp/tokens/${rotated.id}/rotate-secret`)).body.signingSecret as string;
     const expiresAt = new Date(Date.now() + 3_600_000);
-    await db.mcpToken.update({ where: { id: lowered.id }, data: { defaultActorUserId: null, expiresAt } });
+    await db.mcpToken.update({ where: { id: lowered.id }, data: { defaultActorUserId: null, expiresAt, allUsers: false, allowedUserIds: [admin.userId], maxTier: 'read', allowedToolsets: ['sistem'] } });
 
     const signedBy = async (secret: string) => (await mcp.rpc({ ...rotated, signingSecret: secret }, PING, { uid: admin.userId, ch: 'panel' })).status;
     const check = async () => {
@@ -111,6 +111,7 @@ describe.skipIf(!support.createDb)('restore: what an Admin changed in the AIRA l
       expect([unsigned.status, unsigned.body.error?.data?.code]).toEqual([401, 'actor_required']);
       const { body } = await mcp.api(admin, 'GET', '/ai/mcp/tokens');
       expect(body.find((t: { id: string }) => t.id === revoked.id).status).toBe('revoked');
+      expect(body.find((t: { id: string }) => t.id === lowered.id)).toMatchObject({ allUsers: false, maxTier: 'read' });
     };
     hooks.between = async () => {
       expect((await db.mcpToken.findUniqueOrThrow({ where: { id: revoked.id } })).revokedAt).toBeNull(); // what the file says
@@ -118,7 +119,9 @@ describe.skipIf(!support.createDb)('restore: what an Admin changed in the AIRA l
     };
     expect(await restoreBackup(file, target)).toMatchObject({ airaOff: false });
     await check();
-    expect(await db.mcpToken.findUniqueOrThrow({ where: { id: lowered.id } })).toMatchObject({ defaultActorUserId: null, expiresAt });
+    expect(await db.mcpToken.findUniqueOrThrow({ where: { id: lowered.id } })).toMatchObject({
+      defaultActorUserId: null, expiresAt, allUsers: false, allowedUserIds: [admin.userId], maxTier: 'read', allowedToolsets: ['sistem'],
+    });
     expect(await answer(rotated)).toEqual([200, 'ok']);
     expect(pending()).toEqual([]);
   }, 180_000);

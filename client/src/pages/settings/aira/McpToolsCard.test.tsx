@@ -9,7 +9,7 @@ vi.mock('@/lib/permissions', () => ({ can: () => rights.edit, cap: () => true })
 import { McpToolsCard, type ToolRow } from './McpToolsCard';
 
 const tool = (over: Partial<ToolRow>): ToolRow => ({
-  name: 'coa_create', desc: 'Buat akun', toolset: 'akuntansi', risk: 'write', toolClass: 'uang', enabled: true, setting: null, runsForAll: false, locks: [], ...over,
+  name: 'coa_create', desc: 'Buat akun', toolset: 'akuntansi', risk: 'write', toolClass: 'uang', enabled: true, setting: null, runsForAll: false, documentApproval: false, locks: [], ...over,
 });
 const WAIT = { timeout: 10_000 };
 let answer: { data: ToolRow[]; total: number; guardsReadable: boolean };
@@ -73,6 +73,11 @@ describe('McpToolsCard', { timeout: 30_000 }, () => {
     expect(screen.queryByRole('combobox', { name: 'Persetujuan untuk coa_list' })).toBeNull();
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Persetujuan untuk fy_close' }), { key: 'Enter' });
     expect(await screen.findByRole('option', { name: 'Langsung untuk semua' }, WAIT)).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('says that the approval of the document is the one a tool set to always needs', async () => {
+    show(tool({ name: 'pi_create', setting: 'must_approve', documentApproval: true }), tool({ name: 'sret_create', documentApproval: true }), tool({ setting: 'must_approve' }));
+    expect(await screen.findAllByText(/persetujuan dokumennya sudah cukup/, {}, WAIT)).toHaveLength(1);
   });
 
   it('someone who may not change settings only reads', async () => {

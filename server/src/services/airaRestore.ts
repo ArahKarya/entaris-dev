@@ -9,7 +9,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { logger } from '../lib/logger';
 import { AIRA_FEATURES } from './airaFeatures';
 import { isAiraStopped, stopAiraInTx } from './airaKillSwitch';
-import { KEPT_TOKEN, currentHold, endHold, keptAccess, mergeKept, resumeHold, startHold, type AiraKept } from './airaRestoreHold';
+import { KEPT_TOKEN, currentHold, endHold, keptAccess, mergeKept, resumeHold, startHold, withoutLimits, type AiraKept } from './airaRestoreHold';
 import { restoreAiraSwitchesInTx } from './airaSwitches';
 
 /** The table's own migration (CREATE TABLE IF NOT EXISTS): a backup from before it does not have the table. */
@@ -61,7 +61,13 @@ const writeKept = (databaseUrl?: string) => withDatabase(databaseUrl, async (db)
   await db.$transaction(async (tx) => {
     const kept = currentHold() ?? { guards: [], tokens: [], airaOff: false };
     if (await hasColumn(tx, 'mcp_tokens', 'revoked_at')) {
-      for (const token of kept.tokens) await tx.mcpToken.updateMany({ where: { id: token.id }, data: keptAccess(token) });
+      // A backup from before the limits: every token is an old one without them until an Admin limits it again.
+      const limited = await hasColumn(tx, 'mcp_tokens', 'allowed_user_ids');
+      if (!limited && kept.tokens.length > 0) logger.warn('AIRA: backup ini dari sebelum batas token; batasi lagi tokennya di Pengaturan > AIRA (MCP)');
+      for (const token of kept.tokens) {
+        const access = limited ? keptAccess(token) : withoutLimits(keptAccess(token));
+        await tx.mcpToken.updateMany({ where: { id: token.id }, data: access });
+      }
     }
     if (kept.airaOff && (await hasColumn(tx, 'ai_settings', 'agentic_enabled'))) await stopAiraInTx(tx);
     await tx.$executeRawUnsafe(createTable);

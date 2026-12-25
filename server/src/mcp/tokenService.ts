@@ -129,7 +129,7 @@ export async function updateMcpToken(id: string, { name, rateLimitPerMin, listVi
       data: { ...(name !== undefined && { name }), ...(rateLimitPerMin !== undefined && { rateLimitPerMin }), ...changedListView(before, { listView, listToolsets }), ...limits },
     });
   });
-  if (Object.keys(input).length > 0) keepToken(id, { defaultActorUserId: row.defaultActorUserId, expiresAt: row.expiresAt });
+  if (Object.keys(input).length > 0) keepToken(id, limitsOf(row));
   return toPublicToken(row);
 }
 
@@ -186,7 +186,7 @@ export async function rotateSigningSecret(id: string, actor: SessionActor): Prom
   const limits = await assertMayRotate(actor, existing);
   const signingSecret = generateSigningSecret();
   const row = await prisma.mcpToken.update({ where: { id }, data: { signingSecretEnc: encryptSecret(signingSecret), ...limits } });
-  keepToken(id, { signingSecretEnc: row.signingSecretEnc });
+  keepToken(id, { signingSecretEnc: row.signingSecretEnc, ...limits });
   return { record: toPublicToken(row), signingSecret };
 }
 
