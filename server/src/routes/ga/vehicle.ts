@@ -615,7 +615,7 @@ router.patch('/assets/:id/driver', async (req: AuthRequest, res) => {
   try {
     const updated = await prisma.gaAsset.update({
       where: { id: assetId },
-      data: { picUserId: input.picUserId ?? null },
+      data: { picUserId: input.picUserId }, // null removes the driver, an omitted one stays
       select: { id: true, picUserId: true },
     });
     let picName: string | null = null;

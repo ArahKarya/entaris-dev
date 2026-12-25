@@ -32464,7 +32464,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_documents",
-      "desc": "Mengubah metadata dokumen. PERHATIAN: field opsional yang tidak dikirim (aset, penerbit, nomor, tanggal berlaku, tanggal kedaluwarsa) akan di-NULL-kan; kirim ulang nilai yang dipertahankan.",
+      "desc": "Mengubah metadata dokumen (partial). Hanya field yang dikirim yang berubah; argumen kosongkan mengosongkan aset, penerbit, nomor, tanggal berlaku, atau tanggal kedaluwarsa.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -32495,7 +32495,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Kode dokumen; kosongkan agar dibuat otomatis (TIPE-TAHUN-0001)."
+          "description": "Kode dokumen; kosong = tidak diubah."
         },
         {
           "name": "title",
@@ -32516,6 +32516,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "ID aset terkait (opsional)."
         },
         {
@@ -32523,6 +32524,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Penerbit dokumen."
         },
         {
@@ -32530,6 +32532,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Nomor dokumen dari penerbit."
         },
         {
@@ -32537,6 +32540,7 @@
           "in": "body",
           "type": "date",
           "required": false,
+          "nullable": true,
           "description": "Tanggal berlaku (YYYY-MM-DD)."
         },
         {
@@ -32544,6 +32548,7 @@
           "in": "body",
           "type": "date",
           "required": false,
+          "nullable": true,
           "description": "Tanggal kedaluwarsa (YYYY-MM-DD)."
         },
         {
@@ -32898,7 +32903,7 @@
           "in": "body",
           "type": "boolean",
           "required": false,
-          "description": "Status aktif; default true."
+          "description": "Status aktif."
         },
         {
           "name": "customFieldsSchema",
@@ -32976,7 +32981,7 @@
           "in": "body",
           "type": "boolean",
           "required": false,
-          "description": "Status aktif; default true."
+          "description": "Status aktif."
         },
         {
           "name": "address",
@@ -33048,7 +33053,7 @@
           "in": "body",
           "type": "boolean",
           "required": false,
-          "description": "Status aktif; default true."
+          "description": "Status aktif."
         },
         {
           "name": "branchId",
@@ -33120,13 +33125,14 @@
           "in": "body",
           "type": "boolean",
           "required": false,
-          "description": "Status aktif; default true."
+          "description": "Status aktif."
         },
         {
           "name": "category",
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Pengelompokan bebas tipe dokumen."
         },
         {

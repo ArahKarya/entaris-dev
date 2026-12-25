@@ -55,6 +55,11 @@ const InventoryItemSchema = z.object({
   minStock: z.number().nonnegative().default(0),
   isActive: z.boolean().default(true),
 });
+// partial() keeps the defaults, so an edit without them would reset the minimum stock and activate the item.
+const InventoryItemUpdateSchema = InventoryItemSchema.partial().extend({
+  minStock: z.number().nonnegative().optional(),
+  isActive: z.boolean().optional(),
+});
 
 const MovementSchema = z.object({
   itemId: z.string().min(1),
@@ -207,7 +212,7 @@ router.post('/items', async (req: AuthRequest, res) => {
 
 // PUT /api/ga/inventory/items/:id — update item (partial).
 router.put('/items/:id', async (req: AuthRequest, res) => {
-  const input = validateBody(InventoryItemSchema.partial(), req.body, res);
+  const input = validateBody(InventoryItemUpdateSchema, req.body, res);
   if (!input) return;
   try {
     const updated = await prisma.gaInventoryItem.update({

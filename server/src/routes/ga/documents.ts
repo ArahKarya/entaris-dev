@@ -36,6 +36,7 @@ const DIR_REL = path.join('ga', 'documents');
 // Validation schema (inline: ERP konvensi: Zod di route bila belum
 //    ada di utils/schemas.ts). `code` opsional saat create; server
 //    auto-generate dari documentType.code + tahun.
+const DocumentStatusSchema = z.enum(['ACTIVE', 'EXPIRED', 'REVOKED', 'ARCHIVED']);
 const DocumentSchema = z.object({
   code: z.string().max(100).optional().or(z.literal('')),
   title: z.string().min(1).max(200),
@@ -45,9 +46,15 @@ const DocumentSchema = z.object({
   issuedNumber: z.string().optional().nullable(),
   effectiveDate: z.string().optional().nullable(),
   expiryDate: z.string().optional().nullable(),
-  status: z.enum(['ACTIVE', 'EXPIRED', 'REVOKED', 'ARCHIVED']).default('ACTIVE'),
+  status: DocumentStatusSchema.default('ACTIVE'),
   customFields: z.record(z.string(), z.unknown()).optional().nullable(),
 });
+// partial() keeps the default, so an edit without a status would set ACTIVE.
+const DocumentUpdateSchema = DocumentSchema.partial().extend({ status: DocumentStatusSchema.optional() });
+
+/** An omitted date stays (undefined); null or blank clears it. */
+const dateUpdate = (value: string | null | undefined): Date | null | undefined =>
+  value === undefined ? undefined : value ? new Date(value) : null;
 
 // Multer (memory storage, max 20 MB, hanya PDF)
 const upload = multer({
@@ -243,9 +250,9 @@ router.post('/', async (req: AuthRequest, res) => {
   }
 });
 
-// PUT /api/ga/documents/:id — update dokumen
+// PUT /api/ga/documents/:id: only the fields sent change; null clears an optional one.
 router.put('/:id', async (req, res) => {
-  const input = validateBody(DocumentSchema.partial(), req.body, res);
+  const input = validateBody(DocumentUpdateSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -255,11 +262,11 @@ router.put('/:id', async (req, res) => {
         code: input.code || undefined,
         title: input.title,
         typeId: input.typeId,
-        assetId: input.assetId ?? null,
-        issuedBy: input.issuedBy ?? null,
-        issuedNumber: input.issuedNumber ?? null,
-        effectiveDate: input.effectiveDate ? new Date(input.effectiveDate) : null,
-        expiryDate: input.expiryDate ? new Date(input.expiryDate) : null,
+        assetId: input.assetId,
+        issuedBy: input.issuedBy,
+        issuedNumber: input.issuedNumber,
+        effectiveDate: dateUpdate(input.effectiveDate),
+        expiryDate: dateUpdate(input.expiryDate),
         status: input.status,
         customFields: (input.customFields as Prisma.InputJsonValue | undefined) ?? undefined,
       },

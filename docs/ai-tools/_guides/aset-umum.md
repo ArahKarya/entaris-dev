@@ -60,7 +60,7 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 
 ### Jebakan umum
 
-- **Update parsial yang menimpa**: `gd_update` meng-NULL-kan field opsional yang tidak dikirim (aset, penerbit, nomor, tanggal berlaku/kedaluwarsa). Selalu baca detail lebih dulu dan kirim ulang nilai yang dipertahankan. `ga_asset_update` dan update master (`gam_*_update`) aman karena benar-benar parsial, tetapi `customFieldsSchema` yang tidak dikirim tidak diubah.
+- **Update parsial**: `gd_update`, `ga_asset_update`, `gi_item_update`, dan update master (`gam_*_update`) hanya mengubah field yang dikirim; field opsional dikosongkan lewat argumen `kosongkan`. `ga_bld_update`, `ga_eqp_update`, dan `ga_veh_update` menyimpan seluruh isian: field yang tidak dikirim menjadi kosong.
 - **Dua mode daftar**: `gd_list`, `gi_items`, `gi_movements`, `gmr_list` mengembalikan array biasa bila tidak ada `page`/`paginated=1`, dan `{data,total,page,limit}` bila ada. Filter lanjutan (`search`, `expiry`, `stockStatus`, `locationId`, tanggal, `sort`) hanya berlaku di mode berhalaman; mode lama punya filter lebih sedikit (mis. `q`, `expiringSoon`).
 - **`ADJUSTMENT` pada `gi_movement_create` hanya menambah** (qty harus > 0). Untuk menurunkan stok pakai `OUT` atau `gi_stock_set`.
 - **Stok tidak boleh minus** pada IN/OUT/TRANSFER ("Stok tidak mencukupi."), tetapi `gi_stock_set` boleh menghasilkan selisih negatif.

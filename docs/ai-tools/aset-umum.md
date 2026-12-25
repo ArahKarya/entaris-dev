@@ -70,7 +70,7 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 
 ### Jebakan umum
 
-- **Update parsial yang menimpa**: `gd_update` meng-NULL-kan field opsional yang tidak dikirim (aset, penerbit, nomor, tanggal berlaku/kedaluwarsa). Selalu baca detail lebih dulu dan kirim ulang nilai yang dipertahankan. `ga_asset_update` dan update master (`gam_*_update`) aman karena benar-benar parsial, tetapi `customFieldsSchema` yang tidak dikirim tidak diubah.
+- **Update parsial**: `gd_update`, `ga_asset_update`, `gi_item_update`, dan update master (`gam_*_update`) hanya mengubah field yang dikirim; field opsional dikosongkan lewat argumen `kosongkan`. `ga_bld_update`, `ga_eqp_update`, dan `ga_veh_update` menyimpan seluruh isian: field yang tidak dikirim menjadi kosong.
 - **Dua mode daftar**: `gd_list`, `gi_items`, `gi_movements`, `gmr_list` mengembalikan array biasa bila tidak ada `page`/`paginated=1`, dan `{data,total,page,limit}` bila ada. Filter lanjutan (`search`, `expiry`, `stockStatus`, `locationId`, tanggal, `sort`) hanya berlaku di mode berhalaman; mode lama punya filter lebih sedikit (mis. `q`, `expiringSoon`).
 - **`ADJUSTMENT` pada `gi_movement_create` hanya menambah** (qty harus > 0). Untuk menurunkan stok pakai `OUT` atau `gi_stock_set`.
 - **Stok tidak boleh minus** pada IN/OUT/TRANSFER ("Stok tidak mencukupi."), tetapi `gi_stock_set` boleh menghasilkan selisih negatif.
@@ -4148,7 +4148,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `id` | path | `string` | ya | ID kategori aset yang diubah. |
 | `code` | body | `string` | tidak | Kode kategori unik; dipakai sebagai awalan kode aset otomatis. |
 | `name` | body | `string` | tidak | Nama kategori aset. |
-| `isActive` | body | `boolean` | tidak | Status aktif; default true. |
+| `isActive` | body | `boolean` | tidak | Status aktif. |
 | `customFieldsSchema` | body | `object` | tidak | Definisi kolom isian khusus (JSON) untuk aset kategori ini. |
 | `maintenanceChecklistSchema` | body | `object` | tidak | Template checklist maintenance (JSON) untuk kategori ini. |
 
@@ -4342,7 +4342,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `id` | path | `string` | ya | ID cabang yang diubah. |
 | `code` | body | `string` | tidak | Kode cabang unik (maks 50 karakter). |
 | `name` | body | `string` | tidak | Nama cabang (maks 200 karakter). |
-| `isActive` | body | `boolean` | tidak | Status aktif; default true. |
+| `isActive` | body | `boolean` | tidak | Status aktif. |
 | `address` | body | `string` | tidak | Alamat cabang. |
 
 **Bisa dikosongkan** (argumen `kosongkan`, mis. `["address"]`): `address`
@@ -4482,7 +4482,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `id` | path | `string` | ya | ID cost center yang diubah. |
 | `code` | body | `string` | tidak | Kode cost center unik. |
 | `name` | body | `string` | tidak | Nama cost center. |
-| `isActive` | body | `boolean` | tidak | Status aktif; default true. |
+| `isActive` | body | `boolean` | tidak | Status aktif. |
 | `branchId` | body | `string` | tidak | ID cabang induk (gam_branches). |
 
 **Contoh pemanggilan**
@@ -4732,9 +4732,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `id` | path | `string` | ya | ID tipe dokumen legal yang diubah. |
 | `code` | body | `string` | tidak | Kode tipe dokumen unik; jadi awalan kode dokumen otomatis. |
 | `name` | body | `string` | tidak | Nama tipe dokumen (mis. STNK, SIUP, Sertifikat Kalibrasi). |
-| `isActive` | body | `boolean` | tidak | Status aktif; default true. |
+| `isActive` | body | `boolean` | tidak | Status aktif. |
 | `category` | body | `string` | tidak | Pengelompokan bebas tipe dokumen. |
 | `customFieldsSchema` | body | `object` | tidak | Definisi kolom isian khusus (JSON). |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["category"]`): `category`
 
 **Contoh pemanggilan**
 
@@ -5447,7 +5449,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gd_update
 
-**Ringkasan:** Mengubah metadata dokumen. PERHATIAN: field opsional yang tidak dikirim (aset, penerbit, nomor, tanggal berlaku, tanggal kedaluwarsa) akan di-NULL-kan; kirim ulang nilai yang dipertahankan.
+**Ringkasan:** Mengubah metadata dokumen (partial). Hanya field yang dikirim yang berubah; argumen kosongkan mengosongkan aset, penerbit, nomor, tanggal berlaku, atau tanggal kedaluwarsa.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -5460,7 +5462,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID dokumen. |
-| `code` | body | `string` | tidak | Kode dokumen; kosongkan agar dibuat otomatis (TIPE-TAHUN-0001). |
+| `code` | body | `string` | tidak | Kode dokumen; kosong = tidak diubah. |
 | `title` | body | `string` | tidak | Judul/nama dokumen. |
 | `typeId` | body | `string` | tidak | ID tipe dokumen (gam_document_types). |
 | `assetId` | body | `string` | tidak | ID aset terkait (opsional). |
@@ -5470,6 +5472,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `expiryDate` | body | `date` | tidak | Tanggal kedaluwarsa (YYYY-MM-DD). |
 | `status` | body | enum: `ACTIVE`, `EXPIRED`, `REVOKED`, `ARCHIVED` | tidak | Status: ACTIVE, EXPIRED, REVOKED (dicabut), ARCHIVED (diarsipkan). |
 | `customFields` | body | `object` | tidak | Isian khusus sesuai tipe dokumen (JSON). |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["assetId"]`): `assetId`, `issuedBy`, `issuedNumber`, `effectiveDate`, `expiryDate`
 
 **Contoh pemanggilan**
 
