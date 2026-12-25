@@ -68,6 +68,10 @@ const EMPTY: FormState = {
   neededBy: '',
 };
 
+type BankAccount = Pick<FormState, 'bankName' | 'bankAccountNo' | 'bankAccountHolder'>;
+const NO_ACCOUNT: BankAccount = { bankName: '', bankAccountNo: '', bankAccountHolder: '' };
+const accountOf = ({ bankName, bankAccountNo, bankAccountHolder }: FormState): BankAccount => ({ bankName, bankAccountNo, bankAccountHolder });
+
 const isoDay = (d: string | null | undefined) => (d ? String(d).slice(0, 10) : '');
 
 type Errors = Partial<Record<keyof FormState | 'lines' | 'expenseDates' | 'attachments', string>> & InvoiceTargetErrors;
@@ -176,8 +180,16 @@ function PaymentRequestFormBody({
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const metaQuery = useQuery(metaQueryOptions);
+  // The bank account belongs to the payee: the employee's own account never stays on a Supplier.
   const setPayeeKind = (payeeKind: PayeeKind) => {
-    setForm((f) => ({ ...f, payeeKind, partyId: '', payeeName: payeeKind === 'EMPLOYEE' ? metaQuery.data?.me?.fullName ?? f.payeeName : '' }));
+    const own = initialForm(undefined, metaQuery.data);
+    setForm((f) => ({
+      ...f,
+      ...(payeeKind === 'EMPLOYEE' ? accountOf(own) : NO_ACCOUNT),
+      payeeKind,
+      partyId: '',
+      payeeName: payeeKind === 'EMPLOYEE' ? own.payeeName || f.payeeName : '',
+    }));
     setInvoice((i) => ({ ...NO_INVOICE, enabled: i.enabled }));
   };
   const typesQuery = useQuery({
@@ -516,7 +528,8 @@ function PaymentRequestFormBody({
                 value={form.partyId}
                 onChange={(v) => {
                   const name = vendorPicker.options.find((o) => o.value === v)?.label ?? '';
-                  setForm((f) => ({ ...f, partyId: v, payeeName: name || f.payeeName }));
+                  // An account typed before the first Supplier is chosen is for that Supplier.
+                  setForm((f) => ({ ...f, ...(f.partyId && f.partyId !== v ? NO_ACCOUNT : {}), partyId: v, payeeName: name || f.payeeName }));
                   setInvoice((i) => ({ ...NO_INVOICE, enabled: i.enabled }));
                 }}
                 {...vendorPicker.pickerProps}

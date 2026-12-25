@@ -107,7 +107,8 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
           <DialogTitle>{t('payDialog.title', { number: request?.number ?? '' })}</DialogTitle>
           <DialogDescription>
             {request?.payeeName}
-            {request?.bankAccountNo ? ` · ${request.bankName ?? ''} ${request.bankAccountNo}` : ''} · {formatMoney(total)}
+            {request?.bankAccountNo ? ` · ${request.bankName ?? ''} ${request.bankAccountNo}` : ''}
+            {request?.bankAccountHolder ? ` · ${t('paymentRequestDetail.people.accountHolder', { name: request.bankAccountHolder })}` : ''} · {formatMoney(total)}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
