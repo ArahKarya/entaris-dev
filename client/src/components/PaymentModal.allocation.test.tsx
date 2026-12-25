@@ -84,7 +84,7 @@ describe('PaymentModal allocation picker', () => {
     expect(post).toHaveBeenCalledWith('/payments', expect.objectContaining({
       paymentType: 'Receive',
       amount: 7_000_000,
-      allocations: [{ invoiceId: 'inv-a', amount: 5_000_000 }, { invoiceId: 'inv-b', amount: 2_000_000 }],
+      allocations: [{ invoiceType: 'SalesInvoice', invoiceId: 'inv-a', amount: 5_000_000 }, { invoiceType: 'SalesInvoice', invoiceId: 'inv-b', amount: 2_000_000 }],
       overpayment: 'reject',
     }), expect.objectContaining({ idempotencyKey: expect.any(String) }));
   });
@@ -107,8 +107,18 @@ describe('PaymentModal allocation picker', () => {
     fireEvent.click(saveButton());
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     const body = post.mock.calls[0][1];
-    expect(body.allocations).toEqual([{ invoiceId: 'inv-b', amount: 5_000_000 }]);
+    expect(body.allocations).toEqual([{ invoiceType: 'SalesInvoice', invoiceId: 'inv-b', amount: 5_000_000 }]);
     expect(body.overpayment).toBe('deposit');
+  });
+
+  it('a payment to a Supplier names the Invoices as purchase Invoices', async () => {
+    await openForm('Pay', 5_000_000);
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1]).toEqual(expect.objectContaining({
+      paymentType: 'Pay',
+      allocations: [{ invoiceType: 'PurchaseInvoice', invoiceId: 'inv-a', amount: 5_000_000 }],
+    }));
   });
 
   it('a typed amount above the outstanding blocks saving', async () => {
@@ -144,7 +154,7 @@ describe('PaymentModal allocation picker', () => {
     fireEvent.click(saveButton());
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(post.mock.calls[1][1]).toEqual(expect.objectContaining({
-      allocations: [{ invoiceId: 'inv-a', amount: 5_000_000 }],
+      allocations: [{ invoiceType: 'SalesInvoice', invoiceId: 'inv-a', amount: 5_000_000 }],
       overpayment: 'deposit',
     }));
     const done = await screen.findByText(/PAY-2020-0002/);

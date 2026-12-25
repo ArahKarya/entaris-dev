@@ -79,14 +79,14 @@ describe('invalidAllocationIds', () => {
 
 describe('allocationPayload', () => {
   it('sends every chosen line with an amount, in the list order, and drops empty ones', () => {
-    expect(allocationPayload(INVOICES, { c: 1_000, a: 0, b: 2_500.5 })).toEqual([
-      { invoiceId: 'b', amount: 2_500.5 },
-      { invoiceId: 'c', amount: 1_000 },
+    expect(allocationPayload(INVOICES, { c: 1_000, a: 0, b: 2_500.5 }, 'SalesInvoice')).toEqual([
+      { invoiceType: 'SalesInvoice', invoiceId: 'b', amount: 2_500.5 },
+      { invoiceType: 'SalesInvoice', invoiceId: 'c', amount: 1_000 },
     ]);
   });
 
   it('is an empty list (not undefined) when nothing is chosen, so the server runs no FIFO', () => {
-    expect(allocationPayload(INVOICES, {})).toEqual([]);
+    expect(allocationPayload(INVOICES, {}, 'PurchaseInvoice')).toEqual([]);
   });
 });
 
