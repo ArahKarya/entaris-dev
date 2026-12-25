@@ -79,7 +79,7 @@ describe('watchTurn', () => {
       { id: 'log-1', tool: 'coa_list', decision: 'allowed', card: null },
       { id: 'log-2', tool: 'kas_buat_draft_dari_baris', decision: 'allowed', card: { kind: 'cash_book_draft', title: 'D', href: '/cash-book-drafts/1' } },
     ]);
-    const w = watchTurn('s9:t9', { tool: (e) => seen.push(`${e.name}:${e.state}`), card: (c) => cards.push(c) }, 10_000);
+    const w = watchTurn({ ref: 's9:t9', userId: ctx('s9:t9').actor.id }, { tool: (e) => seen.push(`${e.name}:${e.state}`), card: (c) => cards.push(c) }, 10_000);
     m.recordCall.mockResolvedValue('log-1');
     m.callHandler.mockResolvedValue({ status: 200, ok: true, body: { kind: 'json', data: [] } });
     await handleToolCall(ctx('s9:t9'), 'coa_list', {});
@@ -90,10 +90,22 @@ describe('watchTurn', () => {
     expect(w.calls().map((c) => c.name)).toEqual(['coa_list', 'kas_buat_draft_dari_baris']);
   });
 
+  it('shows nothing of a call another person sent with the same ref, on the bus or from the log', async () => {
+    const seen: string[] = [];
+    m.findMany.mockResolvedValue([]);
+    const w = watchTurn({ ref: 's7:t7', userId: 'the-victim' }, { tool: (e) => seen.push(e.name), card: () => seen.push('card') }, 10_000);
+    m.recordCall.mockResolvedValue('log-7');
+    m.callHandler.mockResolvedValue({ status: 200, ok: true, body: { kind: 'json', data: [] } });
+    await handleToolCall(ctx('s7:t7'), 'coa_list', {});
+    await w.stop();
+    expect(seen).toEqual([]);
+    expect(m.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { ref: 's7:t7', actorUserId: 'the-victim' } }));
+  });
+
   it('hides the confirmation preview from the chips', async () => {
     const seen: string[] = [];
     m.findMany.mockResolvedValue([{ id: 'log-9', tool: 'pratinjau_tool', decision: 'allowed', card: null }]);
-    const w = watchTurn('s8:t8', { tool: (e) => seen.push(e.name), card: () => undefined }, 10_000);
+    const w = watchTurn({ ref: 's8:t8', userId: ctx('s8:t8').actor.id }, { tool: (e) => seen.push(e.name), card: () => undefined }, 10_000);
     m.recordCall.mockResolvedValue('log-8');
     await handleToolCall(ctx('s8:t8'), 'pratinjau_tool', { tool: 'coa_list', args: {} });
     await w.stop();

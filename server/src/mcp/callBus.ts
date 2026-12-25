@@ -7,12 +7,16 @@ import { EventEmitter } from 'node:events';
 export interface CallStartEvent {
   phase: 'start';
   ref: string;
+  /** Whom the call is for. */
+  actorUserId: string;
   tool: string;
 }
 
 export interface CallEndEvent {
   phase: 'end';
   ref: string;
+  /** Whom the call is for. */
+  actorUserId: string;
   tool: string;
   risk: string;
   decision: string;

@@ -125,7 +125,7 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
   let risk = 'read';
   let out: Outcome;
   const ref = ctx.actor.ref;
-  if (ref) emitCall({ phase: 'start', ref, tool: (name === 'panggil_tool' || name === 'baca_tool') && typeof args.tool === 'string' ? args.tool : name });
+  if (ref) emitCall({ phase: 'start', ref, actorUserId: ctx.actor.id, tool: (name === 'panggil_tool' || name === 'baca_tool') && typeof args.tool === 'string' ? args.tool : name });
 
   try {
     // Mode ringkas: panggil_tool dan baca_tool membungkus tool domain; riwayat dicatat atas nama tool dalam.
@@ -180,7 +180,7 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
   if (callId && out.facts) await recordFacts({ id: callId }, out.facts);
   if (ref) {
     emitCall({
-      phase: 'end', ref, tool: toolName, risk, decision: out.decision, callId,
+      phase: 'end', ref, actorUserId: ctx.actor.id, tool: toolName, risk, decision: out.decision, callId,
       durationMs: Date.now() - started, error: out.error ?? null, card: (out.card as unknown as Record<string, unknown>) ?? null,
     });
   }

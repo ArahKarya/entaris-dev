@@ -71,7 +71,8 @@ const POLL_MS = 1_000;
 /** Pemeriksaan internal agen (pratinjau sebelum kartu konfirmasi): tidak ditampilkan sebagai chip. */
 const HIDDEN_TOOLS: ReadonlySet<string> = new Set(['pratinjau_tool']);
 
-export function watchTurn(ref: string, sink: ToolSink, pollMs: number = POLL_MS): TurnWatcher {
+/** Only calls of `userId`: another person may read this ref on a request and send it with a call of their own. */
+export function watchTurn({ ref, userId }: { ref: string; userId: string }, sink: ToolSink, pollMs: number = POLL_MS): TurnWatcher {
   const seen = new Set<string>();
   const calls: CollectedCall[] = [];
   const cards: CardHint[] = [];
@@ -94,7 +95,7 @@ export function watchTurn(ref: string, sink: ToolSink, pollMs: number = POLL_MS)
   };
 
   const off = onCall((e: CallEvent) => {
-    if (e.ref !== ref) return;
+    if (e.ref !== ref || e.actorUserId !== userId) return;
     if (e.phase === 'start') {
       if (!HIDDEN_TOOLS.has(e.tool)) sink.tool({ name: e.tool, label: toolLabel(e.tool), state: 'start' });
     }
@@ -104,7 +105,7 @@ export function watchTurn(ref: string, sink: ToolSink, pollMs: number = POLL_MS)
   const poll = async (): Promise<void> => {
     try {
       const rows = await prisma.mcpCallLog.findMany({
-        where: { ref, ...(seen.size ? { id: { notIn: [...seen] } } : {}) },
+        where: { ref, actorUserId: userId, ...(seen.size ? { id: { notIn: [...seen] } } : {}) },
         orderBy: { createdAt: 'asc' },
         select: { id: true, tool: true, decision: true, card: true },
         take: 50,

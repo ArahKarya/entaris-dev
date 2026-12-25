@@ -141,7 +141,7 @@ export async function runTurn(turn: PreparedTurn, sink: TurnSink, signal: AbortS
 
   sink.event('session', { session_id: sessionId, title: turn.session.title });
   sink.event('turn', { turn_id: turn.turnId, message_id: messageId, user_message_id: turn.userMessage.id });
-  const watcher = watchTurn(turn.ref, {
+  const watcher = watchTurn({ ref: turn.ref, userId: turn.identity.facts.userId }, {
     tool: (ev) => sink.event('tool', { ...ev }),
     card: (card) => sink.event('card', { ...card }),
   });
