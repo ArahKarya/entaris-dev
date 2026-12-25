@@ -933,7 +933,9 @@
     "cancel": "Batal",
     "saving": "Menyimpan…",
     "saveChanges": "Simpan Perubahan",
-    "saveDraft": "Simpan sebagai Draft"
+    "saveDraft": "Simpan sebagai Draft",
+    "mixedTax": "Penawaran ini memakai beberapa tarif PPN ({{rates}}), sedangkan Sales Order hanya punya satu tarif. PPN belum diisi: isi tarif yang benar, lalu sesuaikan PPN per baris di Invoice.",
+    "pphNotCarried": "PPh pada Penawaran ({{amount}}) tidak ikut ke Sales Order. Isi PPh per baris di Invoice."
   },
   "salesOrderDetailDrawer": {
     "title": "Detail Sales Order",
@@ -2028,5 +2030,12 @@
         "confirm": "Hapus"
       }
     }
+  },
+  "sourceTotals": {
+    "quotation": "Total Penawaran {{number}}",
+    "order": "Total Sales Order {{number}}",
+    "part": "Bagian yang ditagih di sini",
+    "higher": "Lebih tinggi {{amount}} dari dokumen asal.",
+    "lower": "Lebih rendah {{amount}} dari dokumen asal."
   }
 }

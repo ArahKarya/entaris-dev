@@ -933,7 +933,9 @@
     "cancel": "Cancel",
     "saving": "Saving…",
     "saveChanges": "Save changes",
-    "saveDraft": "Save as draft"
+    "saveDraft": "Save as draft",
+    "mixedTax": "This quotation uses several VAT rates ({{rates}}), but a Sales Order has one rate. VAT is left empty: enter the right rate, then adjust VAT per line on the Invoice.",
+    "pphNotCarried": "The income tax (PPh) on the quotation ({{amount}}) is not carried to the Sales Order. Enter PPh per line on the Invoice."
   },
   "salesOrderDetailDrawer": {
     "title": "Sales order details",
@@ -2028,5 +2030,12 @@
         "confirm": "Delete"
       }
     }
+  },
+  "sourceTotals": {
+    "quotation": "Quotation {{number}} total",
+    "order": "Sales Order {{number}} total",
+    "part": "Part billed here",
+    "higher": "{{amount}} higher than the source document.",
+    "lower": "{{amount}} lower than the source document."
   }
 }

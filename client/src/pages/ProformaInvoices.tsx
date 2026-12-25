@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import {
   DataTable, DocumentLink, FilterBar, PageHeader, PartyFilter, RowActions, StatusBadge, listTableProps, type Paginated,
 } from '@/components/shared';
+import { toProformaPrefill } from '@/components/sales/proforma-prefill';
 import ProformaModal from '@/components/ProformaModal';
 import ProformaDetailDrawer from '@/components/ProformaDetailDrawer';
 
@@ -67,23 +68,7 @@ export const ProformaInvoices = () => {
       .get(url)
       .then((res) => {
         if (cancelled) return;
-        const src = res.data;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const items = (src.items ?? []).map((it: any) => ({
-          itemName: it.itemName, itemType: it.itemType, inventoryItemId: it.inventoryItemId,
-          serviceItemId: it.serviceItemId, accountId: it.accountId, description: it.description,
-          quantity: it.quantity, unit: it.unit, rate: it.rate, discount: it.discount,
-          taxPct: it.taxPct, pphPct: it.pphPct,
-        }));
-        setEditTarget({
-          sourceKey: fromSalesOrder ?? fromQuotation,
-          quotationId: fromSalesOrder ? src.quotationId ?? null : src.id,
-          salesOrderId: fromSalesOrder ? src.id : null,
-          partyId: src.partyId, customerRefNo: src.customerRefNo ?? '',
-          notes: src.notes ?? '', terms: src.terms ?? undefined,
-          potongan: src.potongan, biayaLain: src.biayaLain,
-          labelPotongan: src.labelPotongan, labelBiaya: src.labelBiaya, items,
-        });
+        setEditTarget(toProformaPrefill({ kind: fromSalesOrder ? 'salesOrder' : 'quotation', document: res.data }));
         setIsModalOpen(true);
       })
       .catch(() => toast.error(t('proformaPage.errors.sourceLoadFailed')))

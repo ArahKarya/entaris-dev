@@ -3659,7 +3659,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "delivery_order",
-      "desc": "Daftar Surat Jalan Submitted milik satu pelanggan yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create.",
+      "desc": "Daftar Surat Jalan Submitted milik satu pelanggan yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create. Teruskan billingShare: taxPct ke tiap baris (0 untuk pelanggan WAPU), potongan dan biayaLain ke header invoice.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3682,7 +3682,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount}, customer, salesOrder{soNumber,customerRefNo}).",
+      "outputSummary": "Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount}, customer, salesOrder{id,soNumber,customerRefNo,subtotal,taxPct,potongan,biayaLain,grandTotal,billedAmount,billedPotongan,billedBiayaLain} atau null, billingShare{taxPct,potongan,biayaLain} = PPN SO serta bagian potongan dan biaya lain SO untuk nilai barang di SJ itu).",
       "handler": "GET /api/delivery-orders/pending",
       "permAction": "view",
       "enabled": true,
@@ -28936,20 +28936,22 @@
           "name": "potongan",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "description": "Potongan nominal dokumen. Dari penawaran: bawa potongan penawaran."
         },
         {
           "name": "biayaLain",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "description": "Biaya tambahan nominal dokumen. Dari penawaran: bawa biayaLain penawaran."
         },
         {
           "name": "taxPct",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "PPN % tingkat dokumen, dihitung dari jumlah baris sebelum potongan (sama dengan Invoice)."
+          "description": "PPN % tingkat dokumen, dihitung dari jumlah baris sebelum potongan (sama dengan Invoice). PPN penawaran ada per baris (items[].taxPct): bila semua sama, pakai tarif itu; bila berbeda, tanyakan ke pengguna."
         }
       ],
       "output": {
@@ -29601,14 +29603,14 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Potongan nominal dokumen."
+          "description": "Potongan nominal dokumen. Dari SJ ber-SO: billingShare.potongan di do_pending. Beberapa SJ dari satu SO dalam satu invoice: jumlah bagiannya; bila SO habis ditagih, sisanya (salesOrder.potongan - billedPotongan)."
         },
         {
           "name": "biayaLain",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Biaya tambahan (boleh negatif = potongan)."
+          "description": "Biaya tambahan (boleh negatif = potongan). Dari SJ ber-SO: billingShare.biayaLain di do_pending, dengan aturan yang sama seperti potongan."
         },
         {
           "name": "labelPotongan",
@@ -36992,7 +36994,7 @@
               "description": "Tidak dipakai di proforma (tanpa stok)."
             }
           ],
-          "description": "Baris proforma: itemType product|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct."
+          "description": "Baris proforma: itemType product|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. Dari Sales Order: PPN ada di taxPct dokumen SO, isi ke tiap baris."
         },
         {
           "name": "notes",

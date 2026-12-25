@@ -10,6 +10,7 @@ import { cancelDeliveryOrderInTx } from '../services/deliveryOrderCancel';
 import { editDeliveryOrderHeaderInTx, editDeliveryOrderInTx } from '../services/deliveryOrderEdit';
 import { createDeliveryOrderFromInvoiceInTx } from '../services/deliveryOrderFromInvoice';
 import { isDeliveryOrderBillable } from '../services/deliveryOrderBilling';
+import { billingShareOf, loadOrderBilling } from '../services/salesOrderBilling';
 import { CreateDOFromInvoiceSchema, PatchDeliveryOrderHeaderSchema } from '../utils/schemas';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
@@ -19,8 +20,8 @@ import {
   DELIVERY_ORDER_SORT_FIELDS,
   deliveryOrderOrderBy,
 } from '../services/deliveryOrderList';
-import { queueApproval, approvalsLink } from '../services/approvalGate';
 import { assertStockUnits } from '../services/inventory/stockUnit';
+import { queueApproval, approvalsLink } from '../services/approvalGate';
 import { viaAiraNote } from '../services/approvalOrigin';
 import { notifyApprovers } from '../services/approvalNotice';
 
@@ -91,14 +92,22 @@ router.get('/pending', async (req, res) => {
           },
         },
         customer: { select: { id: true, name: true } },
-        // salesOrder → No. PO pelanggan (customerRefNo) / No. SO utk auto-isi ref invoice.
-        salesOrder: { select: { soNumber: true, customerRefNo: true } },
       },
       orderBy: [{ date: 'asc' }, { doNumber: 'asc' }],
     });
-    const data = notes
-      .filter(isDeliveryOrderBillable)
-      .map((note) => ({ ...note, items: note.items.map(({ stockMovement: _movement, ...line }) => line) }));
+    const billable = notes.filter(isDeliveryOrderBillable);
+    // The order's reference, PPN, header discount and other charges, and this note's part of them,
+    // so the invoice carries what the Sales Order promised.
+    const orders = await loadOrderBilling(prisma, billable.map((note) => note.salesOrderId));
+    const data = billable.map((note) => {
+      const salesOrder = orders.get(note.salesOrderId ?? '') ?? null;
+      return {
+        ...note,
+        salesOrder,
+        billingShare: salesOrder && billingShareOf(salesOrder, note.items),
+        items: note.items.map(({ stockMovement: _movement, ...line }) => line),
+      };
+    });
     return res.json(data);
   } catch (error) {
     return handleRouteError(res, error, 'GET /delivery-orders/pending', 'Gagal mengambil daftar surat jalan tertunda.');

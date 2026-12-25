@@ -26,6 +26,8 @@ import { formDialogClass, formShellClass, numberInputClass } from '@/components/
 import { InvoiceLineRow, type InvoiceItem } from '@/components/sales-a/InvoiceLineRow';
 import { InvoiceDOPicker, type PendingDO } from '@/components/sales-a/InvoiceDOPicker';
 import { notesDatedAfter } from '@/components/sales-a/invoice-delivery-billing';
+import { headerOfNotes } from '@/components/sales-a/sales-order-share';
+import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
@@ -70,6 +72,8 @@ const SalesInvoiceModal: React.FC<{
   const [fromDOMode, setFromDOMode] = useState(false);
   const [selectedDOIds, setSelectedDOIds] = useState<string[]>([]);
   const [expandedDOIds, setExpandedDOIds] = useState<string[]>([]);
+  // Header amounts last filled in from the Sales Orders of the picked notes.
+  const [filledHeader, setFilledHeader] = useState({ potongan: 0, biayaLain: 0 });
 
   const queryClient = useQueryClient();
 
@@ -188,6 +192,7 @@ const SalesInvoiceModal: React.FC<{
       setFromDOMode(false);
       setSelectedDOIds([]);
       setExpandedDOIds([]);
+      setFilledHeader({ potongan: 0, biayaLain: 0 });
       queryClient.invalidateQueries({ queryKey: ['delivery-orders'] });
       queryClient.invalidateQueries({ queryKey: ['delivery-orders-pending'] });
       onClose();
@@ -243,13 +248,23 @@ const SalesInvoiceModal: React.FC<{
     setItems(next);
   };
 
+  const headerFor = (doIds: string[]) => headerOfNotes((pendingDOs ?? []).filter((d) => doIds.includes(d.id)), isWapu);
+  // The orders' discount and charges follow the picked notes until the user types another amount.
+  const pickNotes = (doIds: string[]) => {
+    const { potongan: nextPotongan, biayaLain: nextBiaya } = headerFor(doIds);
+    setSelectedDOIds(doIds);
+    if (potongan === filledHeader.potongan) setPotongan(nextPotongan);
+    if (biayaLain === filledHeader.biayaLain) setBiayaLain(nextBiaya);
+    setFilledHeader({ potongan: nextPotongan, biayaLain: nextBiaya });
+  };
+
   const toggleDOSelection = (doId: string) => {
     const doc = pendingDOs?.find((d) => d.id === doId);
     if (!doc) return;
 
     if (selectedDOIds.includes(doId)) {
       // Deselect → remove all rows linked to this DO
-      setSelectedDOIds(selectedDOIds.filter((id) => id !== doId));
+      pickNotes(selectedDOIds.filter((id) => id !== doId));
       const itemIdsToRemove = new Set(doc.items.map((it) => it.id));
       const remaining = items.filter(
         (row) => !row.deliveryOrderItemId || !itemIdsToRemove.has(row.deliveryOrderItemId),
@@ -257,7 +272,7 @@ const SalesInvoiceModal: React.FC<{
       setItems(remaining.length > 0 ? remaining : [defaultItem()]);
     } else {
       // Select → push DO items as invoice rows
-      setSelectedDOIds([...selectedDOIds, doId]);
+      pickNotes([...selectedDOIds, doId]);
       const newRows: InvoiceItem[] = doc.items.map((doi) => ({
         id: crypto.randomUUID(),
         itemName: doi.itemName || doi.inventoryItem?.name || '',
@@ -273,7 +288,8 @@ const SalesInvoiceModal: React.FC<{
         // perlu ketik ulang; tetap bisa diedit di tabel.
         rate: Number(doi.salesOrderItem?.rate) || 0,
         discount: Number(doi.salesOrderItem?.discount) || 0,
-        taxPct: 0,
+        // PPN of the Sales Order; a WAPU customer is billed without it.
+        taxPct: isWapu ? 0 : Number(doc.salesOrder?.taxPct ?? 0),
         pphPct: 0,
         deliveryOrderItemId: doi.id,
         deliveryOrderNumber: doc.doNumber,
@@ -348,6 +364,7 @@ const SalesInvoiceModal: React.FC<{
   const taxAmount = items.reduce((s, it) => s + lineTax(it), 0);
   const pphAmount = items.reduce((s, it) => s + linePph(it), 0);
   const grandTotal = subtotal + taxAmount - pphAmount - potongan + biayaLain;
+  const { orders: sourceOrders } = headerFor(selectedDOIds);
   // Sum quantities only for rows that share a unit so the figure stays
   // meaningful (mixing Kg + Pcs would be misleading).
   const totalQtyByUnit = items.reduce<Record<string, number>>((acc, it) => {
@@ -421,7 +438,7 @@ const SalesInvoiceModal: React.FC<{
                         setPartyId(v);
                         // Switching customer → reset any DO selections (DOs are scoped to a party).
                         if (selectedDOIds.length > 0 || items.some((i) => i.deliveryOrderItemId)) {
-                          setSelectedDOIds([]);
+                          pickNotes([]);
                           setExpandedDOIds([]);
                           setItems([defaultItem()]);
                         }
@@ -493,7 +510,7 @@ const SalesInvoiceModal: React.FC<{
                 onToggleMode={(checked) => {
                   setFromDOMode(checked);
                   setItems([defaultItem()]);
-                  setSelectedDOIds([]);
+                  pickNotes([]);
                   setExpandedDOIds([]);
                 }}
                 pendingDOs={pendingDOs}
@@ -635,6 +652,11 @@ const SalesInvoiceModal: React.FC<{
                   <span className="text-sm font-semibold text-foreground">{t('salesInvoiceModal.total')}</span>
                   <span className="text-2xl font-bold tabular-nums text-primary">{formatRupiah(grandTotal)}</span>
                 </div>
+                <SourceTotals
+                  sources={sourceOrders.map((o) => ({ key: o.id, label: t('sourceTotals.order', { number: o.soNumber }), amount: o.grandTotal }))}
+                  part={sourceOrders.reduce((sum, o) => sum + o.expected, 0)}
+                  total={grandTotal}
+                />
               </div>
             </div>
 

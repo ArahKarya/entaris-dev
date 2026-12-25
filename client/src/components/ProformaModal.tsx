@@ -5,6 +5,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { formatRupiah } from '@/lib/format';
 import { PickerSelect, type PickerOption } from '@/components/sales-a/PickerSelect';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
+import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -57,6 +58,8 @@ type EditTarget = {
   notes?: string | null; terms?: string | null; potongan?: number | string; biayaLain?: number | string;
   labelPotongan?: string | null; labelBiaya?: string | null; date?: string; validUntil?: string;
   items?: Array<Partial<ProformaItem> & { serviceItemId?: string | null }>;
+  /** Document a new proforma is made from. */
+  source?: { kind: 'quotation' | 'salesOrder'; number: string; total: number };
 };
 
 interface Props {
@@ -526,6 +529,16 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
                   <span>{t('proformaModal.summary.grandTotal')}</span>
                   <span className="text-lg tabular-nums text-primary">{formatRupiah(grandTotal)}</span>
                 </div>
+                {editTarget?.source && (
+                  <SourceTotals
+                    sources={[{
+                      key: editTarget.source.number,
+                      label: t(editTarget.source.kind === 'salesOrder' ? 'sourceTotals.order' : 'sourceTotals.quotation', { number: editTarget.source.number }),
+                      amount: editTarget.source.total,
+                    }]}
+                    total={grandTotal}
+                  />
+                )}
               </div>
             </div>
 

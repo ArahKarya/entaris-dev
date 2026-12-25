@@ -6,6 +6,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { formatRupiah } from '@/lib/format';
 import { PickerSelect } from '@/components/sales-a/PickerSelect';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
+import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -72,6 +73,8 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const [quotationNumber, setQuotationNumber] = useState('');
   const [error, setError] = useState('');
+  // Total of the source quotation: from the prefill, or from the stored order being edited.
+  const quotationTotal = Number(editTarget?.source?.total ?? editTarget?.quotation?.grandTotal ?? 0);
 
   const queryClient = useQueryClient();
 
@@ -237,6 +240,16 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                 {t('salesOrderModal.fromQuotation')} <span className="font-mono font-semibold">{quotationNumber || '—'}</span>
               </p>
             )}
+            {editTarget?.source?.mixedTaxRates.length > 0 && (
+              <p role="status" className="rounded-md bg-warning-subtle px-3 py-2 text-xs text-warning-text">
+                {t('salesOrderModal.mixedTax', { rates: editTarget.source.mixedTaxRates.map((r: number) => `${r}%`).join(', ') })}
+              </p>
+            )}
+            {editTarget?.source?.pph > 0 && (
+              <p role="status" className="rounded-md bg-warning-subtle px-3 py-2 text-xs text-warning-text">
+                {t('salesOrderModal.pphNotCarried', { amount: formatRupiah(editTarget.source.pph) })}
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
               <Field label={t('salesOrderModal.fields.date')}>
                 {(c) => <DateInput id={c.id} value={date} onChange={setDate} />}
@@ -387,6 +400,12 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                   <span>{t('salesOrderModal.totals.grandTotal')}</span>
                   <span className="tabular-nums text-primary">{formatRupiah(totals.grandTotal)}</span>
                 </div>
+                {quotationId && quotationTotal > 0 && (
+                  <SourceTotals
+                    sources={[{ key: quotationId, label: t('sourceTotals.quotation', { number: quotationNumber }), amount: quotationTotal }]}
+                    total={totals.grandTotal}
+                  />
+                )}
               </div>
             </div>
 

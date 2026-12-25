@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { formatDate, LOCALE } from '@/lib/format';
 import { Checkbox } from '@/components/ui/checkbox';
+import type { OrderBilling } from './sales-order-share';
 
 export interface PendingDOItem {
   id: string;
@@ -29,8 +30,8 @@ export interface PendingDO {
   doNumber: string;
   date: string;
   items: PendingDOItem[];
-  // No. PO pelanggan / No. SO utk auto-isi referensi invoice.
-  salesOrder?: { soNumber: string; customerRefNo: string | null } | null;
+  /** Sales Order of the note: reference, PPN, header discount and charges for the invoice. */
+  salesOrder?: OrderBilling | null;
 }
 
 interface InvoiceDOPickerProps {

@@ -129,7 +129,7 @@ router.get('/:id', async (req, res) => {
           },
           orderBy: { date: 'asc' },
         },
-        quotation: { select: { id: true, quotationNumber: true } },
+        quotation: { select: { id: true, quotationNumber: true, grandTotal: true } },
         user: { select: { id: true, fullName: true } },
         depositPayments: {
           where: { status: { not: 'Cancelled' }, paymentType: 'CustomerDeposit' },
