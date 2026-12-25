@@ -49,11 +49,16 @@ const counted = (l: { actualStock: Prisma.Decimal | null; expectedSystemStock: P
 async function changesSince(tx: Tx, { id: draftId, version }: { id: string; version: number }, since: number): Promise<{ lines: ChangedLine[]; previousDate: string | null }> {
   const past = await linesAt(tx, draftId, since, version);
   const now = new Map((await tx.stockOpnameDraftItem.findMany({ where: { draftId, itemId: { in: past.map((l) => l.itemId) } } })).map((l) => [l.itemId, l]));
-  const names = await userNames(tx, [...now.values()].map((l) => l.changedById));
-  const dated = await tx.stockOpnameDraftChange.findFirst({ where: { draftId, version: { gte: since }, previousDate: { not: null } }, orderBy: { version: 'asc' } });
+  // Not the line's changedById: a line that was only confirmed still names who counted it.
+  const changes = await tx.stockOpnameDraftChange.findMany({ where: { draftId, version: { gte: since } }, orderBy: { version: 'asc' } });
+  const changedBy = new Map(changes.map((c) => [c.version, c.changedById]));
+  const touched = await tx.stockOpnameDraftItemHistory.groupBy({ by: ['itemId'], where: { draftId, version: { gte: since } }, _max: { version: true } });
+  const lastBy = new Map(touched.map((t) => [t.itemId, changedBy.get(t._max.version!)]));
+  const names = await userNames(tx, [...changedBy.values()]);
+  const dated = changes.find((c) => c.previousDate);
   const lines = past.map((l) => {
     const current = now.get(l.itemId);
-    return { itemId: l.itemId, itemName: l.item.name, sebelum: counted(l), sekarang: counted(current), diubahOleh: names.get(current?.changedById ?? '') ?? null };
+    return { itemId: l.itemId, itemName: l.item.name, sebelum: counted(l), sekarang: counted(current), diubahOleh: (current && names.get(lastBy.get(l.itemId) ?? '')) ?? null };
   });
   return {
     lines: lines.filter((l) => JSON.stringify(l.sebelum) !== JSON.stringify(l.sekarang)),
@@ -132,7 +137,8 @@ export async function notePostingRefused(db: Tx, id: string, versi: number, reas
 
 /**
  * The counts of the sent lines still hold although the system stock moved: they are compared with the
- * new stock from now on. Only against the stock the sender was shown; if it moved again they are asked again.
+ * new stock from now on, and stay the counts of who made them. Only against the stock the sender was
+ * shown; if it moved again they are asked again.
  */
 export async function recheckOpnameDraft(tx: Tx, id: string, { versi, items }: z.infer<typeof RecheckOpnameDraftSchema>, userId: string, now = new Date()) {
   const { count } = await tx.stockOpnameDraft.updateMany({
@@ -153,7 +159,7 @@ export async function recheckOpnameDraft(tx: Tx, id: string, { versi, items }: z
     throw recheckRequired(`Stok sistem ${moved.length} item bukan lagi angka yang Anda kirim (${changedLines(moved)}). Pastikan lagi hitungan barisnya terhadap stok yang baru.`, moved);
   }
   const confirmed = draft.items.filter((l) => opnameStockChanged(stock.get(l.itemId)!, l.expectedSystemStock.toString()))
-    .map(({ itemId, actualStock, notes }) => ({ itemId, actualStock, notes, expectedSystemStock: stock.get(itemId)!.toDecimalPlaces(3).toNumber(), recheckedAt: now }));
+    .map(({ itemId, actualStock, notes, changedById }) => ({ itemId, actualStock, notes, changedById, expectedSystemStock: stock.get(itemId)!.toDecimalPlaces(3).toNumber(), recheckedAt: now }));
   const counts = await replaceLines(tx, { draftId: id, draftNumber: draft.draftNumber, versi, userId }, confirmed.map((l) => l.itemId), confirmed);
   if (confirmed.length > 0) await tx.stockOpnameDraftChange.create({ data: { draftId: id, version: versi, changedById: userId, ...counts } });
   return changedLinesView(tx, id, itemIds);

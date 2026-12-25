@@ -120,10 +120,10 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
   };
   const { replaces } = input;
   const { req, twin } = await prisma.$transaction(async (tx) => {
-    const twin = input.intendedTwin ? null : await findTwinInTx(tx, {
+    const found = input.intendedTwin ? null : await findTwinInTx(tx, {
       requestedBy: input.actor.id, documentType, args: input.args, scheduledBy: await scheduleMaker(tx, session), replaces, heldBy: input.heldBy, now,
+      stillValid: (request) => sameContent(request, input.tool.name, digest),
     });
-    const found = twin?.status === 'Pending' && !sameContent(twin, input.tool.name, digest) ? null : twin;
     const answers = !!found && found.status !== 'Approved';
     if (replaces) await closeReplacedInTx(tx, session, replaces, { resent: answers });
     if (answers) {

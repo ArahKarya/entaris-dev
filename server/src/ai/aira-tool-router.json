@@ -29909,7 +29909,7 @@
         "id": "string",
         "versi": "number"
       },
-      "outputSummary": "Sama dengan opn_draft_update: kepala draf dengan versi baru, dan `items` hanya baris yang dikirim (recheckedAt terisi, berubah false).",
+      "outputSummary": "Sama dengan opn_draft_update: kepala draf dengan versi baru, dan `items` hanya baris yang dikirim (recheckedAt terisi, berubah false; diubahOleh tetap nama yang menghitungnya).",
       "handler": "POST /api/stock-opname/drafts/:id/recheck",
       "permAction": "edit",
       "enabled": true,

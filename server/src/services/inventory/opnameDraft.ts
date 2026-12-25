@@ -5,7 +5,8 @@
  * Every change names the version it was made on and raises it, so of two changes made on the same
  * version one is refused. Nothing counted is lost: a discarded draft keeps its lines and can be opened
  * again, and the lines a change replaces or removes stay in the draft's history (kembalikanVersi). Each
- * line names who last added or changed it, since anyone with the right may change someone else's draft.
+ * line names who last added or changed it, since anyone with the right may change someone else's draft;
+ * confirming a count is not counting, so that name stays.
  * Posting a draft and confirming a line whose stock changed: opnameDraftPost.ts.
  */
 import type { Prisma } from '@prisma/client';
@@ -104,7 +105,15 @@ export async function refuseChange(tx: Tx, id: string, editable: readonly Opname
 }
 
 type Quantity = number | Prisma.Decimal;
-interface StoredLine { itemId: string; actualStock: Quantity; expectedSystemStock: Quantity; recheckedAt?: Date | null; notes?: string | null }
+interface StoredLine {
+  itemId: string;
+  actualStock: Quantity;
+  expectedSystemStock: Quantity;
+  recheckedAt?: Date | null;
+  notes?: string | null;
+  /** Whose count it is, when not that of the person making the change. */
+  changedById?: string;
+}
 export interface DraftChange { draftId: string; draftNumber: string; versi: number; userId: string }
 interface LineCounts { linesAdded: number; linesChanged: number; linesRemoved: number }
 
@@ -148,7 +157,7 @@ export async function replaceLines(
   });
   const written = touched.flatMap((id) => wanted.get(id) ?? []);
   await tx.stockOpnameDraftItem.deleteMany({ where: { draftId, itemId: { in: touched } } });
-  await tx.stockOpnameDraftItem.createMany({ data: written.map((l) => ({ ...l, draftId, changedById: userId })) });
+  await tx.stockOpnameDraftItem.createMany({ data: written.map((l) => ({ ...l, draftId, changedById: l.changedById ?? userId })) });
   const linesAdded = written.filter((l) => !old.has(l.itemId)).length;
   return { linesAdded, linesChanged: written.length - linesAdded, linesRemoved: touched.length - written.length };
 }

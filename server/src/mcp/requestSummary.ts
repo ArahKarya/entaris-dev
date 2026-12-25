@@ -43,6 +43,7 @@ const WARNINGS = {
   posting_berkala: 'Nilai ini dicatat lagi pada setiap jatuh tempo, tanpa persetujuan baru.',
   templat_nonaktif: 'Templat ini sudah dinonaktifkan. Bila disetujui, jurnalnya tetap dicatat.',
   baris_orang_lain: 'Sebagian baris draf diisi atau diubah orang lain, bukan pengaju. Namanya ada di tiap baris draf opname.',
+  hitungan_dipastikan: 'Stok sebagian baris bergerak sesudah dihitung. Hitungannya hanya dipastikan masih benar, tidak dihitung ulang (`recheckedAt` di baris draf opname).',
   boleh_sebagian: 'Baris yang bermasalah dilewati, jadi yang tercatat bisa kurang dari total ini.',
 } as const;
 export type WarningCode = keyof typeof WARNINGS;

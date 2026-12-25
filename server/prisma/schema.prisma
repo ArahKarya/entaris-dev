@@ -2084,7 +2084,7 @@ model StockOpnameDraftItem {
   // When someone confirmed the count of a line whose system stock changed.
   recheckedAt         DateTime?        @map("rechecked_at")
   notes               String?
-  // Who last added or changed the line.
+  // Who last added or changed the line; confirming its count (rechecked_at) does not change it.
   changedById         String           @map("changed_by_id")
 
   @@unique([draftId, itemId])

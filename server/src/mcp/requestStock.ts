@@ -74,7 +74,11 @@ async function stockCountDraft(input: ReaderInput): Promise<BoundSummary> {
   return {
     ...count,
     rujukan: [{ jenis: 'Draf opname', nomor: `${draft.draftNumber}, versi ${versi}, ${draft.items.length} baris` }],
-    warnings: [...(count.warnings ?? []), ...(draft.items.some((l) => l.changedById !== input.requesterId) ? ['baris_orang_lain' as const] : [])],
+    warnings: [
+      ...(count.warnings ?? []),
+      ...(draft.items.some((l) => l.changedById !== input.requesterId) ? ['baris_orang_lain' as const] : []),
+      ...(draft.items.some((l) => l.recheckedAt) ? ['hitungan_dipastikan' as const] : []),
+    ],
     states: ['versi'],
   };
 }

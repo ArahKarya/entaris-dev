@@ -344,6 +344,53 @@ d('agents over /mcp', () => {
     expect((await read(w, id)).status).toBe('Draft');
   }), TIMEOUT);
 
+  it('level Standar: confirming a count of someone else leaves it theirs, and the approver is told of both', inWorld(async (w) => {
+    const [person, budi] = [await airaAccountant(w.tx, 'standard'), await airaAccountant(w.tx, 'standard')];
+    const names = new Map([[person, 'Ani Uji'], [budi, 'Budi Uji']]);
+    for (const [{ userId }, fullName] of names) await w.tx.user.update({ where: { id: userId }, data: { fullName } });
+    const token = await mcpToken(person);
+    const id = await create(w, await mcpToken(budi), [line(w.item.id, 990, 1_000)]);
+    await receive(w, 50, 6_000, day('03-15'));
+    const kept = await mcp.call(token, 'opn_draft_recheck', { id, versi: 1, items: [{ itemId: w.item.id, systemStock: 1_050 }] });
+    expect(kept.body, kept.text).toMatchObject({ ok: true, data: { versi: 2, updatedBy: 'Ani Uji', items: [{ actualStock: 990, diubahOleh: 'Budi Uji', recheckedAt: expect.any(String) }] } });
+    expect(await read(w, id)).toMatchObject({ items: [{ diubahOleh: 'Budi Uji' }], riwayat: [{ versi: 1, barisBerubah: 1, oleh: 'Ani Uji' }] });
+    expect((await mcp.call(token, 'opn_draft_post', { id, versi: 2 })).body).toMatchObject({ status: 'pending_approval' });
+    const [request] = await requests(w, person);
+    expect((request.payload as any).summary.peringatan.map((p: { code: string }) => p.code)).toEqual(['nilai_perkiraan', 'baris_orang_lain', 'hitungan_dipastikan']);
+    // The changes since an old version name who made them, here the confirmation.
+    expect((await post(w, id, 1)).body.perubahan).toMatchObject([{ itemId: w.item.id, diubahOleh: 'Ani Uji' }]);
+
+    // Counted again by the requester: their own line, and no longer only confirmed.
+    expect((await mcp.call(token, 'opn_draft_update', { id, versi: 2, items: [line(w.item.id, 1_040, 1_050)] })).body).toMatchObject({ ok: true, data: { items: [{ diubahOleh: 'Ani Uji' }] } });
+    const again = (await mcp.call(token, 'opn_draft_post', { id, versi: 3 })).body;
+    const own = await w.tx.approvalRequest.findUniqueOrThrow({ where: { id: again.approvalId } });
+    expect((own.payload as any).summary.peringatan.map((p: { code: string }) => p.code)).toEqual(['nilai_perkiraan']);
+  }), TIMEOUT);
+
+  it('level Standar: an outdated request hides neither an approved twin nor one that is valid again', inWorld(async (w) => {
+    const token = await mcpToken(await airaAccountant(w.tx, 'standard'));
+    const ask = async () => {
+      const { body, text } = await mcp.call(token, 'inv_mov_create', { itemId: w.item.id, warehouseId: w.warehouseA.id, movementType: 'AdjustmentOut', quantity: 10, date: day('04-10') });
+      expect(body, text).toMatchObject({ ok: true, status: 'pending_approval' });
+      return body;
+    };
+    const price = (averageCost: number) => w.tx.inventoryItem.update({ where: { id: w.item.id }, data: { averageCost, stockValue: averageCost * 1_000 } });
+    const a = await ask();
+    await price(7_500);
+    const b = await ask();
+    expect(b.approvalId).not.toBe(a.approvalId);
+    await price(6_000);
+    expect(await ask()).toMatchObject({ approvalId: a.approvalId, sudah_diajukan: true });
+
+    await receive(w, 1_000, 9_000, day('04-02'));
+    expect(await ask()).toMatchObject({ approvalId: b.approvalId, sudah_diajukan: true });
+    const approved = await mcp.api(await airaAdmin(w.tx, 'read'), 'POST', `/approvals/requests/${b.approvalId}/approve`, {});
+    expect(approved.body).toMatchObject({ ok: true, status: 'Approved' });
+    const c = await ask();
+    expect(c).toMatchObject({ peringatan: expect.stringContaining('sudah disetujui') });
+    expect([a.approvalId, b.approvalId]).not.toContain(c.approvalId);
+  }), TIMEOUT);
+
   it('a read-only agent neither posts nor confirms', inWorld(async (w) => {
     const draft = await save(w, w.warehouseA.id, [line(w.item.id, 990, 1_000)]);
     const token = await mcpToken(await airaAccountant(w.tx, 'read'));

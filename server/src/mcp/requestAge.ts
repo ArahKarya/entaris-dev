@@ -31,6 +31,8 @@ export interface TwinQuery {
   replaces?: string;
   /** Only a person may decide the new request: one an agent may decide does not stand in for it. */
   heldBy?: string;
+  /** Whether a waiting request can still be carried out as this call would be. One that cannot is no twin. */
+  stillValid: (request: ApprovalRequest) => boolean;
   now: Date;
 }
 
@@ -40,7 +42,7 @@ export interface TwinQuery {
  */
 export async function findTwinInTx(tx: Prisma.TransactionClient, q: TwinQuery): Promise<ApprovalRequest | null> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('aira_twin_request'), hashtext(${`${q.requestedBy}:${q.documentType}`}))`;
-  const twins = await tx.approvalRequest.findMany({
+  const found = await tx.approvalRequest.findMany({
     where: {
       requestedBy: q.requestedBy, documentType: q.documentType, scheduledBy: q.scheduledBy,
       status: { in: ['Pending', AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, 'Approved'] },
@@ -51,6 +53,7 @@ export async function findTwinInTx(tx: Prisma.TransactionClient, q: TwinQuery): 
     },
     orderBy: { createdAt: 'desc' },
   });
+  const twins = found.filter((t) => t.status !== 'Pending' || q.stillValid(t));
   // One that still waits says more than one that was approved.
   return twins.find((t) => t.status !== 'Approved') ?? twins[0] ?? null;
 }
