@@ -5,7 +5,7 @@ import { TOOLSETS } from '../ai/types';
 import { summarizeToolsets, tierMeaning } from '../ai/identityBlock';
 import { effectiveUserTier } from './policy';
 import { getTool } from '../ai/registry';
-import { docForProcedure, docForTool, docForToolset, listProcedures, openProcedures, openToolsets } from './catalogDocs';
+import { docForProcedure, docForTool, docForToolset, openProcedures, openToolsets } from './catalogDocs';
 import { MAX_QUERY, rankTools } from './toolSearch';
 import type { AllowedTool } from './toolAccess';
 import type { ActorContext } from './context';
@@ -17,8 +17,9 @@ export const isMetaTool = (n: string): n is MetaToolName => (META_TOOL_NAMES as 
 
 const ro = (title: string) => ({ title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 
-export function metaToolDefs(compact: boolean): McpToolDef[] {
-  const procedures = listProcedures();
+/** `hidden` as for dokumenTool, so the procedures offered here are the ones it answers; without a person, all of them. */
+export function metaToolDefs(compact: boolean, hidden: ReadonlySet<string> = new Set()): McpToolDef[] {
+  const procedures = openProcedures(hidden);
   const defs: McpToolDef[] = [
     {
       name: 'cari_tool',

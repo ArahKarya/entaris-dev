@@ -13,7 +13,7 @@ vi.mock('../toolAccess', () => ({ describedToolsFor: vi.fn(async () => access) }
 import { listTools } from '../../ai/registry';
 import { TOOLSETS } from '../../ai/types';
 import { docForProcedure, listProcedures, resetCatalogCache } from '../catalogDocs';
-import { dokumenTool } from '../meta';
+import { dokumenTool, metaToolDefs } from '../meta';
 import { serveDocumentation } from '../prompts';
 
 const ALL = listTools();
@@ -38,6 +38,8 @@ const listed = async () => {
   const prompts = (await client.listPrompts()).prompts.map((p) => p.name);
   return { client, prompts, uris: (await client.listResources()).resources.map((r) => r.uri) };
 };
+/** The procedures dokumen_tool offers in tools/list. */
+const offered = () => (metaToolDefs(false, access.hidden).find((t) => t.name === 'dokumen_tool')!.inputSchema.properties as Record<string, { enum?: string[] }>).prosedur;
 const uri = (id: string) => `entaris://prosedur/${id}`;
 
 afterEach(() => { delete process.env.AI_CATALOG_PATH; resetCatalogCache(); });
@@ -66,6 +68,7 @@ describe('procedures as prompts and resources', () => {
     may((t) => seven.has(t.name), (t) => !seven.has(t.name));
     const { client, prompts, uris } = await listed();
     expect(prompts).toEqual([]);
+    expect(offered()).toBeUndefined();
     expect(uris).toEqual(['penjualan', 'pembelian', 'persediaan'].map((id) => `entaris://toolset/${id}`));
     for (const u of uris) {
       const [{ text }] = (await client.readResource({ uri: u })).contents as { text: string }[];
@@ -78,6 +81,7 @@ describe('procedures as prompts and resources', () => {
     may(() => true, (t) => (opname.has(t.name) && t.risk !== 'read') || t.name === 'pay_record');
     const { client, prompts } = await listed();
     expect(prompts).toEqual(PROCEDURES.filter((id) => id !== 'opname'));
+    expect(offered().enum).toEqual(prompts);
     expect(dokumenTool({ prosedur: 'opname' }, access.allowed, access.hidden)).toMatchObject({ isError: true });
     const { messages } = await client.getPrompt({ name: 'beli-barang' });
     const { structured } = dokumenTool({ prosedur: 'beli-barang' }, access.allowed, access.hidden);

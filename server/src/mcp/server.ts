@@ -8,7 +8,7 @@ import type { ShownTools } from './listView';
 import { metaToolDefs } from './meta';
 import { serveDocumentation } from './prompts';
 import { toMcpTool } from './schema';
-import { allowedToolsFor } from './toolAccess';
+import { allowedToolsFor, hiddenToolsFor, loadActiveTools } from './toolAccess';
 import type { ActorContext } from './context';
 
 export const MCP_SERVER_VERSION = '1.0.0';
@@ -41,10 +41,11 @@ export interface ServerInput {
 
 /** The view `toolset` keeps the wrappers of the compact list: with them the tools it leaves out stay within reach. */
 export async function listToolsFor(actor: ActorContext, shown: ShownTools): Promise<Tool[]> {
-  const meta = metaToolDefs(shown.view !== 'penuh') as unknown as Tool[];
+  const entries = await loadActiveTools();
+  const meta = metaToolDefs(shown.view !== 'penuh', await hiddenToolsFor(actor, entries)) as unknown as Tool[];
   if (shown.view === 'ringkas') return meta;
   const toolsets = shown.view === 'toolset' ? shown.toolsets : undefined;
-  const allowed = (await allowedToolsFor(actor)).filter(({ tool }) => !toolsets || (!!tool.toolset && toolsets.includes(tool.toolset)));
+  const allowed = (await allowedToolsFor(actor, entries)).filter(({ tool }) => !toolsets || (!!tool.toolset && toolsets.includes(tool.toolset)));
   const domain = allowed.map((a) => toMcpTool(a.tool, a.decision, a.awaitsDocument) as unknown as Tool);
   return [...meta, ...domain];
 }

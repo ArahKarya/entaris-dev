@@ -42,6 +42,18 @@ const names = (token: McpToken) => withClient(token, async (c) => (await c.listP
 const uris = (token: McpToken) => withClient(token, async (c) => (await c.listResources()).resources.map((r) => r.uri));
 const list = (method: string) => ({ jsonrpc: '2.0', id: 1, method });
 
+interface DocTool { name: string; inputSchema: { properties: { prosedur?: { enum: string[]; description: string } } } }
+/** The procedures the listed dokumen_tool offers; undefined when it has no such argument. */
+const offered = async (token: McpToken, query = '') => {
+  const res = await fetch(`${mcp.base}/mcp${query}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify(list('tools/list')),
+  });
+  const { result } = await res.json() as { result: { tools: DocTool[] } };
+  return result.tools.find((t) => t.name === 'dokumen_tool')!.inputSchema.properties.prosedur;
+};
+
 d('prompts and resources', () => {
   it('give a person of level Langsung the ten procedures and every guide, word for word as dokumen_tool', run(async (tx) => {
     const token = await mcpToken(await airaAdmin(tx, 'direct'));
@@ -80,9 +92,16 @@ d('prompts and resources', () => {
     expect(await names(limited)).toEqual(['retur-dan-koreksi']);
     expect(await uris(limited)).toEqual(['prosedur/retur-dan-koreksi', 'toolset/penjualan', 'toolset/pembelian'].map((u) => `entaris://${u}`));
 
+    // dokumen_tool also explains a job this person may not do, so it keeps offering all of them.
+    for (const token of [full, own]) expect((await offered(token))?.enum).toEqual(PROCEDURES);
     await tx.aiToolConfig.createMany({ data: ['opn_create', 'opn_cancel', 'stf_create', 'stf_cancel', 'pay_record'].map((toolName) => ({ toolName, enabled: false })) });
     expect(await names(full)).toEqual(PROCEDURES.filter((id) => id !== 'opname'));
     expect((await mcp.call(full, 'dokumen_tool', { prosedur: 'opname' })).isError).toBe(true);
+    for (const query of ['', '?mode=compact']) {
+      const argument = await offered(full, query);
+      expect(argument?.enum, query).toEqual(PROCEDURES.filter((id) => id !== 'opname'));
+      expect(argument?.description, query).not.toMatch(/opname/i);
+    }
     const { messages } = await withClient(full, (c) => c.getPrompt({ name: 'beli-barang' }));
     expect(JSON.stringify(messages)).not.toMatch(/\bpay_record\b/);
     expect(messages[0].content).toMatchObject({ text: (await mcp.call(full, 'dokumen_tool', { prosedur: 'beli-barang' })).body.markdown });
