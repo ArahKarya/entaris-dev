@@ -187,17 +187,18 @@ Mencocokkan stok satu gudang dengan hitungan fisik, atau memindahkan barang anta
 
 **Persetujuan**
 
-- Level Standar: `opn_create` dan `stf_create`, masing-masing satu persetujuan.
+- Level Standar: `opn_create`, `opn_draft_post`, dan `stf_create`, masing-masing satu persetujuan. Mengisi draf berjalan langsung.
 - Level Langsung: tidak ada.
 
 **Cara lanjut**
 
 - `OPNAME_STOCK_CHANGED`: stok berubah sejak dibaca, juga bila itu terjadi selagi permintaannya menunggu. Pesannya menyebut barangnya. Ulangi dari langkah 2, pastikan barang itu dihitung ulang, lalu kirim dengan `menggantikan` bila permintaan lama masih menunggu.
+- Hitungan yang belum selesai disimpan sebagai draf: `opn_draft_list` dulu (gudang itu mungkin sudah punya), lalu `opn_draft_create` atau `opn_draft_update`. Sesudah semuanya dihitung, baca `opn_draft_get` dan posting `versi` itu dengan `opn_draft_post`, bukan `opn_create`. Baris yang stoknya bergerak ditanyakan dulu: `opn_draft_recheck` bila hitungannya masih benar, `opn_draft_update` bila dihitung ulang.
 - Jangan mengubah `expectedSystemStock` hanya supaya lolos.
 
 **Membatalkan**
 
-`opn_cancel` atau `stf_cancel` (butuh `doc.cancel`). Hitungan salah: batalkan, lalu buat opname baru.
+`opn_cancel` atau `stf_cancel` (butuh `doc.cancel`). Draf yang tidak dipakai: `opn_draft_discard`. Hitungan salah: batalkan, lalu buat opname baru.
 
 **Berlaku untuk setiap langkah**
 
@@ -343,7 +344,7 @@ Mencocokkan rekening koran dengan catatan kas atau bank di Entaris sampai selisi
 2. `recon_create` dengan `statementDate` dan `statementBalance` dari rekening korannya.
 3. `recon_add_items`: satu baris per mutasi, masuk positif dan keluar negatif.
 4. `recon_get` memberi baris koran (`items`) dan entri buku yang belum cocok (`unmatchedLedgerEntries`). Bila `unmatchedNextCursor` terisi, panggil lagi dengan `cursor` itu.
-5. `recon_match` untuk tiap pasangan yang nominalnya sama persis: `itemId` dari baris koran, `ledgerEntryId` dari entri bukunya. Salah pasang: `recon_unmatch`.
+5. `recon_match` untuk tiap pasangan yang nominalnya sama persis: `itemId` dari baris koran, `ledgerEntryId` dari entri bukunya. `recon_suggest` memberi calonnya; yang `keyakinan`-nya rendah diperiksa atau ditanyakan dulu. Salah pasang: `recon_unmatch`. Baris koran yang salah ketik: `recon_item_update` atau `recon_item_delete`.
 6. Mutasi yang belum ada di Entaris dicatat dulu, sesudah ditanyakan: pembayaran dengan `pay_record`, biaya atau bunga bank dengan `je_create`. Lalu ulangi langkah 4.
 7. `difference` di `recon_get` sudah 0,00: `recon_complete`.
 
