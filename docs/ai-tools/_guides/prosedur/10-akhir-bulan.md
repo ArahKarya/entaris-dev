@@ -4,17 +4,17 @@ Membereskan satu bulan sebelum dikunci: draf, penyusutan, transaksi berulang, ta
 
 **Urutan**
 
-1. `fy_month_check` dengan `month` (YYYY-MM). Kerjakan butir `block` dulu, lalu bahas butir `warn` dengan pengguna. Butir yang lebih banyak dari yang tampil: panggil lagi dengan `check`.
+1. `fy_month_check` dengan `month` (YYYY-MM). Kerjakan butir `block` dulu, lalu bahas butir `warn` dengan pengguna. Butir yang lebih banyak dari yang tampil: panggil lagi dengan `check`. Tool ini butuh hak `doc.cancel` dan izin lihat Jurnal (bawaannya Admin dan Akuntan). Tanpa itu: kerjakan langkah 2 sampai 5 dan minta pemegang haknya menjalankan ceknya.
 2. Draf bulan itu: posting atau buang menurut prosedurnya masing-masing.
-3. Penyusutan: `fa_depreciate_bulk` dengan `month`. `dryRun` true hanya menghitung, tetapi di level Standar tetap menunggu persetujuan. Sampaikan `skippedItems` beserta alasannya.
-4. Transaksi berulang: `rec_list` menunjukkan yang `overdueCount`-nya lebih dari 0. `rec_execute` memposting satu jatuh tempo satu template.
+3. Penyusutan: `fa_depreciate_bulk` dengan `month` dan `dryRun` true dulu; itu hanya menghitung. Tunjukkan `totalAmount`, asetnya (`items`), dan `skippedItems` beserta alasannya. Sesudah pengguna setuju: panggil lagi tanpa `dryRun` untuk memposting.
+4. Transaksi berulang: `rec_list` menunjukkan yang `overdueCount`-nya lebih dari 0. `rec_execute` memposting satu jatuh tempo satu template; tanyakan dulu yang mana.
 5. STT dan Surat Jalan yang belum ditagih: prosedur beli-barang langkah 4 dan jual-barang langkah 5. Kas dan bank: prosedur rekonsiliasi.
 6. `fy_month_check` sekali lagi. Lalu laporannya: `rpt_profit_loss`, `rpt_balance_sheet`, dan `rpt_aging`; PDF-nya lewat `doc_pdf_get`.
 7. Mengunci bulan itu hanya bila pengguna memintanya: `period_lock_set` dengan `lockDate` hari terakhir bulan itu.
 
 **Persetujuan**
 
-- Level Standar: `fa_depreciate_bulk`, `rec_execute`, dan `period_lock_set`, masing-masing satu persetujuan. Ceknya sendiri hanya membaca.
+- Level Standar: `fa_depreciate_bulk` (hitungan `dryRun`-nya juga), `rec_execute`, dan `period_lock_set`, masing-masing satu persetujuan. Ceknya sendiri hanya membaca.
 - Level Langsung: tidak ada. `period_lock_set` butuh hak `period.lock` (bawaannya hanya Admin).
 
 **Cara lanjut**

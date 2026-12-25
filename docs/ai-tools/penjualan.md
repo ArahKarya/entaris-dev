@@ -68,9 +68,9 @@ Proforma (`proforma_*`, nomor PRO, modul `proforma_invoice`) menagih uang muka a
 
 1. `proforma_create`: `validUntil` wajib; `requestedAmount` = uang muka yang ditagih (kosong = seluruh total). Tautkan ke `salesOrderId` atau `quotationId` milik Customer yang sama. Selama Draft: `proforma_update` (isi penuh, baris diganti seluruhnya) atau `proforma_delete`.
 2. `proforma_send` menandainya terkirim (Draft -> Sent); sesudah itu tidak bisa diedit. Entaris tidak mengirim apa pun ke Customer: ambil PDF-nya dengan `doc_pdf_get` (`docType` proforma_invoice).
-3. Uang masuk: `pay_record` jenis `CustomerDeposit` (toolset kas-bank). Status `Paid`, `PartiallyPaid`, dan `Expired` dihitung dari uang muka yang tertaut dan `validUntil`, bukan disimpan.
+3. Uang masuk: `pay_record` jenis `CustomerDeposit` (toolset kas-bank). Status `Paid`, `PartiallyPaid`, dan `Expired` dihitung dari uang muka yang tertaut dan `validUntil`, bukan disimpan. `pay_record` tidak bisa menautkan ke proforma: uang muka dari agen tercatat, tetapi proformanya tetap tampil belum dibayar. Bila harus tampil terbayar, uang mukanya dicatat orang di layar Uang Muka Customer dengan memilih proformanya, bukan lewat `pay_record`.
 4. Barang ditagih: `proforma_convert_payload` (hanya Sent) memberi isi untuk `si_create`; baris barang tetap harus dari Surat Jalan. Sesudah Invoice jadi, `proforma_link` (`salesInvoiceId`) mengubahnya menjadi Converted. Uang mukanya **tidak** otomatis dipakai: `cdep_apply`.
-5. `proforma_cancel` ditolak bila sudah Converted atau masih ada uang muka aktif yang tertaut.
+5. `proforma_cancel` ditolak bila sudah Converted atau masih ada uang muka aktif yang tertaut. Uang muka dari agen tidak ikut diperiksa: lihat `cdep_list` dulu.
 
 ### Tool pencatatan lain
 

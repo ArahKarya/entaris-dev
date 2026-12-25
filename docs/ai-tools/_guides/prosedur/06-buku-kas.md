@@ -13,7 +13,7 @@ Pengguna mengirim foto nota atau halaman buku kas untuk dicatat. Barisnya disimp
 
 **Persetujuan**
 
-- Level Standar: `kas_draft_posting`, satu persetujuan untuk seluruh draf.
+- Level Standar: `kas_draft_posting`, satu persetujuan untuk seluruh draf. `kas_draft_konfirmasi_duplikat` juga menunggu satu persetujuan per baris; ajukan postingnya sesudah itu disetujui.
 - Level Langsung: tidak ada, jadi jangan memposting sebelum pengguna meninjau drafnya.
 - Draf yang diubah selagi permintaannya menunggu membuat persetujuannya ditolak (`REQUEST_CONTENT_CHANGED`): ajukan lagi.
 

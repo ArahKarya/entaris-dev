@@ -6,7 +6,7 @@ Customer memesan barang, barang dikirim, ditagih, lalu dibayar. Tanpa pesanan: m
 
 1. `party_search` (`type` Customer) memberi `partyId`; belum ada: `party_similar`, lalu `party_create`. `inv_items_list` memberi `inventoryItemId` dan stoknya.
 2. `so_create`, lalu `so_submit` bila isinya sudah disetujui pengguna.
-3. Customer membayar uang muka dulu (bila ada): `proforma_create` dengan `salesOrderId` dan `requestedAmount`, lalu `proforma_send`. Kirim PDF-nya (langkah 7). Uangnya masuk: `pay_record` dengan `paymentType` CustomerDeposit dan `salesOrderId`.
+3. Customer membayar uang muka dulu (bila ada): `proforma_create` dengan `salesOrderId` dan `requestedAmount`, lalu `proforma_send`. Kirim PDF-nya (langkah 7). Uangnya masuk: `pay_record` dengan `paymentType` CustomerDeposit dan `salesOrderId`. Uang muka yang dicatat agen tidak tertaut ke proformanya: proforma tetap tampil belum dibayar, jadi jangan menagih atau mencatatnya lagi. Bila proformanya harus tampil terbayar, jangan memakai `pay_record`: minta pengguna mencatatnya di layar Uang Muka Customer dan memilih proformanya.
 4. Barang dikirim: `so_get` memberi `salesOrderItemId` (`items[].id`). `so_generate_do` dengan jumlah yang benar-benar dikirim. Stok langsung berkurang.
 5. Menagih: `do_get` memberi `deliveryOrderItemId` (`items[].id`). `si_create` satu baris per baris Surat Jalan, utuh.
 6. Ada uang muka: `cdep_list` memberi `depositPaymentId`, lalu `cdep_apply`. Sisanya dibayar: `party_open_invoices` (`side` sales) memberi `invoiceId`, `coa_flat` (`rule` payment_account) memberi `accountId`, lalu `pay_record` dengan `paymentType` Receive dan `allocations`.

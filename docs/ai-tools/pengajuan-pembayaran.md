@@ -28,7 +28,7 @@ Siapa yang memutuskan per tahap:
 - `PENDING_DIRECTOR`: role dari aturan (atau super-admin).
 - Tidak seorang pun, termasuk super-admin, boleh memproses pengajuannya sendiri. Jadwal (AIRA Otomatis) tidak bisa membuat, memutus, membayar, atau mengatur akun pengajuan dana siapa pun: 403 `SERVICE_ACCOUNT_FIXED`.
 
-**Langkah AIRA yang umum:** `payreqtype_list` (pilih jenis) → `payreq_create` (draf) → `payreq_update` bila perlu → `payreq_submit` → pemantauan `payreq_get`/`payreq_list scope=approvals` → penyetuju `payreq_approve` / `payreq_reject` / `payreq_return` → Keuangan `payreq_pay`.
+**Langkah AIRA yang umum:** `payreqtype_list` (pilih jenis) → `payreq_create` (draf) → `payreq_update` bila perlu → `payreq_submit` → pemantauan `payreq_get`/`payreq_list scope=approvals` → penyetuju `payreq_approve` / `payreq_reject` / `payreq_return` → Keuangan `payreq_pay`. Sebelum memutus, tunjukkan isinya dari `payreq_get` dan putuskan hanya pengajuan yang disebut pengguna.
 
 **Jenis pengajuan** (`kind`): `REIMBURSEMENT`, `VENDOR_PAYMENT` (butuh `partyId` vendor), `CASH_ADVANCE`, `TRAVEL` (butuh tujuan dan tanggal; baris dirinci per kategori tarif × jumlah), `OTHER`. Jenis dapat mewajibkan lampiran (`requiresAttachment`). `CASH_ADVANCE` dan `TRAVEL` selalu wajib dipertanggungjawabkan: `requiresSettlement` false ditolak `ADVANCE_TYPE_NEEDS_SETTLEMENT`.
 

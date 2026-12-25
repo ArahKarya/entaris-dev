@@ -13,13 +13,13 @@ Bahan dipakai dan hasil produksi masuk gudang. Catatannya selalu dibuat sebagai 
 
 **Persetujuan**
 
-- `prod_draft_post`: satu persetujuan dokumen untuk peran tanpa `approval.bypass`, di level Standar dan Langsung. Peran dengan bypass: satu persetujuan di level Standar, tidak ada di level Langsung.
+- `prod_draft_post` dan `prod_run_update`: masing-masing satu persetujuan dokumen untuk peran tanpa `approval.bypass`, di level Standar dan Langsung. Peran dengan bypass: satu persetujuan di level Standar, tidak ada di level Langsung.
 - Draf berjalan tanpa persetujuan.
 
 **Cara lanjut**
 
 - `prod_draft_list` memuat draf yang belum diposting. Posting gagal: draf tetap ada dan `lastError` menyebut sebabnya; perbaiki, lalu posting lagi.
-- Mengubah produksi yang sudah diposting: `prod_run_update` dengan daftar baris lengkap, bukan selisihnya. Peran tanpa bypass menunggu satu persetujuan dokumen.
+- Mengubah produksi yang sudah diposting: `prod_run_update` dengan daftar baris lengkap, bukan selisihnya.
 
 **Membatalkan**
 

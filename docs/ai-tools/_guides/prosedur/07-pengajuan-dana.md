@@ -8,14 +8,14 @@ Karyawan meminta penggantian belanja, atau meminta perusahaan membayar tagihan. 
 2. `payreq_create`. Nomor rekening (`bankAccountNo`) hanya dari pengguna atau dari tagihannya; bacakan lagi sebelum diajukan. Tiap baris belanja butuh `expenseDate`.
 3. Lampirkan notanya: `payreq_attachment_add` (dari panel chat, atau sampai ±180 KB) atau `att_upload_link` dengan `referenceType` payment_request.
 4. `payreq_submit`. Sampaikan `warnings`, terutama dugaan tagihan ganda.
-5. Pemutus melihat antreannya dengan `payreq_list` (`scope` approvals), lalu `payreq_approve`. Di tahap Keuangan akun biaya tiap baris diisi lewat `lineAccounts` atau `payreq_set_accounts`.
+5. Pemutus melihat antreannya dengan `payreq_list` (`scope` approvals). Buka tiap pengajuan dengan `payreq_get` dan tunjukkan pengaju, nilai, rincian, `warnings`, dan `duplicateBills` (hanya terisi untuk Keuangan). `payreq_approve` hanya untuk pengajuan yang disebut pengguna sesudah melihatnya. Di tahap Keuangan akun biaya tiap baris diisi lewat `lineAccounts` atau `payreq_set_accounts`.
 6. Uangnya sudah ditransfer orang: Keuangan mencatatnya dengan `payreq_pay`.
 
 **Persetujuan**
 
 - Semua level: atasan, lalu Keuangan, lalu direktur bila nilainya mencapai batas aturannya. Itu tahap pengajuannya sendiri (`payreq_approve`); tidak seorang pun bisa memutus atau membayar pengajuannya sendiri.
 - Level Standar: selain itu, `payreq_approve`, `payreq_pay`, dan `payreq_set_accounts` yang dipanggil agen menunggu satu persetujuan di Entaris.
-- Level Langsung: panggilan yang menjadi hak perannya langsung berlaku.
+- Level Langsung: panggilan yang menjadi hak perannya langsung berlaku. Persetujuan terakhir sebuah reimburse membukukan bebannya, jadi tanyakan dulu.
 
 **Cara lanjut**
 

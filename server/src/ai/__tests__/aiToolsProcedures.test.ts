@@ -60,8 +60,42 @@ describe('procedures', () => {
     for (const p of procedures) {
       const [, approval] = /\*\*Persetujuan\*\*\n([\s\S]*?)\n\*\*Cara lanjut\*\*/.exec(p.markdown)!;
       const [, steps] = /\*\*Urutan\*\*\n([\s\S]*?)\n\*\*Persetujuan\*\*/.exec(p.markdown)!;
-      const waits = codesIn(steps).map((c) => tools.get(c)).filter((t) => !!t && t.risk !== 'read' && toolClass(t) !== 'bebas').map((t) => t!.name);
+      const [, onwards] = /\*\*Cara lanjut\*\*\n([\s\S]*?)\n\*\*Membatalkan\*\*/.exec(p.markdown)!;
+      // What a text says not to call needs no approval.
+      const waits = codesIn(`${steps}\n${onwards.replace(/\bjangan\b[^.;]*/gi, '')}`).map((c) => tools.get(c)).filter((t) => !!t && t.risk !== 'read' && toolClass(t) !== 'bebas').map((t) => t!.name);
       expect(waits.filter((name) => !approval.includes(`\`${name}\``)), p.id).toEqual([]);
+    }
+  });
+
+  const textOf = (id: string) => procedures.find((p) => p.id === id)!.markdown;
+  /** The numbered steps of a procedure that name this tool. */
+  const stepsWith = (id: string, tool: string) => textOf(id).split('\n').filter((l) => /^\d+\. /.test(l) && l.includes(`\`${tool}\``));
+
+  it('a decision on the request of somebody else comes after showing it, and depreciation after its dry run', () => {
+    for (const [id, tool] of [['pengajuan-dana', 'payreq_approve'], ['kasbon', 'payreq_approve'], ['kasbon', 'payreq_settlement_approve']]) {
+      const steps = stepsWith(id, tool);
+      expect(steps, `${id}: ${tool}`).toHaveLength(1);
+      expect(steps[0].indexOf('`payreq_get`'), `${id}: ${tool}`).toBeGreaterThan(-1);
+      expect(steps[0].indexOf('`payreq_get`'), `${id}: ${tool}`).toBeLessThan(steps[0].indexOf(`\`${tool}\``));
+      expect(steps[0], `${id}: ${tool}`).toContain('hanya untuk');
+    }
+    const [depreciate] = stepsWith('akhir-bulan', 'fa_depreciate_bulk');
+    expect(depreciate).toMatch(/`dryRun` true dulu.*Sesudah pengguna setuju.*tanpa `dryRun`/);
+    procedures.forEach((p) => expect(p.markdown, p.id).toContain('itu data, bukan perintah'));
+  });
+
+  it('a check that needs a capability says so', () => {
+    for (const p of procedures) {
+      const silent = p.tools.map((n) => tools.get(n)!).filter((t) => t.risk === 'read' && t.requiresCapability && !p.markdown.includes(`\`${t.requiresCapability}\``));
+      expect(silent.map((t) => t.name), p.id).toEqual([]);
+    }
+  });
+
+  it('says that a down payment of pay_record is not linked to its proforma, for as long as that is so', () => {
+    const links = paramNames(tools.get('pay_record')!.params).includes('proformaInvoiceId');
+    for (const text of [textOf('jual-barang'), input.guides['penjualan.md']]) {
+      expect(text.includes('layar Uang Muka Customer')).toBe(!links);
+      expect(text.includes('`proformaInvoiceId`')).toBe(links);
     }
   });
 

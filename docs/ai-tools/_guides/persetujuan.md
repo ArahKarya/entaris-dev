@@ -45,7 +45,7 @@ Jangan mencoba memutus pengajuan milik pengguna yang sedang dilayani; beri tahu 
 
 **Aturan approval (`ApprovalRule`).** `documentType` + `minAmount` + `requiredRole`. Dipakai oleh `appr_check` dan `appr_request_create` (jalur generik), serta tahap direktur Pengajuan Pembayaran (documentType `PaymentRequest`; aturan aktif dengan `minAmount` tertinggi yang ≤ total menang). Aturan juga menentukan peran yang boleh memutus pengajuan tipe itu (lihat di atas), untuk semua tipe di daftar: `PurchaseOrder`, `PaymentRequest`, `PurchaseInvoice`, `ProductionRun`, `SalesReturn`, `DeliveryOrder`, `PurchaseReturn`, `ProductionRunEdit`, `PurchaseInvoiceRevisePrice`. Mengelola aturan butuh capability `approval.manage_rules` (default hanya Admin).
 
-Mengelolanya: `appr_rule_create`, `appr_rule_update`, `appr_rule_delete` (capability `approval.manage_rules`). Peran penyetuju dicatat pada pengajuan saat dibuat, jadi aturan baru tidak mengubah pengajuan yang sudah menunggu; menghapus aturan melepas syarat perannya untuk pengajuan berikutnya.
+Mengelolanya: `appr_rule_create`, `appr_rule_update`, `appr_rule_delete` (capability `approval.manage_rules`). Pengajuan yang menunggu tetap memakai peran yang dicatat saat dibuat atau diajukan ulang, walau aturannya kemudian diubah atau dihapus. Pengajuan yang waktu itu tidak cocok dengan aturan mana pun tidak punya catatan peran dan mengikuti aturan yang aktif saat diputus, jadi aturan baru bisa mengubah siapa yang boleh memutusnya.
 
 **Penanda status dokumen.** `appr_pending` (documentType edit + documentId) menjawab apakah dokumen punya pengajuan edit Pending, dipakai untuk badge dan mengunci tombol edit. Hanya satu pengajuan Pending per target (409 bila ganda).
 
