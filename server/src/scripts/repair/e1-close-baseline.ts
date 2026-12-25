@@ -13,7 +13,7 @@
 // acknowledges the rows of the other checks, which stay as they are.
 //
 // A key without a year keeps the first amount stored, oldest year first. The checks that compare balances
-// as of the year end under such a key (yearEndAmounts: the three register checks) are not captured for a
+// as of the year end under such a key (yearEndAmounts: the four register checks) are not captured for a
 // closed year. With several open years and different amounts in the CSV, name the year with --fy.
 //
 // --prune is another mode (plan step 11, PR-11.X1): after the data repairs it lowers the rows to the differences
@@ -42,7 +42,7 @@ import {
   type BaselineCapture,
 } from '../../services/fiscalYearClose';
 // The checks other modules register (ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl,
-// fixed-asset-register, guarantee-register, employee-advance-register), so --check knows them.
+// fixed-asset-register, guarantee-register, employee-advance-register, reimbursement-payable-register), so --check knows them.
 import '../../services/closeCheckPlugins';
 import { assertNeverPruned, baselinePruneStep, baselinePruneUndo, planBaselinePrune } from '../../services/repair/baselinePrune';
 import type { BaselineScope } from '../../services/repair/baselineAmounts';

@@ -118,11 +118,11 @@ describe('FiscalYearCloseDialog', () => {
   });
 
   it('labels the register checks and the year-end warnings in the user language', async () => {
-    const ids = ['fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'recurring-backlog', 'expense-cutoff'] as const;
+    const ids = ['fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'reimbursement-payable-register', 'recurring-backlog', 'expense-cutoff'] as const;
     get.mockResolvedValue({
       data: list({
         canClose: false,
-        blocking: 3,
+        blocking: 4,
         warnings: 2,
         checks: ids.map((id) => ({
           id, severity: id.endsWith('-register') ? 'block' : 'warn', status: 'fail', count: 1, baselinedCount: 0,

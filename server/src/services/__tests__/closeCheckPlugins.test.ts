@@ -13,12 +13,12 @@ describe('close check plug-ins', () => {
     expect(ids.slice(0, 10)).toContain('do-uninvoiced');
     expect(ids.slice(10)).toEqual([
       'ar-subledger', 'customer-deposit-subledger', 'ap-subledger', 'inventory-vs-gl', 'inventory-vs-gl-notes',
-      'fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'recurring-backlog', 'expense-cutoff',
+      'fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'reimbursement-payable-register', 'recurring-backlog', 'expense-cutoff',
     ]);
   });
 
-  it('makes the three registers blocking and baseline-aware with the subledger rule, the backlog and the cut-off warnings', () => {
-    const registers = ['fixed-asset-register', 'guarantee-register', 'employee-advance-register'];
+  it('makes the four registers blocking and baseline-aware with the subledger rule, the backlog and the cut-off warnings', () => {
+    const registers = ['fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'reimbursement-payable-register'];
     expect(closeChecks().slice(15).map((c) => [c.id, c.severity, !!c.baselineAware])).toEqual([
       ...registers.map((id) => [id, 'block', true]), ['recurring-backlog', 'warn', false], ['expense-cutoff', 'warn', false],
     ]);
