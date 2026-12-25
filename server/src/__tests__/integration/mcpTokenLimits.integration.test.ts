@@ -3,6 +3,7 @@
  * through the settings routes, used over HTTP on /mcp with the real /api chain behind it. A token from
  * before the limits works as it did, on an existing database after the migration and on a new one.
  */
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -16,7 +17,7 @@ vi.mock('../../lib/prisma', async () => {
 });
 
 import { McpHarness, airaAdmin, inRollback, mcpToken, type McpAnswer, type McpToken, type Person } from '../helpers/mcpHarness';
-import { createPaymentFlowWorld, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
+import { createPaymentFlowWorld, customerDeposit, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, setCutoverDay } from '../helpers/reportFixture';
 
@@ -195,6 +196,56 @@ d('Level and toolsets of a token', () => {
     expect(await pdf(free, 'report_balance_sheet', DAY)).toMatchObject({ ok: true });
     expect(types(await find(free, name))).toContain('party');
     expect((await mcp.api(admin, 'POST', '/attachments/pdf-link', { docType: 'report_balance_sheet', docId: DAY })).status).toBe(200);
+  }), 120_000);
+
+  it('attachments stay inside the toolsets of the token as their document does', run(async (tx) => {
+    const w = await createPaymentFlowWorld(tx, Y);
+    const admin = await airaAdmin(tx, 'direct');
+    const invoice = await salesInvoice(tx, w, { day: DAY, amount: 50_000 });
+    const { payment: deposit } = await customerDeposit(tx, w, { day: DAY, amount: 10_000 });
+    const purchase = randomUUID(); // attachments have no foreign key to their document
+    const otherPayment = randomUUID();
+    const attach = async (referenceType: string, referenceId: string) => (await tx.transactionAttachment.create({
+      data: { referenceType, referenceId, fileName: 'nota.pdf', storedName: `${referenceId}.pdf`, filePath: `it/${referenceId}.pdf`, mimeType: 'application/pdf', fileSize: 10, uploadedBy: admin.userId },
+    })).id;
+    const issued = (allowedToolsets: string[]) => issue(admin, { allowedUserIds: [admin.userId], allowedToolsets });
+    const read = async (token: McpToken, name: string, args: Record<string, unknown>) => (await mcp.call(token, name, args, signed(admin))).body;
+    const reads = async (token: McpToken, referenceType: string, referenceId: string, attachmentId: string) => [
+      await read(token, 'att_list', { referenceType, referenceId }),
+      await read(token, 'att_counts', { referenceType, referenceIds: [referenceId] }),
+      await read(token, 'att_download_link', { attachmentId }),
+    ];
+    const opens = async (...args: Parameters<typeof reads>) => { for (const body of await reads(...args)) expect(body).toMatchObject({ ok: true }); };
+    const refuses = async (toolset: string, ...args: Parameters<typeof reads>) => {
+      for (const body of await reads(...args)) expect(body).toMatchObject({ ok: false, status: 403, error: expect.stringContaining(`toolset ${toolset}`), details: { code: 'TOKEN_TOOLSET' } });
+    };
+
+    const onSale = await attach('sales_invoice', invoice.id);
+    const onPurchase = await attach('purchase_invoice', purchase);
+    const sales = await issued(['penjualan', 'sistem']);
+    await opens(sales, 'sales_invoice', invoice.id, onSale);
+    expect(await read(sales, 'att_invoice_related', { type: 'sales', id: invoice.id })).toMatchObject({ ok: true, data: { invoice: [{ id: onSale }] } });
+    await refuses('pembelian', sales, 'purchase_invoice', purchase, onPurchase);
+    expect(await read(sales, 'att_invoice_related', { type: 'purchase', id: purchase })).toMatchObject({ ok: false, status: 403, details: { code: 'TOKEN_TOOLSET' } });
+
+    // A customer deposit is a payment that belongs to sales as well; another payment does not.
+    await opens(sales, 'payment', deposit.id, await attach('payment', deposit.id));
+    const onPayment = await attach('payment', otherPayment);
+    expect(await read(sales, 'att_list', { referenceType: 'payment', referenceId: otherPayment })).toMatchObject({ ok: false, details: { code: 'TOKEN_TOOLSET' } });
+    expect(await read(sales, 'att_download_link', { attachmentId: onPayment })).toMatchObject({ ok: false, details: { code: 'TOKEN_TOOLSET' } });
+
+    // What a token of these toolsets asked for itself, but no request about something else.
+    const request = async (tool: string) => (await tx.approvalRequest.create({ data: { documentType: `ai_tool:${tool}`, requestedBy: admin.userId, payload: {} } })).id;
+    const own = await request('si_create');
+    const onOwn = await attach('approval_request', own);
+    expect(await read(sales, 'att_list', { referenceType: 'approval_request', referenceId: own })).toMatchObject({ ok: true, data: [{ id: onOwn }] });
+    expect(await read(sales, 'att_download_link', { attachmentId: onOwn })).toMatchObject({ ok: true });
+    expect(await read(sales, 'att_list', { referenceType: 'approval_request', referenceId: await request('pi_create') })).toMatchObject({ ok: false, details: { code: 'TOKEN_TOOLSET' } });
+
+    // A token without toolsets, and the person on the screen, get what their role gets.
+    await opens(await issued([]), 'purchase_invoice', purchase, onPurchase);
+    expect((await mcp.api(admin, 'GET', `/attachments/purchase_invoice/${purchase}`)).status).toBe(200);
+    expect((await mcp.api(admin, 'POST', '/attachments/download-link', { attachmentId: onPurchase })).status).toBe(200);
   }), 120_000);
 
   it('tools outside the chosen toolsets are refused on every path and not listed, reads included', run(async (tx) => {

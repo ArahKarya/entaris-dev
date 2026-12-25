@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import multer from 'multer';
 import { prisma } from '../lib/prisma';
+import { assertAttachmentInToolsets } from '../mcp/toolsetScope';
 import { AuthRequest } from '../middleware/auth';
 import { deleteAttachment, getFullPath, ATTACHMENT_MIME } from '../utils/fileStorage';
 import { addTransactionAttachments, checkReference } from '../services/transactionAttachments';
@@ -160,6 +161,7 @@ router.get('/invoice/:type/:id/related', async (req: AuthRequest, res: Response)
     // Payment proofs linked to the invoice are part of its detail: invoice `view` is enough.
     const access = await checkAttachmentAccess(actorOf(req), refType, invoiceId, 'view');
     if (!access.ok) return deny(res, access);
+    await assertAttachmentInToolsets(req.user!, refType, invoiceId);
 
     // Invoice's own attachments
     const ownAttachments = await prisma.transactionAttachment.findMany({
@@ -246,6 +248,7 @@ router.get('/:referenceType/:referenceId', async (req: AuthRequest, res: Respons
     }
     const access = await checkAttachmentAccess(actorOf(req), referenceType, referenceId, 'view');
     if (!access.ok) return deny(res, access);
+    await assertAttachmentInToolsets(req.user!, referenceType, referenceId);
     const attachments = await prisma.transactionAttachment.findMany({
       where: { referenceType, referenceId },
       orderBy: { createdAt: 'asc' },
@@ -299,6 +302,7 @@ router.post('/counts', async (req: AuthRequest, res: Response) => {
     // Batch counts: module `view` without a per-document lookup.
     const access = await checkAttachmentAccess(actorOf(req), referenceType, null, 'view');
     if (!access.ok) return deny(res, access);
+    await assertAttachmentInToolsets(req.user!, referenceType, null);
 
     const counts = await prisma.transactionAttachment.groupBy({
       by: ['referenceId'],

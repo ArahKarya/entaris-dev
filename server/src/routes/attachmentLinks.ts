@@ -1,7 +1,7 @@
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { assertPdfInToolsets } from '../mcp/toolsetScope';
+import { assertAttachmentInToolsets, assertPdfInToolsets } from '../mcp/toolsetScope';
 import type { AuthRequest } from '../middleware/auth';
 import { handleRouteError } from '../utils/errors';
 import { checkAttachmentAccess, isAttachmentRefType } from '../services/attachmentAccess';
@@ -29,6 +29,7 @@ router.post('/download-link', async (req: AuthRequest, res: Response) => {
     if (!isAttachmentRefType(att.referenceType)) return res.status(400).json({ error: 'Jenis dokumen lampiran tidak dikenal.' });
     const access = await checkAttachmentAccess(actorOf(req), att.referenceType, att.referenceId, 'view');
     if (!access.ok) return res.status(access.status).json({ error: access.error });
+    await assertAttachmentInToolsets(req.user!, att.referenceType, att.referenceId);
 
     const ticket = signFileTicket(fileTicketSecret(), { uid: req.user!.userId, kind: 'attachment', ref: att.id, fn: att.fileName });
     const { url, absolute } = buildDownloadUrl(ticket);
