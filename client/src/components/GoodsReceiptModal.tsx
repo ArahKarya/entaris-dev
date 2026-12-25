@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import { NumberInput } from '@/components/ui/number-input';
-import { Field, DateInput, ConfirmDialog } from '@/components/shared';
+import { Field, DateInput, ConfirmDialog, StockUnitField } from '@/components/shared';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -531,13 +531,21 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
                 </div>
                 <div className="flex flex-col gap-1 md:col-span-1">
                   <label htmlFor={`gr-unit-${it.id}`} className={cellLabel}>{t('receiptForm.columns.unit')}</label>
-                  <OptionPicker
+                  <StockUnitField
                     id={`gr-unit-${it.id}`}
-                    options={UNITS.map((u) => ({ value: u, label: u }))}
-                    searchable={false}
-                    value={it.unit}
+                    inventoryItemId={it.inventoryItemId}
+                    stockItems={inventoryItems}
+                    unit={it.unit}
                     onChange={(v) => updateItem(idx, { unit: v })}
-                  />
+                  >
+                    <OptionPicker
+                      id={`gr-unit-${it.id}`}
+                      options={UNITS.map((u) => ({ value: u, label: u }))}
+                      searchable={false}
+                      value={it.unit}
+                      onChange={(v) => updateItem(idx, { unit: v })}
+                    />
+                  </StockUnitField>
                 </div>
                 <div className="flex flex-col gap-1 md:col-span-3">
                   <label htmlFor={`gr-desc-${it.id}`} className={cellLabel}>{t('receiptForm.columns.description')}</label>

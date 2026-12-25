@@ -300,5 +300,10 @@
     "title": "Terjadi kesalahan tak terduga",
     "body": "Silakan muat ulang halaman atau coba lagi.",
     "retry": "Coba lagi"
+  },
+  "stockUnit": {
+    "locked": "Satuan mengikuti satuan stok barang.",
+    "differs": "Stok dicatat dalam {{unit}}. Sesuaikan jumlah dan harga.",
+    "use": "Pakai {{unit}}"
   }
 }

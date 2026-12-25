@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, StockUnitField } from '@/components/shared';
 import {
   FooterButton,
   FormDialogBody,
@@ -439,12 +439,20 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
                       </Field>
                       <Field label={t('proformaModal.items.unit')} className="col-span-4 md:col-span-2">
                         {() => (
-                          <OptionSelect
+                          <StockUnitField
                             aria-label={t('proformaModal.items.unitLabel', { n: idx + 1 })}
-                            value={it.unit}
+                            inventoryItemId={it.inventoryItemId}
+                            stockItems={inventoryItems}
+                            unit={it.unit}
                             onChange={(v) => updateItem(idx, 'unit', v)}
-                            options={UNITS.map((u) => ({ value: u, label: u }))}
-                          />
+                          >
+                            <OptionSelect
+                              aria-label={t('proformaModal.items.unitLabel', { n: idx + 1 })}
+                              value={it.unit}
+                              onChange={(v) => updateItem(idx, 'unit', v)}
+                              options={UNITS.map((u) => ({ value: u, label: u }))}
+                            />
+                          </StockUnitField>
                         )}
                       </Field>
                       <Field label={t('proformaModal.items.rate')} className="col-span-4 md:col-span-3">

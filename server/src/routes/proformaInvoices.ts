@@ -10,6 +10,7 @@ import { CreateProformaSchema, UpdateProformaSchema } from '../utils/schemas';
 import { logger } from '../lib/logger';
 import { parseListPaging } from '../utils/listQuery';
 import { resolveItems, computeTotals } from '../services/salesDocTotals';
+import { withStockUnits } from '../services/inventory/stockUnit';
 import { computePaymentInfo, deriveDisplayStatus, netDepositPaid } from '../services/proformaStatus';
 
 const router = Router();
@@ -133,7 +134,7 @@ router.post('/', async (req: AuthRequest, res) => {
       // No GL or stock effect: the year only numbers the document, so the period lock does not apply.
       const fiscalYear = await getOpenFiscalYear(tx, date, { ignoreLock: true });
       const proformaNumber = await generateDocumentNumber(tx, 'PRO', date, fiscalYear.id);
-      const items = resolveItems(body.items);
+      const items = resolveItems(await withStockUnits(tx, body.items));
       const totals = computeTotals(items, body.potongan ?? 0, body.biayaLain ?? 0);
       assertRequestedNotAbove(totals.grandTotal, body.requestedAmount);
 
@@ -186,7 +187,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
       if (body.partyId !== existing.partyId && (existing.quotationId || existing.salesOrderId)) {
         throw new BusinessError('Customer tidak bisa diganti pada proforma yang berasal dari penawaran / Sales Order.');
       }
-      const items = resolveItems(body.items);
+      const items = resolveItems(await withStockUnits(tx, body.items));
       const totals = computeTotals(items, body.potongan ?? 0, body.biayaLain ?? 0);
       assertRequestedNotAbove(totals.grandTotal, body.requestedAmount);
 

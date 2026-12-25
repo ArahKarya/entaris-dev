@@ -7,7 +7,7 @@ import api from '../lib/api';
 import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { Callout, ErrorAlert } from './purchase-cash/ErrorAlert';
-import { Field, DateInput } from '@/components/shared';
+import { Field, DateInput, StockUnitField } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { NumberInput } from '@/components/ui/number-input';
@@ -496,13 +496,21 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
                         <NumberInput aria-label={t('poForm.row.qty', { n })} step="0.001" min={0} value={it.quantity || ''} onChange={(e) => updateItem(idx, { quantity: Number(e.target.value) })} className="num h-10 text-right md:h-9" />
                       </td>
                       <td className="px-2 py-2 align-top">
-                        <OptionPicker
+                        <StockUnitField
                           aria-label={t('poForm.row.unit', { n })}
-                          options={UNITS.map((u) => ({ value: u, label: u }))}
-                          searchable={false}
-                          value={it.unit}
+                          inventoryItemId={it.inventoryItemId}
+                          stockItems={inventoryItems}
+                          unit={it.unit}
                           onChange={(v) => updateItem(idx, { unit: v })}
-                        />
+                        >
+                          <OptionPicker
+                            aria-label={t('poForm.row.unit', { n })}
+                            options={UNITS.map((u) => ({ value: u, label: u }))}
+                            searchable={false}
+                            value={it.unit}
+                            onChange={(v) => updateItem(idx, { unit: v })}
+                          />
+                        </StockUnitField>
                       </td>
                       <td className="px-2 py-2 align-top">
                         <NumberInput aria-label={t('poForm.row.price', { n })} step="0.01" min={0} value={it.estimatedRate || ''} onChange={(e) => updateItem(idx, { estimatedRate: Number(e.target.value) })} className="num h-10 text-right md:h-9" />

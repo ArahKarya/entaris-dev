@@ -90,11 +90,18 @@ export async function orderPurchase(
     warehouseId: w.warehouse.id,
     items: input.lines.map((l) => ({
       inventoryItemId: l.itemId === undefined ? w.item.id : l.itemId,
-      itemName: w.item.name, quantity: l.qty, unit: l.unit ?? w.item.unit,
+      itemName: w.item.name, quantity: l.qty, unit: l.itemId === null ? l.unit ?? w.item.unit : w.item.unit,
       estimatedRate: l.rate, discount: l.discount ?? 0, taxPct: l.taxPct ?? 0,
     })),
   }, w.userId);
   if (po.status !== 'Submitted') throw new Error(`fixture PO ${po.poNumber} is ${po.status}, not Submitted`);
+  // A new PO refuses another unit on a stock line (STOCK_UNIT_MISMATCH); an older one may still hold it.
+  for (const l of input.lines.filter((line) => line.unit && line.itemId !== null)) {
+    await tx.purchaseOrderItem.updateMany({
+      where: { purchaseOrderId: po.id, inventoryItemId: l.itemId ?? w.item.id, quantity: l.qty, estimatedRate: l.rate },
+      data: { unit: l.unit },
+    });
+  }
   const items = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: po.id }, orderBy: { id: 'asc' } });
   return { id: po.id, poNumber: po.poNumber, items };
 }

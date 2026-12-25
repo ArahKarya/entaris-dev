@@ -12,7 +12,7 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { DateInput, Field, type ComboboxOption } from '@/components/shared';
+import { DateInput, Field, StockUnitField, type ComboboxOption } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { dialogShellClass } from './sales/dialog-classes-b';
 import { todayLocal } from '@/lib/date';
@@ -200,12 +200,20 @@ const TemporaryDeliveryNoteModal: React.FC<Props> = ({ onClose, editNote }) => {
                     </Field>
                     <Field label={t('temporaryDeliveryNoteModal.items.unit')} className="col-span-5 sm:col-span-2">
                       {(control) => (
-                        <Select value={r.unit} onValueChange={(v) => setRow(r.id, { unit: v })}>
-                          <SelectTrigger {...control}><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            {[...new Set([r.unit, ...UNITS])].map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
-                          </SelectContent>
-                        </Select>
+                        <StockUnitField
+                          id={control.id}
+                          inventoryItemId={r.inventoryItemId}
+                          stockItems={inventoryItems}
+                          unit={r.unit}
+                          onChange={(v) => setRow(r.id, { unit: v })}
+                        >
+                          <Select value={r.unit} onValueChange={(v) => setRow(r.id, { unit: v })}>
+                            <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {[...new Set([r.unit, ...UNITS])].map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
+                            </SelectContent>
+                          </Select>
+                        </StockUnitField>
                       )}
                     </Field>
                     <div className="col-span-2 flex justify-end">

@@ -293,12 +293,19 @@ d('Stock, returns and production', () => {
       expect(answer.status, `${path} ${JSON.stringify(answer.body)}`).toBeLessThan(300);
       return answer.body;
     };
-    const line = (itemId: string, warehouseId: string) => [{ inventoryItemId: itemId, warehouseId, itemName: CLAIM, quantity: 10, unit }];
+    const line = (itemId: string, warehouseId: string) => [{ inventoryItemId: itemId, warehouseId, itemName: CLAIM, quantity: 10, unit: 'kg' }];
+    // A new document refuses another unit (STOCK_UNIT_MISMATCH); an older one may still hold it.
+    const older = {
+      note: (deliveryOrderId: string) => c.tx.deliveryOrderItem.updateMany({ where: { deliveryOrderId }, data: { unit } }),
+      receipt: (goodsReceiptId: string) => c.tx.goodsReceiptItem.updateMany({ where: { goodsReceiptId }, data: { unit } }),
+      temporary: (noteId: string) => c.tx.$executeRaw`UPDATE temporary_delivery_note_items SET unit = ${unit} WHERE temporary_delivery_note_id = ${noteId}`,
+    };
     const note = { date: day('02-03'), partyId: w.customer.id, items: line(w.item.id, w.warehouseA.id) };
     const goods = { nama: w.item.name, satuan: 'kg', qty: '10', teks: `${CLAIM} · ${unit}` };
     const typed = { baris: [goods], peringatan: [{ code: 'satuan_beda' }] };
 
     const { id } = await send('POST', '/delivery-orders', note);
+    await older.note(id);
     for (const other of [{ ...note, items: line(rice.id, w.warehouseA.id) }, { ...note, items: line(w.item.id, w.warehouseB.id) }]) {
       await receiveStock(c.tx, { ...w, item: other.items[0].inventoryItemId === rice.id ? rice : w.item }, { warehouseId: other.items[0].warehouseId, qty: 50, avg: 5_000, day: day('02-02') });
       const seen = await ask(c, 'do_cancel', { id });
@@ -306,6 +313,7 @@ d('Stock, returns and production', () => {
       await send('PUT', `/delivery-orders/${id}`, other);
       await refusedAsChanged(c, seen);
       await send('PUT', `/delivery-orders/${id}`, note);
+      await older.note(id);
     }
     const buyer = await ask(c, 'do_cancel', { id });
     await send('PUT', `/delivery-orders/${id}`, { ...note, partyId: second.id });
@@ -316,14 +324,15 @@ d('Stock, returns and production', () => {
     await c.tx.party.update({ where: { id: second.id }, data: { name: 'IT-13A1b Customer B baru' } });
     await approved(c, last);
 
-    const loose = { ...note, items: note.items.map((l) => ({ ...l, unit: `kg ${CLAIM}`.slice(0, 30) })) };
-    const temporary = await send('POST', '/temporary-delivery-notes', loose);
+    const temporary = await send('POST', '/temporary-delivery-notes', note);
+    await older.temporary(temporary.id);
     const waiting = await ask(c, 'tdn_cancel', { id: temporary.id });
     expect(waiting.summary).toMatchObject({ baris: [{ nama: w.item.name, satuan: 'kg', qty: '10' }], peringatan: [{ code: 'satuan_beda' }] });
-    await send('PUT', `/temporary-delivery-notes/${temporary.id}`, { ...loose, items: [{ ...loose.items[0], inventoryItemId: rice.id }] });
+    await send('PUT', `/temporary-delivery-notes/${temporary.id}`, { ...note, items: [{ ...note.items[0], inventoryItemId: rice.id }] });
     await refusedAsChanged(c, waiting);
 
     const stt = await send('POST', '/goods-receipts', { date: day('02-04'), partyId: w.supplier.id, items: [{ ...note.items[0], lockedUnitCost: 5_000 }] });
+    await older.receipt(stt.id);
     expect((await ask(c, 'gr_cancel', { id: stt.id })).summary).toMatchObject(typed);
     const [received] = await c.tx.goodsReceiptItem.findMany({ where: { goodsReceiptId: stt.id } });
     const back = await send('POST', '/purchase/returns', { date: day('02-05'), goodsReceiptId: stt.id, items: [{ goodsReceiptItemId: received.id, quantity: 10 }], reason: CLAIM });

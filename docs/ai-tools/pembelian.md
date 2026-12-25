@@ -285,7 +285,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].warehouseId` | body | `uuid` | ya |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | ya |  |
+| `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].lockedUnitCost` | body | `number` | tidak | Harga provisional per satuan (opsional). 0/kosong = harga bersih baris PO tertaut (estimatedRate x (1 - diskon/100), sebelum PPN; satuan dan item harus sama dengan baris PO, baris PO tanpa item berlaku untuk item apa pun), selain itu averageCost item. PI mengoreksi ke harga aktual. |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].purchaseOrderItemId` | body | `uuid` | tidak |  |
@@ -350,6 +350,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400 GR_CUSTOMER_OWNED_OWN_STOCK: STT titipan Customer ke item yang punya stok milik perusahaan, atau STT barang perusahaan ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`gr_pending`](#gr_pending), [`pi_create`](#pi_create), [`gr_cancel`](#gr_cancel), [`po_get`](#po_get)
 
@@ -1285,7 +1286,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | ya |  |
+| `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].estimatedRate` | body | `number` | tidak |  |
 | `items[].discount` | body | `number` | tidak |  |
 | `items[].taxPct` | body | `number` | tidak |  |
@@ -1334,6 +1335,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 - 400: pemasok tidak ditemukan/tidak aktif/bukan supplier
 - 400: format tanggal tidak valid
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`po_submit`](#po_submit), [`po_update`](#po_update), [`gr_create`](#gr_create)
 
@@ -1538,6 +1540,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 - 400: hanya PO berstatus Draf yang bisa diajukan
 - 400: PO sedang menunggu persetujuan
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`po_create`](#po_create), [`po_update`](#po_update)
 
@@ -1571,7 +1574,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | ya |  |
+| `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].estimatedRate` | body | `number` | tidak |  |
 | `items[].discount` | body | `number` | tidak |  |
 | `items[].taxPct` | body | `number` | tidak |  |
@@ -1621,6 +1624,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400: PO sedang menunggu persetujuan
 - 400: PO sudah dipakai STT/faktur
 - 400: kenaikan total melampaui batas persetujuan
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`po_get`](#po_get), [`po_submit`](#po_submit)
 

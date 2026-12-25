@@ -7,6 +7,7 @@ import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { lockInventoryRows, type LockedItem } from './inventory/stockLocks';
 import { postInbound } from './inventory/inventoryLedger';
+import { assertStockUnits } from './inventory/stockUnit';
 import { UNIT_COST_DP } from './inventory/inventoryValueMath';
 import { poReceiptUnitCost, type PoReceiptLine } from './purchasing/poPricing';
 import { lockPurchaseOrder, lockPurchaseOrderLines } from './purchasing/purchaseOrderLocks';
@@ -226,6 +227,7 @@ export async function submitGoodsReceiptInTx(
     const poLine = line.purchaseOrderItemId ? poLines.get(line.purchaseOrderItemId) : undefined;
     if (poLine) assertReceiptLineMatchesPo(line, poLine);
   }
+  await assertStockUnits(tx, lines);
   const overages = receiptOverages(lines, poLines);
   const overReceiptReason = opts.overReceipt?.reason.trim() || null;
   if (overages.length > 0 && !overReceiptReason) throw overReceiptError(overages[0], poNumber ?? '');

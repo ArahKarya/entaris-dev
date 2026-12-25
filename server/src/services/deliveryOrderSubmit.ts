@@ -7,6 +7,7 @@ import { resolveWarehouseId } from '../utils/warehouseStock';
 import { logger } from '../lib/logger';
 import { assertStockAvailable, lockInventoryRows, STOCK_INSUFFICIENT } from './inventory/stockLocks';
 import { postOutbound } from './inventory/inventoryLedger';
+import { assertStockUnits } from './inventory/stockUnit';
 import { linkTemporaryNotesToDoInTx } from './temporaryDeliveryNote';
 import { resolveSoLinksInTx } from './salesOrderDelivery';
 import { resolveCogsAccountId } from './cogsAccount';
@@ -53,6 +54,7 @@ export async function submitDeliveryOrderInTx(
   const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
   // A new note has no Sales Order (generate-do links its lines itself): a line link is refused.
   await resolveSoLinksInTx(tx, null, body.items);
+  await assertStockUnits(tx, body.items);
 
   const party = await tx.party.findUnique({ where: { id: body.partyId } });
   if (!party) throw new BusinessError('Customer tidak ditemukan.');

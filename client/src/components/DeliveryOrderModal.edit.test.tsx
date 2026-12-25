@@ -109,4 +109,17 @@ describe('DeliveryOrderModal — edit', () => {
       expect.objectContaining({ quantity: 90, salesOrderItemId: 'soi-2' }),
     ]);
   });
+
+  it('locks the unit of a stock line and offers the stock unit on an older line in another unit', async () => {
+    renderEdit({ ...EDIT_DO, items: [{ ...EDIT_DO.items[0]!, quantity: 1, unit: 'Ton' }] });
+    const unit = await screen.findByRole('textbox', { name: /satuan/i });
+    expect(unit).toHaveValue('Ton');
+    fireEvent.click(await screen.findByRole('button', { name: 'Pakai Kg' }));
+    expect(unit).toHaveValue('Kg');
+    expect(screen.queryByRole('combobox', { name: /satuan/i })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('spinbutton', { name: /qty|jumlah/i }), { target: { value: '20' } });
+    await submit();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![1].items[0]).toMatchObject({ quantity: 20, unit: 'Kg' });
+  });
 });

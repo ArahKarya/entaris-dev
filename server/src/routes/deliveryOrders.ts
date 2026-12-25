@@ -20,6 +20,7 @@ import {
   deliveryOrderOrderBy,
 } from '../services/deliveryOrderList';
 import { queueApproval, approvalsLink } from '../services/approvalGate';
+import { assertStockUnits } from '../services/inventory/stockUnit';
 import { viaAiraNote } from '../services/approvalOrigin';
 import { notifyApprovers } from '../services/approvalNotice';
 
@@ -141,16 +142,17 @@ router.post('/', async (req: AuthRequest, res) => {
   // setujui). Dokumen dibuat saat approve (dgn bypass). Lihat approvalDecision.
   if (body.allowNegativeStock && !(await hasCap(req.user!.role, 'inventory.negative_stock'))) {
     try {
-      const request = await prisma.$transaction((tx) =>
-        queueApproval(tx, {
+      const request = await prisma.$transaction(async (tx) => {
+        await assertStockUnits(tx, body.items);
+        return queueApproval(tx, {
           documentType: 'DeliveryOrder',
           payload: req.body,
           amount: 0,
           requestedBy: req.user!.userId,
           session: req.user,
           label: 'Surat Jalan (menunggu approval, stok minus)',
-        }),
-      );
+        });
+      });
       const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
       const link = approvalsLink(request.id);
       await notifyApprovers(request, {

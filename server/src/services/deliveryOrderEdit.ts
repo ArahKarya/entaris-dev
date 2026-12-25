@@ -11,6 +11,7 @@ import { assertStockAvailable, lockInventoryRows, STOCK_INSUFFICIENT, type Stock
 import { postOutbound, reverseMovement, reviseOutbound, type ReverseResult, type RevisedOutbound } from './inventory/inventoryLedger';
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
 import { planDeliveryOrderEdit, type DeliveryOrderEditPlan, type EditNewLine, type EditOldLine, type EditPairedLine } from './deliveryOrderEditPlan';
+import { assertStockUnits } from './inventory/stockUnit';
 import { resolveCogsAccountId } from './cogsAccount';
 import type { SubmitDeliveryOrderInput } from './deliveryOrderSubmit';
 
@@ -133,6 +134,7 @@ export async function editDeliveryOrderInTx(
 
   // Customer may change on a standalone note, as long as the party is Customer/Both (same rule as
   // submit). Each line's Sales Order link is settled before any stock write.
+  await assertStockUnits(tx, body.items);
   await assertCustomerChangeable(tx, oldDo, body.partyId);
   const soLinks = await resolveSoLinksInTx(tx, oldDo.salesOrderId, body.items, oldDo.items);
   const party = await tx.party.findUnique({ where: { id: body.partyId } });

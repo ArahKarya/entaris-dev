@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, StockUnitField } from '@/components/shared';
 import {
   FooterButton,
   FormDialogBody,
@@ -300,12 +300,20 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                           />
                         </td>
                         <td className="px-3 py-2">
-                          <OptionSelect
+                          <StockUnitField
                             aria-label={t('salesOrderModal.table.unitRow', { row: idx + 1 })}
-                            value={it.unit}
+                            inventoryItemId={it.inventoryItemId}
+                            stockItems={inventoryItems}
+                            unit={it.unit}
                             onChange={(v) => updateItem(it.id, { unit: v })}
-                            options={UNITS.map((u) => ({ value: u, label: u }))}
-                          />
+                          >
+                            <OptionSelect
+                              aria-label={t('salesOrderModal.table.unitRow', { row: idx + 1 })}
+                              value={it.unit}
+                              onChange={(v) => updateItem(it.id, { unit: v })}
+                              options={UNITS.map((u) => ({ value: u, label: u }))}
+                            />
+                          </StockUnitField>
                         </td>
                         <td className="px-3 py-2">
                           <NumberInput

@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, StockUnitField } from '@/components/shared';
 import {
   FooterButton,
   FormDialogBody,
@@ -618,7 +618,10 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                                 const short = avail < (Number(item.quantity) || 0);
                                 return (
                                   <p className={`text-[11px] ${short ? 'font-medium text-danger-text' : 'text-muted-foreground'}`}>
-                                    {t('deliveryOrderModal.rows.stockHere', { qty: fmt3(avail), unit: item.unit })}
+                                    {t('deliveryOrderModal.rows.stockHere', {
+                                      qty: fmt3(avail),
+                                      unit: inventoryItems?.find((i: { id: string }) => i.id === item.inventoryItemId)?.unit ?? item.unit,
+                                    })}
                                   </p>
                                 );
                               })()}
@@ -635,12 +638,20 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                           />
                         </td>
                         <td className="px-3 py-3">
-                          <OptionSelect
+                          <StockUnitField
                             aria-label={t('deliveryOrderModal.rows.unit', { row: idx + 1 })}
-                            value={item.unit}
+                            inventoryItemId={item.inventoryItemId}
+                            stockItems={inventoryItems}
+                            unit={item.unit}
                             onChange={(v) => updateItem(idx, 'unit', v)}
-                            options={UNITS.map((u) => ({ value: u, label: u }))}
-                          />
+                          >
+                            <OptionSelect
+                              aria-label={t('deliveryOrderModal.rows.unit', { row: idx + 1 })}
+                              value={item.unit}
+                              onChange={(v) => updateItem(idx, 'unit', v)}
+                              options={UNITS.map((u) => ({ value: u, label: u }))}
+                            />
+                          </StockUnitField>
                         </td>
                         <td className="px-3 py-3">
                           <Input

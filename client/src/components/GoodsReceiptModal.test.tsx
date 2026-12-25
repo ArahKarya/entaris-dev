@@ -109,8 +109,7 @@ describe('GoodsReceiptModal — harga PO bersih untuk baris PO (E5-R8)', () => {
   it('satuan diganti dari satuan PO: harga PO tidak dipakai, server memakai averageCost', async () => {
     renderModal(poFor(OLD_ITEM, 6_000_000, { discount: 5, unit: 'Ton' }));
     expect(await screen.findByLabelText(/Harga PO \/ satuan/)).toHaveValue(5_700_000);
-    fireEvent.click(screen.getByRole('combobox', { name: 'Satuan' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Kg' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pakai Kg' }));
     await waitFor(() => expect(screen.queryByLabelText(/Harga PO \/ satuan/)).not.toBeInTheDocument());
     submit();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
