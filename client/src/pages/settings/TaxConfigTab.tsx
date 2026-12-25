@@ -10,6 +10,7 @@ import { cn } from '../../lib/utils';
 import { ConfirmDialog, EmptyState, Field, LoadingState, StatusBadge } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -233,9 +234,7 @@ export const TaxConfigTab: React.FC = () => {
             </Field>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label={t('tax.form.rate')} required error={errors.rate}>
-                <Input
-                  type="number"
-                  inputMode="decimal"
+                <FormNumberInput
                   step="0.01"
                   min="0"
                   max="100"

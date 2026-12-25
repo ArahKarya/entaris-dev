@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CopyButton } from './CopyButton';
@@ -214,7 +215,7 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
               )}
             </Field>
             <Field label={t('mcp.tokens.rateLimit')}>
-              <Input type="number" inputMode="numeric" min={1} max={6000} value={form.rate} onChange={(e) => set({ rate: e.target.value })} />
+              <FormNumberInput step={1} inputMode="numeric" min={1} max={6000} value={form.rate} onChange={(e) => set({ rate: e.target.value })} />
             </Field>
           </div>
           {error && <p role="alert" className="rounded-md bg-danger-subtle px-3 py-2 text-sm text-danger-text">{error}</p>}

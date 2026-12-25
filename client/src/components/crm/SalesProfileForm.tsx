@@ -7,7 +7,7 @@ import api from '@/lib/api';
 import { formatNumber } from '@/lib/format';
 import { crmKeys, type PartyOverview } from '@/lib/crm';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { DateInput, Field } from '@/components/shared';
 import { SalesOwnerSelect } from './SalesOwnerSelect';
 
@@ -67,9 +67,11 @@ export function SalesProfileForm({ overview, canEdit }: SalesProfileFormProps) {
         )}
       </Field>
       <Field label={t('customer.profile.cycle')} hint={t('customer.profile.cycleHint', { average })} error={cycleError}>
-        <Input
+        <FormNumberInput
           value={cycle}
-          onChange={(e) => setCycle(e.target.value.replace(/\D/g, ''))}
+          onChange={(e) => setCycle(e.target.value)}
+          min={0}
+          step={1}
           inputMode="numeric"
           className="w-32"
           disabled={!canEdit}

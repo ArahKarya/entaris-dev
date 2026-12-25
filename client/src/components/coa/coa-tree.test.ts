@@ -12,8 +12,6 @@ import {
   hasDisplayBalance,
   normalSide,
   offersOpeningBalance,
-  parseBalanceInput,
-  hasExcessDecimals,
   parseExpanded,
   rootTypeFromNumber,
   serializeExpanded,
@@ -357,35 +355,6 @@ describe('rootTypeFromNumber', () => {
   });
 });
 
-describe('parseBalanceInput (Indonesian number format)', () => {
-  it('reads dots as thousands separators', () => {
-    expect(parseBalanceInput('1.000.000')).toBe(1000000);
-    expect(parseBalanceInput('Rp 1.500')).toBe(1500);
-    expect(parseBalanceInput('12.345.678')).toBe(12345678);
-  });
-
-  it('reads a comma as the decimal separator', () => {
-    expect(parseBalanceInput('1.500.000,25')).toBe(1500000.25);
-    expect(parseBalanceInput('2500,5')).toBe(2500.5);
-  });
-
-  it('keeps plain and dot-decimal input working', () => {
-    expect(parseBalanceInput('1500000')).toBe(1500000);
-    expect(parseBalanceInput('1500000.25')).toBe(1500000.25);
-    expect(parseBalanceInput('0.5')).toBe(0.5);
-  });
-
-  it('handles negatives (minus sign or parentheses) and currency text', () => {
-    expect(parseBalanceInput('Rp -2.500')).toBe(-2500);
-    expect(parseBalanceInput('(1.250.000)')).toBe(-1250000);
-  });
-
-  it('returns NaN for input without digits', () => {
-    expect(Number.isNaN(parseBalanceInput('abc'))).toBe(true);
-    expect(Number.isNaN(parseBalanceInput(''))).toBe(true);
-  });
-});
-
 describe('offersOpeningBalance', () => {
   const n = (over: Record<string, unknown>) => ({ isGroup: false, rootType: 'ASSET', accountNumber: '1.1.1', ...over }) as Parameters<typeof offersOpeningBalance>[0];
   it('offers detail balance sheet accounts', () => {
@@ -398,16 +367,5 @@ describe('offersOpeningBalance', () => {
     expect(offersOpeningBalance(n({ rootType: 'EXPENSE', accountNumber: '5.1' }))).toBe(false);
     expect(offersOpeningBalance(n({ rootType: 'EQUITY', accountNumber: '3.1' }))).toBe(false);
     expect(offersOpeningBalance(n({ rootType: 'EQUITY', accountNumber: '3.4' }))).toBe(false);
-  });
-});
-
-describe('hasExcessDecimals', () => {
-  it('flags more than two decimals and accepts valid forms', () => {
-    expect(hasExcessDecimals('1.000.000,005')).toBe(true);
-    expect(hasExcessDecimals('0,015')).toBe(true);
-    expect(hasExcessDecimals('10.123')).toBe(false); // thousands
-    expect(hasExcessDecimals('1.500.000,25')).toBe(false);
-    expect(hasExcessDecimals('1500000.255')).toBe(true);
-    expect(hasExcessDecimals('1500000')).toBe(false);
   });
 });

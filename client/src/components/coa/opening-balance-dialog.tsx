@@ -20,10 +20,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/shared';
-import { apiErrorMessage, normalSide, openingFieldValue, openingPayload, hasExcessDecimals, parseBalanceInput, type CoaNode } from './coa-tree';
+import { apiErrorMessage, normalSide, openingFieldValue, openingPayload, type CoaNode } from './coa-tree';
 
 export interface OpeningBalanceDialogProps {
   node: CoaNode | null;
@@ -141,8 +141,9 @@ function BalanceForm({
     onError: (e) => setError(apiErrorMessage(e, t('openingBalanceDialog.saveFailed'))),
   });
 
-  const parsed = parseBalanceInput(balance);
-  const valid = !Number.isNaN(parsed) && !hasExcessDecimals(balance);
+  const parsed = Number(balance);
+  // Empty also while the text in the field cannot be read.
+  const valid = balance !== '';
   const lockReason = throughLock ? reason.trim() : null;
   const reasonOk = lockReason === null || lockReason.length >= 10;
   const blocked = !opening.editable;
@@ -226,11 +227,10 @@ function BalanceForm({
         required
         hint={<Trans t={t} i18nKey="openingBalanceDialog.hint" components={{ br: <br /> }} />}
       >
-        <Input
+        <FormNumberInput
           value={balance}
+          step="0.01"
           onChange={(e) => setBalance(e.target.value)}
-          inputMode="decimal"
-          autoComplete="off"
           disabled={blocked}
           className="num font-mono"
         />

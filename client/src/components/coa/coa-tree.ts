@@ -364,27 +364,6 @@ export function exportRows(nodes: readonly CoaNode[]) {
   }));
 }
 
-/**
- * Parse an amount typed the Indonesian way: "." groups thousands and "," marks
- * decimals ("1.500.000,25"). Plain input ("1500000") and dot-decimals
- * ("1500000.25") still work; a single dot followed by exactly three digits
- * ("1.500") is read as thousands. A leading minus or parentheses make it negative.
- */
-export function parseBalanceInput(value: string): number {
-  const trimmed = value.trim();
-  const negative = /^\(.*\)$/.test(trimmed) || /-/.test(trimmed);
-  let s = trimmed.replace(/[^0-9.,]/g, '');
-  if (!/[0-9]/.test(s)) return NaN;
-  if (s.includes(',')) {
-    s = s.replace(/\./g, '').replace(/,/g, '.');
-  } else {
-    const dots = s.split('.').length - 1;
-    if (dots > 1 || /^\d{1,3}\.\d{3}$/.test(s)) s = s.replace(/\./g, '');
-  }
-  const n = parseFloat(s);
-  return negative ? -n : n;
-}
-
 /** Accounts that never take an opening balance: opening equity (3.1) and current profit (3.4). */
 const NO_OPENING_NUMBERS: ReadonlySet<string> = new Set(['3.1', '3.4']);
 
@@ -411,13 +390,4 @@ export function openingFieldValue(amount: string | null): string {
 /** The exact amount PATCH /coa/:id/balance receives: a string with two decimals, no float noise. */
 export function openingPayload(parsed: number, reason: string | null) {
   return { balance: parsed.toFixed(2), ...(reason !== null ? { throughLock: { reason } } : {}) };
-}
-
-/** True when the typed amount has more than two decimals; the field rejects it instead of rounding. */
-export function hasExcessDecimals(value: string): boolean {
-  const s = value.trim().replace(/[^0-9.,]/g, '');
-  if (s.includes(',')) return (s.split(',').pop() ?? '').length > 2;
-  const dots = s.split('.').length - 1;
-  if (dots > 1 || /^\d{1,3}\.\d{3}$/.test(s)) return false;
-  return (s.split('.')[1] ?? '').length > 2;
 }

@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -286,7 +287,7 @@ export function PaymentRequestTypesTab() {
               )}
             </div>
             <Field label={t('paymentRequestTypes.form.sortOrder')}>
-              <Input type="number" min={0} max={9999} value={form.sortOrder} onChange={(e) => set('sortOrder', Number(e.target.value) || 0)} />
+              <FormNumberInput step={1} min={0} max={9999} value={form.sortOrder} onChange={(e) => set('sortOrder', Number(e.target.value) || 0)} />
             </Field>
             <div className="flex items-center gap-2 self-end pb-2 text-sm text-foreground">
               <Switch id="prt-isActive" checked={form.isActive} onCheckedChange={(v) => set('isActive', v)} />
