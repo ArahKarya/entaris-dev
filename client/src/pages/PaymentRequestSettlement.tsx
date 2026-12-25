@@ -18,6 +18,7 @@ import { apiError } from '@/components/fixed-assets/errors';
 import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker';
 import { LinesEditor } from '@/components/payment-requests/LinesEditor';
 import { PlanVsActual } from '@/components/payment-requests/PlanVsActual';
+import { RequestLoadError } from '@/components/payment-requests/RequestLoadError';
 import { TravelLinesEditor } from '@/components/payment-requests/TravelLinesEditor';
 import { linesTotal, missingDateRow, newLine, type DraftLine } from '@/components/payment-requests/lines';
 import { PR_ENDPOINT, formatMoney, tripDays, type PaymentRequestDetail } from '@/components/payment-requests/payment-request';
@@ -63,7 +64,8 @@ export const PaymentRequestSettlementPage = () => {
     queryFn: async () => (await api.get<PaymentRequestDetail>(`${PR_ENDPOINT}/${id}`)).data,
     enabled: !!id,
   });
-  if (detailQuery.isLoading || !detailQuery.data) return <LoadingState label={t('paymentRequestSettlement.loading')} />;
+  if (detailQuery.isLoading) return <LoadingState label={t('paymentRequestSettlement.loading')} />;
+  if (!detailQuery.data) return <RequestLoadError error={detailQuery.error} onRetry={() => void detailQuery.refetch()} />;
   return <SettlementBody key={id} pr={detailQuery.data} />;
 };
 

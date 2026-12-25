@@ -1245,6 +1245,11 @@
     "cancel": "Batal",
     "save": "Simpan saldo"
   },
+  "requestLoadError": {
+    "title": "Pengajuan gagal dimuat",
+    "description": "Data dari server tidak bisa dibaca. Periksa koneksi lalu coba lagi.",
+    "retry": "Coba lagi"
+  },
   "payDialog": {
     "missingExpenseAccount": "Akun biaya belum diisi",
     "cashAccountPlaceholder": "Akun kas/bank (pilih di atas)",

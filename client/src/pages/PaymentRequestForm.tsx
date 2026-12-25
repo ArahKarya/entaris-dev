@@ -21,6 +21,7 @@ import { apiError } from '@/components/fixed-assets/errors';
 import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker';
 import { InvoicePaymentFields, PaysSwitch, type InvoiceTarget, type InvoiceTargetErrors } from '@/components/payment-requests/InvoicePayment';
 import { LinesEditor } from '@/components/payment-requests/LinesEditor';
+import { RequestLoadError } from '@/components/payment-requests/RequestLoadError';
 import { TravelLinesEditor } from '@/components/payment-requests/TravelLinesEditor';
 import { TravelSection } from '@/components/payment-requests/TravelSection';
 import { EMPTY_TRAVEL, validateTravelValue, type TravelErrors, type TravelValue } from '@/components/payment-requests/travel';
@@ -150,6 +151,12 @@ export const PaymentRequestForm = () => {
   const metaQuery = useQuery(metaQueryOptions);
   const detailQuery = useQuery(detailQueryOptions(id));
   if ((id && detailQuery.isLoading) || metaQuery.isLoading) return <LoadingState label={t('paymentRequestForm.loading')} />;
+  // The form body reads the same queries: mounted without their data it would start them again, and the
+  // loading state above would unmount it, without end.
+  const missing = [metaQuery, ...(id ? [detailQuery] : [])].filter((q) => !q.data);
+  if (missing.length > 0) {
+    return <RequestLoadError error={missing.find((q) => q.error)?.error} onRetry={() => missing.forEach((q) => void q.refetch())} />;
+  }
   return <PaymentRequestFormBody key={id ?? 'new'} id={id} initialDetail={detailQuery.data} initialMeta={metaQuery.data} />;
 };
 
