@@ -5,7 +5,7 @@ import { TOOLSETS } from '../ai/types';
 import { summarizeToolsets, tierMeaning } from '../ai/identityBlock';
 import { effectiveUserTier } from './policy';
 import { getTool } from '../ai/registry';
-import { docForProcedure, docForTool, docForToolset, listProcedures, openToolsets } from './catalogDocs';
+import { docForProcedure, docForTool, docForToolset, listProcedures, openProcedures, openToolsets } from './catalogDocs';
 import { MAX_QUERY, rankTools } from './toolSearch';
 import type { AllowedTool } from './toolAccess';
 import type { ActorContext } from './context';
@@ -151,10 +151,11 @@ export function dokumenTool(args: Record<string, unknown>, allowedNames: Readonl
     return { isError: false, structured: { name, boleh_dipakai: allowedNames.has(name), markdown: doc, inputSchema: inputSchemaFor(tool) } };
   }
   if (!toolset && prosedur) {
-    const procedure = listProcedures().find((p) => p.id === prosedur);
-    if (!procedure) return { isError: true, structured: { ok: false, error: `Prosedur '${prosedur}' tidak dikenal. Pilihan: ${listProcedures().map((p) => p.id).join(', ') || 'tidak ada di instalasi ini'}.` } };
-    const closed = procedure.tools.filter((t) => !allowedNames.has(t));
-    return { isError: false, structured: { prosedur, judul: procedure.title, markdown: docForProcedure(prosedur), ...(closed.length ? { tool_tidak_diizinkan: closed } : {}) } };
+    const open = openProcedures(hidden);
+    const procedure = open.find((p) => p.id === prosedur);
+    if (!procedure) return { isError: true, structured: { ok: false, error: `Prosedur '${prosedur}' tidak dikenal atau tidak tersedia. Pilihan: ${open.map((p) => p.id).join(', ') || 'tidak ada'}.` } };
+    const closed = procedure.tools.filter((t) => !allowedNames.has(t) && !hidden.has(t));
+    return { isError: false, structured: { prosedur, judul: procedure.title, markdown: docForProcedure(prosedur, hidden), ...(closed.length ? { tool_tidak_diizinkan: closed } : {}) } };
   }
   const doc = docForToolset(toolset as string, hidden);
   if (!doc) return { isError: true, structured: { ok: false, error: `Toolset '${toolset}' tidak dikenal atau tidak tersedia. Pilihan: ${openToolsets(hidden).join(', ')}.` } };

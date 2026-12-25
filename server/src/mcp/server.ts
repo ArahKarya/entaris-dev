@@ -6,6 +6,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@model
 import { handleToolCall, type CallContext } from './callTool';
 import type { ShownTools } from './listView';
 import { metaToolDefs } from './meta';
+import { serveDocumentation } from './prompts';
 import { toMcpTool } from './schema';
 import { allowedToolsFor } from './toolAccess';
 import type { ActorContext } from './context';
@@ -48,15 +49,20 @@ export async function listToolsFor(actor: ActorContext, shown: ShownTools): Prom
   return [...meta, ...domain];
 }
 
-/** Server untuk request yang BERAKTOR (tools/list, tools/call). */
+/** Server untuk request yang BERAKTOR (tools/*, prompts/*, resources/*). */
 export function buildActorServer({ ctx, shown }: ServerInput): Server {
-  const server = new Server({ name: 'entaris', version: MCP_SERVER_VERSION }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+  const server = new Server({ name: 'entaris', version: MCP_SERVER_VERSION }, { capabilities: { tools: {}, prompts: {}, resources: {} }, instructions: INSTRUCTIONS });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await listToolsFor(ctx.actor, shown) }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => handleToolCall(ctx, req.params.name, req.params.arguments));
+  serveDocumentation(server, ctx.actor);
   return server;
 }
 
-/** Server untuk method protokol tanpa aktor (initialize, ping). tools/* ditolak router (aktor wajib). */
+/**
+ * Server for protocol methods without an actor (initialize, ping); the router refuses the rest there.
+ * It does not announce prompts and resources: a client that reads them right after initialize would
+ * only get 401 without a person.
+ */
 export function buildAnonymousServer(compact = false): Server {
   const server = new Server({ name: 'entaris', version: MCP_SERVER_VERSION }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
   // Mode ringkas tanpa aktor: hanya definisi meta-tool statis (tanpa data & tanpa tool domain).

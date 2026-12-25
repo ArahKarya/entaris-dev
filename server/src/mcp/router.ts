@@ -145,7 +145,7 @@ router.post('/', async (req: Request, res: Response) => {
     const compact = shown.view === 'ringkas';
     // tools/list mode ringkas hanya memuat definisi meta-tool statis → tak perlu aktor
     // (klien dengan header statis dapat menemukan tool tanpa assertion).
-    const needsActor = methods.some((m) => m === 'tools/call' || (m === 'tools/list' && !compact));
+    const needsActor = methods.some((m) => m === 'tools/call' || (m === 'tools/list' && !compact) || /^(prompts|resources)\//.test(m));
     const headerActor = req.headers['x-entaris-actor'];
     const hasHeaderAssertion = headerActor !== undefined || req.headers['x-entaris-actor-sig'] !== undefined;
     if (namesTwoPeople(req.body, Array.isArray(headerActor) ? headerActor[0] : headerActor)) {
