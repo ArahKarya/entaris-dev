@@ -3,6 +3,7 @@
 // dan semua gate bisnis berjalan persis seperti user memakai UI — tanpa jalur khusus.
 
 import { generateShortLivedToken } from '../utils/auth';
+import { deniedByPathValue } from '../ai/catalog/denylist';
 import type { ToolDef } from '../ai/types';
 import { CLEAR_ARG, clearIssues, clearableParams, clearedParams, isEmptyArg } from './args';
 import { HANDLER_TIMEOUT_MS, INTERNAL_JWT_TTL_SEC, approvalIdempotencyKey } from './constants';
@@ -60,6 +61,7 @@ export function validateArgs(tool: ToolDef, args: Record<string, unknown>): stri
  * Susun request HTTP dari tool + args:
  *  - `:param` di path disubstitusi dari args (wajib; bukan '.'/'..' agar tak keluar rute)
  *  - sisanya → query (GET/DELETE atau param ber-`in: query`) atau body JSON; GET tidak pernah ber-body
+ *  - nilai path yang mengenai rute denylist di sebelahnya ditolak
  *  - nilai kosong dibuang; hanya nama di `kosongkan` yang dikirim sebagai null
  */
 export function buildRequest(tool: Pick<ToolDef, 'handler' | 'params'>, args: Record<string, unknown>): BuiltRequest {
@@ -81,6 +83,9 @@ export function buildRequest(tool: Pick<ToolDef, 'handler' | 'params'>, args: Re
     return encodeURIComponent(s);
   });
   if (missing.length) throw new ArgsError(`Argumen wajib belum diisi: ${missing.join(', ')}.`);
+  if (deniedByPathValue(method, rawPath, path)) {
+    throw new ArgsError(`Argumen path (${[...usedInPath].join(', ')}) harus berupa ID dokumen, bukan nama halaman. Bagian itu tidak tersedia untuk agen.`);
+  }
 
   const readsInQuery = method === 'GET' || method === 'DELETE';
   const qs = new URLSearchParams();

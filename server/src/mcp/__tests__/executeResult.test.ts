@@ -8,7 +8,7 @@ vi.hoisted(() => {
 
 import { ArgsError, buildRequest, callHandler, missingRequired, validateArgs } from '../execute';
 import { formatHandlerResult, truncateData } from '../resultFormat';
-import { getTool } from '../../ai/registry';
+import { getTool, listTools } from '../../ai/registry';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -17,6 +17,21 @@ describe('buildRequest', () => {
     const r = buildRequest(getTool('payreq_pay')!, { id: 'abc-123', cashAccountId: 'c1', paymentDate: '2026-10-01' });
     expect(r).toMatchObject({ method: 'POST', path: '/api/payment-requests/abc-123/pay', query: '' });
     expect(r.body).toEqual({ cashAccountId: 'c1', paymentDate: '2026-10-01' });
+  });
+
+  it('an id that is the name of a denylisted route next to it is refused, whatever its case', () => {
+    const audit = getTool('audit_get')!;
+    for (const id of ['repair-runs', 'Repair-Runs']) expect(() => buildRequest(audit, { id, limit: 200 })).toThrow(ArgsError);
+    expect(buildRequest(audit, { id: 'abc-123' }).path).toBe('/api/audit-logs/abc-123');
+  });
+
+  it('no tool is itself denied by the values of its path', () => {
+    const paths = listTools().filter((t) => t.handler.includes('/:'));
+    expect(paths.length).toBeGreaterThan(100);
+    for (const tool of paths) {
+      const args = Object.fromEntries([...tool.handler.matchAll(/:([A-Za-z0-9_]+)/g)].map(([, name]) => [name, 'nilai-uji']));
+      expect(() => buildRequest(tool, args), tool.name).not.toThrow();
+    }
   });
 
   it('period_lock_set can clear the lock: clear=true without lockDate passes and reaches the body', () => {

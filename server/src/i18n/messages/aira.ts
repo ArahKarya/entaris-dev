@@ -164,6 +164,7 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Format signing secret tidak dikenal.": "Unknown signing secret format.",
   "Argumen path '{0}' harus berupa teks atau angka.": "Path argument '{0}' must be text or a number.",
   "Argumen path '{0}' mengandung karakter yang tidak diizinkan.": "Path argument '{0}' contains characters that are not allowed.",
+  "Argumen path ({0}) harus berupa ID dokumen, bukan nama halaman. Bagian itu tidak tersedia untuk agen.": "The path argument ({0}) must be a document ID, not the name of a page. That part is not available to agents.",
   "Argumen wajib belum diisi: {0}.": "Required arguments are missing: {0}.",
   'Isi salah satu: name (tool), toolset, atau prosedur.': 'Fill in one of: name (tool), toolset, or prosedur (procedure).',
   "Prosedur '{0}' tidak dikenal atau tidak tersedia. Pilihan: {1}.": "Procedure '{0}' is unknown or not available. Options: {1}.",

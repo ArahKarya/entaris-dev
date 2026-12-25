@@ -245,3 +245,26 @@ export function matchDenylist(method: string, fullPath: string, rules: DenyRule[
     return false;
   });
 }
+
+const segmentsOf = (path: string): string[] => path.split('/').filter(Boolean);
+const isParam = (segment: string): boolean => segment.startsWith(':');
+
+/**
+ * The rule that a call of `template` runs into because the value of a path parameter is the name of a
+ * denylisted route next to it: `GET /audit-logs/:id` with the id "repair-runs". Express matches names
+ * without regard to case. `path` is the template filled in, segment by segment.
+ */
+export function deniedByPathValue(method: string, template: string, path: string, rules: DenyRule[] = DENY_RULES): DenyRule | undefined {
+  const own = segmentsOf(template);
+  const called = segmentsOf(path);
+  const runsInto = (route: string, whole: boolean): boolean => {
+    const denied = segmentsOf(route);
+    if (whole ? denied.length !== called.length : denied.length > called.length) return false;
+    return denied.every((s, i) => isParam(s) || s.toLowerCase() === called[i].toLowerCase()) && denied.some((s, i) => !isParam(s) && isParam(own[i]));
+  };
+  return rules.find((r) => {
+    if (r.methods && !r.methods.includes(method)) return false;
+    const exact = (r.exact ?? []).map((e) => e.split(' ', 2)).some(([m, route]) => m === method && runsInto(route, true));
+    return exact || (!!r.pathPrefix && runsInto(r.pathPrefix, false));
+  });
+}
