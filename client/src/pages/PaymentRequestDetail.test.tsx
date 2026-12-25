@@ -1,11 +1,12 @@
-import { expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(async () => ({ data: {} })) }));
 vi.mock('@/lib/api', () => ({ default: { get, post, defaults: {} } }));
 
+import i18n from '@/i18n';
 import { PaymentRequestDetailPage } from './PaymentRequestDetail';
 import type { PaymentRequestDetail } from '@/components/payment-requests/payment-request';
 import { accruedReimbursement, advanceDetail, duplicateVendorBill, invoicePayment, settledInTwoMonths } from '@/components/payment-requests/testFixtures';
@@ -72,4 +73,58 @@ it('shows the purchase invoice instead of expense lines, and its Payment once pa
   expect(screen.getByText('Pembayaran · 05 Okt 2026')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Batalkan Pembayaran' }));
   expect(screen.getByText(/sisa Invoice Pembelian kembali/)).toBeInTheDocument();
+});
+
+describe('the read after an action fails', () => {
+  const financeStep = { status: 'PENDING_FINANCE' as const, actions: { ...advanceDetail().actions, decide: true, step: 'FINANCE' as const } };
+  const approved = { status: 'APPROVED' as const, actions: { ...advanceDetail().actions, pay: true, cancel: true } };
+  const refused = (status: number) => Object.assign(new Error('refused'), { response: { status, data: {} } });
+  const readFails = (error: Error) => get.mockImplementation(async () => { throw error; });
+  const readAnswers = () => get.mockImplementation(async (url: string) => ({ data: url === '/payment-requests/pr-1' ? advanceDetail(approved) : {} }));
+
+  async function approveThenFail(error: Error) {
+    open(financeStep);
+    const approve = await screen.findByRole('button', { name: 'Setujui' });
+    post.mockImplementationOnce(async () => {
+      readFails(error);
+      return { data: { status: 'APPROVED' } };
+    });
+    fireEvent.click(approve);
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Setujui' }));
+    return screen.findByRole('alert');
+  }
+
+  afterEach(async () => { await i18n.changeLanguage('id'); });
+
+  it('says so, keeps the buttons hidden, and brings them back after "Coba lagi"', async () => {
+    const notice = await approveThenFail(new Error('Network Error'));
+    expect(notice).toHaveTextContent('Data terbaru pengajuan belum dimuat');
+    expect(notice).toHaveTextContent('Periksa koneksi lalu coba lagi.');
+    expect(screen.getByText('Siap Dibayar')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bayar' })).not.toBeInTheDocument();
+
+    const readsBefore = get.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(readsBefore));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Coba lagi' })).toBeEnabled());
+
+    readAnswers();
+    fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    expect(await screen.findByRole('button', { name: 'Bayar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Batalkan Pengajuan' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('names lost access instead of the connection on a 404', async () => {
+    const notice = await approveThenFail(refused(404));
+    expect(notice).toHaveTextContent('Pengajuan ini tidak ada atau Anda tidak memiliki akses.');
+    expect(notice).not.toHaveTextContent('Periksa koneksi');
+  });
+
+  it('is written in English too', async () => {
+    await approveThenFail(refused(500));
+    await act(async () => { await i18n.changeLanguage('en'); });
+    expect(screen.getByRole('alert')).toHaveTextContent('The latest request data is not loaded yet');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
 });
