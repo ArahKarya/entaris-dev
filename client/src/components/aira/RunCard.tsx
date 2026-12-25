@@ -86,7 +86,7 @@ function OpenRunCard({ request, sessionId, queryKey }: { request: RunRequest; se
   );
 }
 
-const OUTCOMES = { Executing: 'running', NeedsCheck: 'needsCheck', Rejected: 'rejected' } as const;
+const OUTCOMES = { Executing: 'running', NeedsCheck: 'needsCheck', Rejected: 'rejected', Withdrawn: 'withdrawn' } as const;
 
 /** What became of the request, whoever pressed it and wherever. */
 function Outcome({ request }: { request: RunRequest }) {

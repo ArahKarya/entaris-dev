@@ -604,6 +604,7 @@
     "forwarded": "Sudah dijalankan dan diteruskan ke persetujuan dokumen. Belum tercatat sampai pengajuan dokumennya disetujui.",
     "running": "Sedang dijalankan.",
     "rejected": "Ditolak, tidak dijalankan.",
+    "withdrawn": "Ditarik, tidak dijalankan.",
     "needsCheck": "Hasilnya belum pasti dan mungkin sudah tercatat. Periksa datanya sebelum meminta AIRA mengajukannya lagi."
   }
 }

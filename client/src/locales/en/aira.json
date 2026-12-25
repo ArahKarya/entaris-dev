@@ -604,6 +604,7 @@
     "forwarded": "Run and passed on for approval of the document. Not recorded until the document request is approved.",
     "running": "Running.",
     "rejected": "Rejected, not run.",
+    "withdrawn": "Withdrawn, not run.",
     "needsCheck": "The outcome is uncertain and it may be recorded. Check the data before asking AIRA to submit it again."
   }
 }

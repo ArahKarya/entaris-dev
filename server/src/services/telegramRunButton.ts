@@ -34,6 +34,8 @@ function outcomeHtml(request: ApprovalRequest): string | null {
       return '⚠️ <b>Perlu Cek</b>: hasilnya belum pasti dan mungkin sudah tercatat. Periksa datanya sebelum meminta AIRA mengajukannya lagi.';
     case 'Rejected':
       return '❌ <b>Ditolak</b>, tidak dijalankan';
+    case 'Withdrawn':
+      return '↩️ <b>Ditarik</b>, tidak dijalankan';
     default:
       return null;
   }

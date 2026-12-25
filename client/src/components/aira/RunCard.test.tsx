@@ -96,6 +96,7 @@ describe('RunCard', () => {
     ['Perlu Cek', request({ status: 'NeedsCheck' }), {}, /mungkin sudah tercatat/],
     ['running', request({ status: 'Executing' }), {}, 'Sedang dijalankan.'],
     ['rejected', request({ status: 'Rejected' }), {}, 'Ditolak, tidak dijalankan.'],
+    ['withdrawn', request({ status: 'Withdrawn' }), {}, 'Ditarik, tidak dijalankan.'],
   ])('%s: no button, and why', async (_name, shown, options, text) => {
     show(shown, options);
     expect(await screen.findByText(text)).toBeInTheDocument();
