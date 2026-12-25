@@ -143,14 +143,14 @@ function VehicleDataPanel({ assetId, canEdit, data, loading }: { assetId: string
         <TextField label={t('vehicleSections.overview.plate')} value={form.noPlat} onChange={set('noPlat')} disabled={!canEdit} />
         <TextField label={t('vehicleSections.overview.brand')} value={form.brand} onChange={set('brand')} disabled={!canEdit} />
         <TextField label={t('vehicleSections.overview.type')} value={form.tipe} onChange={set('tipe')} disabled={!canEdit} />
-        <TextField label={t('vehicleSections.overview.year')} type="number" inputMode="numeric" value={form.tahunProduksi} onChange={set('tahunProduksi')} disabled={!canEdit} />
+        <TextField step={1} grouping={false} label={t('vehicleSections.overview.year')} type="number" inputMode="numeric" value={form.tahunProduksi} onChange={set('tahunProduksi')} disabled={!canEdit} />
         <TextField label={t('vehicleSections.overview.engineNo')} value={form.noMesin} onChange={set('noMesin')} disabled={!canEdit} />
         <TextField label={t('vehicleSections.overview.chassisNo')} value={form.noRangka} onChange={set('noRangka')} disabled={!canEdit} />
         <SelectField label={t('vehicleSections.overview.fuelType')} value={form.jenisBBM} onChange={set('jenisBBM')} options={FUEL_TYPES} labels={FUEL_TYPE_LABELS} emptyLabel="—" disabled={!canEdit} />
-        <TextField label={t('vehicleSections.overview.tank')} type="number" value={form.kapasitasTangki} onChange={set('kapasitasTangki')} disabled={!canEdit} />
+        <TextField step="0.01" label={t('vehicleSections.overview.tank')} type="number" value={form.kapasitasTangki} onChange={set('kapasitasTangki')} disabled={!canEdit} />
         <TextField label={t('vehicleSections.overview.color')} value={form.warna} onChange={set('warna')} disabled={!canEdit} />
-        <TextField label={t('vehicleSections.overview.odometerAtPurchase')} type="number" value={form.odometerSaatBeli} onChange={set('odometerSaatBeli')} disabled={!canEdit} />
-        <TextField label={t('vehicleSections.overview.odometerLastKm')} type="number" value={form.odometerTerakhir} onChange={set('odometerTerakhir')} disabled={!canEdit} />
+        <TextField step={1} label={t('vehicleSections.overview.odometerAtPurchase')} type="number" value={form.odometerSaatBeli} onChange={set('odometerSaatBeli')} disabled={!canEdit} />
+        <TextField step={1} label={t('vehicleSections.overview.odometerLastKm')} type="number" value={form.odometerTerakhir} onChange={set('odometerTerakhir')} disabled={!canEdit} />
         <TextAreaField label={t('shared.notes')} value={form.notes} onChange={set('notes')} disabled={!canEdit} className="sm:col-span-2 lg:col-span-3" />
       </form>
     </Panel>

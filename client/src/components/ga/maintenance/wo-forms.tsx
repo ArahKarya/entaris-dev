@@ -276,13 +276,13 @@ export function CompleteModal({ id, onClose, onDone }: { id: string; onClose: ()
           <NumberInput min={0} step="any" value={form.laborHours} onChange={(e) => set({ laborHours: e.target.value })} />
         </Field>
         <Field label={t('workOrder.form.laborCost')}>
-          <NumberInput min={0} value={form.laborCost} onChange={(e) => set({ laborCost: e.target.value })} />
+          <NumberInput step="0.01" min={0} value={form.laborCost} onChange={(e) => set({ laborCost: e.target.value })} />
         </Field>
         <Field label={t('workOrder.form.externalVendor')}>
           <Input value={form.externalVendor} onChange={(e) => set({ externalVendor: e.target.value })} />
         </Field>
         <Field label={t('workOrder.form.externalCost')}>
-          <NumberInput min={0} value={form.externalCost} onChange={(e) => set({ externalCost: e.target.value })} />
+          <NumberInput step="0.01" min={0} value={form.externalCost} onChange={(e) => set({ externalCost: e.target.value })} />
         </Field>
       </div>
       {totalCost > 0 && (
@@ -396,7 +396,7 @@ export function AddPartModal({ id, onClose, onDone }: { id: string; onClose: () 
           <NumberInput min={0} step="any" value={form.quantity} onChange={(e) => set({ quantity: e.target.value })} />
         </Field>
         <Field label={t('workOrder.form.unitCost')}>
-          <NumberInput min={0} value={form.unitCost} onChange={(e) => set({ unitCost: e.target.value })} />
+          <NumberInput step="0.01" min={0} value={form.unitCost} onChange={(e) => set({ unitCost: e.target.value })} />
         </Field>
       </div>
       {lineTotal > 0 && (

@@ -1,33 +1,167 @@
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
+import { useSaveGuard } from '@/hooks/useSaveGuard';
+import {
+  editNumberText,
+  marksFor,
+  numberToText,
+  plainNumber,
+  type NumberProblem,
+  type NumberReading,
+  type NumberRules,
+} from '@/lib/numberText';
 import { cn } from '@/lib/utils';
+import { controlBase } from './styles';
+
+/** What onChange gives: `value` is a plain number ("1500000.5"), or '' while the text cannot be read. */
+export interface NumberChangeEvent {
+  target: { value: string };
+}
+
+export interface NumberInputProps
+  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'defaultValue' | 'onChange' | 'min' | 'max' | 'step'> {
+  /** A number or its plain text ("1500000.5"), never formatted text. */
+  value: number | string | null | undefined;
+  onChange?(event: NumberChangeEvent): void;
+  /** Zero or more: no minus can be typed. Other limits are checked by the form. */
+  min?: number | string;
+  max?: number | string;
+  /** Sets the decimals: 1 = whole numbers, "0.01" = two; absent or "any" = no limit. */
+  step?: number | string;
+  /** False for a year. */
+  grouping?: boolean;
+}
+
+interface Draft {
+  text: string;
+  reading: NumberReading;
+  /** Value given to the form for this text. */
+  sent: string;
+  /** Value of the form when the text was typed; another value coming from the form replaces the text. */
+  seen: string;
+}
+
+const EMPTY: NumberReading = { status: 'empty' };
+
+function decimalsOf(step: number | string | undefined): number | undefined {
+  if (step === undefined || step === 'any') return undefined;
+  return (String(step).split('.')[1] ?? '').length;
+}
+
+/** Forms show 0 as an empty field, or an empty field as 0; neither means the form chose another value. */
+const comparable = (value: string): string => (value === '' ? '0' : plainNumber(value));
+
+const isUnreadable = (reading: NumberReading): boolean => reading.status === 'partial' || reading.status === 'error';
+
+function howChanged(event: Event): 'typed' | 'backspace' | 'delete' | 'whole' {
+  const { inputType, data } = event as InputEvent;
+  if (inputType === 'deleteContentBackward') return 'backspace';
+  if (inputType === 'deleteContentForward') return 'delete';
+  if (/^(insertText|insertCompositionText|delete|history)/.test(inputType ?? '')) return 'typed';
+  if (inputType === 'insertFromPaste' && data && /^\d+$/.test(data)) return 'typed';
+  return 'whole';
+}
+
+/** Text field that shows `value` in the marks of the interface language and reads them back. */
+function useNumberText({ value, onChange, min, step, grouping = true }: NumberInputProps) {
+  // Subscribes to the language: the marks follow it.
+  useTranslation('common');
+  const [draft, setDraft] = React.useState<Draft | null>(null);
+  const [left, setLeft] = React.useState(false);
+  const rules: NumberRules = {
+    marks: marksFor(),
+    maxDecimals: decimalsOf(step),
+    allowNegative: min === undefined || Number(min) < 0,
+    grouping,
+  };
+
+  const current = comparable(plainNumber(value));
+  if (draft && current === draft.sent) {
+    if (draft.seen !== draft.sent) setDraft({ ...draft, seen: draft.sent });
+  } else if (draft && current !== draft.seen) {
+    setDraft(null);
+  }
+
+  const text = draft ? draft.text : numberToText(value, rules);
+  const reading = draft ? draft.reading : EMPTY;
+
+  const change = (el: HTMLInputElement, event: Event) => {
+    const caret = el.selectionStart ?? el.value.length;
+    const edit = editNumberText({ before: text, after: el.value, caret, how: howChanged(event) }, rules);
+    const plain = edit.reading.status === 'ok' ? edit.reading.value : '';
+    setLeft(false);
+    setDraft({ text: edit.text, reading: edit.reading, sent: comparable(plain), seen: current });
+    onChange?.({ target: { value: plain } });
+    return edit.caret;
+  };
+  const leave = () => {
+    setLeft(true);
+    if (draft && !isUnreadable(draft.reading)) setDraft(null);
+  };
+
+  const problem: NumberProblem | null =
+    reading.status === 'error' ? reading.problem : reading.status === 'partial' && left ? 'format' : null;
+  return { text, unreadable: isUnreadable(reading), problem, maxDecimals: rules.maxDecimals, change, leave };
+}
 
 /**
- * Drop-in replacement for <input type="number"> for amount fields: wheel scroll
- * and Up/Down arrows no longer change the value, and the spinner is hidden.
+ * The field for every amount, price, quantity and rate. Indonesian: dot = thousands, comma = decimal; English the
+ * other way round. Grouped while typing. Text that cannot be read shows an error under the field, gives the form no
+ * value and stops the save buttons of the form or dialog around it (useSaveGuard).
  */
-export const NumberInput = React.forwardRef<
-  HTMLInputElement,
-  Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>
->(({ className, onWheel, onKeyDown, ...props }, ref) => (
-  <input
-    type="number"
-    ref={ref}
-    onWheel={(e) => {
-      // Lepas fokus supaya nilai tak berubah; halaman tetap scroll normal.
-      e.currentTarget.blur();
-      onWheel?.(e);
-    }}
-    onKeyDown={(e) => {
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        e.preventDefault();
-      }
-      onKeyDown?.(e);
-    }}
-    className={cn(
-      'flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none',
-      className,
-    )}
-    {...props}
-  />
-));
+export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>((props, forwardedRef) => {
+  const { className, value, onChange, onBlur, onKeyDown, min, max, step, grouping, inputMode = 'decimal', ...rest } = props;
+  const { t } = useTranslation('common');
+  const errorId = React.useId();
+  const ref = React.useRef<HTMLInputElement>(null);
+  const caret = React.useRef<number | null>(null);
+  React.useImperativeHandle(forwardedRef, () => ref.current as HTMLInputElement);
+
+  const { text, unreadable, problem, maxDecimals, change, leave } = useNumberText({ value, onChange, min, step, grouping });
+  useSaveGuard(ref, unreadable, leave);
+
+  // The marks move while typing; put the caret back beside the same digit.
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && caret.current !== null && document.activeElement === el) el.setSelectionRange(caret.current, caret.current);
+    caret.current = null;
+  });
+
+  return (
+    <>
+      <input
+        autoComplete="off"
+        {...rest}
+        ref={ref}
+        type="text"
+        inputMode={inputMode}
+        value={text}
+        aria-invalid={problem ? true : rest['aria-invalid']}
+        aria-describedby={[rest['aria-describedby'], problem ? errorId : ''].filter(Boolean).join(' ') || undefined}
+        onChange={(e) => {
+          caret.current = change(e.currentTarget, e.nativeEvent);
+        }}
+        onBlur={(e) => {
+          leave();
+          onBlur?.(e);
+        }}
+        className={cn(
+          'flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger',
+          className,
+        )}
+      />
+      {problem && (
+        <p id={errorId} role="alert" className="order-last col-span-full w-full text-left text-xs font-medium text-danger-text">
+          {t(`numberInput.${problem}`, { text: text.trim(), count: maxDecimals })}
+        </p>
+      )}
+    </>
+  );
+});
 NumberInput.displayName = 'NumberInput';
+
+/** NumberInput with the look of the design-system Input. */
+export const FormNumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(({ className, ...props }, ref) => (
+  <NumberInput ref={ref} className={cn(controlBase, 'h-10 px-3 py-1 shadow-none md:h-9', className)} {...props} />
+));
+FormNumberInput.displayName = 'FormNumberInput';

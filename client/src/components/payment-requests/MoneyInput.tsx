@@ -1,7 +1,4 @@
-import { useState } from 'react';
-import { Input } from '@/components/ui/input';
-import { parseBalanceInput } from '@/components/coa/coa-tree';
-import { formatNumber } from '@/lib/format';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { cn } from '@/lib/utils';
 
 interface MoneyInputProps {
@@ -16,28 +13,16 @@ interface MoneyInputProps {
   disabled?: boolean;
 }
 
-const display = (v: number | null) => (v === null ? '' : formatNumber(v, { maxDecimals: 2 }));
-
-/**
- * Rupiah amount typed the Indonesian way ("1.500.000" or "1.500.000,50").
- * Shows the formatted value when not focused; parses with the COA parser.
- */
+/** Rupiah amount of zero or more, with cents; null while empty or unreadable. */
 export function MoneyInput({ value, onChange, className, ...props }: MoneyInputProps) {
-  const [draft, setDraft] = useState<string | null>(null);
   return (
-    <Input
+    <FormNumberInput
       {...props}
-      inputMode="decimal"
-      autoComplete="off"
+      min={0}
+      step="0.01"
       className={cn('num text-right', className)}
-      value={draft ?? display(value)}
-      onFocus={() => setDraft(value === null ? '' : display(value))}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        const n = parseBalanceInput(e.target.value);
-        onChange(Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null);
-      }}
-      onBlur={() => setDraft(null)}
+      value={value}
+      onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
       placeholder="0"
     />
   );

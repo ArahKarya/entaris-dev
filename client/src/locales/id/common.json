@@ -300,5 +300,13 @@
     "title": "Terjadi kesalahan tak terduga",
     "body": "Silakan muat ulang halaman atau coba lagi.",
     "retry": "Coba lagi"
+  },
+  "numberInput": {
+    "format": "“{{text}}” tidak terbaca. Titik = ribuan, koma = desimal: 1.500.000 atau 1,5.",
+    "ambiguous": "“{{text}}” bisa dibaca dengan dua cara. Ketik ulang: titik = ribuan, koma = desimal.",
+    "decimals": "Paling banyak {{count}} angka di belakang koma. Titik = ribuan.",
+    "whole": "Isi bilangan bulat, tanpa koma. Titik = ribuan.",
+    "negative": "Angka ini tidak boleh minus.",
+    "tooLong": "Angka terlalu panjang, paling banyak 15 digit."
   }
 }

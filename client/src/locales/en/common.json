@@ -300,5 +300,13 @@
     "title": "Something went wrong",
     "body": "Reload the page or try again.",
     "retry": "Try again"
+  },
+  "numberInput": {
+    "format": "“{{text}}” cannot be read. Comma = thousands, dot = decimals: 1,500,000 or 1.5.",
+    "ambiguous": "“{{text}}” can be read in two ways. Type it again: comma = thousands, dot = decimals.",
+    "decimals": "At most {{count}} digits after the dot. Comma = thousands.",
+    "whole": "Enter a whole number, without decimals. Comma = thousands.",
+    "negative": "This number cannot be negative.",
+    "tooLong": "The number is too long, 15 digits at most."
   }
 }

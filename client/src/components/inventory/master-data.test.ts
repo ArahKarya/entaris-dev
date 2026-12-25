@@ -33,7 +33,7 @@ describe('filterMasterRows', () => {
 describe('validation', () => {
   it('parses optional non-negative numbers', () => {
     expect(parseOptionalNonNegative('')).toEqual({ value: null });
-    expect(parseOptionalNonNegative('12,5')).toEqual({ value: 12.5 });
+    expect(parseOptionalNonNegative('12.5')).toEqual({ value: 12.5 });
     expect(parseOptionalNonNegative('-1').error).toBeDefined();
     expect(parseOptionalNonNegative('abc').error).toBeDefined();
   });

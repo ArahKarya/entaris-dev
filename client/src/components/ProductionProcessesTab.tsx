@@ -17,7 +17,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { ConfirmDialog, DataTable, Field, RowActions, StatusBadge } from '@/components/shared';
-import { FormNumberInput, FormSheet, InfoNote, MasterToolbar } from '@/components/inventory/master-data-kit';
+import { FormSheet, InfoNote, MasterToolbar } from '@/components/inventory/master-data-kit';
+import { FormNumberInput } from '@/components/ui/number-input';
 import {
   countActive,
   filterMasterRows,

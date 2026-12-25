@@ -88,8 +88,8 @@ export function ServiceLogModal({ assetId, onClose, onSaved }: ModalProps) {
         </FieldRow>
         <TextField label={t('fleet.serviceModals.description')} value={f.deskripsi} onChange={set('deskripsi')} required />
         <FieldRow>
-          <TextField label={t('fleet.field.odometerKm')} type="number" value={f.odometer} onChange={set('odometer')} />
-          <TextField label={t('fleet.serviceModals.cost')} type="number" value={f.biaya} onChange={set('biaya')} />
+          <TextField step={1} label={t('fleet.field.odometerKm')} type="number" value={f.odometer} onChange={set('odometer')} />
+          <TextField step="0.01" label={t('fleet.serviceModals.cost')} type="number" value={f.biaya} onChange={set('biaya')} />
         </FieldRow>
         <TextField label={t('fleet.serviceModals.workshop')} value={f.bengkel} onChange={set('bengkel')} />
 
@@ -161,7 +161,7 @@ export function ServiceRequestModal({ assetId, onClose, onSaved }: ModalProps) {
         <SelectField label={t('fleet.serviceModals.serviceType')} value={f.jenisService} onChange={set('jenisService')} options={SERVICE_TYPES} labels={SERVICE_TYPE_LABELS} />
         <TextAreaField label={t('fleet.serviceModals.description')} value={f.deskripsi} onChange={set('deskripsi')} required />
         <FieldRow>
-          <TextField label={t('fleet.field.odometerKm')} type="number" value={f.odometer} onChange={set('odometer')} />
+          <TextField step={1} label={t('fleet.field.odometerKm')} type="number" value={f.odometer} onChange={set('odometer')} />
           <SelectField label={t('fleet.serviceModals.urgency')} value={f.urgensi} onChange={set('urgensi')} options={URGENCIES} labels={URGENCY_LABELS} />
         </FieldRow>
       </ModalForm>

@@ -18,7 +18,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ComboboxFilter, ConfirmDialog, DataTable, Field, RowActions, StatusBadge } from '@/components/shared';
 import { SelectFilter, WarehouseFilter } from '@/components/inventory/filters';
-import { ChoiceCards, FormNumberInput, FormSection, FormSheet, InfoNote, MasterToolbar } from '@/components/inventory/master-data-kit';
+import { ChoiceCards, FormSection, FormSheet, InfoNote, MasterToolbar } from '@/components/inventory/master-data-kit';
+import { FormNumberInput } from '@/components/ui/number-input';
 import {
   countActive,
   filterMasterRows,
@@ -436,7 +437,7 @@ function CostStandardFormSheet({
             : f.basis,
     }));
 
-  const rate = Number(form.defaultRate.replace(',', '.'));
+  const rate = Number(form.defaultRate);
   const example = Number.isFinite(rate) && rate > 0 && form.basis !== 'Fixed' ? rate * EXAMPLE_QTY : null;
 
   const submit = async () => {

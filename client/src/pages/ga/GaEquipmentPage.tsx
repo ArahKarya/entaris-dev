@@ -17,7 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { DataTable, DateInput, EmptyState, Field, PageHeader, StatusBadge } from '@/components/shared';
 import { AssetPhotoSection } from '@/components/AssetPhotoSection';
 import GaAssetQRModal from '@/components/GaAssetQRModal';
-import { FormNumberInput } from '@/components/inventory/master-data-kit';
+import { FormNumberInput } from '@/components/ui/number-input';
 import {
   CALIBRATION_MODE_OPTIONS,
   CALIBRATION_RESULT_OPTIONS,

@@ -12,7 +12,8 @@ import { tEam } from '../eam-i18n';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field } from '@/components/shared';
-import { FormNumberInput, FormSection, FormSheet } from '@/components/inventory/master-data-kit';
+import { FormSection, FormSheet } from '@/components/inventory/master-data-kit';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { ComboboxField } from '@/components/overlays/ComboboxField';
 import {
   ASSET_STATUSES,
@@ -263,7 +264,7 @@ export function AssetFormSheet({ asset, onClose, onSaved }: AssetFormSheetProps)
             {(control) => <DateInput id={control.id} required={control.required} value={form.acquisitionDate} onChange={(v) => set('acquisitionDate', v)} />}
           </Field>
           <Field label={t('assets.form.acquisitionCost')} error={errors.acquisitionCost}>
-            <FormNumberInput value={form.acquisitionCost} onChange={(e) => set('acquisitionCost', e.target.value)} min={0} className="num text-right" />
+            <FormNumberInput step="0.01" value={form.acquisitionCost} onChange={(e) => set('acquisitionCost', e.target.value)} min={0} className="num text-right" />
           </Field>
         </div>
         <Field label={t('shared.notes')}>

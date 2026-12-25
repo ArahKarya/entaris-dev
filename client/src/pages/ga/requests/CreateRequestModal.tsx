@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { OverlayBody, OverlayFooter, OverlayHeader } from '@/components/sales/dialog-parts-b';
 import { dialogShellClass } from '@/components/sales/dialog-classes-b';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field } from '@/components/shared';
 import { useTranslation } from 'react-i18next';
@@ -147,8 +147,8 @@ export function CreateRequestModal({ mode, onClose }: { mode: Mode; onClose: () 
                   )}
                 </Field>
                 <Field label={t('gaRequests.create.odometer')}>
-                  <Input
-                    type="number"
+                  <FormNumberInput
+                    step={1}
                     min={0}
                     value={odometer}
                     onChange={(e) => setOdometer(e.target.value)}
@@ -185,8 +185,9 @@ export function CreateRequestModal({ mode, onClose }: { mode: Mode; onClose: () 
                   )}
                 </Field>
                 <Field label={t('gaRequests.create.periodYear')} required>
-                  <Input
-                    type="number"
+                  <FormNumberInput
+                    step={1}
+                    grouping={false}
                     min={2000}
                     max={2100}
                     value={periodYear}
