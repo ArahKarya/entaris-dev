@@ -22,16 +22,15 @@ interface TaxMonth {
   month: string;
   ppnKeluaran: number;
   ppnMasukan: number;
-  pph: number;
   net: number;
 }
 
+/** The server also sends `pph: null`: PPh is not calculated yet, so the page says so and shows no figure. */
 interface TaxReportData {
   months: TaxMonth[];
   totals: {
     ppnKeluaran: number;
     ppnMasukan: number;
-    pph: number;
     net: number;
   };
 }
@@ -42,7 +41,7 @@ const monthLabel = (m: string) => {
   return new Intl.DateTimeFormat(LOCALE, { month: 'short', year: 'numeric' }).format(new Date(year, month - 1, 1));
 };
 
-const EMPTY_TOTALS = { ppnKeluaran: 0, ppnMasukan: 0, pph: 0, net: 0 };
+const EMPTY_TOTALS = { ppnKeluaran: 0, ppnMasukan: 0, net: 0 };
 
 const TaxReport: React.FC = () => {
   const { t } = useTranslation('reports');
@@ -50,7 +49,6 @@ const TaxReport: React.FC = () => {
     { key: 'ppnKeluaran', label: t('taxReport.outputVat') },
     { key: 'ppnMasukan', label: t('taxReport.inputVat') },
     { key: 'net', label: t('taxReport.vatDiff') },
-    { key: 'pph', label: t('taxReport.pph') },
   ];
   // Default: current year to date.
   const today = new Date();
@@ -77,7 +75,7 @@ const TaxReport: React.FC = () => {
       [t('taxReport.excel.outputVat')]: v.ppnKeluaran,
       [t('taxReport.excel.inputVat')]: v.ppnMasukan,
       [t('taxReport.excel.vatDiff')]: v.net,
-      [t('taxReport.excel.pph')]: v.pph,
+      [t('taxReport.excel.pph')]: t('taxReport.pphNotCalculated'),
     });
     exportToExcel(
       [...report.months.map((m) => row(monthLabel(m.month), m)), row(t('reportsShared.totalUpper'), totals)],
@@ -88,7 +86,7 @@ const TaxReport: React.FC = () => {
   const rows: ReportRow[] = months.map((m) => ({
     key: m.month,
     label: monthLabel(m.month),
-    values: [m.ppnKeluaran, m.ppnMasukan, m.net, m.pph],
+    values: [m.ppnKeluaran, m.ppnMasukan, m.net],
   }));
 
   const period = periodLabel({ startDate, endDate });
@@ -106,7 +104,7 @@ const TaxReport: React.FC = () => {
           items={[
             { label: t('taxReport.outputVat'), value: totals.ppnKeluaran, icon: ArrowUpCircle, tone: 'neutral' },
             { label: t('taxReport.inputVat'), value: totals.ppnMasukan, icon: ArrowDownCircle, tone: 'neutral' },
-            { label: t('taxReport.totalPph'), value: totals.pph, icon: Receipt, tone: 'neutral' },
+            { label: t('taxReport.pph'), value: 0, formatted: t('taxReport.pphNotCalculated'), hint: t('taxReport.pphHint'), icon: Receipt, tone: 'neutral' },
             { label: t('taxReport.vatPayable'), value: totals.net, icon: Scale, tone: 'neutral' },
           ]}
         />
@@ -119,7 +117,7 @@ const TaxReport: React.FC = () => {
           labelHeader={t('taxReport.month')}
           zero="dash"
           rows={rows}
-          footer={[{ key: 'total', kind: 'total', label: t('reportsShared.total'), values: [totals.ppnKeluaran, totals.ppnMasukan, totals.net, totals.pph] }]}
+          footer={[{ key: 'total', kind: 'total', label: t('reportsShared.total'), values: [totals.ppnKeluaran, totals.ppnMasukan, totals.net] }]}
         />
       </ReportState>
     </ReportPage>
