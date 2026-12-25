@@ -316,6 +316,31 @@ d('registers', () => {
     });
   }, 180_000);
 
+  it('lowers the reimbursement payable to what is left, and removes it once repaired', async () => {
+    await inWorld(async (tx, w) => {
+      const payable = w.registers.reimbursePayable.id;
+      const owe = (amount: number) => legacyJournal(tx, w.book, { day: DAY, lines: [
+        { accountId: payable, [amount > 0 ? 'credit' : 'debit']: Math.abs(amount) },
+        { accountId: w.accounts.capital.id, [amount > 0 ? 'debit' : 'credit']: Math.abs(amount) },
+      ] });
+      const checks = ['reimbursement-payable-register'];
+      const keys = [account(payable)];
+      await owe(10);
+      await captureCloseBaseline(tx, w.open, true, checks);
+      expect(await stored(tx, keys)).toEqual({ [keys[0]!]: 10 });
+
+      await owe(-6);
+      expect(await planOf(tx, keys)).toEqual({ [keys[0]!]: ['repair', 'lower', null] });
+      await prune(tx, keys);
+      expect(await stored(tx, keys)).toEqual({ [keys[0]!]: 4 });
+      expect(await itemsOn(tx, w.open, checks[0]!, keys)).toEqual([[4, true]]);
+
+      // No difference left: the account is still compared, so this is 0 and not "unknown".
+      await owe(-4);
+      expect(await planOf(tx, keys)).toEqual({ [keys[0]!]: ['repair', 'remove', null] });
+    });
+  }, 180_000);
+
   it('does not take an account the check leaves out, or a year before the cut-over, for 0', async () => {
     await inWorld(async (tx, w) => {
       const unused = (await leaf(tx, 'BEKAS', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING')).id;

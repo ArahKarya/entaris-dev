@@ -31,9 +31,12 @@ import projectGuaranteesRouter from '../../routes/projectGuarantees';
 import systemAccountsRouter from '../../routes/systemAccounts';
 import { findEmployeeAdvanceDiffs } from '../../services/employeeAdvanceCheck';
 import { CLOSE_CHECKLIST_FAILED, captureCloseBaseline, type CloseChecklist } from '../../services/fiscalYearClose';
+import { findReimbursePayableDiffs } from '../../services/paymentRequest/reimbursePayableCheck';
 import { findGuaranteeRegisterDiffs } from '../../services/guarantees/guaranteeRegisterCheck';
 import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
-import { cancelPaymentRequestPaymentInTx, createPaymentRequestInTx, payPaymentRequestInTx } from '../../services/paymentRequestService';
+import {
+  approvePaymentRequestInTx, cancelPaymentRequestInTx, cancelPaymentRequestPaymentInTx, createPaymentRequestInTx, payPaymentRequestInTx,
+} from '../../services/paymentRequestService';
 import { postSettlementInTx } from '../../services/paymentRequestSettlementService';
 import { setPeriodLockInTx } from '../../services/periodLock';
 import { invalidatePermissionCache } from '../../services/permissionService';
@@ -52,8 +55,10 @@ const d = hasDb ? describe : describe.skip;
 const Y = 2475;
 const NEXT = Y + 1;
 const JT = 1_000_000;
-const REGISTERS: readonly RegisterName[] = ['assets', 'guarantees', 'advances'];
-const REGISTER_CHECKS = ['fixed-asset-register', 'guarantee-register', 'employee-advance-register'];
+const REGISTERS: readonly RegisterName[] = ['assets', 'guarantees', 'advances', 'reimbursements'];
+const REGISTER_CHECKS = ['fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'reimbursement-payable-register'];
+/** The registers of asset accounts, which `stray` debits; the payable has its own tests below. */
+const ASSET_SIDE_CHECKS = REGISTER_CHECKS.slice(0, 3);
 const NEW_CHECKS = [...REGISTER_CHECKS, 'recurring-backlog', 'expense-cutoff'];
 const y = (md: string) => `${Y}-${md}`;
 const next = (md: string) => `${NEXT}-${md}`;
@@ -156,8 +161,11 @@ const stray = (tx: Tx, w: World, accountId: string, amount: number, day = y('06-
 });
 
 /** Moves a role together with its balance, through the System Accounts route; to a new leaf by default. */
-async function moveRole(tx: Tx, w: World, role: 'PROJECT_GUARANTEE' | 'EMPLOYEE_ADVANCE', toAccountId?: string) {
-  const accountId = toAccountId ?? (await leaf(tx, `BARU-${role}`, 'ASSET', 'CURRENT_ASSET', 'OPERATING')).id;
+async function moveRole(tx: Tx, w: World, role: 'PROJECT_GUARANTEE' | 'EMPLOYEE_ADVANCE' | 'EMPLOYEE_REIMBURSE_PAYABLE', toAccountId?: string) {
+  const newLeaf = () => (role === 'EMPLOYEE_REIMBURSE_PAYABLE'
+    ? leaf(tx, `BARU-${role}`, 'LIABILITY', 'CURRENT_LIABILITY', 'OPERATING')
+    : leaf(tx, `BARU-${role}`, 'ASSET', 'CURRENT_ASSET', 'OPERATING'));
+  const accountId = toAccountId ?? (await newLeaf()).id;
   ok(await callRoute(systemAccountsRouter, 'put', '/', {
     userId: w.userId, role: 'Admin', body: { mappings: [{ role, accountId }], transferBalance: true, reason: 'Pindah akun register' },
   }));
@@ -174,7 +182,7 @@ async function reimbursement(tx: Tx, w: World, spentOn: string, amount: number) 
   });
   await tx.paymentRequest.update({ where: { id }, data: { status: 'APPROVED' } });
   const finance = { id: payer.userId, role: payer.role, isSuperAdmin: false, isFinance: true };
-  return { id, pay: (paymentDate: string) => payPaymentRequestInTx(tx, id, finance, { cashAccountId: w.accounts.cash.id, paymentDate }) };
+  return { id, finance, pay: (paymentDate: string) => payPaymentRequestInTx(tx, id, finance, { cashAccountId: w.accounts.cash.id, paymentDate }) };
 }
 
 async function assertReports() {
@@ -244,7 +252,7 @@ d('a difference no register explains', () => {
     await inWorld(async (tx, w) => {
       const accounts = [w.registers.fixedAsset.id, w.registers.guarantee.id, w.registers.employeeAdvance.id];
       for (const id of accounts) await stray(tx, w, id, 5 * JT);
-      expect(await failing(w)).toEqual(REGISTER_CHECKS.map((id) => [id, null, 5]));
+      expect(await failing(w)).toEqual(ASSET_SIDE_CHECKS.map((id) => [id, null, 5]));
       expect(await close(w)).toMatchObject({ status: 400, body: { code: CLOSE_CHECKLIST_FAILED, checklist: { blocking: 3 } } });
 
       await captureCloseBaseline(tx, w.first, true, REGISTER_CHECKS);
@@ -253,7 +261,7 @@ d('a difference no register explains', () => {
       expect((await checklist(w)).canClose).toBe(true);
 
       for (const id of accounts) await stray(tx, w, id, JT, y('12-31'));
-      expect(await failing(w)).toEqual(REGISTER_CHECKS.map((id) => [id, null, 6]));
+      expect(await failing(w)).toEqual(ASSET_SIDE_CHECKS.map((id) => [id, null, 6]));
       expect((await close(w)).status).toBe(400);
       await assertReports();
     });
@@ -307,7 +315,7 @@ d('a difference no register explains', () => {
         const own = (await captureCloseBaseline(tx, fy, true, REGISTER_CHECKS)).filter((c) => accounts.some((a) => c.item.key === `Account:${a}`));
         captured.push(own.map((c) => [c.checkId, Number(c.item.amount) / JT, c.added]));
       }
-      expect(captured).toEqual([[], REGISTER_CHECKS.map((id) => [id, 5, true])]);
+      expect(captured).toEqual([[], ASSET_SIDE_CHECKS.map((id) => [id, 5, true])]);
       expect(await failing(w, w.second)).toEqual([]);
       await assertReports();
     });
@@ -334,6 +342,83 @@ d('a difference no register explains', () => {
       }
       expect(await failing(w)).toEqual([]);
       expect(await failing(w, w.second)).toEqual([]);
+      await assertReports();
+    });
+  }, 300_000);
+});
+
+d('the reimbursement payable (10.P2)', () => {
+  const CHECK = 'reimbursement-payable-register';
+  /** A reimbursement booked on its last approval, on the clock's day. */
+  async function booked(tx: Tx, w: World, spentOn: string, amount: number) {
+    const r = await reimbursement(tx, w, spentOn, amount);
+    await tx.paymentRequest.update({ where: { id: r.id }, data: { status: 'PENDING_FINANCE' } });
+    await approvePaymentRequestInTx(tx, r.id, r.finance, {}, { now: new Date() });
+    return r;
+  }
+  /** An amount the payable owes that no payment request explains. */
+  const strayPayable = (tx: Tx, w: World, accountId: string, amount: number, day = y('06-01')) => postReportJournal(tx, w, {
+    at: day, accountRule: DOCUMENT_RULE, lines: [{ accountId: w.accounts.capital.id, debit: amount }, { accountId, credit: amount }],
+  });
+  const own = async (w: World, fy?: FiscalYear) => (await failing(w, fy)).filter(([id]) => id === CHECK);
+
+  it('booked in December and paid in January does not block', async () => {
+    await inWorld(async (tx, w) => {
+      await tx.approvalRule.updateMany({ where: { documentType: 'PaymentRequest' }, data: { isActive: false } });
+      clockAt(y('12-29'));
+      const r = await booked(tx, w, y('12-28'), 3 * JT);
+      expect(await failing(w)).toEqual([]);
+      clockAt(next('01-05'));
+      await r.pay(next('01-05'));
+      expect(await failing(w)).toEqual([]);
+      expect(await failing(w, w.second)).toEqual([]);
+      expect(ok(await close(w)).body).toMatchObject({ isClosed: true });
+      await assertReports();
+    });
+  }, 300_000);
+
+  it('a difference on the account the role left after the year end still blocks, and its baseline follows the role', async () => {
+    await inWorld(async (tx, w) => {
+      await strayPayable(tx, w, w.registers.reimbursePayable.id, 5 * JT);
+      clockAt(next('01-10'));
+      await moveRole(tx, w, 'EMPLOYEE_REIMBURSE_PAYABLE');
+      expect(await own(w)).toEqual([[CHECK, null, 5]]);
+      expect(await own(w, w.second)).toEqual([[CHECK, null, 5]]);
+
+      await captureCloseBaseline(tx, w.first, true, [CHECK]);
+      expect(await own(w)).toEqual([]);
+      expect(await own(w, w.second)).toEqual([]);
+      await assertReports();
+    });
+  }, 300_000);
+
+  it('what a cancel leaves behind after a role move does not block, before or after the sweep', async () => {
+    await inWorld(async (tx, w) => {
+      await tx.approvalRule.updateMany({ where: { documentType: 'PaymentRequest' }, data: { isActive: false } });
+      clockAt(y('11-10'));
+      const r = await booked(tx, w, y('11-09'), 4 * JT);
+      clockAt(y('12-01'));
+      await moveRole(tx, w, 'EMPLOYEE_REIMBURSE_PAYABLE');
+      clockAt(next('01-05'));
+      await cancelPaymentRequestInTx(tx, r.id, r.finance, 'Nota ganda', { mayVoid: true });
+      expect(await findReimbursePayableDiffs(tx, { asOf: y('12-31') })).toHaveLength(2);
+      expect(await failing(w)).toEqual([]);
+      ok(await callRoute(systemAccountsRouter, 'post', '/:role/sweep', { params: { role: 'EMPLOYEE_REIMBURSE_PAYABLE' }, body: { reason: 'Sisa batal' }, userId: w.userId, role: 'Admin' }));
+      expect(await failing(w)).toEqual([]);
+      expect(await failing(w, w.second)).toEqual([]);
+      await assertReports();
+    });
+  }, 300_000);
+
+  it('blocks at 5 jt, passes in the baseline, blocks again at 6 jt', async () => {
+    await inWorld(async (tx, w) => {
+      await strayPayable(tx, w, w.registers.reimbursePayable.id, 5 * JT);
+      expect(await failing(w)).toEqual([[CHECK, null, 5]]);
+      expect(await close(w)).toMatchObject({ status: 400, body: { code: CLOSE_CHECKLIST_FAILED, checklist: { blocking: 1 } } });
+      await captureCloseBaseline(tx, w.first, true, [CHECK]);
+      expect(await failing(w)).toEqual([]);
+      await strayPayable(tx, w, w.registers.reimbursePayable.id, JT, y('12-31'));
+      expect(await failing(w)).toEqual([[CHECK, null, 6]]);
       await assertReports();
     });
   }, 300_000);

@@ -4,18 +4,21 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { GaBill } from './eam-bills';
 
 const ACCOUNTS = [
-  { id: 'exp', accountNumber: '6.7', name: 'Pemeliharaan Kendaraan', accountType: 'EXPENSE' },
-  { id: 'prepaid', accountNumber: '1.3.2', name: 'Biaya Dibayar Dimuka', accountType: 'ASSET' },
-  { id: 'cash', accountNumber: '1.1.1', name: 'Kas Kecil', accountType: 'ASSET' },
-  { id: 'unmapped', accountNumber: '1.1.9', name: 'Kas Lain', accountType: 'ASSET' },
+  { id: 'exp', accountNumber: '6.7', name: 'Pemeliharaan Kendaraan', rootType: 'EXPENSE', isGroup: false },
+  { id: 'prepaid', accountNumber: '1.5.2', name: 'Asuransi Dibayar Dimuka', rootType: 'ASSET', isGroup: false },
+  { id: 'advance', accountNumber: '1.3', name: 'Uang Muka Pembelian', rootType: 'ASSET', isGroup: false },
+  { id: 'cash', accountNumber: '1.1.1', name: 'Kas Kecil', rootType: 'ASSET', isGroup: false },
+  { id: 'unmapped', accountNumber: '1.1.9', name: 'Kas Lain', rootType: 'ASSET', isGroup: false },
 ];
-const MAPPINGS = { CASH: [{ accountId: 'cash', accountNumber: '1.1.1', accountName: 'Kas Kecil' }] };
+/** What GET /coa/flat?rule=... keeps on the server. */
+const BY_RULE: Record<string, string[]> = { purchase_line: ['exp', 'prepaid'], payment_account: ['cash'] };
 
 vi.mock('../../../lib/api', () => ({
   default: {
-    get: vi.fn(async (url: string) => {
-      if (url === '/coa/flat') return { data: ACCOUNTS };
-      if (url === '/system-accounts') return { data: { mappings: MAPPINGS } };
+    get: vi.fn(async (url: string, config?: { params?: { rule?: string } }) => {
+      const rule = config?.params?.rule;
+      if (url === '/coa/flat') return { data: rule ? ACCOUNTS.filter((a) => BY_RULE[rule].includes(a.id)) : ACCOUNTS };
+      if (url === '/system-accounts') return { data: { mappings: {} } };
       return { data: [] };
     }),
     post: vi.fn(),
@@ -53,7 +56,7 @@ describe('EamBillPayDialog: akun jurnal service kendaraan (E7-R6)', () => {
   it('SERVICE_LOG JOURNAL hanya menawarkan akun beban dan akun yang dipetakan CASH', async () => {
     renderDialog('SERVICE_LOG');
     await waitFor(() => expect(offered(1)).toEqual(['1.1.1']));
-    expect(offered(0)).toEqual(['6.7']);
+    await waitFor(() => expect(offered(0)).toEqual(['6.7']));
   });
 
   it('SERVICE_LOG JOURNAL mengunci nilai dan tanggal ke service log', async () => {
@@ -66,13 +69,13 @@ describe('EamBillPayDialog: akun jurnal service kendaraan (E7-R6)', () => {
 
   it('MATERIAL_REQUEST JOURNAL membiarkan nilai diubah', async () => {
     renderDialog('MATERIAL_REQUEST');
-    await waitFor(() => expect(offered(0)).toEqual(['6.7', '1.3.2']));
+    await waitFor(() => expect(offered(0)).toEqual(['6.7', '1.5.2']));
     expect(document.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!.disabled).toBe(false);
   });
 
   it('jenis lain juga hanya menawarkan akun kas yang dipetakan CASH, bukan awalan 1.1 (E2-R19)', async () => {
     renderDialog('MATERIAL_REQUEST');
-    await waitFor(() => expect(offered(0)).toEqual(['6.7', '1.3.2']));
+    await waitFor(() => expect(offered(0)).toEqual(['6.7', '1.5.2']));
     await waitFor(() => expect(offered(1)).toEqual(['1.1.1']));
   });
 });

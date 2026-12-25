@@ -658,6 +658,8 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "{0}: {1} {2} adalah akun grup; pilih akun detail.": "{0}: {1} {2} is a group account; choose a detail account.",
   "{0}: akun {1} {2} tidak aktif.": "{0}: account {1} {2} is inactive.",
   "{0}: akun {1} {2} bertipe {3}, seharusnya {4}.": "{0}: account {1} {2} is of type {3}; expected {4}.",
+  // With PostableRule.allowRoles; {5} is the role name.
+  "{0}: akun {1} {2} bertipe {3}, seharusnya {4} atau akun yang dipetakan sebagai {5} di Akun Sistem.": "{0}: account {1} {2} is of type {3}; expected {4} or an account mapped as {5} in System Accounts.",
   "{0}: akun {1} {2} adalah akun kontrol {3} dan tidak boleh diposting langsung.{4}": "{0}: account {1} {2} is a control account ({3}) and cannot be posted to directly.{4}",
   "Piutang Usaha": "Accounts Receivable",
   "Hutang Usaha": "Accounts Payable",
@@ -669,6 +671,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Aset Tetap": "Fixed asset",
   "Uang Jaminan Proyek": "Project guarantee",
   "Uang Muka Karyawan": "Employee advance",
+  "Biaya Dibayar Dimuka": "Prepaid expense",
   // coa structure (E2-R6): services/coa/accountRules.ts, utils/schemas.ts
   "Nomor akun tidak valid. Gunakan angka bertitik dengan digit pertama 1-8, mis. 1.1.6.": "Invalid account number. Use dotted digits starting with 1-8, e.g. 1.1.6.",
   "Nomor akun {0} tidak valid. Gunakan angka bertitik dengan digit pertama 1-8, mis. 1.1.6.": "Invalid account number {0}. Use dotted digits starting with 1-8, e.g. 1.1.6.",
@@ -739,6 +742,8 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Minimal satu split pembayaran harus akun Kas & Bank.": "At least one payment split must be a Cash & Bank account.",
   "Akun pembayaran harus salah satu split akun Kas & Bank.": "The payment account must be one of the Cash & Bank splits.",
   // GA vehicle (E7-R6): GA_VEHICLE_RULE
+  // EAM bills: BILL_EXPENSE_RULE in services/gaFinance.ts
+  "Akun beban": "Expense account",
   "Akun beban kendaraan": "Vehicle expense account",
   "Akun sumber dana kendaraan": "Vehicle funding account",
   // GA vehicle (E7-R6): services/gaVehicleServiceJournal.ts, routes/ga/vehicle.ts

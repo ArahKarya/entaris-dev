@@ -25,7 +25,7 @@ import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { assertApClean } from '../helpers/purchaseFlowFixture';
 import { systemAccounts } from '../../services/systemAccounts';
-import { GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN, payServiceLogViaInvoiceInTx } from '../../services/gaFinance';
+import { GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN, cancelJournalInTx, payServiceLogViaInvoiceInTx } from '../../services/gaFinance';
 import { revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
 import { ACCOUNT_ROLE_REQUIRED, ACCOUNT_ROOT_TYPE } from '../../services/ledger/accountGuard';
 import {
@@ -299,6 +299,28 @@ d('GA vehicle service journal (E7-R6)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('a log with an invoice and no journal link is not billed again, and the bill queue cancels its invoice', async () => {
+    await inTx(async (tx) => {
+      const w = await world(tx);
+      const { supplier, log, billed } = await invoicedLog(tx, w);
+      // What the old journal cancel left behind (audit cause pi-log-without-journal).
+      await cancelJournalInTx(tx, billed.journalEntryId!);
+      await tx.gaVehicleServiceLog.update({ where: { id: log.id }, data: { journalEntryId: null } });
+
+      await expect(payServiceLogViaInvoiceInTx(tx, {
+        kind: 'SERVICE_LOG', id: log.id, method: 'PURCHASE_INVOICE', accountId: w.expense.id, partyId: supplier.id, userId: w.finance.userId,
+      })).rejects.toThrow(/sudah terjurnal/);
+
+      const res = await billQueueCancel(w.financeCancel, log.id, { reason: 'Salah bengkel' });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const pi = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: billed.purchaseInvoiceId! } });
+      expect([pi.status, Number(pi.outstanding)]).toEqual(['Cancelled', 0]);
+      const freed = await tx.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: log.id } });
+      expect([freed.journalEntryId, freed.purchaseInvoiceId]).toEqual([null, null]);
+      await assertApClean(tx, [supplier.id]);
+    });
   });
 
   it('the bill queue refuses cancelling a service log invoice without doc.cancel', async () => {

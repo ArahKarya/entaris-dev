@@ -65,8 +65,8 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 - **`ADJUSTMENT` pada `gi_movement_create` hanya menambah** (qty harus > 0). Untuk menurunkan stok pakai `OUT` atau `gi_stock_set`.
 - **Stok tidak boleh minus** pada IN/OUT/TRANSFER ("Stok tidak mencukupi."), tetapi `gi_stock_set` boleh menghasilkan selisih negatif.
 - **Receive MR hanya saat APPROVED**; Pembatalan MR tidak mengembalikan stok yang telah diterima, dan MR yang sudah FULFILLED/PAID tidak bisa dibatalkan.
-- **Status RECEIVED tidak bisa diset manual** lewat `gmr_procurement_update`.
-- **Hapus aset massal** membatalkan seluruh batch bila satu aset masih dirujuk (work order, dokumen, MR, data kendaraan, dst.), tetapi file foto sudah terhapus sebelum baris DB; hati-hati.
+- **Status RECEIVED tidak bisa diset manual** lewat `gmr_procurement_update`; harga satuan tidak bisa diubah setelah MR diposting (409 `GA_BILL_POSTED`).
+- **Hapus aset massal** membatalkan seluruh batch bila satu aset masih dirujuk (work order, dokumen, MR, data kendaraan, dst.) atau punya pajak/service log yang sudah diposting (409 `GA_BILL_POSTED`), atau pajak `PAID` yang dicatat manual di keuangan (409 `GA_TAX_PAID_MANUALLY`).
 - **Hapus master/dokumen bersifat permanen**; dokumen ikut menghapus semua versinya (file fisik dibiarkan di disk).
 - Membuat dan mengubah: `ga_asset_create`, `ga_asset_bulk_update` (paling banyak 200 aset, hanya status, kondisi, cabang, cost center, PIC, lokasi), `gd_create`, `gi_item_create` (stok awal 0), `gi_item_update` (tidak mengubah stok). Menghapus permanen: `ga_asset_bulk_delete`, `gd_delete`.
 - Tool `gi_export` mengembalikan teks CSV (bukan JSON); maksimal 5.000 mutasi.

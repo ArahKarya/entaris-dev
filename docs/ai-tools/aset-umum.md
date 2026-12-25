@@ -75,8 +75,8 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 - **`ADJUSTMENT` pada `gi_movement_create` hanya menambah** (qty harus > 0). Untuk menurunkan stok pakai `OUT` atau `gi_stock_set`.
 - **Stok tidak boleh minus** pada IN/OUT/TRANSFER ("Stok tidak mencukupi."), tetapi `gi_stock_set` boleh menghasilkan selisih negatif.
 - **Receive MR hanya saat APPROVED**; Pembatalan MR tidak mengembalikan stok yang telah diterima, dan MR yang sudah FULFILLED/PAID tidak bisa dibatalkan.
-- **Status RECEIVED tidak bisa diset manual** lewat `gmr_procurement_update`.
-- **Hapus aset massal** membatalkan seluruh batch bila satu aset masih dirujuk (work order, dokumen, MR, data kendaraan, dst.), tetapi file foto sudah terhapus sebelum baris DB; hati-hati.
+- **Status RECEIVED tidak bisa diset manual** lewat `gmr_procurement_update`; harga satuan tidak bisa diubah setelah MR diposting (409 `GA_BILL_POSTED`).
+- **Hapus aset massal** membatalkan seluruh batch bila satu aset masih dirujuk (work order, dokumen, MR, data kendaraan, dst.) atau punya pajak/service log yang sudah diposting (409 `GA_BILL_POSTED`), atau pajak `PAID` yang dicatat manual di keuangan (409 `GA_TAX_PAID_MANUALLY`).
 - **Hapus master/dokumen bersifat permanen**; dokumen ikut menghapus semua versinya (file fisik dibiarkan di disk).
 - Membuat dan mengubah: `ga_asset_create`, `ga_asset_bulk_update` (paling banyak 200 aset, hanya status, kondisi, cabang, cost center, PIC, lokasi), `gd_create`, `gi_item_create` (stok awal 0), `gi_item_update` (tidak mengubah stok). Menghapus permanen: `ga_asset_bulk_delete`, `gd_delete`.
 - Tool `gi_export` mengembalikan teks CSV (bukan JSON); maksimal 5.000 mutasi.
@@ -169,7 +169,7 @@ Catat servis (ga_veh_add_service, source=EAM) ──▶ antrian Tagihan EAM ─�
 - Log yang ditagih lewat Invoice pembelian (Tagihan EAM metode PURCHASE_INVOICE) tidak bisa diposting atau dibatalkan lewat `ga_veh_*` (400 `GA_VEHICLE_LOG_INVOICED`); batalkan lewat `eambill_cancel`, yang ikut membatalkan Invoice-nya.
 - Log `source=IMPORT` (data historis, sudah di GL) dan `WORK_ORDER` **tidak** masuk antrian dan tidak bisa dijurnal.
 - Pengajuannya: `ga_veh_create_service_request`, diputus `ga_veh_approve_service` / `ga_veh_reject_service` (alasan wajib), ditarik pengajunya dengan `ga_veh_cancel_service_req`. Log servisnya: `ga_veh_update_service`, `ga_veh_delete_service` (permanen; tagihan EAM yang belum dibayar ikut hilang).
-- Log yang sudah berjurnal tidak boleh diubah (tanggal/biaya/deskripsi) atau dihapus — batalkan jurnalnya dulu.
+- Log yang sudah terjurnal/berfaktur tidak bisa dihapus, dan tanggal, biaya, serta deskripsinya tidak bisa diubah (409 `GA_BILL_POSTED`): batalkan dulu tagihannya lewat `eambill_cancel`.
 
 **Alur pajak/STNK/KIR**
 
@@ -180,7 +180,7 @@ Pengajuan pajak (SUBMITTED) ──approve──▶ GaVehicleTax IN_PROCESS ─�
 
 - `ga_veh_create_tax_request` → `ga_veh_approve_tax_request` / `ga_veh_reject_tax_request` / `ga_veh_cancel_tax_request` (cancel hanya oleh pengaju).
 - `ga_veh_add_tax` mencatat langsung record pajak; status `IN_PROCESS` akan masuk antrian Tagihan. Status `PAID` = sudah dibayar & dicatat manual di luar antrian (tidak diposting lagi).
-- `ga_veh_update_tax` mengubah record pajak. Record yang sudah `IN_PROCESS`/terjurnal/berfaktur tidak boleh diturunkan statusnya (409). Hapus (`ga_veh_delete_tax`) tidak dicek di kode terhadap jurnal/faktur — hindari menghapus record yang sudah diposting.
+- `ga_veh_update_tax` mengubah record pajak. Record yang sudah terjurnal/berfaktur tidak bisa dihapus (`ga_veh_delete_tax`) dan jenis, tahun, nominal, tanggal bayar, serta statusnya tidak bisa diubah (409 `GA_BILL_POSTED`): batalkan dulu tagihannya di Pengajuan Pembayaran > Tagihan EAM. Pajak `PAID` tanpa jurnal/faktur (dicatat manual di keuangan) dijaga sama, tetapi dikoreksi di keuangan (409 `GA_TAX_PAID_MANUALLY`). Status `IN_PROCESS` juga tidak bisa diubah (409).
 
 **Log operasional lain** (tanpa efek GL): BBM (`ga_veh_*_fuel_log`), oli (`ga_veh_*_oil_log`), ban per posisi (`ga_veh_*_tire`; satu ban ACTIVE per posisi), insiden (`ga_veh_*_incident`), asuransi (`ga_veh_*_insurance`), inspeksi berkala (`ga_veh_add_inspection`; `nextDueDate` otomatis = tanggal + `intervalDays`, default 30 hari; `ga_veh_delete_inspection` ikut menghapus fotonya). Foto inspeksi diunggah/diunduh lewat endpoint biner (denylist); hanya hapus foto (`ga_veh_delete_inspection_photo`) yang tersedia sebagai tool.
 
@@ -412,13 +412,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Isi hasil:** Objek {deleted} jumlah id yang diminta dihapus.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; aset, foto (file fisik), dan QR dihapus permanen. File foto dihapus sebelum baris DB sehingga kegagalan relasi bisa meninggalkan foto hilang.
+**Efek pembukuan/stok:** Tidak ada efek GL/stok; aset, foto (file fisik), dan QR dihapus permanen, juga pajak dan service log yang belum diposting. File foto dihapus setelah baris DB terhapus.
 
 **Teks konfirmasi:** HAPUS PERMANEN {ids} aset. Setujui?
 
 **Error umum**
 
 - 400: ids kosong / >200.
+- 409: GA_BILL_POSTED: aset punya pajak atau service log yang sudah diposting; batalkan dulu tagihannya di Tagihan EAM.
+- 409: GA_TAX_PAID_MANUALLY: aset punya pajak PAID yang dicatat manual di keuangan; ubah status asetnya saja.
 - 500: aset masih dirujuk data lain (batasan relasi).
 
 ### ga_asset_bulk_update
@@ -2604,7 +2606,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_delete_service
 
-**Ringkasan:** Menghapus permanen satu log servis (ditolak bila sudah dijurnal). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM.
+**Ringkasan:** Menghapus permanen satu log servis yang belum diposting. Log yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM (eambill_cancel). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2650,11 +2652,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Error umum**
 
-- 400: Service log sudah diposting ke jurnal
+- 409: GA_BILL_POSTED: log sudah terjurnal/berfaktur; batalkan dulu tagihannya di Tagihan EAM (eambill_cancel)
 
 ### ga_veh_delete_tax
 
-**Ringkasan:** Menghapus permanen record pajak kendaraan. PERHATIAN: kode tidak memeriksa apakah record sudah terjurnal/berfaktur sebelum menghapus.
+**Ringkasan:** Menghapus permanen record pajak kendaraan yang belum diposting. Record yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM. Pajak PAID yang dicatat manual di keuangan juga ditolak (409 GA_TAX_PAID_MANUALLY).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2694,7 +2696,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Isi hasil:** HTTP 204 tanpa isi.
 
-**Efek pembukuan/stok:** Menghapus record pajak (dan tagihannya dari antrian EAM); jurnal/faktur yang sudah terbit TIDAK dibatalkan otomatis.
+**Efek pembukuan/stok:** Tidak ada efek GL. Menghapus record pajak dan tagihannya dari antrian EAM; tagihan yang sudah diposting ditolak.
 
 **Teks konfirmasi:** HAPUS data pajak {tid} kendaraan {id}. Setujui?
 
@@ -3846,7 +3848,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_update_service
 
-**Ringkasan:** Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Ditolak bila log sudah punya jurnal aktif untuk field tanggal/biaya/deskripsi.
+**Ringkasan:** Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Log yang sudah terjurnal/berfaktur: tanggal, biaya, dan deskripsi tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; nilai yang sama boleh dikirim ulang.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -3900,11 +3902,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Error umum**
 
-- 400: Service log sudah diposting ke jurnal — batalkan jurnal dulu
+- 409: GA_BILL_POSTED: log sudah terjurnal/berfaktur; batalkan dulu tagihannya di Tagihan EAM (eambill_cancel)
 
 ### ga_veh_update_tax
 
-**Ringkasan:** Mengubah data pajak kendaraan. Status record yang sudah IN_PROCESS/terjurnal/berfaktur tidak boleh diturunkan (409).
+**Ringkasan:** Mengubah data pajak kendaraan. Record yang sudah terjurnal/berfaktur: jenis, tahun, nominal, tanggal bayar, dan status tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; catatan, jatuh tempo, dan dokumen tetap bisa. Pajak PAID yang dicatat manual di keuangan juga begitu (409 GA_TAX_PAID_MANUALLY, dikoreksi di keuangan). Status IN_PROCESS tidak bisa diubah (409). Status yang tidak dikirim tidak berubah.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -3960,7 +3962,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Error umum**
 
-- 409: Status tidak bisa diubah — sudah terjurnal / berfaktur / di antrian Tagihan
+- 409: GA_BILL_POSTED (sudah terjurnal/berfaktur), GA_TAX_PAID_MANUALLY (PAID dan dicatat manual di keuangan), atau status masih IN_PROCESS di antrian Tagihan EAM
 
 ### ga_veh_update_tire
 
@@ -6865,6 +6867,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 **Error umum**
 
 - Tidak bisa membatalkan MR berstatus REJECTED/CANCELLED/FULFILLED/PAID.
+- 409: GA_BILL_POSTED: MR sudah diposting; batalkan dulu tagihannya di Tagihan EAM.
 
 ### gmr_create
 
@@ -7150,6 +7153,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 **Error umum**
 
 - Tidak bisa mengubah procurement pada MR REJECTED/CANCELLED.
+- 409: GA_BILL_POSTED: harga satuan tidak bisa diubah setelah MR diposting; batalkan dulu tagihannya di Tagihan EAM.
 - RECEIVED hanya lewat receive.
 
 **Tool terkait:** [`gmr_receive_item`](#gmr_receive_item)

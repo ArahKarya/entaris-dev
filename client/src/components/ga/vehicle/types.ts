@@ -79,6 +79,9 @@ export interface TaxRecord {
   dueDate: string;
   status: string;
   notes: string | null;
+  /** Set when the bill is posted: the server then keeps type, year, amount, paid date and status. */
+  journalEntryId?: string | null;
+  purchaseInvoiceId?: string | null;
   document?: LinkedDocument | null;
 }
 

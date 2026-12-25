@@ -8,7 +8,7 @@
 //   GET  /               paged list  { data, total, page, limit }
 //   GET  /summary        { pendingCount, pendingAmount, matchedCount, matchedAmount }
 //   POST /:kind/:id/pay  { method: JOURNAL | PURCHASE_INVOICE, accountId, ... }
-//   POST /:kind/:id/cancel  { reason? }; a service log's purchase invoice also needs doc.cancel
+//   POST /:kind/:id/cancel  { reason? }; a bill's purchase invoice also needs doc.cancel
 import { Router, type NextFunction, type Response } from 'express';
 import type { AuthRequest } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
@@ -85,7 +85,7 @@ router.post('/:kind/:id/cancel', async (req: AuthRequest, res) => {
   try {
     const body = validateBody(CancelReasonSchema, req.body ?? {}, res);
     if (!body) return;
-    // Cancelling a service log's purchase invoice runs the purchase module's cancel, which asks for
+    // Cancelling a bill's purchase invoice runs the purchase module's cancel, which asks for
     // doc.cancel there (routes/purchase.ts); the service refuses it without.
     const result = await cancelGaBill(String(req.params.kind), String(req.params.id), {
       trail: cancelTrail(req.user!.userId, body.reason),
