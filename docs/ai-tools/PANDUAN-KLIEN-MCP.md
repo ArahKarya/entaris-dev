@@ -70,6 +70,12 @@ Mode ringkas tidak butuh aktor untuk `tools/list`. `baca_tool({tool,args})` hany
 
 `cari_tool` menerima permintaan sehari-hari dalam bahasa Indonesia atau Inggris, mis. "buat faktur penjualan". Yang dibandingkan kata utuh beserta padanannya (faktur = invoice, pemasok = supplier); yang disebut lebih dulu dan yang ada di nama tool berbobot lebih besar. Imbuhan, bahasa obrolan ("batalin SJ"), singkatan (SO, PO, STT, SJ, PI), dan salah ketik satu huruf dikenali; tanpa kata kerja, jumlah ("8 ton") dibaca sebagai mencatat dan waktu ("bulan ini") sebagai melihat. Beberapa jenis kalimat dibaca utuh: keputusan pelanggan atas penawaran, dokumen untuk diteruskan ("minta file invoice"), data baru beserta rinciannya, kewajiban yang akan datang, dan bahan yang menjadi hasil produksi. Pencarian bisa meleset: bila tool yang dicari tidak ada di hasil teratas, sebut tindakan dan nama dokumennya atau isi `toolset`. Hanya 500 karakter pertama dari `query` yang dibaca; bila terpotong, `hint` menyebutkannya.
 
+### Prosedur sebagai prompt dan resource (opsional)
+
+Klien yang mendukungnya menampilkan prosedur per pekerjaan (`beli-barang`, `akhir-bulan`, dan lainnya) lewat `prompts/list`, dan prosedur beserta panduan toolset lewat `resources/list`. Isinya sama dengan `dokumen_tool`, jadi klien tanpa kemampuan ini tidak kehilangan apa pun. Yang tampil hanya prosedur yang semua toolset-nya bisa dipakai orangnya; prosedur lain tetap bisa dibaca lewat `dokumen_tool`, yang menyebut tool mana yang tidak diizinkan.
+
+Keduanya butuh aktor. Bila token tidak punya aktor default, sertakan assertion juga saat `initialize`; tanpa itu server tidak mengumumkan kemampuan ini dan `prompts/*` serta `resources/*` dijawab `401 actor_required`.
+
 ## 3. Actor assertion (spesifikasi v1)
 
 Mengikat satu panggilan ke satu orang. Dibuat oleh **sisi klien yang tepercaya** (kode integrator, bukan model AI), ditandatangani dengan signing secret token.
