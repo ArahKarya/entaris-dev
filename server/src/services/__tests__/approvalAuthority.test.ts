@@ -21,7 +21,7 @@ vi.mock('../permissionService', () => ({
 }));
 
 import {
-  APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SCHEDULE_OWNER, APPROVAL_SELF_DECISION, approversOf, assertCanDecide, ruleDocumentType, snapshotRequiredRoleInTx,
+  APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SCHEDULE_OWNER, APPROVAL_SELF_DECISION, approversOf, assertCanDecide, assertNotOwnTarget, ruleDocumentType, snapshotRequiredRoleInTx,
 } from '../approvalAuthority';
 
 const users: Record<string, { id: string; role: string; isActive: boolean; isServiceAccount?: boolean }> = {
@@ -33,12 +33,23 @@ const users: Record<string, { id: string; role: string; isActive: boolean; isSer
   robot: { id: 'robot', role: 'Direktur', isActive: true, isServiceAccount: true },
 };
 const findFirst = vi.fn();
+const asks = (tool: string, id: string) => ({ documentType: `ai_tool:${tool}`, payload: { tool, args: { id } } });
+/** Requests by id; `loop` approves itself. */
+const requests: Record<string, Record<string, unknown>> = {
+  own: { requestedBy: 'director', scheduledBy: null, documentType: 'PurchaseInvoice', payload: {} },
+  boss: { requestedBy: 'admin', scheduledBy: null, documentType: 'PurchaseInvoice', payload: {} },
+  scheduled: { requestedBy: 'robot', scheduledBy: 'admin', documentType: 'ai_tool:je_create', payload: {} },
+  deeper: { requestedBy: 'accountant', scheduledBy: null, ...asks('appr_approve', 'own') },
+  loop: { requestedBy: 'accountant', scheduledBy: null, ...asks('appr_approve', 'loop') },
+};
 const db = {
   user: {
     findUnique: async ({ where }: { where: { id: string } }) => users[where.id] ?? null,
     findMany: async () => Object.values(users).filter((u) => u.isActive && !u.isServiceAccount),
   },
   approvalRule: { findFirst },
+  approvalRequest: { findUnique: async ({ where }: { where: { id: string } }) => requests[where.id] ?? null },
+  paymentRequest: { findUnique: async ({ where }: { where: { id: string } }) => (where.id === 'pr' ? { requesterId: 'director' } : null) },
 } as unknown as Parameters<typeof assertCanDecide>[0];
 
 const request = (over: Record<string, unknown> = {}) => ({
@@ -58,6 +69,40 @@ beforeEach(() => {
   };
   findFirst.mockReset();
   findFirst.mockResolvedValue(null);
+});
+
+describe('assertNotOwnTarget: approving a request to approve something', () => {
+  const REASON = 'alasan yang cukup panjang';
+  const check = (tool: string, id: string, actor: string, reason?: string) => assertNotOwnTarget(db, asks(tool, id) as never, actor, { reason });
+
+  it.each([
+    ['their own request', 'appr_approve', 'own', 'director', APPROVAL_SELF_DECISION],
+    ['their own request, one approval further', 'appr_approve', 'deeper', 'director', APPROVAL_SELF_DECISION],
+    ['a request of their schedule', 'appr_approve', 'scheduled', 'admin', APPROVAL_SCHEDULE_OWNER],
+    ['their payment request', 'payreq_approve', 'pr', 'director', APPROVAL_SELF_DECISION],
+    ['the settlement of it', 'payreq_settlement_approve', 'pr', 'director', APPROVAL_SELF_DECISION],
+  ])('refuses %s, with a reason too', async (_label, tool, id, actor, code) => {
+    expect(await refusal(check(tool, id, actor, REASON))).toMatchObject({ code, status: 403 });
+  });
+
+  it('a super-admin needs the reason that a decision on their own request needs', async () => {
+    expect(await refusal(check('appr_approve', 'boss', 'admin'))).toMatchObject({ code: APPROVAL_SELF_DECISION });
+    expect(await check('appr_approve', 'boss', 'admin', REASON)).toEqual({ selfDecisionReason: REASON });
+  });
+
+  it('leaves everybody else, other tools and ids that lead nowhere alone', async () => {
+    const free = { selfDecisionReason: null };
+    for (const [tool, id, actor] of [['appr_approve', 'own', 'admin'], ['appr_approve', 'loop', 'director'], ['appr_approve', 'gone', 'director'], ['payreq_pay', 'pr', 'director'], ['je_create', 'own', 'director']] as const) {
+      expect(await check(tool, id, actor), `${tool} ${id}`).toEqual(free);
+    }
+  });
+
+  it('approversOf leaves them out; a super-admin who may with a reason is the fallback', async () => {
+    const of = (tool: string, id: string) => approversOf(db, request({ ...asks(tool, id), requestedBy: 'accountant' }));
+    expect(await of('payreq_approve', 'pr')).toMatchObject({ others: ['admin'], self: null });
+    expect(await of('appr_approve', 'scheduled')).toMatchObject({ others: ['director'], self: null });
+    expect(await of('appr_approve', 'boss')).toMatchObject({ others: ['director'], self: 'admin' });
+  });
 });
 
 describe('approversOf', () => {

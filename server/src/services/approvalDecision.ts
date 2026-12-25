@@ -24,7 +24,8 @@ import { comesBackAfterRevision } from './approvalResubmit';
 import { closeInvoiceRemainderInTx } from './arAdjustment';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
-import { assertCanDecide, assertNotOwnConfirm, assertPersonDecides, SELF_DECISION_AUDIT_ACTION, type CanDecideResult } from './approvalAuthority';
+import { assertCanDecide, assertNotOwnConfirm, assertNotOwnTarget, assertPersonDecides, SELF_DECISION_AUDIT_ACTION, type CanDecideResult } from './approvalAuthority';
+import { approvesSomethingElse } from './decisionTarget';
 import { notifyRequester } from './approvalNotice';
 import { isFromAgent } from './approvalOrigin';
 import type { OriginWarning } from '../mcp/originState';
@@ -96,9 +97,14 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     assertPersonDecides(request, input.via);
     // E7-R2: who may decide, before the AIRA branch, the claim and any document lock. The note is the
     // reason a super-admin gives to decide their own request.
-    const { selfDecisionReason } = action === 'confirm'
+    const decision = action === 'confirm'
       ? await mayConfirm(request, actorUserId, input.now ?? new Date())
       : await assertCanDecide(prisma, request, actorUserId, { reason: note, refuses: action !== 'approve' });
+    // Plan step 13 §2.11: an agent that decides gets no refusal it did not have before.
+    const target = action === 'approve' && input.via !== 'mcp' && approvesSomethingElse(request.documentType)
+      ? await assertNotOwnTarget(prisma, request, actorUserId, { reason: note })
+      : null;
+    const selfDecisionReason = decision.selfDecisionReason ?? target?.selfDecisionReason;
     if (action === 'approve' || action === 'revise') assertNotOwnConfirm(request);
     const recordSelf = (status: string) => (selfDecisionReason
       ? afterDecision(() => recordSelfDecision(request, action, status, actorUserId, selfDecisionReason))
