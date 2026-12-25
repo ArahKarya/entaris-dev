@@ -110,11 +110,13 @@ const DOCUMENT_TOOLS: Readonly<Record<string, string>> = { PurchaseInvoice: 'pi_
 /** What appr_resubmit accepts (services/approvalResubmit.ts). */
 const RESUBMITTABLE = new Set(['PurchaseInvoice', 'PurchaseReturn', 'ProductionRun']);
 
+const isSentBack = (r: Rec): boolean => r.status === 'NeedsRevision' || (r.status === 'Rejected' && rec(r.payload).dimintaRevisi === true);
+
 /** The own `ai_tool:*` request this answer shows as sent back for revision, with the time of that decision. */
 function sentBack({ actor, tool, answer }: AnsweredCall): Parameters<typeof resentSince>[0] | undefined {
   const r = rec(answer.data);
   const [id, documentType, decidedAt] = [str(r.id), str(r.documentType), str(r.decidedAt)];
-  if (tool !== REQUEST_TOOL || r.status !== 'NeedsRevision' || r.requestedBy !== actor.id || !id || !documentType || !decidedAt) return undefined;
+  if (tool !== REQUEST_TOOL || !isSentBack(r) || r.requestedBy !== actor.id || !id || !documentType || !decidedAt) return undefined;
   return isAiToolDocumentType(documentType) ? { id, requestedBy: actor.id, documentType, since: new Date(decidedAt) } : undefined;
 }
 
@@ -151,6 +153,8 @@ function afterRequest(r: Rec, actorId: string, resent?: Resent): NextStep[] {
     case AI_TOOL_NEEDS_CHECK:
       return lookAt(id, 'Hasilnya belum pasti: orang di Entaris sedang memeriksa apakah sudah tercatat. Cek lagi nanti, dan jangan mengirim ulang panggilannya.');
     case 'NeedsRevision':
+    case 'Rejected':
+      if (!isSentBack(r)) return [];
       if (RESUBMITTABLE.has(documentType)) return [step('appr_resubmit', { id }, 'Perbaiki isinya menurut catatan pemutus (notes), lalu ajukan lagi.')];
       return fromAgent && tool ? afterSentBack(tool, r, resent) : [];
     case 'Approved': {

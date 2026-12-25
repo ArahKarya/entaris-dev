@@ -32,14 +32,14 @@ Dokumen dibuat dengan pengaju sebagai pembuatnya (audit menunjuk si penginput), 
 **Jalur keputusan (butuh capability `approval.decide`).**
 1. `appr_requests_list` / `appr_request_get` untuk melihat antrian dan payload; `appr_request_context` untuk info pendukung (STT sumber, lampiran; untuk Retur Penjualan `salesReturn`: barang, qty, gudang tujuan (`deliveredFrom` terisi bila berbeda dari gudang asalnya), Customer, dan nilai dari hitungan yang sama dengan `sret_preview`; nilainya kosong bagi yang tidak berhak melihat Retur Penjualan dan tidak memutus persetujuan).
 2. Untuk tipe edit, `appr_request_get` menyertakan `comparison` (sebelum/sesudah). Payload adalah body asli ditambah `_before` (snapshot untuk perbandingan, dibuang sebelum validasi).
-3. `appr_approve` mengeksekusi dokumen; `appr_reject` menolak final; `appr_request_revision` meminta revisi (alasan WAJIB).
-4. Pengaju memperbaiki lalu memanggil `appr_resubmit` (PUT; hanya `PurchaseInvoice`, `PurchaseReturn`, dan `ProductionRun`). Hanya pengaju sendiri yang boleh mengajukan ulang; `approval.view_all` tidak cukup. Untuk pengajuan dari jadwal (AIRA Otomatis): hanya jadwal yang tokennya dibuat orang yang sama, selain itu 409 `SCHEDULE_OTHER_MAKER`.
+3. `appr_approve` mengeksekusi dokumen; `appr_reject` menolak final; `appr_request_revision` meminta revisi (alasan WAJIB). `PurchaseInvoice`, `PurchaseReturn`, `ProductionRun`, dan `PurchaseOrder` lalu menunggu pengajunya sebagai `NeedsRevision`; semua tipe lain, termasuk `ai_tool:*`, ditutup sebagai `Rejected` dengan alasannya di `notes`, dan jawabannya membawa `newRequestNeeded: true`. Permintaan `ai_tool:*` yang ternyata sudah pernah dijalankan tidak boleh diajukan lagi: minta revisi oleh orang ditolak 409 `AIRA_REQUEST_ALREADY_RAN` (Setuju menutupnya tanpa menjalankan lagi), sedangkan `appr_reject`, dan minta revisi lewat agen, tetap menutupnya dengan `alreadyRan: true` dan `message` yang menyebut akibatnya.
+4. Pengaju memperbaiki lalu memanggil `appr_resubmit` (PUT; hanya `PurchaseInvoice`, `PurchaseReturn`, dan `ProductionRun`); PO diperbaiki sebagai draf lalu diajukan lagi. Pengajuan yang ditutup sebagai `Rejected` tidak bisa diajukan ulang: baca alasannya dengan `appr_request_get` (`notes`), perbaiki, lalu panggil tool asalnya lagi dengan `idempotencyKey` baru, kecuali `notes` mengatakan permintaannya sudah dijalankan. Mengulang dengan kunci lama tidak mengajukan apa pun: jawabannya tetap `pending_approval` seperti dulu, ditambah `status_pengajuan` (status sekarang), `alasan`, dan `message`. Hanya pengaju sendiri yang boleh mengajukan ulang; `approval.view_all` tidak cukup. Untuk pengajuan dari jadwal (AIRA Otomatis): hanya jadwal yang tokennya dibuat orang yang sama, selain itu 409 `SCHEDULE_OTHER_MAKER`.
 
 **Menindaklanjuti pengajuan sendiri.**
 1. Simpan `approvalId` dari jawaban; `appr_request_get` memberi statusnya, dan `langkah_berikutnya` di jawabannya menyebut tool berikutnya beserta ID yang sudah diketahui (mis. STT yang sudah jadi -> `gr_get`, lalu `pi_create`).
 2. Tanpa `approvalId`: `appr_requests_list` dengan `mine: true`; `sejak` untuk yang diajukan atau diputus sejak suatu tanggal. Yang masih menunggu orang (`Pending`, `NeedsCheck`) selalu di halaman pertama. Dengan `page` atau `limit` jawabannya `{ data, total, page, limit }`, tanpa keduanya larik 100 baris pertama.
 3. Pengajuan yang disetujui tetapi gagal dijalankan tetap `Pending`: pengaju mendapat pemberitahuan berisi sebabnya, dan untuk `ai_tool:*` sebabnya juga ada di `payload.lastError`. Sampaikan sebabnya; jangan mengirim ulang panggilannya selama pengajuan itu masih menunggu, karena keduanya bisa disetujui. Bila isinya yang harus berubah (mis. stok opname sudah basi; pesannya menyebut barangnya dan stoknya dari berapa menjadi berapa), ganti pengajuannya (butir 5).
-4. `ai_tool:*` yang diminta revisi tetap `NeedsRevision` selamanya: perbaikannya adalah panggilan baru dengan `idempotencyKey` baru, dikirim satu kali. Sesudah ada panggilan lain ke tool yang sama, `langkah_berikutnya` tidak lagi menyebut tool itu, tetapi menunjuk permintaan atau data yang lebih baru untuk diperiksa.
+4. Pengajuan `ai_tool:*` yang diminta revisi sudah ditutup sebagai `Rejected` (pengajuan lama bisa masih `NeedsRevision`): perbaikannya adalah panggilan baru dengan `idempotencyKey` baru, dikirim satu kali. Sesudah ada panggilan lain ke tool yang sama, `langkah_berikutnya` tidak lagi menyebut tool itu, tetapi menunjuk permintaan atau data yang lebih baru untuk diperiksa.
 5. **Mengganti:** kirim panggilan yang benar dengan argumen tambahan `menggantikan: <approvalId lama>`. Yang lama menjadi `Withdrawn` dan yang baru dibuat dalam satu transaksi. Bila yang lama sudah disetujui, sedang dijalankan, atau sudah digantikan yang lain: `APPROVAL_NOT_REPLACEABLE`, tidak ada yang diajukan atau dijalankan. Bila panggilan barunya tidak perlu persetujuan, yang lama ditarik dulu lalu panggilannya dijalankan; bila panggilan itu ditolak, yang lama tetap tertutup dan jawabannya menyebutkannya, dan panggilan perbaikannya boleh memakai `menggantikan` yang sama. Lupa menyertakannya: kirim ulang panggilan yang sama dengan `idempotencyKey` yang sama plus `menggantikan`; yang lama ditutup dan tidak ada yang dijalankan lagi. Tool persetujuan sendiri (`appr_*`) tidak menerima `menggantikan` (400, tidak ada yang ditutup).
 6. **Membatalkan:** `appr_withdraw`, untuk pengajuan sendiri yang `Pending` atau `NeedsRevision`, jenis apa pun. Tidak butuh `approval.decide`. PO kembali menjadi Draf biasa hanya bila tidak ada pengajuan lain yang masih menunggu untuknya; mengajukan PO (`po_submit`) menutup pengajuan lama PO itu, jadi hanya satu yang menunggu.
 7. **Yang sama persis:** permintaan `ai_tool:*` dengan tool dan argumen yang sama dalam 10 menit dijawab dengan yang sudah ada (`sudah_diajukan: true`, `approvalId` lama). Bila pengguna memang ingin dua transaksi yang sama, kirim dengan `memangKembar: true`. Persetujuan dokumen dan panggilan yang langsung dijalankan tidak diperiksa.
@@ -71,9 +71,9 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 - Capability `approval.decide`: memutuskan pengajuan orang lain. `approval.manage_rules`: mengelola aturan. `approval.view_all`: melihat seluruh antrian (tanpa itu hanya pengajuan milik sendiri; pengajuan orang lain terlihat 404). `approval.bypass`: lolos gerbang (dokumen dibuat langsung).
 - Modul RBAC `approvals` (view/edit) menjadi syarat semua endpoint di mount ini. Akibatnya Viewer tidak bisa memanggil endpoint apa pun di sini.
 - Menambah aksi finansial baru pada dokumen yang sudah ada harus melewati `needsApproval` dan tipe edit baru, bukan hanya `requireCap`.
-- Tipe edit tidak bisa "Minta Edit"/resubmit; hanya `PurchaseInvoice`, `PurchaseReturn`, dan `ProductionRun` yang bisa diajukan ulang.
+- "Minta Edit" bisa untuk semua tipe. Yang tidak punya pengajuan ulang (tipe edit, `SalesReturn`, `DeliveryOrder`, `SalesInvoiceCloseRemainder`, `ai_tool:*`) ditutup sebagai Rejected supaya tidak menunggu selamanya. Pengajuan lama jenis itu yang masih `NeedsRevision` juga tidak bisa diajukan ulang: buat yang baru.
 - Pengajuan dari agen (MCP) bertipe `ai_tool:<nama>`: payload `{tool,args,handler,confirm,actor,via:'mcp'}`. Saat disetujui, panggilan tersimpan dijalankan lewat handler aslinya sebagai **pengaju** (RBAC + gate normal + jejak audit `via=mcp`); bila handler menolak, pengajuan kembali Pending dengan `payload.lastError` dan pengajunya diberi tahu. Ditolak = tidak ada efek.
-- Isi pengajuan `ai_tool:*` diringkas server saat diajukan (`payload.summary`): judul, pihak, tanggal, baris, total, efek stok, dokumen rujukan, `peringatan`. Yang ditulis agen terpisah di `teksAgen` dan `teks` per baris; itu bukan pernyataan Entaris. `amountState`: `rupiah` (nilainya di `amount`), `tanpa_nilai` (Surat Jalan, data master), `tidak_diketahui` (tidak ada tombol di Telegram; baca isinya di layar). Argumen yang tidak dinyatakan ringkasannya tetap disebut di `kolom` atau `teksAgen`. `tanggal` adalah tanggal dokumennya nanti; bila argumennya bukan YYYY-MM-DD sehingga bisa terbaca lain, nilainya `tidak_diketahui`. Baris Invoice Penjualan menyebut akun pendapatannya (`akun`), dengan peringatan bila agen memilih akun selain bawaannya. Nama dan rekening penerima pengajuan dana ada di `penerima`; Telegram hanya menunjuk ke layar dan memperingatkan bila namanya bukan nama Supplier atau karyawannya. Pengajuan lama tidak punya kolom ini.
+- Isi pengajuan `ai_tool:*` diringkas server saat diajukan (`payload.summary`): judul, pihak, tanggal, baris, total, efek stok, dokumen rujukan, `peringatan`. Yang ditulis agen terpisah di `teksAgen` dan `teks` per baris; itu bukan pernyataan Entaris. `amountState`: `rupiah` (nilainya di `amount`), `tanpa_nilai` (Surat Jalan, data master), `tidak_diketahui` (tidak ada tombol di Telegram; baca isinya di layar). Argumen yang tidak dinyatakan ringkasannya tetap disebut di `kolom` atau `teksAgen`. `tanggal` adalah tanggal dokumennya nanti; bila argumennya bukan YYYY-MM-DD sehingga bisa terbaca lain, nilainya `tidak_diketahui`. Baris Invoice Penjualan menyebut akun pendapatannya (`akun`), dengan peringatan bila agen memilih akun selain bawaannya. Nama dan rekening penerima pengajuan dana ada di `penerima`, dan nomor rekening yang bukan angka saja juga di `rekeningKetikan`; Telegram hanya menunjuk ke layar dan memperingatkan bila namanya bukan nama Supplier atau karyawannya. Pengajuan lama tidak punya kolom ini.
 - 409 `REQUEST_CONTENT_CHANGED` saat menyetujui `kas_draft_posting`, `prod_draft_post`, `payreq_pay`, atau `gr_create` dengan baris tanpa harga: draf atau pengajuan dana yang ditunjuk, harga PO, tarif standar biaya, atau rata-rata stoknya berubah sejak diajukan (termasuk harga yang baru ada sesudahnya; selisih pembulatan tidak dihitung). Tidak ada yang dijalankan dan pengajuan tetap Pending. Tolak, lalu ajukan lagi; jangan mengubah draf atau harga PO selagi permintaannya menunggu.
 - Kode yang sama berlaku untuk permintaan lain yang isinya berubah selagi menunggu: `recon_complete` (baris rekening koran atau pencocokannya berubah), `rec_execute` (isi templat atau jatuh temponya berubah, atau templatnya dinonaktifkan), `rec_update` (jadwal templatnya berubah), semua tool pembatalan (nilai, tanggal, pihak, barang, atau gudang dokumennya berubah, atau sudah dibatalkan), `opn_create`, `opn_draft_post`, dan `inv_mov_create` keluar (rata-rata stok berubah), retur, uang muka, jaminan, dan aset tetap. Ajukan lagi sesudah perubahannya selesai. Draf opname yang diubah sesudah diajukan dijawab `OPNAME_DRAFT_CHANGED` dengan daftar perubahannya: tidak ada yang diposting; ajukan versi yang baru dengan `menggantikan`.
 - Yang tetap `tidak_diketahui`: `prod_run_update` dan `inv_mov_update` menjadi stok keluar (nilainya baru ada sesudah yang lama dibalik; barisnya tetap ditampilkan), pendaftaran aset dengan `closedMonths: ARREARS`, rekonsiliasi yang masih selisih, dan tool yang mengatur pembukuan.
@@ -340,7 +340,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 }
 ```
 
-**Isi hasil:** { ok, status: "Rejected" }.
+**Isi hasil:** { ok, status: "Rejected", alreadyRan: true + message bila permintaan AIRA itu sudah pernah dijalankan }.
 
 **Efek pembukuan/stok:** Tidak ada efek GL/stok (dokumen tidak pernah dibuat).
 
@@ -504,7 +504,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 ### appr_request_revision
 
-**Ringkasan:** Meminta pengaju memperbaiki pengajuan: status NeedsRevision (dapat dibalik lewat resubmit); alasan (notes) WAJIB. Dokumen tidak dibuat. Untuk produksi dari draft, draft dikembalikan ke Draft dan pengajuan menjadi Rejected.
+**Ringkasan:** Meminta pengaju memperbaiki pengajuan; alasan (notes) WAJIB. Dokumen tidak dibuat. Invoice Pembelian, Retur Pembelian, Produksi, dan Purchase Order menjadi NeedsRevision dan bisa diajukan ulang. Jenis lain (permintaan AIRA, Retur Penjualan, Surat Jalan, edit produksi, revisi harga, tutup sisa) tidak bisa diajukan ulang, jadi ditutup sebagai Rejected dengan alasannya dan pengaju membuat pengajuan baru (agen: panggil tool asalnya dengan idempotencyKey baru). Untuk produksi dari draft, draft dikembalikan ke Draft dan pengajuan menjadi Rejected.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -543,7 +543,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 }
 ```
 
-**Isi hasil:** { ok, status: "NeedsRevision" | "Rejected" (produksi dari draft) }.
+**Isi hasil:** { ok, status: "NeedsRevision" | "Rejected" (produksi dari draft, atau jenis yang tidak bisa diajukan ulang), newRequestNeeded: true bila pengaju harus membuat pengajuan baru, dengan idempotencyKey baru; alreadyRan: true + message bila permintaan AIRA itu sudah pernah dijalankan dan tidak boleh diajukan lagi }.
 
 **Efek pembukuan/stok:** Tidak ada efek GL/stok.
 
@@ -614,7 +614,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 ### appr_resubmit
 
-**Ringkasan:** Pengaju memperbaiki payload lalu mengajukan ulang pengajuan berstatus NeedsRevision: status kembali Pending (dokumen baru dibuat hanya saat disetujui). Hanya tipe PurchaseInvoice dan ProductionRun; payload divalidasi dengan skema dokumennya. ProductionRun dengan allowNegativeStock butuh capability inventory.negative_stock pada pengaju ulang.
+**Ringkasan:** Pengaju memperbaiki payload lalu mengajukan ulang pengajuan berstatus NeedsRevision: status kembali Pending (dokumen baru dibuat hanya saat disetujui). Hanya tipe PurchaseInvoice, PurchaseReturn, dan ProductionRun; payload divalidasi dengan skema dokumennya. ProductionRun dengan allowNegativeStock butuh capability inventory.negative_stock pada pengaju ulang.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
@@ -628,7 +628,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID dokumen/rekaman (UUID). |
-| `payload` | body | `object` | ya | Payload dokumen lengkap yang sudah dikoreksi (skema CreatePurchaseInvoice / CreateProductionRun). |
+| `payload` | body | `object` | ya | Payload dokumen lengkap yang sudah dikoreksi (skema CreatePurchaseInvoice / CreatePurchaseReturn / CreateProductionRun). |
 
 **Contoh pemanggilan**
 

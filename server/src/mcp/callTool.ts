@@ -23,6 +23,7 @@ import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
 import { closeBeforeRun, reopenAfterRefusal, replaceLate } from './replaceCall';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
+import { requestNow } from './requestFate';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
 import { neutralizeDeep } from './resultSource';
 import { APPROVAL_LIST_TOOL, approvedTwinWarning, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, replacedBy, sameRequestMessage, settleRecorded, warningFor } from './retry';
@@ -304,7 +305,8 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
       return { result: errorResult(message, { code: err.code, ...(first ? { approvalId: first } : {}) }), decision: 'denied', httpStatus: err.status, error: err.code ?? err.message };
     }
   }
-  const body = { ...(stored ?? { ok: true }), replayed: true };
+  const now = typeof stored?.approvalId === 'string' && claim.row.actorUserId ? await requestNow(stored.approvalId, claim.row.actorUserId) : {};
+  const body = { ...(stored ?? { ok: true }), ...now, replayed: true };
   return { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: IDEMPOTENT_REPLAY };
 }
 

@@ -147,6 +147,24 @@ describe('idempotencyMiddleware', () => {
     expect(sent[0]).toMatchObject({ status: 400, body: { code: IDEMPOTENCY_KEY_INVALID } });
   });
 
+  it('keeps the keys Entaris makes for its own calls to those calls', async () => {
+    const person = { userId: 'u1', role: 'Admin' };
+    const agent = { ...person, via: 'mcp' };
+    const attempts: [key: string, user: Record<string, string>, runs: boolean][] = [
+      ['approval:abc', person, false], ['approval:abc', agent, false], ['approval:undefined', agent, false],
+      ['approval:abc', { ...agent, mcpApprovalId: 'other' }, false], ['approval:abc', { ...person, mcpApprovalId: 'abc' }, false],
+      ['approval:abc', { ...agent, mcpApprovalId: 'abc' }, true],
+      ['mcp:abc', person, false], ['mcp-auto:abc', person, false], ['mcp:abc', agent, true], ['mcp-auto:abc', agent, true],
+      ['mcp-form-1', person, true],
+    ];
+    for (const [key, user, runs] of attempts) {
+      const { res, sent } = fakeRes();
+      const next = await run(fakeReq({ key, user }), res);
+      expect([key, user, next.mock.calls.length]).toEqual([key, user, runs ? 1 : 0]);
+      if (!runs) expect(sent[0]).toMatchObject({ status: 400, body: { code: IDEMPOTENCY_KEY_INVALID } });
+    }
+  });
+
   it('skips multipart uploads', async () => {
     const { res } = fakeRes();
     expect(await run(fakeReq({ key: 'k1', multipart: true }), res)).toHaveBeenCalledOnce();
@@ -155,7 +173,7 @@ describe('idempotencyMiddleware', () => {
 
   it('claims, stores the 2xx response before sending it', async () => {
     const { res, sent } = fakeRes();
-    const next = await run(fakeReq({ key: 'approval:abc' }), res);
+    const next = await run(fakeReq({ key: 'approval:abc', user: { userId: 'u1', role: 'Admin', via: 'mcp', mcpApprovalId: 'abc' } }), res);
     expect(next).toHaveBeenCalledOnce();
     expect(m.createMany.mock.calls[0][0]).toMatchObject({ skipDuplicates: true, data: [{ userId: 'u1', key: 'approval:abc', method: 'POST', path: '/payments', status: 'inflight' }] });
     res.status(201).json({ id: 'p1', secret: 's' });

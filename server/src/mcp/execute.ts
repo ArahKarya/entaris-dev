@@ -64,7 +64,7 @@ export function validateArgs(tool: ToolDef, args: Record<string, unknown>): stri
  *  - sisanya → query (GET/DELETE atau param ber-`in: query`) atau body JSON; GET tidak pernah ber-body
  *  - nilai kosong dibuang, kecuali null untuk param body `nullable` (= kosongkan field)
  */
-export function buildRequest(tool: ToolDef, args: Record<string, unknown>): BuiltRequest {
+export function buildRequest(tool: Pick<ToolDef, 'handler' | 'params'>, args: Record<string, unknown>): BuiltRequest {
   const [method, rawPath] = tool.handler.split(' ');
   const inByName = new Map((tool.params ?? []).map((p) => [p.name, p.in]));
   const clearable = new Set((tool.params ?? []).filter((p) => p.nullable && p.in === 'body').map((p) => p.name));

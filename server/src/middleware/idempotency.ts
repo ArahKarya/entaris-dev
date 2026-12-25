@@ -5,6 +5,7 @@ import type { AuthRequest } from './auth';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { redactSecrets } from '../utils/redact';
+import { approvalIdempotencyKey } from '../mcp/constants';
 
 // Idempotency-Key (E7-R3, owner decision #29): global and opt-in. A non-GET /api request that
 // carries the header claims (user, key) in idempotency_keys before the handler runs, outside any
@@ -31,6 +32,8 @@ export const MAX_STORED_BODY_BYTES = 64 * 1024;
 export const RETENTION_DAYS = 7;
 
 const KEY_RE = /^[A-Za-z0-9:._-]{1,200}$/;
+/** Keys Entaris gives the calls it makes for an agent (mcp/callLog.routeKeyOf). */
+const AGENT_CALL_KEY_RE = /^mcp(-auto)?:/;
 const CLAIMED_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
@@ -195,6 +198,17 @@ async function settleClaim(id: string, status: number, body: Prisma.InputJsonVal
   }
 }
 
+/**
+ * Keys Entaris makes itself are left to the calls they belong to: a claim under one is later read as
+ * the proof that this call ran (mcp/requestFate, mcp/needsCheck, mcp/retry).
+ */
+function mayUseKey(key: string, user: NonNullable<AuthRequest['user']>): boolean {
+  if (key.startsWith(approvalIdempotencyKey(''))) {
+    return user.via === 'mcp' && !!user.mcpApprovalId && key === approvalIdempotencyKey(user.mcpApprovalId);
+  }
+  return user.via === 'mcp' || !AGENT_CALL_KEY_RE.test(key);
+}
+
 export const idempotencyMiddleware = async (req: AuthRequest, res: Response, next: NextFunction) => {
   const user = req.user;
   if (!user || !CLAIMED_METHODS.has(req.method)) return next();
@@ -209,6 +223,9 @@ export const idempotencyMiddleware = async (req: AuthRequest, res: Response, nex
   }
   if (!KEY_RE.test(header)) {
     return res.status(400).json({ error: 'Idempotency-Key tidak valid: 1-200 karakter huruf, angka, titik dua, titik, garis bawah, atau tanda hubung.', code: IDEMPOTENCY_KEY_INVALID });
+  }
+  if (!mayUseKey(header, user)) {
+    return res.status(400).json({ error: 'Idempotency-Key berawalan approval:, mcp:, atau mcp-auto: hanya dipakai Entaris sendiri. Pakai kunci lain.', code: IDEMPOTENCY_KEY_INVALID });
   }
   // Multipart bodies are not parsed yet here, so their hash would not tell two uploads apart.
   if (req.is('multipart/form-data')) return next();

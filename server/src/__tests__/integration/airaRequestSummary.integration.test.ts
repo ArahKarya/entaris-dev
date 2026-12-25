@@ -533,9 +533,16 @@ d('Content that changes after the request was made', () => {
     expect(other.codes).toEqual(['rekening_tidak_tampil', 'penerima_beda']);
     expect(other.asked.summary).not.toHaveProperty('rekeningTujuan');
     expect(other.asked.summary.penerima).toContain('1234567890 BCA · JOKO S');
+    expect(other.asked.summary.rekeningKetikan).toBe('1234567890 BCA');
     expect(other.asked.message.message).toContain('berbeda dari nama Supplier');
     for (const typed of ['JOKO', 'BCA', '1234567890']) expect(other.asked.message.message).not.toContain(typed);
     expect((await pay({ payeeName: 'JOKO S', bankAccountNo: '1234567890', bankAccountHolder: '' })).codes).toEqual(['penerima_beda']);
+    // A long payee name does not push the account out of what the approver reads (13.A2).
+    const padded = await pay({ payeeName: `PT IT-13A1a Sumber Padi ${'.'.repeat(170)}`, bankAccountNo: '8820-1234567 a/n Budi', bankAccountHolder: 'PT IT-13A1a Sumber Padi' });
+    expect(padded.codes).toEqual(['rekening_tidak_tampil']);
+    expect(padded.asked.summary.rekeningKetikan).toBe('8820-1234567 a/n Budi');
+    expect(padded.asked.summary.penerima).toMatch(/… · 8820-1234567 a\/n Budi · PT IT-13A1a Sumber Padi · IT-13A1a$/);
+    expect(padded.asked.message.message).not.toContain('8820');
   }), 120_000);
 
   it('paying what may be a bill that is already an open purchase invoice says so and names it', withWorld(async (c) => {
