@@ -55,7 +55,7 @@ describe('tool classes', () => {
     for (const t of writes) got[toolClass(t)].push(t.name);
     for (const cls of ['bebas', 'biasa', 'uang'] as const) expect(got[cls].sort(), cls).toEqual(WRITES[cls]);
     expect(got.kendali).toEqual([]);
-    expect(writes).toHaveLength(174);
+    expect(writes).toHaveLength(173);
   });
 
   it('has 24 control tools, all critical; every other critical tool is uang', () => {
