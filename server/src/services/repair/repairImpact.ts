@@ -28,6 +28,9 @@ export type { ImpactRow };
 /** ImpactRow.key of the ledger rows without a party. */
 export const NO_PARTY_KEY = 'none';
 
+/** ImpactRow.role of the inventory ledger against its value book. */
+export const INVENTORY_VS_GL = 'Inventory vs GL';
+
 /** Differences up to this amount are rounding, as in the subledger checks. */
 const TOLERANCE = new Decimal('0.01');
 const ZERO = new Decimal(0);
@@ -204,6 +207,10 @@ export function registerImpactOf(baseline: RegisterBaseline, change: RegisterCha
 export async function registerImpact(tx: Tx, change: RegisterChange, opts: { asOf?: Day; now?: Date } = {}): Promise<ImpactRow[]> {
   return registerImpactOf(await loadRegisterBaseline(tx, [change], opts), change);
 }
+
+/** The impact as part of a fingerprint: an approval of a row that widens a difference is one of these amounts. */
+export const impactFacts = (rows: readonly ImpactRow[]): string[][] =>
+  rows.map((r) => [r.scope, r.role, r.key, r.before.toFixed(2), r.after.toFixed(2)]);
 
 /** True when a party or register account would end further from its subledger than it is now. */
 export function worsens(rows: readonly ImpactRow[]): boolean {

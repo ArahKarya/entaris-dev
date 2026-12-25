@@ -26,15 +26,18 @@ export interface RepairRegistryEntry {
 /** Aligns the inventory ledger with what the earlier inventory repairs left; they cannot be undone beneath it. */
 export const INVENTORY_ALIGN_SCRIPT = 'e11-inventory-gl-align';
 
-/** One line per script, in runbook order. */
+/**
+ * One line per script, in runbook order. R6 orders 3 to 7 only while a row skipped as impact-worse or
+ * party-worse is left: its opposite error is repaired by then (oppositeErrors.ts).
+ */
 export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
   {
-    script: 'e11-ale-stale-void', runbook: [{ stage: 'R2', order: 3 }], lockSteps: [4],
+    script: 'e11-ale-stale-void', runbook: [{ stage: 'R2', order: 3 }, { stage: 'R6', order: 3 }], lockSteps: [4],
     detection: ['ALE vs JournalItem Sync', 'e2-ledger-audit --section aleGroups'], decisionKey: 'JE-<journalId>', undo: 'full',
     undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
   {
-    script: 'e11-ale-resync', runbook: [{ stage: 'R2', order: 4 }, { stage: 'R3', order: 2 }], lockSteps: [4],
+    script: 'e11-ale-resync', runbook: [{ stage: 'R2', order: 4 }, { stage: 'R3', order: 2 }, { stage: 'R6', order: 4 }], lockSteps: [4],
     detection: ['ALE vs JournalItem Sync', 'e2-ledger-audit --gate trigger'], decisionKey: 'JE-<journalId>', undo: 'full',
     undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
@@ -44,8 +47,8 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     detection: ['ALE vs Fiscal Year', 'e2-ledger-audit --section aleGroups'], decisionKey: 'JE-<journalId>', undo: 'full', undoBlockedBy: [],
   },
   {
-    // Twice: ITEM- rows wait for the value corrections of 11.I3 and 11.S4, which change the average they settle at.
-    script: 'e11-cogs-queue-legacy', runbook: [{ stage: 'R5', order: 3 }, { stage: 'R5', order: 6 }], lockSteps: [1, 2, 3, 4], detection: ['Legacy COGS Queue', 'Inventory vs GL'],
+    // Again after 11.I3 and 11.S4: ITEM- rows wait for the value corrections of 11.I3 and 11.S4, which change the average they settle at.
+    script: 'e11-cogs-queue-legacy', runbook: [{ stage: 'R5', order: 3 }, { stage: 'R5', order: 6 }, { stage: 'R6', order: 6 }], lockSteps: [1, 2, 3, 4], detection: ['Legacy COGS Queue', 'Inventory vs GL'],
     // 11.I2 reads JV-: 'accept' on cause cancelled-jv-unbacked, and on cancelled-jv-shared with value_row 'no'.
     // The undo itself refuses an item 11.I3 corrected since; listing 11.I3 here would refuse it for every item.
     decisionKey: 'ITEM-<inventoryItemId>,JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
@@ -58,7 +61,7 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     decisionKey: 'OUT-<itemId>-<fiscalYearId>|OPEN-<movementId>|COUNT-<stockOpnameId>-<itemId>', undo: 'full', undoBlockedBy: [],
   },
   {
-    script: 'e11-cancelled-pi-revisions', runbook: [{ stage: 'R5', order: 5 }], lockSteps: [1, 2, 3, 4],
+    script: 'e11-cancelled-pi-revisions', runbook: [{ stage: 'R5', order: 5 }, { stage: 'R6', order: 5 }], lockSteps: [1, 2, 3, 4],
     detection: ['e5-purchase-audit --section legacy-revisions', 'AP vs Subledger', 'Inventory vs GL'],
     // 11.I2 reads 'skip' and leaves what the journal holds on inventory out of its sweep. Only correct-today can be undone.
     decisionKey: 'JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
@@ -70,7 +73,7 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     decisionKey: 'DO-<deliveryOrderId>', undo: 'full', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
   {
-    script: INVENTORY_ALIGN_SCRIPT, runbook: [{ stage: 'R5', order: 8 }], lockSteps: [2, 3, 4], detection: ['Inventory vs GL', 'e11-legacy-inventory-audit --section inventory-components'],
+    script: INVENTORY_ALIGN_SCRIPT, runbook: [{ stage: 'R5', order: 8 }, { stage: 'R6', order: 7 }], lockSteps: [2, 3, 4], detection: ['Inventory vs GL', 'e11-legacy-inventory-audit --section inventory-components'],
     decisionKey: '<accountId>-<cause>-<side>-<fiscalYearId>', undo: 'full', undoBlockedBy: [],
   },
   {

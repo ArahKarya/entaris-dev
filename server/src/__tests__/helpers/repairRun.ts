@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { expect } from 'vitest';
-import { readDryRun, type DryRunReading, type RepairScript } from '../../scripts/repair/lib/repairCli';
+import { planToApply, readDryRun, type DryRunReading, type RepairScript } from '../../scripts/repair/lib/repairCli';
 import { registryEntry } from '../../services/repair/registry';
 import {
   approvalHashOf, approvalProblems, findApprovedRuns, matchApproval, needsDecisions, reuseProblem, APPROVED_HASH_LENGTH, type ApprovedRow, type RepairDecision, type RowMatch,
@@ -9,7 +9,6 @@ import {
 import { endRun, loadAppliedKeys, startRun } from '../../services/repair/repairAudit';
 import { RepairBatchError, withRepairBatch, type RepairRunContext, type RowOutcome } from '../../services/repair/repairBatch';
 import { buildManifest, readInstance, type RepairManifest } from '../../services/repair/repairManifest';
-import { buildRepairPlan } from '../../services/repair/repairPlan';
 import { undoRun, type UndoResult } from '../../services/repair/repairUndo';
 import { findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositDiffs } from '../../services/ledger/arSubledgerCheck';
 import { findVendorDepositDiffs } from '../../services/purchasing/purchaseSubledgerCheck';
@@ -88,7 +87,7 @@ async function dryRun(script: RepairScript, { now, options = {}, decisions }: Dr
   const given = decisionList(decisions);
   const { plan, matches, effective, corrections, instance, attempt, blockers } = await readOnly(tx, () => readDryRun(tx, script, { now, options }, given));
   const approvalHash = decisions || !needsDecisions(plan) ? approvalHashOf(plan.planHash, given, attempt) : null;
-  const manifest = buildManifest(plan, { instance, options, approvalHash, attempt, operator: null, now });
+  const manifest = buildManifest(plan, { instance, options, approvalHash, attempt, operator: null, now, effective });
   return { plan, manifest, matches, effective, corrections, blockers, decisions };
 }
 
@@ -104,8 +103,9 @@ async function apply(script: RepairScript, args: ApplyArgs, tx: Tx): Promise<App
   const reuse = reuseProblem(await findApprovedRuns(tx, approvalHash), resumeRunId);
   if (reuse) refuse([reuse]);
   refuse(await readOnly(tx, async () => (await script.blockers?.(tx, { now, options: manifest.options, resumeRunId })) ?? []));
-  const plan = await readOnly(tx, async () => buildRepairPlan(name, version, await script.plan(tx, { now, options: manifest.options })));
-  const matches = matchApproval(plan, manifest, decisions, await loadAppliedKeys(tx, resumeRunId));
+  const applied = await loadAppliedKeys(tx, resumeRunId);
+  const plan = await readOnly(tx, () => planToApply(tx, script, { now, options: manifest.options }, manifest, applied));
+  const matches = matchApproval(plan, manifest, decisions, applied);
   const rows = matches.flatMap((m): ApprovedRow[] => (m.status === 'apply' && m.row ? [{ row: m.row, decision: m.decision, counter: m.counter }] : []));
   const ctx: RepairRunContext = {
     script: name, version, runId: resumeRunId ?? randomUUID(), planHash: manifest.planHash, approvalHash, approvedBy: 'Akuntan Uji',

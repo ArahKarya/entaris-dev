@@ -26,11 +26,16 @@ describe('classifyRevision', () => {
     ['closed-year active-revision correct-today', { period: 'closed-year', dateYearClosed: true }],
     ['closed-year not-in-average |skip', { period: 'closed-year', dateYearClosed: true, unknown: 'not-in-average' }],
     ['closed-year stored-year-closed |skip', { period: 'closed-year' }],
-    ['closed-year party-worse |skip', { period: 'closed-year', dateYearClosed: true, worse: true }],
+    ['closed-year party-worse skip|correct-today', { period: 'closed-year', dateYearClosed: true, worse: true }],
+    ['closed-year party-worse skip|correct-today', { period: 'closed-year', dateYearClosed: true, worse: true, used: true }],
+    ['closed-year party-worse |skip', { period: 'closed-year', dateYearClosed: true, worse: true, unknown: 'items-unclear' }],
+    ['closed-year party-worse |skip', { period: 'closed-year', worse: true }],
+    ['irreversible party-worse skip|void-split|void-only', { worse: true }],
+    ['irreversible party-worse skip|void-split:|void-only', { worse: true, used: true }],
     ['closed-year supplier-credit |skip', { period: 'closed-year', dateYearClosed: true, doubt: 'supplier-credit' }],
     ['period-locked active-revision |skip', { period: 'period-locked' }],
     ['no-fiscal-year active-revision |skip', { period: 'no-fiscal-year' }],
-    ['review party-worse |skip', { worse: true, unknown: 'items-unclear' }],
+    ['irreversible party-worse skip|void-only', { worse: true, unknown: 'items-unclear' }],
     ['review supplier-credit |skip', { doubt: 'supplier-credit', worse: true }],
   ])('%s', (expected, over) => {
     expect(verdict(over)).toBe(expected);
@@ -78,9 +83,9 @@ describe('quantityLeft', () => {
 
 describe('misfits', () => {
   /** Rows of one Supplier whose payable is `difference` too high; `inStock` is taken from one item worth `value`. */
-  const tooMuch = (difference: number, deltas: number[], { inStock = 0, value = 100, decision = 'void-split' } = {}) => {
+  const tooMuch = (difference: number, deltas: number[], { inStock = 0, value = 100, decision = 'void-split', hidden = false } = {}) => {
     const decided = deltas.map((delta, i) => ({
-      decision, facts: {
+      decision, hidden, facts: {
         journal: { id: String(i) }, payable: { accountId: 'ap', partyId: 'pt', delta: new Decimal(delta) },
         shares: [{ item: { id: 'item', stockValue: value }, inStock: new Decimal(inStock) }],
       } as unknown as RevisionFacts,
@@ -96,6 +101,11 @@ describe('misfits', () => {
     expect(tooMuch(3, [5, 3])).toBe('JV-0 JV-1');
     expect(tooMuch(5, [5, 5])).toBe('JV-0 JV-1');
     expect(tooMuch(3, [1, 4])).toBe('JV-0');
+  });
+  it('a row shown as party-worse may widen the difference, but not take the whole value of an item', () => {
+    expect(tooMuch(0, [5])).toBe('JV-0');
+    expect(tooMuch(0, [5], { hidden: true })).toBe('');
+    expect(tooMuch(0, [5], { hidden: true, inStock: 100 })).toBe('JV-0');
   });
   it('together they may not take the whole value of an item, unless its value stays as it is', () => {
     expect(tooMuch(8, [5, 3], { inStock: 50 })).toBe('JV-0 JV-1');

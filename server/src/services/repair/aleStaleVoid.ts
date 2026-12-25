@@ -3,7 +3,9 @@
 // (question #4): the rows are cancelled in place and the stored balances move by the same amounts. No
 // journal is posted and no date changes. Every doubt is left to a person: rows another journal already
 // cancels out, a document in force or unknown, a document with ledger rows of its own, cash and bank
-// rows, a manual draft, and a party or register that would end further from its subledger.
+// rows, a manual draft, and a party or register that would end further from its subledger. The last one
+// takes a decision, `skip` unless the accountant writes `apply`: an opposite error of the same party may hide
+// the row (oppositeErrors.ts), and then neither would ever be repaired.
 //
 // The rows are judged in key order and each one accepted counts for the next, because two voids that
 // each narrow the difference of a party can overshoot together. The corrections proposed for closed
@@ -24,11 +26,13 @@ import type { RepairRunContext, RepairStep } from './repairBatch';
 import { loadMoneyAccountIds } from './repairCash';
 import type { CorrectionLine } from './repairCorrections';
 import {
-  loadPartyBaseline, loadRegisterBaseline, partyImpactOf, registerImpactOf, worsens,
+  impactFacts, loadPartyBaseline, loadRegisterBaseline, partyImpactOf, registerImpactOf, worsens,
   type ImpactLine, type ImpactRow, type PartyBaseline, type RegisterBaseline,
 } from './repairImpact';
 import type { EffectiveLine } from './repairManifest';
-import { assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx } from './repairPlan';
+import {
+  PERIOD_STEPS, approvedStateOf, assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint, type ApprovedImpact, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx,
+} from './repairPlan';
 import type { UndoHandler } from './repairUndo';
 
 export const ALE_STALE_VOID_SCRIPT = 'e11-ale-stale-void';
@@ -75,7 +79,7 @@ export function classifyStaleVoid(f: StaleVoidFacts): StaleVoidVerdict {
   // Before the impact: two stale journals of a party can hide each other (an invoice and its payment), and then only a decision gets one of them out.
   if (f.documentType === null && f.status === 'Draft') return review('manual-draft', ['skip', VOID_ALE]);
   if (f.cash) return review('cash-lines', ['skip', 'apply']);
-  if (f.worse) return review('impact-worse');
+  if (f.worse) return review('impact-worse', ['skip', 'apply']);
   return { cls: 'repair', cause: f.status === 'Draft' ? 'draft-with-ale' : 'cancelled-active-ale' };
 }
 
@@ -88,10 +92,18 @@ const WAY_OUT: Partial<Record<StaleVoidCause, string>> = {
   'source-active': 'its document is in force, check the document first',
   'source-unknown': 'its document does not tell; run e1-journal-source-backfill when the journal has no source type',
   'doc-typed-ale': 'its document also has ledger rows of its own type (document_ledger), judge both together',
-  'impact-worse': 'a void would widen the difference of a party or register',
+  'impact-worse': 'a void would widen the difference of a party or register (if_apply): apply only when the opposite error (opposite_rows) is repaired as well, before or after',
   'manual-draft': 'void-ale, or submit the draft from the Journal menu',
   'cash-lines': 'apply only when the bank statement does not show the money',
 };
+
+/** `impact-worse` in a period that takes no decision: `if_apply` is not there to follow. */
+function worseNote(cls: RepairClass): string | null {
+  const step = PERIOD_STEPS[cls];
+  if (!step) return null;
+  const first = cls === 'closed-year' ? 'where that row takes a decision, repair it first and a new dry run proposes a correction here; otherwise ' : '';
+  return `a void would widen the difference of a party or register, because an opposite error (opposite_rows) may hide it: ${first}${step}`;
+}
 
 /** Causes whose rows would be voided if their period were open: only those get a correction proposal. */
 const VOIDABLE: readonly StaleVoidCause[] = ['cancelled-active-ale', 'draft-with-ale', 'cash-lines'];
@@ -167,11 +179,11 @@ function inventoryEffect(inventory: Differences['inventory'], ledger: readonly S
 }
 
 /** The columns the accountant reads. */
-function detailOf(journal: StaleJournal, cause: StaleVoidCause, shown: { bank: string | undefined; inventory: Differences['inventory']; worse: boolean; split: boolean }): RepairPlanRow['detail'] {
+function detailOf(journal: StaleJournal, { cls, cause }: { cls: RepairClass; cause: StaleVoidCause }, shown: { bank: string | undefined; inventory: Differences['inventory']; worse: boolean; split: boolean }): RepairPlanRow['detail'] {
   const { ledger, document: source, counterparts, documentLedger } = journal;
   const stock = inventoryEffect(shown.inventory, ledger);
   const notes = [
-    WAY_OUT[cause],
+    (cause === 'impact-worse' ? worseNote(cls) : null) ?? WAY_OUT[cause],
     shown.worse && cause !== 'impact-worse' ? 'a void widens the difference of a party or register, see impact' : null,
     stock.grows ? 'a void takes the inventory ledger away from the value book (inventory_effect), e11-inventory-gl-align has to follow' : null,
     shown.split ? 'income or expense in open and in closed years, write the correction per year by hand' : null,
@@ -219,13 +231,14 @@ interface Candidate {
 const impactOn = ({ parties, registers }: Differences, { change }: Candidate): ImpactRow[] =>
   [...partyImpactOf(parties, change), ...registerImpactOf(registers, change)];
 
-/** `wasWorse`: the approved plan showed the row as widening a difference, so it may still do so or no longer. */
-function planRow({ journal, period, cash, bank }: Candidate, impact: ImpactRow[], at: Differences, wasWorse: boolean): RepairPlanRow {
+/** `approved`: impact of the row in the approved plan. One that widened a difference there may still do so or no longer. */
+function planRow({ journal, period, cash, bank }: Candidate, impact: ImpactRow[], at: Differences, approved?: ApprovedImpact): RepairPlanRow {
   const { document: source, ledger, counterparts } = journal;
   const worse = worsens(impact);
+  const wasWorse = approved !== undefined && worsens(approved.impact);
   const verdict = classifyStaleVoid({
     status: journal.status, legacyPair: journal.cause === 'legacy-stt-pair', documentType: source?.type ?? null, documentActive: source?.active ?? null,
-    neutralized: isNeutralized(journal), reversed: counterparts.some((c) => c.reversal), documentTyped: journal.documentLedger.length > 0, worse, cash,
+    neutralized: isNeutralized(journal), reversed: counterparts.some((c) => c.reversal), documentTyped: journal.documentLedger.length > 0, worse: worse || approved?.cause === 'impact-worse', cash,
   });
   // The pair of an STT is e1-stt-cancel-model's in a closed year too: it changes a status there, no amount.
   const cls = verdict.cls === 'handled-elsewhere' ? verdict.cls : period.cls ?? verdict.cls;
@@ -233,16 +246,18 @@ function planRow({ journal, period, cash, bank }: Candidate, impact: ImpactRow[]
   const proposes = cls === 'closed-year' && VOIDABLE.includes(verdict.cause) && !worse;
   return {
     key: keyOf(journal.id), cls, action: VOID_ALE, cause: verdict.cause, choices: period.cls ? undefined : verdict.choices,
-    // Neither the amounts of the impact nor the counterparts: a row written before this one moves them, and `cause` and `worse` tell when that matters.
+    // Neither the amounts of the impact nor the counterparts: a row written before this one moves them, and `cause` and `worse` tell when that
+    // matters. Only a decision to widen a difference is one about its amounts, those the approved plan showed.
     fingerprint: rowFingerprint(cls, VOID_ALE, {
       cause: verdict.cause, worse: worse || wasWorse, status: journal.status, date: journal.date, fiscalYearId: journal.fiscalYearId,
       source: source && { type: source.type, id: source.id, active: source.active },
       ledger: ledger.map((r) => [r.id, r.accountId, r.partyId, r.debit.toFixed(2), r.credit.toFixed(2), r.fiscalYearId, r.date]),
+      ...(verdict.cause === 'impact-worse' ? { widens: impactFacts(approved?.impact ?? impact) } : {}),
     }),
     fiscalYear: period.fiscalYear, yearClosed: period.yearClosed, originFiscalYear: origin.fiscalYear, originClosed: origin.closed,
     amount: ledger.reduce((sum, r) => sum.plus(r.debit), new Prisma.Decimal(0)),
-    impact,
-    detail: detailOf(journal, verdict.cause, { bank, inventory: at.inventory, worse, split: proposes && origin.split }),
+    impact, approvedImpact: approved?.impact,
+    detail: detailOf(journal, { cls, cause: verdict.cause }, { bank, inventory: at.inventory, worse, split: proposes && origin.split }),
     correction: proposes ? correctionOf(journal, origin, at.parties.roles) : undefined,
   };
 }
@@ -258,8 +273,8 @@ interface JudgeOptions {
   now: Date;
   /** Whether the row will be written: then it counts for those after it. */
   written: (row: RepairPlanRow) => boolean;
-  /** Keys of the approved rows whose impact was shown as worse. */
-  wasWorse?: ReadonlySet<string>;
+  /** Row key -> what the approved plan showed. */
+  approved?: ReadonlyMap<string, ApprovedImpact>;
   /** Reads the value book for the CSV. */
   inventory?: boolean;
 }
@@ -283,7 +298,7 @@ async function loadCandidates(tx: Tx, scope: AleMismatchScope): Promise<Candidat
 }
 
 /** Judges the journals of `scope` in key order, each on the differences the rows before it leave. */
-async function judge(tx: Tx, scope: AleMismatchScope, { now, written, wasWorse, inventory }: JudgeOptions): Promise<RepairPlanRow[]> {
+async function judge(tx: Tx, scope: AleMismatchScope, { now, written, approved, inventory }: JudgeOptions): Promise<RepairPlanRow[]> {
   const candidates = await loadCandidates(tx, scope);
   if (candidates.length === 0) return [];
   const changes = candidates.map((c) => c.change);
@@ -294,16 +309,16 @@ async function judge(tx: Tx, scope: AleMismatchScope, { now, written, wasWorse, 
   const rows: RepairPlanRow[] = [];
   for (const candidate of candidates) {
     const impact = impactOn(at, candidate);
-    const row = planRow(candidate, impact, at, wasWorse?.has(keyOf(candidate.journal.id)) ?? false);
+    const row = planRow(candidate, impact, at, approved?.get(keyOf(candidate.journal.id)));
     rows.push(row);
     if (written(row) || row.correction?.length) at = afterRow(at, impact, candidate.journal);
   }
   return rows;
 }
 
-/** Every Cancelled or Draft journal with active ledger rows, classified. Reads only, without locks. */
-export function planAleStaleVoid(tx: Tx, now: Date, scope: AleMismatchScope = {}): Promise<RepairPlanRow[]> {
-  return judge(tx, scope, { now, written: (row) => row.cls === 'repair', inventory: true });
+/** Every Cancelled or Draft journal with active ledger rows, classified. Reads only, without locks. `approved`: PlanInput.approved. */
+export function planAleStaleVoid(tx: Tx, now: Date, scope: AleMismatchScope = {}, approved?: ReadonlyMap<string, ApprovedImpact>): Promise<RepairPlanRow[]> {
+  return judge(tx, scope, { now, approved, written: (row) => row.cls === 'repair', inventory: true });
 }
 
 const idsOf = (items: readonly ApprovedRow[]): string[] => items.map((i) => journalIdOf(i.row.key));
@@ -393,8 +408,8 @@ export function aleStaleVoidStep(clock: () => Date = () => new Date()): RepairSt
     lock: (tx, items) => lockJournals(tx, idsOf(items)),
     current: async (tx, items) => {
       const planned = new Map(items.map((i) => [i.row.key, i.row.fingerprint]));
-      const wasWorse = new Set(items.filter((i) => isWorse(i.row)).map((i) => i.row.key));
-      const rows = await judge(tx, { journalIds: idsOf(items) }, { now: clock(), wasWorse, written: (row) => planned.get(row.key) === row.fingerprint });
+      const approved = new Map(items.map(({ row }) => [row.key, approvedStateOf(row)]));
+      const rows = await judge(tx, { journalIds: idsOf(items) }, { now: clock(), approved, written: (row) => planned.get(row.key) === row.fingerprint });
       return new Map(rows.map((r) => [r.key, r.fingerprint]));
     },
     apply: applyVoid,

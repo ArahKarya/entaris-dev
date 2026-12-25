@@ -31,7 +31,7 @@ describe('classifyResync', () => {
     ['party not settled', { partyUnclear: true, cash: true }, 'review party-unclear'],
     ['row matched in a bank reconciliation', { reconciled: true, cash: true }, 'review cash-reconciled'],
     ['cash row, also when the impact is worse', { cash: true, worse: true }, 'review cash-lines', ['skip', 'apply']],
-    ['impact worse', { worse: true }, 'review impact-worse'],
+    ['impact worse: the accountant decides, and a blank line skips it', { worse: true }, 'review impact-worse', ['skip', 'apply']],
   ];
   it.each(cases)('%s', (_name, over, expected, choices) => {
     const verdict = classifyResync({ ...facts, ...over });

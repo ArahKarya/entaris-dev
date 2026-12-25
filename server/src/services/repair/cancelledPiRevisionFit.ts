@@ -8,7 +8,7 @@ import Decimal from 'decimal.js';
 import { findInventoryGlDiffs } from '../inventory/inventoryGlCheck';
 import { loadRevisionFacts, revisionJournalId, revisionJournalKey, type ItemShare, type RevisionFacts } from './cancelledPiRevisionFacts';
 import type { ApprovedRow } from './repairApproval';
-import { loadPartyBaseline, partyImpactOf, worsens, type ImpactRow, type PartyBaseline, type PartyChange } from './repairImpact';
+import { INVENTORY_VS_GL, loadPartyBaseline, partyImpactOf, worsens, type ImpactRow, type PartyBaseline, type PartyChange } from './repairImpact';
 import type { ImpactRow as PlanImpactRow, Tx } from './repairPlan';
 
 /** The decision under which the item values stay as they are. */
@@ -17,6 +17,8 @@ export const VOID_ONLY = 'void-only';
 export interface DecidedRevision {
   facts: RevisionFacts;
   decision: string;
+  /** The accountant took a row shown as party-worse: it may widen the difference, but not take more than an item is worth. */
+  hidden?: boolean;
 }
 
 const zero = new Decimal(0);
@@ -46,15 +48,15 @@ export function keepsValue(shares: readonly ItemShare[]): boolean {
  * there are none, the rows fit in every order.
  */
 export function misfits(baseline: PartyBaseline, decided: readonly DecidedRevision[]): ReadonlySet<string> {
-  const rows = decided.map(({ facts, decision }) => ({
-    key: revisionJournalKey(facts.journal.id), impact: partyImpactOf(baseline, payableChange(facts)), shares: decision === VOID_ONLY ? [] : facts.shares,
+  const rows = decided.map(({ facts, decision, hidden = false }) => ({
+    hidden, key: revisionJournalKey(facts.journal.id), impact: partyImpactOf(baseline, payableChange(facts)), shares: decision === VOID_ONLY ? [] : facts.shares,
   }));
   const total = (i: ImpactRow): Decimal =>
     rows.flatMap((r) => r.impact).filter((o) => o.role === i.role && o.key === i.key).reduce((end, o) => end.plus(o.after).minus(o.before), i.before);
-  const tooMuch = rows.filter(({ impact, shares }) => {
+  const tooMuch = rows.filter(({ hidden, impact, shares }) => {
     const last = impact.map((i) => ({ ...i, before: total(i).minus(i.after).plus(i.before), after: total(i) }));
     const items = new Set(shares.filter((s) => s.inStock.gt(0)).map((s) => s.item.id));
-    return worsens(last) || !keepsValue(rows.flatMap((r) => r.shares).filter((s) => items.has(s.item.id)));
+    return (!hidden && worsens(last)) || !keepsValue(rows.flatMap((r) => r.shares).filter((s) => items.has(s.item.id)));
   });
   return new Set(tooMuch.map((r) => r.key));
 }
@@ -65,7 +67,7 @@ async function readDecided(tx: Tx, items: readonly ApprovedRow[]): Promise<{ bas
   const byKey = new Map(facts.map((f) => [revisionJournalKey(f.journal.id), f]));
   return {
     baseline: await loadPartyBaseline(tx, facts.map(payableChange)),
-    decided: items.flatMap(({ row, decision }) => { const own = byKey.get(row.key); return own ? [{ facts: own, decision }] : []; }),
+    decided: items.flatMap(({ row, decision }) => { const own = byKey.get(row.key); return own ? [{ facts: own, decision, hidden: row.cause === 'party-worse' }] : []; }),
   };
 }
 
@@ -78,7 +80,7 @@ export async function misfitsOf(tx: Tx, items: readonly ApprovedRow[]): Promise<
 function changesOf(baseline: PartyBaseline, gaps: ReadonlyMap<string | null, Decimal>, { facts, decision }: DecidedRevision): ImpactRow[] {
   return [...partyImpactOf(baseline, payableChange(facts)), ...facts.stock.map(({ accountId, accountNumber, amount }): ImpactRow => {
     const before = gaps.get(accountId) ?? zero;
-    return { scope: 'register', role: 'Inventory vs GL', key: accountId, label: accountNumber, before, after: decision === VOID_ONLY ? before.minus(amount) : before };
+    return { scope: 'register', role: INVENTORY_VS_GL, key: accountId, label: accountNumber, before, after: decision === VOID_ONLY ? before.minus(amount) : before };
   })];
 }
 

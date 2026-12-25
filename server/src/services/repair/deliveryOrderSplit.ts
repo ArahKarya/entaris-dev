@@ -23,6 +23,7 @@ import { recordRepairItem, type RepairItemRecord } from './repairAudit';
 import type { RepairRunContext, RepairStep } from './repairBatch';
 import type { CorrectionLine } from './repairCorrections';
 import { decisionOf, loadRepairDecisions, recordRepairDecision, type LoadedRepairDecision } from './repairDecisions';
+import { INVENTORY_VS_GL } from './repairImpact';
 import { assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint, type ImpactRow, type PeriodStatus, type RepairPlanRow, type Tx } from './repairPlan';
 import type { UndoHandler } from './repairUndo';
 
@@ -132,7 +133,7 @@ export async function splitImpact(tx: Tx, { row, decision }: ApprovedRow): Promi
   const gaps = await inventoryGaps(tx, candidates);
   return candidates.flatMap((c) => c.costs).map(({ id, accountNumber, cost }) => {
     const before = gaps.get(id) ?? zero;
-    return { scope: 'register', role: 'Inventory vs GL', key: id, label: accountNumber, before, after: decision === ACCEPT ? before : before.minus(cost) };
+    return { scope: 'register', role: INVENTORY_VS_GL, key: id, label: accountNumber, before, after: decision === ACCEPT ? before : before.minus(cost) };
   });
 }
 

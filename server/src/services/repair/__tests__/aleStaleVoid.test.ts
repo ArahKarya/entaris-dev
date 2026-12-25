@@ -26,7 +26,7 @@ describe('classifyStaleVoid', () => {
     ['document in force', { documentActive: true }, 'review source-active'],
     ['document unknown', { documentType: 'Unknown', documentActive: null }, 'review source-unknown'],
     ['document with ledger rows of its own', { documentTyped: true, cash: true, worse: true }, 'review doc-typed-ale'],
-    ['impact worse, no decision offered', { worse: true }, 'review impact-worse'],
+    ['impact worse: the accountant decides, and a blank line skips it', { worse: true }, 'review impact-worse', ['skip', 'apply']],
     ['impact worse on a cash row', { worse: true, cash: true }, 'review cash-lines', ['skip', 'apply']],
     ['manual draft', { status: 'Draft', documentType: null, documentActive: null, cash: true, worse: true }, 'review manual-draft', ['skip', 'void-ale']],
     ['cash book journal, cancelled from the Journal menu', { documentType: 'CashBookDraft', documentActive: null, cash: true }, 'review cash-lines', ['skip', 'apply']],

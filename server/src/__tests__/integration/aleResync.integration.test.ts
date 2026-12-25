@@ -352,7 +352,8 @@ d('e11-ale-resync', () => {
       await legacyJournal(tx, w.book, { day: day('03-10'), lines: sale(w, 100) });
       expect(await verdicts(tx, first.id)).toEqual(['review impact-worse']);
       const ids = [first.id, (await saleJournal(tx, w)).id].sort();
-      const approved = await dryRun(tx, ids);
+      // The second one waits for the accountant; left blank it is skipped.
+      const approved = await dryRun(tx, ids, {});
       expect(approved.plan.rows.map((r) => [verdict(r), impactText(r.impact)])).toEqual([
         ['repair no-ledger', ['AR -100.00 -> 0.00']], ['review impact-worse', ['AR 0.00 -> 100.00']],
       ]);

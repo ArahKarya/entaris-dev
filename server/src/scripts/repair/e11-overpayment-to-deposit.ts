@@ -6,7 +6,8 @@
 //                      cause partyless-offset: leave is the default. An opening without a party may be hidden by
 //                      credits without a party (`balance_without_party_gross`); reclass once it is known not to be
 //                      what this payment settled
-//   review             nothing is written; `cause` and `note` say why and what to do
+//   review             nothing is written; `cause` and `note` say why and what to do. When an opposite old error of
+//                      the party may hide the rest, `opposite_rows` names it: repair that one first, then run again
 //   handled-elsewhere  refunds of the payment gave the rest back
 // A payment of a closed year is repaired too: only a journal of today is written, on balance sheet accounts.
 // While the deposit stands, its payment cannot be cancelled (PAYMENT_HAS_REPAIR_CREDIT), nor another one of the
@@ -24,12 +25,14 @@
 //   node dist/scripts/repair/e11-overpayment-to-deposit.js --undo <runId> --approved-by "<accountant>" --approval-ref "<memo>" --operator-user <username>
 
 import { OVERPAYMENT_REPAIR } from '../../services/paymentCancel';
+import { withHiddenBy } from '../../services/repair/oppositeErrors';
 import { overpaymentToDepositRepair, type OverpaymentScope } from '../../services/repair/overpaymentToDeposit';
 import { repairMain, type RepairScript } from './lib/repairCli';
 
 /** The script over the whole book; tests limit it to their parties. */
 export function overpaymentToDepositScript(scope: OverpaymentScope = {}): RepairScript {
-  return { name: OVERPAYMENT_REPAIR.script, version: 1, ...overpaymentToDepositRepair(scope) };
+  const repair = overpaymentToDepositRepair(scope);
+  return { name: OVERPAYMENT_REPAIR.script, version: 1, ...repair, plan: async (tx, { now }) => withHiddenBy(tx, await repair.plan(tx, { now }), now) };
 }
 
 if (require.main === module) void repairMain(overpaymentToDepositScript());

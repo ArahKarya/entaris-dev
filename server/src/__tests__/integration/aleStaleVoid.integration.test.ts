@@ -359,11 +359,13 @@ d('e11-ale-stale-void', () => {
       await salesInvoice(tx, w.book, w, day('02-01'), 100, 'Submitted');
       const first = await saleJournal(tx, w);
       expect(await verdicts(tx, first.id)).toEqual(['review impact-worse']);
-      expect((await dryRun(tx, [first.id])).plan.rows[0].choices).toBeUndefined();
+      expect((await dryRun(tx, [first.id])).plan.rows[0].choices).toEqual(['skip', 'apply']);
 
       const ids = [first.id, (await saleJournal(tx, w)).id].sort();
       expect(await verdicts(tx, ...ids)).toEqual(['repair cancelled-active-ale', 'review impact-worse']);
-      const approved = await dryRun(tx, ids);
+      // The second one waits for the accountant; left blank it is skipped.
+      expect((await dryRun(tx, ids)).manifest.approvalHash).toBeNull();
+      const approved = await dryRun(tx, ids, {});
       await assertImpactNotWorse(tx, { partyIds: [w.customer.id] }, () => runRepairInTx(script(...ids), { mode: 'apply', now: NOW, approved }, tx));
       expect([await activeRows(tx, ids[0]), await activeRows(tx, ids[1])]).toEqual([0, 2]);
       await assertArApClean(tx, [w.customer.id]);
