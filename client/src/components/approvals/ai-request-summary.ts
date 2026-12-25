@@ -60,11 +60,13 @@ export const fieldValue = (value: string): string => labelOr('value', value, /^\
 /** Rupiah with its cents, when it has any: an approver never reads a rounded value. */
 export const exactRupiah = (value: string): string => formatRupiah(value, { decimals: Number.isInteger(Number(value)) ? 0 : 2 });
 
+const PAYMENT_REQUEST_TOOLS: ReadonlySet<string> = new Set(['payreq_pay', 'payreq_approve', 'payreq_settlement_approve']);
+
 /** Page of the record a request only points at, where its attachments and full content are. */
 export function sourcePath(tool: string | undefined, args: Record<string, unknown>): { to: string; key: 'paymentRequest' | 'cashBookDraft' | 'stockCountDraft' } | null {
   if (typeof args.id !== 'string' || !args.id) return null;
   const id = encodeURIComponent(args.id);
-  if (tool === 'payreq_pay') return { to: `/payment-requests/${id}`, key: 'paymentRequest' };
+  if (tool && PAYMENT_REQUEST_TOOLS.has(tool)) return { to: `/payment-requests/${id}`, key: 'paymentRequest' };
   if (tool?.startsWith('opn_draft_')) return { to: `/stock-opname?tab=drafts&draft=${id}`, key: 'stockCountDraft' };
   return tool === 'kas_draft_posting' ? { to: `/cash-book-drafts/${id}`, key: 'cashBookDraft' } : null;
 }

@@ -44,7 +44,7 @@ const WHO = { id: 'u1', role: 'Accountant' };
 /** Tools that change or control the books without a summary, by reason: their value is `tidak_diketahui`. A new tool has to be added somewhere. */
 const WITHOUT_SUMMARY: Record<string, string[]> = {
   'decides something else, which has a screen of its own': names(`
-    appr_approve appr_reject appr_request_revision payreq_approve payreq_reject payreq_return payreq_settlement_approve payreq_settlement_return
+    appr_reject appr_request_revision payreq_reject payreq_return payreq_settlement_return
     gmr_approve gmr_reject ga_veh_approve_service ga_veh_reject_service ga_veh_approve_tax_request ga_veh_reject_tax_request`),
   'controls the books or steers later postings, read on the screen': names(`
     appr_rule_create appr_rule_update appr_rule_delete fy_create fy_close fy_reopen period_lock_set sysacct_update sysacct_sweep coa_create coa_update coa_delete coa_set_balance

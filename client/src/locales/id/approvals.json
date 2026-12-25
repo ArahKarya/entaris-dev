@@ -384,7 +384,17 @@
       "Jatuh tempo": "Jatuh tempo",
       "Frekuensi": "Frekuensi",
       "Jatuh tempo terakhir": "Jatuh tempo terakhir",
-      "Gerakan stok yang diganti": "Gerakan stok yang diganti"
+      "Gerakan stok yang diganti": "Gerakan stok yang diganti",
+      "Permintaan AIRA": "Permintaan AIRA",
+      "Pertanggungjawaban": "Pertanggungjawaban",
+      "Pengajuan": "Pengajuan",
+      "Invoice Pembelian": "Invoice Pembelian",
+      "Data Produksi": "Data Produksi",
+      "Retur Penjualan": "Retur Penjualan",
+      "Retur Pembelian": "Retur Pembelian",
+      "Edit Data Produksi": "Edit Data Produksi",
+      "Revisi Harga Invoice Pembelian": "Revisi Harga Invoice Pembelian",
+      "Tutup Sisa Invoice Penjualan": "Tutup Sisa Invoice Penjualan"
     },
     "value": {
       "ya": "Ya",

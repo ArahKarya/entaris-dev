@@ -384,7 +384,17 @@
       "Jatuh tempo": "Due date",
       "Frekuensi": "Frequency",
       "Jatuh tempo terakhir": "Last due date",
-      "Gerakan stok yang diganti": "Stock movement replaced"
+      "Gerakan stok yang diganti": "Stock movement replaced",
+      "Permintaan AIRA": "AIRA request",
+      "Pertanggungjawaban": "Settlement",
+      "Pengajuan": "Approval request",
+      "Invoice Pembelian": "Purchase Invoice",
+      "Data Produksi": "Production data",
+      "Retur Penjualan": "Sales return",
+      "Retur Pembelian": "Purchase return",
+      "Edit Data Produksi": "Production edit",
+      "Revisi Harga Invoice Pembelian": "Purchase Invoice price revision",
+      "Tutup Sisa Invoice Penjualan": "Sales Invoice remainder write-off"
     },
     "value": {
       "ya": "Yes",

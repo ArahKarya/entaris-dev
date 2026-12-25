@@ -361,7 +361,7 @@ async function cashBook({ args, content }: FamilyInput): Promise<FamilySummary> 
 }
 
 /** What paying a payment request reads, and where the money goes. */
-async function paymentRequestContent(id: string) {
+export async function paymentRequestContent(id: string) {
   const pr = await prisma.paymentRequest.findUnique({
     where: { id },
     select: {
