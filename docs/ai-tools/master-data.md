@@ -31,6 +31,8 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 | `party_update` | Ubah data/status mitra | write |
 | `party_delete` | Hapus atau nonaktifkan | critical (cap `doc.cancel`) |
 
+Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `svc_update`, dan `svc_delete` (hanya menonaktifkan; butuh `doc.cancel`), dengan izin edit modul `sales_invoice`. Akun pendapatan di item jasa dipakai semua Invoice berikutnya yang memuatnya.
+
 ### Aturan data
 
 - **Jenis mitra** (`partyType`): `Customer` (pelanggan), `Supplier` (pemasok), `Both`. Filter `type=Customer` atau `Supplier` ikut menyertakan mitra bertipe `Both`; `type=Both` hanya yang bertipe `Both`.

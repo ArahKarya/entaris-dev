@@ -28,7 +28,7 @@ Siapa yang memutuskan per tahap:
 - `PENDING_DIRECTOR`: role dari aturan (atau super-admin).
 - Tidak seorang pun, termasuk super-admin, boleh memproses pengajuannya sendiri. Jadwal (AIRA Otomatis) tidak bisa membuat, memutus, membayar, atau mengatur akun pengajuan dana siapa pun: 403 `SERVICE_ACCOUNT_FIXED`.
 
-**Langkah AIRA yang umum:** `payreqtype_list` (pilih jenis) → `payreq_create` (draf) → `payreq_update` bila perlu → `payreq_submit` → pemantauan `payreq_get`/`payreq_list scope=approvals` → penyetuju `payreq_approve` / `payreq_reject` / `payreq_return` → Keuangan `payreq_pay`.
+**Langkah AIRA yang umum:** `payreqtype_list` (pilih jenis) → `payreq_create` (draf) → `payreq_update` bila perlu → `payreq_submit` → pemantauan `payreq_get`/`payreq_list scope=approvals` → penyetuju `payreq_approve` / `payreq_reject` / `payreq_return` → Keuangan `payreq_pay`. Sebelum memutus, tunjukkan isinya dari `payreq_get` dan putuskan hanya pengajuan yang disebut pengguna.
 
 **Jenis pengajuan** (`kind`): `REIMBURSEMENT`, `VENDOR_PAYMENT` (butuh `partyId` vendor), `CASH_ADVANCE`, `TRAVEL` (butuh tujuan dan tanggal; baris dirinci per kategori tarif × jumlah), `OTHER`. Jenis dapat mewajibkan lampiran (`requiresAttachment`). `CASH_ADVANCE` dan `TRAVEL` selalu wajib dipertanggungjawabkan: `requiresSettlement` false ditolak `ADVANCE_TYPE_NEEDS_SETTLEMENT`.
 
@@ -122,7 +122,8 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - **`payreq_settlement_preview`** adalah POST yang murni baca (tanpa simpan); aman dipanggil otomatis.
 - **Akun sistem Uang Muka Karyawan (1.5.6)** harus terpetakan, jika tidak pembayaran/pertanggungjawaban jenis uang muka gagal ("belum dipetakan").
 - **Hak `permAction` tool**: tool aksi pengaju sebenarnya terbuka bagi semua user login; field modul `payment_request` pada katalog hanya acuan batas AIRA. Lihat `accessNote` tiap tool.
-- **Jenis pengajuan yang sudah dipakai** tidak bisa dihapus; nonaktifkan lewat `payreqtype_update`.
+- **Jenis pengajuan** dibuat dengan `payreqtype_create`. Yang sudah dipakai tidak bisa dihapus (`payreqtype_delete`); nonaktifkan lewat `payreqtype_update`.
+- **Salah lampiran**: `payreq_attachment_delete` selama pengajuannya masih bisa diedit. **Pertanggungjawaban yang kurang**: atasan atau Keuangan mengembalikannya dengan `payreq_settlement_return` (alasan wajib).
 
 ### Peta istilah
 

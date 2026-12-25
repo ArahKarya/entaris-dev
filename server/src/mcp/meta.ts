@@ -7,7 +7,7 @@ import { GROUP_MEANING } from './groupAnswer';
 import { CLOUD_CHANNEL } from './constants';
 import { effectiveUserTier } from './policy';
 import { getTool } from '../ai/registry';
-import { docForTool, docForToolset, openToolsets } from './catalogDocs';
+import { docForProcedure, docForTool, docForToolset, listProcedures, openToolsets } from './catalogDocs';
 import { MAX_QUERY, rankTools } from './toolSearch';
 import type { AllowedTool } from './toolAccess';
 import type { ActorContext } from './context';
@@ -20,6 +20,7 @@ export const isMetaTool = (n: string): n is MetaToolName => (META_TOOL_NAMES as 
 const ro = (title: string) => ({ title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 
 export function metaToolDefs(compact: boolean): McpToolDef[] {
+  const procedures = listProcedures();
   const defs: McpToolDef[] = [
     {
       name: 'cari_tool',
@@ -37,12 +38,13 @@ export function metaToolDefs(compact: boolean): McpToolDef[] {
     },
     {
       name: 'dokumen_tool',
-      description: 'Ambil dokumentasi (markdown) satu tool (parameter, contoh, efek pembukuan) beserta inputSchema-nya (JSON Schema argumen), atau satu toolset (alur bisnis). Baca sebelum memakai tool write/critical yang belum dikenal.',
+      description: 'Ambil dokumentasi (markdown) satu tool (parameter, contoh, efek pembukuan) beserta inputSchema-nya (JSON Schema argumen), satu toolset (alur bisnis), atau satu prosedur: langkah sebuah pekerjaan dari awal sampai akhir (tool berurutan, asal tiap ID, siapa menyetujui, cara melanjutkan dan membatalkan). Baca sebelum memakai tool write/critical yang belum dikenal.',
       inputSchema: {
         type: 'object',
         properties: {
           name: { type: 'string', description: 'Nama tool, mis. so_submit.' },
           toolset: { type: 'string', enum: [...TOOLSETS], description: 'ID toolset (alur bisnis + daftar tool).' },
+          ...(procedures.length ? { prosedur: { type: 'string', enum: procedures.map((p) => p.id), description: `Pekerjaan: ${procedures.map((p) => `${p.id} = ${p.title}`).join('; ')}.` } } : {}),
         },
       },
       annotations: ro('Dokumentasi tool'),
@@ -142,12 +144,19 @@ export function cariTool(allowed: AllowedTool[], args: Record<string, unknown>):
 export function dokumenTool(args: Record<string, unknown>, allowedNames: ReadonlySet<string>, hidden: ReadonlySet<string> = new Set()): MetaResult {
   const name = typeof args.name === 'string' ? args.name : undefined;
   const toolset = typeof args.toolset === 'string' ? args.toolset : undefined;
-  if (!name && !toolset) return { isError: true, structured: { ok: false, error: 'Isi salah satu: name (tool) atau toolset.' } };
+  const prosedur = typeof args.prosedur === 'string' ? args.prosedur : undefined;
+  if (!name && !toolset && !prosedur) return { isError: true, structured: { ok: false, error: 'Isi salah satu: name (tool), toolset, atau prosedur.' } };
   if (name) {
     const tool = hidden.has(name) ? undefined : getTool(name);
     const doc = tool && docForTool(name, hidden);
     if (!tool || !doc) return { isError: true, structured: { ok: false, error: `Tool '${name}' tidak ditemukan. Gunakan cari_tool.` } };
     return { isError: false, structured: { name, boleh_dipakai: allowedNames.has(name), markdown: doc, inputSchema: inputSchemaFor(tool) } };
+  }
+  if (!toolset && prosedur) {
+    const procedure = listProcedures().find((p) => p.id === prosedur);
+    if (!procedure) return { isError: true, structured: { ok: false, error: `Prosedur '${prosedur}' tidak dikenal. Pilihan: ${listProcedures().map((p) => p.id).join(', ') || 'tidak ada di instalasi ini'}.` } };
+    const closed = procedure.tools.filter((t) => !hidden.has(t) && !allowedNames.has(t));
+    return { isError: false, structured: { prosedur, judul: procedure.title, markdown: docForProcedure(prosedur, hidden), ...(closed.length ? { tool_tidak_diizinkan: closed } : {}) } };
   }
   const doc = docForToolset(toolset as string, hidden);
   if (!doc) return { isError: true, structured: { ok: false, error: `Toolset '${toolset}' tidak dikenal atau tidak tersedia. Pilihan: ${openToolsets(hidden).join(', ')}.` } };

@@ -900,7 +900,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_revise_preview
 
-**Ringkasan:** Pratinjau revisi harga Invoice Pembelian tanpa menyimpan apa pun: revisi sungguhan (kunci, cek, pembulatan yang sama dengan pi_revise_price) dijalankan dalam transaksi yang dibatalkan, jadi angkanya persis yang akan diposting saat ini. Mengembalikan selisih total, porsi ke Persediaan (stok), ke Selisih Harga Pembelian (5.11) dan ke akun baris jasa, porsi revisi turun yang akan menjadi kredit Supplier, grand total dan sisa hutang baru, serta syarat lama/baru per baris. Tidak pernah mengantrekan persetujuan. Penolakan sama dengan pi_revise_price (mis. PI_REVISE_LANDED_LINE, PI_REVISE_AMOUNT_DRIFT).
+**Ringkasan:** Pratinjau revisi harga Invoice Pembelian tanpa menyimpan apa pun: revisi sungguhan (kunci, cek, pembulatan yang sama dengan pi_revise_price) dijalankan dalam transaksi yang dibatalkan, jadi angkanya persis yang akan diposting saat ini. Mengembalikan selisih total, porsi ke Persediaan (stok), ke Selisih Harga Pembelian (5.11) dan ke akun baris jasa, porsi revisi turun yang akan menjadi kredit Supplier, grand total dan sisa hutang baru, serta syarat lama/baru per baris. Tidak pernah mengantrekan persetujuan. Penolakan sama dengan pi_revise_price (mis. PI_REVISE_LANDED_EXTERNAL, PI_REVISE_AMOUNT_DRIFT).
 
 - **Risk:** `read`, dijalankan langsung (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `edit`)

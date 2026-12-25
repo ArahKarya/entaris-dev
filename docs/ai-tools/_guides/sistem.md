@@ -82,6 +82,14 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 - `att_download_link(attachmentId)`: url unduh yang berlaku 5 menit, sekali pakai.
 - Menghapus lampiran dokumen tidak tersedia sebagai tool. Respons metadata juga memuat path internal berkas; abaikan, jangan diteruskan ke pengguna akhir.
 
+### PDF dokumen dan laporan
+
+`doc_pdf_get` membuat PDF yang sama dengan tombol PDF di aplikasi dan menjawab tautan yang berlaku 5 menit, sekali pakai: ambil dengan HTTP GET, lalu teruskan berkasnya, bukan tautannya. Tautan habis: panggil lagi.
+
+- Dokumen: `docId` = ID dokumennya, bukan nomornya. `docType` proforma_invoice untuk tagihan uang muka, delivery_order untuk Surat Jalan, goods_receipt untuk STT.
+- Laporan: `docId` = periodenya. Laba rugi, neraca saldo, dan arus kas `YYYY-MM-DD..YYYY-MM-DD`; neraca dan laporan harian `YYYY-MM-DD`; umur piutang atau hutang `Customer@YYYY-MM-DD` atau `Supplier@YYYY-MM-DD`.
+- Haknya sama dengan membuka dokumen atau laporannya, dan diperiksa lagi saat PDF dibuat.
+
 ### Yang sengaja tidak dibuka
 
 Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/roles`), backup/restore, reset & data dummy, impor massal, konfigurasi AIRA/Telegram, endpoint publik (QR aset, formulir inquiry), hapus lampiran, probe `/health` dan `/api/version`, `GET /api/settings/runtime` (info server), `GET /api/settings/check-update` (menjalankan git fetch), ekspor `.xlsx`, dan pemicu job notifikasi. Alasan tiap entri ada di `DENYLIST.md`.

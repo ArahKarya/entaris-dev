@@ -57,6 +57,7 @@ Catat servis (ga_veh_add_service, source=EAM) ──▶ antrian Tagihan EAM ─�
 - Posting dan pembatalan jurnal langsung hanya untuk pemegang izin `payment_request` edit (Keuangan), sama dengan Tagihan EAM; tanpa izin itu 403 `GA_VEHICLE_JOURNAL_FORBIDDEN`, dan `ga_veh_add_service` dengan `postJournal=true` tidak menyimpan log sama sekali. Debit wajib akun beban (EXPENSE), kredit wajib akun yang dipetakan ke peran CASH (Kas & Bank) di Akun Sistem; akun bank yang belum dipetakan perlu dipetakan dulu.
 - Log yang ditagih lewat Invoice pembelian (Tagihan EAM metode PURCHASE_INVOICE) tidak bisa diposting atau dibatalkan lewat `ga_veh_*` (400 `GA_VEHICLE_LOG_INVOICED`); batalkan lewat `eambill_cancel`, yang ikut membatalkan Invoice-nya.
 - Log `source=IMPORT` (data historis, sudah di GL) dan `WORK_ORDER` **tidak** masuk antrian dan tidak bisa dijurnal.
+- Pengajuannya: `ga_veh_create_service_request`, diputus `ga_veh_approve_service` / `ga_veh_reject_service` (alasan wajib), ditarik pengajunya dengan `ga_veh_cancel_service_req`. Log servisnya: `ga_veh_update_service`, `ga_veh_delete_service` (permanen; tagihan EAM yang belum dibayar ikut hilang).
 - Log yang sudah berjurnal tidak boleh diubah (tanggal/biaya/deskripsi) atau dihapus — batalkan jurnalnya dulu.
 
 **Alur pajak/STNK/KIR**
@@ -68,9 +69,9 @@ Pengajuan pajak (SUBMITTED) ──approve──▶ GaVehicleTax IN_PROCESS ─�
 
 - `ga_veh_create_tax_request` → `ga_veh_approve_tax_request` / `ga_veh_reject_tax_request` / `ga_veh_cancel_tax_request` (cancel hanya oleh pengaju).
 - `ga_veh_add_tax` mencatat langsung record pajak; status `IN_PROCESS` akan masuk antrian Tagihan. Status `PAID` = sudah dibayar & dicatat manual di luar antrian (tidak diposting lagi).
-- Record yang sudah `IN_PROCESS`/terjurnal/berfaktur tidak boleh diturunkan statusnya (409). Hapus (`ga_veh_delete_tax`) tidak dicek di kode terhadap jurnal/faktur — hindari menghapus record yang sudah diposting.
+- `ga_veh_update_tax` mengubah record pajak. Record yang sudah `IN_PROCESS`/terjurnal/berfaktur tidak boleh diturunkan statusnya (409). Hapus (`ga_veh_delete_tax`) tidak dicek di kode terhadap jurnal/faktur — hindari menghapus record yang sudah diposting.
 
-**Log operasional lain** (tanpa efek GL): BBM (`ga_veh_*_fuel_log`), oli (`ga_veh_*_oil_log`), ban per posisi (`ga_veh_*_tire`; satu ban ACTIVE per posisi), insiden (`ga_veh_*_incident`), asuransi (`ga_veh_*_insurance`), inspeksi berkala (`ga_veh_add_inspection`; `nextDueDate` otomatis = tanggal + `intervalDays`, default 30 hari). Foto inspeksi diunggah/diunduh lewat endpoint biner (denylist); hanya hapus foto (`ga_veh_delete_inspection_photo`) yang tersedia sebagai tool.
+**Log operasional lain** (tanpa efek GL): BBM (`ga_veh_*_fuel_log`), oli (`ga_veh_*_oil_log`), ban per posisi (`ga_veh_*_tire`; satu ban ACTIVE per posisi), insiden (`ga_veh_*_incident`), asuransi (`ga_veh_*_insurance`), inspeksi berkala (`ga_veh_add_inspection`; `nextDueDate` otomatis = tanggal + `intervalDays`, default 30 hari; `ga_veh_delete_inspection` ikut menghapus fotonya). Foto inspeksi diunggah/diunduh lewat endpoint biner (denylist); hanya hapus foto (`ga_veh_delete_inspection_photo`) yang tersedia sebagai tool.
 
 **Armada & laporan** (read-only): `ga_veh_fleet` (daftar berhalaman dengan status jatuh tempo per dokumen: `tax`, `stnk`, `kir`, `insurance`, `inspection`), `ga_veh_fleet_summary` (KPI), `ga_veh_fleet_report` & `ga_veh_report` (laporan biaya periode; default 12 bulan terakhir).
 

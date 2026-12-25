@@ -5,15 +5,19 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { logger } from '../lib/logger';
 import { getTool, listTools } from '../ai/registry';
+import type { Procedure } from '../ai/catalog/procedures';
 import { CLEAR_ARG, clearableParams } from './args';
 import { TOOLSETS, type ToolDef, type ToolParam } from '../ai/types';
 
 interface CatalogFile {
   tools: Array<{ name: string; doc?: string }>;
   toolsets: Array<{ id: string; title: string; purpose?: string; guide?: string }>;
+  procedures?: Procedure[];
 }
 
-let cached: { docs: Map<string, string>; toolsets: Map<string, string> } | null | undefined;
+interface Catalog { docs: Map<string, string>; toolsets: Map<string, string>; procedures: Procedure[] }
+
+let cached: Catalog | null | undefined;
 
 const CANDIDATES = [
   join(__dirname, '../../../docs/ai-tools/catalog.json'), // src/mcp atau dist/mcp → <repo>/docs
@@ -21,7 +25,7 @@ const CANDIDATES = [
   join(__dirname, '../ai/catalog.json'),
 ];
 
-function load(): { docs: Map<string, string>; toolsets: Map<string, string> } | null {
+function load(): Catalog | null {
   if (cached !== undefined) return cached;
   cached = null;
   const file = (process.env.AI_CATALOG_PATH ? [process.env.AI_CATALOG_PATH] : CANDIDATES).find((p) => existsSync(p));
@@ -31,6 +35,7 @@ function load(): { docs: Map<string, string>; toolsets: Map<string, string> } | 
     cached = {
       docs: new Map(c.tools.filter((t) => t.doc).map((t) => [t.name, t.doc as string])),
       toolsets: new Map(c.toolsets.map((s) => [s.id, `# ${s.title}\n\n${s.purpose ?? ''}\n\n${s.guide ?? ''}`.trim()])),
+      procedures: c.procedures ?? [],
     };
   } catch (err) {
     logger.warn({ err, file }, 'MCP: catalog.json tidak terbaca; dokumen_tool memakai registry');
@@ -97,6 +102,14 @@ export function docForToolset(id: string, hidden = NONE): string | null {
   if (!openToolsets(hidden).includes(id)) return null;
   const fromRegistry = () => [`# Toolset ${id}`, '', ...listTools().filter((t) => t.toolset === id).map((t) => `- \`${t.name}\` (${t.risk}) — ${t.desc}`)].join('\n');
   return withoutTools(load()?.toolsets.get(id) || fromRegistry(), hidden);
+}
+
+/** Procedures per job, in the order they are listed; none in an installation without catalog.json. */
+export const listProcedures = (): readonly Procedure[] => load()?.procedures ?? [];
+
+export function docForProcedure(id: string, hidden = NONE): string | null {
+  const procedure = listProcedures().find((p) => p.id === id);
+  return procedure ? withoutTools(procedure.markdown, hidden) : null;
 }
 
 export function resetCatalogCache(): void {

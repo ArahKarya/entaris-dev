@@ -12,6 +12,7 @@ Arsitektur MCP (identitas per-user, tier, antrian persetujuan, spesifikasi token
 |---|---|
 | [INDEX.md](INDEX.md) | Semua toolset + tabel seluruh tool (cari dengan Ctrl+F) |
 | `<toolset>.md` | Tujuan, **ALUR BISNIS**, lalu rincian tiap tool (parameter, contoh, efek pembukuan) |
+| [PROSEDUR.md](PROSEDUR.md) | Sepuluh pekerjaan dari awal sampai akhir: tool berurutan, asal tiap ID, siapa menyetujui, cara lanjut, cara membatalkan |
 | [DENYLIST.md](DENYLIST.md) | Endpoint yang sengaja TIDAK menjadi tool + alasannya |
 | [GLOSARIUM.md](GLOSARIUM.md) | Istilah bisnis & teknis (STT, BPB, DO/SJ, WAC/HPP, COA, JV, ...) |
 | [AUDIT.md](AUDIT.md) | Hasil rekonsiliasi registry Juni 2026 vs kode (temuan & perbaikan) |
@@ -44,6 +45,7 @@ Field penting per tool: `draftCapable` (hanya membuat draft / pengajuan pending)
 - **Inventori route**: dihitung statis dari kode (`server/src/ai/catalog/inventoryRoutes.ts`) — `npm run ai-tools:inventory` (JSON di `server/scripts/ai-tools/out/`).
 - **Denylist**: `server/src/ai/catalog/denylist.ts`.
 - **Panduan alur bisnis**: tulisan tangan di `docs/ai-tools/_guides/<toolset>.md` (paragraf pertama = tujuan; bagian `###` = ALUR BISNIS). Tabel jenis persetujuan, pemegang hak, dan pilihan pengaman ditulis sebagai penanda berkurung kurawal ganda dan diisi dari kode (`server/src/ai/catalog/generatedFacts.ts`); angka tool di ARSITEKTUR-MCP.md dan PANDUAN-KLIEN-MCP.md juga.
+- **Prosedur per pekerjaan**: `docs/ai-tools/_guides/prosedur/<nn>-<id>.md`, dengan `_umum.md` yang ditambahkan ke tiap prosedur. Tes `aiToolsProcedures` menolak tool, argumen, atau kolom yang tidak ada.
 - **Dokumentasi**: `npm run ai-tools:docs` (server/) membangkitkan ulang seluruh `docs/ai-tools/` secara idempoten.
 
 ### Menambah endpoint baru

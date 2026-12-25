@@ -1,6 +1,6 @@
 // Generator dokumentasi katalog tool (deterministik, idempoten, tanpa timestamp).
 // Input: registry JSON + inventori route + panduan tulisan tangan (docs/ai-tools/_guides) + denylist.
-// Output: map path-relatif -> isi file (INDEX.md, <toolset>.md, DENYLIST.md, README.md, catalog.json),
+// Output: map path-relatif -> isi file (INDEX.md, <toolset>.md, PROSEDUR.md, DENYLIST.md, README.md, catalog.json),
 // plus the hand-written pages that quote the number of tools (generatedFacts.ts).
 
 import fs from 'node:fs';
@@ -8,6 +8,7 @@ import path from 'node:path';
 import { buildRouteInventory, normalizeHandlerPath, serverRoot, type RouteRecord } from './inventoryRoutes';
 import { DENY_RULES, type DenyRule } from './denylist';
 import { COUNTED_PAGES, documentApproval, fillGuide, writeToolCount } from './generatedFacts';
+import { PROCEDURES_DIR, proceduresOf } from './procedures';
 import { clearableParams } from '../../mcp/args';
 import { toolClass } from '../../mcp/toolPolicy';
 import { TOOLSETS, type ToolDef, type ToolParam, type ToolRegistry, type Toolset } from '../types';
@@ -50,6 +51,7 @@ export function loadGeneratorInput(): GeneratorInput {
   const gdir = path.join(repoRoot(), GUIDES_DIR);
   const guides: Record<string, string> = {};
   if (fs.existsSync(gdir)) for (const f of fs.readdirSync(gdir).sort()) if (f.endsWith('.md')) guides[f] = fs.readFileSync(path.join(gdir, f), 'utf8');
+  for (const f of fs.readdirSync(path.join(gdir, PROCEDURES_DIR)).sort()) guides[`${PROCEDURES_DIR}/${f}`] = fs.readFileSync(path.join(gdir, PROCEDURES_DIR, f), 'utf8');
   const pages = Object.fromEntries(COUNTED_PAGES.map((f) => [f, fs.readFileSync(path.join(repoRoot(), OUT_DIR, f), 'utf8')]));
   return { registry: reg, inventory: buildRouteInventory(), guides, pages, denyRules: DENY_RULES };
 }
@@ -215,7 +217,7 @@ export function generateDocs(input: GeneratorInput): Record<string, string> {
     '',
     '> Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).',
     '',
-    `Total **${tools.length}** tool (read ${rt.read ?? 0} · write ${rt.write ?? 0} · critical ${rt.critical ?? 0}); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).`,
+    `Total **${tools.length}** tool (read ${rt.read ?? 0} · write ${rt.write ?? 0} · critical ${rt.critical ?? 0}); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md). Pekerjaan dari awal sampai akhir: [PROSEDUR.md](PROSEDUR.md).`,
     '',
     '## Toolset',
     '',
@@ -234,6 +236,21 @@ export function generateDocs(input: GeneratorInput): Record<string, string> {
     ...tools.map((t) => `| [\`${t.name}\`](${t.toolset}.md#${t.name}) | ${t.toolset} | ${t.risk} | ${t.risk === 'read' ? '-' : t.draftCapable ? 'ya' : 'tidak'} | ${t.roles.join(', ')} | \`${t.handler}\` |`),
   ];
   out['INDEX.md'] = `${I.join('\n')}\n`;
+
+  // Procedures page
+  const procedures = proceduresOf(input);
+  const P = [
+    '# Prosedur per pekerjaan',
+    '',
+    `> Dibangkitkan otomatis dari \`docs/ai-tools/_guides/${PROCEDURES_DIR}/\` oleh \`npm run ai-tools:docs\`; edit sumbernya. Agen membacanya lewat \`dokumen_tool\` dengan argumen \`prosedur\`.`,
+    '',
+    '| Prosedur | Kapan dipakai | Toolset |',
+    '|---|---|---|',
+    ...procedures.map((p) => `| [${p.id}](#${p.id}) | ${esc(p.summary)} | ${p.toolsets.join(', ')} |`),
+    '',
+    ...procedures.map((p) => `<a id="${p.id}"></a>\n\n${p.markdown.replace(/^# /, '## ')}\n`),
+  ];
+  out['PROSEDUR.md'] = `${P.join('\n').trimEnd()}\n`;
 
   // Denylist page
   const D = [
@@ -266,6 +283,7 @@ export function generateDocs(input: GeneratorInput): Record<string, string> {
       const g = splitGuide(guides, ts);
       return { id: ts, title: TOOLSET_META[ts].title, purpose: g.purpose || TOOLSET_META[ts].blurb, guide: g.flow, tools: tools.filter((t) => t.toolset === ts).map((t) => t.name) };
     }),
+    procedures,
     tools: tools.map((t) => ({ ...t, doc: renderTool(t, fileOf, byName), example: { tool: t.name, args: exampleArgs(t) } })),
     denylist: denyRules,
   };

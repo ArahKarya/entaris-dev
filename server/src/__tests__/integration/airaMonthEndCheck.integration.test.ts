@@ -129,7 +129,7 @@ d('fy_month_check through AIRA', () => {
       for (const level of ['direct', 'standard', 'read']) {
         await tx.user.update({ where: { id: accountant.userId }, data: { airaTier: level } });
         const answer = await call(accountant.token, { month: MONTH });
-        expect(answer, level).toEqual({ ok: true, status: 200, data: expected });
+        expect(answer, level).toEqual({ ok: true, status: 200, data: expected, sumber: 'data_bisnis' });
       }
       const { data } = await call(accountant.token, { month: MONTH });
       const drafts = data.checks.find((c: { id: string }) => c.id === 'drafts-ledger');

@@ -25,7 +25,7 @@ Tipe dokumen legal → kode tipe = awalan kode dokumen otomatis
 Kategori inventaris (SPAREPART | CONSUMABLE) → dipakai item inventaris GA
 ```
 
-Menghapus master gagal selama masih dirujuk (aset, dokumen, item, stok) karena batasan relasi; gunakan update `isActive=false` bila hanya ingin menyembunyikan.
+Tool-nya sama untuk keenam master: `gam_*_create`, `gam_*_update`, `gam_*_delete`. Menghapus master gagal selama masih dirujuk (aset, dokumen, item, stok) karena batasan relasi; gunakan update `isActive=false` bila hanya ingin menyembunyikan.
 
 **2. Register aset** (`ga_asset_*`). Buat aset dengan kategori + cabang (cost center, PIC, nilai perolehan opsional). Kode kosong = otomatis: awalan dari kategori+cabang lalu urutan 4 digit (diberi advisory lock agar tidak bentrok); `ga_asset_next_code` hanya memberi saran. Setiap aset otomatis memperoleh satu QR (`GA-<uuid>`) yang dipakai halaman publik QR (di luar katalog). Status aset: `ACTIVE`, `IN_REPAIR`, `RETIRED`, `LOST`. Kondisi fisik: `GOOD`, `FAIR`, `POOR`, `BROKEN` (bisa diubah cepat lewat `ga_asset_set_condition`). Ubah/hapus massal dibatasi 200 aset per panggilan; bulk update hanya boleh mengubah `status`, `condition`, `branchId`, `costCenterId`, `picUserId`, `location`. Status `RETIRED` atau `LOST` ditolak (`GA_ASSET_HAS_ACTIVE_FIXED_ASSET`, satuan maupun massal) selama aset tetap yang tertaut masih `Active`: lepas aset tetapnya dulu lewat `fa_dispose` (toolset **akuntansi**), supaya harga dan penyusutannya keluar dari buku besar.
 
@@ -51,7 +51,7 @@ DRAFT/SUBMITTED/APPROVED --cancel--> CANCELLED (final)
 APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 ```
 
-- `gmr_create` / `gmr_create_from_wo` membuat DRAFT; hanya DRAFT yang boleh diedit (`gmr_update` mengganti seluruh daftar item).
+- `gmr_create` / `gmr_create_from_wo` membuat DRAFT, `gmr_submit` mengajukannya; hanya DRAFT yang boleh diedit (`gmr_update` mengganti seluruh daftar item).
 - Setelah APPROVED, pengadaan dicatat per item (`gmr_procurement_update`): vendor, harga satuan, nomor PO (catatan bebas, bukan PO ERP), status `REQUESTED -> QUOTED -> ORDERED` (atau `CANCELLED`).
 - `gmr_receive_item` menerima barang: stok GA bertambah di lokasi tujuan (mutasi `IN` referensi `MR_<kode>`), item menjadi `RECEIVED`, dan bila semua item `RECEIVED/CANCELLED` MR otomatis `FULFILLED`. Item MR yang belum tertaut ke item inventaris wajib diberi `inventoryItemId` atau `newItem {sku, categoryId}` (nama & satuan diambil dari MR).
 
@@ -78,6 +78,7 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 - **Status RECEIVED tidak bisa diset manual** lewat `gmr_procurement_update`.
 - **Hapus aset massal** membatalkan seluruh batch bila satu aset masih dirujuk (work order, dokumen, MR, data kendaraan, dst.), tetapi file foto sudah terhapus sebelum baris DB; hati-hati.
 - **Hapus master/dokumen bersifat permanen**; dokumen ikut menghapus semua versinya (file fisik dibiarkan di disk).
+- Membuat dan mengubah: `ga_asset_create`, `ga_asset_bulk_update` (paling banyak 200 aset, hanya status, kondisi, cabang, cost center, PIC, lokasi), `gd_create`, `gi_item_create` (stok awal 0), `gi_item_update` (tidak mengubah stok). Menghapus permanen: `ga_asset_bulk_delete`, `gd_delete`.
 - Tool `gi_export` mengembalikan teks CSV (bukan JSON); maksimal 5.000 mutasi.
 - `gd_expiring` pada katalog lama hanyalah duplikat `gd_list`; gunakan `gd_list` dengan `expiringSoon=true`.
 
@@ -167,6 +168,7 @@ Catat servis (ga_veh_add_service, source=EAM) ──▶ antrian Tagihan EAM ─�
 - Posting dan pembatalan jurnal langsung hanya untuk pemegang izin `payment_request` edit (Keuangan), sama dengan Tagihan EAM; tanpa izin itu 403 `GA_VEHICLE_JOURNAL_FORBIDDEN`, dan `ga_veh_add_service` dengan `postJournal=true` tidak menyimpan log sama sekali. Debit wajib akun beban (EXPENSE), kredit wajib akun yang dipetakan ke peran CASH (Kas & Bank) di Akun Sistem; akun bank yang belum dipetakan perlu dipetakan dulu.
 - Log yang ditagih lewat Invoice pembelian (Tagihan EAM metode PURCHASE_INVOICE) tidak bisa diposting atau dibatalkan lewat `ga_veh_*` (400 `GA_VEHICLE_LOG_INVOICED`); batalkan lewat `eambill_cancel`, yang ikut membatalkan Invoice-nya.
 - Log `source=IMPORT` (data historis, sudah di GL) dan `WORK_ORDER` **tidak** masuk antrian dan tidak bisa dijurnal.
+- Pengajuannya: `ga_veh_create_service_request`, diputus `ga_veh_approve_service` / `ga_veh_reject_service` (alasan wajib), ditarik pengajunya dengan `ga_veh_cancel_service_req`. Log servisnya: `ga_veh_update_service`, `ga_veh_delete_service` (permanen; tagihan EAM yang belum dibayar ikut hilang).
 - Log yang sudah berjurnal tidak boleh diubah (tanggal/biaya/deskripsi) atau dihapus — batalkan jurnalnya dulu.
 
 **Alur pajak/STNK/KIR**
@@ -178,9 +180,9 @@ Pengajuan pajak (SUBMITTED) ──approve──▶ GaVehicleTax IN_PROCESS ─�
 
 - `ga_veh_create_tax_request` → `ga_veh_approve_tax_request` / `ga_veh_reject_tax_request` / `ga_veh_cancel_tax_request` (cancel hanya oleh pengaju).
 - `ga_veh_add_tax` mencatat langsung record pajak; status `IN_PROCESS` akan masuk antrian Tagihan. Status `PAID` = sudah dibayar & dicatat manual di luar antrian (tidak diposting lagi).
-- Record yang sudah `IN_PROCESS`/terjurnal/berfaktur tidak boleh diturunkan statusnya (409). Hapus (`ga_veh_delete_tax`) tidak dicek di kode terhadap jurnal/faktur — hindari menghapus record yang sudah diposting.
+- `ga_veh_update_tax` mengubah record pajak. Record yang sudah `IN_PROCESS`/terjurnal/berfaktur tidak boleh diturunkan statusnya (409). Hapus (`ga_veh_delete_tax`) tidak dicek di kode terhadap jurnal/faktur — hindari menghapus record yang sudah diposting.
 
-**Log operasional lain** (tanpa efek GL): BBM (`ga_veh_*_fuel_log`), oli (`ga_veh_*_oil_log`), ban per posisi (`ga_veh_*_tire`; satu ban ACTIVE per posisi), insiden (`ga_veh_*_incident`), asuransi (`ga_veh_*_insurance`), inspeksi berkala (`ga_veh_add_inspection`; `nextDueDate` otomatis = tanggal + `intervalDays`, default 30 hari). Foto inspeksi diunggah/diunduh lewat endpoint biner (denylist); hanya hapus foto (`ga_veh_delete_inspection_photo`) yang tersedia sebagai tool.
+**Log operasional lain** (tanpa efek GL): BBM (`ga_veh_*_fuel_log`), oli (`ga_veh_*_oil_log`), ban per posisi (`ga_veh_*_tire`; satu ban ACTIVE per posisi), insiden (`ga_veh_*_incident`), asuransi (`ga_veh_*_insurance`), inspeksi berkala (`ga_veh_add_inspection`; `nextDueDate` otomatis = tanggal + `intervalDays`, default 30 hari; `ga_veh_delete_inspection` ikut menghapus fotonya). Foto inspeksi diunggah/diunduh lewat endpoint biner (denylist); hanya hapus foto (`ga_veh_delete_inspection_photo`) yang tersedia sebagai tool.
 
 **Armada & laporan** (read-only): `ga_veh_fleet` (daftar berhalaman dengan status jatuh tempo per dokumen: `tax`, `stnk`, `kir`, `insurance`, `inspection`), `ga_veh_fleet_summary` (KPI), `ga_veh_fleet_report` & `ga_veh_report` (laporan biaya periode; default 12 bulan terakhir).
 

@@ -53,6 +53,8 @@ Total itu bukan nilai barangnya: Invoice Penjualan dihitung sesudah `potongan`, 
 
 Permintaan yang sudah menunggu saat aturannya dibuat ikut aturan itu ketika diputus, juga di Telegram. Aturan lama berjenis `ai_tool:<nama>` (versi 4.2.x masih menerimanya) tetap berlaku untuk tool itu dan didahulukan; aturan seperti itu tidak bisa dibuat lagi, hanya dinonaktifkan atau dihapus.
 
+Mengelolanya: `appr_rule_create`, `appr_rule_update`, `appr_rule_delete` (capability `approval.manage_rules`). Pengajuan yang menunggu tetap memakai peran yang dicatat saat dibuat atau diajukan ulang, walau aturannya kemudian diubah atau dihapus. Pengajuan yang waktu itu tidak cocok dengan aturan mana pun tidak punya catatan peran dan mengikuti aturan yang aktif saat diputus, jadi aturan baru bisa mengubah siapa yang boleh memutusnya.
+
 **Penanda status dokumen.** `appr_pending` (documentType edit + documentId) menjawab apakah dokumen punya pengajuan edit Pending, dipakai untuk badge dan mengunci tombol edit. Hanya satu pengajuan Pending per target (409 bila ganda).
 
 ### Aturan posting
