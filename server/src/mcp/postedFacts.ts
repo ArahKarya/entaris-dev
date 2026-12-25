@@ -131,6 +131,7 @@ export const POSTING_TOOLS: Readonly<Record<string, PostingTool>> = {
   inv_mov_update: { label: 'Perubahan gerakan stok', table: 'stockMovement', amount: fields('totalValue') },
   inv_mov_cancel: cancel('Gerakan stok', { table: 'stockMovement' }),
   opn_create: { label: 'Stok opname', table: 'stockOpname' },
+  opn_draft_post: { label: 'Stok opname', table: 'stockOpname' },
   opn_cancel: cancel('Stok opname', { table: 'stockOpname' }),
   stf_create: { label: 'Transfer stok' },
   stf_cancel: cancel('Transfer stok'),
