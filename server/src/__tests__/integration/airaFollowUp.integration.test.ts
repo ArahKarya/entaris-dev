@@ -150,7 +150,7 @@ d('langkah_berikutnya', () => {
 
 d('A request sent back for revision', () => {
   const revise = async (c: World, id: string) => {
-    expect((await mcp.api(c.approver, 'POST', `/approvals/requests/${id}/request-revision`, { notes: 'Tanggal salah' })).body).toMatchObject({ ok: true, status: 'NeedsRevision' });
+    expect((await mcp.api(c.approver, 'POST', `/approvals/requests/${id}/request-revision`, { notes: 'Tanggal salah' })).body).toMatchObject({ ok: true, status: 'Rejected', newRequestNeeded: true });
   };
   const read = async (c: World, id: string) => stepsOf(await mcp.call(c.token, 'appr_request_get', { id }));
 

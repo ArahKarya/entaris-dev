@@ -88,11 +88,11 @@ async function twoRules(c: World): Promise<void> {
 }
 const reportsAgree = ({ tx, w }: World) => assertReportsAgree(tx, { day: `${Y}-12-31`, fyStart: `${Y}-01-01`, agingParties: [w.customerA.id, w.supplierA.id] });
 
-/** cdep_apply has no summary with a value yet: `tidak_diketahui`. */
+/** A date that can be read as another day: `tidak_diketahui`. */
 async function unknownValue(c: World): Promise<string> {
   const invoice = await salesInvoice(c.tx, c.w, { day: DAY, amount: 50_000 });
   const { payment } = await customerDeposit(c.tx, c.w, { day: DAY, amount: 20_000 });
-  return c.ask('cdep_apply', { depositPaymentId: payment.id, salesInvoiceId: invoice!.id, amount: 1, date: DAY });
+  return c.ask('cdep_apply', { depositPaymentId: payment.id, salesInvoiceId: invoice!.id, amount: 1, date: `${DAY} Jan` });
 }
 
 async function pressTelegram(tx: Tx, person: Person, action: Decision, id: string): Promise<string> {

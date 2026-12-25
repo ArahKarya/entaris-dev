@@ -129,7 +129,7 @@ d('Connecting with the official client', () => {
     const agent = await McpAgent.connect(mcp, token);
     expect(agent.client.getServerVersion()).toMatchObject({ name: 'entaris' });
     expect(agent.client.getInstructions()).toContain('cari_tool');
-    const meta = META_TOOL_NAMES.filter((name) => name !== 'panggil_tool');
+    const meta = META_TOOL_NAMES.filter((name) => name !== 'panggil_tool' && name !== 'baca_tool'); // the wrappers of the compact list
     const listed = await agent.tools();
     expect(listed.map((t) => t.name).sort()).toEqual([...meta, ...listTools().map((t) => t.name)].sort());
 

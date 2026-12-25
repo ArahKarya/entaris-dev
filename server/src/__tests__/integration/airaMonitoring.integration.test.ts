@@ -302,7 +302,7 @@ d('Monitoring of the AIRA layer', () => {
 
   it('the card: oldest waiting request, Perlu Cek, uncertain calls and tokens about to expire', world(async ({ tx, admin, token }) => {
     const clerkToken = await mcpToken(await airaAccountant(tx, 'standard'));
-    const ask = async () => (await mcp.call(clerkToken, 'je_create', { date: `${Y}-03-10`, narration: 'IT-13O2', items: [] })).body.approvalId as string;
+    const ask = async () => (await mcp.call(clerkToken, 'je_create', { date: `${Y}-03-10`, narration: 'IT-13O2', items: [], memangKembar: true })).body.approvalId as string;
     const oldest = await ask();
     vi.setSystemTime(wib('10 10:00'));
     await tx.approvalRequest.update({ where: { id: await ask() }, data: { status: 'NeedsCheck' } });

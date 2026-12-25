@@ -304,12 +304,9 @@ d('Jalankan on Telegram', () => {
 
   it('no button when the value is unknown, the linked chat is a group or the role lacks the approvals right', withWorld(async (c) => {
     await c.set('konfirmasi_sendiri', true);
-    const unknown = (await c.call('rec_create', {
-      name: 'IT-13C2b berulang', templateType: 'journal', frequency: 'monthly', nextRunDate: `${Y}-04-10`,
-      templateData: { narration: 'IT-13C2b berulang', items: [{ accountId: c.w.accounts.expense.id, debit: 10, credit: 0 }, { accountId: c.w.accounts.rounding.id, debit: 0, credit: 10 }] },
-    })).approvalId;
+    const unknown = (await c.call('coa_create', { accountNumber: '9.13.2', name: 'IT-13C2b akun' })).approvalId;
     expect((await c.row(unknown)).amountState).toBe('tidak_diketahui');
-    const message = await messageTo(c.chat, /rec_create|berulang/i);
+    const message = await messageTo(c.chat, /Buat akun/);
     expect(message.reply_markup).toBeUndefined();
     expect(message.text).toMatch(/Tekan Jalankan di menu Persetujuan/);
     // The button cannot be made up either.

@@ -343,7 +343,7 @@ d('Expiry after 7 days', () => {
     expect(Math.abs(new Date(berlaku_sampai).getTime() - later(createdAt.toISOString(), 7 * 24).getTime())).toBeLessThan(60_000);
     const document = (await mcp.call(c.token, 'pi_create', bill(10))).body.approvalId;
     const old = await c.tx.approvalRequest.create({
-      data: { documentType: 'ai_tool:gr_create', requestedBy: c.person.userId, createdAt: new Date('2026-01-01'), payload: { tool: 'gr_create', args: receipt(c.w, 5) } as never },
+      data: { documentType: 'ai_tool:gr_create', requestedBy: c.person.userId, createdAt: new Date('2026-01-01'), payload: { tool: 'gr_create', args: receipt(c.w, 5), tokenName: 'token lama' } as never },
     });
 
     await expireWaitingRequests(later(berlaku_sampai, -1));

@@ -327,8 +327,11 @@ async function rejectInTx(
       && (await tx.productionRunDraft.count({ where: { approvalRequestId: request.id, status: 'PendingApproval' } })) > 0;
     const closes = action === 'revise' && !comesBackAfterRevision(request.documentType);
     const status = action === 'reject' || hasDraft || closes ? 'Rejected' : 'NeedsRevision';
+    // So that its requester's agent is still told to send the corrected call (mcp/nextSteps.ts).
+    const sentBack = closes && !ranBefore && isAiToolDocumentType(request.documentType);
     await claimApprovalDecision(tx, request, {
       status,
+      ...(sentBack ? { payload: { ...(request.payload as Prisma.JsonObject | null), dimintaRevisi: true } } : {}),
       rejectedBy: actorUserId, // NeedsRevision: reuse kolom utk catat siapa minta revisi
       ...(note ? { notes: note } : {}),
       decidedAt: new Date(),

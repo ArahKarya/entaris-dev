@@ -46,7 +46,6 @@ import inquiriesRouter from '../../routes/inquiries';
 import partiesRouter from '../../routes/parties';
 import notificationsRouter from '../../routes/notifications';
 import paymentRequestsRouter from '../../routes/paymentRequests';
-import notificationsRouter from '../../routes/notifications';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import proformaInvoicesRouter from '../../routes/proformaInvoices';
@@ -56,8 +55,6 @@ import quotationsRouter from '../../routes/quotations';
 import reconciliationRouter from '../../routes/reconciliation';
 import purchaseOrdersRouter from '../../routes/purchaseOrders';
 import purchaseReturnsRouter from '../../routes/purchaseReturns';
-import quotationsRouter from '../../routes/quotations';
-import reconciliationRouter from '../../routes/reconciliation';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
@@ -102,22 +99,20 @@ const ROUTES: readonly ApiMount[] = [
   ['/purchase/returns', requirePerm('purchase_return'), purchaseReturnsRouter],
   ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
   ['/payments', requirePerm('payment'), paymentsRouter],
+  ['/payment-requests', open, paymentRequestsRouter],
   ['/reconciliation', requirePerm('reconciliation'), reconciliationRouter],
   ['/customer-deposits', requirePerm('customer_deposit'), customerDepositsRouter],
   ['/vendor-deposits', requirePerm('vendor_deposit'), vendorDepositsRouter],
   ['/project-guarantees', requirePerm('project_guarantee'), projectGuaranteesRouter],
   ['/fixed-assets', requirePerm('fixed_assets'), fixedAssetsRouter],
-  ['/reconciliation', requirePerm('reconciliation'), reconciliationRouter],
   ['/stock-opname', requirePerm('stock_opname'), stockOpnameRouter],
   ['/stock-transfers', requirePerm('stock_transfer'), stockTransfersRouter],
   ['/recurring', requirePerm('recurring'), recurringRouter],
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],
-  ['/stock-opname', requirePerm('stock_opname'), stockOpnameRouter],
   ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
   ['/temporary-delivery-notes', requirePerm('delivery_order'), temporaryDeliveryNotesRouter],
   ['/inventory', open, inventoryRouter],
-  ['/stock-opname', requirePerm('stock_opname'), stockOpnameRouter],
   ['/warehouses', requireWrite('warehouse'), warehousesRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
   ['/notifications', open, notificationsRouter],
@@ -125,9 +120,6 @@ const ROUTES: readonly ApiMount[] = [
   ['/system-accounts', requireWrite('settings'), systemAccountsRouter],
   ['/settings', open, settingsRouter],
   ['/sales-orders', requirePerm('sales_order'), salesOrdersRouter],
-  ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
-  ['/delivery-orders', requirePerm('delivery_order'), deliveryOrdersRouter],
-  ['/inventory', open, inventoryRouter],
   ['/proforma-invoices', requirePerm('proforma_invoice'), proformaInvoicesRouter],
   ['/ga/maintenance', requirePerm('ga_maintenance'), maintenanceRouter],
   ['/attachments', open, attachmentLinksRouter],
@@ -136,7 +128,6 @@ const ROUTES: readonly ApiMount[] = [
   ['/ga/vehicle', requirePerm('ga_vehicle'), vehicleRouter],
   ['/ai/config', requirePerm('settings'), aiConfigRouter],
   ['/ai/mcp', requirePerm('settings'), mcpAdminRouter],
-  ['/notifications', open, notificationsRouter],
   ['/quotations', requirePerm('quotation'), quotationsRouter],
   ['/oauth', open, oauthConsentRouter],
   ['/users', open, usersRouter],
