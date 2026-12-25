@@ -31,6 +31,7 @@ export type DocType =
   | 'payment'
   | 'journal'
   | 'stock_opname'
+  | 'stock_opname_draft'
   | 'stock_transfer'
   | 'inquiry'
   | 'approval'
@@ -175,6 +176,8 @@ const BY_DOC: Readonly<Partial<Record<DocType, Readonly<Record<string, StatusDef
   // Surat Jalan Sementara: Open needs follow-up (link to an official DO).
   temporary_delivery_note: { open: m('open', 'warning'), linked: m('linked', 'success') },
   stock_opname: { submitted: POSTED },
+  // Count drafts: no effect on stock or GL until posted; a discarded one can be opened again.
+  stock_opname_draft: { draft: m('draftDoc', 'neutral'), posted: POSTED, discarded: m('discarded', 'neutral') },
   stock_transfer: { submitted: POSTED },
   sales_return: { submitted: POSTED },
   purchase_return: { submitted: POSTED },

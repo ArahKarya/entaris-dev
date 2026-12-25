@@ -574,7 +574,9 @@
       "name": "Nama Item",
       "stockChanged": "Stok sistem berubah dari {{from}} ke {{to}}. Periksa lagi hitungannya.",
       "systemStock": "Stok Sistem per Tanggal",
-      "unit": "Satuan"
+      "unit": "Satuan",
+      "mobileLine": "{{code}} · Sistem {{stock}} {{unit}}",
+      "mobileDifference": "Selisih {{value}}"
     },
     "title": "Buat Stok Opname",
     "toast": {
@@ -584,7 +586,9 @@
       "saved": "Stok opname disimpan dan diproses.",
       "stockChanged": "Stok sistem {{count}} item berubah sejak form dibuka. Baris yang ditandai sudah dimuat ulang; periksa lalu simpan lagi.",
       "warehouseRequired": "Pilih gudang opname terlebih dahulu."
-    }
+    },
+    "openDraftHint": "Gudang ini masih punya draf terbuka ({{number}}). Lanjutkan draf itu supaya tidak dihitung dua kali.",
+    "openDraft": "Buka draf"
   },
   "stockOpnameDetailView": {
     "cancel": "Batalkan",
@@ -668,6 +672,11 @@
     "toast": {
       "cancelFailed": "Gagal membatalkan stok opname.",
       "cancelled": "Stok opname dibatalkan."
+    },
+    "tabs": {
+      "label": "Bagian stok opname",
+      "counts": "Stok Opname",
+      "drafts": "Draf"
     }
   },
   "stockTransferModal": {
@@ -967,6 +976,81 @@
       "value": "Nilai",
       "balanceQty": "Saldo ({{unit}})",
       "balanceValue": "Saldo nilai"
+    }
+  },
+  "opnameDraft": {
+    "title": "Draf Opname {{number}}",
+    "description": "Hitungan yang belum diposting: stok dan jurnal belum berubah. Simpan kapan saja, lalu lanjutkan nanti.",
+    "listInfo": "Hitungan yang belum selesai. Stok dan jurnal baru berubah sesudah draf diposting.",
+    "viaAira": "diisi lewat AIRA",
+    "version": "Versi {{versi}}",
+    "createdBy": "Dibuat oleh {{name}}",
+    "countedBy": "Dihitung oleh {{name}}",
+    "confirmedAt": "Dipastikan tetap benar {{date}}",
+    "lineNotes": "Catatan: {{text}}",
+    "lineCount_one": "{{count, number}} baris",
+    "lineCount_other": "{{count, number}} baris",
+    "moved": "Dihitung {{value}} saat stok sistem {{from}}. Stok sistem sekarang {{to}}.",
+    "conflict": "{{name}} mengubah baris ini menjadi {{value}}. Isian Anda menggantikannya saat disimpan.",
+    "conflictRemoved": "Orang lain menghapus baris ini. Isian Anda menambahkannya lagi saat disimpan.",
+    "undecided_one": "Stok sistem {{count, number}} baris berubah sejak dihitung. Pilih untuk tiap baris: hitungannya tetap benar, atau hitung ulang.",
+    "undecided_other": "Stok sistem {{count, number}} baris berubah sejak dihitung. Pilih untuk tiap baris: hitungannya tetap benar, atau hitung ulang.",
+    "someConflicts": "Ada baris yang juga diubah orang lain. Periksa sebelum menyimpan.",
+    "allDecided": "Semua baris yang stoknya berubah sudah dipilih.",
+    "posted": "Draf ini sudah diposting.",
+    "openPosted": "Buka stok opname",
+    "discarded": "Draf ini sudah dibuang. Hitungannya masih tersimpan; buka lagi dari daftar draf untuk melanjutkannya.",
+    "lastError": "Posting terakhir ditolak: {{reason}}",
+    "loading": "Memuat draf opname…",
+    "loadError": {
+      "title": "Draf opname tidak dapat dimuat",
+      "description": "Periksa tautannya atau koneksi Anda, lalu coba lagi."
+    },
+    "actions": {
+      "save": "Simpan Draf",
+      "post": "Posting",
+      "back": "Kembali",
+      "keep": "Hitungan tetap benar",
+      "keepAria": "Hitungan {{name}} tetap benar",
+      "recount": "Hitung ulang",
+      "recountAria": "Hitung ulang {{name}}",
+      "showChanged": "Tampilkan baris itu saja",
+      "showAll": "Tampilkan semua baris",
+      "view": "Lihat draf",
+      "reopen": "Buka lagi",
+      "discard": "Buang draf",
+      "continue": "Lanjutkan"
+    },
+    "toast": {
+      "saved": "Draf opname disimpan.",
+      "saveFailed": "Gagal menyimpan draf opname.",
+      "postFailed": "Gagal memposting draf opname.",
+      "changed": "Draf ini sudah diubah orang lain. Isian Anda tetap ada; periksa lalu simpan lagi.",
+      "undecided_one": "Belum bisa diposting: {{count, number}} baris yang stoknya berubah belum dipilih.",
+      "undecided_other": "Belum bisa diposting: {{count, number}} baris yang stoknya berubah belum dipilih.",
+      "reloadFailed": "Draf gagal dimuat ulang. Buka lagi draf ini sebelum melanjutkan.",
+      "reopened": "Draf opname dibuka lagi.",
+      "discarded": "Draf opname dibuang."
+    },
+    "columns": {
+      "number": "Nomor",
+      "date": "Tanggal",
+      "warehouse": "Gudang",
+      "lines": "Baris",
+      "updatedBy": "Terakhir Diubah Oleh",
+      "status": "Status",
+      "actions": "Aksi"
+    },
+    "allStatuses": "Draft dan diposting",
+    "tableLabel": "Daftar draf opname",
+    "itemLabel": "draf opname",
+    "empty": {
+      "title": "Tidak ada draf opname",
+      "description": "Isi hitungan di Buat Stok Opname, lalu pilih Simpan Draf untuk melanjutkannya nanti."
+    },
+    "discardDialog": {
+      "title": "Buang draf {{number}}?",
+      "message": "Draf tidak bisa diposting lagi. Hitungannya tetap tersimpan dan draf bisa dibuka lagi dari daftar dengan status Dibuang."
     }
   }
 }

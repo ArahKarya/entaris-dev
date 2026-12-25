@@ -37,14 +37,14 @@ beforeEach(() => {
   });
 });
 
-function renderForm(onSuccess = vi.fn()) {
+function renderForm(onSuccess = vi.fn(), onDraft = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <StockOpnameCountForm breadcrumb={null} onBack={vi.fn()} onSuccess={onSuccess} />
+      <StockOpnameCountForm breadcrumb={null} onBack={vi.fn()} onSuccess={onSuccess} onDraft={onDraft} />
     </QueryClientProvider>,
   );
-  return { onSuccess };
+  return { onSuccess, onDraft };
 }
 
 const countInput = (name: string) => screen.findByLabelText(`Stok aktual ${name}`);
@@ -140,5 +140,29 @@ describe('StockOpnameCountForm: stock as of the count date (E3-R11)', () => {
     submit();
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('Ada opname lebih baru.'));
     expect(post.mock.calls[0][1].items).toEqual([{ itemId: BRS.itemId, actualStock: 0, expectedSystemStock: 500 }]);
+  });
+
+  it('saves an unfinished count as a draft; a line whose stock moved keeps the stock it was counted against', async () => {
+    stockAnswers = [[GKP, BRS], [{ ...GKP, systemStock: 8000 }, BRS]];
+    const { onDraft, onSuccess } = renderForm();
+    fireEvent.change(await countInput(GKP.name), { target: { value: '9990' } });
+    submit();
+    await screen.findByText('Stok sistem berubah dari 10.000 ke 8.000. Periksa lagi hitungannya.');
+    post.mockResolvedValueOnce({ data: { id: 'draft-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Draf' }));
+    await waitFor(() => expect(onDraft).toHaveBeenCalledWith('draft-1'));
+    const [url, body] = post.mock.calls[0];
+    expect(url).toBe('/stock-opname/drafts');
+    expect(body).toMatchObject({ warehouseId: 'wh-1', items: [{ itemId: GKP.itemId, actualStock: 9990, expectedSystemStock: 10000 }] });
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('points to the open draft of the warehouse', async () => {
+    const answer = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string, config) => (url === '/stock-opname/drafts' ? { data: { data: [{ id: 'draft-1', draftNumber: 'DSO-1' }] } } : answer(url, config)));
+    const { onDraft } = renderForm();
+    expect(await screen.findByText(/masih punya draf terbuka \(DSO-1\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Buka draf' }));
+    expect(onDraft).toHaveBeenCalledWith('draft-1');
   });
 });

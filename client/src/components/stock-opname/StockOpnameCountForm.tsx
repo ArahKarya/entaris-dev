@@ -3,25 +3,24 @@
  * (GET /stock-opname/system-stock), loaded again right before submit. Only the lines the user filled
  * in are sent, each with the system stock the form showed; the server answers 409
  * OPNAME_STOCK_CHANGED when that moved, and the form marks those lines and reloads.
+ * An unfinished count is saved as a draft instead and continued in OpnameDraftForm.
  */
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
-import { formatNumber } from '@/lib/format';
-import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NumberInput } from '@/components/ui/number-input';
-import { EmptyState, Field, LoadingState, PageHeader, StatCard } from '@/components/shared';
+import { EmptyState, Field, LoadingState, PageHeader } from '@/components/shared';
 import { WarehouseSelectField } from '@/components/overlays/WarehouseSelectField';
 import { todayLocal } from '@/lib/date';
+import { OpnameCountSheet } from './OpnameCountSheet';
 import {
+  buildDraftLines,
   buildSubmitLines,
   findStaleLines,
-  parseCount,
+  qty,
   type StaleLine,
   type SystemStockRow,
 } from './opnameCount';
@@ -38,25 +37,26 @@ interface OpnameErrorBody {
   items?: { itemId: string; expectedSystemStock: string | number; systemStock: string | number }[];
 }
 
-const qty = (v: number) => formatNumber(v, { maxDecimals: 3 });
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 interface Props {
   breadcrumb: React.ReactNode;
   onBack: () => void;
   onSuccess: () => void;
+  /** Opens a saved draft. */
+  onDraft: (id: string) => void;
 }
 
-export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess }: Props) {
+export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }: Props) {
   const { t } = useTranslation('inventory');
   const [date, setDate] = useState(todayLocal());
   const [warehouseId, setWarehouseId] = useState('');
   const [notes, setNotes] = useState('');
-  const [search, setSearch] = useState('');
   const [actualStocks, setActualStocks] = useState<Record<string, string>>({});
   // Lines whose system stock moved since the user saw it (reload before submit, or a 409).
   const [staleLines, setStaleLines] = useState<Record<string, StaleLine>>({});
-  const [submitting, setSubmitting] = useState(false);
+  const [busy, setBusy] = useState<'submit' | 'draft' | null>(null);
+  const submitting = busy === 'submit';
 
   const validDate = ISO_DATE.test(date);
   const { data, isLoading, isError, refetch } = useQuery({
@@ -68,11 +68,12 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess }: Props) {
   });
   const rows = useMemo(() => data?.items ?? [], [data]);
 
-  const filteredRows = useMemo(() => {
-    if (!search) return rows;
-    const s = search.toLowerCase();
-    return rows.filter((r) => r.name.toLowerCase().includes(s) || r.code.toLowerCase().includes(s));
-  }, [rows, search]);
+  // A warehouse has at most one open draft: point to it before the count is typed a second time.
+  const { data: openDraft } = useQuery({
+    queryKey: ['stock-opname', 'open-draft', warehouseId],
+    queryFn: async () => (await api.get<{ data?: { id: string; draftNumber: string }[] }>('/stock-opname/drafts', { params: { warehouseId, status: 'Draft', limit: 1 } })).data.data?.[0] ?? null,
+    enabled: Boolean(warehouseId),
+  });
 
   const handleActualChange = (itemId: string, value: string) => {
     setActualStocks((prev) => ({ ...prev, [itemId]: value }));
@@ -83,20 +84,6 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess }: Props) {
       return rest;
     });
   };
-
-  const summary = useMemo(() => {
-    let counted = 0;
-    let surplus = 0;
-    let deficit = 0;
-    for (const row of rows) {
-      const actual = parseCount(actualStocks[row.itemId]);
-      if (actual === null) continue;
-      counted++;
-      if (actual > row.systemStock) surplus++;
-      else if (actual < row.systemStock) deficit++;
-    }
-    return { counted, surplus, deficit };
-  }, [rows, actualStocks]);
 
   /** Marks the lines a 409 listed and reloads the system stock. */
   const handleStockChanged = (body: OpnameErrorBody) => {
@@ -109,17 +96,35 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess }: Props) {
     void refetch();
   };
 
-  const handleSubmit = async () => {
-    if (!warehouseId) {
-      toast.error(t('stockOpnameCountForm.toast.warehouseRequired'));
-      return;
-    }
-    if (buildSubmitLines(rows, actualStocks).length === 0) {
-      toast.error(t('stockOpnameCountForm.toast.noItems'));
-      return;
-    }
+  /** Whether there is anything to send; says what is missing. */
+  const isReady = (): boolean => {
+    if (!warehouseId) toast.error(t('stockOpnameCountForm.toast.warehouseRequired'));
+    else if (buildSubmitLines(rows, actualStocks).length === 0) toast.error(t('stockOpnameCountForm.toast.noItems'));
+    else return true;
+    return false;
+  };
 
-    setSubmitting(true);
+  const handleSaveDraft = async () => {
+    if (!isReady()) return;
+    setBusy('draft');
+    try {
+      const { data: draft } = await api.post<{ id: string }>('/stock-opname/drafts', {
+        date, warehouseId, notes: notes || null, items: buildDraftLines(rows, actualStocks, staleLines),
+      });
+      toast.success(t('opnameDraft.toast.saved'));
+      onDraft(draft.id);
+    } catch (err: unknown) {
+      const body = (err as { response?: { data?: OpnameErrorBody } }).response?.data;
+      toast.error(body?.error || t('opnameDraft.toast.saveFailed'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (!isReady()) return;
+
+    setBusy('submit');
     try {
       // Reload the stock as of the count date right before sending: a line that moved since the form
       // showed it is marked for the user to check instead of being sent.
@@ -151,7 +156,7 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess }: Props) {
       }
       toast.error(body?.error || t('stockOpnameCountForm.toast.saveFailed'));
     } finally {
-      setSubmitting(false);
+      setBusy(null);
     }
   };
 
@@ -205,31 +210,12 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess }: Props) {
         </p>
       )}
 
-      {/* Summary */}
-      <section aria-label={t('stockOpnameCountForm.summary.label')} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatCard label={t('stockOpnameCountForm.summary.counted')} value={formatNumber(summary.counted)} />
-        <StatCard label={t('stockOpnameCountForm.summary.surplus')} value={formatNumber(summary.surplus)} />
-        <StatCard label={t('stockOpnameCountForm.summary.deficit')} value={formatNumber(summary.deficit)} />
-      </section>
-
-      {/* Search */}
-      <div className="relative">
-        <label htmlFor="opname-item-search" className="sr-only">
-          {t('stockOpnameCountForm.search.label')}
-        </label>
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden
-        />
-        <Input
-          id="opname-item-search"
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="pl-9"
-          placeholder={t('stockOpnameCountForm.search.placeholder')}
-        />
-      </div>
+      {openDraft && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm text-warning-text">
+          <p>{t('stockOpnameCountForm.openDraftHint', { number: openDraft.draftNumber })}</p>
+          <Button size="sm" variant="outline" onClick={() => onDraft(openDraft.id)}>{t('stockOpnameCountForm.openDraft')}</Button>
+        </div>
+      )}
 
       {/* Items table */}
       {isLoading ? (
@@ -246,88 +232,31 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess }: Props) {
           }
         />
       ) : (
-        <div
-          className="overflow-x-auto rounded-lg border border-border bg-card"
-          role="region"
-          aria-label={t('stockOpnameCountForm.table.label')}
-          // Focusable so keyboard users can scroll the wide count table.
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-        >
-          <table className="w-full min-w-[40rem] text-sm">
-            <thead className="border-b border-border bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th scope="col" className="px-3 py-2">{t('stockOpnameCountForm.table.code')}</th>
-                <th scope="col" className="px-3 py-2">{t('stockOpnameCountForm.table.name')}</th>
-                <th scope="col" className="px-3 py-2">{t('stockOpnameCountForm.table.unit')}</th>
-                <th scope="col" className="px-3 py-2 text-right">{t('stockOpnameCountForm.table.systemStock')}</th>
-                <th scope="col" className="w-36 px-3 py-2 text-right">{t('stockOpnameCountForm.table.actualStock')}</th>
-                <th scope="col" className="px-3 py-2 text-right">{t('stockOpnameCountForm.table.difference')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {filteredRows.map((row) => {
-                const actual = parseCount(actualStocks[row.itemId]);
-                const diff = actual === null ? 0 : actual - row.systemStock;
-                const stale = staleLines[row.itemId];
-
-                return (
-                  <tr
-                    key={row.itemId}
-                    className={cn(
-                      diff > 0 && 'bg-success-subtle/40',
-                      diff < 0 && 'bg-danger-subtle/40',
-                      stale && 'bg-warning-subtle/60',
-                    )}
-                  >
-                    <td className="num px-3 py-2 font-mono text-xs">{row.code}</td>
-                    <td className="px-3 py-2 text-foreground">
-                      {row.name}
-                      {stale && (
-                        <p role="alert" className="text-xs text-warning-text">
-                          {t('stockOpnameCountForm.table.stockChanged', {
-                            from: qty(stale.expectedSystemStock),
-                            to: qty(stale.systemStock),
-                          })}
-                        </p>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-muted-foreground">{row.unit}</td>
-                    <td className="num px-3 py-2 text-right">{qty(row.systemStock)}</td>
-                    <td className="px-3 py-2">
-                      <NumberInput
-                        step="any"
-                        min="0"
-                        className={cn('num text-right', stale && 'border-warning')}
-                        aria-label={t('stockOpnameCountForm.table.actualStockAria', { name: row.name })}
-                        placeholder={qty(row.systemStock)}
-                        value={actualStocks[row.itemId] ?? ''}
-                        onChange={(e) => handleActualChange(row.itemId, e.target.value)}
-                      />
-                    </td>
-                    <td
-                      className={cn(
-                        'num px-3 py-2 text-right font-semibold',
-                        diff > 0 && 'text-success-text',
-                        diff < 0 && 'text-danger-text',
-                      )}
-                    >
-                      {diff !== 0 ? (diff > 0 ? '+' : '') + qty(diff) : '—'}
-                    </td>
-                  </tr>
-                );
+        <OpnameCountSheet
+          rows={rows}
+          counts={actualStocks}
+          onChange={handleActualChange}
+          isMarked={(itemId) => itemId in staleLines}
+          note={({ itemId }) => staleLines[itemId] && (
+            <p role="alert" className="text-xs text-warning-text">
+              {t('stockOpnameCountForm.table.stockChanged', {
+                from: qty(staleLines[itemId].expectedSystemStock),
+                to: qty(staleLines[itemId].systemStock),
               })}
-            </tbody>
-          </table>
-        </div>
+            </p>
+          )}
+        />
       )}
 
       {/* Submit */}
-      <div className="flex justify-end gap-2 pt-2">
+      <div className="flex flex-wrap justify-end gap-2 pt-2">
         <Button variant="outline" onClick={onBack}>
           {t('stockOpnameCountForm.actions.cancel')}
         </Button>
-        <Button onClick={handleSubmit} loading={submitting} disabled={submitting || !warehouseId || !validDate}>
+        <Button variant="outline" onClick={handleSaveDraft} loading={busy === 'draft'} disabled={busy !== null || !warehouseId || !validDate}>
+          {t('opnameDraft.actions.save')}
+        </Button>
+        <Button onClick={handleSubmit} loading={submitting} disabled={busy !== null || !warehouseId || !validDate}>
           {submitting ? t('stockOpnameCountForm.actions.saving') : t('stockOpnameCountForm.actions.submit')}
         </Button>
       </div>

@@ -2,6 +2,9 @@
  * Pure helpers of the stock count form (E3-R11): which lines are sent, and which lines the server's
  * stock as of the count date moved away from since the form showed it.
  */
+import { formatNumber } from '@/lib/format';
+
+export const qty = (v: number): string => formatNumber(v, { maxDecimals: 3 });
 
 /** One line of GET /stock-opname/system-stock. */
 export interface SystemStockRow {
@@ -52,4 +55,21 @@ export function findStaleLines(
     }
   }
   return out;
+}
+
+/** Counted lines, and how many are above or below the system stock. */
+export function summarizeCounts(rows: SystemStockRow[], counts: Record<string, string>) {
+  const diffs = rows.flatMap((row) => {
+    const actual = parseCount(counts[row.itemId]);
+    return actual === null ? [] : [actual - row.systemStock];
+  });
+  return { counted: diffs.length, surplus: diffs.filter((d) => d > 0).length, deficit: diffs.filter((d) => d < 0).length };
+}
+
+/**
+ * Lines of a new draft. A line whose stock moved while the form was open keeps the stock it was counted
+ * against, so the draft still marks it.
+ */
+export function buildDraftLines(rows: SystemStockRow[], counts: Record<string, string>, stale: Record<string, StaleLine>) {
+  return buildSubmitLines(rows, counts).map((l) => ({ ...l, expectedSystemStock: stale[l.itemId]?.expectedSystemStock ?? l.expectedSystemStock }));
 }

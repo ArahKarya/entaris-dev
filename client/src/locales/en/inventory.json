@@ -574,7 +574,9 @@
       "name": "Item name",
       "stockChanged": "System stock changed from {{from}} to {{to}}. Check the count again.",
       "systemStock": "System stock as of date",
-      "unit": "Unit"
+      "unit": "Unit",
+      "mobileLine": "{{code}} · System {{stock}} {{unit}}",
+      "mobileDifference": "Difference {{value}}"
     },
     "title": "New stock count",
     "toast": {
@@ -584,7 +586,9 @@
       "saved": "Stock count saved and processed.",
       "stockChanged": "The system stock of {{count}} items changed since the form was opened. The marked lines were reloaded; check them and save again.",
       "warehouseRequired": "Select the warehouse to count first."
-    }
+    },
+    "openDraftHint": "This warehouse still has an open draft ({{number}}). Continue it so nothing is counted twice.",
+    "openDraft": "Open draft"
   },
   "stockOpnameDetailView": {
     "cancel": "Cancel",
@@ -668,6 +672,11 @@
     "toast": {
       "cancelFailed": "Could not cancel the stock count.",
       "cancelled": "Stock count cancelled."
+    },
+    "tabs": {
+      "label": "Stock count sections",
+      "counts": "Stock counts",
+      "drafts": "Drafts"
     }
   },
   "stockTransferModal": {
@@ -967,6 +976,81 @@
       "value": "Value",
       "balanceQty": "Balance ({{unit}})",
       "balanceValue": "Value balance"
+    }
+  },
+  "opnameDraft": {
+    "title": "Count draft {{number}}",
+    "description": "Counts that are not posted yet: stock and journals have not changed. Save at any time and continue later.",
+    "listInfo": "Unfinished counts. Stock and journals change only when a draft is posted.",
+    "viaAira": "filled in through AIRA",
+    "version": "Version {{versi}}",
+    "createdBy": "Created by {{name}}",
+    "countedBy": "Counted by {{name}}",
+    "confirmedAt": "Confirmed as still right {{date}}",
+    "lineNotes": "Notes: {{text}}",
+    "lineCount_one": "{{count, number}} line",
+    "lineCount_other": "{{count, number}} lines",
+    "moved": "Counted {{value}} when the system stock was {{from}}. The system stock is now {{to}}.",
+    "conflict": "{{name}} changed this line to {{value}}. Saving replaces it with your entry.",
+    "conflictRemoved": "Someone else removed this line. Saving adds it again with your entry.",
+    "undecided_one": "The system stock of {{count, number}} line changed since it was counted. Choose: the count is still right, or count again.",
+    "undecided_other": "The system stock of {{count, number}} lines changed since they were counted. Choose for each line: the count is still right, or count again.",
+    "someConflicts": "Someone else also changed some of your lines. Check them before saving.",
+    "allDecided": "Every line whose stock changed has been decided.",
+    "posted": "This draft has been posted.",
+    "openPosted": "Open the stock count",
+    "discarded": "This draft was discarded. Its counts are still stored; reopen it from the list of drafts to continue.",
+    "lastError": "The last posting was refused: {{reason}}",
+    "loading": "Loading count draft…",
+    "loadError": {
+      "title": "The count draft could not be loaded",
+      "description": "Check the link or your connection, then try again."
+    },
+    "actions": {
+      "save": "Save draft",
+      "post": "Post",
+      "back": "Back",
+      "keep": "Count is still right",
+      "keepAria": "Count of {{name}} is still right",
+      "recount": "Count again",
+      "recountAria": "Count {{name}} again",
+      "showChanged": "Show only those lines",
+      "showAll": "Show all lines",
+      "view": "View draft",
+      "reopen": "Reopen",
+      "discard": "Discard draft",
+      "continue": "Continue"
+    },
+    "toast": {
+      "saved": "Count draft saved.",
+      "saveFailed": "Could not save the count draft.",
+      "postFailed": "Could not post the count draft.",
+      "changed": "Someone else changed this draft. Your entries are still here; check them and save again.",
+      "undecided_one": "Cannot post yet: {{count, number}} line whose stock changed has not been decided.",
+      "undecided_other": "Cannot post yet: {{count, number}} lines whose stock changed have not been decided.",
+      "reloadFailed": "Could not reload the draft. Open it again before you continue.",
+      "reopened": "Count draft reopened.",
+      "discarded": "Count draft discarded."
+    },
+    "columns": {
+      "number": "Number",
+      "date": "Date",
+      "warehouse": "Warehouse",
+      "lines": "Lines",
+      "updatedBy": "Last changed by",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "allStatuses": "Draft and posted",
+    "tableLabel": "Count draft list",
+    "itemLabel": "count drafts",
+    "empty": {
+      "title": "No count drafts",
+      "description": "Enter counts under New stock count, then choose Save draft to continue later."
+    },
+    "discardDialog": {
+      "title": "Discard draft {{number}}?",
+      "message": "The draft can no longer be posted. Its counts stay stored and it can be reopened from the list with status Discarded."
     }
   }
 }
