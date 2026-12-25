@@ -292,5 +292,6 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Baris '{0}' tidak bisa ditautkan ke baris Sales Order karena surat jalan ini tidak berasal dari Sales Order.": "Line '{0}' cannot be linked to a Sales Order line because this Delivery Order was not made from a Sales Order.",
   "Baris Sales Order untuk '{0}' bukan milik Sales Order surat jalan ini.": "The Sales Order line for '{0}' does not belong to this Delivery Order's Sales Order.",
   "Barang baris '{0}' tidak sama dengan barang baris Sales Order yang dipilih.": "The item of line '{0}' does not match the item of the selected Sales Order line.",
-  "Sales Order punya {0} baris barang '{1}'. Pilih baris Sales Order untuk baris surat jalan ini.": "The Sales Order has {0} lines of item '{1}'. Choose the Sales Order line for this Delivery Order line.",
+  "Sales Order punya {0} baris barang '{1}'. Pilih baris Sales Order untuk baris surat jalan ini, atau buat surat jalan lain dari Sales Order.": "The Sales Order has {0} lines of item '{1}'. Choose the Sales Order line for this Delivery Order line, or create another Delivery Order from the Sales Order.",
+  "Sales Order punya {0} baris barang '{1}' dan baris surat jalan ini belum tertaut ke salah satunya. Batalkan surat jalan ini lalu buat ulang dari Sales Order.": "The Sales Order has {0} lines of item '{1}' and this Delivery Order line is not linked to one of them. Cancel this Delivery Order and create it again from the Sales Order.",
 };

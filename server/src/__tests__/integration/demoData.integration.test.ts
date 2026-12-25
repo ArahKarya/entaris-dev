@@ -108,6 +108,14 @@ d('demo data (exclusive mode)', () => {
       data: { userId: admin.id, action: 'CREATE', entityType: 'it-demo-wipe-keep', entityId: `${Date.now()}` },
     });
 
+    // Follow-ups logged on the demo's Inquiries and Customers while trying the app out.
+    const { createDemoApi } = await import('../../services/demoData/api');
+    const inquiry = await prisma.inquiry.findFirstOrThrow({ where: { partyId: { not: null } } });
+    const crm = createDemoApi();
+    await crm.post(admin, '/crm/activities', { inquiryId: inquiry.id, type: 'Telepon', summary: 'Tanya rencana order' });
+    await crm.post(admin, '/crm/activities', { partyId: inquiry.partyId, type: 'Kunjungan', summary: 'Kunjungan ke gudang' });
+    expect(await prisma.crmActivity.count()).toBe(2);
+
     // The demo's opening balances go with it, so does the cut-over date they fixed (E2-R11).
     await prisma.companySettings.updateMany({ where: { slug: 'default' }, data: { cutoverDate: new Date('2026-01-01') } });
     try {
@@ -119,6 +127,7 @@ d('demo data (exclusive mode)', () => {
     }
 
     expect(await findNonEmptyDataTables()).toEqual([]);
+    expect(await prisma.crmActivity.count()).toBe(0);
     expect(await prisma.party.count({ where: { isDummy: true } })).toBe(0);
     expect(await prisma.demoDataBatch.count()).toBe(0);
     expect(await prisma.auditLog.count({ where: { via: 'demo' } })).toBe(0);

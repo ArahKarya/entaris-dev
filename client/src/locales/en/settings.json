@@ -421,14 +421,14 @@
     },
     "demo": {
       "title": "Demo Data",
-      "description": "Fill every module (sales, purchasing, production, stock, fixed assets, cash & bank, payment requests, assets & maintenance, fleet, and sample AIRA conversations) with three months of sample transactions from a rice mill and distributor, created through the same app flows users go through. Only available while there are no transactions.",
+      "description": "Fill every module (sales, purchasing, production, stock, fixed assets, cash & bank, payment requests, assets & maintenance, fleet, and sample AIRA conversations) with three months of sample transactions from a rice mill and distributor, created through the same app flows users go through. Only available while there are no transactions or CRM activities.",
       "create": "Create Demo Data",
       "delete": "Delete Demo Data",
       "deleteLegacy": "Delete Old Dummy Data",
       "loading": "Loading demo data status...",
       "loadError": "The demo data status could not be loaded.",
-      "ready": "There are no transactions yet. Demo data is ready to be created.",
-      "blocked": "Transactions already exist, so demo data cannot be created. Demo data is only for companies that have not recorded transactions.",
+      "ready": "There are no transactions or CRM activities yet. Demo data is ready to be created.",
+      "blocked": "Transactions or CRM activities already exist, so demo data cannot be created. Demo data is only for companies that have recorded neither.",
       "legacy": "Old dummy data is still present. Delete it before creating the new demo data.",
       "running": "Creating: {{step}}",
       "progressLabel": "Demo data progress",
@@ -445,7 +445,7 @@
         "title": "Delete demo data?",
         "description": "Every transaction in every module will be emptied, including transactions you recorded after the demo data was created.",
         "items": {
-          "transactions": "All sales, purchasing, stock, journal, payment, approval, and EAM documents, and notifications since the demo data was created.",
+          "transactions": "All sales, purchasing, stock, journal, payment, approval, and EAM documents, plus CRM activities and notifications since the demo data was created.",
           "masters": "Partners, items, warehouses, and services the demo data created.",
           "kept": "Kept: users, roles, chart of accounts, system accounts, company settings, fiscal years, and masters you created yourself."
         },

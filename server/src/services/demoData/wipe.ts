@@ -14,7 +14,8 @@ export interface WipeResult {
 /**
  * Delete demo data in exclusive mode: empty every data table, delete the masters the demo created,
  * drop the demo's audit and notification rows, then reset the balances that were derived from the
- * transactions and clear the cut-over date. Settings, users, chart of accounts and pre-existing masters are kept.
+ * transactions and clear the cut-over date. Settings, users, chart of accounts, pre-existing masters
+ * and CRM activities logged before the demo started are kept.
  */
 export async function wipeDemoData(): Promise<WipeResult> {
   return prisma.$transaction(
@@ -22,9 +23,25 @@ export async function wipeDemoData(): Promise<WipeResult> {
       const batches = await tx.demoDataBatch.findMany({ select: { id: true, startedAt: true } });
       const since = batches.reduce<Date | null>((min, b) => (min && min < b.startedAt ? min : b.startedAt), null);
 
+      // Older versions let a demo start beside existing CRM activities. Those are real data on the
+      // user's own Customers, so they are put back after the TRUNCATE. A follow-up completed since the
+      // demo started is open again: logging an activity completes the due ones (createActivityInTx),
+      // and that activity is deleted here. One completed by hand reopens too; the row cannot tell.
+      const activitiesBeforeDemo = await tx.crmActivity.findMany({ where: since ? { createdAt: { lt: since } } : {} });
+
       // No CASCADE: if a table outside DATA_TABLES references one of them, Postgres refuses instead of
       // silently emptying a kept table.
       await tx.$executeRawUnsafe(`TRUNCATE TABLE ${DATA_TABLES.map((t) => `"${t}"`).join(', ')}`);
+      if (activitiesBeforeDemo.length) {
+        // Every Inquiry is gone: clear the link, as deleting one Inquiry does (ON DELETE SET NULL).
+        await tx.crmActivity.createMany({
+          data: activitiesBeforeDemo.map((a) => ({
+            ...a,
+            inquiryId: null,
+            followUpDoneAt: since && a.followUpDoneAt && a.followUpDoneAt >= since ? null : a.followUpDoneAt,
+          })),
+        });
+      }
 
       const masters: Record<string, number> = {};
       for (const table of DEMO_MASTER_TABLES) {

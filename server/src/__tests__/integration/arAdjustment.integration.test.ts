@@ -328,10 +328,6 @@ d('receivable adjustments: close small remainder (PR-8.P8)', () => {
       // In the app the posting committed long before the wipe; in this one rollback transaction its
       // deferred ledger checks are still pending, and TRUNCATE refuses a table with pending events.
       await tx.$executeRawUnsafe('SET CONSTRAINTS ALL IMMEDIATE');
-      // Known separate defect: crm_activities (kept) has a foreign key to inquiries (a data table),
-      // so the wipe's TRUNCATE without CASCADE is refused on any database with the CRM loose SQL.
-      // Dropped inside this rollback only, so the wipe itself runs here.
-      await tx.$executeRawUnsafe('ALTER TABLE crm_activities DROP CONSTRAINT IF EXISTS crm_activities_inquiry_id_fkey');
       const result = await wipeDemoData();
       expect(result.dataTables).toBeGreaterThan(0);
       expect(await tx.arAdjustment.count()).toBe(0);

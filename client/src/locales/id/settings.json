@@ -421,14 +421,14 @@
     },
     "demo": {
       "title": "Data Uji Coba",
-      "description": "Isi semua modul (penjualan, pembelian, produksi, stok, aset tetap, kas & bank, pengajuan pembayaran, aset & pemeliharaan, armada, dan contoh percakapan AIRA) dengan contoh transaksi tiga bulan terakhir dari pabrik beras dan distribusi, dibuat lewat alur aplikasi yang sama dengan pengguna. Hanya bisa dibuat saat belum ada transaksi.",
+      "description": "Isi semua modul (penjualan, pembelian, produksi, stok, aset tetap, kas & bank, pengajuan pembayaran, aset & pemeliharaan, armada, dan contoh percakapan AIRA) dengan contoh transaksi tiga bulan terakhir dari pabrik beras dan distribusi, dibuat lewat alur aplikasi yang sama dengan pengguna. Hanya bisa dibuat saat belum ada transaksi dan aktivitas CRM.",
       "create": "Buat Data Uji Coba",
       "delete": "Hapus Data Uji Coba",
       "deleteLegacy": "Hapus Data Dummy Lama",
       "loading": "Memuat status data uji coba...",
       "loadError": "Status data uji coba tidak bisa dimuat.",
-      "ready": "Belum ada transaksi. Data uji coba siap dibuat.",
-      "blocked": "Sudah ada transaksi, jadi data uji coba tidak bisa dibuat. Data uji coba hanya untuk perusahaan yang belum mencatat transaksi.",
+      "ready": "Belum ada transaksi dan aktivitas CRM. Data uji coba siap dibuat.",
+      "blocked": "Sudah ada transaksi atau aktivitas CRM, jadi data uji coba tidak bisa dibuat. Data uji coba hanya untuk perusahaan yang belum mencatat keduanya.",
       "legacy": "Data dummy versi lama masih ada. Hapus dulu sebelum membuat data uji coba yang baru.",
       "running": "Sedang membuat: {{step}}",
       "progressLabel": "Progres pembuatan data uji coba",
@@ -445,7 +445,7 @@
         "title": "Hapus data uji coba?",
         "description": "Semua transaksi di semua modul akan dikosongkan, termasuk transaksi yang Anda catat setelah data uji coba dibuat.",
         "items": {
-          "transactions": "Semua dokumen penjualan, pembelian, stok, jurnal, pembayaran, persetujuan, data EAM, dan notifikasi sejak data uji coba dibuat.",
+          "transactions": "Semua dokumen penjualan, pembelian, stok, jurnal, pembayaran, persetujuan, dan data EAM, serta aktivitas CRM dan notifikasi sejak data uji coba dibuat.",
           "masters": "Mitra, item, gudang, dan jasa yang dibuat data uji coba.",
           "kept": "Tetap disimpan: pengguna, peran, bagan akun, Akun Sistem, pengaturan perusahaan, tahun buku, dan master yang Anda buat sendiri."
         },
