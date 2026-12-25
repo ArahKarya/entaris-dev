@@ -1,6 +1,7 @@
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
+import { assertPdfInToolsets } from '../mcp/toolsetScope';
 import type { AuthRequest } from '../middleware/auth';
 import { handleRouteError } from '../utils/errors';
 import { checkAttachmentAccess, isAttachmentRefType } from '../services/attachmentAccess';
@@ -108,6 +109,7 @@ router.post('/pdf-link', async (req: AuthRequest, res: Response) => {
     if (!req.user || !(await mayLinkPdf(req.user, docType, docId))) {
       return res.status(403).json({ error: 'Akses ditolak: Tidak memiliki izin.' });
     }
+    await assertPdfInToolsets(req.user, docType);
     if (!PDF_DOCS[docType].path(encodeURIComponent(docId))) {
       return res.status(400).json({ error: `docId tidak valid untuk ${docType}. ${PDF_DOCS[docType].hint ?? ''}`.trim() });
     }

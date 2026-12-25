@@ -168,6 +168,35 @@ d('Level and toolsets of a token', () => {
     ran(await call('je_create', journal(w, 1_000)));
   }), 120_000);
 
+  it('a PDF and the search over everything stay inside the toolsets too', run(async (tx) => {
+    const w = await createPaymentFlowWorld(tx, Y);
+    const admin = await airaAdmin(tx, 'direct');
+    const invoice = await salesInvoice(tx, w, { day: DAY, amount: 50_000 });
+    const { invoiceNumber } = await tx.salesInvoice.findUniqueOrThrow({ where: { id: invoice.id } });
+    const pdf = async (token: McpToken, docType: string, docId: string) => (await mcp.call(token, 'doc_pdf_get', { docType, docId }, signed(admin))).body;
+    const find = async (token: McpToken, q: string) => (await mcp.call(token, 'search_global', { q }, signed(admin))).body;
+    const issued = (allowedToolsets: string[]) => issue(admin, { allowedUserIds: [admin.userId], allowedToolsets });
+
+    const sales = await issued(['penjualan', 'sistem']);
+    expect(await pdf(sales, 'sales_invoice', invoice.id)).toMatchObject({ ok: true, data: { url: expect.any(String) } });
+    for (const [docType, toolset] of [['report_balance_sheet', 'laporan'], ['purchase_invoice', 'pembelian'], ['payment_request', 'pengajuan-pembayaran']]) {
+      expect(await pdf(sales, docType, docType.startsWith('report') ? DAY : invoice.id)).toMatchObject({ ok: false, status: 403, error: expect.stringContaining(`toolset ${toolset}`), details: { code: 'TOKEN_TOOLSET' } });
+    }
+    const types = (body: { data: { type: string }[] }) => [...new Set(body.data.map((r) => r.type))];
+    expect(types(await find(sales, invoiceNumber))).toEqual(['sales']);
+    const { name } = await tx.party.findUniqueOrThrow({ where: { id: w.customerA.id } });
+    expect(types(await find(sales, name))).not.toContain('party');
+    expect(types(await find(await issued(['master-data', 'sistem']), name))).toEqual(['party']);
+    // Nothing to search is said, not shown as "no such document".
+    expect(await find(await issued(['sistem']), invoiceNumber)).toMatchObject({ ok: false, status: 403, details: { code: 'TOKEN_TOOLSET' } });
+
+    // A token without toolsets, and the person on the screen, get what their role gets.
+    const free = await issued([]);
+    expect(await pdf(free, 'report_balance_sheet', DAY)).toMatchObject({ ok: true });
+    expect(types(await find(free, name))).toContain('party');
+    expect((await mcp.api(admin, 'POST', '/attachments/pdf-link', { docType: 'report_balance_sheet', docId: DAY })).status).toBe(200);
+  }), 120_000);
+
   it('tools outside the chosen toolsets are refused on every path and not listed, reads included', run(async (tx) => {
     const w = await createPaymentFlowWorld(tx, Y);
     const admin = await airaAdmin(tx, 'direct');

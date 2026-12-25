@@ -59,6 +59,7 @@ import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
 import salesReturnsRouter from '../../routes/salesReturns';
+import searchRouter from '../../routes/search';
 import settingsRouter from '../../routes/settings';
 import stockOpnameRouter from '../../routes/stockOpname';
 import stockTransfersRouter from '../../routes/stockTransfers';
@@ -119,6 +120,7 @@ const ROUTES: readonly ApiMount[] = [
   ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],
   ['/system-accounts', requireWrite('settings'), systemAccountsRouter],
   ['/settings', open, settingsRouter],
+  ['/search', open, searchRouter],
   ['/sales-orders', requirePerm('sales_order'), salesOrdersRouter],
   ['/proforma-invoices', requirePerm('proforma_invoice'), proformaInvoicesRouter],
   ['/ga/maintenance', requirePerm('ga_maintenance'), maintenanceRouter],

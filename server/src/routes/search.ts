@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { searchScopeInToolsets } from '../mcp/toolsetScope';
 import type { AuthRequest } from '../middleware/auth';
 import { globalSearch } from '../services/globalSearch';
 import { can } from '../services/permissionService';
@@ -26,7 +27,7 @@ router.get('/', async (req: AuthRequest, res) => {
   try {
     const { userId, role } = req.user!;
     // Only search record types the caller may list through their own endpoints.
-    const scope = await resolveSearchScope((module) => can(role, module, 'view'));
+    const scope = await searchScopeInToolsets(req.user!, await resolveSearchScope((module) => can(role, module, 'view')));
     return res.json(await globalSearch({ userId, role }, scope, q, parseLimit(req.query.limit)));
   } catch (error) {
     return handleRouteError(res, error, 'GET /search', 'Gagal melakukan pencarian.');
