@@ -30,8 +30,8 @@ import { isUncertainFailure, pendingApproval, queueToolCall, forwardedRequestOf 
 import { requestNow } from './requestFate';
 import { formatHandlerResult, type AgentResult, rowsIn } from './resultFormat';
 import { neutralizeDeep } from './resultSource';
-import { RESULT_KEPT_DAYS } from './callRetention';
-import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor, approvedTwinWarning, replacedBy, sameRequestMessage } from './retry';
+import { isEmptied, RESULT_KEPT_DAYS } from './callRetention';
+import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, heldTwinWarning, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor, approvedTwinWarning, replacedBy, sameRequestMessage } from './retry';
 import { allowedToolsFor, asksDocumentApproval, decideCall, describedToolsFor, isGroupLimited, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 import { closeBeforeRun, reopenAfterRefusal, replaceLate } from './replaceCall';
 import { takesReplaces } from './schema';
@@ -373,7 +373,7 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
   if (claim.kind === 'inflight') {
     return { result: errorResult('Panggilan dengan idempotencyKey ini sedang diproses. Coba lagi sebentar.'), decision: 'error', httpStatus: 409, error: 'idempotency_inflight' };
   }
-  let stored = claim.row.resultJson as Record<string, unknown> | null;
+  let stored = isEmptied(claim.row.resultJson) ? null : claim.row.resultJson as Record<string, unknown>;
   if (claim.kind === 'unknown') {
     const fate = await fateOf(claim.row, args);
     if (fate.kind === 'running') {
@@ -389,7 +389,7 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
   }
   // Once the stored answer is gone (mcp/callRetention.ts), the request itself tells whose press it waited for.
   const mayBeOwn = stored ? stored.konfirmasi_sendiri === true : claim.row.decision === 'queued';
-  let known = stored ?? (await forgottenAnswer(claim.row));
+  let known = stored ?? { ...(await forgottenAnswer(claim.row)), ...replacedBy(claim.row.resultJson) };
   if (replaces && known.menggantikan !== replaces) {
     const first = typeof known.approvalId === 'string' ? known.approvalId : claim.row.approvalId;
     try {

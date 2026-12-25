@@ -4,12 +4,13 @@
 
 import { prisma } from '../lib/prisma';
 import { decideApproval } from '../services/approvalDecision';
+import { stillWaiting } from '../services/approvalOrigin';
 import type { TokenPayload } from '../utils/auth';
 
 /** Waiting requests per token id; a token without any is left out. */
-export async function waitingRequestsByToken(tokenIds: string[]): Promise<Map<string, number>> {
+export async function waitingRequestsByToken(tokenIds: string[], now: Date = new Date()): Promise<Map<string, number>> {
   if (tokenIds.length === 0) return new Map();
-  const counts = await prisma.approvalRequest.groupBy({ by: ['mcpTokenId'], where: { status: 'Pending', mcpTokenId: { in: tokenIds } }, _count: { _all: true } });
+  const counts = await prisma.approvalRequest.groupBy({ by: ['mcpTokenId'], where: { ...stillWaiting(now), mcpTokenId: { in: tokenIds } }, _count: { _all: true } });
   return new Map(counts.map((c) => [c.mcpTokenId!, c._count._all]));
 }
 
@@ -21,7 +22,7 @@ export interface RejectedRequests {
 
 /** Rejects them one by one as this person, under the rules of any rejection (services/approvalAuthority.ts). */
 export async function rejectRequestsOfToken(token: { id: string; name: string }, session: TokenPayload): Promise<RejectedRequests> {
-  const waiting = await prisma.approvalRequest.findMany({ where: { status: 'Pending', mcpTokenId: token.id }, orderBy: { createdAt: 'asc' }, select: { id: true } });
+  const waiting = await prisma.approvalRequest.findMany({ where: { ...stillWaiting(new Date()), mcpTokenId: token.id }, orderBy: { createdAt: 'asc' }, select: { id: true } });
   const failed: RejectedRequests['failed'] = [];
   for (const { id } of waiting) {
     const done = await decideApproval({ requestId: id, action: 'reject', actorUserId: session.userId, via: session.via, note: `Token AIRA "${token.name}" dicabut.` });

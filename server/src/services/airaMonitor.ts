@@ -12,6 +12,7 @@ import { POSTED } from '../mcp/postedFacts';
 import { registryState, type RegistryState } from '../mcp/readiness';
 import { addDays, businessDayOf, businessToday, daysBetween, startOfBusinessDay } from '../utils/businessDate';
 import { dayText } from './airaControlText';
+import { FROM_AGENT, stillWaiting } from './approvalOrigin';
 import { pdfBundlePath } from './documentPdf';
 import { notifyUsers } from './notificationService';
 import { activeSuperAdminIds } from './superAdmins';
@@ -66,7 +67,7 @@ function expiringTokens(now: Date): Promise<AiraMonitor['expiringTokens']> {
 /** Everything the status card shows. */
 export async function readAiraMonitor(now: Date): Promise<AiraMonitor> {
   // An AIRA request, or a request for a document that an agent's call made.
-  const waiting: Prisma.ApprovalRequestWhereInput = { status: 'Pending', OR: [{ via: 'mcp' }, { documentType: { startsWith: AI_TOOL_DOC_PREFIX } }] };
+  const waiting: Prisma.ApprovalRequestWhereInput = { ...stillWaiting(now), OR: FROM_AGENT };
   const [count, oldest, needsCheck, uncertain] = await Promise.all([
     prisma.approvalRequest.count({ where: waiting }),
     prisma.approvalRequest.findFirst({ where: waiting, orderBy: { createdAt: 'asc' }, select: { id: true, createdAt: true } }),

@@ -23,7 +23,7 @@ export const AIRA_PENDING_LIMIT = 'AIRA_PENDING_LIMIT';
 /** An ai_tool request always comes from an agent, also one made before the origin was recorded. */
 export const isFromAgent = (r: Pick<ApprovalRequest, 'via' | 'documentType'>): boolean => r.via === 'mcp' || isAiToolDocumentType(r.documentType);
 /** The same, as a filter. */
-const FROM_AGENT = [{ via: 'mcp' }, { documentType: { startsWith: AI_TOOL_DOC_PREFIX } }] satisfies Prisma.ApprovalRequestWhereInput[];
+export const FROM_AGENT = [{ via: 'mcp' }, { documentType: { startsWith: AI_TOOL_DOC_PREFIX } }] satisfies Prisma.ApprovalRequestWhereInput[];
 
 /** Added after the requester's name in the notification of a document. */
 export const viaAiraNote = (session: Pick<RequestSession, 'via'> | undefined): string => (session?.via === 'mcp' ? ' (diajukan lewat AIRA)' : '');
@@ -48,16 +48,16 @@ export async function assertSameScheduleMaker(db: Pick<Tx, 'mcpToken'>, session:
   throw new BusinessError('Ini dibuat jadwal milik orang lain, jadi hanya jadwal buatan orang itu yang bisa mengubah atau mengajukannya. Jangan membuat salinannya; beri tahu pembuat jadwalnya.', SCHEDULE_OTHER_MAKER, 409);
 }
 
+/** Pending requests somebody can still act on: one whose time to press has passed waits for nobody (confirm_mode, mcp/ownConfirm.ts). */
+export const stillWaiting = (now: Date) => ({ status: 'Pending', AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }] }) satisfies Prisma.ApprovalRequestWhereInput;
+
 async function assertRoomForRequest(tx: Tx, requestedBy: string, now: Date): Promise<void> {
   const { on, readable } = await readAiraSwitches(tx);
   if (!readable) throw new BusinessError(AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_GUARDS_UNREADABLE, 409);
   if (!on.has('batas_pending')) return;
   // Two requests at once take turns; the count is a statement of its own, so it sees the first one.
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('aira_batas_pending'), hashtext(${requestedBy}))`;
-  // One whose time to press has passed waits for nobody (confirm_mode, mcp/ownConfirm.ts).
-  const waiting = await tx.approvalRequest.count({
-    where: { requestedBy, status: 'Pending', AND: [{ OR: FROM_AGENT }, { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }] },
-  });
+  const waiting = await tx.approvalRequest.count({ where: { ...stillWaiting(now), requestedBy, OR: FROM_AGENT } });
   if (waiting < PENDING_LIMIT) return;
   throw new BusinessError(
     `Tidak diajukan: Admin menyalakan pengaman "${AIRA_SWITCHES.batas_pending.name}", dan ${waiting} permintaan lewat AIRA masih menunggu keputusan. Ajukan lagi sesudah ada yang diputus di menu Persetujuan.`,

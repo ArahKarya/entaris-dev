@@ -132,6 +132,36 @@ d('Monitoring of the AIRA layer', () => {
     expect((await mcp.call(token, 'party_create', { ...party('lain'), idempotencyKey: 'buat-1' })).body.code).toBe('IDEMPOTENCY_KEY_REUSED');
   }), 60_000);
 
+  it('a repeat that replaced a request is still a repeat once its answer is emptied', world(async ({ tx, admin, token }) => {
+    const { id } = await tx.approvalRequest.create({ data: { documentType: 'ai_tool:party_create', requestedBy: admin.userId, payload: { tool: 'party_create', args: {} } } });
+    const create = { ...party('baru'), idempotencyKey: 'ganti-1', menggantikan: id };
+    const first = (await mcp.call(token, 'party_create', create)).body;
+    expect(first).toMatchObject({ ok: true, status: 201, menggantikan: id });
+    vi.setSystemTime(Date.now() + 8 * DAY_MS);
+    expect((await purgeCallHistory(new Date())).emptied).toBe(1);
+    expect(await purgeCallHistory(new Date())).toEqual({ emptied: 0, deleted: 0 });
+    expect((await tx.mcpCallLog.findFirstOrThrow({ where: { idempotencyKey: { endsWith: 'ganti-1' } } })).resultJson).toEqual({ menggantikan: id });
+    expect((await mcp.call(token, 'party_create', create)).body).toMatchObject({
+      ok: true, status: 201, replayed: true, menggantikan: id, data: { id: first.data.id }, keterangan: expect.stringContaining('tidak dijalankan lagi'),
+    });
+    expect(await tx.party.count({ where: { name: create.name } })).toBe(1);
+  }), 60_000);
+
+  it('a request whose time to press has passed waits for nobody: not on the card, not when its token is revoked', world(async ({ tx, admin, token }) => {
+    const press = (expiresAt: Date) => tx.approvalRequest.create({ data: {
+      documentType: 'ai_tool:pay_record', requestedBy: admin.userId, via: 'mcp', mcpTokenId: token.id, confirmMode: 'self', payload: { tool: 'pay_record', args: {} }, createdAt: wib('01 09:00'), expiresAt,
+    } });
+    const lapsed = await press(wib('02 09:00'));
+    const pending = async () => (await mcp.api(admin, 'GET', '/ai/mcp/monitor')).body.pending;
+    const offered = async () => (await mcp.api(admin, 'GET', '/ai/mcp/tokens')).body.find((t: { id: string }) => t.id === token.id).waitingRequests;
+    expect([await pending(), await offered()]).toEqual([{ count: 0, oldest: null }, 0]);
+    const live = await press(wib('11 09:00'));
+    expect([await pending(), await offered()]).toMatchObject([{ count: 1, oldest: { id: live.id } }, 1]);
+    const { body } = await mcp.api(admin, 'POST', `/ai/mcp/tokens/${token.id}/revoke`, { rejectRequests: true });
+    expect(body.requests.rejected + body.requests.failed.length).toBe(1);
+    expect((await tx.approvalRequest.findUniqueOrThrow({ where: { id: lapsed.id } })).status).toBe('Pending');
+  }), 60_000);
+
   it('a call that only asked for approval of a document is never repeated as carried out', world(async ({ tx }) => {
     const w = await createPaymentFlowWorld(tx, Y);
     const clerk = await airaAccountant(tx, 'direct');
