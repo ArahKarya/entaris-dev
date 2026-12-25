@@ -102,7 +102,8 @@ async function applyBaseline(tx: Tx, check: CloseCheck, found: CloseCheckItem[])
   });
 }
 
-async function runCheck(tx: Tx, check: CloseCheck, fy: CloseCheckYear): Promise<CloseCheckResult> {
+/** One check with its baseline applied; the month-end check (services/monthEndCheck.ts) runs its months through it too. */
+export async function runCloseCheck(tx: Tx, check: CloseCheck, fy: CloseCheckYear): Promise<CloseCheckResult> {
   const outcome = await check.run(tx, fy);
   const items = await applyBaseline(tx, check, outcome.items);
   const baselined = items.filter((i) => i.baselined);
@@ -118,6 +119,11 @@ async function runCheck(tx: Tx, check: CloseCheck, fy: CloseCheckYear): Promise<
   };
 }
 
+/** How many checks of a severity fail. */
+export function failingChecks(checks: readonly CloseCheckResult[], severity: CloseCheckSeverity): number {
+  return checks.filter((c) => c.severity === severity && c.status === 'fail').length;
+}
+
 /**
  * Runs every registered check for `fy` in order, in the caller's transaction. Read-only; the close
  * calls it after FOR UPDATE on the year row, so nothing it counts can change before the close commits.
@@ -128,14 +134,13 @@ export async function runCloseChecklist(
 ): Promise<CloseChecklist> {
   const year = closeCheckYear(fy);
   const checks: CloseCheckResult[] = [];
-  for (const check of registry) checks.push(await runCheck(tx, check, year));
-  const failing = (severity: CloseCheckSeverity) => checks.filter((c) => c.severity === severity && c.status === 'fail').length;
-  const blocking = failing('block');
+  for (const check of registry) checks.push(await runCloseCheck(tx, check, year));
+  const blocking = failingChecks(checks, 'block');
   return {
     fiscalYear: { id: fy.id, name: fy.name, startDay: year.startDay, endDay: year.endDay, isClosed: fy.isClosed },
     canClose: !fy.isClosed && blocking === 0,
     blocking,
-    warnings: failing('warn'),
+    warnings: failingChecks(checks, 'warn'),
     checks,
   };
 }

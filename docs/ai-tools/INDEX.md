@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **551** tool (read 253 · write 173 · critical 125); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **552** tool (read 254 · write 173 · critical 125); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
@@ -12,7 +12,7 @@ Total **551** tool (read 253 · write 173 · critical 125); semuanya aktif secar
 | [Pembelian](pembelian.md) | 38 | 18 | 5 | 15 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
 | [Persediaan](persediaan.md) | 43 | 23 | 10 | 10 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
-| [Akuntansi](akuntansi.md) | 45 | 19 | 6 | 20 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
+| [Akuntansi](akuntansi.md) | 46 | 20 | 6 | 20 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
 | [Kas & Bank](kas-bank.md) | 44 | 18 | 16 | 10 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
 | [Aset & Umum (EAM)](aset-umum.md) | 141 | 49 | 68 | 24 | Aset, kendaraan, gedung, equipment, maintenance, dokumen legal, inventaris umum, MR. |
 | [Pengajuan Pembayaran](pengajuan-pembayaran.md) | 33 | 10 | 11 | 12 | Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM. |
@@ -124,6 +124,7 @@ Total **551** tool (read 253 · write 173 · critical 125); semuanya aktif secar
 | [`fy_close_checklist`](akuntansi.md#fy_close_checklist) | akuntansi | read | - | Admin, Accountant | `GET /api/fiscal-years/:id/close-checklist` |
 | [`fy_create`](akuntansi.md#fy_create) | akuntansi | write | tidak | Admin | `POST /api/fiscal-years` |
 | [`fy_list`](akuntansi.md#fy_list) | akuntansi | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/fiscal-years` |
+| [`fy_month_check`](akuntansi.md#fy_month_check) | akuntansi | read | - | Admin, Accountant | `GET /api/fiscal-years/month-check` |
 | [`fy_reopen`](akuntansi.md#fy_reopen) | akuntansi | critical | tidak | Admin | `POST /api/fiscal-years/:id/reopen` |
 | [`ga_asset_bulk_delete`](aset-umum.md#ga_asset_bulk_delete) | aset-umum | critical | tidak | Admin | `POST /api/ga/assets/bulk/delete` |
 | [`ga_asset_bulk_update`](aset-umum.md#ga_asset_bulk_update) | aset-umum | write | tidak | Admin | `PATCH /api/ga/assets/bulk/update` |

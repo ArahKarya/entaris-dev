@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { AuthRequest, requireCap } from '../middleware/auth';
+import { AuthRequest, requireCap, requirePerm } from '../middleware/auth';
 import { humanOnlyWhen } from '../middleware/humanOnly';
 import { validateBody } from '../utils/validate';
 import { CreateFiscalYearSchema, ReopenFiscalYearSchema } from '../utils/schemas';
@@ -15,6 +15,9 @@ import { sourceKeys } from '../services/ledger/journalSource';
 import { closeJournalPredicate } from '../services/ledger/closeJournals';
 import { postJournal } from '../services/ledger/postJournal';
 import { CloseChecklistFailedError, assertCloseChecklistPasses, runCloseChecklist } from '../services/fiscalYearClose';
+import { runMonthEndCheck } from '../services/monthEndCheck';
+import { firstString } from '../utils/listQuery';
+import { businessToday } from '../utils/businessDate';
 import { ACCOUNT_MAPPING_MISSING, SYSTEM_ACCOUNT_ROLES, type SystemAccountRole } from '../types/systemAccounts';
 import { logger } from '../lib/logger';
 
@@ -129,6 +132,22 @@ router.get('/:id/close-checklist', requireCap('doc.cancel'), async (req, res) =>
     return res.json(checklist);
   } catch (error) {
     return handleRouteError(res, error, 'GET /fiscal-years/:id/close-checklist', 'Gagal memuat daftar cek tutup buku.');
+  }
+});
+
+// GET /api/fiscal-years/month-check?month=YYYY-MM[&check=<id>]: what is still open in one month. Reads one
+// snapshot and locks nothing. It needs doc.cancel like the year's checklist, and journal view, as its AIRA
+// tool does: it also lists bank balances, unbilled purchases per Supplier and colleagues' claims.
+router.get('/month-check', requirePerm('journal'), requireCap('doc.cancel'), async (req, res) => {
+  try {
+    const input = { month: firstString(req.query.month) ?? '', checkId: firstString(req.query.check), today: businessToday() };
+    const result = await prisma.$transaction(
+      (tx: Prisma.TransactionClient) => runMonthEndCheck(tx, input),
+      { timeout: 45000, isolationLevel: 'RepeatableRead' },
+    );
+    return res.json(result);
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /fiscal-years/month-check', 'Gagal memuat cek akhir bulan.');
   }
 });
 

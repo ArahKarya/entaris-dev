@@ -13,6 +13,7 @@ vi.mock('../../lib/prisma', () => ({
   },
 }));
 vi.mock('../../middleware/auth', () => ({
+  requirePerm: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   requireCap: () => (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 

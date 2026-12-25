@@ -66,6 +66,35 @@ function activeCte(accountIds: string[], range: { gte: Date; lt: Date }, documen
     SELECT d.party_id FROM (${documents}) d WHERE d.party_id IS NOT NULL`;
 }
 
+type Range = { gte: Date; lt: Date };
+
+/** The subledgers of this file, by the role of their accounts. */
+export type PartySubledger = 'AR' | 'AP' | 'CUSTOMER_DEPOSIT';
+
+/** Parties with a document of the subledger dated in the range (see each finder). */
+const ACTIVE_DOCUMENTS: Readonly<Record<PartySubledger, (range: Range) => Prisma.Sql>> = {
+  AR: ({ gte, lt }) => Prisma.sql`
+        SELECT party_id FROM sales_invoices
+         WHERE status NOT IN ('Draft', 'Cancelled') AND date >= ${gte} AND date < ${lt}`,
+  AP: ({ gte, lt }) => Prisma.sql`
+        SELECT party_id FROM purchase_invoices
+         WHERE status NOT IN ('Draft', 'Cancelled') AND date >= ${gte} AND date < ${lt}`,
+  CUSTOMER_DEPOSIT: ({ gte, lt }) => Prisma.sql`
+        SELECT party_id FROM payments
+         WHERE payment_type = 'CustomerDeposit' AND status = 'Submitted' AND date >= ${gte} AND date < ${lt}
+        UNION
+        SELECT pay.party_id FROM customer_deposit_applications cda
+          JOIN payments pay ON pay.id = cda.deposit_payment_id
+         WHERE cda.is_cancelled = false AND cda.applied_at >= ${gte} AND cda.applied_at < ${lt}`,
+};
+
+/** The parties a year-scoped run of the subledger looks at: a ledger row or a document dated in `range`. */
+export async function activePartyIds(tx: Tx, subledger: PartySubledger, accountIds: string[], range: Range): Promise<Set<string>> {
+  if (accountIds.length === 0) return new Set();
+  const rows = await tx.$queryRaw<{ party_id: string }[]>(activeCte(accountIds, range, ACTIVE_DOCUMENTS[subledger](range)));
+  return new Set(rows.map((r) => r.party_id));
+}
+
 /**
  * Ledger sum per party on `accountIds`, signed by `sign` (debit - credit or credit - debit). In a
  * year-scoped run it reads the `active` CTE. Also used by the purchase checks
@@ -161,11 +190,7 @@ export async function findArSubledgerDiffs(tx: Tx, scope: SubledgerScope = {}): 
       LEFT JOIN (${manualPartyAdjustmentSql(accountIds, ADJUSTMENT_SIGN.AR)}) adj ON adj.party_id = p.id
      WHERE inv.party_id IS NOT NULL OR adj.party_id IS NOT NULL
         OR (p."partyType" IN ('Customer', 'Both') AND (p.opening_outstanding - p.opening_payable) <> 0)`;
-  const active = scope.fiscalYear
-    ? activeCte(accountIds, scope.fiscalYear, Prisma.sql`
-        SELECT party_id FROM sales_invoices
-         WHERE status NOT IN ('Draft', 'Cancelled') AND date >= ${scope.fiscalYear.gte} AND date < ${scope.fiscalYear.lt}`)
-    : null;
+  const active = scope.fiscalYear ? activeCte(accountIds, scope.fiscalYear, ACTIVE_DOCUMENTS.AR(scope.fiscalYear)) : null;
   return subledgerDiffs(tx, gl, sub, scope, active);
 }
 
@@ -198,11 +223,7 @@ export async function findApSubledgerDiffs(tx: Tx, scope: SubledgerScope = {}): 
       ) inv ON inv.party_id = p.id
       LEFT JOIN (${manualPartyAdjustmentSql(accountIds, ADJUSTMENT_SIGN.AP)}) adj ON adj.party_id = p.id
      WHERE inv.party_id IS NOT NULL OR adj.party_id IS NOT NULL OR ${opening} <> 0`;
-  const active = scope.fiscalYear
-    ? activeCte(accountIds, scope.fiscalYear, Prisma.sql`
-        SELECT party_id FROM purchase_invoices
-         WHERE status NOT IN ('Draft', 'Cancelled') AND date >= ${scope.fiscalYear.gte} AND date < ${scope.fiscalYear.lt}`)
-    : null;
+  const active = scope.fiscalYear ? activeCte(accountIds, scope.fiscalYear, ACTIVE_DOCUMENTS.AP(scope.fiscalYear)) : null;
   return subledgerDiffs(tx, gl, sub, scope, active);
 }
 
@@ -232,17 +253,33 @@ export async function findCustomerDepositDiffs(tx: Tx, scope: SubledgerScope = {
   if (accountIds.length === 0 || scope.partyIds?.length === 0) return [];
   const gl = partyLedgerSql(accountIds, Prisma.sql`ale.credit - ale.debit`, scope);
   const sub = customerDepositLeftSql;
-  const range = scope.fiscalYear;
-  const active = range
-    ? activeCte(accountIds, range, Prisma.sql`
-        SELECT party_id FROM payments
-         WHERE payment_type = 'CustomerDeposit' AND status = 'Submitted' AND date >= ${range.gte} AND date < ${range.lt}
-        UNION
-        SELECT pay.party_id FROM customer_deposit_applications cda
-          JOIN payments pay ON pay.id = cda.deposit_payment_id
-         WHERE cda.is_cancelled = false AND cda.applied_at >= ${range.gte} AND cda.applied_at < ${range.lt}`)
-    : null;
+  const active = scope.fiscalYear ? activeCte(accountIds, scope.fiscalYear, ACTIVE_DOCUMENTS.CUSTOMER_DEPOSIT(scope.fiscalYear)) : null;
   return subledgerDiffs(tx, gl, sub, scope, active);
+}
+
+/**
+ * What was left of each party's Submitted Customer deposits before `lt`: the deposits, applications and
+ * refunds dated before it. An old refund without a Payment row has no date and counts as before.
+ */
+export async function customerDepositLeftBefore(tx: Tx, lt: Date): Promise<Map<string, Prisma.Decimal>> {
+  const rows = await tx.$queryRaw<{ party_id: string; amount: string }[]>`
+    SELECT pay.party_id, SUM(pay.amount - COALESCE(app.applied, 0) - (pay.refunded_amount - COALESCE(later.refunded, 0)))::text AS amount
+      FROM payments pay
+      LEFT JOIN (
+        SELECT deposit_payment_id, SUM(applied_amount) AS applied
+          FROM customer_deposit_applications
+         WHERE is_cancelled = false AND applied_at < ${lt}
+         GROUP BY deposit_payment_id
+      ) app ON app.deposit_payment_id = pay.id
+      LEFT JOIN (
+        SELECT source_payment_id, SUM(amount) AS refunded
+          FROM payments
+         WHERE payment_type = 'CustomerDepositRefund' AND status = 'Submitted' AND date >= ${lt}
+         GROUP BY source_payment_id
+      ) later ON later.source_payment_id = pay.id
+     WHERE pay.payment_type = 'CustomerDeposit' AND pay.status = 'Submitted' AND pay.date < ${lt}
+     GROUP BY pay.party_id`;
+  return new Map(rows.map((r) => [r.party_id, new Prisma.Decimal(r.amount)]));
 }
 
 export interface DepositCounterDiff {
