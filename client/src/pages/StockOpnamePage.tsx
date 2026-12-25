@@ -1,8 +1,9 @@
 /**
- * Stock opname (/stock-opname); detail and count form are URL-addressable (?opname=<id> | ?opname=new).
+ * Stock opname (/stock-opname); detail and count form are URL-addressable (?opname=<id> | ?opname=new),
+ * and so are the drafts (?tab=drafts, ?tab=drafts&draft=<id>).
  * No KPI cards: the endpoint has no /summary and page-subset KPIs mislead.
  */
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -13,9 +14,10 @@ import api from '@/lib/api';
 import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
 import { can, cap } from '@/lib/permissions';
-import { useListState } from '@/hooks/useListState';
+import { LIST_PARAM, useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   ComboboxFilter,
   ConfirmDialog,
@@ -30,6 +32,8 @@ import {
 } from '@/components/shared';
 import { StockOpnameDetailView } from '@/components/stock-opname/StockOpnameDetailView';
 import { StockOpnameCountForm } from '@/components/stock-opname/StockOpnameCountForm';
+import { OpnameDraftForm } from '@/components/stock-opname/OpnameDraftForm';
+import { OpnameDraftList } from '@/components/stock-opname/OpnameDraftList';
 
 type Num = string | number;
 
@@ -59,7 +63,12 @@ interface StockOpnameRow {
 const ENDPOINT = '/stock-opname';
 const DETAIL_PARAM = 'opname';
 const NEW_VALUE = 'new';
+const DRAFT_PARAM = 'draft';
+const TAB_PARAM = 'tab';
+const DRAFTS_TAB = 'drafts';
 const FILTER_KEYS = ['status', 'warehouseId', 'startDate', 'endDate'] as const;
+/** Params of the active tab's list, cleared on a tab switch. */
+const LIST_KEYS = [...Object.values(LIST_PARAM), ...FILTER_KEYS];
 const STATUS_FILTER = statusOptions(['Submitted', 'Cancelled'], 'stock_opname');
 
 const withUnit = (label: string) => (
@@ -86,17 +95,32 @@ export function StockOpnamePage() {
   const creating = detailParam === NEW_VALUE && canEdit;
   const selectedId = detailParam && detailParam !== NEW_VALUE ? detailParam : null;
 
-  const setDetail = (value: string | null) =>
+  const draftId = searchParams.get(DRAFT_PARAM);
+  const tab = searchParams.get(TAB_PARAM) === DRAFTS_TAB ? DRAFTS_TAB : 'counts';
+  const listing = !creating && !selectedId && !draftId;
+
+  const setParam = (key: string, value: string | null) =>
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      if (value) next.set(DETAIL_PARAM, value);
-      else next.delete(DETAIL_PARAM);
+      if (value) next.set(key, value);
+      else next.delete(key);
       return next;
     });
+  const setDetail = (value: string | null) => setParam(DETAIL_PARAM, value);
+  const changeTab = (next: string) =>
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      for (const key of [...LIST_KEYS, TAB_PARAM]) params.delete(key);
+      if (next === DRAFTS_TAB) params.set(TAB_PARAM, DRAFTS_TAB);
+      return params;
+    });
+  // Stable, because the columns of the draft list depend on it.
+  const openDraft = useCallback((id: string) => setSearchParams({ [TAB_PARAM]: DRAFTS_TAB, [DRAFT_PARAM]: id }), [setSearchParams]);
 
   const listHref = useMemo(() => {
     const next = new URLSearchParams(searchParams);
     next.delete(DETAIL_PARAM);
+    next.delete(DRAFT_PARAM);
     const qs = next.toString();
     return qs ? `/stock-opname?${qs}` : '/stock-opname';
   }, [searchParams]);
@@ -115,14 +139,14 @@ export function StockOpnamePage() {
     queryKey: ['stock-opname', 'list', list.params],
     queryFn: async () => (await api.get<Paginated<StockOpnameRow>>(ENDPOINT, { params: list.params })).data,
     placeholderData: keepPreviousData,
-    enabled: !creating && !selectedId,
+    enabled: listing && tab !== DRAFTS_TAB,
   });
 
   const warehousesQuery = useQuery({
     queryKey: ['warehouses', 'filter-options'],
     queryFn: async () => (await api.get<{ data: WarehouseRef[] }>('/warehouses')).data.data,
     staleTime: 5 * 60_000,
-    enabled: !creating && !selectedId,
+    enabled: listing,
   });
   const warehouseOptions = useMemo(
     () => (warehousesQuery.data ?? []).map((w) => ({ value: w.id, label: w.name, hint: w.code })),
@@ -276,6 +300,27 @@ export function StockOpnamePage() {
           setDetail(null);
           invalidateAfterChange();
         }}
+        onDraft={(id) => {
+          openDraft(id);
+          invalidateAfterChange();
+        }}
+      />
+    );
+  }
+
+  if (draftId) {
+    return (
+      <OpnameDraftForm
+        key={draftId}
+        id={draftId}
+        breadcrumb={breadcrumb}
+        canEdit={canEdit}
+        onBack={() => setParam(DRAFT_PARAM, null)}
+        onChanged={invalidateAfterChange}
+        onPosted={(opnameId) => {
+          setSearchParams({ [DETAIL_PARAM]: opnameId }, { replace: true });
+          invalidateAfterChange();
+        }}
       />
     );
   }
@@ -292,7 +337,8 @@ export function StockOpnamePage() {
   const openCreate = () => setDetail(NEW_VALUE);
 
   return (
-    <div className="space-y-5 pb-8">
+    // Manual activation: see DeliveryOrders.tsx (one history entry per switch).
+    <Tabs value={tab} onValueChange={changeTab} activationMode="manual" className="space-y-5 pb-8">
       <PageHeader
         title={t('stockOpnamePage.title')}
         description={t('stockOpnamePage.description')}
@@ -304,9 +350,23 @@ export function StockOpnamePage() {
             </Button>
           )
         }
-      />
+      >
+        <TabsList variant="underline" aria-label={t('stockOpnamePage.tabs.label')}>
+          <TabsTrigger value="counts">{t('stockOpnamePage.tabs.counts')}</TabsTrigger>
+          <TabsTrigger value={DRAFTS_TAB}>{t('stockOpnamePage.tabs.drafts')}</TabsTrigger>
+        </TabsList>
+      </PageHeader>
 
-      <div className="space-y-3">
+      <TabsContent value={DRAFTS_TAB} className="mt-0">
+        <OpnameDraftList
+          canEdit={canEdit}
+          warehouses={{ options: warehouseOptions, loading: warehousesQuery.isLoading }}
+          onOpen={openDraft}
+          onChanged={() => void queryClient.invalidateQueries({ queryKey: ['stock-opname'] })}
+        />
+      </TabsContent>
+
+      <TabsContent value="counts" className="mt-0 space-y-3">
         <FilterBar
           list={list}
           searchLabel={t('stockOpnamePage.filters.searchLabel')}
@@ -351,9 +411,9 @@ export function StockOpnamePage() {
             ) : undefined,
           }}
         />
-      </div>
+      </TabsContent>
 
       {cancelDialog}
-    </div>
+    </Tabs>
   );
 }

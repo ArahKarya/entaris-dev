@@ -367,6 +367,26 @@ d('agents over /mcp', () => {
     });
   }, TIMEOUT);
 
+  it('says that lines came in through AIRA, not when an agent only confirmed a count or changed the notes', async () => {
+    await inWorld(async (tx, w) => {
+      const person = await airaAccountant(tx, 'direct');
+      const token = await mcpToken(person);
+      const ran = async (tool: string, args: Record<string, unknown>) => {
+        const answer = await mcp.call(token, tool, args);
+        expect(answer.body, answer.text).toMatchObject({ ok: true });
+        return answer.body.data;
+      };
+      const flags = async (id: string) => [(await read(id)).body.lewatAira, (await list({ warehouseId: w.warehouseA.id })).body.data[0].lewatAira];
+      const { body: draft } = await save(w, w.warehouseA.id, [line(w.item.id, 990, 1_000)]);
+      await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 50, avg: 6_000, day: day('03-15') });
+      await ran('opn_draft_recheck', { id: draft.id, versi: 1, items: [{ itemId: w.item.id, systemStock: 1_050 }] });
+      await ran('opn_draft_update', { id: draft.id, versi: 2, notes: 'shift pagi' });
+      expect(await flags(draft.id)).toEqual([false, false]);
+      await ran('opn_draft_update', { id: draft.id, versi: 3, items: [line(w.others[0].id, 4)] });
+      expect(await flags(draft.id)).toEqual([true, true]);
+    });
+  }, TIMEOUT);
+
   it('a read-only agent reads drafts and writes none', async () => {
     await inWorld(async (tx, w) => {
       const { body: draft } = await save(w, w.warehouseA.id, [line(w.item.id, 990, 1_000)]);

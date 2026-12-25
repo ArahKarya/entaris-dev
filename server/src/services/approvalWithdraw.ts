@@ -26,6 +26,9 @@ const REPLACED_NOTE = 'Diganti pengajunya dengan yang baru.';
 /** `notes` once the call in its place was surely refused: closed, but it may still be replaced. */
 const REPLACEMENT_REFUSED_NOTE = 'Ditarik untuk diganti, tetapi panggilan penggantinya ditolak.';
 
+/** Another request or call took the place of this one: it may still wait, or be recorded already. */
+export const wasReplaced = ({ status, notes }: Pick<ApprovalRequest, 'status' | 'notes'>): boolean => status === WITHDRAWN && notes === REPLACED_NOTE;
+
 /** Pending, or sent back to the requester, who could still submit it again. */
 const OPEN: readonly string[] = ['Pending', 'NeedsRevision'];
 /** Closed without an effect: there is nothing left to take back. */
@@ -86,7 +89,7 @@ const alreadyReplaced = () => new BusinessError('Tidak dijalankan: permintaan it
  */
 export async function closeReplacedInTx(tx: Tx, session: RequestSession, id: string, { resent }: { resent?: boolean } = {}): Promise<boolean> {
   const request = await ownRequest(tx, session, id);
-  if (request.status === WITHDRAWN && request.notes === REPLACED_NOTE) {
+  if (wasReplaced(request)) {
     if (resent) return false;
     throw alreadyReplaced();
   }

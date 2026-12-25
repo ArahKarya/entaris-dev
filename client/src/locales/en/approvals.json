@@ -328,7 +328,8 @@
     "attachmentCount_other": "{{count}} attachments",
     "source": {
       "paymentRequest": "Open the payment request",
-      "cashBookDraft": "Open the cash book draft"
+      "cashBookDraft": "Open the cash book draft",
+      "stockCountDraft": "Open the count draft"
     },
     "listUnknown": "Value unknown. Open Details before deciding.",
     "listWarnings_one": "{{count}} warning in Details",
@@ -354,7 +355,9 @@
       "boleh_sebagian": "Lines with a problem are skipped, so less than this total may be recorded.",
       "tanpa_jurnal": "Only recorded in its register: no journal is made.",
       "posting_berkala": "This value is recorded again on every due date, without a new approval.",
-      "templat_nonaktif": "This template has been turned off. If approved, its journal is still recorded."
+      "templat_nonaktif": "This template has been turned off. If approved, its journal is still recorded.",
+      "baris_orang_lain": "Some lines of the draft were filled in or changed by someone other than the requester. The name is on each line of the stock count draft.",
+      "hitungan_dipastikan": "Stock of some lines moved after they were counted. The counts were only confirmed as still right, not counted again."
     },
     "reference": {
       "Invoice": "Invoice",
@@ -363,7 +366,8 @@
       "Surat Jalan": "Delivery Order",
       "Pembayaran yang dikembalikan": "Payment refunded",
       "Pengajuan Pembayaran": "Payment Request",
-      "Invoice yang mungkin sama": "Invoice that may be the same"
+      "Invoice yang mungkin sama": "Invoice that may be the same",
+      "Draf opname": "Count draft"
     },
     "value": {
       "ya": "Yes",
