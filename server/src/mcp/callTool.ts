@@ -558,7 +558,7 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
       const result = withFields(pendingApproval(q), {
         ...(q.waitsUntil ? { berlaku_sampai: q.waitsUntil } : {}),
         ...(replaces ? { menggantikan: replaces } : {}),
-        ...(q.sameAs ? { sudah_diajukan: true, message: sameRequestMessage(q.sameAs) } : {}),
+        ...(q.sameAs ? { sudah_diajukan: true, message: sameRequestMessage(q.sameAs, q.sameRan) } : {}),
       });
       const warning = [q.approvedTwin && approvedTwinWarning(q.approvedTwin), q.heldTwin && heldTwinWarning(q.heldTwin)].filter(Boolean).join(' ');
       return { result, decision: 'queued', approvalId: q.approvalId, ...(warning ? { warning } : {}) };

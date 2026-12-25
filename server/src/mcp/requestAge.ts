@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { HUMAN_ONLY_FIELD } from '../services/approvalAuthority';
 import { AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK } from './constants';
 import { readOriginStates } from './originState';
+import type { EarlierRun } from './requestFate';
 
 export const REQUEST_DAYS = 7;
 
@@ -44,8 +45,9 @@ const twinsSince = (now: Date): Date => new Date(now.getTime() - TWIN_MINUTES * 
 
 /**
  * The person's waiting requests of the last minutes to this tool that came through another token and
- * cannot be approved now, for instance because that token was revoked (mcp/originState.ts). Read before
- * the transaction of findTwinInTx: it takes connections of its own.
+ * cannot be approved now, for instance because that token was revoked (mcp/originState.ts). One that
+ * already ran is left out: it still answers, because a new one would record it twice. Read before the
+ * transaction of findTwinInTx: it takes connections of its own.
  */
 export async function findHeldRequests(q: Pick<TwinQuery, 'requestedBy' | 'documentType' | 'now'> & { tokenId?: string }): Promise<string[]> {
   const waiting = await prisma.approvalRequest.findMany({
@@ -54,7 +56,16 @@ export async function findHeldRequests(q: Pick<TwinQuery, 'requestedBy' | 'docum
   const others = waiting.filter((r) => r.mcpTokenId !== (q.tokenId ?? null));
   if (others.length === 0) return [];
   const stateOf = await readOriginStates(others);
-  return others.map((r) => r.id).filter((id) => stateOf(id).originHeld);
+  const held = others.filter((r) => stateOf(r.id).originHeld);
+  const runs = await Promise.all(held.map(runOfWaiting));
+  return held.filter((_, i) => !runs[i]).map((r) => r.id);
+}
+
+/** The run a waiting request already had (mcp/requestFate.ts, loaded on demand: it imports queue.ts, which imports this file). */
+export async function runOfWaiting(request: ApprovalRequest): Promise<EarlierRun | null> {
+  if (request.status !== 'Pending') return null;
+  const { earlierRunOf } = await import('./requestFate');
+  return earlierRunOf(request);
 }
 
 export interface Twins {

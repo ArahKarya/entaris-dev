@@ -351,6 +351,23 @@ d('An identical request that nobody can approve any more', () => {
     expect(await receipts(c)).toBe(1);
   }), 90_000);
 
+  it('still answers when it already ran, and says so: the same goods are not received twice', withWorld(standard, async (c) => {
+    await guard(c);
+    const ranOnce = (await receive(c, 100)).approvalId;
+    mcp.fault = { kind: 'lost', path: '/goods-receipts' };
+    expect((await decide(c, ranOnce)).body).toMatchObject({ code: 'AIRA_NEEDS_CHECK' });
+    expect((await decide(c, ranOnce, 'resolve-check', { outcome: 'belum_tercatat' })).body).toMatchObject({ status: 'Pending' });
+    await revoke(c);
+    const renewed = { ...c, token: await mcpToken(c.person) };
+    const mine = await receive(renewed, 100);
+    expect(mine).toMatchObject({ approvalId: ranOnce, sudah_diajukan: true, message: expect.stringContaining('sudah dijalankan dan tercatat') });
+    expect(mine.message).not.toContain('belum selesai');
+    expect(mine).not.toHaveProperty('peringatan');
+    expect([await waiting(c), await receipts(c)]).toEqual([1, 1]);
+    // A second receipt on purpose is still possible.
+    expect((await receive(renewed, 100, { memangKembar: true })).approvalId).not.toBe(ranOnce);
+  }), 90_000);
+
   it('still answers while it can be approved: with the option off a revoked token is only a warning', withWorld(standard, async (c) => {
     const first = (await receive(c, 100)).approvalId;
     await revoke(c);

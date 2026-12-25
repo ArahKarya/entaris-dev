@@ -18,7 +18,7 @@ import { redactForStorage } from '../utils/redact';
 import { toolShape } from './args';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
-import { findHeldRequests, findTwinInTx, waitsUntil } from './requestAge';
+import { findHeldRequests, findTwinInTx, runOfWaiting, waitsUntil } from './requestAge';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType, approvalIdempotencyKey, CONFIRM_SELF, CONFIRM_SELF_HOURS } from './constants';
@@ -114,6 +114,8 @@ export interface QueuedCall {
   waitsUntil?: string;
   /** When the identical request was made that answers for this call: nothing new was made. */
   sameAs?: Date;
+  /** That identical request already ran, although it waits: what the agent hears about it. */
+  sameRan?: string;
   /** When an identical request was made that has been approved since. */
   approvedTwin?: Date;
   /** An identical request that nobody can approve now, so it did not answer for this call. */
@@ -186,7 +188,8 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
   });
   if (!req) {
     const { [HUMAN_ONLY_FIELD]: waitsFor, expiresAt: end, confirm: asked } = twin!.payload as unknown as QueuedToolPayload;
-    return { approvalId: twin!.id, confirm: asked, heldBy: waitsFor, waitsUntil: end, sameAs: twin!.createdAt };
+    const ran = await runOfWaiting(twin!);
+    return { approvalId: twin!.id, confirm: asked, heldBy: waitsFor, waitsUntil: end, sameAs: twin!.createdAt, ...(ran ? { sameRan: ran.closed.message } : {}) };
   }
   const link = approvalsLink(req.id);
   if (expiresAt) {

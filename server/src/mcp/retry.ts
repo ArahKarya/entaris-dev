@@ -201,8 +201,8 @@ export async function checkedWarning(rows: readonly McpCallLog[], readTool: stri
 
 const PRESS_STATE: Record<string, string> = { Pending: 'masih menunggu pengguna menekan Jalankan', [AI_TOOL_EXECUTING]: 'sedang dijalankan', Approved: 'sudah dijalankan pengguna' };
 
-/** `message` when an identical request answers for the call. */
-export const sameRequestMessage = (at: Date): string => `Tidak diajukan lagi: permintaan yang sama persis sudah diajukan pukul ${clock(at)} dan belum selesai. Beri tahu pengguna bahwa permintaan itu masih diproses. `
+/** `message` when an identical request answers for the call; `ran` when that one was carried out before (mcp/requestFate.ts). */
+export const sameRequestMessage = (at: Date, ran?: string): string => `Tidak diajukan lagi: permintaan yang sama persis sudah diajukan pukul ${clock(at)}${ran ? `. ${ran} Beri tahu pengguna. ` : ' dan belum selesai. Beri tahu pengguna bahwa permintaan itu masih diproses. '}`
   + 'Hanya bila pengguna memang menginginkan transaksi kedua yang sama, kirim lagi dengan memangKembar: true dan idempotencyKey baru.';
 
 /** Warning on a request identical to one that was approved a moment ago. */
