@@ -13329,7 +13329,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes, diubahOleh}], jumlahRiwayat, riwayat:[{versi, barisDitambah, barisBerubah, barisDihapus, tanggalSebelumnya, oleh, pada}]}. `riwayat`: 20 perubahan terakhir pada baris atau tanggal draf; `versi` di situ bisa dikirim sebagai kembalikanVersi. `tanggalSebelumnya` hanya terisi bila tanggal opname diganti; tanggal tidak ikut dikembalikan. Baris `berubah` tampil paling atas. Draf yang sudah diposting tidak dibandingkan (systemStock null).",
+      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, lastError, postedOpnameId, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, recheckedAt, notes, diubahOleh}], jumlahRiwayat, riwayat:[{versi, barisDitambah, barisBerubah, barisDihapus, tanggalSebelumnya, oleh, pada}]}. `riwayat`: 20 perubahan terakhir pada baris atau tanggal draf; `versi` di situ bisa dikirim sebagai kembalikanVersi. `tanggalSebelumnya` hanya terisi bila tanggal opname diganti; tanggal tidak ikut dikembalikan. Baris `berubah` tampil paling atas. Draf yang sudah diposting tidak dibandingkan (systemStock null). `lastError`: sebab posting terakhir ditolak. `recheckedAt`: kapan hitungan yang stoknya bergerak dipastikan masih benar.",
       "handler": "GET /api/stock-opname/drafts/:id",
       "permAction": "view",
       "enabled": true,
@@ -13340,6 +13340,8 @@
       ],
       "related": [
         "opn_draft_update",
+        "opn_draft_recheck",
+        "opn_draft_post",
         "opn_draft_discard",
         "opn_system_stock"
       ]
@@ -30250,7 +30252,163 @@
       ],
       "related": [
         "opn_draft_get",
+        "opn_draft_recheck",
+        "opn_draft_post",
         "opn_system_stock"
+      ]
+    },
+    {
+      "name": "opn_draft_recheck",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "stock_opname",
+      "desc": "Memastikan hitungan fisik baris draf Stok Opname yang `berubah` masih benar walau stok sistemnya bergerak: mulai sekarang baris itu dibandingkan dengan stok sistem yang baru, `actualStock` tidak berubah. Hanya sesudah user memastikannya. Bila barangnya dihitung ulang, pakai opn_draft_update. Menaikkan versi.",
+      "risk": "write",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "uuid",
+        "versi": "number",
+        "items": "array<object>"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "uuid",
+          "required": true,
+          "description": "UUID draf opname."
+        },
+        {
+          "name": "versi",
+          "in": "body",
+          "type": "number",
+          "required": true,
+          "description": "Versi draf yang Anda baca terakhir (opn_draft_get)."
+        },
+        {
+          "name": "items",
+          "in": "body",
+          "type": "array<object>",
+          "required": true,
+          "fields": [
+            {
+              "name": "itemId",
+              "in": "body",
+              "type": "uuid",
+              "required": true,
+              "description": "UUID item yang barisnya dipastikan."
+            },
+            {
+              "name": "systemStock",
+              "in": "body",
+              "type": "number",
+              "required": true,
+              "description": "Stok sistem baru yang ditunjukkan ke user (systemStock dari opn_draft_get). Bila sudah bergerak lagi, permintaan ditolak."
+            }
+          ],
+          "description": "Baris yang hitungannya masih benar (maks 1000 per permintaan)."
+        }
+      ],
+      "output": {
+        "id": "string",
+        "versi": "number"
+      },
+      "outputSummary": "Sama dengan opn_draft_update: kepala draf dengan versi baru, dan `items` hanya baris yang dikirim (recheckedAt terisi, berubah false; diubahOleh tetap nama yang menghitungnya).",
+      "handler": "POST /api/stock-opname/drafts/:id/recheck",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": true,
+      "postingEffect": "Tidak ada efek GL/stok (hanya isi draf; baris lama tersimpan di riwayat draf).",
+      "confirm_template": "Pastikan {items} hitungan di draf stok opname {id} masih benar terhadap stok sistem yang baru?",
+      "errors": [
+        "409 OPNAME_DRAFT_CHANGED: draf sudah diubah sejak versi itu; respons memuat versi sekarang dan `perubahan`, baca ulang lewat opn_draft_get",
+        "409 OPNAME_DRAFT_RECHECK_REQUIRED: stok sistem baris itu bukan lagi angka yang dikirim; respons memuat items [{itemId, itemName, actualStock, expectedSystemStock, systemStock}], tanyakan lagi ke user dengan angka baru",
+        "409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting atau dibuang",
+        "404: draf opname tidak ditemukan",
+        "400: item tidak ada di draf / muncul dua kali"
+      ],
+      "related": [
+        "opn_draft_get",
+        "opn_draft_update",
+        "opn_draft_post"
+      ]
+    },
+    {
+      "name": "opn_draft_post",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "stock_opname",
+      "desc": "Memposting satu versi draf Stok Opname menjadi Stok Opname final (nomor SO-...), dengan aturan dan hasil yang sama dengan opn_create. Hanya versi yang disebut yang diposting; bila draf berubah sesudahnya, tidak ada yang diposting. Bila stok sistem suatu baris bergerak sejak dihitung, posting berhenti dan menyebut barisnya; drafnya tetap terbuka.",
+      "risk": "critical",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "uuid",
+        "versi": "number"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "uuid",
+          "required": true,
+          "description": "UUID draf opname."
+        },
+        {
+          "name": "versi",
+          "in": "body",
+          "type": "number",
+          "required": true,
+          "description": "Versi draf yang isinya sudah Anda baca dan disetujui user (opn_draft_get). Versi lama ditolak dengan daftar perubahannya."
+        }
+      ],
+      "output": {
+        "id": "string",
+        "number": "string"
+      },
+      "outputSummary": "201 objek opname (status Submitted) dengan nomor SO-... dan baris item, ditambah draft {id, draftNumber, status: 'Posted', versi}.",
+      "handler": "POST /api/stock-opname/drafts/:id/post",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": false,
+      "postingEffect": "Sama dengan opn_create. Per baris berselisih (stok aktual - stok sistem per tanggal opname): SM AdjustmentIn/Out di gudang opname, bertanggal opname. Lewat buku nilai persediaan: surplus bernilai qty x rata-rata (ikut rata-rata), defisit dinilai dari buku nilai. GL lewat jalur posting bersama (sumber Dokumen sistem, nomor JV-<nomor opname>): surplus = DR Persediaan (akun item atau 1.4.0) / CR Selisih Persediaan (INVENTORY_VARIANCE); defisit = DR Selisih Persediaan / CR Persediaan. Baris tanpa selisih hanya disimpan, tanpa pergerakan dan jurnal.",
+      "confirm_template": "Posting draf stok opname {id} versi {versi}? Stok dan jurnal selisih akan langsung diposting.",
+      "prerequisites": [
+        "Semua barang yang perlu sudah dihitung, dan jumlahBerubah = 0 di opn_draft_get.",
+        "Tahun fiskal aktif untuk tanggal opname.",
+        "Tidak ada sesi opname berstatus Draft lain (Stok Opname lama, bukan draf DSO).",
+        "Akun Selisih Persediaan (INVENTORY_VARIANCE) dipetakan ke akun rinci tersendiri, bukan akun grup atau akun Pembulatan."
+      ],
+      "errors": [
+        "409 OPNAME_DRAFT_CHANGED: draf berubah sejak versi itu; respons memuat versi sekarang, `perubahan` [{itemId, itemName, sebelum, sekarang, diubahOleh}] (maks 100), dan tanggalSebelumnya. Sampaikan perubahannya ke user sebelum memposting versi baru",
+        "409 OPNAME_DRAFT_RECHECK_REQUIRED: stok sistem berubah sejak dihitung; respons memuat jumlahBerubah dan items [{itemId, itemName, actualStock, expectedSystemStock, systemStock}] (maks 100). Tanyakan tiap barisnya: opn_draft_recheck bila hitungan fisiknya masih benar, opn_draft_update bila dihitung ulang",
+        "409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting (pesan menyebut nomor SO-nya) atau dibuang",
+        "404: draf opname tidak ditemukan",
+        "400: draf belum punya baris",
+        "400: tidak ada tahun fiskal aktif",
+        "400: masih ada stok opname Draft",
+        "409 OPNAME_LATER_COUNT_EXISTS: item sudah dihitung di stok opname aktif gudang yang sama bertanggal sesudahnya; batalkan stok opname itu dulu (nomornya ada di pesan), lalu hitung ulang",
+        "400 STOCK_INSUFFICIENT: opname bertanggal mundur yang defisitnya melebihi stok gudang saat ini",
+        "400 INVENTORY_VARIANCE_UNSAFE: akun Selisih Persediaan dipetakan ke akun grup atau sama dengan akun Pembulatan",
+        "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
+        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
+        "400: gudang tidak aktif"
+      ],
+      "related": [
+        "opn_draft_get",
+        "opn_draft_recheck",
+        "opn_draft_update",
+        "opn_get",
+        "opn_cancel"
       ]
     },
     {
@@ -30281,7 +30439,7 @@
           "in": "query",
           "type": "number",
           "required": true,
-          "description": "Versi draf yang Anda baca terakhir, atau yang barisnya sudah Anda kirim lewat opn_create. Bila draf sudah diubah sesudah itu, permintaan ditolak."
+          "description": "Versi draf yang Anda baca terakhir. Bila draf sudah diubah sesudah itu, permintaan ditolak."
         }
       ],
       "output": {

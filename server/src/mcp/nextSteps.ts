@@ -69,6 +69,11 @@ const billDelivery: Flow = (d) => [
 const postCashBook = submit('kas_draft_posting', 'Memposting draft ini, sesudah baris yang perlu ditinjau beres dan pengguna setuju.');
 const postProduction = submit('prod_draft_post', 'Memposting draft produksi ini bila pengguna sudah setuju.');
 
+const postCount: Flow = (d) => [
+  step('opn_draft_get', { id: d.id, page: 1 }, 'Semua baris draf ini, dan apakah masih ada yang `berubah` (jumlahBerubah).'),
+  step('opn_draft_post', { id: d.id, versi: d.versi }, 'Memposting draf ini bila semua barang sudah dihitung, tidak ada baris yang berubah, dan pengguna sudah setuju.'),
+];
+
 /** What usually follows a tool that made or moved a document. */
 export const FLOWS: Readonly<Record<string, Flow>> = {
   po_create: orderPurchase,
@@ -92,6 +97,9 @@ export const FLOWS: Readonly<Record<string, Flow>> = {
   si_create: collectInvoice,
   prod_draft_create: postProduction,
   prod_draft_update: postProduction,
+  opn_draft_create: postCount,
+  opn_draft_update: postCount,
+  opn_draft_recheck: postCount,
   kas_buat_draft_dari_baris: postCashBook,
   kas_draft_tambah_baris: postCashBook,
   kas_draft_ubah_baris: postCashBook,

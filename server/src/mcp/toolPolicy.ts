@@ -55,7 +55,7 @@ const CONTROL_ARGS: Readonly<Record<string, HumanOnlyLock & { arg: string }>> = 
 const DRAFT_TOOLS = names(`
   appr_request_create appr_resubmit att_upload att_upload_link crm_activity_create crm_contact_create crm_contact_update crm_followup_settle crm_party_profile_update
   ga_veh_create_service_request ga_veh_create_tax_request gm_wo_create gmr_create gmr_create_from_wo gmr_submit gmr_update inq_create inq_update
-  opn_draft_create opn_draft_discard opn_draft_update
+  opn_draft_create opn_draft_discard opn_draft_recheck opn_draft_update
   kas_buat_draft_dari_baris kas_draft_buang kas_draft_tambah_baris kas_draft_ubah_baris kas_draft_ubah_header
   payreq_attachment_add payreq_create payreq_settlement_save payreq_settlement_submit payreq_submit payreq_update
   po_create po_delete po_submit po_update prod_draft_create prod_draft_delete prod_draft_update proforma_create proforma_update quot_create quot_update

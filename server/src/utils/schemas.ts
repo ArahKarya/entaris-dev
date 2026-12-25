@@ -1162,6 +1162,18 @@ export const UpdateOpnameDraftSchema = z.object({
 /** Query of DELETE /stock-opname/drafts/:id: a discard names the version it was made on, like any change. */
 export const DiscardOpnameDraftSchema = z.object({ versi: OpnameDraftVersion });
 
+/** POST /stock-opname/drafts/:id/post: only the version that was read is posted. */
+export const PostOpnameDraftSchema = z.object({ versi: OpnameDraftVersion });
+
+/** POST /stock-opname/drafts/:id/recheck: the count of these lines still holds against `systemStock`, the new stock the sender was shown. */
+export const RecheckOpnameDraftSchema = z.object({
+  versi: OpnameDraftVersion,
+  items: z.array(z.object({
+    itemId: z.string().uuid('Item ID harus UUID yang valid.'),
+    systemStock: draftQuantity('Stok sistem baru yang ditampilkan wajib dikirim.'),
+  })).min(1, 'Pilih minimal satu baris draf opname.').max(OPNAME_DRAFT_MAX_LINES, OPNAME_DRAFT_TOO_MANY).refine(oncePerItem, ONCE_PER_ITEM),
+});
+
 // Delivery Order (Surat Jalan)
 // Physical delivery document. Decrements stock without GL impact — multiple
 // DOs are aggregated into a single sales invoice for monthly/weekly billing.

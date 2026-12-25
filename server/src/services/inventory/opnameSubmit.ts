@@ -1,4 +1,4 @@
-/** The one way a stock count is checked and posted (E3-R11): POST /stock-opname runs submitOpnameInTx. */
+/** The one way a stock count is checked and posted (E3-R11): POST /stock-opname and the posting of a count draft run submitOpnameInTx. */
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import type { z } from 'zod';
@@ -51,7 +51,7 @@ export interface OpnameStockChange {
 
 const NAMED_LINES = 5;
 /** Each line with the stock it was counted against and the stock of now: whoever only reads the message (an approver, an agent) knows what to count again. */
-const changedLines = (items: OpnameStockChange[]): string =>
+export const changedLines = (items: readonly OpnameStockChange[]): string =>
   items.slice(0, NAMED_LINES).map((i) => `${i.itemName}: ${i.expectedSystemStock} menjadi ${i.systemStock}`).join(', ')
   + (items.length > NAMED_LINES ? `, dan ${items.length - NAMED_LINES} lainnya` : '');
 

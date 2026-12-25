@@ -56,7 +56,7 @@ curl -s ENTARIS_URL/mcp -H "Authorization: Bearer entmcp_..." \
 
 ### Daftar tool: penuh, ringkas, atau toolset
 
-`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->549<!--/--> definisi (sekitar 770 KB), terlalu besar untuk konteks model. Isinya bisa dipilih per token di *Pengaturan > AIRA (MCP)*, kolom **Daftar tool**:
+`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->551<!--/--> definisi (sekitar 770 KB), terlalu besar untuk konteks model. Isinya bisa dipilih per token di *Pengaturan > AIRA (MCP)*, kolom **Daftar tool**:
 
 | Pilihan | Isi `tools/list` | Ukuran untuk Admin |
 |---|---|---|

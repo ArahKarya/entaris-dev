@@ -23,7 +23,7 @@ import { documentRequestOf, formatHandlerResult, type AgentResult } from './resu
 import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType, approvalIdempotencyKey, CONFIRM_SELF, CONFIRM_SELF_HOURS } from './constants';
 import {
-  contentChanged, describeRequest, messageLines, OWN_REQUEST_CONTENT_CHANGED_MESSAGE, REQUEST_CONTENT_CHANGED, REQUEST_CONTENT_CHANGED_MESSAGE, type RequestDigest, type RequestSummary,
+  contentChanged, describeRequest, messageLines, OWN_REQUEST_CONTENT_CHANGED_MESSAGE, REQUEST_CONTENT_CHANGED, REQUEST_CONTENT_CHANGED_MESSAGE, sameContent, type RequestDigest, type RequestSummary,
 } from './requestSummary';
 
 export { AI_TOOL_DOC_PREFIX, isAiToolDocumentType };
@@ -160,7 +160,8 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
   const { req, twin, heldTwin } = await prisma.$transaction(async (tx) => {
     // One that waits for the person's own press is only warned about (retry.warningFor).
     const { twin: found, heldTwin } = mayRepeat ? await findTwinInTx(tx, {
-      requestedBy: input.actor.id, documentType, args: input.args, contentHash, scheduledBy: await scheduleMaker(tx, session), replaces, held, heldBy, now,
+      requestedBy: input.actor.id, documentType, args: input.args, scheduledBy: await scheduleMaker(tx, session), replaces, held, heldBy, now,
+      stillValid: (request) => sameContent(request, input.tool.name, digest),
     }) : { twin: null, heldTwin: null };
     const answers = !!found && found.status !== 'Approved';
     if (replaces) await closeReplacedInTx(tx, session, replaces, { resent: answers });

@@ -28,8 +28,6 @@ export interface TwinQuery {
   requestedBy: string;
   documentType: string;
   args: Record<string, unknown>;
-  /** Of what the arguments point at (mcp/requestSummary.ts): a draft changed meanwhile asks for something else. */
-  contentHash: string | null;
   /** Maker of the schedule that calls: all schedules share one account. */
   scheduledBy: string | null;
   /** The request the call takes the place of is no twin of it. */
@@ -38,6 +36,8 @@ export interface TwinQuery {
   held: readonly string[];
   /** Only a person may decide the new request: one an agent may decide does not stand in for it. */
   heldBy?: string;
+  /** Whether a waiting request can still be carried out as this call would be. One that cannot is no twin, unless it already ran. */
+  stillValid: (request: ApprovalRequest) => boolean;
   now: Date;
 }
 
@@ -57,15 +57,15 @@ export async function findHeldRequests(q: Pick<TwinQuery, 'requestedBy' | 'docum
   if (others.length === 0) return [];
   const stateOf = await readOriginStates(others);
   const held = others.filter((r) => stateOf(r.id).originHeld);
-  const runs = await Promise.all(held.map(runOfWaiting));
+  const runs = await Promise.all(held.map((r) => runOfWaiting(r)));
   return held.filter((_, i) => !runs[i]).map((r) => r.id);
 }
 
 /** The run a waiting request already had (mcp/requestFate.ts, loaded on demand: it imports queue.ts, which imports this file). */
-export async function runOfWaiting(request: ApprovalRequest): Promise<EarlierRun | null> {
+export async function runOfWaiting(request: ApprovalRequest, db?: Prisma.TransactionClient): Promise<EarlierRun | null> {
   if (request.status !== 'Pending') return null;
   const { earlierRunOf } = await import('./requestFate');
-  return earlierRunOf(request);
+  return earlierRunOf(request, db);
 }
 
 export interface Twins {
@@ -81,9 +81,9 @@ export interface Twins {
  */
 export async function findTwinInTx(tx: Prisma.TransactionClient, q: TwinQuery): Promise<Twins> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('aira_twin_request'), hashtext(${`${q.requestedBy}:${q.documentType}`}))`;
-  const twins = await tx.approvalRequest.findMany({
+  const found = await tx.approvalRequest.findMany({
     where: {
-      requestedBy: q.requestedBy, documentType: q.documentType, scheduledBy: q.scheduledBy, contentHash: q.contentHash,
+      requestedBy: q.requestedBy, documentType: q.documentType, scheduledBy: q.scheduledBy,
       confirmMode: null, // one its person presses does not stand in for one somebody else decides
       status: { in: ['Pending', AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, 'Approved'] },
       createdAt: { gte: twinsSince(q.now) },
@@ -93,6 +93,10 @@ export async function findTwinInTx(tx: Prisma.TransactionClient, q: TwinQuery): 
     },
     orderBy: { createdAt: 'desc' },
   });
+  const outdated = found.filter((t) => t.status === 'Pending' && !q.stillValid(t));
+  const dead = new Set<string>();
+  for (const t of outdated) if (!(await runOfWaiting(t, tx))) dead.add(t.id);
+  const twins = found.filter((t) => !dead.has(t.id));
   // One that still waits says more than one that was approved.
   const usable = twins.filter((t) => !q.held.includes(t.id));
   return {

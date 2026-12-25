@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-41 tool (read 23, write 9, critical 9)
+43 tool (read 23, write 10, critical 10)
 
 ## Tujuan
 
@@ -34,7 +34,7 @@ Pergerakan yang lahir dari dokumen lain (STT/GoodsReceipt, ProductionRun) **tida
 Status dokumen:
 - **Transfer stok**: `Submitted` (langsung saat dibuat) -> `Cancelled`. Enum `DocumentStatus` memang punya `Draft`, tetapi API tidak membuat draft transfer.
 - **Stok opname**: `Submitted` (langsung final saat dibuat) -> `Cancelled`. `Draft` ada di enum, tetapi pembuatan lewat API sekali jalan; bila ada sesi `Draft` lama, pembuatan baru ditolak.
-- **Draf opname** (`DSO-...`, terpisah dari `StockOpname`): `Draft` (terbuka) -> `Discarded` (dibuang, bisa dibuka lagi). Tidak menyentuh stok, jurnal, atau nomor `SO`, dan tidak menghalangi opname di gudang mana pun.
+- **Draf opname** (`DSO-...`, terpisah dari `StockOpname`): `Draft` (terbuka) -> `Posted` (menjadi satu stok opname `SO-...`, tidak bisa dibuka lagi) atau `Discarded` (dibuang, bisa dibuka lagi). Selama belum diposting tidak menyentuh stok, jurnal, atau nomor `SO`, dan tidak menghalangi opname di gudang mana pun.
 - **Pergerakan stok**: aktif atau `isCancelled=true` (tidak ada status Draft).
 - **Gudang/Item**: `isActive` true/false; gudang punya satu `isDefault`.
 
@@ -51,6 +51,7 @@ Kunci ringkas: **stok bergerak = SM**, **jurnal hanya bila ada nilai uang yang b
 | `stf_create` | - qty gudang asal, + qty gudang tujuan; total item tetap | **tidak ada** (akun persediaan sama, net nol) | tidak berubah |
 | `stf_cancel` | dibalik | tidak ada | tidak berubah |
 | `opn_create` | disesuaikan = stok aktual - stok sistem gudang per tanggal opname, bertanggal opname | lewat jalur posting bersama (`JV-<nomor opname>`, sumber Dokumen sistem): surplus DR Persediaan / CR Selisih Persediaan (role `INVENTORY_VARIANCE`, wajib akun rinci tersendiri) sebesar qty x rata-rata; defisit DR Selisih Persediaan / CR Persediaan sebesar nilai dari buku nilai persediaan | surplus ikut rata-rata; tidak ada revaluasi lewat opname (`unitCost` ditolak) |
+| `opn_draft_post` | sama dengan `opn_create` untuk isi draf yang sama | sama dengan `opn_create` | sama dengan `opn_create` |
 | `opn_cancel` | dibalik | jurnal `JV-<nomor opname>` Cancelled; bila barang item sudah keluar sejak opname, jurnal koreksi nilai DR/CR Persediaan lawan HPP bertanggal hari pembatalan | semua baris opname dibalik persis sebesar nilainya, lalu koreksi nilai (true-up) dan sapu sisa nilai saat stok 0 ke HPP; `OPNAME_LEGACY_REVALUATION` untuk opname lama yang revaluasinya dijurnal tanpa baris `Revaluation` |
 
 Aturan wajib:
@@ -82,7 +83,7 @@ Aturan wajib:
 12. **Batch**. `inv_item_batches` melacak pemakaian yang tertaut `sourceMovementId`; stok yang keluar tanpa tautan (SJ, Stok Keluar manual) dikurangkan dari batch tertua, sehingga total sisa batch tidak melebihi stok gudang. Produksi memakai aturan sisa yang sama.
 13. **Data referensi terbuka**. GET items, gudang tidak butuh izin khusus (semua user login boleh membaca) sehingga tool `read` untuk master tersedia bagi semua role; hanya penulisan butuh `edit`. Pengecualian: kartu stok bernilai (`inv_item_stock_card`) adalah riwayat pergerakan, jadi butuh izin lihat modul `inventory` seperti `inv_mov_list`.
 14. **Stok minus** (hasil penjualan/produksi dengan bypass) dipantau di dashboard "Stok Minus Aktif"; COGS penjualan yang tertunda diselesaikan otomatis (COGS backfill) ketika stok masuk berikutnya tercatat.
-15. **Draf opname untuk hitungan bertahap**. Ambil angka sistem lewat `opn_system_stock`, simpan baris yang sudah dihitung dengan `opn_draft_create`, lalu tambah atau perbaiki baris lewat `opn_draft_update` dengan `versi` terakhir. `OPNAME_DRAFT_EXISTS`: gudang itu sudah punya draf, lanjutkan yang ada (`opn_draft_list` dengan `warehouseId`), jangan membuangnya untuk membuat yang baru. `OPNAME_DRAFT_CHANGED`: orang lain mengubahnya, baca ulang lalu kirim hanya perubahan Anda. Baris `berubah` berarti stok sistem bergerak sesudah barang dihitung: laporkan nilai lama dan barunya, dan tanyakan apakah hitungan fisiknya masih benar atau perlu dihitung ulang; jangan mengganti `actualStock` sendiri. Draf belum bisa diposting langsung: bila hitungan selesai, baca semua halaman `opn_draft_get`, pastikan jumlah baris yang Anda terima sama dengan `jumlahBaris` pada satu `versi` yang sama. Bila ada baris yang `diubahOleh`-nya bukan user Anda, atau `riwayat` memuat baris yang dihapus atau tanggal yang diganti orang lain, sebutkan nama orang, item, dan angkanya, lalu minta user memastikannya sebelum opname dikirim: opname itu tercatat atas nama user. Sesudah itu kirim barisnya lewat `opn_create`. Sesudah opname itu benar-benar terposting (bukan baru diajukan), buang drafnya dengan `versi` yang barisnya Anda kirim; bila ditolak `OPNAME_DRAFT_CHANGED`, ada hitungan yang ditambah atau diubah sesudahnya dan belum ikut terposting: jangan membuangnya, laporkan barisnya ke user. `opn_draft_discard` selain itu hanya untuk draf yang memang tidak dipakai; bila keliru, buka lagi dengan `bukaLagi: true`. Baris yang terlanjur dihapus atau tertimpa dikembalikan dengan `kembalikanVersi` (versinya ada di `riwayat`); perubahan yang dibuat sesudah versi itu ikut mundur.
+15. **Draf opname untuk hitungan bertahap**. Ambil angka sistem lewat `opn_system_stock`, simpan baris yang sudah dihitung dengan `opn_draft_create`, lalu tambah atau perbaiki baris lewat `opn_draft_update` dengan `versi` terakhir. `OPNAME_DRAFT_EXISTS`: gudang itu sudah punya draf, lanjutkan yang ada (`opn_draft_list` dengan `warehouseId`), jangan membuangnya untuk membuat yang baru. `OPNAME_DRAFT_CHANGED`: orang lain mengubahnya, baca ulang lalu kirim hanya perubahan Anda. Baris `berubah` berarti stok sistem bergerak sesudah barang dihitung: laporkan nilai lama dan barunya, dan tanyakan apakah hitungan fisiknya masih benar atau perlu dihitung ulang; jangan mengganti `actualStock` sendiri. Lalu simpan jawabannya: `opn_draft_recheck` dengan `systemStock` yang baru bila hitungannya masih benar, `opn_draft_update` bila dihitung ulang. Bila hitungan selesai, baca semua halaman `opn_draft_get`: jumlah baris yang Anda terima harus sama dengan `jumlahBaris` pada satu `versi` yang sama, dan `jumlahBerubah` 0. Memastikan hitungan tidak mengganti `diubahOleh`: hitungan itu tetap atas nama yang menghitungnya. Bila ada baris yang `diubahOleh`-nya bukan user Anda, atau `riwayat` memuat baris yang dihapus atau tanggal yang diganti orang lain, sebutkan nama orang, item, dan angkanya, lalu minta user memastikannya sebelum diposting: opname itu tercatat atas nama user. Sesudah itu posting dengan `opn_draft_post` dan `versi` itu; jangan mengirim ulang barisnya lewat `opn_create`, karena drafnya lalu tetap terbuka dengan hitungan yang sudah tercatat, dan menghalangi draf baru di gudang itu. `OPNAME_DRAFT_RECHECK_REQUIRED`: belum ada yang diposting dan draf tetap terbuka; tanyakan baris di `items` seperti di atas, lalu posting versi yang baru. `OPNAME_DRAFT_CHANGED` saat memposting: draf berubah sesudah dibaca; sampaikan isi `perubahan` ke user dulu. Bila postingnya menunggu persetujuan, jangan mengubah draf itu: versi yang diajukan tidak akan bisa disetujui lagi, dan yang baru harus diajukan dengan `menggantikan` berisi `approvalId` yang lama. `opn_draft_discard` hanya untuk draf yang memang tidak dipakai; bila keliru, buka lagi dengan `bukaLagi: true`. Baris yang terlanjur dihapus atau tertimpa dikembalikan dengan `kembalikanVersi` (versinya ada di `riwayat`); perubahan yang dibuat sesudah versi itu ikut mundur.
 
 ### Peta istilah
 
@@ -134,6 +135,8 @@ Aturan wajib:
 | [`opn_draft_discard`](#opn_draft_discard) | write | ya | `DELETE /api/stock-opname/drafts/:id` |
 | [`opn_draft_get`](#opn_draft_get) | read | - | `GET /api/stock-opname/drafts/:id` |
 | [`opn_draft_list`](#opn_draft_list) | read | - | `GET /api/stock-opname/drafts` |
+| [`opn_draft_post`](#opn_draft_post) | critical | tidak | `POST /api/stock-opname/drafts/:id/post` |
+| [`opn_draft_recheck`](#opn_draft_recheck) | write | ya | `POST /api/stock-opname/drafts/:id/recheck` |
 | [`opn_draft_update`](#opn_draft_update) | write | ya | `PATCH /api/stock-opname/drafts/:id` |
 | [`opn_get`](#opn_get) | read | - | `GET /api/stock-opname/:id` |
 | [`opn_list`](#opn_list) | read | - | `GET /api/stock-opname` |
@@ -1357,7 +1360,7 @@ Aturan wajib:
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `uuid` | ya | UUID draf opname. |
-| `versi` | query | `number` | ya | Versi draf yang Anda baca terakhir, atau yang barisnya sudah Anda kirim lewat opn_create. Bila draf sudah diubah sesudah itu, permintaan ditolak. |
+| `versi` | query | `number` | ya | Versi draf yang Anda baca terakhir. Bila draf sudah diubah sesudah itu, permintaan ditolak. |
 
 **Contoh pemanggilan**
 
@@ -1429,17 +1432,17 @@ Aturan wajib:
 {
   "ok": true,
   "status": 200,
-  "data": "<{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris>"
+  "data": "<{id, draftNumber, date, warehouse, status, versi, notes, lastError, postedOpnameId, create>"
 }
 ```
 
-**Isi hasil:** {id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes, diubahOleh}], jumlahRiwayat, riwayat:[{versi, barisDitambah, barisBerubah, barisDihapus, tanggalSebelumnya, oleh, pada}]}. `riwayat`: 20 perubahan terakhir pada baris atau tanggal draf; `versi` di situ bisa dikirim sebagai kembalikanVersi. `tanggalSebelumnya` hanya terisi bila tanggal opname diganti; tanggal tidak ikut dikembalikan. Baris `berubah` tampil paling atas. Draf yang sudah diposting tidak dibandingkan (systemStock null).
+**Isi hasil:** {id, draftNumber, date, warehouse, status, versi, notes, lastError, postedOpnameId, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, recheckedAt, notes, diubahOleh}], jumlahRiwayat, riwayat:[{versi, barisDitambah, barisBerubah, barisDihapus, tanggalSebelumnya, oleh, pada}]}. `riwayat`: 20 perubahan terakhir pada baris atau tanggal draf; `versi` di situ bisa dikirim sebagai kembalikanVersi. `tanggalSebelumnya` hanya terisi bila tanggal opname diganti; tanggal tidak ikut dikembalikan. Baris `berubah` tampil paling atas. Draf yang sudah diposting tidak dibandingkan (systemStock null). `lastError`: sebab posting terakhir ditolak. `recheckedAt`: kapan hitungan yang stoknya bergerak dipastikan masih benar.
 
 **Error umum**
 
 - 404: draf opname tidak ditemukan
 
-**Tool terkait:** [`opn_draft_update`](#opn_draft_update), [`opn_draft_discard`](#opn_draft_discard), [`opn_system_stock`](#opn_system_stock)
+**Tool terkait:** [`opn_draft_update`](#opn_draft_update), [`opn_draft_recheck`](#opn_draft_recheck), [`opn_draft_post`](#opn_draft_post), [`opn_draft_discard`](#opn_draft_discard), [`opn_system_stock`](#opn_system_stock)
 
 ### opn_draft_list
 
@@ -1488,6 +1491,141 @@ Aturan wajib:
 - 400: status draft tidak dikenal
 
 **Tool terkait:** [`opn_draft_get`](#opn_draft_get), [`opn_draft_create`](#opn_draft_create)
+
+### opn_draft_post
+
+**Ringkasan:** Memposting satu versi draf Stok Opname menjadi Stok Opname final (nomor SO-...), dengan aturan dan hasil yang sama dengan opn_create. Hanya versi yang disebut yang diposting; bila draf berubah sesudahnya, tidak ada yang diposting. Bila stok sistem suatu baris bergerak sejak dihitung, posting berhenti dan menyebut barisnya; drafnya tetap terbuka.
+
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`)
+- **Handler:** `POST /api/stock-opname/drafts/:id/post` (src/routes/stockOpnameDrafts.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `uuid` | ya | UUID draf opname. |
+| `versi` | body | `number` | ya | Versi draf yang isinya sudah Anda baca dan disetujui user (opn_draft_get). Versi lama ditolak dengan daftar perubahannya. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "opn_draft_post",
+  "args": {
+    "id": "00000000-0000-0000-0000-000000000000",
+    "versi": 1
+  }
+}
+```
+
+**Contoh hasil di level Standar (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Posting draf stok opname 00000000-0000-0000-0000-000000000000 versi 1? Stok dan jurnal selisih akan langsung diposting."
+}
+```
+
+**Isi hasil:** 201 objek opname (status Submitted) dengan nomor SO-... dan baris item, ditambah draft {id, draftNumber, status: 'Posted', versi}.
+
+**Efek pembukuan/stok:** Sama dengan opn_create. Per baris berselisih (stok aktual - stok sistem per tanggal opname): SM AdjustmentIn/Out di gudang opname, bertanggal opname. Lewat buku nilai persediaan: surplus bernilai qty x rata-rata (ikut rata-rata), defisit dinilai dari buku nilai. GL lewat jalur posting bersama (sumber Dokumen sistem, nomor JV-<nomor opname>): surplus = DR Persediaan (akun item atau 1.4.0) / CR Selisih Persediaan (INVENTORY_VARIANCE); defisit = DR Selisih Persediaan / CR Persediaan. Baris tanpa selisih hanya disimpan, tanpa pergerakan dan jurnal.
+
+**Teks konfirmasi:** Posting draf stok opname {id} versi {versi}? Stok dan jurnal selisih akan langsung diposting.
+
+**Prasyarat**
+
+- Semua barang yang perlu sudah dihitung, dan jumlahBerubah = 0 di opn_draft_get.
+- Tahun fiskal aktif untuk tanggal opname.
+- Tidak ada sesi opname berstatus Draft lain (Stok Opname lama, bukan draf DSO).
+- Akun Selisih Persediaan (INVENTORY_VARIANCE) dipetakan ke akun rinci tersendiri, bukan akun grup atau akun Pembulatan.
+
+**Error umum**
+
+- 409 OPNAME_DRAFT_CHANGED: draf berubah sejak versi itu; respons memuat versi sekarang, `perubahan` [{itemId, itemName, sebelum, sekarang, diubahOleh}] (maks 100), dan tanggalSebelumnya. Sampaikan perubahannya ke user sebelum memposting versi baru
+- 409 OPNAME_DRAFT_RECHECK_REQUIRED: stok sistem berubah sejak dihitung; respons memuat jumlahBerubah dan items [{itemId, itemName, actualStock, expectedSystemStock, systemStock}] (maks 100). Tanyakan tiap barisnya: opn_draft_recheck bila hitungan fisiknya masih benar, opn_draft_update bila dihitung ulang
+- 409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting (pesan menyebut nomor SO-nya) atau dibuang
+- 404: draf opname tidak ditemukan
+- 400: draf belum punya baris
+- 400: tidak ada tahun fiskal aktif
+- 400: masih ada stok opname Draft
+- 409 OPNAME_LATER_COUNT_EXISTS: item sudah dihitung di stok opname aktif gudang yang sama bertanggal sesudahnya; batalkan stok opname itu dulu (nomornya ada di pesan), lalu hitung ulang
+- 400 STOCK_INSUFFICIENT: opname bertanggal mundur yang defisitnya melebihi stok gudang saat ini
+- 400 INVENTORY_VARIANCE_UNSAFE: akun Selisih Persediaan dipetakan ke akun grup atau sama dengan akun Pembulatan
+- 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
+- 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
+- 400: gudang tidak aktif
+
+**Tool terkait:** [`opn_draft_get`](#opn_draft_get), [`opn_draft_recheck`](#opn_draft_recheck), [`opn_draft_update`](#opn_draft_update), [`opn_get`](#opn_get), [`opn_cancel`](#opn_cancel)
+
+### opn_draft_recheck
+
+**Ringkasan:** Memastikan hitungan fisik baris draf Stok Opname yang `berubah` masih benar walau stok sistemnya bergerak: mulai sekarang baris itu dibandingkan dengan stok sistem yang baru, `actualStock` tidak berubah. Hanya sesudah user memastikannya. Bila barangnya dihitung ulang, pakai opn_draft_update. Menaikkan versi.
+
+- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
+- **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
+- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`)
+- **Handler:** `POST /api/stock-opname/drafts/:id/recheck` (src/routes/stockOpnameDrafts.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `uuid` | ya | UUID draf opname. |
+| `versi` | body | `number` | ya | Versi draf yang Anda baca terakhir (opn_draft_get). |
+| `items` | body | `array<object>` | ya | Baris yang hitungannya masih benar (maks 1000 per permintaan). |
+| `items[].itemId` | body | `uuid` | ya | UUID item yang barisnya dipastikan. |
+| `items[].systemStock` | body | `number` | ya | Stok sistem baru yang ditunjukkan ke user (systemStock dari opn_draft_get). Bila sudah bergerak lagi, permintaan ditolak. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "opn_draft_recheck",
+  "args": {
+    "id": "00000000-0000-0000-0000-000000000000",
+    "versi": 1,
+    "items": [
+      {
+        "itemId": "00000000-0000-0000-0000-000000000000",
+        "systemStock": 1
+      }
+    ]
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "data": "<Sama dengan opn_draft_update: kepala draf dengan versi baru, dan `items` hanya baris yang >"
+}
+```
+
+**Isi hasil:** Sama dengan opn_draft_update: kepala draf dengan versi baru, dan `items` hanya baris yang dikirim (recheckedAt terisi, berubah false; diubahOleh tetap nama yang menghitungnya).
+
+**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya isi draf; baris lama tersimpan di riwayat draf).
+
+**Teks konfirmasi:** Pastikan {items} hitungan di draf stok opname {id} masih benar terhadap stok sistem yang baru?
+
+**Error umum**
+
+- 409 OPNAME_DRAFT_CHANGED: draf sudah diubah sejak versi itu; respons memuat versi sekarang dan `perubahan`, baca ulang lewat opn_draft_get
+- 409 OPNAME_DRAFT_RECHECK_REQUIRED: stok sistem baris itu bukan lagi angka yang dikirim; respons memuat items [{itemId, itemName, actualStock, expectedSystemStock, systemStock}], tanyakan lagi ke user dengan angka baru
+- 409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting atau dibuang
+- 404: draf opname tidak ditemukan
+- 400: item tidak ada di draf / muncul dua kali
+
+**Tool terkait:** [`opn_draft_get`](#opn_draft_get), [`opn_draft_update`](#opn_draft_update), [`opn_draft_post`](#opn_draft_post)
 
 ### opn_draft_update
 
@@ -1557,7 +1695,7 @@ Aturan wajib:
 - 400: kembalikanVersi tidak lebih kecil dari versi, atau dikirim bersama items/hapusItemIds
 - 400: item tidak ditemukan / muncul dua kali
 
-**Tool terkait:** [`opn_draft_get`](#opn_draft_get), [`opn_system_stock`](#opn_system_stock)
+**Tool terkait:** [`opn_draft_get`](#opn_draft_get), [`opn_draft_recheck`](#opn_draft_recheck), [`opn_draft_post`](#opn_draft_post), [`opn_system_stock`](#opn_system_stock)
 
 ### opn_get
 
