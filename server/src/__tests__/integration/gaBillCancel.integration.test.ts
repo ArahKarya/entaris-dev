@@ -5,6 +5,7 @@
  *   stays equal to the GL; the voided journals carry the user and reason;
  * - without doc.cancel (asked by the purchase module's cancel) it is refused with 403 and nothing
  *   changes; a bill paid by journal needs no doc.cancel;
+ * - an old bill with an invoice and no journal link is not paid again, and its cancel cancels the invoice;
  * - a pay or cancel started while another holds the bill waits and then sees its result (one journal,
  *   never two), and a cancel started while a payment holds the invoice refuses the paid invoice.
  * The service log has the same cases in gaVehicleJournal and gaVehicleJournalRace.
@@ -27,7 +28,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import eamRouter from '../../routes/paymentRequestEam';
 import {
-  GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN, cancelMaterialRequestPaymentInTx, cancelVehicleTaxPaymentInTx,
+  GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN, cancelJournalInTx, cancelMaterialRequestPaymentInTx, cancelVehicleTaxPaymentInTx,
   payMaterialRequestInTx, payVehicleTaxInTx,
 } from '../../services/gaFinance';
 import { revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
@@ -155,6 +156,35 @@ d('cancelling a vehicle tax or material request bill', () => {
       expect((await cancelRoute(w.finance, kind, id)).status).toBe(200);
       expect((await tx.journalEntry.findUniqueOrThrow({ where: { id: journalEntryId! } })).status).toBe('Cancelled');
       await assertApClean(tx, [w.supplierId]);
+    });
+  }, 120_000);
+});
+
+d('a bill with an invoice and no journal link', () => {
+  it.each(KINDS)('%s: is not paid again, and its cancel cancels the invoice and frees the bill', async (kind) => {
+    await inWorld(async (tx, w) => {
+      const id = await createBill(tx, kind, YEAR, w.userId, tag());
+      expect((await payRoute(w, kind, id, 'PURCHASE_INVOICE')).status).toBe(200);
+      const billed = await readBill(tx, kind, id);
+      // What the old journal cancel left behind.
+      await cancelJournalInTx(tx, billed.journalEntryId!);
+      await linkBill(tx, kind, id, null, billed.purchaseInvoiceId);
+      if (kind === 'MATERIAL_REQUEST') await tx.gaMaterialRequest.update({ where: { id }, data: { status: 'APPROVED' } });
+
+      const again = await payRoute(w, kind, id, 'PURCHASE_INVOICE');
+      expect([again.status, again.body.error]).toEqual([400, expect.stringMatching(/sudah (dibayar\/)?terjurnal/)]);
+      expect((await cancelRoute(w.finance, kind, id)).body.code).toBe(GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN);
+
+      const res = await cancelRoute(w.financeCancel, kind, id);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const pi = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: billed.purchaseInvoiceId! } });
+      expect([pi.status, Number(pi.outstanding)]).toEqual(['Cancelled', 0]);
+      expect(await readBill(tx, kind, id)).toEqual({
+        status: kind === 'VEHICLE_TAX' ? 'IN_PROCESS' : 'APPROVED', journalEntryId: null, purchaseInvoiceId: null,
+      });
+      expect(Number((await tx.account.findUniqueOrThrow({ where: { id: w.expenseId } })).balance)).toBe(0);
+      await assertApClean(tx, [w.supplierId]);
+      expect((await cancelRoute(w.financeCancel, kind, id)).body.error).toMatch(/belum memiliki jurnal/);
     });
   }, 120_000);
 });

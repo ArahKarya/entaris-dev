@@ -2,7 +2,7 @@
 // gaFinance.ts do, so a posting racing them runs before or after, never in between.
 import { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
-import { assertBillNotPosted, isBillLinked } from './gaBillGuard';
+import { assertBillNotPosted, assertTaxNotPaidManually, isBillLinked, sameAmount, sameDay } from './gaBillGuard';
 import { lockVehicleTax } from './gaFinance';
 
 type Tx = Prisma.TransactionClient;
@@ -24,17 +24,16 @@ async function lockedTax(tx: Tx, id: string): Promise<TaxRow | null> {
   return tx.gaVehicleTax.findUnique({ where: { id } });
 }
 
-const dayOf = (value: Date | string | null | undefined): string | null => (value ? new Date(value).toISOString().slice(0, 10) : null);
-
-/** Whether the edit changes a value the posting used. The edit form sends every field, so equal values pass. */
+/**
+ * Whether the edit changes a value the posting or the manual payment used. The edit form sends every
+ * field, so equal values pass.
+ */
 function changesPostedValues(tax: TaxRow, input: VehicleTaxEdit): boolean {
-  const amount = input.amount == null ? null : new Prisma.Decimal(input.amount);
-  const sameAmount = amount === null || tax.amount === null ? amount === tax.amount : amount.equals(tax.amount);
   return (
     (input.type !== undefined && input.type !== tax.type) ||
     (input.periodYear !== undefined && input.periodYear !== tax.periodYear) ||
-    (input.amount !== undefined && !sameAmount) ||
-    (input.paidAt !== undefined && dayOf(input.paidAt) !== dayOf(tax.paidAt)) ||
+    (input.amount !== undefined && !sameAmount(input.amount, tax.amount)) ||
+    (input.paidAt !== undefined && !sameDay(input.paidAt, tax.paidAt)) ||
     (input.status !== undefined && input.status !== tax.status)
   );
 }
@@ -55,14 +54,15 @@ function assertStatusChangeAllowed(tax: TaxRow, status: VehicleTaxEdit['status']
 export async function updateVehicleTaxInTx(tx: Tx, id: string, input: VehicleTaxEdit): Promise<TaxRow | null> {
   const tax = await lockedTax(tx, id);
   if (!tax) return null;
-  const posted = isBillLinked(tax);
-  if (posted && changesPostedValues(tax, input)) {
+  const settled = isBillLinked(tax) || tax.status === 'PAID';
+  if (settled && changesPostedValues(tax, input)) {
     await assertBillNotPosted(tx, tax, (number) =>
       `Pajak ini sudah diposting (${number}). Batalkan dulu tagihannya lewat Pengajuan Pembayaran → Tagihan EAM sebelum mengubah jenis, tahun, nominal, tanggal bayar, atau status.`);
+    assertTaxNotPaidManually(tax);
   }
   assertStatusChangeAllowed(tax, input.status);
 
-  const postedValues: Prisma.GaVehicleTaxUpdateInput = posted ? {} : {
+  const postedValues: Prisma.GaVehicleTaxUpdateInput = settled ? {} : {
     type: input.type,
     periodYear: input.periodYear,
     amount: input.amount,
@@ -85,5 +85,6 @@ export async function deleteVehicleTaxInTx(tx: Tx, id: string): Promise<void> {
   if (!tax) throw new BusinessError('Data pajak tidak ditemukan.');
   await assertBillNotPosted(tx, tax, (number) =>
     `Pajak ini sudah diposting (${number}). Batalkan dulu tagihannya lewat Pengajuan Pembayaran → Tagihan EAM sebelum menghapus.`);
+  assertTaxNotPaidManually(tax);
   await tx.gaVehicleTax.delete({ where: { id } });
 }

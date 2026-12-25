@@ -5,6 +5,11 @@
  * - a posted material request keeps its unit prices and cannot be cancelled;
  * - an asset with a posted tax or service log cannot be deleted (the delete cascades to both) and
  *   keeps its photo file;
+ * - a service log keeps its cost, date and description once a journal or only an invoice is linked
+ *   (an old log lost its journal link), and is not deleted;
+ * - a tax that is PAID without a link was recorded by hand in finance: kept the same way, never posted;
+ * - of two decisions on one tax request only the first applies, so one tax bill is created;
+ * - an insurance, incident or tire edit without a status keeps the status;
  * - every one of these started while a pay holds the bill waits, then sees the posted bill.
  * The handlers run on a real client, each `$transaction` on its own connection, so the rows are
  * committed in fixture year 2544 and deleted after. "Posted" is a Draft journal without lines on the
@@ -41,11 +46,14 @@ vi.mock('../../lib/prisma', () => ({
 import assetsRouter from '../../routes/ga/assets';
 import materialRequestRouter from '../../routes/ga/materialRequest';
 import vehicleRouter from '../../routes/ga/vehicle';
+import { payVehicleTaxInTx } from '../../services/gaFinance';
+import { approveTaxRequestInTx } from '../../services/gaVehicleTaxRequest';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
 const YEAR = 2544;
 const POSTED = 'GA_BILL_POSTED';
+const PAID_MANUALLY = 'GA_TAX_PAID_MANUALLY';
 const CANCEL_ACTION = /Pengajuan Pembayaran → Tagihan EAM/;
 
 let prisma: PrismaClient;
@@ -86,6 +94,8 @@ async function withBill(kind: Kind, fn: (f: Fixture) => Promise<void>) {
     const mrCode = `IT${YEAR}-MR-${t}`;
     await prisma.gaVehicleTax.deleteMany({ where: { asset } });
     await prisma.gaVehicleServiceLog.deleteMany({ where: { asset } });
+    await prisma.purchaseInvoice.deleteMany({ where: { invoiceNumber: `IT${YEAR}-PI-${t}` } });
+    await prisma.party.deleteMany({ where: { name: `IT${YEAR}-Bengkel-${t}` } });
     await prisma.gaMaterialRequest.deleteMany({ where: { code: mrCode } });
     await prisma.gaInventoryMovement.deleteMany({ where: { referenceNo: `MR_${mrCode}` } });
     await prisma.gaStockByLocation.deleteMany({ where: { item: { sku: `IT${YEAR}-S-${t}` } } });
@@ -107,6 +117,10 @@ async function post(tx: Tx, kind: Kind, f: Fixture) {
   if (kind === 'VEHICLE_TAX') await tx.gaVehicleTax.update({ where: { id: f.id }, data: paid });
   else await tx.gaMaterialRequest.update({ where: { id: f.id }, data: paid });
 }
+
+/** Takes the posting off a tax the way its cancel leaves it. */
+const unpostTax = (f: Fixture) =>
+  prisma.gaVehicleTax.update({ where: { id: f.id }, data: { status: 'IN_PROCESS', paidAt: null, paidAmount: null, journalEntryId: null } });
 
 const user = (f: Fixture) => ({ userId: f.userId });
 const deleteTax = (f: Fixture) =>
@@ -149,7 +163,7 @@ d('vehicle tax with a posted bill', () => {
       expectPosted(await deleteTax(f), f);
       expect(await prisma.gaVehicleTax.count({ where: { id: f.id } })).toBe(1);
 
-      await linkBill(db, 'VEHICLE_TAX', f.id, null);
+      await unpostTax(f);
       expect((await deleteTax(f)).status).toBe(204);
       expect(await prisma.gaVehicleTax.count({ where: { id: f.id } })).toBe(0);
       expect((await deleteTax(f)).status).toBe(400);
@@ -275,7 +289,7 @@ d('deleting an asset with a posted bill', () => {
       expect(await prisma.gaVehicleTax.count({ where: { id: f.id } })).toBe(1);
       await expect(fs.access(path.join(state.uploads, filePath))).resolves.toBeUndefined();
 
-      await linkBill(db, 'VEHICLE_TAX', f.id, null);
+      await unpostTax(f);
       await prisma.gaVehicleServiceLog.updateMany({ where: { assetId: f.assetId }, data: { journalEntryId: null } });
       expect((await deleteAsset(f)).body).toEqual({ deleted: 1 });
       expect(await prisma.gaAsset.count({ where: { id: f.assetId } })).toBe(0);
@@ -288,6 +302,165 @@ d('deleting an asset with a posted bill', () => {
       const res = await duringPay('VEHICLE_TAX', f, () => deleteAsset(f));
       expect([res.status, res.body.code]).toEqual([409, POSTED]);
       expect(await prisma.gaVehicleTax.count({ where: { id: f.id } })).toBe(1);
+    });
+  }, 60_000);
+});
+
+type LogLink = 'journal' | 'invoice only';
+
+/** A service log of AMOUNT on the fixture asset, posted with a journal or with only an invoice link. */
+async function postedLog(f: Fixture, link: LogLink) {
+  const date = new Date(`${YEAR}-03-10`);
+  const invoiceNumber = `IT${YEAR}-PI-${f.t}`;
+  let purchaseInvoiceId: string | null = null;
+  if (link === 'invoice only') {
+    const party = await prisma.party.create({ data: { name: `IT${YEAR}-Bengkel-${f.t}`, partyType: 'Supplier' } });
+    const { fiscalYearId } = await prisma.journalEntry.findUniqueOrThrow({ where: { id: f.journalId } });
+    purchaseInvoiceId = (await prisma.purchaseInvoice.create({
+      data: { invoiceNumber, date, fiscalYearId, createdBy: f.userId, partyId: party.id, status: 'Submitted', grandTotal: AMOUNT, outstanding: AMOUNT },
+    })).id;
+  }
+  const log = await prisma.gaVehicleServiceLog.create({
+    data: {
+      assetId: f.assetId, tanggal: date, jenisService: 'OLI', deskripsi: 'Ganti oli', biaya: AMOUNT, createdById: f.userId,
+      journalEntryId: link === 'journal' ? f.journalId : null, purchaseInvoiceId,
+    },
+  });
+  return { id: log.id, number: link === 'journal' ? f.journalNumber : invoiceNumber };
+}
+
+const callLog = (f: Fixture, method: 'patch' | 'delete', sid: string, body?: Record<string, unknown>) =>
+  callRoute(vehicleRouter, method, '/assets/:id/services/:sid', { ...user(f), params: { id: f.assetId, sid }, body });
+
+d.each<LogLink>(['journal', 'invoice only'])('service log posted with %s', (link) => {
+  it('is not deleted and keeps its cost, date and description', async () => {
+    await withBill('VEHICLE_TAX', async (f) => {
+      const { id, number } = await postedLog(f, link);
+      const before = await prisma.gaVehicleServiceLog.findUniqueOrThrow({ where: { id } });
+      const refused = [
+        await callLog(f, 'delete', id),
+        await callLog(f, 'patch', id, { biaya: AMOUNT + 1 }),
+        await callLog(f, 'patch', id, { biaya: null }),
+        await callLog(f, 'patch', id, { tanggal: `${YEAR}-04-01` }),
+        await callLog(f, 'patch', id, { deskripsi: 'Tune up' }),
+      ];
+      for (const res of refused) {
+        expect([res.status, res.body?.code], JSON.stringify(res.body)).toEqual([409, POSTED]);
+        expect(res.body.error).toMatch(CANCEL_ACTION);
+        expect(res.body.error).toContain(number);
+      }
+      expect(await prisma.gaVehicleServiceLog.findUniqueOrThrow({ where: { id } })).toEqual(before);
+    });
+  }, 60_000);
+
+  it('saves another workshop when the posted values are resent unchanged', async () => {
+    await withBill('VEHICLE_TAX', async (f) => {
+      const { id } = await postedLog(f, link);
+      const res = await callLog(f, 'patch', id, { biaya: AMOUNT, tanggal: `${YEAR}-03-10`, deskripsi: 'Ganti oli', bengkel: 'Bengkel B', odometer: 100 });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const log = await prisma.gaVehicleServiceLog.findUniqueOrThrow({ where: { id } });
+      expect([log.bengkel, log.odometer, Number(log.biaya)]).toEqual(['Bengkel B', 100, AMOUNT]);
+    });
+  }, 60_000);
+});
+
+d('unposted service log', () => {
+  it('is edited and deleted', async () => {
+    await withBill('VEHICLE_TAX', async (f) => {
+      const { id } = await postedLog(f, 'journal');
+      await prisma.gaVehicleServiceLog.update({ where: { id }, data: { journalEntryId: null } });
+      const res = await callLog(f, 'patch', id, { biaya: 5, tanggal: `${YEAR}-04-01`, deskripsi: 'Tune up' });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const log = await prisma.gaVehicleServiceLog.findUniqueOrThrow({ where: { id } });
+      expect([Number(log.biaya), log.tanggal.toISOString().slice(0, 10), log.deskripsi]).toEqual([5, `${YEAR}-04-01`, 'Tune up']);
+      expect((await callLog(f, 'delete', id)).status).toBe(204);
+      expect(await prisma.gaVehicleServiceLog.count({ where: { id } })).toBe(0);
+    });
+  }, 60_000);
+});
+
+d('vehicle tax paid and recorded by hand in finance', () => {
+  it('keeps its values, and is not deleted, posted or removed with its asset', async () => {
+    await withBill('VEHICLE_TAX', async (f) => {
+      await prisma.gaVehicleTax.update({ where: { id: f.id }, data: { status: 'PAID', paidAt: new Date(`${YEAR}-03-10`) } });
+      const before = await prisma.gaVehicleTax.findUniqueOrThrow({ where: { id: f.id } });
+      const refused = [
+        await patchTax(f, { status: 'IN_PROCESS' }),
+        await patchTax(f, { status: 'ACTIVE' }),
+        await patchTax(f, { amount: 1 }),
+        await deleteTax(f),
+        await deleteAsset(f),
+      ];
+      for (const res of refused) {
+        expect([res.status, res.body?.code], JSON.stringify(res.body)).toEqual([409, PAID_MANUALLY]);
+        expect(res.body.error).toMatch(/dicatat manual di keuangan/);
+      }
+      await expect(prisma.$transaction((t) => payVehicleTaxInTx(t, { kind: 'VEHICLE_TAX', id: f.id, method: 'JOURNAL', userId: f.userId })))
+        .rejects.toMatchObject({ code: PAID_MANUALLY });
+      expect(await prisma.gaVehicleTax.findUniqueOrThrow({ where: { id: f.id } })).toEqual(before);
+
+      const res = await patchTax(f, { status: 'PAID', amount: AMOUNT, notes: 'Bukti di map 3' });
+      expect([res.status, res.body.notes, res.body.status], JSON.stringify(res.body)).toEqual([200, 'Bukti di map 3', 'PAID']);
+    });
+  }, 60_000);
+});
+
+d('decisions on one vehicle tax request', () => {
+  const decide = (f: Fixture, id: string, decision: 'approve' | 'reject' | 'cancel') =>
+    callRoute(vehicleRouter, 'patch', `/tax-requests/:id/${decision}`, { ...user(f), params: { id }, body: { reason: 'Salah kendaraan' } });
+  const submit = (f: Fixture) => prisma.gaVehicleTaxRequest.create({
+    data: { assetId: f.assetId, requestedById: f.userId, type: 'KIR', periodYear: YEAR, estimatedAmount: 500_000, dueDate: new Date(`${YEAR}-06-01`) },
+  });
+
+  it.each(['approve', 'reject', 'cancel'] as const)('%s started during an approval waits and is refused', async (decision) => {
+    await withBill('VEHICLE_TAX', async (f) => {
+      const { id } = await submit(f);
+      const holder = await hold(prisma, (t) => approveTaxRequestInTx(t, id, f.userId));
+      const running = decide(f, id, decision);
+      running.catch(() => undefined);
+      const waited = await stillPending(running);
+      holder.release();
+      await holder.done;
+      const res = await running;
+      expect([res.status, res.body.error]).toEqual([400, `Tidak bisa ${decision} dari status APPROVED.`]);
+      expect(waited).toBe(true);
+      const bills = await prisma.gaVehicleTax.findMany({ where: { assetId: f.assetId, type: 'KIR' } });
+      const request = await prisma.gaVehicleTaxRequest.findUniqueOrThrow({ where: { id } });
+      expect([bills.map((b) => [b.id, b.status]), request.status]).toEqual([[[request.taxId, 'IN_PROCESS']], 'APPROVED']);
+    });
+  }, 60_000);
+
+  it('reject and cancel apply once, cancel only for the requester, and an unknown request answers 404', async () => {
+    await withBill('VEHICLE_TAX', async (f) => {
+      const rejected = await submit(f);
+      expect((await decide(f, rejected.id, 'reject')).body).toEqual({ id: rejected.id, status: 'REJECTED' });
+      expect((await decide(f, rejected.id, 'approve')).status).toBe(400);
+      const cancelled = await submit(f);
+      expect((await decide({ ...f, userId: 'someone-else' }, cancelled.id, 'cancel')).status).toBe(403);
+      expect((await decide(f, cancelled.id, 'cancel')).body).toEqual({ id: cancelled.id, status: 'CANCELLED' });
+      for (const decision of ['approve', 'reject', 'cancel'] as const) {
+        expect((await decide(f, 'missing', decision)).status).toBe(404);
+      }
+      expect(await prisma.gaVehicleTax.count({ where: { assetId: f.assetId, type: 'KIR' } })).toBe(0);
+    });
+  }, 60_000);
+});
+
+d('an edit that sends no status', () => {
+  it('keeps the status of an insurance, incident and tire', async () => {
+    await withBill('VEHICLE_TAX', async (f) => {
+      const day = new Date(`${YEAR}-03-10`);
+      const insurance = await prisma.gaVehicleInsurance.create({ data: { assetId: f.assetId, type: 'TLO', provider: 'Uji', startDate: day, endDate: day, status: 'CANCELLED' } });
+      const incident = await prisma.gaVehicleIncident.create({ data: { assetId: f.assetId, tanggal: day, description: 'Baret', severity: 'RINGAN', status: 'SELESAI' } });
+      const tire = await prisma.gaVehicleTire.create({
+        data: { assetId: f.assetId, serialNumber: f.t, brand: 'Uji', position: 'CADANGAN', installedAt: day, status: 'ARCHIVED' },
+      });
+      const patch = async (path: string, params: Record<string, string>, body: Record<string, unknown>) =>
+        (await callRoute(vehicleRouter, 'patch', path, { ...user(f), params: { id: f.assetId, ...params }, body })).body.status;
+      expect(await patch('/assets/:id/insurances/:iid', { iid: insurance.id }, { notes: 'x' })).toBe('CANCELLED');
+      expect(await patch('/assets/:id/incidents/:iid', { iid: incident.id }, { actualCost: 5 })).toBe('SELESAI');
+      expect(await patch('/assets/:id/tires/:tid', { tid: tire.id }, { notes: 'x' })).toBe('ARCHIVED');
+      expect(await patch('/assets/:id/tires/:tid', { tid: tire.id }, { status: 'SPARE' })).toBe('SPARE');
     });
   }, 60_000);
 });

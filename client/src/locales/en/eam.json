@@ -977,6 +977,8 @@
       "taxFailed": "Could not save the tax record.",
       "taxEditTitle": "Edit tax/STNK record",
       "taxNewTitle": "Add tax/STNK record",
+      "lockedPosted": "This tax is already posted. To change its type, year, cost, payment date or status, first cancel its bill in Payment Requests → EAM bills.",
+      "lockedPaid": "This tax was paid and recorded manually in finance. Its type, year, cost, payment date and status can only be corrected in finance.",
       "uploading": "Uploading…",
       "type": "Type",
       "year": "Year",
@@ -2042,7 +2044,8 @@
       "ACTIVE": "Active",
       "EXPIRED": "Expired",
       "IN_PROCESS": "In process",
-      "CANCELLED": "Cancelled"
+      "CANCELLED": "Cancelled",
+      "PAID": "Paid"
     },
     "inspectionResult": {
       "BAIK": "Good",

@@ -56,6 +56,8 @@ const dateOnly = (v: string | null | undefined) => (v ? v.slice(0, 10) : '');
 export function TaxModal({ assetId, editRecord, onClose, onSaved }: BaseProps & { editRecord?: TaxRecord | null }) {
   const { t } = useTranslation('eam');
   const isEdit = !!editRecord;
+  const posted = !!(editRecord?.journalEntryId || editRecord?.purchaseInvoiceId);
+  const settled = posted || editRecord?.status === 'PAID';
   const [f, setF] = useState(() =>
     editRecord
       ? {
@@ -121,17 +123,29 @@ export function TaxModal({ assetId, editRecord, onClose, onSaved }: BaseProps & 
         submitDisabled={!f.dueDate}
         submitLabel={uploading ? t('fleet.taxModals.uploading') : t('fleet.form.save')}
       >
+        {settled && (
+          <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+            {posted ? t('fleet.taxModals.lockedPosted') : t('fleet.taxModals.lockedPaid')}
+          </p>
+        )}
         <FieldRow>
-          <SelectField label={t('fleet.taxModals.type')} value={f.type} onChange={set('type')} options={TAX_TYPES} labels={TAX_TYPE_LABELS} />
-          <TextField label={t('fleet.taxModals.year')} type="number" value={f.periodYear} onChange={set('periodYear')} inputMode="numeric" />
+          <SelectField label={t('fleet.taxModals.type')} value={f.type} onChange={set('type')} options={TAX_TYPES} labels={TAX_TYPE_LABELS} disabled={settled} />
+          <TextField label={t('fleet.taxModals.year')} type="number" value={f.periodYear} onChange={set('periodYear')} inputMode="numeric" disabled={settled} />
         </FieldRow>
         <FieldRow>
           <TextField label={t('fleet.taxModals.dueDate')} type="date" value={f.dueDate} onChange={set('dueDate')} required />
-          <TextField label={t('fleet.taxModals.paidAt')} type="date" value={f.paidAt} onChange={set('paidAt')} />
+          <TextField label={t('fleet.taxModals.paidAt')} type="date" value={f.paidAt} onChange={set('paidAt')} disabled={settled} />
         </FieldRow>
         <FieldRow>
-          <TextField label={t('fleet.taxModals.cost')} type="number" value={f.amount} onChange={set('amount')} />
-          <SelectField label={t('fleet.field.status')} value={f.status} onChange={set('status')} options={TAX_STATUSES} labels={RECORD_STATUS_LABELS} />
+          <TextField label={t('fleet.taxModals.cost')} type="number" value={f.amount} onChange={set('amount')} disabled={settled} />
+          <SelectField
+            label={t('fleet.field.status')}
+            value={f.status}
+            onChange={set('status')}
+            options={f.status === 'PAID' ? [...TAX_STATUSES, 'PAID'] : TAX_STATUSES}
+            labels={RECORD_STATUS_LABELS}
+            disabled={settled}
+          />
         </FieldRow>
         <TextAreaField label={t('fleet.field.notes')} value={f.notes} onChange={set('notes')} />
         <DocumentUploadField file={file} onChange={setFile} hasExisting={isEdit && !!editRecord?.document} />

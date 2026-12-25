@@ -10,6 +10,7 @@ import { lockAccounts } from './coa/accountStructure';
 import { PAYMENT_ACCOUNT_RULE, PURCHASE_LINE_RULE, assertPostableAccount, type PostableRule } from './ledger/accountGuard';
 import { voidJournalInTx } from '../utils/journalCancel';
 import type { CancelTrail } from '../utils/cancelClaim';
+import { assertTaxNotPaidManually, isBillLinked } from './gaBillGuard';
 import { lockServiceLog } from './gaVehicleServiceJournal';
 import { cancelPurchaseInvoiceInTx } from './invoiceCancellation';
 
@@ -303,7 +304,10 @@ export interface CancelGaBillOptions {
   canCancelInvoice?: boolean;
 }
 
-/** Cancels the purchase invoice of a bill (locked by the caller), unless it is cancelled already. */
+/**
+ * Cancels the purchase invoice of a bill (locked by the caller), unless it is cancelled already. An old
+ * bill may have an invoice and no journal link (its journal was cancelled on its own): it cancels too.
+ */
 async function cancelBillInvoiceInTx(tx: Tx, purchaseInvoiceId: string, opts: CancelGaBillOptions): Promise<void> {
   // The bill lock does not stop a payment, which locks the invoice row only: lock it before reading,
   // so a payment that got there first is seen here and one that comes later waits for this cancel.
@@ -348,9 +352,10 @@ export async function payVehicleTaxInTx(tx: Tx, args: PayGaBillArgs) {
     include: { asset: { select: { code: true, name: true } } },
   });
   if (!tax) throw new BusinessError('Data pajak kendaraan tidak ditemukan.');
-  if (tax.journalEntryId) {
+  if (isBillLinked(tax)) {
     throw new BusinessError('Pajak ini sudah dibayar/terjurnal. Batalkan dulu sebelum posting ulang.');
   }
+  assertTaxNotPaidManually(tax); // its expense is in the GL already
 
   const amount = Number(args.amount ?? tax.amount ?? 0);
   if (!(amount > 0)) throw new BusinessError('Nominal pajak harus lebih besar dari 0.');
@@ -418,10 +423,10 @@ export async function cancelVehicleTaxPaymentInTx(tx: Tx, id: string, opts: Canc
   await lockVehicleTax(tx, id);
   const tax = await tx.gaVehicleTax.findUnique({ where: { id } });
   if (!tax) throw new BusinessError('Data pajak kendaraan tidak ditemukan.');
-  if (!tax.journalEntryId) throw new BusinessError('Pajak ini belum memiliki jurnal.');
+  if (!isBillLinked(tax)) throw new BusinessError('Pajak ini belum memiliki jurnal.');
 
   if (tax.purchaseInvoiceId) await cancelBillInvoiceInTx(tx, tax.purchaseInvoiceId, opts);
-  await cancelJournalInTx(tx, tax.journalEntryId, opts.trail);
+  if (tax.journalEntryId) await cancelJournalInTx(tx, tax.journalEntryId, opts.trail);
 
   return tx.gaVehicleTax.update({
     where: { id },
@@ -446,7 +451,7 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
     include: { asset: { select: { code: true, name: true } } },
   });
   if (!log) throw new BusinessError('Service log tidak ditemukan.');
-  if (log.journalEntryId) {
+  if (isBillLinked(log)) {
     throw new BusinessError('Service log ini sudah terjurnal. Batalkan dulu sebelum posting ulang.');
   }
   if (log.source !== 'EAM') {
@@ -495,10 +500,10 @@ export async function cancelServiceLogInvoiceInTx(tx: Tx, id: string, opts: Canc
   await lockServiceLog(tx, id);
   const log = await tx.gaVehicleServiceLog.findUnique({ where: { id } });
   if (!log) throw new BusinessError('Service log tidak ditemukan.');
-  if (!log.journalEntryId) throw new BusinessError('Service log ini belum memiliki jurnal.');
+  if (!isBillLinked(log)) throw new BusinessError('Service log ini belum memiliki jurnal.');
 
   if (log.purchaseInvoiceId) await cancelBillInvoiceInTx(tx, log.purchaseInvoiceId, opts);
-  await cancelJournalInTx(tx, log.journalEntryId, opts.trail);
+  if (log.journalEntryId) await cancelJournalInTx(tx, log.journalEntryId, opts.trail);
 
   return tx.gaVehicleServiceLog.update({
     where: { id },
@@ -523,7 +528,7 @@ export async function payMaterialRequestInTx(tx: Tx, args: PayGaBillArgs) {
     },
   });
   if (!mr) throw new BusinessError('Material Request tidak ditemukan.');
-  if (mr.journalEntryId) {
+  if (isBillLinked(mr)) {
     throw new BusinessError('MR ini sudah terjurnal. Batalkan dulu sebelum posting ulang.');
   }
   if (!['APPROVED', 'FULFILLED'].includes(mr.status)) {
@@ -601,10 +606,10 @@ export async function cancelMaterialRequestPaymentInTx(tx: Tx, id: string, opts:
   await lockMaterialRequest(tx, id);
   const mr = await tx.gaMaterialRequest.findUnique({ where: { id } });
   if (!mr) throw new BusinessError('Material Request tidak ditemukan.');
-  if (!mr.journalEntryId) throw new BusinessError('MR ini belum memiliki jurnal.');
+  if (!isBillLinked(mr)) throw new BusinessError('MR ini belum memiliki jurnal.');
 
   if (mr.purchaseInvoiceId) await cancelBillInvoiceInTx(tx, mr.purchaseInvoiceId, opts);
-  await cancelJournalInTx(tx, mr.journalEntryId, opts.trail);
+  if (mr.journalEntryId) await cancelJournalInTx(tx, mr.journalEntryId, opts.trail);
 
   // Kembalikan ke status sebelum bayar. FULFILLED kalau semua item sudah diterima.
   const items = await tx.gaMaterialRequestItem.findMany({ where: { materialRequestId: id } });

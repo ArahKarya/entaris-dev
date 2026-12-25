@@ -370,6 +370,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - 400: akun debit = akun kredit
 - 400: vendor wajib untuk PURCHASE_INVOICE
 - 400: sudah diposting
+- 409 GA_TAX_PAID_MANUALLY: pajak PAID yang dicatat manual di keuangan; memposting lagi menggandakan beban
 - 400 ACCOUNT_MAPPING_MISSING: peran AP (PURCHASE_INVOICE) atau CASH (JOURNAL tanpa akun sumber) belum dipetakan di Akun Sistem
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 PARTY_TYPE_MISMATCH: vendor PURCHASE_INVOICE bertipe Customer tidak punya sisi Hutang; pilih Supplier atau Both

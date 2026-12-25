@@ -35,6 +35,7 @@ export async function loadGaBills(kind: string, includePaid: boolean) {
                 OR: [
                   { status: { in: ['IN_PROCESS', 'PAID'] } },
                   { journalEntryId: { not: null } },
+                  { purchaseInvoiceId: { not: null } },
                   { request: { status: 'APPROVED' } },
                 ],
               }

@@ -57,7 +57,7 @@ Catat servis (ga_veh_add_service, source=EAM) ──▶ antrian Tagihan EAM ─�
 - Posting dan pembatalan jurnal langsung hanya untuk pemegang izin `payment_request` edit (Keuangan), sama dengan Tagihan EAM; tanpa izin itu 403 `GA_VEHICLE_JOURNAL_FORBIDDEN`, dan `ga_veh_add_service` dengan `postJournal=true` tidak menyimpan log sama sekali. Debit wajib akun beban (EXPENSE), kredit wajib akun yang dipetakan ke peran CASH (Kas & Bank) di Akun Sistem; akun bank yang belum dipetakan perlu dipetakan dulu.
 - Log yang ditagih lewat Invoice pembelian (Tagihan EAM metode PURCHASE_INVOICE) tidak bisa diposting atau dibatalkan lewat `ga_veh_*` (400 `GA_VEHICLE_LOG_INVOICED`); batalkan lewat `eambill_cancel`, yang ikut membatalkan Invoice-nya.
 - Log `source=IMPORT` (data historis, sudah di GL) dan `WORK_ORDER` **tidak** masuk antrian dan tidak bisa dijurnal.
-- Log yang sudah berjurnal tidak boleh diubah (tanggal/biaya/deskripsi) atau dihapus — batalkan jurnalnya dulu.
+- Log yang sudah terjurnal/berfaktur tidak bisa dihapus, dan tanggal, biaya, serta deskripsinya tidak bisa diubah (409 `GA_BILL_POSTED`): batalkan dulu tagihannya lewat `eambill_cancel`.
 
 **Alur pajak/STNK/KIR**
 
@@ -68,7 +68,7 @@ Pengajuan pajak (SUBMITTED) ──approve──▶ GaVehicleTax IN_PROCESS ─�
 
 - `ga_veh_create_tax_request` → `ga_veh_approve_tax_request` / `ga_veh_reject_tax_request` / `ga_veh_cancel_tax_request` (cancel hanya oleh pengaju).
 - `ga_veh_add_tax` mencatat langsung record pajak; status `IN_PROCESS` akan masuk antrian Tagihan. Status `PAID` = sudah dibayar & dicatat manual di luar antrian (tidak diposting lagi).
-- Record yang sudah terjurnal/berfaktur tidak bisa dihapus (`ga_veh_delete_tax`) dan jenis, tahun, nominal, tanggal bayar, serta statusnya tidak bisa diubah (409 `GA_BILL_POSTED`): batalkan dulu tagihannya di Pengajuan Pembayaran > Tagihan EAM. Status `IN_PROCESS` juga tidak bisa diubah (409).
+- Record yang sudah terjurnal/berfaktur tidak bisa dihapus (`ga_veh_delete_tax`) dan jenis, tahun, nominal, tanggal bayar, serta statusnya tidak bisa diubah (409 `GA_BILL_POSTED`): batalkan dulu tagihannya di Pengajuan Pembayaran > Tagihan EAM. Pajak `PAID` tanpa jurnal/faktur (dicatat manual di keuangan) dijaga sama, tetapi dikoreksi di keuangan (409 `GA_TAX_PAID_MANUALLY`). Status `IN_PROCESS` juga tidak bisa diubah (409).
 
 **Log operasional lain** (tanpa efek GL): BBM (`ga_veh_*_fuel_log`), oli (`ga_veh_*_oil_log`), ban per posisi (`ga_veh_*_tire`; satu ban ACTIVE per posisi), insiden (`ga_veh_*_incident`), asuransi (`ga_veh_*_insurance`), inspeksi berkala (`ga_veh_add_inspection`; `nextDueDate` otomatis = tanggal + `intervalDays`, default 30 hari). Foto inspeksi diunggah/diunduh lewat endpoint biner (denylist); hanya hapus foto (`ga_veh_delete_inspection_photo`) yang tersedia sebagai tool.
 

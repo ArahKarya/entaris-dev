@@ -9,12 +9,33 @@ type Tx = Prisma.TransactionClient;
 /** Error code (409): the bill is posted; cancel it in the EAM bill queue first. */
 export const GA_BILL_POSTED = 'GA_BILL_POSTED';
 
+/** Error code (409): the tax was paid and recorded by hand in finance, so there is no bill to cancel. */
+export const GA_TAX_PAID_MANUALLY = 'GA_TAX_PAID_MANUALLY';
+
 export interface BillLinks {
   journalEntryId: string | null;
   purchaseInvoiceId: string | null;
 }
 
 export const isBillLinked = (bill: BillLinks): boolean => bill.journalEntryId !== null || bill.purchaseInvoiceId !== null;
+
+/** PAID without a journal or invoice link: finance recorded the payment by hand, and posting it again doubles the expense. */
+export function assertTaxNotPaidManually(tax: BillLinks & { status: string }): void {
+  if (tax.status !== 'PAID' || isBillLinked(tax)) return;
+  throw new BusinessError(
+    'Pajak ini sudah dibayar dan dicatat manual di keuangan, jadi jenis, tahun, nominal, tanggal bayar, dan statusnya tidak bisa diubah, dan datanya tidak bisa dihapus atau diposting lagi. Koreksi lewat jurnal manual di keuangan.',
+    GA_TAX_PAID_MANUALLY,
+    409,
+  );
+}
+
+const dayOf = (value: Date | string | null | undefined): string | null => (value ? new Date(value).toISOString().slice(0, 10) : null);
+
+/** Whether a sent date is the stored day (dates are stored at UTC midnight of the typed day). */
+export const sameDay = (sent: string | null, stored: Date | null): boolean => dayOf(sent) === dayOf(stored);
+
+export const sameAmount = (sent: number | null, stored: Prisma.Decimal | null): boolean =>
+  sent === null || stored === null ? sent === stored : stored.equals(sent);
 
 /** Number of the document that posted the bill: the invoice when there is one, else the journal. */
 async function postingNumber(tx: Tx, bill: BillLinks): Promise<string> {
@@ -37,7 +58,8 @@ export async function assertBillNotPosted(tx: Tx, bill: BillLinks, message: (num
 
 /**
  * Deletes assets, which cascades to their taxes and service logs: refused for the whole batch while one
- * of those has a posted bill. Material requests only lose the link to the asset, so they do not block.
+ * of those has a posted bill or is a tax paid by hand. Material requests only lose the link to the
+ * asset, so they do not block.
  */
 export async function deleteGaAssetsInTx(tx: Tx, ids: string[]): Promise<void> {
   // The asset lock keeps out new taxes and logs, the bill locks make a pay in progress finish first.
@@ -55,6 +77,18 @@ export async function deleteGaAssetsInTx(tx: Tx, ids: string[]): Promise<void> {
     throw new BusinessError(
       `Aset ${blocked.map((a) => a.code).join(', ')} punya tagihan pajak atau service yang sudah diposting. Batalkan dulu tagihannya lewat Pengajuan Pembayaran → Tagihan EAM sebelum menghapus.`,
       GA_BILL_POSTED,
+      409,
+    );
+  }
+  const paidManually = await tx.gaAsset.findMany({
+    where: { id: { in: ids }, vehicleTaxes: { some: { status: 'PAID' } } },
+    select: { code: true },
+    orderBy: { code: 'asc' },
+  });
+  if (paidManually.length > 0) {
+    throw new BusinessError(
+      `Aset ${paidManually.map((a) => a.code).join(', ')} punya pajak yang sudah dibayar dan dicatat manual di keuangan, jadi tidak bisa dihapus. Ubah status asetnya bila sudah tidak dipakai.`,
+      GA_TAX_PAID_MANUALLY,
       409,
     );
   }
