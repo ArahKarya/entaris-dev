@@ -307,8 +307,8 @@ export async function mcpToken(person: Person): Promise<McpToken> {
 
 class RollbackSentinel extends Error {}
 
-/** Runs `fn` with lib/prisma on one transaction that is always rolled back. */
-export async function inRollback(state: { tx: Tx | null; real: PrismaClient | null; block?: string | null }, fn: (tx: Tx) => Promise<void>): Promise<void> {
+/** Runs `fn` with lib/prisma on one transaction that is always rolled back, `timeout` ms at most. */
+export async function inRollback(state: { tx: Tx | null; real: PrismaClient | null; block?: string | null }, fn: (tx: Tx) => Promise<void>, timeout = 170_000): Promise<void> {
   const forget = () => { invalidatePermissionCache(); systemAccounts.invalidateCache(); };
   try {
     await state.real!.$transaction(async (tx) => {
@@ -323,7 +323,7 @@ export async function inRollback(state: { tx: Tx | null; real: PrismaClient | nu
         forget();
       }
       throw new RollbackSentinel();
-    }, { timeout: 170_000, maxWait: 20_000 });
+    }, { timeout, maxWait: 20_000 });
   } catch (e) {
     if (!(e instanceof RollbackSentinel)) throw e;
   }

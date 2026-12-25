@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { RequestHandler, Router } from 'express';
 import { requireAnyPerm, requirePerm, requireWrite } from '../../middleware/auth';
@@ -26,7 +26,8 @@ export async function apiMountsOfIndex(): Promise<ApiMount[]> {
     const name = router ?? (at === '/dashboard' ? 'dashboardRoutes' : '');
     const file = files.get(name);
     if (!file || (gate && !GATES[gate])) throw new Error(`apiMounts: cannot read the mount of /api${at}`);
-    const { default: loaded } = (await import(path.join(SRC, file))) as { default: Router };
+    const base = path.join(SRC, file); // named in full: tsx does not resolve a directory (scripts/mcp-load.ts)
+    const { default: loaded } = (await import(existsSync(`${base}.ts`) ? `${base}.ts` : path.join(base, 'index.ts'))) as { default: Router };
     mounts.push([at, gate ? GATES[gate](module) : router ? open : dashboardGate, loaded]);
   }
   return mounts;
