@@ -107,9 +107,15 @@ export function docForToolset(id: string, hidden = NONE): string | null {
 /** Procedures per job, in the order they are listed; none in an installation without catalog.json. */
 export const listProcedures = (): readonly Procedure[] => load()?.procedures ?? [];
 
+const isWrite = (name: string): boolean => ['write', 'critical'].includes(getTool(name)?.risk ?? '');
+
+/** Procedures with at least one write tool left: without any, the job itself is switched off. */
+export const openProcedures = (hidden: ReadonlySet<string>): Procedure[] =>
+  listProcedures().filter((p) => p.tools.some((name) => isWrite(name) && !hidden.has(name)));
+
 export function docForProcedure(id: string, hidden = NONE): string | null {
-  const procedure = listProcedures().find((p) => p.id === id);
-  return procedure ? withoutTools(procedure.markdown, hidden) : null;
+  const found = openProcedures(hidden).find((p) => p.id === id);
+  return found ? withoutTools(found.markdown, hidden) : null;
 }
 
 export function resetCatalogCache(): void {

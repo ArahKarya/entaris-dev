@@ -7,7 +7,7 @@ import { GROUP_MEANING } from './groupAnswer';
 import { CLOUD_CHANNEL } from './constants';
 import { effectiveUserTier } from './policy';
 import { getTool } from '../ai/registry';
-import { docForProcedure, docForTool, docForToolset, listProcedures, openToolsets } from './catalogDocs';
+import { docForProcedure, docForTool, docForToolset, openProcedures, openToolsets } from './catalogDocs';
 import { MAX_QUERY, rankTools } from './toolSearch';
 import type { AllowedTool } from './toolAccess';
 import type { ActorContext } from './context';
@@ -19,8 +19,9 @@ export const isMetaTool = (n: string): n is MetaToolName => (META_TOOL_NAMES as 
 
 const ro = (title: string) => ({ title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 
-export function metaToolDefs(compact: boolean): McpToolDef[] {
-  const procedures = listProcedures();
+/** `hidden` as for dokumenTool, so the procedures offered here are the ones it answers; without a person, all of them. */
+export function metaToolDefs(compact: boolean, hidden: ReadonlySet<string> = new Set()): McpToolDef[] {
+  const procedures = openProcedures(hidden);
   const defs: McpToolDef[] = [
     {
       name: 'cari_tool',
@@ -153,9 +154,10 @@ export function dokumenTool(args: Record<string, unknown>, allowedNames: Readonl
     return { isError: false, structured: { name, boleh_dipakai: allowedNames.has(name), markdown: doc, inputSchema: inputSchemaFor(tool) } };
   }
   if (!toolset && prosedur) {
-    const procedure = listProcedures().find((p) => p.id === prosedur);
-    if (!procedure) return { isError: true, structured: { ok: false, error: `Prosedur '${prosedur}' tidak dikenal. Pilihan: ${listProcedures().map((p) => p.id).join(', ') || 'tidak ada di instalasi ini'}.` } };
-    const closed = procedure.tools.filter((t) => !hidden.has(t) && !allowedNames.has(t));
+    const open = openProcedures(hidden);
+    const procedure = open.find((p) => p.id === prosedur);
+    if (!procedure) return { isError: true, structured: { ok: false, error: `Prosedur '${prosedur}' tidak dikenal atau tidak tersedia. Pilihan: ${open.map((p) => p.id).join(', ') || 'tidak ada'}.` } };
+    const closed = procedure.tools.filter((t) => !allowedNames.has(t) && !hidden.has(t));
     return { isError: false, structured: { prosedur, judul: procedure.title, markdown: docForProcedure(prosedur, hidden), ...(closed.length ? { tool_tidak_diizinkan: closed } : {}) } };
   }
   const doc = docForToolset(toolset as string, hidden);

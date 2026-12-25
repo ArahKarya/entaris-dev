@@ -143,6 +143,24 @@ describe('POST /mcp (HTTP gates)', () => {
     expect(m.mcpCallLog.create.mock.calls[0][0].data).toMatchObject({ decision: 'denied', error: 'agentic_disabled' });
   });
 
+  it.each(['prompts/list', 'prompts/get', 'resources/list', 'resources/templates/list', 'resources/read'])('%s needs a person', async (method) => {
+    const body = { jsonrpc: '2.0', id: 1, method, params: { name: 'beli-barang', uri: 'entaris://prosedur/beli-barang' } };
+    const refused = await post(body);
+    expect(refused.status).toBe(401);
+    expect(((await refused.json()) as any).error.data.code).toBe('actor_required');
+    const answered = await post(body, assertion());
+    expect(answered.status).toBe(200);
+    expect(((await answered.json()) as any).result).toBeDefined();
+  });
+
+  it('announces prompts and resources only to a client that has a person', async () => {
+    const capabilities = async (headers = {}) => ((await (await post(INIT, headers)).json()) as any).result.capabilities;
+    expect(await capabilities()).toEqual({ tools: {} });
+    expect(await capabilities(assertion())).toEqual({ tools: {}, prompts: {}, resources: {} });
+    m.mcpToken.findUnique.mockResolvedValue(tokenRow({ defaultActorUserId: 'u1' }));
+    expect(await capabilities()).toEqual({ tools: {}, prompts: {}, resources: {} });
+  });
+
   it('rate limit -> 429 with Retry-After once the per-token budget is spent', async () => {
     m.mcpToken.findUnique.mockResolvedValue(tokenRow({ rateLimitPerMin: 2 }));
     expect((await post(INIT)).status).toBe(200);

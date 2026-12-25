@@ -111,18 +111,23 @@ export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id:
 const STILL_DESCRIBED: ReadonlySet<string> = new Set(['tier', 'human_only']);
 
 /**
- * For the documentation: what the actor may call, and the tools that do not exist for this caller
- * (switched off, or outside the token). A refusal for a reason not listed above hides the tool too.
+ * The tools that do not exist for this caller (switched off, or outside the token). A refusal for a
+ * reason not listed above hides the tool too.
  */
-export async function describedToolsFor(actor: ActorForAccess): Promise<{ allowed: ReadonlySet<string>; hidden: ReadonlySet<string> }> {
-  const entries = await loadActiveTools();
-  const allowed = await allowedToolsFor(actor, entries);
+export async function hiddenToolsFor(actor: ActorForAccess, entries: ToolEntry[]): Promise<ReadonlySet<string>> {
   const { on } = await readAiraSwitches(prisma);
   const described = new Set(entries.filter((e) => {
     const own = decideTool({ ...e, ...levelOf(actor), guards: on });
     return own.decision !== 'deny' || STILL_DESCRIBED.has(own.reason);
   }).map((e) => e.tool.name));
-  return { allowed: new Set(allowed.map((a) => a.tool.name)), hidden: new Set(listTools().map((t) => t.name).filter((n) => !described.has(n))) };
+  return new Set(listTools().map((t) => t.name).filter((n) => !described.has(n)));
+}
+
+/** For the documentation: what the actor may call, and the tools that do not exist for this caller. */
+export async function describedToolsFor(actor: ActorForAccess): Promise<{ allowed: ReadonlySet<string>; hidden: ReadonlySet<string> }> {
+  const entries = await loadActiveTools();
+  const allowed = await allowedToolsFor(actor, entries);
+  return { allowed: new Set(allowed.map((a) => a.tool.name)), hidden: await hiddenToolsFor(actor, entries) };
 }
 
 /** Tool yang boleh dipanggil aktor (dengan keputusan eksekusi: langsung / antrian). */
