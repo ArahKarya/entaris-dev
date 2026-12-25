@@ -228,6 +228,23 @@ export async function userNames(db: Tx, ids: readonly (string | null)[]): Promis
   return new Map(users.map((u) => [u.id, u.fullName]));
 }
 
+/** Tools that fill in lines; confirming or discarding a count is not filling it in. */
+const FILLING_TOOLS = ['opn_draft_create', 'opn_draft_update'];
+
+/** The drafts of which an agent sent lines, as the audit trail recorded it (middleware/auditTrail.ts). */
+async function filledThroughAira(db: Tx, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db.auditLog.findMany({
+    where: {
+      entityType: 'stock-opname', entityId: { in: ids }, via: 'mcp',
+      OR: FILLING_TOOLS.map((tool) => ({ viaMeta: { path: ['tool'], equals: tool } })),
+      NOT: { newValues: { path: ['items'], equals: [] } },
+    },
+    distinct: ['entityId'], select: { entityId: true },
+  });
+  return new Set(rows.map((r) => r.entityId));
+}
+
 const DRAFT_WAREHOUSE = { select: { id: true, code: true, name: true } } as const;
 
 /** One page of drafts, newest first. Without a status the discarded ones are left out. */
@@ -240,10 +257,12 @@ export async function listOpnameDrafts(db: Tx, q: { status?: OpnameDraftStatus; 
     }),
     db.stockOpnameDraft.count({ where }),
   ]);
-  const names = await userNames(db, rows.flatMap((r) => [r.createdById, r.updatedById]));
+  const [names, throughAira] = await Promise.all([
+    userNames(db, rows.flatMap((r) => [r.createdById, r.updatedById])), filledThroughAira(db, rows.map((r) => r.id)),
+  ]);
   const data = rows.map(({ version, _count, ...r }) => ({
     ...r, versi: version, jumlahBaris: _count.items,
-    createdBy: names.get(r.createdById) ?? null, updatedBy: names.get(r.updatedById ?? '') ?? null,
+    createdBy: names.get(r.createdById) ?? null, updatedBy: names.get(r.updatedById ?? '') ?? null, lewatAira: throughAira.has(r.id),
   }));
   return { data, total };
 }
@@ -317,13 +336,13 @@ export async function opnameDraftView(db: Tx, id: string, page?: { page: number;
   const draft = await db.stockOpnameDraft.findUnique({ where: { id }, include: { warehouse: DRAFT_WAREHOUSE, items: DRAFT_LINE } });
   if (!draft) throw notFound();
   const { version, items: lines, ...header } = draft;
-  const names = await userNames(db, [draft.createdById, draft.updatedById]);
+  const [names, throughAira] = await Promise.all([userNames(db, [draft.createdById, draft.updatedById]), filledThroughAira(db, [id])]);
   const rows = await checkedLines(db, draft, lines);
   const changed = rows.filter((r) => r.berubah);
   const sorted = [...changed, ...rows.filter((r) => !r.berubah)];
   return {
     ...header, versi: version,
-    createdBy: names.get(draft.createdById) ?? null, updatedBy: names.get(draft.updatedById ?? '') ?? null,
+    createdBy: names.get(draft.createdById) ?? null, updatedBy: names.get(draft.updatedById ?? '') ?? null, lewatAira: throughAira.has(id),
     jumlahBaris: rows.length, jumlahBerubah: changed.length,
     ...(page && { page: page.page, limit: page.limit, total: rows.length }),
     items: page ? sorted.slice(page.skip, page.skip + page.limit) : sorted,
