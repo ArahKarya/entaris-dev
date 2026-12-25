@@ -295,7 +295,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   // end legacy dummy (E7-R13)
   "Data uji coba sudah ada. Hapus terlebih dahulu sebelum membuat ulang.": "Demo data already exists. Delete it before generating it again.",
   "Data dummy versi lama masih ada. Hapus data dummy lama terlebih dahulu.": "Old dummy data is still present. Delete the old dummy data first.",
-  "Data uji coba hanya bisa dibuat saat belum ada transaksi.": "Demo data can only be generated while there are no transactions.",
+  "Data uji coba hanya bisa dibuat saat belum ada transaksi dan aktivitas CRM.": "Demo data can only be generated while there are no transactions or CRM activities.",
   "Gagal memuat status data uji coba.": "Failed to load the demo data status.",
   "Hanya pengguna yang boleh melewati persetujuan yang dapat mengelola data uji coba.": "Only users who can bypass approvals can manage demo data.",
   "Server dimulai ulang saat data uji coba sedang dibuat.": "The server restarted while demo data was being created.",

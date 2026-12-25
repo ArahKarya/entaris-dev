@@ -243,6 +243,38 @@ d('delivery note edit: customer locked, Sales Order line links explicit (E4-R14)
     });
   });
 
+  it('refuses an item new to a linked note without advising to cancel it; a second note for that line is the way out', async () => {
+    await inWorld(async (tx, w) => {
+      const so = await salesOrder(tx, w, [{ qty: 1_000 }, { qty: 100 }, { qty: 40, itemId: w.otherItem.id, name: w.otherItem.name }]);
+      const corn = so.items[2]!;
+      const doc = await generateDo(w, { ...so, items: [corn] });
+      const res = await putEdit(w, doc.id, {
+        lines: [{ qty: 40, itemId: w.otherItem.id, name: w.otherItem.name, salesOrderItemId: corn.id }, { qty: 100 }],
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(DELIVERY_ORDER_SO_LINE_AMBIGUOUS);
+      expect(res.body.error).toContain('Pilih baris Sales Order untuk baris surat jalan ini, atau buat surat jalan lain dari Sales Order');
+      expect(res.body.error).not.toContain('Batalkan');
+      expect(await links(tx, doc.id)).toEqual([['40.000', corn.id]]);
+
+      const second = await generateDo(w, { ...so, items: [so.items[1]!] });
+      expect(await links(tx, second.id)).toEqual([['100.000', so.items[1]!.id]]);
+      expect(await delivered(tx, so.id)).toEqual(['0.000', '100.000', '40.000']);
+    });
+  });
+
+  it('advises cancelling a note that holds a linked and an unlinked line of the item', async () => {
+    await inWorld(async (tx, w) => {
+      const so = await salesOrder(tx, w, [{ qty: 1_000 }, { qty: 100 }]);
+      const doc = await generateDo(w, so);
+      await tx.deliveryOrderItem.updateMany({ where: { deliveryOrderId: doc.id, quantity: 100 }, data: { salesOrderItemId: null } });
+      const res = await putEdit(w, doc.id, { lines: [{ qty: 1_000, salesOrderItemId: so.items[0]!.id }, { qty: 100 }] });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(DELIVERY_ORDER_SO_LINE_AMBIGUOUS);
+      expect(res.body.error).toContain('Batalkan surat jalan ini lalu buat ulang dari Sales Order');
+    });
+  });
+
   it('links a line without salesOrderItemId when the Sales Order has exactly one line of the item; another item stays unlinked', async () => {
     await inWorld(async (tx, w) => {
       const so = await salesOrder(tx, w, [{ qty: 300 }]);

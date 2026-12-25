@@ -23,7 +23,7 @@ async function canManageDemo(req: AuthRequest, res: Response): Promise<boolean> 
 const BLOCK_MESSAGES = {
   demo_exists: 'Data uji coba sudah ada. Hapus terlebih dahulu sebelum membuat ulang.',
   legacy_dummy: 'Data dummy versi lama masih ada. Hapus data dummy lama terlebih dahulu.',
-  not_empty: 'Data uji coba hanya bisa dibuat saat belum ada transaksi.',
+  not_empty: 'Data uji coba hanya bisa dibuat saat belum ada transaksi dan aktivitas CRM.',
 } as const;
 
 // GET /api/settings/demo-data: status batch terakhir + apakah pembuatan bisa dimulai.

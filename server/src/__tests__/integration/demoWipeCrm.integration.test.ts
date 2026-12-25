@@ -6,13 +6,16 @@
  * - activities logged since the demo started go with it, on an Inquiry, on a demo Customer and on
  *   the user's own Customer alike;
  * - an activity logged before the demo started (possible on versions that did not count activities
- *   as existing data) is real data and stays, with its Customer and contact.
+ *   as existing data) is real data and stays, with its Customer and contact; its follow-up is open
+ *   again when it was completed since the demo started;
+ * - existing activities block a new demo, and the refusal names them.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
-import { txPrismaProxy, type Tx } from '../helpers/routeHarness';
+import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
+import { createCapUser } from '../helpers/rbacFixture';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -21,12 +24,14 @@ import { createActivityInTx } from '../../services/crm/activities';
 import { findNonEmptyDataTables } from '../../services/demoData/guard';
 import { DATA_TABLES } from '../../services/demoData/tables';
 import { wipeDemoData } from '../../services/demoData/wipe';
+import demoDataRouter from '../../routes/settings/demoData';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
 
 const DEMO_START = new Date('2026-03-10T03:00:00.000Z');
 const BEFORE = new Date('2026-03-01T03:00:00.000Z');
+const BETWEEN = new Date('2026-03-05T03:00:00.000Z');
 const AFTER = new Date('2026-03-12T03:00:00.000Z');
 
 let prisma: PrismaClient;
@@ -68,7 +73,7 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
 const customer = (tx: Tx, name: string) => tx.party.create({ data: { name: `IT-WIPE ${name}`, partyType: 'Customer', isActive: true } });
 
 /** Logs an activity through the real service, then dates its row `createdAt`. */
-async function activity(tx: Tx, createdAt: Date, input: { partyId?: string; inquiryId?: string; contactId?: string }) {
+async function activity(tx: Tx, createdAt: Date, input: { partyId?: string; inquiryId?: string; contactId?: string; nextFollowUpDate?: string }) {
   const { id } = await createActivityInTx(tx, { ...input, type: 'Telepon', summary: 'Tanya rencana order' }, userId, createdAt);
   return tx.crmActivity.update({ where: { id }, data: { createdAt } });
 }
@@ -115,11 +120,35 @@ d('demo wipe and CRM activities', () => {
     });
   });
 
-  it('counts existing activities as data, so a demo cannot start beside them', async () => {
+  it('opens a follow-up again that a deleted activity completed, and keeps one completed before the demo', async () => {
+    await inRollback(async (tx) => {
+      const own = await customer(tx, 'Customer sendiri');
+      const early = await activity(tx, BEFORE, { partyId: own.id, nextFollowUpDate: '2026-03-02' });
+      const due = await activity(tx, BETWEEN, { partyId: own.id, nextFollowUpDate: '2026-03-11' });
+      const doneAt = async (id: string) => (await tx.crmActivity.findUniqueOrThrow({ where: { id } })).followUpDoneAt;
+      expect(await doneAt(early.id)).toEqual(BETWEEN);
+
+      await tx.demoDataBatch.create({ data: { createdBy: userId, status: 'done', startedAt: DEMO_START } });
+      await activity(tx, AFTER, { partyId: own.id });
+      expect(await doneAt(due.id)).toEqual(AFTER);
+
+      await wipeDemoData();
+
+      expect(await tx.crmActivity.count()).toBe(2);
+      expect(await doneAt(early.id)).toEqual(BETWEEN);
+      expect(await doneAt(due.id)).toBeNull();
+    });
+  });
+
+  it('counts existing activities as data: a demo cannot start beside them, and the refusal names them', async () => {
     await inRollback(async (tx) => {
       const own = await customer(tx, 'Customer sendiri');
       await activity(tx, BEFORE, { partyId: own.id });
       expect(await findNonEmptyDataTables(tx)).toContain('crm_activities');
+      const res = await callRoute(demoDataRouter, 'post', '/demo-data/generate', await createCapUser(tx, ['approval.bypass'], { perms: { settings: 'edit' } }));
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('not_empty');
+      expect(res.body.error).toContain('aktivitas CRM');
     });
   });
 });
