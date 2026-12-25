@@ -26,7 +26,10 @@ describe('the Approvals screen and the server', () => {
   });
 
   it.each(['id', 'en'])('every warning and document kind of a request summary has a text (%s)', (language) => {
-    const kinds = [...read('server/src/mcp/requestFamilies.ts').matchAll(/\bjenis: '([^']+)'/g)].map((m) => m[1]);
+    const families = fs.readdirSync(path.join(repo, 'server/src/mcp')).filter((f) => /^request\w+\.ts$/.test(f)).map((f) => read(`server/src/mcp/${f}`)).join('\n');
+    // `jenis: 'X'`, `jenis: a ? 'X' : 'Y'`, and the third argument of offer() in requestCancels.ts.
+    const kinds = [...families.matchAll(/\bjenis: (?:[^,'{}]*(?:'\w+' )?\? )?'([^']+)'(?: : '([^']+)')?|\boffer\([^']*, '([^']+)'/g)].flatMap((m) => m.slice(1).filter(Boolean));
+    expect(kinds).toEqual(expect.arrayContaining(['STT', 'Penawaran', 'Uang muka', 'Draf opname']));
     const shown = texts(language);
     expect(Object.keys(shown.warning).sort()).toEqual(Object.keys(WARNINGS).sort());
     expect(kinds.filter((k) => !shown.reference[k])).toEqual([]);
