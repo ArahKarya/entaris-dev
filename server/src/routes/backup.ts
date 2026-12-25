@@ -145,12 +145,15 @@ router.post('/restore', requireSuperAdminForRestore, async (req, res) => {
   const sanitized = path.basename(filepath);
 
   try {
-    const { safetyBackup, airaOff } = await restoreBackup(filepath);
-    logger.info({ restored: sanitized, safetyBackup }, 'Backup restored');
+    const { safetyBackup, airaOff, heldTokens } = await restoreBackup(filepath);
+    logger.info({ restored: sanitized, safetyBackup, heldTokens }, 'Backup restored');
+    const message = airaOff
+      ? `Backup dipulihkan dari ${sanitized}. Data sebelumnya disimpan sebagai ${safetyBackup}. AIRA tetap mati seperti sebelum pemulihan; nyalakan di Pengaturan bila sudah siap. Mulai ulang aplikasi agar pembaruan database diterapkan ulang, lalu masuk kembali.`
+      : `Backup dipulihkan dari ${sanitized}. Data sebelumnya disimpan sebagai ${safetyBackup}. Mulai ulang aplikasi agar pembaruan database diterapkan ulang, lalu masuk kembali.`;
     return res.json({
-      message: airaOff
-        ? `Backup dipulihkan dari ${sanitized}. Data sebelumnya disimpan sebagai ${safetyBackup}. AIRA tetap mati seperti sebelum pemulihan; nyalakan di Pengaturan bila sudah siap. Mulai ulang aplikasi agar pembaruan database diterapkan ulang, lalu masuk kembali.`
-        : `Backup dipulihkan dari ${sanitized}. Data sebelumnya disimpan sebagai ${safetyBackup}. Mulai ulang aplikasi agar pembaruan database diterapkan ulang, lalu masuk kembali.`,
+      message: heldTokens
+        ? `${message} ${heldTokens} token AIRA ditahan karena backup ini belum menyimpan batasnya: panggilannya ditolak sampai super-admin mengonfirmasinya di Pengaturan > AIRA (MCP).`
+        : message,
       safetyBackup,
     });
   } catch (error: unknown) {

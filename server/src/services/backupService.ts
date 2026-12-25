@@ -18,7 +18,7 @@ import { randomBytes } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { logger } from '../lib/logger';
-import { holdAiraSafeguards } from './airaRestore';
+import { holdAiraSafeguards, type Finished } from './airaRestore';
 import { systemAccounts } from './systemAccounts';
 import { invalidatePermissionCache } from './permissionService';
 import { invalidateTelegramConfigCache } from './telegramService';
@@ -416,10 +416,12 @@ export function verifyArchive(filepath: string, timeoutMs: number): Promise<void
   });
 }
 
+export type Restored = Finished & { safetyBackup: string };
+
 let lastRestore: Promise<unknown> = Promise.resolve();
 
 /** One restore at a time: the next one waits, because they share the database and what is held for AIRA. */
-export function restoreBackup(filepath: string, target: DbTarget = {}): Promise<{ safetyBackup: string; airaOff: boolean }> {
+export function restoreBackup(filepath: string, target: DbTarget = {}): Promise<Restored> {
   const restore = lastRestore.then(() => runRestore(filepath, target));
   lastRestore = restore.catch(() => undefined);
   return restore;
@@ -431,9 +433,9 @@ export function restoreBackup(filepath: string, target: DbTarget = {}): Promise<
  * spares `filepath`), then one all-or-nothing psql transaction. Runtime caches are dropped
  * afterwards either way. A restore that was, or may have been, applied leaves every AIRA feature off, and
  * the guards, the tokens and a stopped AIRA from before it in force (services/airaRestore.ts); `airaOff`
- * says that AIRA was stopped before the restore and still is.
+ * says that AIRA was stopped before the restore and still is, `heldTokens` how many tokens wait for a super-admin.
  */
-async function runRestore(filepath: string, target: DbTarget): Promise<{ safetyBackup: string; airaOff: boolean }> {
+async function runRestore(filepath: string, target: DbTarget): Promise<Restored> {
   try {
     await verifyArchive(filepath, restoreTimeoutMs());
   } catch (err) {
@@ -464,13 +466,13 @@ async function runRestore(filepath: string, target: DbTarget): Promise<{ safetyB
     safeguards.release();
     throw failure;
   }
-  let airaOff: boolean;
+  let finished: Finished;
   try {
-    ({ airaOff } = await safeguards.apply());
+    finished = await safeguards.apply();
   } catch (err) {
     logger.error({ err }, 'Restore: what the restore must not undo for AIRA is not written yet, the next start tries again');
     throw new BackupOperationError(failure?.code ?? RESTORE_CLEANUP_FAILED, failure?.reason ?? err, safety.filename, true);
   }
   if (failure) throw failure;
-  return { safetyBackup: safety.filename, airaOff };
+  return { safetyBackup: safety.filename, ...finished };
 }

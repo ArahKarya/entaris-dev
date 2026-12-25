@@ -155,6 +155,21 @@ describe('McpTokensCard', { timeout: 30_000 }, () => {
     await waitFor(() => expect(patch).toHaveBeenCalledWith('/ai/mcp/tokens/t1', { expiresAt: new Date('2099-12-31T23:59:59').toISOString() }), WAIT);
   });
 
+  it('a token held after a restore says why, can only be confirmed, checked or revoked, and is confirmed after a question', async () => {
+    show([{ ...OLD, unlimited: false, allUsers: false, held: true, maxTier: 'read', allowedToolsets: ['penjualan'] }]);
+    expect(await screen.findByText('Ditahan', {}, WAIT)).toBeInTheDocument();
+    expect(screen.queryByText('Aktif')).toBeNull();
+    expect(screen.getByText(/belum menyimpan batas token ini/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ubah' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Putar secret' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cabut' })).toBeInTheDocument();
+    post.mockResolvedValue({ data: {} });
+    press('Konfirmasi token');
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(within(await screen.findByRole('alertdialog', {}, WAIT)).getByRole('button', { name: 'Konfirmasi token' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/ai/mcp/tokens/t1/confirm-limits'), WAIT);
+  });
+
   it('shows who made a token and marks one that acts as a super-admin', async () => {
     show([{ ...OLD, unlimited: false, maxTier: 'standard', createdByName: 'Siti Kelola' }]);
     expect(await screen.findByText('Bertindak sebagai super-admin', {}, WAIT)).toBeInTheDocument();

@@ -34,6 +34,8 @@ export interface McpTokenRow {
   listToolsets: string[];
   /** Old token nobody has limited yet. */
   unlimited: boolean;
+  /** Refused since the restore of a backup without its limits, until a super-admin confirms it (server: services/airaTokenHold.ts). */
+  held?: boolean;
   actsAsSuperAdmin: boolean;
   /** Names of people promoted to super-admin after they were chosen; not served until a super-admin saves the token. */
   unconfirmedSuperAdmins: string[];

@@ -30,18 +30,23 @@ vi.mock('../../services/airaRestore', async (original) => {
   };
 });
 
+import { translateMessage } from '../../i18n/translateMessage';
 import { revokeMcpToken } from '../../mcp/tokenService';
 import { setAiraOn } from '../../services/airaKillSwitch';
+import { runAiraMonitor } from '../../services/airaMonitor';
 import { resumeAiraSafeguards } from '../../services/airaRestore';
 import { readAiraSwitches } from '../../services/airaSwitches';
 import { createBackup, restoreBackup } from '../../services/backupService';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { McpHarness, airaAdmin, mcpToken, resetAira, type McpToken, type Person } from '../helpers/mcpHarness';
+import { createCapUser } from '../helpers/rbacFixture';
 import { scratchDatabase, scratchSupport } from '../helpers/scratchDatabase';
 
 const support = scratchSupport('airaRestore.integration');
 const mcp = new McpHarness();
 const REASON = 'Uji pemulihan backup';
+const LIMITS_SQL = fs.readFileSync(path.join(__dirname, '../../../prisma/migrations/20261206660000_mcp_token_limits/migration.sql'), 'utf8');
+const LIMIT_COLUMNS = ['token_kind', 'all_users', 'allow_privileged', 'allowed_user_ids', 'confirmed_user_ids', 'max_tier', 'allowed_toolsets'];
 const PING = { jsonrpc: '2.0', id: 1, method: 'ping' };
 
 describe.skipIf(!support.createDb)('restore: what an Admin changed in the AIRA layer after the backup', () => {
@@ -188,5 +193,45 @@ describe.skipIf(!support.createDb)('restore: what an Admin changed in the AIRA l
     expect(await answer(revoked)).toEqual([401, 'token_revoked']);
     expect((await mcp.rpc({ ...rotated, signingSecret }, PING, { uid: admin.userId, ch: 'panel' })).status).toBe(200);
     expect(pending()).toEqual([]);
+  }, 180_000);
+
+  it('a backup from before token limits: a limited token waits for a super-admin and then has its limits; one without limits goes on', async () => {
+    const [limited, free, revoked] = [await mcpToken(admin), await mcpToken(admin), await mcpToken(admin)];
+    const manager = await createCapUser(db as unknown as Tx, ['rbac.manage'], { perms: { settings: 'edit' } });
+    for (const column of LIMIT_COLUMNS) await db.$executeRawUnsafe(`ALTER TABLE mcp_tokens DROP COLUMN ${column}`);
+    const old = await backup();
+    await db.$executeRawUnsafe(LIMITS_SQL);
+    const expiresAt = new Date(Date.now() + 5 * 86_400_000);
+    const limits = { defaultActorUserId: admin.userId, expiresAt, allUsers: false, allowPrivileged: false, allowedUserIds: [admin.userId], confirmedUserIds: [admin.userId], maxTier: 'read', allowedToolsets: ['sistem'] };
+    for (const { id } of [limited, revoked]) await db.mcpToken.update({ where: { id }, data: limits });
+    await revokeMcpToken(revoked.id);
+
+    expect(await restoreBackup(old, target)).toMatchObject({ heldTokens: 1 });
+    expect(pending()).toEqual(['aira-tokens-held.json']);
+    await db.$executeRawUnsafe(LIMITS_SQL); // the next start brings the columns back, empty
+    const row = () => db.mcpToken.findUniqueOrThrow({ where: { id: limited.id } });
+    expect(await row()).toMatchObject({ allUsers: true, maxTier: null });
+    expect((await row()).expiresAt!.getTime()).toBeLessThanOrEqual(Date.now()); // refused also without the file
+
+    expect([await answer(limited), await answer(free), await answer(revoked)]).toEqual([[401, 'token_held'], [200, 'ok'], [401, 'token_revoked']]);
+    const refused = (await mcp.rpc(limited, PING)).body.error.message as string;
+    expect(refused).toContain('Minta super-admin mengonfirmasinya');
+    expect(translateMessage(refused, 'en')).toMatch(/^This MCP token is held/);
+    const listed = async () => (await mcp.api(admin, 'GET', '/ai/mcp/tokens')).body.find((t: { id: string }) => t.id === limited.id);
+    expect(await listed()).toMatchObject({ held: true, status: 'active', unlimited: false, maxTier: 'read', allowedToolsets: ['sistem'] });
+    expect((await mcp.api(admin, 'POST', `/ai/mcp/tokens/${limited.id}/check`, { userId: admin.userId })).body.refusal).toEqual({ status: 401, code: 'token_held' });
+    expect(await runAiraMonitor()).toBeGreaterThan(0);
+    expect(await db.notification.findFirstOrThrow({ where: { userId: admin.userId, title: 'Token AIRA ditahan' } })).toMatchObject({ message: expect.stringContaining('1 token AIRA ditahan') });
+
+    // Nobody gets around it, and only a super-admin lifts it.
+    const act = (who: Person, path: string, method = 'POST', body: object = {}) => mcp.api(who, method, `/ai/mcp/tokens/${limited.id}${path}`, body);
+    expect(await act(admin, '', 'PATCH', { expiresAt: null })).toMatchObject({ status: 409, body: { code: 'TOKEN_HELD' } });
+    expect(await act(admin, '/rotate-secret')).toMatchObject({ status: 409, body: { code: 'TOKEN_HELD' } });
+    expect(await act(manager, '/confirm-limits')).toMatchObject({ status: 403, body: { code: 'TOKEN_SUPER_ADMIN_ONLY' } });
+    expect(await answer(limited)).toEqual([401, 'token_held']);
+    expect(await act(admin, '/confirm-limits')).toMatchObject({ status: 200, body: { held: false, status: 'active', maxTier: 'read' } });
+    expect(await row()).toMatchObject(limits);
+    expect([await answer(limited), pending()]).toEqual([[200, 'ok'], []]);
+    expect((await act(admin, '/confirm-limits')).status).toBe(409);
   }, 180_000);
 });

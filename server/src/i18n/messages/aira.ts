@@ -283,6 +283,13 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Gagal mengubah token MCP.": "Failed to update the MCP token.",
   "Gagal mencabut token MCP.": "Failed to revoke the MCP token.",
   "Gagal memutar signing secret.": "Failed to rotate the signing secret.",
+  "Gagal mengonfirmasi token MCP.": "Failed to confirm the MCP token.",
+  "Token ini ditahan sesudah pemulihan backup lama. Super-admin harus mengonfirmasinya dulu, atau cabut token ini.": "This token is held after an old backup was restored. A super-admin has to confirm it first, or revoke this token.",
+  "Hanya super-admin, dari sesinya sendiri, yang dapat mengonfirmasi token yang ditahan.": "Only a super-admin, in their own session, can confirm a held token.",
+  "Token ini tidak sedang ditahan. Muat ulang daftarnya.": "This token is not held. Reload the list.",
+  "Token MCP ini ditahan sesudah pemulihan backup lama, karena batasnya tidak ada di backup itu. Minta super-admin mengonfirmasinya di Pengaturan > AIRA (MCP).": "This MCP token is held after an old backup was restored, because that backup does not have its limits. Ask a super-admin to confirm it in Settings > AIRA (MCP).",
+  "Token AIRA ditahan": "AIRA tokens held",
+  "{0} token AIRA ditahan sesudah pemulihan backup lama, karena batasnya tidak ada di backup itu. Semua panggilannya ditolak sampai super-admin mengonfirmasinya di Pengaturan > AIRA (MCP).": "AIRA tokens held after an old backup was restored, because that backup does not have their limits: {0}. All their calls are refused until a super-admin confirms them in Settings > AIRA (MCP).",
   "Gagal menguji sambungan token.": "Failed to test the token's connection.",
   "AIRA Engine belum dikonfigurasi: isi AIRA_ENGINE_TURN_SECRET dan AIRA_ENGINE_URL (atau AIRA_CONSOLE_URL) di server.":
     "AIRA Engine is not configured: set AIRA_ENGINE_TURN_SECRET and AIRA_ENGINE_URL (or AIRA_CONSOLE_URL) on the server.",

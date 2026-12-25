@@ -46,7 +46,7 @@ function Result({ result }: { result: TokenCheck }) {
     {
       key: 'token',
       state: token.status !== 'active' ? 'fail' : token.daysLeft !== null && token.daysLeft <= SOON_DAYS ? 'warn' : 'ok',
-      text: token.status !== 'active' ? t(`mcp.check.refusal.token_${token.status}`) : token.daysLeft === null ? t('mcp.check.noExpiry') : t('mcp.check.daysLeft', { count: token.daysLeft, date: until }),
+      text: refusal?.code === 'token_held' ? why(refusal) : token.status !== 'active' ? t(`mcp.check.refusal.token_${token.status}`) : token.daysLeft === null ? t('mcp.check.noExpiry') : t('mcp.check.daysLeft', { count: token.daysLeft, date: until }),
     },
     { key: 'service', state: result.serviceEnabled ? 'ok' : 'fail', text: t(result.serviceEnabled ? 'mcp.check.serviceOn' : 'mcp.check.refusal.agentic_disabled') },
     { key: 'person', state: person.refusal ? 'fail' : 'ok', text: person.refusal ? why(person.refusal) : t('mcp.check.personServed') },

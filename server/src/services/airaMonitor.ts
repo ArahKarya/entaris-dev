@@ -12,6 +12,7 @@ import { POSTED } from '../mcp/postedFacts';
 import { registryState, type RegistryState } from '../mcp/readiness';
 import { addDays, businessDayOf, businessToday, daysBetween, startOfBusinessDay } from '../utils/businessDate';
 import { dayText } from './airaControlText';
+import { heldTokenIds } from './airaTokenHold';
 import { FROM_AGENT, stillWaiting } from './approvalOrigin';
 import { pdfBundlePath } from './documentPdf';
 import { notifyUsers } from './notificationService';
@@ -113,6 +114,17 @@ function registryAlert({ loaded, skipped }: RegistryState): Alert[] {
   }];
 }
 
+/** After a restore of a backup older than token limits (services/airaTokenHold.ts). */
+function heldTokensAlert(): Alert[] {
+  const ids = heldTokenIds().sort();
+  if (!ids.length) return [];
+  return [{
+    key: `held-tokens:${ids.join(',')}`,
+    title: 'Token AIRA ditahan',
+    message: `${ids.length} token AIRA ditahan sesudah pemulihan backup lama, karena batasnya tidak ada di backup itu. Semua panggilannya ditolak sampai super-admin mengonfirmasinya di Pengaturan > AIRA (MCP).`,
+  }];
+}
+
 function surgeAlert({ today: count, average, high }: Surge, day: string, isToday: boolean): Alert[] {
   if (!high) return [];
   const usual = (average ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 1 });
@@ -166,6 +178,7 @@ export async function runAiraMonitor(now: Date = new Date()): Promise<number> {
   const yesterday = addDays(today, -1);
   const alerts: Alert[] = [
     ...registryAlert(registryState()),
+    ...heldTokensAlert(),
     ...(await tokenAlert(now)),
     // Yesterday too: no run saw what was posted between the last one and midnight.
     ...surgeAlert(await surgeOf(yesterday, now), yesterday, false),

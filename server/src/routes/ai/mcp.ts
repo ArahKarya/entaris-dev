@@ -18,6 +18,7 @@ import { TOOLSETS } from '../../ai/types';
 import { getEngineConfig } from '../../services/chat/config';
 import { signConsoleTicket } from '../../services/chat/consoleTicket';
 import {
+  confirmHeldToken,
   issueMcpToken,
   revokeMcpToken,
   rotateSigningSecret,
@@ -233,6 +234,15 @@ router.post('/tokens/:id/rotate-secret', async (req: AuthRequest, res) => {
     return res.json({ ...r.record, signingSecret: r.signingSecret });
   } catch (error) {
     return handleRouteError(res, error, 'POST /ai/mcp/tokens/:id/rotate-secret', 'Gagal memutar signing secret.');
+  }
+});
+
+// A super-admin confirms a token that a restored backup left without its limits (services/airaTokenHold.ts).
+router.post('/tokens/:id/confirm-limits', async (req: AuthRequest, res) => {
+  try {
+    return res.json((await withNames([await confirmHeldToken(req.params.id as string, req.user!)]))[0]);
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /ai/mcp/tokens/:id/confirm-limits', 'Gagal mengonfirmasi token MCP.');
   }
 });
 

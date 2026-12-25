@@ -47,6 +47,12 @@ describe('McpTokenCheckDialog', { timeout: 30_000 }, () => {
     expect(screen.getAllByText('Perhatikan')).toHaveLength(3);
   });
 
+  it('a token held after a restore is not called expired', async () => {
+    await test({ ...GOOD, refusal: { status: 401, code: 'token_held' }, token: { ...GOOD.token, status: 'expired' } });
+    expect(await screen.findByText(/Token ditahan sesudah pemulihan backup lama/, {}, WAIT)).toBeInTheDocument();
+    expect(screen.queryByText(/Token sudah kedaluwarsa/)).not.toBeInTheDocument();
+  });
+
   it('says that write calls do not run while the guard options cannot be read', async () => {
     await test({ ...GOOD, guardsReadable: false });
     expect(await screen.findByText(/Hanya panggilan baca atas nama Budi Kasir yang dilayani/, {}, WAIT)).toBeInTheDocument();

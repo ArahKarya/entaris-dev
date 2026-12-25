@@ -105,6 +105,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Hanya super-admin yang dapat membuat atau mengubah akun super-admin.": "Only a super-admin can create or change a super-admin account.",
   "Gagal memeriksa hak pengguna. Coba lagi.": "Failed to check the user's rights. Try again.",
   "Restore tidak selesai dengan bersih dan database mungkin sudah berubah. Pulihkan cadangan pengaman {0} untuk kembali ke data sebelum restore.": "The restore did not finish cleanly and the database may have changed. Restore the safety backup {0} to return to the data from before the restore.",
+  "{0} {1} token AIRA ditahan karena backup ini belum menyimpan batasnya: panggilannya ditolak sampai super-admin mengonfirmasinya di Pengaturan > AIRA (MCP).": "{0} AIRA tokens held because this backup does not have their limits yet: {1}. Their calls are refused until a super-admin confirms them in Settings > AIRA (MCP).",
   // end backup (E7-R12)
   "Gagal mengambil metrik dashboard.": "Failed to load dashboard metrics.",
   "Gagal mengambil data chart.": "Failed to load chart data.",

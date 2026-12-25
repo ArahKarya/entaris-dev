@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Pencil, PlugZap, Plus, RefreshCw, ShieldOff, TriangleAlert } from 'lucide-react';
+import { KeyRound, Pencil, PlugZap, Plus, RefreshCw, ShieldCheck, ShieldOff, TriangleAlert } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
@@ -98,12 +98,12 @@ function SecretField({ label, value, what }: { label: string; value: string; wha
   );
 }
 
-function TokenItem({ t, canEdit, onCheck, onEdit, onLimit, onRotate, onRevoke }: {
-  t: McpTokenRow; canEdit: boolean; onCheck: () => void; onEdit: () => void; onLimit: () => void; onRotate: () => void; onRevoke: () => void;
+function TokenItem({ t, canEdit, onCheck, onConfirm, onEdit, onLimit, onRotate, onRevoke }: {
+  t: McpTokenRow; canEdit: boolean; onCheck: () => void; onConfirm: () => void; onEdit: () => void; onLimit: () => void; onRotate: () => void; onRevoke: () => void;
 }) {
   const { t: tr } = useTranslation(['aira', 'settings']);
   const st = STATUS_BADGE[t.status];
-  const live = t.status === 'active';
+  const live = t.status === 'active' && !t.held;
   const people = t.allUsers
     ? tr(t.allowPrivileged ? 'mcp.tokens.everybody' : 'mcp.tokens.everybodyButHigh')
     : t.allowedUsers.map((u) => u.fullName ?? u.id).join(', ');
@@ -113,12 +113,13 @@ function TokenItem({ t, canEdit, onCheck, onEdit, onLimit, onRotate, onRevoke }:
         <div className="flex flex-wrap items-center gap-2">
           <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="break-all font-medium text-foreground">{t.name}</span>
-          <Badge variant={st.variant}>{tr(st.labelKey)}</Badge>
+          {t.held ? <Badge variant="warning">{tr('mcp.tokens.held')}</Badge> : <Badge variant={st.variant}>{tr(st.labelKey)}</Badge>}
           {live && t.unlimited && <Badge variant="warning">{tr('mcp.tokens.unlimited')}</Badge>}
           {live && !t.unlimited && t.actsAsSuperAdmin && <Badge variant="warning">{tr('mcp.tokens.actsAsSuperAdmin')}</Badge>}
           {live && t.unconfirmedSuperAdmins.length > 0 && <Badge variant="warning">{tr('mcp.tokens.needsConfirm')}</Badge>}
         </div>
         <p className="font-mono text-xs text-muted-foreground">{t.prefix}…</p>
+        {t.held && <p className="text-xs text-warning-text">{tr('mcp.tokens.heldHint')}</p>}
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
           <dt>{tr('mcp.tokens.actsFor')}</dt>
           <dd className="break-words text-foreground">
@@ -170,9 +171,10 @@ function TokenItem({ t, canEdit, onCheck, onEdit, onLimit, onRotate, onRevoke }:
         <div className="flex flex-wrap gap-2">
           {live && t.unlimited && <Button type="button" variant="outline" size="sm" onClick={onLimit}>{tr('mcp.tokens.limitToken')}</Button>}
           <Button type="button" variant="outline" size="sm" onClick={onCheck}><PlugZap aria-hidden />{tr('mcp.check.open')}</Button>
-          <Button type="button" variant="outline" size="sm" onClick={onEdit}><Pencil aria-hidden />{tr('mcp.tokens.edit')}</Button>
+          {t.held && <Button type="button" variant="outline" size="sm" onClick={onConfirm}><ShieldCheck aria-hidden />{tr('mcp.tokens.confirmHeld')}</Button>}
+          {!t.held && <Button type="button" variant="outline" size="sm" onClick={onEdit}><Pencil aria-hidden />{tr('mcp.tokens.edit')}</Button>}
           {live && <Button type="button" variant="outline" size="sm" onClick={onRotate}><RefreshCw aria-hidden />{tr('mcp.tokens.rotate')}</Button>}
-          {live && <Button type="button" variant="outline" size="sm" onClick={onRevoke} className="text-danger-text"><ShieldOff aria-hidden />{tr('mcp.tokens.revoke')}</Button>}
+          {(live || t.held) && <Button type="button" variant="outline" size="sm" onClick={onRevoke} className="text-danger-text"><ShieldOff aria-hidden />{tr('mcp.tokens.revoke')}</Button>}
         </div>
       )}
     </li>
@@ -188,6 +190,7 @@ export function McpTokensCard() {
   const [form, setForm] = useState<{ row?: McpTokenRow; limit?: boolean } | null>(null);
   const [revealed, setRevealed] = useState<Revealed | null>(null);
   const [checking, setChecking] = useState<McpTokenRow | null>(null);
+  const [confirming, setConfirming] = useState<McpTokenRow | null>(null);
   const [rotating, setRotating] = useState<McpTokenRow | null>(null);
   const [revoking, setRevoking] = useState<McpTokenRow | null>(null);
   const [rejectRequests, setRejectRequests] = useState(false);
@@ -196,6 +199,16 @@ export function McpTokensCard() {
   const { data: tokens, isLoading, error } = useQuery<McpTokenRow[]>({
     queryKey: MCP_TOKENS_KEY,
     queryFn: async () => (await api.get('/ai/mcp/tokens')).data,
+  });
+
+  const confirmHeld = useMutation({
+    mutationFn: async (row: McpTokenRow) => (await api.post(`/ai/mcp/tokens/${row.id}/confirm-limits`)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: MCP_TOKENS_KEY });
+      qc.invalidateQueries({ queryKey: MCP_STATUS_KEY });
+      toast.success(t('mcp.tokens.heldConfirmed'));
+    },
+    onError: (e) => toast.error(apiError(e, t('mcp.tokens.confirmHeldFailed'))),
   });
 
   const rotate = useMutation({
@@ -235,7 +248,7 @@ export function McpTokensCard() {
       ) : (
         <ul className="space-y-3" aria-label={t('mcp.tokens.listLabel')}>
           {tokens.map((t) => (
-            <TokenItem key={t.id} t={t} canEdit={canEdit} onCheck={() => setChecking(t)} onEdit={() => setForm({ row: t })} onLimit={() => setForm({ row: t, limit: true })} onRotate={() => setRotating(t)} onRevoke={() => startRevoke(t)} />
+            <TokenItem key={t.id} t={t} canEdit={canEdit} onCheck={() => setChecking(t)} onConfirm={() => setConfirming(t)} onEdit={() => setForm({ row: t })} onLimit={() => setForm({ row: t, limit: true })} onRotate={() => setRotating(t)} onRevoke={() => startRevoke(t)} />
           ))}
         </ul>
       )}
@@ -249,6 +262,14 @@ export function McpTokensCard() {
       {checking && <McpTokenCheckDialog row={checking} onClose={() => setChecking(null)} />}
       <RevealDialog revealed={revealed} onClose={() => setRevealed(null)} />
 
+      <ConfirmDialog
+        open={confirming !== null}
+        onOpenChange={(o) => !o && setConfirming(null)}
+        title={t('mcp.tokens.confirmHeldTitle', { name: confirming?.name ?? '' })}
+        description={t('mcp.tokens.confirmHeldDescription')}
+        confirmLabel={t('mcp.tokens.confirmHeld')}
+        onConfirm={() => (confirming ? confirmHeld.mutateAsync(confirming) : undefined)}
+      />
       <ConfirmDialog
         open={rotating !== null}
         onOpenChange={(o) => !o && setRotating(null)}

@@ -4,6 +4,8 @@
 import type { McpToken, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { asHeld, keepToken } from '../services/airaRestoreHold';
+import { heldToken, releaseHeldToken } from '../services/airaTokenHold';
+import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
 import { DEFAULT_RATE_LIMIT_PER_MIN, TOKEN_PREFIX } from './constants';
 import {
@@ -19,14 +21,14 @@ import { OAUTH_TOKEN_KIND } from './oauth/constants';
 import { endGrantsInTx } from './oauth/grants';
 import {
   assertDefaultActorCovered, assertManagesTokens, assertMayGrant, assertMayRotate, assertNoPeopleChosen, changedTokenLimits, isUnlimited, limitsOf, newTokenLimits,
-  withConfirmedPeople, withoutOutgrownConfirmation, type TokenKind, type TokenLimits, type TokenLimitsInput,
+  withConfirmedPeople, withoutOutgrownConfirmation, TOKEN_SUPER_ADMIN_ONLY, type TokenKind, type TokenLimits, type TokenLimitsInput,
 } from './tokenLimits';
-import type { SessionActor } from '../services/superAdminGuard';
+import { isSuperAdminInPerson, type SessionActor } from '../services/superAdminGuard';
 import { changedListView, type ListViewInput } from './listView';
 import { ensureServiceAccount } from '../services/serviceAccount';
 
 export type McpTokenStatus = 'active' | 'revoked' | 'expired';
-export type PublicMcpToken = Omit<McpToken, 'tokenHash' | 'signingSecretEnc'> & { status: McpTokenStatus; /** Old token nobody has limited yet. */ unlimited: boolean };
+export type PublicMcpToken = Omit<McpToken, 'tokenHash' | 'signingSecretEnc'> & { status: McpTokenStatus; /** Old token nobody has limited yet. */ unlimited: boolean; /** Refused until a super-admin confirms it (services/airaTokenHold.ts); shown with the limits it gets then. */ held: boolean };
 
 export function tokenStatus(t: Pick<McpToken, 'revokedAt' | 'expiresAt'>, now: Date = new Date()): McpTokenStatus {
   if (t.revokedAt) return 'revoked';
@@ -35,8 +37,10 @@ export function tokenStatus(t: Pick<McpToken, 'revokedAt' | 'expiresAt'>, now: D
 }
 
 export function toPublicToken(t: McpToken): PublicMcpToken {
-  const { tokenHash, signingSecretEnc, ...rest } = asHeld(t);
-  return { ...rest, status: tokenStatus(rest), unlimited: isUnlimited(rest) };
+  const { tokenHash, signingSecretEnc, ...row } = asHeld(t);
+  const limits = row.revokedAt ? undefined : heldToken(t.id);
+  const rest = { ...row, ...limits };
+  return { ...rest, status: tokenStatus(rest), unlimited: isUnlimited(rest), held: !!limits };
 }
 
 /** Someone a token may name: exists, active, has AIRA access. */
@@ -102,6 +106,27 @@ function assertHasSettings(token: Pick<McpToken, 'tokenKind'>): void {
   throw new BusinessError('Token ini milik sambungan klien AI di cloud. Batasnya tidak bisa diubah dan rahasianya tidak bisa diputar; token ini hanya bisa dicabut.', TOKEN_OAUTH_REVOKE_ONLY);
 }
 
+/** A restored backup had no place for the limits of this token: refused until a super-admin confirms it. */
+export const TOKEN_HELD = 'TOKEN_HELD';
+function assertNotHeld(id: string): void {
+  if (!heldToken(id)) return;
+  throw new BusinessError('Token ini ditahan sesudah pemulihan backup lama. Super-admin harus mengonfirmasinya dulu, atau cabut token ini.', TOKEN_HELD, 409);
+}
+
+/** A super-admin lets a held token work again, with the limits it had before the restore. */
+export async function confirmHeldToken(id: string, actor: SessionActor): Promise<PublicMcpToken> {
+  const row = await prisma.$transaction(async (tx) => {
+    if (!(await isSuperAdminInPerson(actor, tx))) throw new BusinessError('Hanya super-admin, dari sesinya sendiri, yang dapat mengonfirmasi token yang ditahan.', TOKEN_SUPER_ADMIN_ONLY, 403);
+    await tx.$queryRaw`SELECT id FROM mcp_tokens WHERE id = ${id} FOR UPDATE`;
+    const [found, limits] = [await tx.mcpToken.findUnique({ where: { id } }), heldToken(id)];
+    if (!found || !limits || asHeld(found).revokedAt) throw new BusinessError('Token ini tidak sedang ditahan. Muat ulang daftarnya.', STALE_STATUS, 409);
+    return tx.mcpToken.update({ where: { id }, data: limitsOf(limits) });
+  });
+  releaseHeldToken(id);
+  keepToken(id, limitsOf(row));
+  return toPublicToken(row);
+}
+
 /** Changes a token under a row lock: whether the change widens it is judged against its state of now. */
 export async function updateMcpToken(id: string, { name, rateLimitPerMin, listView, listToolsets, ...input }: Partial<IssueTokenInput>, actor: SessionActor): Promise<PublicMcpToken> {
   const row = await prisma.$transaction(async (tx) => {
@@ -110,6 +135,7 @@ export async function updateMcpToken(id: string, { name, rateLimitPerMin, listVi
     const found = await tx.mcpToken.findUnique({ where: { id } });
     if (!found) throw new BusinessError('Token MCP tidak ditemukan.');
     assertHasSettings(found);
+    assertNotHeld(id);
     const before = asHeld(found);
     if (before.revokedAt) throw new BusinessError('Token sudah dicabut dan tidak dapat diubah.');
     let limits: TokenLimits | undefined;
@@ -136,12 +162,13 @@ export async function updateMcpToken(id: string, { name, rateLimitPerMin, listVi
 export type BearerResult =
   /** `connection`: the call came through a cloud client, for that person only. */
   | { ok: true; token: McpToken; connection?: CloudConnection }
-  | { ok: false; status: 401; code: 'token_missing' | 'token_invalid' | 'token_revoked' | 'token_expired' | AccessCode; message: string };
+  | { ok: false; status: 401; code: 'token_missing' | 'token_invalid' | 'token_revoked' | 'token_held' | 'token_expired' | AccessCode; message: string };
 
 /** Why calls with this token are refused; null while it is active. */
-export function tokenRefusal(t: Pick<McpToken, 'revokedAt' | 'expiresAt'>, now: Date = new Date()): Extract<BearerResult, { ok: false }> | null {
+export function tokenRefusal(t: Pick<McpToken, 'id' | 'revokedAt' | 'expiresAt'>, now: Date = new Date()): Extract<BearerResult, { ok: false }> | null {
   const st = tokenStatus(t, now);
   if (st === 'revoked') return { ok: false, status: 401, code: 'token_revoked', message: 'Token MCP sudah dicabut.' };
+  if (heldToken(t.id)) return { ok: false, status: 401, code: 'token_held', message: 'Token MCP ini ditahan sesudah pemulihan backup lama, karena batasnya tidak ada di backup itu. Minta super-admin mengonfirmasinya di Pengaturan > AIRA (MCP).' };
   if (st === 'expired') return { ok: false, status: 401, code: 'token_expired', message: 'Token MCP sudah kedaluwarsa.' };
   return null;
 }
@@ -173,6 +200,7 @@ export async function revokeMcpToken(id: string): Promise<PublicMcpToken> {
   if (existing.revokedAt) return toPublicToken(existing);
   const row = await prisma.mcpToken.update({ where: { id }, data: { revokedAt: new Date() } });
   keepToken(id, { revokedAt: row.revokedAt });
+  releaseHeldToken(id);
   return toPublicToken(row);
 }
 
@@ -181,6 +209,7 @@ export async function rotateSigningSecret(id: string, actor: SessionActor): Prom
   const found = await prisma.mcpToken.findUnique({ where: { id } });
   if (!found) throw new BusinessError('Token MCP tidak ditemukan.');
   assertHasSettings(found);
+  assertNotHeld(id);
   const existing = asHeld(found);
   if (existing.revokedAt) throw new BusinessError('Token sudah dicabut; buat token baru.');
   const limits = await assertMayRotate(actor, existing);
