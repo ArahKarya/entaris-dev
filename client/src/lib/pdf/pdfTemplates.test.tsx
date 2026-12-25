@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import InvoicePDF from './InvoicePDF';
+import { buildInvoicePdf, deriveInvoicePdfArgs } from '../../components/invoice-detail/buildInvoicePdf';
 import SalesOrderPDF from './SalesOrderPDF';
 import QuotationPDF from './QuotationPDF';
 import DeliveryOrderPDF from './DeliveryOrderPDF';
@@ -133,7 +134,8 @@ const prTwoMonths: PaymentRequestPDFData = {
 const cases: Array<[string, () => ReactElement]> = [
   ['InvoicePDF', () => (
     <InvoicePDF type="sales" invoiceNumber="SI-1" date={day} status="Submitted" grandTotal={1110000} party={{ name: 'CV Maju' }}
-      items={[{ itemName: 'Beras', quantity: 100, unit: 'Kg', rate: 10000, amount: 1000000, taxPct: 11 }]} company={company} />
+      items={[{ itemName: 'Beras', quantity: 100, unit: 'Kg', rate: 10000, amount: 1000000, taxPct: 11 }]} company={company}
+      taxSummary={{ subtotal: 1000000, ppn: 110000, pph: 0, perLine: true }} />
   )],
   ['SalesOrderPDF', () => <SalesOrderPDF so={{ soNumber: 'PSN-1', date: day, status: 'Draft', customer: { name: 'CV Maju' }, items: [], grandTotal: 0 }} company={company} />],
   ['QuotationPDF', () => (
@@ -375,6 +377,26 @@ function pdfTexts(node: ReactNode): string[] {
     ? pdfTexts((node.type as (props: unknown) => ReactNode)(node.props))
     : pdfTexts(node.props.children);
 }
+
+describe('purchase invoice totals', () => {
+  it('prints the amount before tax, PPN and PPh the server sends, not figures from the line amount (S14 #7)', async () => {
+    await i18n.changeLanguage('id');
+    await i18n.loadNamespaces('pdf');
+    const t = pdfT();
+    // PI-202611-0006: 4,800,000 + PPN 11% - PPh 2%; the line amount already holds both taxes.
+    const invoice = {
+      invoiceNumber: 'PI-202611-0006', date: day, status: 'Submitted', taxPct: 0, grandTotal: 5_232_000, outstanding: 5_232_000, supplier: { name: 'CV Tani' },
+      items: [{ itemName: 'Jasa', quantity: 1, unit: 'pcs', rate: 4_800_000, amount: 5_232_000, taxPct: 11, pphPct: 2 }],
+      taxSummary: { subtotal: 4_800_000, ppn: 528_000, pph: 96_000, perLine: true },
+    };
+    const texts = pdfTexts(buildInvoicePdf({ ...deriveInvoicePdfArgs('purchase', invoice), company: company as never }));
+    const valueOf = (label: string) => texts.slice(texts.indexOf(label) + 1).slice(0, 3).join('');
+    expect(valueOf(t('common.subtotal'))).toContain(pdfRp(4_800_000));
+    expect(valueOf(t('invoice.vatPerItem'))).toContain(pdfRp(528_000));
+    expect(valueOf(t('invoice.whtPerItem'))).toContain(pdfRp(96_000));
+    expect(texts).toContain(pdfRp(5_232_000));
+  });
+});
 
 describe('daily report amounts below zero', () => {
   it('keeps the sign the page shows: net cash flow, GL receivable and payable, stock values', async () => {

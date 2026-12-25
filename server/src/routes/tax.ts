@@ -5,6 +5,7 @@ import { requireCap, requirePerm } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { CreateTaxConfigSchema, UpdateTaxConfigSchema } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
+import { invoiceTaxSummary } from '../services/invoiceTaxSummary';
 
 const router = Router();
 
@@ -96,104 +97,47 @@ router.get('/report', requirePerm('reports'), async (req, res) => {
     const end = new Date(endDate);
     end.setHours(23, 59, 59, 999);
 
-    // Get sales invoices with per-item tax data
-    const salesInvoices = await prisma.salesInvoice.findMany({
+    const counted = {
       where: {
         date: { gte: start, lte: end },
-        status: { in: ['Submitted', 'Paid', 'PartiallyPaid', 'Overdue'] },
+        status: { in: ['Submitted' as const, 'Paid' as const, 'PartiallyPaid' as const, 'Overdue' as const] },
       },
-      select: {
-        date: true,
-        grandTotal: true,
-        taxPct: true,
-        items: { select: { amount: true, taxPct: true } },
-      },
-    });
-
-    // Get purchase invoices with per-item tax data
-    const purchaseInvoices = await prisma.purchaseInvoice.findMany({
-      where: {
-        date: { gte: start, lte: end },
-        status: { in: ['Submitted', 'Paid', 'PartiallyPaid', 'Overdue'] },
-      },
-      select: {
-        date: true,
-        grandTotal: true,
-        taxPct: true,
-        items: { select: { amount: true, taxPct: true } },
-      },
-    });
-
-    // Group by month using Decimal for precision
-    const monthMap = new Map<string, { ppnKeluaran: Decimal; ppnMasukan: Decimal; pph: Decimal }>();
-
-    for (const inv of salesInvoices) {
-      // Calculate tax: per-item tax if any item has taxPct > 0, else fallback to invoice-level
-      const hasPerItemTax = inv.items.some(i => new Decimal(i.taxPct.toString()).gt(0));
-      let taxAmount: Decimal;
-      if (hasPerItemTax) {
-        taxAmount = inv.items.reduce((sum, item) => {
-          return sum.plus(new Decimal(item.amount.toString()).mul(new Decimal(item.taxPct.toString())).div(100));
-        }, new Decimal(0));
-      } else {
-        const invoiceTaxPct = new Decimal(inv.taxPct.toString());
-        if (invoiceTaxPct.lte(0)) continue;
-        const grandTotal = new Decimal(inv.grandTotal.toString());
-        taxAmount = grandTotal.mul(invoiceTaxPct).div(new Decimal(100).plus(invoiceTaxPct));
-      }
-
-      if (taxAmount.lte(0)) continue;
-
-      const d = new Date(inv.date);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const entry = monthMap.get(key) || { ppnKeluaran: new Decimal(0), ppnMasukan: new Decimal(0), pph: new Decimal(0) };
-      entry.ppnKeluaran = entry.ppnKeluaran.plus(taxAmount);
-      monthMap.set(key, entry);
-    }
-
-    for (const inv of purchaseInvoices) {
-      const hasPerItemTax = inv.items.some(i => new Decimal(i.taxPct.toString()).gt(0));
-      let taxAmount: Decimal;
-      if (hasPerItemTax) {
-        taxAmount = inv.items.reduce((sum, item) => {
-          return sum.plus(new Decimal(item.amount.toString()).mul(new Decimal(item.taxPct.toString())).div(100));
-        }, new Decimal(0));
-      } else {
-        const invoiceTaxPct = new Decimal(inv.taxPct.toString());
-        if (invoiceTaxPct.lte(0)) continue;
-        const grandTotal = new Decimal(inv.grandTotal.toString());
-        taxAmount = grandTotal.mul(invoiceTaxPct).div(new Decimal(100).plus(invoiceTaxPct));
-      }
-
-      if (taxAmount.lte(0)) continue;
-
-      const d = new Date(inv.date);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const entry = monthMap.get(key) || { ppnKeluaran: new Decimal(0), ppnMasukan: new Decimal(0), pph: new Decimal(0) };
-      entry.ppnMasukan = entry.ppnMasukan.plus(taxAmount);
-      monthMap.set(key, entry);
-    }
-
-    // Sort by month — round accumulated totals at the end
-    const months = Array.from(monthMap.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([month, data]) => ({
-        month,
-        ppnKeluaran: data.ppnKeluaran.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber(),
-        ppnMasukan: data.ppnMasukan.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber(),
-        pph: data.pph.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber(),
-        net: data.ppnKeluaran.minus(data.ppnMasukan).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber(),
-      }));
-
-    const totalPpnKeluaran = months.reduce((s, m) => s.plus(new Decimal(m.ppnKeluaran)), new Decimal(0));
-    const totalPpnMasukan = months.reduce((s, m) => s.plus(new Decimal(m.ppnMasukan)), new Decimal(0));
-    const totalPph = months.reduce((s, m) => s.plus(new Decimal(m.pph)), new Decimal(0));
-    const totals = {
-      ppnKeluaran: totalPpnKeluaran.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber(),
-      ppnMasukan: totalPpnMasukan.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber(),
-      pph: totalPph.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber(),
-      net: totalPpnKeluaran.minus(totalPpnMasukan).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber(),
     };
+    const lineSelect = { quantity: true, rate: true, discount: true, amount: true, taxPct: true, pphPct: true } as const;
+    const salesInvoices = await prisma.salesInvoice.findMany({
+      ...counted,
+      select: { date: true, grandTotal: true, taxPct: true, items: { select: lineSelect } },
+    });
+    const purchaseInvoices = await prisma.purchaseInvoice.findMany({
+      ...counted,
+      select: { date: true, grandTotal: true, taxPct: true, items: { select: { ...lineSelect, potonganItem: true } } },
+    });
+
+    const NO_VAT = { output: new Decimal(0), input: new Decimal(0) };
+    const monthMap = new Map<string, { output: Decimal; input: Decimal }>();
+    const add = (side: 'output' | 'input', date: Date, ppn: Decimal) => {
+      if (ppn.lte(0)) return;
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+      const month = monthMap.get(key) ?? NO_VAT;
+      monthMap.set(key, { ...month, [side]: month[side].plus(ppn) });
+    };
+    for (const inv of salesInvoices) add('output', inv.date, invoiceTaxSummary('sales', inv).ppn);
+    for (const inv of purchaseInvoices) add('input', inv.date, invoiceTaxSummary('purchase', inv).ppn);
+
+    // PPh is not calculated yet (it waits for the tax decisions): null, never 0, which would read as
+    // "nothing to deposit".
+    const row = ({ output, input }: { output: Decimal; input: Decimal }) => ({
+      ppnKeluaran: output.toNumber(),
+      ppnMasukan: input.toNumber(),
+      pph: null,
+      net: output.minus(input).toNumber(),
+    });
+    const months = [...monthMap.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, vat]) => ({ month, ...row(vat) }));
+    const totals = row([...monthMap.values()].reduce(
+      (s, vat) => ({ output: s.output.plus(vat.output), input: s.input.plus(vat.input) }), NO_VAT,
+    ));
 
     return res.json({ months, totals });
   } catch (error) {

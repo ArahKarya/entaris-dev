@@ -10823,7 +10823,7 @@
       "output": {
         "invoice": "object"
       },
-      "outputSummary": "PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}), fixedAssets{accounts[{accountId,accountNumber,name,itemNames,booked,registered,left (yang masih bisa didaftarkan lewat fa_create LINK_PI)}],assets[{id,assetNumber,name,acquisitionCost,status}]}.",
+      "outputSummary": "PI + items(goodsReceiptItem; amount per baris sudah termasuk PPN, PPh dan potongan), taxSummary {subtotal (sebelum pajak), ppn, pph}, depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}), fixedAssets{accounts[{accountId,accountNumber,name,itemNames,booked,registered,left (yang masih bisa didaftarkan lewat fa_create LINK_PI)}],assets[{id,assetNumber,name,acquisitionCost,status}]}.",
       "handler": "GET /api/purchase/invoices/:id",
       "permAction": "view",
       "enabled": true,
@@ -12801,7 +12801,7 @@
       "output": {
         "invoice": "object"
       },
-      "outputSummary": "SalesInvoice lengkap + paymentAllocations + depositApplications + arAdjustments[] {id, adjustmentNumber, date, amount, status, reason, account} + closeRemainderLimit.",
+      "outputSummary": "SalesInvoice lengkap + taxSummary {subtotal (sebelum pajak), ppn, pph} + paymentAllocations + depositApplications + arAdjustments[] {id, adjustmentNumber, date, amount, status, reason, account} + closeRemainderLimit.",
       "handler": "GET /api/sales/invoices/:id",
       "permAction": "view",
       "enabled": true,
@@ -13550,7 +13550,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "reports",
-      "desc": "Laporan pajak bulanan untuk rentang startDate-endDate (wajib): PPN keluaran dari faktur penjualan dan PPN masukan/PPh dari faktur pembelian berstatus Submitted/Paid/PartiallyPaid/Overdue, dikelompokkan per bulan.",
+      "desc": "Laporan pajak bulanan untuk rentang startDate-endDate (wajib): PPN keluaran dari faktur penjualan dan PPN masukan dari faktur pembelian berstatus Submitted/Paid/PartiallyPaid/Overdue, dikelompokkan per bulan. PPN dihitung dari jumlah sebelum pajak. PPh belum dihitung di laporan ini (pph selalu null, bukan nol): lihat taxSummary.pph per invoice (si_get, pi_get).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -13580,7 +13580,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "Ringkasan per bulan: ppnKeluaran, ppnMasukan, pph, plus total.",
+      "outputSummary": "{ months[] { month, ppnKeluaran, ppnMasukan, pph, net }, totals }. pph null = belum dihitung, jangan disebut Rp 0.",
       "handler": "GET /api/tax/report",
       "permAction": "view",
       "enabled": true,

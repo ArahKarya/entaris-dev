@@ -4224,11 +4224,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<SalesInvoice lengkap + paymentAllocations + depositApplications + arAdjustments[] {id, adj>"
+  "data": "<SalesInvoice lengkap + taxSummary {subtotal (sebelum pajak), ppn, pph} + paymentAllocation>"
 }
 ```
 
-**Isi hasil:** SalesInvoice lengkap + paymentAllocations + depositApplications + arAdjustments[] {id, adjustmentNumber, date, amount, status, reason, account} + closeRemainderLimit.
+**Isi hasil:** SalesInvoice lengkap + taxSummary {subtotal (sebelum pajak), ppn, pph} + paymentAllocations + depositApplications + arAdjustments[] {id, adjustmentNumber, date, amount, status, reason, account} + closeRemainderLimit.
 
 **Error umum**
 

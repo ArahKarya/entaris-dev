@@ -99,6 +99,7 @@ export function buildInvoicePdf({
       status={invoice.status}
       notes={invoice.notes}
       taxPct={invoice.taxPct ?? 0}
+      taxSummary={invoice.taxSummary}
       potongan={invoice.potongan ?? 0}
       biayaLain={invoice.biayaLain ?? 0}
       labelPotongan={invoice.labelPotongan}

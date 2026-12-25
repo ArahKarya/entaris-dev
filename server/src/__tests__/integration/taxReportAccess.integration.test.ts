@@ -21,6 +21,8 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import { invalidatePermissionCache } from '../../services/permissionService';
 import taxRouter from '../../routes/tax';
+import purchaseRouter from '../../routes/purchase';
+import salesRouter from '../../routes/sales';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -113,8 +115,8 @@ d('tax report access', () => {
       const r = await report(viewer);
       expect(r.status, JSON.stringify(r.body)).toBe(200);
       expect(r.body).toEqual({
-        months: [{ month: `${Y}-10`, ppnKeluaran: 11, ppnMasukan: 22, pph: 0, net: -11 }],
-        totals: { ppnKeluaran: 11, ppnMasukan: 22, pph: 0, net: -11 },
+        months: [{ month: `${Y}-10`, ppnKeluaran: 11, ppnMasukan: 22, pph: null, net: -11 }],
+        totals: { ppnKeluaran: 11, ppnMasukan: 22, pph: null, net: -11 },
       });
     });
   });
@@ -130,7 +132,40 @@ d('tax report access', () => {
       expect(asAdmin.status).toBe(200);
       expect(asViewer.status).toBe(200);
       expect(asViewer.body).toEqual(asAdmin.body);
-      expect(asAdmin.body.totals).toEqual({ ppnKeluaran: 11, ppnMasukan: 22, pph: 0, net: -11 });
+      expect(asAdmin.body.totals).toEqual({ ppnKeluaran: 11, ppnMasukan: 22, pph: null, net: -11 });
+    });
+  });
+
+  it('input VAT is counted from the amount before tax, as the invoice detail shows it; PPh is not calculated (S14 #7, #8)', async () => {
+    await inRollback(async (tx) => {
+      const viewer = await createCapUser(tx, [], { perms: { reports: 'view' } });
+      const fy = await createFiscalYear(tx, { year: Y });
+      const supplier = await tx.party.create({ data: { name: `IT-TAX Supplier ${tag()}`, partyType: 'Supplier' } });
+      const customer = await tx.party.create({ data: { name: `IT-TAX Customer ${tag()}`, partyType: 'Customer' } });
+      const common = { date: new Date(`${Y}-11-15`), status: 'Submitted' as const, fiscalYearId: fy.id, createdBy: viewer.userId };
+      const account = await tx.account.findFirstOrThrow({ where: { isGroup: false } });
+      // 4,800,000 + PPN 11% - PPh 2%: the stored line amount already holds both.
+      const purchase = await tx.purchaseInvoice.create({
+        data: {
+          ...common, invoiceNumber: `IT-TAX-PI-${tag()}`, partyId: supplier.id, grandTotal: 5_232_000, outstanding: 5_232_000,
+          items: { create: [{ itemName: 'Jasa', quantity: 1, unit: 'pcs', rate: 4_800_000, amount: 5_232_000, taxPct: 11, pphPct: 2, accountId: account.id }] },
+        },
+      });
+      const sales = await tx.salesInvoice.create({
+        data: {
+          ...common, invoiceNumber: `IT-TAX-SI-${tag()}`, partyId: customer.id, grandTotal: 1_110_000, outstanding: 1_110_000,
+          items: { create: [{ itemName: 'Beras', quantity: 100, unit: 'Kg', rate: 10_000, amount: 1_000_000, taxPct: 11, accountId: account.id }] },
+        },
+      });
+
+      const r = await callRoute(taxRouter, 'get', '/report', { query: { startDate: `${Y}-11-01`, endDate: `${Y}-11-30` }, ...viewer });
+      const row = { ppnKeluaran: 110_000, ppnMasukan: 528_000, pph: null, net: -418_000 };
+      expect(r.body).toEqual({ months: [{ month: `${Y}-11`, ...row }], totals: row });
+
+      const pi = await callRoute(purchaseRouter, 'get', '/:id', { params: { id: purchase.id }, ...viewer });
+      expect(pi.body.taxSummary).toEqual({ subtotal: 4_800_000, ppn: 528_000, pph: 96_000, perLine: true });
+      const si = await callRoute(salesRouter, 'get', '/:id', { params: { id: sales.id }, ...viewer });
+      expect(si.body.taxSummary).toEqual({ subtotal: 1_000_000, ppn: 110_000, pph: 0, perLine: true });
     });
   });
 
