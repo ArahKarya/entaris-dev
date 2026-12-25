@@ -45,7 +45,7 @@ interface Count {
   seen: number;
 }
 export interface CountEntry extends Count {
-  /** The count the user chose to do again; it stands until a new one is typed. */
+  /** The count the user chose to do again; it stands until a new one is typed, and is gone once that one is saved. */
   recount?: Count;
 }
 
@@ -90,6 +90,19 @@ function isUnsaved(entry: CountEntry | undefined, line: OpnameDraftLine | undefi
 const sameLine = (a: OpnameDraftLine | undefined, b: OpnameDraftLine | undefined): boolean =>
   (a && b ? !differs(a.actualStock, b.actualStock) && !differs(a.expectedSystemStock, b.expectedSystemStock) : a === b);
 
+/**
+ * An entry kept over a new version of the draft. Its old count goes once the server has the new one, or
+ * another count in place of the old one: clearing the cell must not bring it back. An old count that
+ * was never saved stays while others change the line.
+ */
+function keptEntry(entry: CountEntry, before: OpnameDraftLine | undefined, now: OpnameDraftLine | undefined, byOthers: boolean): CountEntry {
+  const { recount, ...count } = entry;
+  if (!recount) return entry;
+  const saved = !awaitsRecount(entry) && !isUnsaved(count, now);
+  const replaced = !sameLine(before, now) && isUnsaved(recount, now) && (!byOthers || !isUnsaved(recount, before));
+  return saved || replaced ? count : entry;
+}
+
 /** The draft as the server has it now, with what the user has not saved yet on top. `byOthers`: somebody else changed it. */
 export function mergeDraft(state: DraftState, next: OpnameDraft, byOthers: boolean): DraftState {
   const lines = linesById(next);
@@ -98,7 +111,7 @@ export function mergeDraft(state: DraftState, next: OpnameDraft, byOthers: boole
   for (const id of new Set([...Object.keys(state.entries), ...Object.keys(lines)])) {
     const [entry, before, now] = [state.entries[id], state.lines[id], lines[id]];
     if (isUnsaved(entry, before) || (entry && awaitsRecount(entry) && now && sameLine(before, now))) {
-      entries[id] = entry;
+      entries[id] = keptEntry(entry, before, now, byOthers);
       if (!sameLine(before, now) && isUnsaved(entry, now) && (byOthers || state.conflicts.includes(id))) conflicts.push(id);
     } else if (now) entries[id] = entryOf(now);
   }

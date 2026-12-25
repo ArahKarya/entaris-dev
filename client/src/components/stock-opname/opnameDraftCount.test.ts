@@ -63,4 +63,35 @@ describe('a stock count draft being edited', () => {
     const merged = mergeDraft(during, draft(4, [line('a', 980, 1000), line('b', 5, 5)]), false);
     expect([merged.entries.a.value, merged.conflicts]).toEqual(['9801', []]);
   });
+
+  describe('counted again', () => {
+    const saved = draft(4, [line('a', 1040, 1050), line('b', 5, 5)]);
+    const recounted = typeCount(askRecount(opened, 'a'), 'a', '1040', 1050);
+    const cleared = (state: ReturnType<typeof openDraft>) => draftPatch(typeCount(state, 'a', '', 1050));
+
+    it.each([[false], [true]])('once the new count is saved, clearing it removes the line and never brings the old one back (others changed the draft: %s)', (byOthers) => {
+      expect(cleared(mergeDraft(recounted, saved, byOthers))).toEqual({ versi: 4, hapusItemIds: ['a'] });
+    });
+
+    it('also when the user typed on, or cleared the cell, while the save was running', () => {
+      expect(cleared(mergeDraft(typeCount(recounted, 'a', '10405', 1050), saved, false))).toEqual({ versi: 4, hapusItemIds: ['a'] });
+      // The first count was never saved itself.
+      const again = typeCount(askRecount(typeCount(opened, 'a', '980', 1000), 'a'), 'a', '', 1050);
+      expect(draftPatch(mergeDraft(again, saved, false))).toEqual({ versi: 4, hapusItemIds: ['a'] });
+    });
+
+    it('an old count somebody else replaced or removed does not come back either', () => {
+      expect(cleared(mergeDraft(recounted, draft(4, [line('a', 970, 1050)]), true))).toEqual({ versi: 4, hapusItemIds: ['a'] });
+      expect(cleared(mergeDraft(recounted, draft(4, []), true))).toBeNull();
+    });
+
+    it('until then the old count stands, saved or not, when only other lines changed', () => {
+      const others = draft(4, [line('a', 990, 1000), line('b', 6, 5)]);
+      expect(cleared(mergeDraft(recounted, others, false))).toBeNull();
+      const unsaved = askRecount(typeCount(opened, 'a', '980', 1000), 'a');
+      for (const byOthers of [false, true]) {
+        expect(draftPatch(mergeDraft(unsaved, others, byOthers))?.items).toEqual([{ itemId: 'a', actualStock: 980, expectedSystemStock: 1000 }]);
+      }
+    });
+  });
 });
