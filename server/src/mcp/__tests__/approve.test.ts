@@ -16,13 +16,14 @@ const m = vi.hoisted(() => {
       idempotencyKey: { findUnique: vi.fn().mockResolvedValue(null) },
     },
     selfDecisionReason: null as string | null,
+    transaction: vi.fn(),
     callHandler: vi.fn(),
     notifyUsers: vi.fn().mockResolvedValue(1),
     notifyApprovers: vi.fn().mockResolvedValue(1),
   };
 });
 // decideApproval decides inside one transaction; here it runs on the same mock client.
-vi.mock('../../lib/prisma', () => ({ prisma: { ...m.db, $transaction: (fn: (t: unknown) => unknown) => fn(m.db) } }));
+vi.mock('../../lib/prisma', () => ({ prisma: { ...m.db, $transaction: m.transaction } }));
 vi.mock('../../services/notificationService', () => ({ notifyUsers: m.notifyUsers }));
 vi.mock('../../services/approvalNotice', async (orig) => ({ ...(await orig<typeof import('../../services/approvalNotice')>()), notifyApprovers: m.notifyApprovers }));
 // Who may decide is approvalAuthority's own test (approvalAuthority.test.ts); here every actor may.
@@ -48,6 +49,7 @@ beforeEach(() => {
   m.selfDecisionReason = null;
   m.db.approvalRequest.updateMany.mockResolvedValue({ count: 1 });
   m.db.approvalRequest.update.mockResolvedValue({});
+  m.transaction.mockImplementation((fn: (t: unknown) => unknown) => fn(m.db));
   m.db.user.findUnique.mockResolvedValue({ id: 'u1', role: 'Accountant', isActive: true, airaEnabled: true, fullName: 'Budi' });
   m.callHandler.mockResolvedValue({ status: 201, ok: true, body: { kind: 'json', data: { id: 'party-1', name: 'PT X', number: 'C-001' } } });
 });
@@ -106,6 +108,8 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     const upd = m.db.approvalRequest.update.mock.calls[0][0].data;
     expect(upd).toMatchObject({ status: 'Approved', approvedBy: 'admin-1', documentNumber: 'C-001', notes: 'oke' });
     expect(upd.payload.result).toMatchObject({ status: 201 });
+    // The document is posted by now: without events, the outcome does not depend on opening a transaction.
+    expect(m.transaction).not.toHaveBeenCalled();
     expect(m.notifyUsers).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userIds: ['u1'], type: 'approval_approved' }));
   });
 

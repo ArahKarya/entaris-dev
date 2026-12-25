@@ -13,6 +13,7 @@ export const KEEP_TABLES = [
   'accounts',
   'ai_settings',
   'ai_tool_configs',
+  'aira_event_outbox',
   'aira_switches',
   'approval_rules',
   'audit_trail',
@@ -201,6 +202,7 @@ export type DemoMasterTable = (typeof DEMO_MASTER_TABLES)[number];
 /** KEEP tables the reset also empties: masters, users, settings and demo markers the seed recreates or that describe the old data, and what cloud clients got from the old users. */
 export const RESET_EXTRA_TABLES = [
   'accounts',
+  'aira_event_outbox',
   'audit_trail',
   'chat_attachments',
   'chat_messages',

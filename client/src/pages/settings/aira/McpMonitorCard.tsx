@@ -16,10 +16,11 @@ interface AiraMonitor {
   pdfAvailable: boolean;
   expiringTokens: { id: string; name: string; expiresAt: string }[];
   surge: { today: number; average: number | null; high: boolean };
+  events: { state: 'aktif' | 'mati' | 'alamat_salah' | 'tanpa_rahasia'; waiting: number; failed: number };
 }
 
 type Tone = 'success' | 'warning' | 'danger' | 'neutral';
-interface Line { key: 'registry' | 'pending' | 'needsCheck' | 'uncertain' | 'surge' | 'tokens' | 'pdf'; tone: Tone; value: string; detail?: ReactNode }
+interface Line { key: 'registry' | 'pending' | 'needsCheck' | 'uncertain' | 'surge' | 'tokens' | 'pdf' | 'events'; tone: Tone; value: string; detail?: ReactNode }
 
 const linkClass = 'text-primary underline-offset-4 hover:underline';
 const SHOWN_NAMES = 5;
@@ -33,7 +34,7 @@ export function McpMonitorCard() {
     refetchInterval: 60_000,
   });
 
-  const lines = ({ registry, pending, needsCheck, uncertain, pdfAvailable, expiringTokens, surge }: AiraMonitor): Line[] => [
+  const lines = ({ registry, pending, needsCheck, uncertain, pdfAvailable, expiringTokens, surge, events }: AiraMonitor): Line[] => [
     {
       key: 'registry',
       tone: registry.loaded === 0 ? 'danger' : registry.skipped.length ? 'warning' : 'success',
@@ -61,6 +62,13 @@ export function McpMonitorCard() {
       detail: expiringTokens.length > 0 && expiringTokens.map((token) => t('tokenUntil', { name: token.name, date: formatDate(token.expiresAt) })).join(', '),
     },
     { key: 'pdf', tone: pdfAvailable ? 'success' : 'warning', value: t(pdfAvailable ? 'pdfYes' : 'pdfNo'), detail: !pdfAvailable && t('pdfHint') },
+    {
+      key: 'events',
+      tone: events.state === 'mati' ? 'neutral' : events.state !== 'aktif' || events.failed ? 'warning' : 'success',
+      value: t(events.state === 'mati' ? 'eventsOff' : events.state === 'aktif' ? 'eventsOn' : 'eventsNotSent'),
+      detail: events.state === 'alamat_salah' ? t('eventsBadAddress') : events.state === 'tanpa_rahasia' ? t('eventsNoSecret')
+        : (events.waiting > 0 || events.failed > 0) && t('eventsCount', { waiting: formatNumber(events.waiting), failed: formatNumber(events.failed) }),
+    },
   ];
 
   return (

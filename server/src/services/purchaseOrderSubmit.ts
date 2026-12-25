@@ -6,6 +6,7 @@ import { logger } from '../lib/logger';
 import { checkPurchaseOrderClosable, checkPurchaseOrderEditable } from './purchaseOrderRules';
 import { purchaseInvoicesOfPoWhere } from './purchaseInvoiceLinks';
 import { lockPurchaseOrder } from './purchasing/purchaseOrderLocks';
+import { recordRequestEvent } from './aira/eventOutbox';
 import { snapshotRequiredRoleInTx } from './approvalAuthority';
 import { WITHDRAW_AUDIT_ACTION } from './approvalClaim';
 import { requestOriginInTx, type RequestSession } from './approvalOrigin';
@@ -171,6 +172,7 @@ async function closeEarlierRequestsInTx(tx: Tx, poId: string, userId: string, se
     const note = 'Ditutup karena PO-nya diajukan dengan isi terakhir.';
     const { count } = await tx.approvalRequest.updateMany({ where: { id, status: 'Pending' }, data: { status: 'Withdrawn', notes: note, decidedAt: new Date() } });
     if (count === 0) continue; // decided meanwhile
+    await recordRequestEvent(tx, id, 'permintaan.diganti');
     await tx.auditLog.create({
       data: {
         userId, action: WITHDRAW_AUDIT_ACTION, entityType: 'approvals', entityId: id, via: session?.via ?? null,

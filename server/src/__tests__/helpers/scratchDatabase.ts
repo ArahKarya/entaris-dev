@@ -42,7 +42,7 @@ export function scratchSupport(file: string): { tools: boolean; createDb: boolea
   return { tools: !!DB_URL && hasPgTools, createDb };
 }
 
-export interface ScratchDatabase { url: string; create: () => void; drop: () => void }
+export interface ScratchDatabase { name: string; url: string; created: () => boolean; create: () => void; drop: () => void }
 
 /** An empty database next to the test database; `drop` does nothing before `create`. */
 export function scratchDatabase(prefix: string): ScratchDatabase {
@@ -50,7 +50,9 @@ export function scratchDatabase(prefix: string): ScratchDatabase {
   const url = DB_URL && Object.assign(new URL(DB_URL), { pathname: `/${name}` }).toString();
   let created = false;
   return {
+    name,
     url,
+    created: () => created,
     create: () => { psql(DB_URL, `CREATE DATABASE ${name}`); created = true; },
     drop: () => { if (created) psql(DB_URL, `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); },
   };

@@ -11,9 +11,11 @@ import { AI_TOOL_DOC_PREFIX, AI_TOOL_NEEDS_CHECK } from '../mcp/constants';
 import { POSTED } from '../mcp/postedFacts';
 import { registryState, type RegistryState } from '../mcp/readiness';
 import { addDays, businessDayOf, businessToday, daysBetween, startOfBusinessDay } from '../utils/businessDate';
+import { EVENT_FAILED, EVENT_WAITING } from './aira/eventOutbox';
 import { dayText } from './airaControlText';
 import { heldTokenIds } from './airaTokenHold';
 import { FROM_AGENT, stillWaiting } from './approvalOrigin';
+import { getEventsConfig, type EventsConfig } from './chat/config';
 import { pdfBundlePath } from './documentPdf';
 import { notifyUsers } from './notificationService';
 import { activeSuperAdminIds } from './superAdmins';
@@ -44,6 +46,8 @@ export interface AiraMonitor {
   pdfAvailable: boolean;
   expiringTokens: { id: string; name: string; expiresAt: Date }[];
   surge: Surge;
+  /** Events to the engine: `state` says whether they are set up, `failed` were given up in the last 30 days. */
+  events: { state: EventsConfig['state']; waiting: number; failed: number };
 }
 
 /** Surge of a business day, as far as it has gone at `now`. */
@@ -69,11 +73,13 @@ function expiringTokens(now: Date): Promise<AiraMonitor['expiringTokens']> {
 export async function readAiraMonitor(now: Date): Promise<AiraMonitor> {
   // An AIRA request, or a request for a document that an agent's call made.
   const waiting: Prisma.ApprovalRequestWhereInput = { ...stillWaiting(now), OR: FROM_AGENT };
-  const [count, oldest, needsCheck, uncertain] = await Promise.all([
+  const [count, oldest, needsCheck, uncertain, eventsWaiting, eventsFailed] = await Promise.all([
     prisma.approvalRequest.count({ where: waiting }),
     prisma.approvalRequest.findFirst({ where: waiting, orderBy: { createdAt: 'asc' }, select: { id: true, createdAt: true } }),
     prisma.approvalRequest.count({ where: { documentType: { startsWith: AI_TOOL_DOC_PREFIX }, status: AI_TOOL_NEEDS_CHECK } }),
     prisma.mcpCallLog.count({ where: { risk: { not: 'read' }, ...openCallsWhere(now) } }),
+    prisma.airaEventOutbox.count({ where: { status: EVENT_WAITING } }),
+    prisma.airaEventOutbox.count({ where: { status: EVENT_FAILED } }),
   ]);
   return {
     registry: registryState(),
@@ -83,6 +89,7 @@ export async function readAiraMonitor(now: Date): Promise<AiraMonitor> {
     pdfAvailable: existsSync(pdfBundlePath()),
     expiringTokens: await expiringTokens(now),
     surge: await surgeOf(businessToday(now), now),
+    events: { state: getEventsConfig().state, waiting: eventsWaiting, failed: eventsFailed },
   };
 }
 

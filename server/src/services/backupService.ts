@@ -19,6 +19,7 @@ import fs from 'fs';
 import path from 'path';
 import { logger } from '../lib/logger';
 import { holdAiraSafeguards, type Finished } from './airaRestore';
+import { DISCARD_WAITING_EVENTS_SQL } from './aira/eventOutbox';
 import { systemAccounts } from './systemAccounts';
 import { invalidatePermissionCache } from './permissionService';
 import { invalidateTelegramConfigCache } from './telegramService';
@@ -238,6 +239,7 @@ export class RestoreMayHaveAppliedError extends Error {
 /**
  * `decompressCmd | restoreCmd`; resolves when both exited 0. A psql failure means its transaction
  * rolled back; psql exiting 0 while gunzip failed, or a timeout, rejects with RestoreMayHaveAppliedError.
+ * `lastSql` follows the dump in the same transaction, so nobody ever reads the restored rows without it.
  */
 export function spawnRestorePipeline(
   decompressCmd: string,
@@ -246,6 +248,7 @@ export function spawnRestorePipeline(
   restoreArgs: readonly string[],
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
+  lastSql = '',
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const decompressor = spawn(decompressCmd, decompressArgs as string[], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -257,7 +260,8 @@ export function spawnRestorePipeline(
     restorer.stderr.on('data', (chunk: Buffer) => { restoreStderr += chunk.toString(); });
     restorer.stdout.on('data', () => { /* drain stdout so psql never blocks on a full pipe */ });
 
-    decompressor.stdout.pipe(restorer.stdin);
+    decompressor.stdout.pipe(restorer.stdin, { end: false });
+    decompressor.stdout.on('end', () => { restorer.stdin.end(`\n${lastSql}\n`); });
     // psql stopping at the first error closes its stdin; its exit code reports the failure.
     restorer.stdin.on('error', () => { /* handled by the restorer close event */ });
 
@@ -456,7 +460,7 @@ async function runRestore(filepath: string, target: DbTarget): Promise<Restored>
   });
   let failure: BackupOperationError | null = null;
   try {
-    await spawnRestorePipeline('gunzip', ['-c', filepath], cmd, args, { ...process.env, PGPASSWORD: conn.password }, restoreTimeoutMs());
+    await spawnRestorePipeline('gunzip', ['-c', filepath], cmd, args, { ...process.env, PGPASSWORD: conn.password }, restoreTimeoutMs(), DISCARD_WAITING_EVENTS_SQL);
   } catch (err) {
     failure = new BackupOperationError(err instanceof RestoreMayHaveAppliedError ? RESTORE_UNCERTAIN : RESTORE_FAILED, err, safety.filename);
   } finally {

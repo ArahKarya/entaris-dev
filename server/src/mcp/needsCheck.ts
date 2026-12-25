@@ -8,6 +8,7 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
 import { STALE_STATUS } from '../utils/cancelClaim';
+import { movingRequest, recordRequestEvent } from '../services/aira/eventOutbox';
 import { notifyApprovers, notifyRequester } from '../services/approvalNotice';
 import { approvalsLink } from '../services/approvalGate';
 import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from '../services/approvalAuthority';
@@ -60,11 +61,15 @@ async function notifyNeedsCheck(request: ApprovalRequest): Promise<void> {
 export async function markNeedsCheck(request: ApprovalRequest, error: string): Promise<void> {
   const original = request.payload as StoredPayload | null;
   const payload = { ...(original ?? {}), lastError: error, lastErrorAt: new Date().toISOString() };
-  const moved = await prisma.approvalRequest.updateMany({
-    where: { id: request.id, status: AI_TOOL_EXECUTING },
-    data: { status: AI_TOOL_NEEDS_CHECK, payload: payload as unknown as Prisma.InputJsonValue },
+  const moved = await movingRequest(prisma, async (tx) => {
+    const { count } = await tx.approvalRequest.updateMany({
+      where: { id: request.id, status: AI_TOOL_EXECUTING },
+      data: { status: AI_TOOL_NEEDS_CHECK, payload: payload as unknown as Prisma.InputJsonValue },
+    });
+    if (count > 0) await recordRequestEvent(tx, request.id, 'permintaan.perlu_cek');
+    return count > 0;
   });
-  if (moved.count === 0) return;
+  if (!moved) return;
   logger.warn({ requestId: request.id, error }, 'MCP: eksekusi pengajuan AIRA tidak pasti; ditandai NeedsCheck');
   await notifyNeedsCheck(request);
 }
@@ -76,16 +81,20 @@ export async function markNeedsCheck(request: ApprovalRequest, error: string): P
  * string: a bare Date parameter is a timestamp without zone, read in the session's TimeZone.
  */
 export async function sweepStaleExecuting(before: Date): Promise<number> {
-  const moved = await prisma.$queryRaw<{ id: string }[]>`
-    UPDATE approval_requests
-       SET status = ${AI_TOOL_NEEDS_CHECK},
-           payload = COALESCE(payload, '{}'::jsonb) || jsonb_build_object(
-             'lastError', 'Server dimulai ulang saat eksekusi berjalan.',
-             'lastErrorAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
-     WHERE status = ${AI_TOOL_EXECUTING}
-       AND starts_with(document_type, ${AI_TOOL_DOC_PREFIX})
-       AND (payload->>'executingSince' IS NULL OR (payload->>'executingSince')::timestamptz < ${before.toISOString()}::timestamptz)
-    RETURNING id`;
+  const moved = await movingRequest(prisma, async (tx) => {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE approval_requests
+         SET status = ${AI_TOOL_NEEDS_CHECK},
+             payload = COALESCE(payload, '{}'::jsonb) || jsonb_build_object(
+               'lastError', 'Server dimulai ulang saat eksekusi berjalan.',
+               'lastErrorAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+       WHERE status = ${AI_TOOL_EXECUTING}
+         AND starts_with(document_type, ${AI_TOOL_DOC_PREFIX})
+         AND (payload->>'executingSince' IS NULL OR (payload->>'executingSince')::timestamptz < ${before.toISOString()}::timestamptz)
+      RETURNING id`;
+    for (const { id } of rows) await recordRequestEvent(tx, id, 'permintaan.perlu_cek');
+    return rows;
+  });
   if (moved.length === 0) return 0;
   for (const row of await prisma.approvalRequest.findMany({ where: { id: { in: moved.map((r) => r.id) } } })) await notifyNeedsCheck(row);
   logger.warn({ count: moved.length }, 'MCP: pengajuan AIRA Executing dari proses sebelumnya ditandai NeedsCheck');
@@ -161,6 +170,7 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
       await tx.idempotencyKey.deleteMany({
         where: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id), status: 'abandoned' },
       });
+      await recordRequestEvent(tx, request.id, 'permintaan.gagal');
     }
     // The agent has not heard of this yet: recorded holds its next identical call once (mcp/callLog.ts), not recorded lets it go.
     if (request.confirmMode) {

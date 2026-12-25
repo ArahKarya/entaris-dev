@@ -56,6 +56,18 @@ export function getEngineConfig(env: NodeJS.ProcessEnv = process.env): EngineCon
 
 export const isEngineConfigured = (c: EngineConfig = getEngineConfig()): boolean => !!c.baseUrl && !!c.apiKey;
 
+/** Where the events about AIRA requests go (services/aira/eventSender.ts). Anything but `aktif`: none is written or sent. */
+export type EventsConfig = { state: 'aktif'; url: string; secret: string } | { state: 'mati' | 'alamat_salah' | 'tanpa_rahasia' };
+
+export function getEventsConfig(env: NodeJS.ProcessEnv = process.env): EventsConfig {
+  const raw = env.AIRA_EVENTS_URL?.trim();
+  if (!raw) return { state: 'mati' };
+  const url = URL.canParse(raw) ? new URL(raw) : null;
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return { state: 'alamat_salah' };
+  const secret = getEngineConfig(env).turnSecret;
+  return secret ? { state: 'aktif', url: url.href, secret } : { state: 'tanpa_rahasia' };
+}
+
 export interface ChatLimits {
   maxInputChars: number;
   turnsPerMinute: number;

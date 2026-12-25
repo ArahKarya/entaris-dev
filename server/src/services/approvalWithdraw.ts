@@ -9,6 +9,7 @@ import { isAiToolDocumentType } from '../mcp/constants';
 import type { EarlierRun } from '../mcp/requestFate';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
+import { recordRequestEvent } from './aira/eventOutbox';
 import { APPROVAL_ALREADY_DECIDED, claimApprovalDecision, closingNote, WITHDRAW_AUDIT_ACTION } from './approvalClaim';
 import { assertSameScheduleMaker, type RequestSession } from './approvalOrigin';
 import { returnDraftToEditable } from './productionRunDraft';
@@ -99,6 +100,7 @@ export async function closeReplacedInTx(tx: Tx, session: RequestSession, id: str
   }
   if (CLOSED.includes(request.status)) return false;
   await closeInTx(tx, request, session, REPLACED_NOTE);
+  await recordRequestEvent(tx, id, 'permintaan.diganti');
   return true;
 }
 
