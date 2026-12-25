@@ -294,6 +294,7 @@ Tautan adalah kredensial sementara: jangan ditampilkan ke pengguna atau ditulis 
 | `413 payload_too_large` | body > 256 KB; kecilkan argumen. Untuk berkas pakai `att_upload_link` (bagian 5) |
 | Tool tidak muncul di `tools/list` | level AIRA `Baca saja`, role tak punya izin modul/capability, tool dinonaktifkan di override, atau mode ringkas aktif (pakai `cari_tool`) |
 | Hasil `isError` "Argumen tidak valid" | enum/wajib salah; baca `dokumen_tool` |
+| Agen tidak tahu urutan sebuah pekerjaan | `dokumen_tool` dengan `prosedur` (mis. `beli-barang`, `akhir-bulan`); daftarnya di skema inputnya |
 | Hasil `pending_approval` padahal ingin langsung | level `Standar` (kritis dan tulis di luar draf dan langkah ringan selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
 | `IDEMPOTENCY_KEY_REQUIRED` | Admin menyalakan pengaman "Panggilan tulis wajib membawa kunci pengulangan"; kirim `idempotencyKey` baru per transaksi, sama persis saat mengulang |
 | `pending_approval` dengan `ditahan_oleh` | pengaman Admin menahan panggilan itu; `message` menyebut pengamannya dan cara melepasnya. Hanya orang yang bisa memutusnya |

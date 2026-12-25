@@ -52,6 +52,23 @@ Biaya (HPP) baris dari DO = seluruh nilai mutasi Keluar SJ itu (berapa pun qty i
 - **Pembatalan** memakai capability `doc.cancel` (default hanya Admin): `quot_cancel`, `do_cancel`, `si_cancel`, `sret_cancel`, `cdep_apply_cancel`, `cdep_refund_payment_cancel`, `cdep_refund_cancel`, `si_close_remainder_cancel`, `tdn_cancel`, `svc_delete`. Pengecualian yang tidak ber-capability: `so_cancel` dan `cdep_cancel` (hanya izin edit modul) — pertimbangkan ini saat mengatur tier tool.
 - Keputusan approval dilakukan di toolset persetujuan; tool penjualan hanya mengantrikan.
 
+### Proforma Invoice (tagihan uang muka)
+
+Proforma (`proforma_*`, nomor PRO, modul `proforma_invoice`) menagih uang muka atau seluruh nilai sebelum barang dikirim. Tidak ada efek stok, jurnal, atau piutang; uangnya baru tercatat saat diterima.
+
+1. `proforma_create`: `validUntil` wajib; `requestedAmount` = uang muka yang ditagih (kosong = seluruh total). Tautkan ke `salesOrderId` atau `quotationId` milik Customer yang sama. Selama Draft: `proforma_update` (isi penuh, baris diganti seluruhnya) atau `proforma_delete`.
+2. `proforma_send` menandainya terkirim (Draft -> Sent); sesudah itu tidak bisa diedit. Entaris tidak mengirim apa pun ke Customer: ambil PDF-nya dengan `doc_pdf_get` (`docType` proforma_invoice).
+3. Uang masuk: `pay_record` jenis `CustomerDeposit` (toolset kas-bank). Status `Paid`, `PartiallyPaid`, dan `Expired` dihitung dari uang muka yang tertaut dan `validUntil`, bukan disimpan.
+4. Barang ditagih: `proforma_convert_payload` (hanya Sent) memberi isi untuk `si_create`; baris barang tetap harus dari Surat Jalan. Sesudah Invoice jadi, `proforma_link` (`salesInvoiceId`) mengubahnya menjadi Converted. Uang mukanya **tidak** otomatis dipakai: `cdep_apply`.
+5. `proforma_cancel` ditolak bila sudah Converted atau masih ada uang muka aktif yang tertaut.
+
+### Tool pencatatan lain
+
+- Penawaran: `quot_create`, `quot_update` (isi penuh), `quot_delete`, hanya selama Draft. Pesanan Penjualan: `so_create`, `so_update`, hanya selama Draft.
+- Inquiry: `inq_update` (isi penuh, baris diganti), `inq_set_status` (`Hilang` wajib alasan), `inq_delete` (permanen, tidak untuk yang sudah Dikonversi).
+- SJS: `tdn_create`, `tdn_update` (hanya Open), `tdn_link` menautkannya ke Surat Jalan resmi yang sudah ada.
+- CRM: `crm_activity_delete` hanya untuk pencatatnya atau pemegang `doc.cancel`. `crm_party_bulk_owner` mengganti PIC sales paling banyak 500 Customer. `crm_settings_update` mengubah pengingat dan radar pesan ulang untuk semua orang (izin Pengaturan).
+
 ### CRM: tindak lanjut dan catat lewat chat
 
 Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau Customer yang terlewat.

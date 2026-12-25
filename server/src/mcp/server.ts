@@ -14,6 +14,7 @@ export const MCP_SERVER_VERSION = '1.0.0';
 const INSTRUCTIONS = [
   'Entaris ERP (AIRA). Anda bertindak atas nama satu user Entaris; izin efektif = RBAC user tersebut ∩ level akses AIRA-nya.',
   'Mulai dengan whoami. Bila belum tahu nama tool, pakai cari_tool lalu dokumen_tool.',
+  'Untuk pekerjaan berlangkah (membeli sampai membayar, menjual sampai uang diterima, akhir bulan, dan lainnya), baca urutannya lebih dulu dengan dokumen_tool dan argumen prosedur.',
   'Tool baca dijalankan langsung. Tool tulis yang hanya membuat draft dijalankan langsung; tulis lain dan semua tool kritis TIDAK dijalankan — hasilnya status "pending_approval" dan harus disetujui manusia di Entaris. Sampaikan hal itu apa adanya kepada pengguna.',
   'Bila jawaban berisi diteruskan_ke_persetujuan, dokumennya belum tercatat: menunggu satu persetujuan di Entaris (approvalId).',
   'Untuk mengetahui hasil permintaan yang menunggu, pakai appr_request_get dengan approvalId-nya, atau appr_requests_list dengan mine: true. Sampaikan hasilnya; jangan mengirim ulang panggilannya.',

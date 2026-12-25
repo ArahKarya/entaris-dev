@@ -39,6 +39,8 @@ Pada saat simpan draft sistem hanya menghitung `warnings` (mis. stok input kuran
 
 Master pendukung: `Machine` (kapasitas ideal per jam untuk OEE), `ProductionProcess` (proses yang dilalui, untuk penelusuran), `ProductionCostStandard` (komponen biaya konversi). GET master terbuka untuk semua user login; tulis butuh izin `edit` modul `production`.
 
+Mengubah master: `mach_create` / `mach_update` / `mach_delete`, `prod_proc_create` / `prod_proc_update` / `prod_proc_delete`, `prod_cost_create` / `prod_cost_update` / `prod_cost_delete`. Tarif standar biaya menentukan HPP produksi berikutnya, jadi membuat dan mengubahnya butuh `production.cost_adhoc` (bawaannya hanya Admin); run lama tidak berubah.
+
 ### Aturan posting
 
 Saat sebuah run diposting (langsung oleh Admin, atau setelah disetujui):

@@ -48,6 +48,11 @@ Aturan wajib:
 - Nilai uang dibulatkan 2 desimal; kuantitas sampai 3 desimal.
 - Akun sistem 1.4.0 (Persediaan Umum) dan 3.1 (Ekuitas Saldo Awal) tidak boleh diubah (lihat CLAUDE.md).
 
+### Master barang dan gudang
+
+- `inv_item_create` membuat barang (kode unik, stok 0, tanpa jurnal); cari dulu dengan `inv_items_list` supaya tidak ganda. `wh_create` membuat gudang; `isDefault` true melepas gudang default yang lama.
+- `stf_mark_printed` hanya mengisi tanda sudah dicetak pada Surat Jalan Antar Gudang.
+
 ### Persetujuan
 
 - Modul persediaan **tidak** memakai antrian `ApprovalRequest` (`needsApproval`) untuk pergerakan manual, transfer, maupun opname; keamanannya lewat izin RBAC modul (`inventory`, `stock_transfer`, `stock_opname`) dan capability.

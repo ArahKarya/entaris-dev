@@ -15,7 +15,7 @@ Tipe dokumen legal → kode tipe = awalan kode dokumen otomatis
 Kategori inventaris (SPAREPART | CONSUMABLE) → dipakai item inventaris GA
 ```
 
-Menghapus master gagal selama masih dirujuk (aset, dokumen, item, stok) karena batasan relasi; gunakan update `isActive=false` bila hanya ingin menyembunyikan.
+Tool-nya sama untuk keenam master: `gam_*_create`, `gam_*_update`, `gam_*_delete`. Menghapus master gagal selama masih dirujuk (aset, dokumen, item, stok) karena batasan relasi; gunakan update `isActive=false` bila hanya ingin menyembunyikan.
 
 **2. Register aset** (`ga_asset_*`). Buat aset dengan kategori + cabang (cost center, PIC, nilai perolehan opsional). Kode kosong = otomatis: awalan dari kategori+cabang lalu urutan 4 digit (diberi advisory lock agar tidak bentrok); `ga_asset_next_code` hanya memberi saran. Setiap aset otomatis memperoleh satu QR (`GA-<uuid>`) yang dipakai halaman publik QR (di luar katalog). Status aset: `ACTIVE`, `IN_REPAIR`, `RETIRED`, `LOST`. Kondisi fisik: `GOOD`, `FAIR`, `POOR`, `BROKEN` (bisa diubah cepat lewat `ga_asset_set_condition`). Ubah/hapus massal dibatasi 200 aset per panggilan; bulk update hanya boleh mengubah `status`, `condition`, `branchId`, `costCenterId`, `picUserId`, `location`. Status `RETIRED` atau `LOST` ditolak (`GA_ASSET_HAS_ACTIVE_FIXED_ASSET`, satuan maupun massal) selama aset tetap yang tertaut masih `Active`: lepas aset tetapnya dulu lewat `fa_dispose` (toolset **akuntansi**), supaya harga dan penyusutannya keluar dari buku besar.
 
@@ -41,7 +41,7 @@ DRAFT/SUBMITTED/APPROVED --cancel--> CANCELLED (final)
 APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 ```
 
-- `gmr_create` / `gmr_create_from_wo` membuat DRAFT; hanya DRAFT yang boleh diedit (`gmr_update` mengganti seluruh daftar item).
+- `gmr_create` / `gmr_create_from_wo` membuat DRAFT, `gmr_submit` mengajukannya; hanya DRAFT yang boleh diedit (`gmr_update` mengganti seluruh daftar item).
 - Setelah APPROVED, pengadaan dicatat per item (`gmr_procurement_update`): vendor, harga satuan, nomor PO (catatan bebas, bukan PO ERP), status `REQUESTED -> QUOTED -> ORDERED` (atau `CANCELLED`).
 - `gmr_receive_item` menerima barang: stok GA bertambah di lokasi tujuan (mutasi `IN` referensi `MR_<kode>`), item menjadi `RECEIVED`, dan bila semua item `RECEIVED/CANCELLED` MR otomatis `FULFILLED`. Item MR yang belum tertaut ke item inventaris wajib diberi `inventoryItemId` atau `newItem {sku, categoryId}` (nama & satuan diambil dari MR).
 
@@ -68,6 +68,7 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 - **Status RECEIVED tidak bisa diset manual** lewat `gmr_procurement_update`.
 - **Hapus aset massal** membatalkan seluruh batch bila satu aset masih dirujuk (work order, dokumen, MR, data kendaraan, dst.), tetapi file foto sudah terhapus sebelum baris DB; hati-hati.
 - **Hapus master/dokumen bersifat permanen**; dokumen ikut menghapus semua versinya (file fisik dibiarkan di disk).
+- Membuat dan mengubah: `ga_asset_create`, `ga_asset_bulk_update` (paling banyak 200 aset, hanya status, kondisi, cabang, cost center, PIC, lokasi), `gd_create`, `gi_item_create` (stok awal 0), `gi_item_update` (tidak mengubah stok). Menghapus permanen: `ga_asset_bulk_delete`, `gd_delete`.
 - Tool `gi_export` mengembalikan teks CSV (bukan JSON); maksimal 5.000 mutasi.
 - `gd_expiring` pada katalog lama hanyalah duplikat `gd_list`; gunakan `gd_list` dengan `expiringSoon=true`.
 
