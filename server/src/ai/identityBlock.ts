@@ -236,8 +236,10 @@ export async function buildIdentityBlock(userId: string, opts: IdentityOptions =
 }
 
 // Penanda yang menyerupai pembatas blok identitas atau tiket giliran; dinetralkan (bukan menggagalkan giliran).
-const DELIMITER_LOOKALIKE = /<{2,}\s*\/?\s*(?:END[_\s-]*)?ENTARIS[^>\n]*>{2,}/gi;
-const TURN_MARKER_LOOKALIKE = /\[\[\s*entaris-turn[^\]]*\]\]/gi;
+// The text can come from the public form, so matching has to take linear time: one start per run of `<`,
+// and the closing part never reads past the next bracket. An opening marker counts without a closing part.
+const DELIMITER_LOOKALIKE = /(?<!<)<{2,}[\s/]*(?:END[_\s-]*)?ENTARIS(?:[^<>\n]*>{2,})?/gi;
+const TURN_MARKER_LOOKALIKE = /\[\[\s*entaris-turn(?:[^[\]]*\]\])?/gi;
 const ANGLE_RUNS = /[<>]{3,}/g;
 
 /** Netralkan teks pengguna: penanda blok identitas/tiket giliran palsu tidak boleh lolos ke engine. */

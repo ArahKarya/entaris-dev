@@ -25,6 +25,8 @@ export interface TwinQuery {
   requestedBy: string;
   documentType: string;
   args: Record<string, unknown>;
+  /** Fingerprint of the draft or price the call points at: the same arguments ask for something else once that changed. */
+  contentHash: string | null;
   /** Maker of the schedule that calls: all schedules share one account. */
   scheduledBy: string | null;
   /** The request the call takes the place of is no twin of it. */
@@ -42,7 +44,7 @@ export async function findTwinInTx(tx: Prisma.TransactionClient, q: TwinQuery): 
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('aira_twin_request'), hashtext(${`${q.requestedBy}:${q.documentType}`}))`;
   const twins = await tx.approvalRequest.findMany({
     where: {
-      requestedBy: q.requestedBy, documentType: q.documentType, scheduledBy: q.scheduledBy,
+      requestedBy: q.requestedBy, documentType: q.documentType, scheduledBy: q.scheduledBy, contentHash: q.contentHash,
       status: { in: ['Pending', AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, 'Approved'] },
       createdAt: { gte: new Date(q.now.getTime() - TWIN_MINUTES * 60_000) },
       payload: { path: ['args'], equals: q.args as Prisma.InputJsonObject },

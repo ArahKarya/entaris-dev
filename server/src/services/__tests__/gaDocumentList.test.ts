@@ -74,6 +74,19 @@ describe('buildGaDocumentWhere', () => {
     expect(JSON.stringify(and[4])).toContain('"asset":{"name"');
   });
 
+  it('keeps the filters of the unpaged list: q and the expiring window, which means active documents', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const window = (days: number) => ({ status: 'ACTIVE', expiryDate: { gte: NOW, lte: new Date(NOW.getTime() + days * day) } });
+    const where = (query: Record<string, unknown>) => buildGaDocumentWhere(query, NOW);
+    expect(where({ page: '1', expiringDays: '365' })).toEqual({ ok: true, where: { AND: [window(365)] } });
+    expect(where({ expiringSoon: 'true', status: 'REVOKED' })).toEqual({ ok: true, where: { AND: [window(60)] } });
+    const stnk = { contains: 'STNK', mode: 'insensitive' };
+    expect(where({ q: 'STNK', typeId: 't1' })).toEqual({
+      ok: true,
+      where: { AND: [{ typeId: 't1' }, { OR: [{ code: stnk }, { title: stnk }, { issuedNumber: stnk }] }] },
+    });
+  });
+
   it('rejects unknown status and expiry values', () => {
     expect(buildGaDocumentWhere({ status: 'DRAFT' }, NOW).ok).toBe(false);
     expect(buildGaDocumentWhere({ expiry: 'soon' }, NOW).ok).toBe(false);

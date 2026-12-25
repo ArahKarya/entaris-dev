@@ -34,7 +34,7 @@ export function buildDraftWhere(query: Record<string, unknown>): ListFilter {
 export async function listCashBookDrafts(query: Record<string, unknown>, where: Prisma.CashBookDraftWhereInput) {
   const { page, limit: take, skip } = parseListPaging(query, { defaultLimit: 25, maxLimit: 200 });
   const [rows, total, grouped] = await Promise.all([
-    prisma.cashBookDraft.findMany({ where, orderBy: [{ createdAt: 'desc' }], skip, take }),
+    prisma.cashBookDraft.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take }),
     prisma.cashBookDraft.count({ where }),
     prisma.cashBookDraft.groupBy({ by: ['status'], where: { status: { not: 'Discarded' } }, _count: { _all: true } }),
   ]);

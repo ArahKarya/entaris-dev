@@ -39,7 +39,8 @@ export type ActorResult = { ok: true; actor: ActorContext | null } | ContextErro
 
 const fail = (status: 401 | 403, code: string, message: string): ContextError => ({ ok: false, status, code, message });
 
-async function loadRegisteredUser(userId: string, token: McpToken): Promise<ContextError | { ok: true; user: NonNullable<Awaited<ReturnType<typeof findUser>>> }> {
+/** The person a token acts for, if they and the token still allow it. */
+export async function loadRegisteredUser(userId: string, token: McpToken): Promise<ContextError | { ok: true; user: NonNullable<Awaited<ReturnType<typeof findUser>>> }> {
   const user = await findUser(userId);
   if (!user) return fail(403, 'actor_unknown', 'User aktor tidak dikenal di Entaris.');
   if (!user.isActive) return fail(403, 'actor_inactive', 'User aktor tidak aktif.');
@@ -101,6 +102,6 @@ export async function resolveActor(
   return { ok: true, actor: null };
 }
 
-function toActor(u: NonNullable<Awaited<ReturnType<typeof findUser>>>, token: McpToken) {
+export function toActor(u: NonNullable<Awaited<ReturnType<typeof findUser>>>, token: McpToken) {
   return { id: u.id, fullName: u.fullName, email: u.email, role: u.role, airaTier: u.airaTier, airaJabatan: u.airaJabatan, maxTier: token.maxTier, toolsets: token.allowedToolsets };
 }

@@ -23,7 +23,7 @@ const LIGHT = names('inv_item_create notif_read notif_read_all party_create prof
 /** Every write tool that is not critical, by class; every critical tool that is no control is `uang`. */
 const WRITES = {
   bebas: names(`
-    appr_request_create appr_resubmit appr_withdraw att_upload crm_activity_create crm_contact_create crm_contact_update crm_followup_settle crm_party_profile_update ga_veh_create_service_request ga_veh_create_tax_request
+    appr_request_create appr_resubmit appr_withdraw att_upload att_upload_link crm_activity_create crm_contact_create crm_contact_update crm_followup_settle crm_party_profile_update ga_veh_create_service_request ga_veh_create_tax_request
     gm_wo_create gmr_create gmr_create_from_wo gmr_submit gmr_update inq_create inq_update inv_item_create kas_buat_draft_dari_baris kas_draft_buang kas_draft_tambah_baris kas_draft_ubah_baris
     kas_draft_ubah_header notif_read notif_read_all party_create payreq_attachment_add payreq_create payreq_settlement_save payreq_settlement_submit payreq_submit payreq_update po_create po_delete po_submit
     po_update prod_draft_create prod_draft_delete prod_draft_update proforma_create proforma_send proforma_update quot_accept quot_create quot_reject quot_send quot_update recon_add_items recon_create
@@ -54,7 +54,7 @@ describe('tool classes', () => {
     for (const t of writes) got[toolClass(t)].push(t.name);
     for (const cls of ['bebas', 'biasa', 'uang'] as const) expect(got[cls].sort(), cls).toEqual(WRITES[cls]);
     expect(got.kendali).toEqual([]);
-    expect(writes).toHaveLength(166);
+    expect(writes).toHaveLength(167);
   });
 
   it('has 24 control tools, all critical; every other critical tool is uang', () => {
@@ -90,8 +90,17 @@ describe('decideTool', () => {
   it('level Langsung runs every write whatever its class; only must_approve holds it', () => {
     for (const t of tools.filter((x) => x.risk !== 'read')) {
       expect(decide(t, 'direct').decision, t.name).toBe('execute');
-      expect(decide(t, 'direct', { setting: 'must_approve' }).decision, t.name).toBe('queue');
+      // The one tool whose answer an approval cannot deliver is refused instead.
+      expect(decide(t, 'direct', { setting: 'must_approve' }).decision, t.name).toBe(t.name === 'att_upload_link' ? 'deny' : 'queue');
     }
+  });
+
+  it('att_upload_link set to must_approve is refused on every level that writes, and never queued', () => {
+    for (const level of ['standard', 'direct']) for (const group of [false, true]) {
+      expect(decide(getTool('att_upload_link')!, level, { group, setting: 'must_approve' })).toEqual({ decision: 'deny', reason: 'answer_not_deliverable' });
+      expect(outcome('att_upload_link', level, { group })).toBe('execute');
+    }
+    expect(decide(getTool('att_upload_link')!, 'read', { setting: 'must_approve' })).toEqual({ decision: 'deny', reason: 'tier' });
   });
 
   it('level Standar runs class bebas and queues the rest; a group chat stays as it was', () => {

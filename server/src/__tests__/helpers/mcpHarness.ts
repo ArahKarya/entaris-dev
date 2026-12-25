@@ -20,8 +20,13 @@ import { CAPABILITY_KEYS, MODULE_KEYS } from '../../constants/modules';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import approvalsRouter from '../../routes/approvals';
+import attachmentLinksRouter from '../../routes/attachmentLinks';
+import attachmentsRouter from '../../routes/attachments';
+import cashBookDraftsRouter from '../../routes/cashBookDrafts';
 import coaRouter from '../../routes/coa';
+import customerDepositsRouter from '../../routes/customerDeposits';
 import deliveryOrdersRouter from '../../routes/deliveryOrders';
+import filesRouter from '../../routes/files';
 import fiscalYearsRouter from '../../routes/fiscalYears';
 import materialRequestRouter from '../../routes/ga/materialRequest';
 import vehicleRouter from '../../routes/ga/vehicle';
@@ -33,6 +38,7 @@ import mcpAdminRouter from '../../routes/ai/mcp';
 import inquiriesRouter from '../../routes/inquiries';
 import partiesRouter from '../../routes/parties';
 import paymentRequestsRouter from '../../routes/paymentRequests';
+import notificationsRouter from '../../routes/notifications';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import purchaseRouter from '../../routes/purchase';
@@ -69,11 +75,13 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/period-lock', requirePerm('journal'), periodLockRouter],
   ['/journals', requirePerm('journal'), journalsRouter],
   ['/inquiries', requirePerm('quotation'), inquiriesRouter],
+  ['/cash-book-drafts', requirePerm('journal'), cashBookDraftsRouter],
   ['/sales/invoices', requirePerm('sales_invoice'), salesRouter],
   ['/purchase/invoices', requirePerm('purchase_invoice'), purchaseRouter],
   ['/purchase/returns', requirePerm('purchase_return'), purchaseReturnsRouter],
   ['/purchase-orders', requirePerm('purchase_order'), purchaseOrdersRouter],
   ['/payments', requirePerm('payment'), paymentsRouter],
+  ['/customer-deposits', requirePerm('customer_deposit'), customerDepositsRouter],
   ['/recurring', requirePerm('recurring'), recurringRouter],
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],
@@ -81,11 +89,14 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/inventory', open, inventoryRouter],
   ['/stock-opname', requirePerm('stock_opname'), stockOpnameRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
+  ['/notifications', open, notificationsRouter],
   ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],
   ['/system-accounts', requireWrite('settings'), systemAccountsRouter],
   ['/settings', open, settingsRouter],
   ['/payment-requests', open, paymentRequestsRouter],
   ['/sales-orders', requirePerm('sales_order'), salesOrdersRouter],
+  ['/attachments', open, attachmentLinksRouter],
+  ['/attachments', open, attachmentsRouter],
   ['/ga/material-requests', requirePerm('ga_material_request'), materialRequestRouter],
   ['/ga/vehicle', requirePerm('ga_vehicle'), vehicleRouter],
   ['/ai/config', requirePerm('settings'), aiConfigRouter],
@@ -121,6 +132,7 @@ export class McpHarness {
     const app = express();
     app.use('/mcp', mcpRouter);
     app.use(express.json({ limit: '5mb' }));
+    app.use('/api/files', filesRouter);
     app.use('/api', authMiddleware);
     app.use('/api', (req, res, next) => this.breakAnswer(req, res, next));
     app.use('/api', auditTrailMiddleware, idempotencyMiddleware);
@@ -175,11 +187,11 @@ export class McpHarness {
     return answerOf(body.result);
   }
 
-  /** A person's own request to /api (a session without `via`). */
-  async api(person: Person, method: string, path: string, body?: unknown, extra: { via?: 'mcp' } = {}): Promise<{ status: number; body: any }> {
+  /** A person's own request to /api (a session without `via`), with `key` as its Idempotency-Key. */
+  async api(person: Person, method: string, path: string, body?: unknown, { key, ...extra }: { via?: 'mcp'; key?: string } = {}): Promise<{ status: number; body: any }> {
     const res = await fetch(`${this.base}/api${path}`, {
       method,
-      headers: { authorization: `Bearer ${generateToken({ ...person, ...extra })}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${generateToken({ ...person, ...extra })}`, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     return { status: res.status, body: await res.json().catch(() => null) };

@@ -25,6 +25,7 @@ export const ATTACHMENT_REF_TYPES = [
   'stock_opname',
   'production_run',
   'fixed_asset',
+  'cash_book_draft_row',
   'approval_request',
 ] as const;
 
@@ -54,6 +55,8 @@ export const ATTACHMENT_MODULES: Record<DocumentRefType, Record<PermAction, stri
   stock_opname: { view: ['stock_opname'], edit: ['stock_opname'] },
   production_run: { view: ['production'], edit: ['production'] },
   fixed_asset: { view: ['fixed_assets'], edit: ['fixed_assets'] },
+  // The module of the drafts themselves (index.ts); posting moves the file to the row's journal.
+  cash_book_draft_row: { view: ['journal'], edit: ['journal'] },
 };
 
 /** Deposit payments (and their refunds) are managed from the deposit modules. */

@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { redactSecrets, REDACTED } from '../redact';
+import { redactForStorage, redactSecrets, REDACTED } from '../redact';
+
+describe('redactForStorage', () => {
+  it('masks the ticket of a file link wherever it stands, and secrets as before; the answer keeps the link', () => {
+    const body = { url: 'https://erp.contoh.id/api/files/ul/abc.def', list: ['lihat /api/files/dl/x-y_z.123 ya'], path: '/api/filesystem/ul/x', token: 't' };
+    expect(redactForStorage(body)).toEqual({
+      url: `https://erp.contoh.id/api/files/ul/${REDACTED}`, list: [`lihat /api/files/dl/${REDACTED} ya`], path: '/api/filesystem/ul/x', token: REDACTED,
+    });
+    expect(redactSecrets(body)).toEqual({ ...body, token: REDACTED });
+  });
+});
 
 describe('redactSecrets', () => {
   it('masks secret keys at any depth, case-insensitively', () => {

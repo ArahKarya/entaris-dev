@@ -2,10 +2,11 @@
 // jalur salin-dari-lampiran-chat (MCP). Satu pintu validasi supaya aturan tidak bercabang.
 
 import fs from 'node:fs/promises';
-import type { PaymentRequestAttachment } from '@prisma/client';
+import type { PaymentRequestAttachment, Prisma } from '@prisma/client';
+import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
 import { BusinessError } from '../utils/errors';
-import { ATTACHMENT_MIME, detectMimeFromMagicBytes, getFullPath, saveAttachment } from '../utils/fileStorage';
+import { ATTACHMENT_MIME, deleteAttachment, detectMimeFromMagicBytes, getFullPath, saveAttachment } from '../utils/fileStorage';
 
 export const PR_MAX_FILE_SIZE = 5 * 1024 * 1024;
 export const PR_MAX_FILES_PER_REQUEST = 10;
@@ -16,6 +17,8 @@ export interface IncomingPrFile {
   buffer: Buffer;
   originalname: string;
   mimetype: string;
+  /** Refuse an image that cannot be decoded, instead of keeping its bytes as they came. */
+  mustDecode?: boolean;
 }
 
 /** Nama berkas aman: tanpa path & karakter kontrol, panjang terbatas. */
@@ -24,6 +27,59 @@ export function cleanFileName(name: string): string {
   // eslint-disable-next-line no-control-regex -- membuang karakter kontrol dari nama berkas
   const clean = base.replace(/[\u0000-\u001f]/g, '').trim();
   return (clean || 'lampiran').slice(0, 255);
+}
+
+/** Writes the audit row of a new attachment in the transaction that records it. */
+export type AttachmentAudit<T> = (tx: Prisma.TransactionClient, row: T) => Promise<unknown>;
+/** Recording a file may wait for a posting or an approval that holds what it belongs to. */
+const RECORD_TIMEOUT_MS = 30_000;
+type StoredFile = Awaited<ReturnType<typeof saveAttachment>>;
+
+/** The database stopped answering while the row was written: the file may or may not be attached. */
+export class StoreOutcomeUnknownError extends Error {
+  constructor(cause: unknown) {
+    super('store_outcome_unknown', { cause });
+    this.name = 'StoreOutcomeUnknownError';
+  }
+}
+
+/** The row `find` sees for the file, after `cause` ended the write. A connection can also drop after the commit. */
+async function rowDespiteError<T>(saved: StoredFile, find: (saved: StoredFile) => Promise<T | null>, cause: unknown): Promise<T | null> {
+  try {
+    return await find(saved);
+  } catch (err) {
+    logger.error({ err, cause, filePath: saved.filePath }, 'Attachment row could not be checked after a failed write; its file is kept');
+    throw new StoreOutcomeUnknownError(cause);
+  }
+}
+
+/**
+ * Stores a file and records it, together with its audit row when the caller brings one. The file is
+ * written before the transaction (compressing a photo takes seconds) and removed again when it fails,
+ * but only once `find` shows that no row points to it. `inTx`: `record` needs a transaction of its own,
+ * because it locks what the file belongs to.
+ */
+export async function storeAndRecord<T>(
+  file: IncomingPrFile,
+  record: (db: Prisma.TransactionClient, saved: StoredFile) => Promise<T>,
+  find: (saved: StoredFile) => Promise<T | null>,
+  audit?: AttachmentAudit<T>,
+  inTx = !!audit,
+): Promise<T> {
+  const saved = await saveAttachment(file.buffer, file.mimetype, { mustDecode: file.mustDecode });
+  try {
+    if (!inTx) return await record(prisma, saved);
+    return await prisma.$transaction(async (tx) => {
+      const row = await record(tx, saved);
+      await audit?.(tx, row);
+      return row;
+    }, { timeout: RECORD_TIMEOUT_MS });
+  } catch (err) {
+    const row = await rowDespiteError(saved, find, err);
+    if (row) return row;
+    await deleteAttachment(saved.filePath);
+    throw err;
+  }
 }
 
 /**
@@ -35,6 +91,7 @@ export async function addPaymentRequestAttachments(
   scope: AttachmentScope,
   uploadedBy: string,
   files: IncomingPrFile[],
+  audit?: AttachmentAudit<PaymentRequestAttachment>,
 ): Promise<PaymentRequestAttachment[]> {
   if (files.length === 0) throw new BusinessError('Tidak ada file yang diupload.');
   const existing = await prisma.paymentRequestAttachment.count({ where: { paymentRequestId, scope } });
@@ -51,9 +108,8 @@ export async function addPaymentRequestAttachments(
   }
   const created: PaymentRequestAttachment[] = [];
   for (const f of files) {
-    const saved = await saveAttachment(f.buffer, f.originalname, f.mimetype);
     created.push(
-      await prisma.paymentRequestAttachment.create({
+      await storeAndRecord(f, (db, saved) => db.paymentRequestAttachment.create({
         data: {
           paymentRequestId,
           fileName: cleanFileName(f.originalname),
@@ -64,7 +120,7 @@ export async function addPaymentRequestAttachments(
           uploadedBy,
           scope,
         },
-      }),
+      }), ({ storedName }) => prisma.paymentRequestAttachment.findFirst({ where: { paymentRequestId, storedName } }), audit),
     );
   }
   return created;

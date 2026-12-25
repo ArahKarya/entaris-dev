@@ -248,7 +248,7 @@ router.get('/', async (req, res) => {
     // No `sort` → legacy order (date desc) so old callers see the same rows.
     const orderBy = firstString(query.sort)
       ? stockOpnameOrderBy(parseSort(query.sort, STOCK_OPNAME_SORT_FIELDS, DEFAULT_STOCK_OPNAME_SORT))
-      : { date: 'desc' as const };
+      : [{ date: 'desc' as const }, { opnameNumber: 'desc' as const }]; // the number keeps pages stable within a day
 
     const [data, total] = await Promise.all([
       prisma.stockOpname.findMany({

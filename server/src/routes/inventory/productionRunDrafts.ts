@@ -65,7 +65,7 @@ router.get('/', async (req, res) => {
     }
 
     const [rows, total, grouped] = await Promise.all([
-      prisma.productionRunDraft.findMany({ where, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }], skip, take }),
+      prisma.productionRunDraft.findMany({ where, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], skip, take }),
       prisma.productionRunDraft.count({ where }),
       prisma.productionRunDraft.groupBy({ by: ['status'], where: { status: { not: 'Discarded' } }, _count: { _all: true } }),
     ]);

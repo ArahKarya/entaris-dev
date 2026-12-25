@@ -6,19 +6,20 @@ import type { ApprovalRequest, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { getTool } from '../ai/registry';
+import type { ToolDef } from '../ai/types';
 import { approvalsLink } from '../services/approvalGate';
 import { closeReplacedInTx } from '../services/approvalWithdraw';
 import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
 import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { requestOriginInTx, scheduleMaker, type RequestSession } from '../services/approvalOrigin';
 import { notifyApprovers } from '../services/approvalNotice';
-import { redactSecrets } from '../utils/redact';
+import { redactForStorage } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
-import { displayArgs } from './docLabels';
 import { findTwinInTx, waitsUntil } from './requestAge';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from './constants';
+import { contentChanged, describeRequest, messageLines, REQUEST_CONTENT_CHANGED, REQUEST_CONTENT_CHANGED_MESSAGE, type RequestSummary } from './requestSummary';
 
 export { AI_TOOL_DOC_PREFIX, isAiToolDocumentType };
 
@@ -27,7 +28,12 @@ export interface QueuedToolPayload {
   args: Record<string, unknown>;
   handler: string;
   risk: string;
+  /** Title for people: no word of the agent, no bare id (requestSummary.titleOf). */
   confirm: string;
+  /** What was asked, as the server read it then; absent on requests from before 13.A1a. */
+  summary?: RequestSummary;
+  /** requestSummary.RequestDigest.fixedContent */
+  fixedContent?: unknown;
   actor: { userId: string; name: string; role: string; jabatan: string | null };
   via: 'mcp';
   tokenName: string;
@@ -52,15 +58,8 @@ export function renderConfirm(tpl: string | undefined, args: Record<string, unkn
   });
 }
 
-function numericAmount(args: Record<string, unknown>): number | undefined {
-  const a = args.amount;
-  if (typeof a === 'number' && Number.isFinite(a)) return a;
-  if (typeof a === 'string' && a.trim() !== '' && Number.isFinite(Number(a))) return Number(a);
-  return undefined;
-}
-
 export interface QueueInput {
-  tool: { name: string; handler: string; risk: string; confirm_template?: string };
+  tool: Pick<ToolDef, 'name' | 'handler' | 'risk' | 'params'> & { confirm_template?: string };
   args: Record<string, unknown>;
   actor: { id: string; fullName: string; role: string; airaJabatan: string | null };
   tokenName: string;
@@ -94,13 +93,17 @@ const HELD_NOTICE = 'Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Se
 
 export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
   const now = input.now ?? new Date();
-  const confirm = renderConfirm(input.tool.confirm_template, await displayArgs(input.tool.handler, input.args));
+  const digest = await describeRequest(input.tool, input.args, input.actor);
+  const { amount, amountState, contentHash, fixedContent, summary } = digest;
+  const confirm = summary.judul;
   const payload: QueuedToolPayload = {
     tool: input.tool.name,
     args: input.args,
     handler: input.tool.handler,
     risk: input.tool.risk,
     confirm,
+    summary,
+    ...(fixedContent ? { fixedContent } : {}),
     actor: { userId: input.actor.id, name: input.actor.fullName, role: input.actor.role, jabatan: input.actor.airaJabatan },
     via: 'mcp',
     tokenName: input.tokenName,
@@ -110,7 +113,6 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
     ...(input.heldBy ? { [HUMAN_ONLY_FIELD]: input.heldBy } : {}),
     expiresAt: waitsUntil(now),
   };
-  const amount = numericAmount(input.args);
   const documentType = `${AI_TOOL_DOC_PREFIX}${input.tool.name}`;
   const session: RequestSession = {
     userId: input.actor.id, role: input.actor.role, via: 'mcp', mcpTokenId: input.tokenId, mcpTool: input.tool.name,
@@ -119,7 +121,7 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
   const { replaces } = input;
   const { req, twin } = await prisma.$transaction(async (tx) => {
     const found = input.intendedTwin ? null : await findTwinInTx(tx, {
-      requestedBy: input.actor.id, documentType, args: input.args, scheduledBy: await scheduleMaker(tx, session), replaces, heldBy: input.heldBy, now,
+      requestedBy: input.actor.id, documentType, args: input.args, contentHash, scheduledBy: await scheduleMaker(tx, session), replaces, heldBy: input.heldBy, now,
     });
     const answers = !!found && found.status !== 'Approved';
     if (replaces) await closeReplacedInTx(tx, session, replaces, { resent: answers });
@@ -132,6 +134,8 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
       data: {
         documentType,
         amount,
+        amountState,
+        contentHash,
         payload: payload as unknown as Prisma.InputJsonValue,
         status: 'Pending',
         requestedBy: input.actor.id,
@@ -147,10 +151,13 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
     return { approvalId: twin!.id, confirm: asked, heldBy, expiresAt, sameAs: twin!.createdAt };
   }
   const link = approvalsLink(req.id);
+  const asked = `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}`;
+  const footer = link ? `\n\n🔗 Buka & proses: ${link}` : '';
   await notifyApprovers(req, {
     alone: !!input.heldBy, // its warning is only in this notice
     title: '🔔 Persetujuan: Permintaan AIRA',
-    message: `${input.heldBy ? HELD_NOTICE : ''}${input.actor.fullName} (via AIRA/${input.channel ?? 'mcp'}) meminta: ${confirm || input.tool.name}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+    message: `${[asked, messageLines(digest)].filter(Boolean).join('\n')}${footer}`,
+    groupMessage: `${asked}${footer}`,
   });
   return { approvalId: req.id, confirm, heldBy: input.heldBy, expiresAt: payload.expiresAt, ...(twin ? { approvedTwin: twin.createdAt } : {}) };
 }
@@ -227,7 +234,7 @@ export function findAuditedAnswer(userId: string, by: 'approvalId' | 'callId', i
  * pengajuan ke Pending agar approver bisa menolak / mencoba lagi. Gagal tidak pasti (timeout,
  * abort, jaringan, 5xx, 409 IDEMPOTENCY_NEEDS_CHECK/IN_FLIGHT) → {ok:false, uncertain:true}: NeedsCheck.
  */
-export async function executeApprovedToolCall(request: ApprovalRequest, deps: { call?: typeof callHandler } = {}): Promise<ApprovedExecution & { payload?: QueuedToolPayload; documentId?: string }> {
+export async function executeApprovedToolCall(request: ApprovalRequest, deps: { call?: typeof callHandler } = {}): Promise<ApprovedExecution & { payload?: QueuedToolPayload; documentId?: string; answer?: unknown }> {
   const payload = request.payload as unknown as QueuedToolPayload | null;
   if (!payload?.tool) return { ok: false, error: 'Payload pengajuan AIRA tidak valid.' };
   const tool = getTool(payload.tool);
@@ -237,10 +244,19 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
   if (!actor || !actor.isActive) return { ok: false, error: 'Pengaju sudah tidak aktif; pengajuan tidak dapat dijalankan.' };
   if (!actor.airaEnabled) return { ok: false, error: `Akses AIRA untuk ${actor.fullName} sudah dicabut; pengajuan tidak dapat dijalankan.` };
 
+  // Run by an earlier version that lost its answer and put the request back to Pending: never a second time.
+  let before: Awaited<ReturnType<typeof findAuditedAnswer>>;
+  try {
+    before = await findAuditedAnswer(actor.id, 'approvalId', request.id);
+    if (!before && await contentChanged(request, tool, payload.args ?? {})) return { ok: false, status: 409, code: REQUEST_CONTENT_CHANGED, error: REQUEST_CONTENT_CHANGED_MESSAGE };
+  } catch (err) {
+    // Nothing was sent yet, so nothing can have been recorded.
+    logger.error({ err, requestId: request.id }, 'MCP: isi pengajuan tidak terbaca; tidak dijalankan');
+    return { ok: false, error: 'Isi pengajuan sedang tidak terbaca, jadi tidak dijalankan. Coba lagi sebentar.' };
+  }
+
   let res: HandlerResult;
   try {
-    // Run by an earlier version that lost its answer and put the request back to Pending: never a second time.
-    const before = await findAuditedAnswer(actor.id, 'approvalId', request.id);
     res = before ? { status: 200, ok: true, body: { kind: 'json', data: before.newValues } } : await (deps.call ?? callHandler)({
       tool,
       args: payload.args ?? {},
@@ -273,7 +289,7 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
   const [ref, forwardedTo] = [pickRef(answer), documentRequestOf(answer)];
   const next: QueuedToolPayload = {
     ...payload,
-    result: { status: res.status, at: new Date().toISOString(), summary: redactSecrets(formatted.structured.data), ...(forwardedTo ? { approvalId: forwardedTo } : {}) },
+    result: { status: res.status, at: new Date().toISOString(), summary: redactForStorage(formatted.structured.data), ...(forwardedTo ? { approvalId: forwardedTo } : {}) },
   };
-  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, forwardedTo, payload: next };
+  return { ok: true, status: res.status, docNumber: ref.number, documentId: ref.id, forwardedTo, payload: next, answer };
 }

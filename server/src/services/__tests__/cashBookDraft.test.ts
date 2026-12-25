@@ -125,6 +125,8 @@ function makeDb(opts: { existingRows?: any[]; learned?: any[]; ledger?: any[]; p
       findFirst: vi.fn(async ({ where }: any) => [...rows.values()].find((r) => matches(r, where)) ?? null),
       findUniqueOrThrow: vi.fn(async ({ where }: any) => rows.get(where.id)),
     },
+    // Files on rows are the integration test's (cashBookAttachments).
+    transactionAttachment: { findMany: vi.fn(async () => []) },
     // Ledger entries of the cash account (the where of loadLedgerMatches is not modelled: it filters again in code).
     accountingLedgerEntry: { findMany: vi.fn(async () => ledger) },
     payment: { findMany: vi.fn(async ({ where }: any) => (opts.payments ?? []).filter((p) => where.id.in.includes(p.id))) },

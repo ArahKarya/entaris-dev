@@ -7,7 +7,7 @@ import { logger } from '../lib/logger';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { emitCall } from './callBus';
 import { buildCard, type CardHint } from './cards';
-import { buildIdentityBlock, type IdentityChannel } from '../ai/identityBlock';
+import { buildIdentityBlock, neutralizeUserText, type IdentityChannel } from '../ai/identityBlock';
 import {
   claimIdempotency, findEarlierCalls, finishClaimed, hashArgs, markChecked, openCall, PROCESS_LOST, recordCall, releaseClaim, routeKeyOf,
   type CallDecision, type EarlierCalls, type IdempotencyClaim,
@@ -23,7 +23,9 @@ import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
 import { closeBeforeRun, reopenAfterRefusal, replaceLate } from './replaceCall';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
+import { requestNow } from './requestFate';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { neutralizeDeep } from './resultSource';
 import { APPROVAL_LIST_TOOL, approvedTwinWarning, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, replacedBy, sameRequestMessage, settleRecorded, warningFor } from './retry';
 import { takesReplaces } from './schema';
 import { allowedToolsFor, asksDocumentApproval, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
@@ -31,6 +33,7 @@ import type { HumanOnlyLock } from './toolPolicy';
 import { AIRA_SWITCHES } from '../services/airaSwitches';
 import { entarisLink } from '../services/approvalGate';
 import { BusinessError } from '../utils/errors';
+import { redactForStorage } from '../utils/redact';
 import { HUMAN_ONLY } from './constants';
 
 export interface CallContext {
@@ -72,6 +75,12 @@ function innerArgs(outer: Record<string, unknown>): Record<string, unknown> {
   const { idempotencyKey, sudahDicek, menggantikan, memangKembar } = outer;
   const aboutCall = Object.fromEntries(Object.entries({ sudahDicek, menggantikan, memangKembar }).filter(([, v]) => v !== undefined));
   return { ...(isUsableKey(idempotencyKey) ? { idempotencyKey } : {}), ...aboutCall, ...(isPlainObject(outer.args) ? outer.args : {}) };
+}
+
+/** The result as the agent may read it: text from the data cannot pose as an identity block or turn marker. */
+function neutralized(r: AgentResult): AgentResult {
+  const structured = neutralizeDeep(r.structured) as Record<string, unknown>;
+  return { isError: r.isError, structured, text: r.isError ? neutralizeUserText(r.text) : JSON.stringify(structured) };
 }
 
 const fromMeta = (m: MetaResult): AgentResult => ({ isError: m.isError, structured: m.structured, text: JSON.stringify(m.structured) });
@@ -172,6 +181,12 @@ function humanOnlyOutcome({ option, screen }: HumanOnlyLock): Outcome {
   return { result: errorResult(message, { code: HUMAN_ONLY, layar: link }), decision: 'denied', httpStatus: 403, error: 'human_only' };
 }
 
+/** Refusal of a tool set to must_approve whose answer (a link) an approval cannot hand to the agent. */
+function notDeliverableOutcome(name: string): Outcome {
+  const message = `Tidak dijalankan: Admin menyetel tool '${name}' ke wajib disetujui, dan tautannya tidak bisa dikirim sesudah disetujui. Tidak ada permintaan yang dibuat. Minta pengguna mengunggah berkasnya di layar Entaris.`;
+  return { result: errorResult(message, { code: 'UPLOAD_LINK_NOT_DELIVERABLE' }), decision: 'denied', httpStatus: 403, error: 'answer_not_deliverable' };
+}
+
 /** Tool aktif, tier + RBAC, argumen wajib dan valid: sama untuk panggilan dan pratinjau. */
 async function checkDomainCall(
   ctx: CallContext,
@@ -190,6 +205,7 @@ async function checkDomainCall(
   const verdict = await decideCall(entry, ctx.actor, rawArgs);
   if (verdict.decision === 'deny') {
     if (verdict.reason === 'human_only') return { ok: false, risk: tool.risk, outcome: humanOnlyOutcome(verdict.lock) };
+    if (verdict.reason === 'answer_not_deliverable') return { ok: false, risk: tool.risk, outcome: notDeliverableOutcome(name) };
     const { airaTier, groupFloor, maxTier, toolsets = [] } = ctx.actor;
     const byToken = airaTier !== 'read' && maxTier === 'read' ? ', dibatasi oleh token ini' : '';
     const msg = verdict.reason === 'tier'
@@ -256,7 +272,7 @@ async function previewDomainTool(ctx: CallContext, rawArgs: Record<string, unkno
   const missing = await missingIdOutcome(entry, args);
   if (missing) return missing;
   const structured = (await buildPreview(entry.tool, verdict.awaitsDocument ? 'queue' : verdict.decision, args)) as unknown as Record<string, unknown>;
-  return { result: { isError: false, structured, text: JSON.stringify(structured) }, decision: 'allowed' };
+  return { result: neutralized({ isError: false, structured, text: '' }), decision: 'allowed' };
 }
 
 function withFields(result: AgentResult, fields: Record<string, unknown>): AgentResult {
@@ -297,8 +313,9 @@ async function answerSeenKey(ctx: CallContext, claim: Exclude<IdempotencyClaim, 
       return { result: errorResult(message, { code: err.code, ...(first ? { approvalId: first } : {}) }), decision: 'denied', httpStatus: err.status, error: err.code ?? err.message };
     }
   }
-  const body = { ...(stored ?? { ok: true }), replayed: true };
-  return { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: IDEMPOTENT_REPLAY };
+  const now = typeof stored?.approvalId === 'string' && claim.row.actorUserId ? await requestNow(stored.approvalId, claim.row.actorUserId) : {};
+  const body = { ...(stored ?? { ok: true }), ...now, replayed: true };
+  return { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: IDEMPOTENT_REPLAY };
 }
 
 interface LookBack {
@@ -371,7 +388,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
     if (rowId) {
       await finishClaimed(rowId, {
         decision: o.decision, httpStatus: o.httpStatus, durationMs: Date.now() - started, approvalId: o.approvalId, error: o.error,
-        ...(idempotencyKey ? { resultJson: o.result.structured as never } : {}),
+        ...(idempotencyKey ? { resultJson: redactForStorage(o.result.structured) as never } : {}),
         card: o.card as never,
       });
     }
@@ -398,14 +415,14 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
   return finish(peringatan ? { ...outcome, result: withFields(outcome.result, { peringatan }) } : outcome);
 }
 
-/** Adds the card and `langkah_berikutnya` to an answer that is not a refusal. */
+/** The outcome as the agent may read it, with the card and `langkah_berikutnya` when it is not a refusal. */
 async function withExtras(ctx: CallContext, name: string, args: Record<string, unknown>, o: Outcome): Promise<Outcome> {
-  if (o.result.isError) return o;
-  const card = buildCard(name, o.result.structured);
-  const steps = await nextStepsFor({ actor: ctx.actor, tool: name, args, answer: o.result.structured });
-  if (!card && steps.length === 0) return o;
+  const result = neutralized(o.result);
+  if (result.isError) return { ...o, result };
+  const card = buildCard(name, result.structured);
+  const steps = await nextStepsFor({ actor: ctx.actor, tool: name, args, answer: result.structured });
   const fields = { ...(card ? { card } : {}), ...(steps.length ? { langkah_berikutnya: steps } : {}) };
-  return { ...o, ...(card ? { card } : {}), result: withFields(o.result, fields) };
+  return { ...o, ...(card ? { card } : {}), result: card || steps.length ? withFields(result, fields) : result };
 }
 
 const CLOSED_ALREADY = 'Permintaan lama yang digantikan sudah ditarik. Perbaiki panggilan ini lalu kirim lagi.';
@@ -461,7 +478,7 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
       tokenName: ctx.token.name, tokenId: ctx.token.id, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref, idempotencyKey: routeKey,
       replaces: documentRequest ? replaces : undefined,
     });
-    const answer = formatHandlerResult(res);
+    const answer = formatHandlerResult(res, undefined, { tool, args });
     const error = res.ok ? undefined : String(answer.structured.error ?? '');
     const code = res.body.kind === 'json' && isPlainObject(res.body.data) ? res.body.data.code : undefined;
     if (tool.risk !== 'read' && !res.ok && isUncertainFailure(res.status, typeof code === 'string' ? code : undefined)) {

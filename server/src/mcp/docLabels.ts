@@ -20,7 +20,15 @@ export interface Source {
   fields: string[];
   /** nama tidak unik: tambah 8 karakter awal UUID agar dua entri bernama sama tetap dapat dibedakan */
   ambiguous?: boolean;
+  /**
+   * Columns that hold a sentence, not a name or number of Entaris: an agent can write one with a tool
+   * that runs at once, so an approver reads it apart from the title (requestSummary.ts).
+   */
+  freeText?: string[];
 }
+
+const WORK_ORDER: Source = { model: 'gaWorkOrder', fields: ['code', 'title'], freeText: ['title'] };
+const CONTACT: Source = { model: 'partyContact', fields: ['name'], ambiguous: true, freeText: ['name'] };
 
 const PO: Source = { model: 'purchaseOrder', fields: ['poNumber'] };
 const SO: Source = { model: 'salesOrder', fields: ['soNumber'] };
@@ -63,17 +71,18 @@ const ID_BY_RESOURCE: Record<string, Source> = {
   'stock-transfers': { model: 'stockTransfer', fields: ['transferNumber'] },
   inquiries: { model: 'inquiry', fields: ['inquiryNumber'] },
   'crm/parties': PARTY,
-  'crm/contacts': { model: 'partyContact', fields: ['name'], ambiguous: true },
-  'crm/activities': { model: 'crmActivity', fields: ['summary'], ambiguous: true },
+  'crm/contacts': CONTACT,
+  'crm/activities': { model: 'crmActivity', fields: ['summary'], ambiguous: true, freeText: ['summary'] },
   'project-guarantees': { model: 'projectGuarantee', fields: ['guaranteeNumber'] },
   'cash-book-drafts': { model: 'cashBookDraft', fields: ['draftNumber'] },
-  'cash-book-drafts/rows': { model: 'cashBookDraftRow', fields: ['description'], ambiguous: true },
+  'cash-book-drafts/rows': { model: 'cashBookDraftRow', fields: ['description'], ambiguous: true, freeText: ['description'] },
   'stock-opname': { model: 'stockOpname', fields: ['opnameNumber'] },
   'fixed-assets': { model: 'fixedAsset', fields: ['assetNumber', 'name'] },
   warehouses: WAREHOUSE,
   coa: ACCOUNT,
-  'approvals/requests': { model: 'approvalRequest', fields: ['documentNumber'] },
-  recurring: { model: 'recurringTemplate', fields: ['name'], ambiguous: true },
+  // The requester may type the number of a document Entaris does not know.
+  'approvals/requests': { model: 'approvalRequest', fields: ['documentNumber'], freeText: ['documentNumber'] },
+  recurring: { model: 'recurringTemplate', fields: ['name'], ambiguous: true, freeText: ['name'] },
   'service-items': { model: 'serviceItem', fields: ['code', 'name'] },
   'payment-request-types': { model: 'paymentRequestType', fields: ['code', 'name'] },
   'tax/config': { model: 'taxConfig', fields: ['name'], ambiguous: true },
@@ -90,8 +99,8 @@ const ID_BY_RESOURCE: Record<string, Source> = {
   'ga/building/assets': GA_ASSET,
   'ga/equipment/assets': GA_ASSET,
   'ga/material-requests': { model: 'gaMaterialRequest', fields: ['code'] },
-  'ga/maintenance/work-orders': { model: 'gaWorkOrder', fields: ['code', 'title'] },
-  'ga/documents': { model: 'gaDocument', fields: ['code', 'title'] },
+  'ga/maintenance/work-orders': WORK_ORDER,
+  'ga/documents': { model: 'gaDocument', fields: ['code', 'title'], freeText: ['title'] },
   'ga/inventory/items': { model: 'gaInventoryItem', fields: ['sku', 'name'] },
   'ga/master/branches': { model: 'gaBranch', fields: ['code', 'name'] },
   'ga/master/cost-centers': { model: 'gaCostCenter', fields: ['code', 'name'] },
@@ -106,7 +115,7 @@ const ID_BY_RESOURCE: Record<string, Source> = {
 const BY_NAME: Record<string, Source> = {
   partyId: PARTY,
   inquiryId: { model: 'inquiry', fields: ['inquiryNumber'] },
-  contactId: { model: 'partyContact', fields: ['name'], ambiguous: true },
+  contactId: CONTACT,
   warehouseId: WAREHOUSE,
   fromWarehouseId: WAREHOUSE,
   toWarehouseId: WAREHOUSE,
@@ -138,7 +147,7 @@ const BY_NAME: Record<string, Source> = {
   machineId: { model: 'machine', fields: ['code', 'name'] },
   assetId: GA_ASSET,
   gaAssetId: GA_ASSET,
-  workOrderId: { model: 'gaWorkOrder', fields: ['code', 'title'] },
+  workOrderId: WORK_ORDER,
   branchId: { model: 'gaBranch', fields: ['code', 'name'] },
   costCenterId: { model: 'gaCostCenter', fields: ['code', 'name'] },
   locationId: GA_LOCATION,
@@ -166,15 +175,28 @@ function tidy(text: string): string {
   return flat.length > MAX_LABEL ? `${flat.slice(0, MAX_LABEL - 1)}…` : flat;
 }
 
-async function labelOf(source: Source, id: string): Promise<string | undefined> {
+export interface DocLabel {
+  /** Number and/or name, as shown to the user who makes the call. */
+  label: string;
+  /** The same without the free text of the record: its code, or `#` and 8 characters. */
+  plain: string;
+  /** That free text. */
+  written?: string;
+}
+
+async function labelOf(source: Source, id: string): Promise<DocLabel | undefined> {
   try {
     const delegate = (prisma as unknown as Record<string, { findUnique(a: unknown): Promise<Record<string, unknown> | null> }>)[source.model];
     const select = Object.fromEntries(source.fields.map((f) => [f, true]));
     const row = await delegate.findUnique({ where: { id }, select });
     if (!row) return undefined;
-    const text = tidy(source.fields.map((f) => row[f]).filter((v) => typeof v === 'string' && v.trim()).join(' '));
+    const { fields, freeText = [], ambiguous } = source;
+    const join = (names: string[]) => tidy(names.map((f) => row[f]).filter((v) => typeof v === 'string' && v.trim()).join(' '));
+    const text = join(fields);
     if (!text) return undefined;
-    return source.ambiguous ? `${text} (#${id.slice(0, 8)})` : text;
+    const short = `#${id.slice(0, 8)}`;
+    const label = ambiguous ? `${text} (${short})` : text;
+    return freeText.length === 0 ? { label, plain: label } : { label, plain: join(fields.filter((f) => !freeText.includes(f))) || short, written: join(freeText) || undefined };
   } catch (error) {
     logger.debug({ error, model: source.model }, 'docLabels: lookup gagal, UUID dipertahankan');
     return undefined;
@@ -199,14 +221,11 @@ export { resourceOf };
 export async function documentNumberOf(handler: string | undefined, args: Record<string, unknown>): Promise<string | undefined> {
   const source = idIsSubRecord(handler) ? undefined : sourceFor(resourceOf(handler), 'id');
   if (typeof args.id !== 'string' || !source || source.model === 'approvalRequest' || !source.fields.every((f) => /number$/i.test(f))) return undefined;
-  return labelOf(source, args.id);
+  return (await labelOf(source, args.id))?.label;
 }
 
-/**
- * Salinan args untuk ditampilkan: UUID yang dikenal diganti nomor/nama. Selalu menghasilkan objek
- * baru; yang tidak ketemu dibiarkan.
- */
-export async function displayArgs(handler: string | undefined, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+/** Label per argumen yang berisi UUID yang dikenal; yang tidak ketemu tidak ada di hasilnya. */
+export async function labelArgs(handler: string | undefined, args: Record<string, unknown>): Promise<Record<string, DocLabel>> {
   const resource = idIsSubRecord(handler) ? undefined : resourceOf(handler);
   const jobs: Array<[string, Source, string]> = [];
   for (const [name, value] of Object.entries(args)) {
@@ -217,12 +236,16 @@ export async function displayArgs(handler: string | undefined, args: Record<stri
   // Lambat = pakai UUID; kartu tidak boleh menunggu DB hanya demi label.
   const timeout = new Promise<undefined[]>((resolve) => setTimeout(() => resolve([]), LOOKUP_TIMEOUT_MS).unref());
   const labels = await Promise.race([Promise.all(jobs.map(([, source, id]) => labelOf(source, id))), timeout]);
-  const out = { ...args };
-  jobs.forEach(([name], i) => {
-    const label = labels[i];
-    if (label) out[name] = label;
-  });
-  return out;
+  return Object.fromEntries(jobs.flatMap(([name], i) => (labels[i] ? [[name, labels[i]]] : [])));
+}
+
+/**
+ * Salinan args untuk ditampilkan: UUID yang dikenal diganti nomor/nama. Selalu menghasilkan objek
+ * baru; yang tidak ketemu dibiarkan.
+ */
+export async function displayArgs(handler: string | undefined, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const labels = await labelArgs(handler, args);
+  return { ...args, ...Object.fromEntries(Object.entries(labels).map(([name, { label }]) => [name, label])) };
 }
 
 /** The request in the server's own words: `confirm` also holds what the agent wrote in the arguments. */

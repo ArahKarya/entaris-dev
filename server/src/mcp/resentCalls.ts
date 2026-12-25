@@ -1,6 +1,6 @@
-// An `ai_tool:*` request sent back for revision stays NeedsRevision for good: the corrected call makes
-// a request or a document of its own. This looks for that one, so that reading the old request again
-// never asks for the same transaction twice (plan step 13, PR-13.N1a).
+// An `ai_tool:*` request sent back for revision before 13.A2 stays NeedsRevision for good (since then it
+// is closed as Rejected): the corrected call makes a request or a document of its own. This looks for that
+// one, so that reading the old request again never asks for the same transaction twice (plan step 13, PR-13.N1a).
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';

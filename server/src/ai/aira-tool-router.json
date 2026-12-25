@@ -1396,7 +1396,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB) ke pengajuan yang masih editable (DRAFT/REVISION; scope=settlement untuk pertanggungjawaban). Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas; berkas lebih besar wajib lewat cara 1). Jenis berkas ditentukan dari isi, bukan nama. Jenis pengajuan yang mewajibkan lampiran (requiresAttachment) baru bisa di-submit setelah ini.",
+      "desc": "Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB) ke pengajuan yang masih editable (DRAFT/REVISION; scope=settlement untuk pertanggungjawaban). Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas; lebih besar lewat cara 1 atau att_upload_link dengan referenceType payment_request / payment_request_settlement). Jenis berkas ditentukan dari isi, bukan nama. Jenis pengajuan yang mewajibkan lampiran (requiresAttachment) baru bisa di-submit setelah ini.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -1480,7 +1480,7 @@
         "400: File tidak dikenali sebagai JPG/PNG/WebP/PDF",
         "400: Ukuran file maksimal 5 MB",
         "400: pengajuan tidak bisa diedit",
-        "413: body MCP > 256 KB (pakai lampiran chat)"
+        "413: body MCP > 256 KB (pakai att_upload_link atau lampiran chat)"
       ]
     },
     {
@@ -2109,7 +2109,7 @@
       "group": "Master & Sistem",
       "toolset": "sistem",
       "module": "attachments",
-      "desc": "Daftar metadata lampiran (nama berkas, tipe, ukuran, pengunggah, waktu) untuk satu dokumen. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, approval_request, dll.",
+      "desc": "Daftar metadata lampiran (nama berkas, tipe, ukuran, pengunggah, waktu) untuk satu dokumen. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, cash_book_draft_row, approval_request, dll.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -17038,7 +17038,7 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "{ ok, status: \"Rejected\" }.",
+      "outputSummary": "{ ok, status: \"Rejected\", alreadyRan: true + message bila permintaan AIRA itu sudah pernah dijalankan }.",
       "handler": "POST /api/approvals/requests/:id/reject",
       "permAction": "edit",
       "requiresCapability": "approval.decide",
@@ -17070,7 +17070,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Meminta pengaju memperbaiki pengajuan: status NeedsRevision (dapat dibalik lewat resubmit); alasan (notes) WAJIB. Dokumen tidak dibuat. Untuk produksi dari draft, draft dikembalikan ke Draft dan pengajuan menjadi Rejected.",
+      "desc": "Meminta pengaju memperbaiki pengajuan; alasan (notes) WAJIB. Dokumen tidak dibuat. Invoice Pembelian, Retur Pembelian, Produksi, dan Purchase Order menjadi NeedsRevision dan bisa diajukan ulang. Jenis lain (permintaan AIRA, Retur Penjualan, Surat Jalan, edit produksi, revisi harga, tutup sisa) tidak bisa diajukan ulang, jadi ditutup sebagai Rejected dengan alasannya dan pengaju membuat pengajuan baru (agen: panggil tool asalnya dengan idempotencyKey baru). Untuk produksi dari draft, draft dikembalikan ke Draft dan pengajuan menjadi Rejected.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -17098,7 +17098,7 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "{ ok, status: \"NeedsRevision\" | \"Rejected\" (produksi dari draft) }.",
+      "outputSummary": "{ ok, status: \"NeedsRevision\" | \"Rejected\" (produksi dari draft, atau jenis yang tidak bisa diajukan ulang), newRequestNeeded: true bila pengaju harus membuat pengajuan baru, dengan idempotencyKey baru; alreadyRan: true + message bila permintaan AIRA itu sudah pernah dijalankan dan tidak boleh diajukan lagi }.",
       "handler": "POST /api/approvals/requests/:id/request-revision",
       "permAction": "edit",
       "requiresCapability": "approval.decide",
@@ -17276,7 +17276,7 @@
       "group": "Master & Sistem",
       "toolset": "sistem",
       "module": "attachments",
-      "desc": "Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB, maks. 5 berkas per dokumen) ke dokumen transaksi apa pun. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, approval_request. Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas). Jenis berkas ditentukan dari isi, bukan nama. Izin = edit pada modul dokumen induk. Untuk pengajuan pembayaran pakai payreq_attachment_add.",
+      "desc": "Melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB, maks. 5 berkas per dokumen) ke dokumen transaksi apa pun. referenceType: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, cash_book_draft_row, approval_request. Dua cara: (1) tanpa contentBase64 → salin lampiran dari panel chat Entaris pengguna ini (default: lampiran pada pesan chat saat ini, atau pilih dengan chatAttachmentId); (2) contentBase64+fileName → isi berkas dibawa langsung (batas body MCP 256 KB ≈ 180 KB berkas; lebih besar pakai att_upload_link). Jenis berkas ditentukan dari isi, bukan nama. Nota satu baris Draft Buku Kas: cash_book_draft_row + id barisnya (rows[].id); berkasnya pindah ke jurnal saat baris diposting. Permintaan yang menunggu persetujuan: approval_request + approvalId; berkasnya tampil bagi pemutus dan pindah ke dokumennya sesudah disetujui. Izin = edit pada modul dokumen induk. Untuk pengajuan pembayaran pakai payreq_attachment_add.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -17298,7 +17298,7 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Jenis dokumen induk: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, approval_request."
+          "description": "Jenis dokumen induk: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, cash_book_draft_row, approval_request."
         },
         {
           "name": "referenceId",
@@ -17361,7 +17361,117 @@
         "400: File tidak dikenali sebagai JPG/PNG/WebP/PDF",
         "400: Ukuran file maksimal 5 MB",
         "400: pengajuan tidak bisa diedit",
-        "413: body MCP > 256 KB (pakai lampiran chat)"
+        "413: body MCP > 256 KB (pakai att_upload_link atau lampiran chat)"
+      ]
+    },
+    {
+      "name": "att_upload_link",
+      "group": "Master & Sistem",
+      "toolset": "sistem",
+      "module": "attachments",
+      "desc": "Buat TAUTAN UNGGAH untuk melampirkan SATU berkas (JPG/PNG/WebP/PDF, maks. 5 MB) ke satu dokumen. Pakai ini untuk foto nota atau PDF di atas ±180 KB yang tidak muat di att_upload / payreq_attachment_add. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Kirim isi berkas mentah ke url itu dengan HTTP PUT tanpa header otorisasi (bukan formulir, bukan base64); jawaban 201 memuat id lampirannya, dan baru saat itu berkas terlampir. Url hanya ditampilkan sekali: bila hilang, minta tautan baru dengan idempotencyKey baru. Bila jawaban unggahannya tidak sampai atau berupa 410, periksa att_list (pengajuan pembayaran: payreq_get) sebelum mengirim lagi. Izin = edit pada modul dokumen induk (pengajuan pembayaran: hanya pengajunya, selama masih bisa diedit), diperiksa saat tautan dibuat DAN saat berkas datang.",
+      "risk": "write",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi",
+        "Viewer"
+      ],
+      "input": {
+        "referenceType": "string",
+        "referenceId": "string",
+        "fileName": "string",
+        "mimeType": "string",
+        "fileSize": "number"
+      },
+      "params": [
+        {
+          "name": "referenceType",
+          "in": "body",
+          "type": "string",
+          "required": true,
+          "enum": [
+            "payment",
+            "journal",
+            "purchase_invoice",
+            "sales_invoice",
+            "sales_order",
+            "delivery_order",
+            "goods_receipt",
+            "quotation",
+            "proforma_invoice",
+            "purchase_order",
+            "sales_return",
+            "purchase_return",
+            "stock_transfer",
+            "stock_opname",
+            "production_run",
+            "fixed_asset",
+            "cash_book_draft_row",
+            "approval_request",
+            "payment_request",
+            "payment_request_settlement"
+          ],
+          "description": "Jenis dokumen induk: payment, journal, purchase_invoice, sales_invoice, sales_order, delivery_order, goods_receipt, quotation, proforma_invoice, purchase_order, sales_return, purchase_return, stock_transfer, stock_opname, production_run, fixed_asset, cash_book_draft_row, approval_request, payment_request, payment_request_settlement (bukti pertanggungjawaban uang muka)."
+        },
+        {
+          "name": "referenceId",
+          "in": "body",
+          "type": "string",
+          "required": true,
+          "description": "ID dokumen induk (UUID)."
+        },
+        {
+          "name": "fileName",
+          "in": "body",
+          "type": "string",
+          "required": true,
+          "description": "Nama berkas yang tampil di Entaris, mis. nota-bensin.jpg."
+        },
+        {
+          "name": "mimeType",
+          "in": "body",
+          "type": "string",
+          "required": true,
+          "enum": [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "application/pdf"
+          ],
+          "description": "Jenis berkas; harus cocok dengan isinya, kalau tidak unggahan ditolak."
+        },
+        {
+          "name": "fileSize",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "Ukuran berkas dalam byte. Bila diisi menjadi batas tautan ini; kosong = 5 MB."
+        }
+      ],
+      "output": {},
+      "outputSummary": "{url, method:PUT, fileName, mimeType, maxBytes, expiresInSeconds, oneTimeUse, warning?}. url sudah absolut bila PUBLIC_BASE_URL terisi. Foto disimpan dalam ukuran yang diperkecil (WebP).",
+      "handler": "POST /api/attachments/upload-link",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 2,
+      "phase": 1,
+      "draftCapable": true,
+      "postingEffect": "Tidak ada efek GL/stok; tautan hanya bisa menambah satu lampiran pada dokumen itu.",
+      "confirm_template": "Buat tautan unggah berkas {fileName} untuk {referenceType} {referenceId}?",
+      "accessNote": "Hanya untuk agen (panggilan lewat token MCP). Saat berkas datang diperiksa ulang: AIRA menyala, token belum dicabut, Akses AIRA dan level pengguna, dan izin edit dokumen induk. Tidak bisa lewat persetujuan: bila Admin menyetel tool ini ke wajib disetujui, panggilannya ditolak (UPLOAD_LINK_NOT_DELIVERABLE), karena tautannya tidak bisa dikirim ke agen sesudah disetujui.",
+      "related": [
+        "att_upload",
+        "payreq_attachment_add",
+        "att_list",
+        "att_download_link"
+      ],
+      "errors": [
+        "400: Ukuran file maksimal 5 MB",
+        "403: Akses ditolak: Tidak memiliki izin",
+        "404: dokumen induk tidak ditemukan",
+        "Saat mengunggah: 401 UPLOAD_LINK_INVALID (kedaluwarsa), 410 UPLOAD_LINK_USED, 413 UPLOAD_TOO_LARGE, 415 UPLOAD_NOT_RAW, 400 UPLOAD_TYPE_MISMATCH, 403/503 UPLOAD_NOT_ALLOWED",
+        "403 UPLOAD_LINK_NOT_DELIVERABLE: Admin menyetel tool ini ke wajib disetujui; minta pengguna mengunggah di layar Entaris"
       ]
     },
     {
@@ -30601,7 +30711,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Pengaju memperbaiki payload lalu mengajukan ulang pengajuan berstatus NeedsRevision: status kembali Pending (dokumen baru dibuat hanya saat disetujui). Hanya tipe PurchaseInvoice dan ProductionRun; payload divalidasi dengan skema dokumennya. ProductionRun dengan allowNegativeStock butuh capability inventory.negative_stock pada pengaju ulang.",
+      "desc": "Pengaju memperbaiki payload lalu mengajukan ulang pengajuan berstatus NeedsRevision: status kembali Pending (dokumen baru dibuat hanya saat disetujui). Hanya tipe PurchaseInvoice, PurchaseReturn, dan ProductionRun; payload divalidasi dengan skema dokumennya. ProductionRun dengan allowNegativeStock butuh capability inventory.negative_stock pada pengaju ulang.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -30625,7 +30735,7 @@
           "in": "body",
           "type": "object",
           "required": true,
-          "description": "Payload dokumen lengkap yang sudah dikoreksi (skema CreatePurchaseInvoice / CreateProductionRun)."
+          "description": "Payload dokumen lengkap yang sudah dikoreksi (skema CreatePurchaseInvoice / CreatePurchaseReturn / CreateProductionRun)."
         }
       ],
       "output": {
@@ -37935,7 +38045,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "journal",
-      "desc": "Satu Draft Buku Kas lengkap: header, semua baris (jenis, akun, keyakinan, penanda perlu ditinjau + alasan, duplikat, cocok dengan buku besar (duplicateRef + konfirmasinya), skip, nomor jurnal bila sudah diposting), total masuk/keluar, jumlah perlu ditinjau dan cek saldo (saldo awal + masuk - keluar vs saldo akhir).",
+      "desc": "Satu Draft Buku Kas lengkap: header, semua baris (jenis, akun, keyakinan, penanda perlu ditinjau + alasan, duplikat, cocok dengan buku besar (duplicateRef + konfirmasinya), skip, nomor jurnal bila sudah diposting), total masuk/keluar, jumlah perlu ditinjau dan cek saldo (saldo awal + masuk - keluar vs saldo akhir), dan lampiran tiap baris.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -37957,7 +38067,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Draft + rows[] (termasuk duplicateRef, duplicateAckAt, duplicateAckByName, employeeId, employeeName, suggestedEmployee{id, fullName} = usulan dari nama di keterangan untuk kasbon tanpa karyawan, paymentRequestId, paymentRequestNumber) + totals + needsReviewCount + duplicateCount + ledgerDuplicateCount (baris cocok buku besar yang belum dikonfirmasi) + balance{checked, ok, difference, warning}.",
+      "outputSummary": "Draft + rows[] (termasuk duplicateRef, duplicateAckAt, duplicateAckByName, employeeId, employeeName, suggestedEmployee{id, fullName} = usulan dari nama di keterangan untuk kasbon tanpa karyawan, paymentRequestId, paymentRequestNumber) + totals + needsReviewCount + duplicateCount + ledgerDuplicateCount (baris cocok buku besar yang belum dikonfirmasi) + balance{checked, ok, difference, warning} + attachments[]{id, rowId, fileName, mimeType, fileSize} (baris yang sudah diposting: lampiran jurnalnya).",
       "handler": "GET /api/cash-book-drafts/:id",
       "permAction": "view",
       "enabled": true,
@@ -38575,7 +38685,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "journal",
-      "desc": "Membuang Draft Buku Kas (status Discarded). Hanya draft berstatus Draft; tidak ada jurnal yang terdampak.",
+      "desc": "Membuang Draft Buku Kas (status Discarded). Hanya draft berstatus Draft; tidak ada jurnal yang terdampak. Lampiran barisnya tetap tersimpan di draft itu.",
       "risk": "write",
       "roles": [
         "Admin",

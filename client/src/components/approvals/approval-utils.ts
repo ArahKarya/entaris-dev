@@ -33,6 +33,17 @@ export const isEditApprovalType = (t: string) =>
 /** Permintaan dari agen AIRA lewat MCP (documentType `ai_tool:<nama>`): dijalankan sebagai pengaju saat disetujui. */
 export const isAiToolApproval = (t: string) => t.startsWith('ai_tool:');
 
+/**
+ * Types whose requester can send the request in again after "Minta Edit"; any other type is closed as
+ * Rejected (server: services/approvalResubmit.ts comesBackAfterRevision).
+ */
+const TYPES_THAT_COME_BACK: readonly string[] = ['PurchaseInvoice', 'PurchaseReturn', 'ProductionRun', 'PurchaseOrder'];
+export const comesBackAfterRevision = (t: string) => TYPES_THAT_COME_BACK.includes(t);
+
+/** An approved AIRA request whose route made a request for the document: nothing is recorded yet. */
+export const isForwardedRequest = (r: { documentType: string; status: string; payload?: { result?: { status?: number } } | null }) =>
+  isAiToolApproval(r.documentType) && r.status === 'Approved' && r.payload?.result?.status === 202;
+
 /** Label tampilan tipe pengajuan (mengenali ai_tool:*). */
 export const approvalTypeLabel = (t: string) => (isAiToolApproval(t) ? i18n.t('approvals:docTypes.aiTool') : docTypeLabel(t));
 

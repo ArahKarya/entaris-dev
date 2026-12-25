@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '@/i18n';
-import { ReviewTable, type LedgerAckProps } from './ReviewTable';
+import { ReviewTable, type AttachmentProps, type LedgerAckProps } from './ReviewTable';
 import type { DraftRow } from './cash-book';
 
 const row = (over: Partial<DraftRow> = {}): DraftRow => ({
@@ -13,7 +13,9 @@ const row = (over: Partial<DraftRow> = {}): DraftRow => ({
   journalEntryId: null, journalNumber: null, postedAt: null, error: null, ...over,
 });
 
-function renderTable(rows: DraftRow[], ledgerAck: LedgerAckProps, editable = true) {
+const noFiles: AttachmentProps = { counts: new Map(), onOpen: vi.fn() };
+
+function renderTable(rows: DraftRow[], ledgerAck: LedgerAckProps, editable = true, attachments = noFiles) {
   return render(
     <MemoryRouter>
       <ReviewTable
@@ -28,6 +30,7 @@ function renderTable(rows: DraftRow[], ledgerAck: LedgerAckProps, editable = tru
         onEdit={vi.fn()}
         ledgerAck={ledgerAck}
         advances={{ inDraft: new Map(), onAssign: null }}
+        attachments={attachments}
       />
     </MemoryRouter>,
   );
@@ -61,5 +64,17 @@ describe('ReviewTable ledger duplicates (E7-R8)', () => {
     ], { onAck: vi.fn(), busyId: null });
     expect(screen.getByText(/Dikonfirmasi bukan duplikat \(Staf Kas\)/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Tegaskan baris/ })).toBeNull();
+  });
+});
+
+describe('ReviewTable attachments (13.F2)', () => {
+  it('shows how many files a row has, and offers to attach only where the row can be edited', () => {
+    const onOpen = vi.fn();
+    const rows = [row({ id: 'a', idx: 1 }), row({ id: 'b', idx: 2 }), row({ id: 'c', idx: 3, journalEntryId: 'j', journalNumber: 'JV-1' }), row({ id: 'd', idx: 4, journalEntryId: 'k', journalNumber: 'JV-2' })];
+    renderTable(rows, { onAck: null, busyId: null }, true, { counts: new Map([['a', 2], ['c', 1]]), onOpen });
+    const button = (n: number) => screen.queryByRole('button', { name: new RegExp(`^Lampiran baris ${n} `) });
+    expect([1, 2, 3, 4].map((n) => button(n)?.textContent ?? null)).toEqual(['2', 'Lampirkan', '1', null]);
+    fireEvent.click(button(3)!);
+    expect(onOpen).toHaveBeenCalledWith(rows[2]);
   });
 });

@@ -2345,6 +2345,10 @@ model ApprovalRequest {
   ref            String?
   /// Who made the schedule token this came through; that person does not approve it (approvalAuthority.ts).
   scheduledBy    String?   @map("scheduled_by")
+  /// AIRA requests only (PR-13.A1a, mcp/requestSummary.ts): rupiah | tanpa_nilai | tidak_diketahui (CHECK
+  /// in SQL only), and a fingerprint of the draft, payment request or borrowed price it points at. NULL on older rows.
+  amountState    String?   @map("amount_state")
+  contentHash    String?   @map("content_hash")
 
   @@index([documentType, documentId])
   @@index([status])

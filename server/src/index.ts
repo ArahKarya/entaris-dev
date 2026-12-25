@@ -10,8 +10,11 @@ import { auditTrailMiddleware } from './middleware/auditTrail';
 import { drainPendingSettles, idempotencyMiddleware, releaseOrphanedClaims } from './middleware/idempotency';
 import { sweepStaleExecuting } from './mcp/needsCheck';
 import { sweepStaleCalls } from './mcp/callLog';
+import { publicUploads } from './middleware/publicUploads';
 import { responseLanguage } from './middleware/responseLanguage';
 import { logger } from './lib/logger';
+import { getFullPath } from './utils/fileStorage';
+import { maskFileTickets } from './utils/redact';
 
 // Route handlers
 import authRoutes from './routes/auth';
@@ -302,7 +305,7 @@ app.use('/api/chat-history', chatHistoryRoutes);  // dipakai tool MCP chat_* (ha
 
 // The client requests /uploads/<...> directly, so it must be served before the SPA fallback.
 const uploadsDir = path.resolve(process.env.UPLOADS_DIR || './uploads');
-app.use('/uploads', express.static(uploadsDir));
+app.use('/uploads', publicUploads(uploadsDir, getFullPath('')));
 
 // Built client: hashed /assets/* are cached for a year; index.html is never cached so a reload picks up new builds.
 const clientDist = path.resolve(__dirname, '../../client/dist');
@@ -332,7 +335,7 @@ app.use((err: any, req: express.Request, res: express.Response, _next: express.N
   const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600
     ? err.status
     : 500;
-  logger.error({ err, path: req.path, method: req.method }, 'Unhandled error');
+  logger.error({ err, path: maskFileTickets(req.path), method: req.method }, 'Unhandled error');
   const userMessage = status >= 500
     ? 'Terjadi kesalahan pada server. Silakan coba lagi.'
     : (typeof err?.message === 'string' && err.message.length < 200 ? err.message : 'Permintaan tidak dapat diproses.');

@@ -12,6 +12,23 @@ const UPLOAD_BASE =
     : path.resolve(process.cwd(), 'uploads/attachments'));
 const MAX_IMAGE_WIDTH = 1920;
 const IMAGE_QUALITY = 80;
+const COMPRESSED_MIME: readonly string[] = ['image/jpeg', 'image/png', 'image/webp'];
+
+/** Extension of a file stored as it came. Never the one of its own name: that would decide how a browser opens it. */
+const EXTENSION: Readonly<Record<string, string>> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+
+/** The bytes start like an image but are none; nothing was stored. */
+export class UndecodableImageError extends Error {
+  constructor(cause: unknown) {
+    super('image_undecodable', { cause });
+    this.name = 'UndecodableImageError';
+  }
+}
+
+interface SaveOptions {
+  /** Refuse an image that cannot be decoded instead of storing its bytes as they came. */
+  mustDecode?: boolean;
+}
 
 interface SaveResult {
   storedName: string;
@@ -25,50 +42,37 @@ function getSubDir(): string {
   return `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
+/** The image as WebP. `strict` accepts photos with harmless flaws, but none that ends early. */
+async function compressImage(buffer: Buffer, strict: boolean): Promise<Buffer> {
+  // Dynamic import sharp (may not be available in dev)
+  const sharp = (await import('sharp')).default;
+  return sharp(buffer, strict ? { failOn: 'truncated' } : {})
+    .resize({ width: MAX_IMAGE_WIDTH, withoutEnlargement: true })
+    .webp({ quality: IMAGE_QUALITY })
+    .toBuffer();
+}
+
 export async function saveAttachment(
   buffer: Buffer,
-  originalName: string,
   mimeType: string,
+  { mustDecode = false }: SaveOptions = {},
 ): Promise<SaveResult> {
-  const uuid = crypto.randomUUID();
+  const compressed = COMPRESSED_MIME.includes(mimeType)
+    ? await compressImage(buffer, mustDecode).catch((err: unknown) => {
+        if (mustDecode) throw new UndecodableImageError(err);
+        logger.warn({ err }, 'Sharp compression failed, saving original');
+        return null;
+      })
+    : null;
+  const stored = compressed ? { bytes: compressed, mimeType: 'image/webp' } : { bytes: buffer, mimeType };
+
   const subDir = getSubDir();
-  const dirPath = path.join(UPLOAD_BASE, subDir);
-  await fs.mkdir(dirPath, { recursive: true });
-
-  const isImage = ['image/jpeg', 'image/png', 'image/webp'].includes(mimeType);
-
-  if (isImage) {
-    try {
-      // Dynamic import sharp (may not be available in dev)
-      const sharp = (await import('sharp')).default;
-      const compressed = await sharp(buffer)
-        .resize({ width: MAX_IMAGE_WIDTH, withoutEnlargement: true })
-        .webp({ quality: IMAGE_QUALITY })
-        .toBuffer();
-
-      const storedName = `${uuid}.webp`;
-      const filePath = path.join(subDir, storedName);
-      await fs.writeFile(path.join(UPLOAD_BASE, filePath), compressed);
-
-      return {
-        storedName,
-        filePath,
-        fileSize: compressed.length,
-        mimeType: 'image/webp',
-      };
-    } catch (err) {
-      // Fallback: save original if sharp fails
-      logger.warn({ err }, 'Sharp compression failed, saving original');
-    }
-  }
-
-  // PDF or fallback: save as-is
-  const ext = mimeType === 'application/pdf' ? 'pdf' : path.extname(originalName).slice(1) || 'bin';
-  const storedName = `${uuid}.${ext}`;
+  await fs.mkdir(path.join(UPLOAD_BASE, subDir), { recursive: true });
+  const storedName = `${crypto.randomUUID()}.${EXTENSION[stored.mimeType] ?? 'bin'}`;
   const filePath = path.join(subDir, storedName);
-  await fs.writeFile(path.join(UPLOAD_BASE, filePath), buffer);
+  await fs.writeFile(path.join(UPLOAD_BASE, filePath), stored.bytes);
 
-  return { storedName, filePath, fileSize: buffer.length, mimeType };
+  return { storedName, filePath, fileSize: stored.bytes.length, mimeType: stored.mimeType };
 }
 
 export async function deleteAttachment(filePath: string): Promise<void> {

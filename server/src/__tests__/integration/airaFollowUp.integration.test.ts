@@ -150,7 +150,9 @@ d('langkah_berikutnya', () => {
 
 d('A request sent back for revision', () => {
   const revise = async (c: World, id: string) => {
-    expect((await mcp.api(c.approver, 'POST', `/approvals/requests/${id}/request-revision`, { notes: 'Tanggal salah' })).body).toMatchObject({ ok: true, status: 'NeedsRevision' });
+    expect((await mcp.api(c.approver, 'POST', `/approvals/requests/${id}/request-revision`, { notes: 'Tanggal salah' })).body).toMatchObject({ ok: true, status: 'Rejected', newRequestNeeded: true });
+    // Requests sent back before 13.A2 still have this status, and the hint is for them.
+    await c.tx.approvalRequest.update({ where: { id }, data: { status: 'NeedsRevision' } });
   };
   const read = async (c: World, id: string) => stepsOf(await mcp.call(c.token, 'appr_request_get', { id }));
 
@@ -218,13 +220,19 @@ d('appr_requests_list', () => {
     const waiting = [check.id, pending.id];
 
     const first = await list(c.token, { mine: true });
-    expect(first.data).toHaveLength(100);
+    // A hundred rows no longer fit one answer: the steps lead through the rest.
+    const shown = first.data.length;
+    expect(shown).toBeGreaterThanOrEqual(50);
     expect(ids(first.data).slice(0, 2)).toEqual(waiting);
-    expect(first.langkah_berikutnya).toMatchObject([{ tool: 'appr_requests_list', args: { mine: true, page: 2, limit: 100 } }]);
-    const second = await list(c.token, first.langkah_berikutnya[0].args);
-    expect(second).toMatchObject({ data: { total: 132, page: 2, limit: 100 }, pagination: { hasMore: false } });
-    expect(second).not.toHaveProperty('langkah_berikutnya');
-    expect(new Set([...ids(first.data), ...ids(second.data.data)]).size).toBe(132);
+    expect(first.langkah_berikutnya).toMatchObject([{ tool: 'appr_requests_list', args: { mine: true, page: 2, limit: shown } }]);
+    const all = [...ids(first.data)];
+    for (let page = 2; page <= Math.ceil(132 / shown); page++) {
+      const next = await list(c.token, { ...first.langkah_berikutnya[0].args, page });
+      expect(next).toMatchObject({ data: { total: 132, page, limit: shown }, pagination: { hasMore: page < Math.ceil(132 / shown) } });
+      expect(next).not.toHaveProperty('langkah_berikutnya');
+      all.push(...ids(next.data.data));
+    }
+    expect([all.length, new Set(all).size]).toEqual([132, 132]);
 
     // A page that starts among the waiting ones and ends among the decided.
     const seen: string[] = [];

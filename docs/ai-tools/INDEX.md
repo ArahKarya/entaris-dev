@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **539** tool (read 249 · write 166 · critical 124); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **541** tool (read 250 · write 167 · critical 124); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
@@ -12,7 +12,7 @@ Total **539** tool (read 249 · write 166 · critical 124); semuanya aktif secar
 | [Pembelian](pembelian.md) | 38 | 18 | 5 | 15 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
 | [Persediaan](persediaan.md) | 36 | 21 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
-| [Akuntansi](akuntansi.md) | 44 | 18 | 6 | 20 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
+| [Akuntansi](akuntansi.md) | 45 | 19 | 6 | 20 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
 | [Kas & Bank](kas-bank.md) | 41 | 17 | 14 | 10 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
 | [Aset & Umum (EAM)](aset-umum.md) | 141 | 49 | 68 | 24 | Aset, kendaraan, gedung, equipment, maintenance, dokumen legal, inventaris umum, MR. |
 | [Pengajuan Pembayaran](pengajuan-pembayaran.md) | 33 | 10 | 11 | 12 | Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM. |
@@ -20,7 +20,7 @@ Total **539** tool (read 249 · write 166 · critical 124); semuanya aktif secar
 | [Laporan](laporan.md) | 15 | 15 | 0 | 0 | Laporan keuangan, operasional dan pembelian. |
 | [Dashboard](dashboard.md) | 17 | 17 | 0 | 0 | Ringkasan dan indikator dashboard. |
 | [Master Data](master-data.md) | 12 | 6 | 5 | 1 | Pelanggan & vendor (Party). |
-| [Sistem](sistem.md) | 19 | 15 | 3 | 1 | Jejak audit, notifikasi, pencarian, profil perusahaan, kesehatan sistem. |
+| [Sistem](sistem.md) | 20 | 15 | 4 | 1 | Jejak audit, notifikasi, pencarian, profil perusahaan, kesehatan sistem. |
 | [Obrolan (memori percakapan)](obrolan.md) | 2 | 2 | 0 | 0 | Pencarian dan pembacaan riwayat percakapan panel chat milik pemanggil sendiri. |
 
 ## Semua tool
@@ -47,6 +47,7 @@ Total **539** tool (read 249 · write 166 · critical 124); semuanya aktif secar
 | [`att_invoice_related`](sistem.md#att_invoice_related) | sistem | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/attachments/invoice/:type/:id/related` |
 | [`att_list`](sistem.md#att_list) | sistem | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/attachments/:referenceType/:referenceId` |
 | [`att_upload`](sistem.md#att_upload) | sistem | write | ya | Admin, Accountant, StaffProduksi, Viewer | `POST /api/attachments/json` |
+| [`att_upload_link`](sistem.md#att_upload_link) | sistem | write | ya | Admin, Accountant, StaffProduksi, Viewer | `POST /api/attachments/upload-link` |
 | [`audit_facets`](sistem.md#audit_facets) | sistem | read | - | Admin | `GET /api/audit-logs/facets` |
 | [`audit_get`](sistem.md#audit_get) | sistem | read | - | Admin | `GET /api/audit-logs/:id` |
 | [`audit_list`](sistem.md#audit_list) | sistem | read | - | Admin | `GET /api/audit-logs` |
@@ -122,6 +123,7 @@ Total **539** tool (read 249 · write 166 · critical 124); semuanya aktif secar
 | [`fy_close_checklist`](akuntansi.md#fy_close_checklist) | akuntansi | read | - | Admin, Accountant | `GET /api/fiscal-years/:id/close-checklist` |
 | [`fy_create`](akuntansi.md#fy_create) | akuntansi | write | tidak | Admin | `POST /api/fiscal-years` |
 | [`fy_list`](akuntansi.md#fy_list) | akuntansi | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/fiscal-years` |
+| [`fy_month_check`](akuntansi.md#fy_month_check) | akuntansi | read | - | Admin, Accountant | `GET /api/fiscal-years/month-check` |
 | [`fy_reopen`](akuntansi.md#fy_reopen) | akuntansi | critical | tidak | Admin | `POST /api/fiscal-years/:id/reopen` |
 | [`ga_asset_bulk_delete`](aset-umum.md#ga_asset_bulk_delete) | aset-umum | critical | tidak | Admin | `POST /api/ga/assets/bulk/delete` |
 | [`ga_asset_bulk_update`](aset-umum.md#ga_asset_bulk_update) | aset-umum | write | tidak | Admin | `PATCH /api/ga/assets/bulk/update` |

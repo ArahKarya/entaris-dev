@@ -20,10 +20,10 @@ const row = (over: object) => ({
   employeeId: null, employeeName: null, suggestedEmployee: null, paymentRequestId: null, paymentRequestNumber: null,
   skip: false, userEdited: false, journalEntryId: null, journalNumber: null, postedAt: null, error: null, ...over,
 });
-const draft = (status: string, rows: object[]) => ({
+const draft = (status: string, rows: object[], attachments: object[] = []) => ({
   id: 'd-1', draftNumber: 'DKB-202612-0001', status, title: 'Buku kas', entryDate: '2026-12-10', cashAccountId: 'a-kas',
   cashAccount: { id: 'a-kas', accountNumber: '1.1.1', name: 'Kas' }, openingBalance: null, closingBalance: null,
-  source: 'manual', sourceRef: null, sourceNote: null, createdVia: 'ui', createdBy: null, lastError: null, postedAt: null, rows,
+  source: 'manual', sourceRef: null, sourceNote: null, createdVia: 'ui', createdBy: null, lastError: null, postedAt: null, rows, attachments,
 });
 const employees = [{ id: 'u-andi', fullName: 'Andi', isActive: true, cashBookRemaining: 0, openRequests: [] }];
 
@@ -31,6 +31,7 @@ function renderPage(detail: object) {
   get.mockImplementation(async (url: string) => {
     if (url.endsWith('/employees')) return { data: { data: employees, total: 1, page: 1, limit: 200 } };
     if (url.endsWith('/accounts')) return { data: { accounts: [], cashAccounts: [], rules: { advanceAccountId: 'a-adv' }, limits: {} } };
+    if (url.startsWith('/attachments/')) return { data: [{ id: 'f-1', fileName: 'nota.jpg', mimeType: 'image/webp', fileSize: 2048 }] };
     return { data: url === '/coa/flat' ? [] : detail };
   });
   render(
@@ -75,5 +76,36 @@ describe('CashBookDraftReview: employee of advance rows', { timeout: 20_000 }, (
     renderPage(draft('Posted', [row({ journalEntryId: 'j-1', journalNumber: 'JV-1' })]));
     expect(await screen.findByText('Karyawan belum dipilih')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Tetapkan karyawan/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('CashBookDraftReview: attachments of the rows (13.F2)', { timeout: 20_000 }, () => {
+  const onRow = [{ id: 'f-1', rowId: 'r1', fileName: 'nota.jpg' }];
+  const open = async () => fireEvent.click(await screen.findByRole('button', { name: 'Lampiran baris 1 (1 berkas)' }));
+
+  it('shows the photo of a row while it is reviewed, and takes another one', async () => {
+    renderPage(draft('Draft', [row({})], onRow));
+    await open();
+    expect(await screen.findByText('nota.jpg')).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith('/attachments/cash_book_draft_row/r1');
+    post.mockResolvedValue({ data: [] });
+    fireEvent.change(screen.getByLabelText('Pilih file lampiran', { exact: false }), { target: { files: [new File(['x'], 'struk.jpg', { type: 'image/jpeg' })] } });
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/attachments/upload', expect.any(FormData), expect.anything()));
+    expect((post.mock.calls[0][1] as FormData).get('referenceType')).toBe('cash_book_draft_row');
+  });
+
+  it('opens the files of a posted row from its journal, without changing them', async () => {
+    renderPage(draft('Posted', [row({ journalEntryId: 'j-1', journalNumber: 'JV-1' })], onRow));
+    await open();
+    expect(await screen.findByText('nota.jpg')).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith('/attachments/journal/j-1');
+    expect(screen.getByRole('dialog')).toHaveTextContent('JV-1');
+    expect(screen.queryByRole('button', { name: /Hapus/ })).not.toBeInTheDocument();
+  });
+
+  it('says that discarding the draft keeps them', async () => {
+    renderPage(draft('Draft', [row({})], onRow));
+    fireEvent.click(await screen.findByRole('button', { name: /^Buang/ }));
+    expect(await screen.findByText('Lampiran barisnya (1 berkas) tetap tersimpan di draft yang dibuang.')).toBeInTheDocument();
   });
 });

@@ -12,6 +12,7 @@ import { explainExecutionError } from './idShape';
 import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere } from '../services/approvalClaim';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { AI_TOOL_EXECUTING } from './constants';
+import { handOnRequestFiles } from './requestDocument';
 import { isOverdue, REQUEST_DAYS, waitsAgain } from './requestAge';
 import { expireRequest } from './requestExpiry';
 import { AIRA_NEEDS_CHECK, NEEDS_CHECK_MESSAGE, markNeedsCheck } from './needsCheck';
@@ -89,6 +90,7 @@ export async function approveQueuedToolCall(
       payload: exec.payload as unknown as Prisma.InputJsonValue,
     },
   });
+  await handOnRequestFiles(request.id, original, exec.answer);
   const what = original?.confirm || original?.tool || 'Permintaan';
   await notifyRequester(request, {
     type: 'approval_approved',

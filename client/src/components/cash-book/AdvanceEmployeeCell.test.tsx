@@ -39,6 +39,7 @@ function renderRows(rows: DraftRow[], advances: Partial<AdvanceProps> = {}, edit
     <ReviewTable
       rows={rows} editable={editable} options={[]} optionsReady selected={new Set()} allSelected={false}
       onSelect={vi.fn()} onSelectAll={vi.fn()} onEdit={onEdit} ledgerAck={{ onAck: null, busyId: null }}
+      attachments={{ counts: new Map(), onOpen: vi.fn() }}
       advances={{ inDraft: new Map(), onAssign: null, ...advances }}
     />,
   );

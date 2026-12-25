@@ -247,7 +247,7 @@ router.post('/:id/post', async (req: AuthRequest, res) => {
   }
 });
 
-// POST /:id/discard — buang draft (hanya status Draft).
+// POST /:id/discard — buang draft (hanya status Draft); lampiran barisnya tetap tersimpan.
 router.post('/:id/discard', async (req, res) => {
   try {
     await prisma.$transaction((tx) => discardCashBookDraft(tx, req.params.id as string), TX_OPTS);

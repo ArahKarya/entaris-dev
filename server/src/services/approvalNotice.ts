@@ -24,6 +24,8 @@ export interface ApprovalNoticeInput {
   title: string;
   /** Ends with the link to the request. */
   message: string;
+  /** What the shared Telegram group gets instead (notificationService). */
+  groupMessage?: string;
   /** Never told together with others: the notice carries a warning about an uncertain result. */
   alone?: boolean;
   now?: Date;
@@ -136,7 +138,7 @@ export async function notifyRequester(
 }
 
 /** Never throws; returns how many people were told. */
-export async function notifyApprovers(request: Request, { title, message, alone, now = new Date() }: ApprovalNoticeInput): Promise<number> {
+export async function notifyApprovers(request: Request, { title, message, groupMessage, alone, now = new Date() }: ApprovalNoticeInput): Promise<number> {
   try {
     const { requestedBy, scheduledBy } = request;
     const { others, cannotOpen, self } = await approversOf(prisma, request);
@@ -155,6 +157,7 @@ export async function notifyApprovers(request: Request, { title, message, alone,
       const oneByOne = readers.filter((id) => !enough.has(id));
       const notice = {
         userIds: oneByOne, type: TYPE, title, message: `${message}${await noteFor(tx, request, deciders.length > 0, !!self)}`,
+        ...(groupMessage ? { groupMessage } : {}),
         metadata: { kind: 'approval', requestId: request.id, documentType: request.documentType, requestedBy },
       };
       return (await notifyUsers(tx, notice, { withoutApprovalButtons: deciders.length === 0 }))
