@@ -14,6 +14,7 @@ vi.mock('../../lib/prisma', async () => {
   return { prisma: txOrRealPrisma(state) };
 });
 
+import { getTool } from '../../ai/registry';
 import { TOOLSETS } from '../../ai/types';
 import { listProcedures } from '../../mcp/catalogDocs';
 import { McpHarness, airaAdmin, inRollback, mcpToken, type McpToken } from '../helpers/mcpHarness';
@@ -94,7 +95,8 @@ d('prompts and resources', () => {
 
     // dokumen_tool also explains a job this person may not do, so it keeps offering all of them.
     for (const token of [full, own]) expect((await offered(token))?.enum).toEqual(PROCEDURES);
-    await tx.aiToolConfig.createMany({ data: ['opn_create', 'opn_cancel', 'stf_create', 'stf_cancel', 'pay_record'].map((toolName) => ({ toolName, enabled: false })) });
+    const counting = listProcedures().find((p) => p.id === 'opname')!.tools.filter((name) => getTool(name)?.risk !== 'read');
+    await tx.aiToolConfig.createMany({ data: [...counting, 'pay_record'].map((toolName) => ({ toolName, enabled: false })) });
     expect(await names(full)).toEqual(PROCEDURES.filter((id) => id !== 'opname'));
     expect((await mcp.call(full, 'dokumen_tool', { prosedur: 'opname' })).isError).toBe(true);
     for (const query of ['', '?mode=compact']) {
