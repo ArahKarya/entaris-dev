@@ -166,6 +166,8 @@ d('cloud clients at /mcp', () => {
     await client.connect(open());
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(['whoami', 'pay_list', 'pay_record', 'party_create']));
+    expect((await client.listPrompts()).prompts.map((p) => p.name)).toContain('beli-barang');
+    expect((await client.readResource({ uri: 'entaris://prosedur/beli-barang' })).contents).toHaveLength(1);
     const me = answerOf(await client.callTool({ name: 'whoami', arguments: {} })).body;
     expect(me).toMatchObject({ actor: { id: user.userId }, channel: 'cloud', identitas_dari: 'sambungan_cloud', aira: { level: 'direct', level_efektif: 'confirm', arti: expect.stringContaining('menekan Jalankan') } });
 

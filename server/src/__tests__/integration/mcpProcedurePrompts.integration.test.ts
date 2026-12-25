@@ -14,6 +14,7 @@ vi.mock('../../lib/prisma', async () => {
   return { prisma: txOrRealPrisma(state) };
 });
 
+import { getTool } from '../../ai/registry';
 import { TOOLSETS } from '../../ai/types';
 import { listProcedures } from '../../mcp/catalogDocs';
 import { McpHarness, airaAdmin, inRollback, mcpToken, type McpToken } from '../helpers/mcpHarness';
@@ -28,6 +29,7 @@ afterAll(async () => { if (hasDb) await mcp.stop(); });
 
 const run = (fn: (tx: Tx) => Promise<void>) => () => inRollback(state, fn);
 const PROCEDURES = listProcedures().map((p) => p.id);
+const writesOf = (id: string) => listProcedures().find((p) => p.id === id)!.tools.filter((name) => getTool(name)?.risk !== 'read');
 
 async function withClient<T>(token: McpToken, fn: (client: Client) => Promise<T>): Promise<T> {
   const client = new Client({ name: 'it-13s3b', version: '1' }, { enforceStrictCapabilities: true });
@@ -94,7 +96,7 @@ d('prompts and resources', () => {
 
     // dokumen_tool also explains a job this person may not do, so it keeps offering all of them.
     for (const token of [full, own]) expect((await offered(token))?.enum).toEqual(PROCEDURES);
-    await tx.aiToolConfig.createMany({ data: ['opn_create', 'opn_cancel', 'stf_create', 'stf_cancel', 'pay_record'].map((toolName) => ({ toolName, enabled: false })) });
+    await tx.aiToolConfig.createMany({ data: [...writesOf('opname'), 'pay_record'].map((toolName) => ({ toolName, enabled: false })) });
     expect(await names(full)).toEqual(PROCEDURES.filter((id) => id !== 'opname'));
     expect((await mcp.call(full, 'dokumen_tool', { prosedur: 'opname' })).isError).toBe(true);
     for (const query of ['', '?mode=compact']) {
@@ -116,6 +118,16 @@ d('prompts and resources', () => {
     expect((await inGroup('prompts/list')).prompts.map((p: { name: string }) => p.name)).toEqual(['opname']);
     expect((await inGroup('resources/list')).resources.map((r: { uri: string }) => r.uri)).toEqual(['entaris://prosedur/opname', 'entaris://toolset/persediaan']);
   }), 120_000);
+
+  it('a group chat under grup_ringkas gets the guides of its seven tools and no procedure', run(async (tx) => {
+    const admin = await airaAdmin(tx, 'direct');
+    const token = await mcpToken(admin);
+    expect((await mcp.api(admin, 'PUT', '/ai/mcp/switches/grup_ringkas', { enabled: true, reason: 'Uji pilihan pengaman' })).status).toBe(200);
+    const read = async (method: string, gf: boolean) => (await mcp.rpc(token, list(method), { uid: admin.userId, ch: 'telegram', gf })).body.result;
+    expect((await read('prompts/list', true)).prompts).toEqual([]);
+    expect((await read('resources/list', true)).resources.map((r: { uri: string }) => r.uri).sort()).toEqual(['pembelian', 'penjualan', 'persediaan'].map((id) => `entaris://toolset/${id}`));
+    expect((await read('prompts/list', false)).prompts).toHaveLength(PROCEDURES.length);
+  }), 60_000);
 
   it('answer a name that does not exist with the error of the protocol', run(async (tx) => {
     const token = await mcpToken(await airaAdmin(tx, 'direct'));
