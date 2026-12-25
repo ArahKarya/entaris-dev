@@ -18,6 +18,8 @@
 //   review, period-locked, no-fiscal-year, and closed-year causes with a way out in `note`: skip, without a default
 // Every journal is judged on its own; decisions that are too much together stop the dry run with --decisions.
 // 'skip' is always accepted; it and void-only are recorded for e11-inventory-gl-align, a blank line is not.
+// A run that wrote one of two opposite rows and stopped names the difference it opened (WIDER DIFFERENCE left by this
+// run). --resume goes on with the other one as approved, unless something else moved the difference since.
 // A void cannot be undone, so a run with one needs the application stopped. correct-today can be undone.
 // Runbook stage R5, after e11-inventory-value-correction, before e11-delivery-order-split, and again in R6 after
 // e11-overpayment-to-deposit while a skipped 'party-worse' row is left.
@@ -39,7 +41,7 @@ export function cancelledPiRevisionsScript(scope: RevisionScope = {}): RepairScr
   const repair = cancelledPiRevisionRepair(scope);
   return {
     name: CANCELLED_PI_REVISIONS_SCRIPT, version: 2, ...repair,
-    plan: async (tx, { now }) => withOppositeErrors(tx, CANCELLED_PI_REVISIONS_SCRIPT, await repair.plan(tx, { now }), now),
+    plan: async (tx, { now, approved }) => withOppositeErrors(tx, CANCELLED_PI_REVISIONS_SCRIPT, await repair.plan(tx, { now, approved }), now),
   };
 }
 

@@ -60,6 +60,8 @@ export interface RepairPlanRow {
   amount: Prisma.Decimal | null;
   /** Effect of writing the row. With more than one writing choice the script adds RepairScript.impact. */
   impact?: ImpactRow[];
+  /** `impact` as the approved plan showed it, on a row judged under PlanInput.approved: the fingerprint holds that one. */
+  approvedImpact?: readonly ImpactRow[];
   /** `document`, `date`, `accounts` and `party` fill their own CSV columns, the rest goes to `detail`. */
   detail: Record<string, string | number | null>;
   /**
@@ -73,6 +75,18 @@ export interface RepairPlanRow {
   /** Why the proposal may not be posted as it stands: its group gets status 'review' with this in `finding`. */
   correctionHold?: string;
 }
+
+/** A row that widens a difference, as the approved plan showed it. */
+export interface ApprovedImpact {
+  cause?: string;
+  impact: readonly ImpactRow[];
+}
+
+export const approvedStateOf = ({ cause, impact, approvedImpact }: RepairPlanRow): ApprovedImpact => ({ cause, impact: approvedImpact ?? impact ?? [] });
+
+/** Row key -> approved impact of the rows with this cause. */
+export const approvedImpactsOf = (approved: ReadonlyMap<string, ApprovedImpact>, cause: string): Map<string, readonly ImpactRow[]> =>
+  new Map([...approved].flatMap(([key, a]) => (a.cause === cause ? [[key, a.impact] as const] : [])));
 
 export interface RepairPlan {
   script: string;
@@ -150,6 +164,13 @@ export function buildRepairPlan(script: string, version: number, rows: readonly 
   if (bad.length > 0) throw new Error(`Repair plan keys repeat or hold ":" or a space: ${bad.map((r) => r.key).join(', ')}`);
   return { script, version, rows: sorted, planHash: planHashOf(approvalRows({ rows: sorted })) };
 }
+
+/** What to do about a row a period keeps from being written although it may hide, or be hidden by, an opposite error (oppositeErrors.ts). */
+export const PERIOD_STEPS: Readonly<Partial<Record<RepairClass, string>>> = {
+  'closed-year': 'no script writes in a closed year, and e11-correction-journals refuses a correction that widens a difference: while neither error is repaired they leave no difference, and to repair both the accountant has to reopen that year (and every closed year after it) first',
+  'period-locked': 'nothing is written on or before the lock date: move it back first, then run again to decide',
+  'no-fiscal-year': 'no fiscal year holds one of its dates: create it first, then run again to decide',
+};
 
 const DEFAULT_PLAN_TIMEOUT_MS = 300_000;
 

@@ -39,7 +39,10 @@ import {
   checkRepairJournal, inventoryAccountsAmong, inventoryRefusal, postRepairJournal, repairDate, voidRepairJournal, type RepairJournalLine, type RepairJournalShape,
 } from './repairJournal';
 import type { EffectiveLine } from './repairManifest';
-import { assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx } from './repairPlan';
+import {
+  PERIOD_STEPS, approvedImpactsOf, approvedStateOf, assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint,
+  type ApprovedImpact, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx,
+} from './repairPlan';
 import { REPAIR_REVALUATION_REFERENCE, planRepairRevaluation, repairRevaluation } from './repairRevaluation';
 import type { UndoContext, UndoHandlers } from './repairUndo';
 
@@ -131,6 +134,7 @@ const CLOSED_WAY_OUT: Partial<Record<RevisionCause, string>> = {
   'goods-cancelled': `goods in stock at the revision were cancelled later and took a part along: ${PROPOSED}`,
   'goods-returned': `goods that went out after the revision came back, and it is not certain what they brought along: ${PROPOSED}`,
   'queue-settled': `${SETTLED}: ${SETTLED_VALUES}, and post the payable of the Supplier against Retained Earnings with e11-correction-journals`,
+  'party-worse': `the payable of the Supplier would end further from its subledger, because a payment or another journal settled it or an opposite error hides it, and this script cannot take the journal off: ${PERIOD_STEPS['closed-year']}`,
   'manual-journal': 'a manual journal, which the subledger follows, of a closed year: correct the payable with e11-correction-journals (kind party-adjust)',
   'ledger-differs': 'the ledger rows differ from the journal: see the corrections.csv of e11-ale-stale-void and e11-ale-resync first',
   'today-closed': 'today is in no open period: open one and run again',
@@ -228,7 +232,8 @@ const usedByText = (shares: readonly ItemShare[]): string | null =>
   shares.flatMap(({ item, usedBy }) => [...usedBy].map(([use, qty]) => `${item.code} ${use} ${qty.toFixed(3)}`)).join(', ') || null;
 
 function noteOf({ cls, cause, under }: RevisionVerdict): string {
-  const own = PERIOD_NOTES[cls] ?? (cls === 'closed-year' ? CLOSED_WAY_OUT[cause] : undefined) ?? WAY_OUT[cause];
+  const offered = cause === 'party-worse' && under !== undefined;
+  const own = PERIOD_NOTES[cls] ?? (cls === 'closed-year' && !offered ? CLOSED_WAY_OUT[cause] : undefined) ?? WAY_OUT[cause];
   return under ? `${own}; ${noteOf({ cls, cause: under, choices: [] })}` : own;
 }
 
@@ -300,7 +305,7 @@ async function rowOf(
     key: revisionJournalKey(facts.journal.id), cls: verdict.cls, action: 'cancel-revision', cause: verdict.cause, choices: verdict.choices,
     fingerprint: fingerprintOf(facts, free, hidden ?? impact), fiscalYear: period.fiscalYear, yearClosed: period.yearClosed,
     originFiscalYear: dated.fiscalYear, originClosed: dated.yearClosed, amount: facts.payable && money(facts.payable.delta),
-    ...(mayBeWritten(verdict) ? { impact } : {}),
+    ...(mayBeWritten(verdict) ? { impact, approvedImpact: hidden } : {}),
     detail: detailOf(facts, verdict, refusedBy),
     ...(verdict.cls === 'closed-year' && PROPOSES.includes(verdict.cause) ? { correction: await proposalOf(tx, facts) } : {}),
   };
@@ -317,11 +322,12 @@ function withoutClashingDefaults(rows: readonly RepairPlanRow[], all: readonly R
 
 /**
  * One row per journal. Without `now` the journals of today are not checked, which leaves the fingerprints as
- * they are. `hidden`: row key -> impact of the rows approved as party-worse, which the rows before them may have changed.
+ * they are. `approved`: the rows approved as party-worse, whose difference the rows written before them may have changed.
  */
 export async function planCancelledPiRevisions(
-  tx: Tx, now: Date | null, scope: RevisionScope = {}, hidden: ReadonlyMap<string, readonly ImpactRow[]> = new Map(),
+  tx: Tx, now: Date | null, scope: RevisionScope = {}, approved: ReadonlyMap<string, ApprovedImpact> = new Map(),
 ): Promise<RepairPlanRow[]> {
+  const hidden = approvedImpactsOf(approved, 'party-worse');
   const all = await loadRevisionFacts(tx, scope);
   const baseline = await loadPartyBaseline(tx, all.map(payableChange));
   const todayClosed = now !== null && (await periodStatusNoLock(tx, [{ date: repairDate({ now }) }])).cls !== null;
@@ -501,8 +507,8 @@ export function cancelledPiRevisionRepair(scope: RevisionScope = {}) {
     // Judged again on today's difference, which the batches before this one moved. Rows that no longer fit together count as changed.
     current: async (tx, items) => {
       const clashing = await misfitsOf(tx, items);
-      const hidden = new Map(items.flatMap(({ row }) => (row.cause === 'party-worse' ? [[row.key, row.impact ?? []] as const] : [])));
-      return new Map((await planCancelledPiRevisions(tx, null, scope, hidden)).filter((r) => !clashing.has(r.key)).map((r) => [r.key, r.fingerprint]));
+      const approved = new Map(items.map(({ row }) => [row.key, approvedStateOf(row)]));
+      return new Map((await planCancelledPiRevisions(tx, null, scope, approved)).filter((r) => !clashing.has(r.key)).map((r) => [r.key, r.fingerprint]));
     },
     journalIds: ({ row }) => (row.cls === 'irreversible' ? [revisionJournalId(row.key)] : []),
     apply: async (tx, item, ctx) => {
@@ -510,5 +516,5 @@ export function cancelledPiRevisionRepair(scope: RevisionScope = {}) {
       return item.decision === CORRECT_TODAY ? correctToday(tx, facts, ctx) : voidRevision(tx, facts, item.decision, ctx);
     },
   };
-  return { plan: (tx: Tx, { now }: { now: Date }) => planCancelledPiRevisions(tx, now, scope), preview, impactTogether, step, undo };
+  return { plan: (tx: Tx, { now, approved }: { now: Date; approved?: ReadonlyMap<string, ApprovedImpact> }) => planCancelledPiRevisions(tx, now, scope, approved), preview, impactTogether, step, undo };
 }

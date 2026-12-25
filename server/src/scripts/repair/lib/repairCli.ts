@@ -14,16 +14,18 @@ import {
   RepairBatchError, acquireRunLock, assertWriteFreeze, runBatchTx, withRepairBatch,
   type RepairRunContext, type RepairStep, type RowOutcome,
 } from '../../../services/repair/repairBatch';
-import { worsens } from '../../../services/repair/repairImpact';
+import { INVENTORY_VS_GL, worsens } from '../../../services/repair/repairImpact';
 import { correctionRows, writeCorrectionsCsv, type CorrectionCsvRow } from '../../../services/repair/repairCorrections';
 import {
   buildManifest, databaseTarget, parseManifest, readCsv, readInstance, widenedDifferences, writeEffectiveCsv, writePlanCsv, type EffectiveLine,
-  type EffectiveRow, type InstanceIdentity, type RowMark, type WidenedDifference,
+  type EffectiveRow, type InstanceIdentity, type RepairManifest, type RowMark,
 } from '../../../services/repair/repairManifest';
 import {
-  approvalRows, buildRepairPlan, defaultDecision, needsApproval, readPlanTx, type ImpactRow, type RepairPlan, type RepairPlanRow, type Tx,
+  approvalRows, approvedStateOf, buildRepairPlan, defaultDecision, needsApproval, readPlanTx,
+  type ApprovedImpact, type ImpactRow, type RepairPlan, type RepairPlanRow, type Tx,
 } from '../../../services/repair/repairPlan';
 import { closeRun, undoRun, type UndoHandlers } from '../../../services/repair/repairUndo';
+import { impactId, standingApprovals, widenedBy, type PlanWidening, type WidenedDifference } from '../../../services/repair/repairWidening';
 
 export interface RepairArgs {
   mode: 'dry-run' | 'apply' | 'undo' | 'close';
@@ -48,6 +50,8 @@ export interface RepairArgs {
 export interface PlanInput {
   now: Date;
   options: Readonly<Record<string, string>>;
+  /** On a resume: rows approved as widening a difference, to be judged as approved although the rows already written moved it (standingApprovals). */
+  approved?: ReadonlyMap<string, ApprovedImpact>;
 }
 
 export interface RepairScript {
@@ -192,6 +196,16 @@ async function planNow(tx: Tx, script: RepairScript, input: PlanInput): Promise<
   return buildRepairPlan(script.name, script.version, await script.plan(tx, input));
 }
 
+/**
+ * The plan an apply compares with the approved one. A resumed run (`applied`: what it wrote before the
+ * interruption) moved the differences the other rows were approved on, so those are judged as approved.
+ */
+export async function planToApply(tx: Tx, script: RepairScript, input: PlanInput, { widening }: Pick<RepairManifest, 'widening'>, applied: ReadonlySet<string>): Promise<RepairPlan> {
+  const rows = await script.plan(tx, input);
+  const approved = standingApprovals(widening, applied, rows);
+  return buildRepairPlan(script.name, script.version, approved.size > 0 ? await script.plan(tx, { ...input, approved }) : rows);
+}
+
 function logClasses(s: Session, plan: RepairPlan): void {
   const classes = [...new Set(plan.rows.map((r) => r.cls))].sort();
   s.log(`Rows: ${classes.map((c) => `${c} ${plan.rows.filter((r) => r.cls === c).length}`).join(', ') || 'none'}`);
@@ -262,25 +276,21 @@ function logDefaults(s: Session, plan: RepairPlan): void {
   report('Rows left blank in the decisions file', open.filter((r) => s.listed?.has(r.key)));
 }
 
-/** Names each difference the decided rows leave wider together, as when only one of two opposite errors is taken. */
-function logWidened(s: Session, plan: Pick<RepairPlan, 'rows'>, widened: readonly WidenedDifference[]): void {
-  for (const { role, label, before, after, keys } of widened) {
-    const opposite = plan.rows.filter((r) => keys.includes(r.key) && r.detail.opposite_rows).map((r) => `${r.key}: ${r.detail.opposite_rows}`);
-    s.log(`WIDER DIFFERENCE under these decisions: ${role} ${label} ${before.toFixed(2)} -> ${after.toFixed(2)} by ${keys.join(', ')}. `
-      + `It stays until the opposite error is repaired as well${opposite.length > 0 ? ` (${opposite.join('; ')})` : ''}.`);
+/** What closes a wider difference: the opposite error, where a row was shown to widen it because of one, and the inventory scripts for stock. */
+function closedBy({ role, scope, key, keys }: WidenedDifference, rows: readonly RepairPlanRow[]): string {
+  if (role === INVENTORY_VS_GL) {
+    return 'The opposite error of the party does not close it: correct the item values with e11-inventory-value-correction where they are wrong, and the rest with e11-inventory-gl-align';
   }
+  const widens = (r: RepairPlanRow): boolean => approvedStateOf(r).impact.some((i) => impactId(i) === impactId({ scope, role, key }) && worsens([i]));
+  const opposite = rows.filter((r) => keys.includes(r.key) && r.detail.opposite_rows && widens(r)).map((r) => `${r.key}: ${r.detail.opposite_rows}`);
+  return `It stays until the opposite error is repaired as well${opposite.length > 0 ? ` (${opposite.join('; ')})` : ''}`;
 }
 
-/** The same for the rows an apply is about to write. */
-async function widenedBy(s: Session, items: readonly ApprovedRow[]): Promise<WidenedDifference[]> {
-  if (!items.some((i) => worsens(i.row.impact ?? []))) return [];
-  try {
-    const together = await readPlanTx(async (tx) => s.script.impactTogether?.(tx, items, inputOf(s)), { timeoutMs: s.args.timeoutMs });
-    return widenedDifferences(items.map((item) => ({ item, lines: [], impact: together?.get(item.row.key) })));
-  } catch (e) {
-    // The batch judges the rows again under its locks and leaves alone what no longer fits; this is only the report.
-    s.log(`The differences after this run cannot be told beforehand: ${e instanceof Error ? e.message : String(e)}`);
-    return [];
+/** Names each difference the rows leave wider together, as when only one of two opposite errors is taken or written. */
+function logWidened(s: Session, when: string, rows: readonly RepairPlanRow[], widened: readonly WidenedDifference[]): void {
+  for (const w of widened) {
+    const unwritten = w.unwritten.length > 0 ? ` Approved for the same difference and not written: ${w.unwritten.join(', ')}; make a new dry run for what is left.` : '';
+    s.log(`WIDER DIFFERENCE ${when}: ${w.role} ${w.label} ${w.before.toFixed(2)} -> ${w.after.toFixed(2)} by ${w.keys.join(', ')}. ${closedBy(w, rows)}.${unwritten}`);
   }
 }
 
@@ -295,7 +305,7 @@ async function dryRun(s: Session): Promise<number> {
   writePlanCsv(out, plan, new Map(found.matches.map((m) => [m.key, { decision: m.decision }])));
   if (found.corrections.length > 0) writeCorrectionsCsv(fileOf(out, 'corrections.csv'), found.corrections);
   if (decided) writeEffectiveCsv(fileOf(out, 'effective.csv'), found.effective);
-  const manifest = buildManifest(plan, { instance, options: s.args.options, approvalHash, attempt, operator: s.args.operatorUser, now: s.now });
+  const manifest = buildManifest(plan, { instance, options: s.args.options, approvalHash, attempt, operator: s.args.operatorUser, now: s.now, effective: found.effective });
   // Last: a manifest means the other files are complete.
   writeFileSync(fileOf(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
 
@@ -305,7 +315,7 @@ async function dryRun(s: Session): Promise<number> {
   const gone = s.decisions.filter((d) => !plan.rows.some((r) => r.key === d.key));
   if (gone.length > 0) s.log(`Decisions for rows no longer in the plan: ${gone.map((d) => d.key).join(', ')}`);
   if (s.listed !== null) logDefaults(s, plan);
-  if (decided) logWidened(s, plan, widenedDifferences(found.effective));
+  if (decided) logWidened(s, 'under these decisions', plan.rows, widenedDifferences(found.effective));
   s.log(`Files: ${out}, ${fileOf(out, 'manifest.json')}${decided ? `, ${fileOf(out, 'effective.csv')}` : ''}${found.corrections.length > 0 ? `, ${fileOf(out, 'corrections.csv')}` : ''}`);
   s.log(approvalHash
     ? `approvalHash: ${approvalHash.slice(0, APPROVED_HASH_LENGTH)} (valid until ${manifest.expiresAt})`
@@ -358,7 +368,7 @@ function resultMarks(ctx: RepairRunContext, matches: readonly RowMatch[], gone: 
 
 /** Writes the result CSV (before and after), the run's audit rows and the approved rows. */
 async function runApproved(
-  s: Session, audit: RepairRunAudit, ctx: RepairRunContext, plan: RepairPlan, all: readonly RowMatch[],
+  s: Session, audit: RepairRunAudit, ctx: RepairRunContext, plan: RepairPlan, all: readonly RowMatch[], { effects }: PlanWidening,
 ): Promise<number> {
   const resumed = s.args.resumeRunId !== null;
   // A script may go on listing a row it settled, as `handled-elsewhere` ('already-posted').
@@ -376,7 +386,6 @@ async function runApproved(
     return expected;
   }
   if (rows.some((r) => r.row.cls === 'irreversible')) await runBatchTx((tx) => assertWriteFreeze(tx, ctx));
-  const widened = await widenedBy(s, rows);
   await audit.startRun(ctx, plan, matches);
   s.log(`Run ${ctx.runId}: ${rows.length} row(s), approved by ${ctx.approvedBy} (${ctx.approvalRef})`);
   let outcomes: readonly RowOutcome[] = [];
@@ -390,7 +399,8 @@ async function runApproved(
   const final = settled(matches, outcomes);
   s.log(`${failure ? 'Stopped' : 'Done'}: ${outcomes.filter((o) => o.status === 'applied').length} row(s) applied. Result: ${out}`);
   logLeftAlone(s, final, gone);
-  if (outcomes.some((o) => o.status === 'applied')) logWidened(s, plan, widened);
+  const written = [...final.filter((m) => m.status === 'applied-before'), ...outcomes.filter((o) => o.status === 'applied')].map((r) => r.key);
+  if (written.length > 0) logWidened(s, 'left by this run', plan.rows, widenedBy(effects, new Set(written)));
   let fileError: unknown = null;
   try {
     writePlanCsv(out, plan, resultMarks(ctx, matches, gone, outcomes), true);
@@ -421,14 +431,14 @@ async function apply(s: Session, audit: RepairRunAudit): Promise<number> {
     if (reuse) refuse([reuse]);
     logUnfinished(s, (await findUnfinishedRuns(prisma, script.name)).filter((id) => id !== args.resumeRunId));
     refuse(await readPlanTx(async (tx) => (await script.blockers?.(tx, { ...inputOf(s), resumeRunId: args.resumeRunId })) ?? [], { timeoutMs: args.timeoutMs }));
-    const plan = await readPlanTx((tx) => planNow(tx, script, inputOf(s)), { timeoutMs: args.timeoutMs });
+    const applied = await loadAppliedKeys(prisma, args.resumeRunId);
+    const plan = await readPlanTx((tx) => planToApply(tx, script, inputOf(s), manifest, applied), { timeoutMs: args.timeoutMs });
     const ctx: RepairRunContext = {
       script: script.name, version: script.version, runId: args.resumeRunId ?? randomUUID(), planHash: manifest.planHash, approvalHash,
       approvedBy, approvalRef, operatorId, applicationName: APPLICATION_NAME, allowActiveSessions: args.allowActiveSessions,
       batchSize: args.batchSize, now: s.now, lock, transaction: runBatchTx,
     };
-    const applied = await loadAppliedKeys(prisma, args.resumeRunId);
-    return await runApproved(s, audit, ctx, plan, matchApproval(plan, manifest, s.decisions, applied));
+    return await runApproved(s, audit, ctx, plan, matchApproval(plan, manifest, s.decisions, applied), manifest.widening);
   } finally {
     await lock.release();
   }

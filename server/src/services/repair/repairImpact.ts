@@ -28,6 +28,9 @@ export type { ImpactRow };
 /** ImpactRow.key of the ledger rows without a party. */
 export const NO_PARTY_KEY = 'none';
 
+/** ImpactRow.role of the inventory ledger against its value book. */
+export const INVENTORY_VS_GL = 'Inventory vs GL';
+
 /** Differences up to this amount are rounding, as in the subledger checks. */
 const TOLERANCE = new Decimal('0.01');
 const ZERO = new Decimal(0);

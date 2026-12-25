@@ -644,7 +644,83 @@ d('command line', () => {
     expect(readCsv(readFileSync(file('15.effective.csv'), 'utf8')).filter((r) => r.section === 'widened')).toHaveLength(1);
     const hash = (manifestOf('15.manifest.json').approvalHash ?? '').slice(0, 12);
     const run = await cli(script, [...memo('15.manifest.json', hash), '--decisions', file('satu.csv'), '--out', file('15a.csv')], { audit });
-    expect(run.text).toContain(message);
+    expect(run.text).toContain(message.replace('under these decisions', 'left by this run'));
+  });
+
+  /** Rows A and B take 2 juta off the party and put it back: each alone widens the difference, both together do not. */
+  function oppositeToy(prefix: string, during?: (item: ApprovedRow) => Promise<void>): RepairScript {
+    const toy = toyScript(prefix, during);
+    const [none, off] = [DIFFERENCE.after, DIFFERENCE.before];
+    const impactOf = (key: string, before: Prisma.Decimal) => [{ ...DIFFERENCE, before, after: before.plus(key.endsWith('-A') ? off : off.neg()) }];
+    return {
+      ...toy, impact: undefined,
+      impactTogether: async (_tx, items) => new Map(items.map((i, n) => [i.row.key, impactOf(i.row.key, n === 0 ? none : off)])),
+      plan: async (tx, input) => (await toy.plan(tx, input)).map((r) => ({ ...r, impact: impactOf(r.key, none), detail: { ...r.detail, opposite_rows: 'baris lawan' } })),
+    };
+  }
+  const opened = (prefix: string) => `WIDER DIFFERENCE left by this run: AR PT Uji 0.00 -> -2000000.00 by ${prefix}-A. It stays until the opposite error is repaired as well`;
+  const unwritten = (prefix: string) => `Approved for the same difference and not written: ${prefix}-B; make a new dry run for what is left.`;
+
+  it.each(['fails', 'changed'])('of two opposite rows only one is written, because the other one %s: the apply names the difference it opened', async (how) => {
+    const prefix = await accounts('AB');
+    const script = oppositeToy(prefix, async (item) => {
+      if (how === 'fails' && item.row.key.endsWith('-B')) throw new Error('gagal buatan');
+      if (how === 'changed' && item.row.key.endsWith('-A')) await prisma.account.update({ where: { accountNumber: `${prefix}-B` }, data: { name: 'diubah pengguna' } });
+    });
+    const dry = await cli(script, ['--out', file(`lawan-${how}.csv`)]);
+    expect(dry.text).not.toContain('WIDER DIFFERENCE');
+    const hash = (manifestOf(`lawan-${how}.manifest.json`).approvalHash ?? '').slice(0, 12);
+    const run = await cli(script, [...memo(`lawan-${how}.manifest.json`, hash), '--batch-size', '1', '--out', file(`lawan-${how}-hasil.csv`)], { audit });
+    expect(run.code, run.text).toBe(how === 'fails' ? 2 : 1);
+    expect(await namesOf(prefix)).toEqual({ A: FIXED, B: how === 'fails' ? 'nama lama' : 'diubah pengguna' });
+    expect(run.text).toContain(opened(prefix));
+    expect(run.text).toContain(unwritten(prefix));
+  });
+
+  it('both opposite rows written: no wider difference is reported', async () => {
+    const prefix = await accounts('AB');
+    const script = oppositeToy(prefix);
+    await cli(script, ['--out', file('lawan-dua.csv')]);
+    const hash = (manifestOf('lawan-dua.manifest.json').approvalHash ?? '').slice(0, 12);
+    const run = await cli(script, [...memo('lawan-dua.manifest.json', hash), '--batch-size', '1', '--out', file('lawan-dua-hasil.csv')], { audit });
+    expect(run.code, run.text).toBe(0);
+    expect(run.text).not.toContain('WIDER DIFFERENCE');
+  });
+
+  it('a resumed run that can no longer write the opposite row names the difference the first part opened', async () => {
+    const prefix = await accounts('AB');
+    const script = oppositeToy(prefix);
+    await cli(script, ['--out', file('lawan-lanjut.csv')]);
+    const approvalHash = manifestOf('lawan-lanjut.manifest.json').approvalHash ?? '';
+    const runId = `${TAG}-lawan-lanjut`;
+    await auditRow(REPAIR_RUN, runId, approvalHash);
+    await prisma.auditLog.create({
+      data: { userId: operator.userId, action: 'rename', entityType: 'Account', entityId: `${prefix}-A`, via: 'repair', viaMeta: { script: SCRIPT, runId, part: 'item', rowKey: `${prefix}-A` } },
+    });
+    await prisma.account.update({ where: { accountNumber: `${prefix}-A` }, data: { name: FIXED } });
+    await prisma.account.update({ where: { accountNumber: `${prefix}-B` }, data: { name: 'diubah pengguna' } });
+    const resumed = await cli(script, [...memo('lawan-lanjut.manifest.json', approvalHash.slice(0, 12)), '--resume', runId, '--out', file('lawan-lanjut-hasil.csv')], { audit });
+    expect(resumed.code, resumed.text).toBe(1);
+    expect(resumed.text).toContain(opened(prefix));
+    expect(resumed.text).toContain(unwritten(prefix));
+  });
+
+  it('a wider inventory difference names the inventory scripts, not the opposite error of the party', async () => {
+    const prefix = await accounts('L');
+    const toy = toyScript(prefix);
+    const party = { ...DIFFERENCE, before: DIFFERENCE.after, after: DIFFERENCE.before };
+    const stock = { ...party, scope: 'register' as const, role: 'Inventory vs GL', key: 'a1', label: '1.4.0' };
+    const script: RepairScript = {
+      ...toy, impact: undefined, impactTogether: async (_tx, items) => new Map(items.map((i) => [i.row.key, [party, stock]])),
+      plan: async (tx, input) => (await toy.plan(tx, input)).map((r) => ({ ...r, impact: [party], detail: { ...r.detail, opposite_rows: 'e11-lain PAY-1' } })),
+    };
+    writeFileSync(file('sediaan-pilihan.csv'), `key,decision\n${prefix}-L,reclass\n`);
+    const lines = (await cli(script, ['--decisions', file('sediaan-pilihan.csv'), '--out', file('sediaan.csv')])).text.split('\n').filter((l) => l.startsWith('WIDER'));
+    expect(lines).toHaveLength(2);
+    expect(lines.find((l) => l.includes('AR PT Uji'))).toContain('e11-lain PAY-1');
+    const inventory = lines.find((l) => l.includes('Inventory vs GL 1.4.0'));
+    expect(inventory).toMatch(/e11-inventory-value-correction.*e11-inventory-gl-align/);
+    expect(inventory).not.toContain('e11-lain');
   });
 
   it('refuses a decisions file without lines, and names the rows that take their default', async () => {

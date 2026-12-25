@@ -25,6 +25,8 @@ import { findInventoryGlDiffs } from '../../services/inventory/inventoryGlCheck'
 import { findApSubledgerDiffs, findArSubledgerDiffs } from '../../services/ledger/arSubledgerCheck';
 import { partyBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { readCsv, widenedDifferences, writeEffectiveCsv } from '../../services/repair/repairManifest';
+import { findUnfinishedRuns } from '../../services/repair/repairApproval';
+import { widenedBy } from '../../services/repair/repairWidening';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { assertArApClean } from '../helpers/paymentFlowFixture';
@@ -284,6 +286,103 @@ d('opposite old errors of one party', () => {
     await assertArApClean(tx, [w.customer.id]);
     await undo(tx, script, both.runId);
     expect(await verdict(tx, script, keys[0])).toBe('review impact-worse skip|apply');
+  }), 180_000);
+
+  /** The script, but its process dies when it comes to `key`. */
+  const dyingAt = (script: RepairScript, key: string): RepairScript => ({ ...script, step: { ...script.step, apply: async (tx, item, ctx) => {
+    if (item.row.key === key) throw new Error('proses mati');
+    return script.step.apply(tx, item, ctx);
+  } } });
+
+  /** A Submitted invoice of 2 juta whose ledger rows hold 4: the resync takes 2 juta off the receivable. */
+  async function doubledSale(tx: Tx, w: World): Promise<string> {
+    const number = `INV-LAMA-${tag()}`;
+    await insertRow(tx, 'sales_invoices', {
+      status: 'Submitted', updated_at: 'now', invoice_number: number, date: `${Y}-04-01`, party_id: w.customer.id, grand_total: 2 * JT, outstanding: 2 * JT, fiscal_year_id: w.fyId, created_by: w.userId,
+    });
+    return (await legacyJournal(tx, w.book, { day: `${Y}-04-01`, entryNumber: `JV-${number}`, lines: saleLines(w, 2 * JT), ledgerLines: saleLines(w, 4 * JT) })).id;
+  }
+
+  /** Two rows of one script that hide each other, both decided. */
+  const PAIRS: [string, Side, (tx: Tx, w: World) => Promise<{ script: RepairScript; decided: Record<string, string> }>][] = [
+    ['11.L1', 'CUSTOMER', async (tx, w) => {
+      const stale = await wrongSale(tx, w, 'Cancelled');
+      const { id: back } = await legacyJournal(tx, w.book, {
+        day: `${Y}-04-02`, status: 'Cancelled', lines: [{ accountId: w.accounts.receiptOffset.id, debit: 2 * JT }, { accountId: w.ar, credit: 2 * JT, partyId: w.customer.id }],
+      });
+      await tx.$executeRaw`UPDATE journal_entries SET source_type = 'MANUAL' WHERE id = ${back}`;
+      return { script: voids(stale, back), decided: { [`JE-${stale}`]: 'apply', [`JE-${back}`]: 'apply' } };
+    }],
+    ['11.L2', 'CUSTOMER', async (tx, w) => {
+      const ids = [await wrongSale(tx, w, 'Submitted'), await doubledSale(tx, w)];
+      return { script: resyncs(...ids), decided: Object.fromEntries(ids.map((id) => [`JE-${id}`, 'apply'])) };
+    }],
+    ['11.S4', 'VENDOR', async (tx, w) => {
+      const ids = [await wrongRevision(tx, w, 2 * JT), await wrongRevision(tx, w, -2 * JT)];
+      return { script: revisions(...ids), decided: Object.fromEntries(ids.map((id) => [`JV-${id}`, 'void-only'])) };
+    }],
+  ];
+
+  it.each(PAIRS)('%s: a run that died between two opposite rows is finished by --resume', (_name, side, build) => inWorld(async (tx, w) => {
+    const { script, decided } = await build(tx, w);
+    const [first, second] = Object.keys(decided).sort();
+    expect(await difference(tx, w, side)).toBe('0.00');
+    const approved = await plan(tx, script, decided);
+    expect(approved.matches.map((m) => m.status)).toEqual(['apply', 'apply']);
+    expect(widened(approved).filter((l) => /^A[RP] /.test(l))).toEqual([]);
+    await expect(runRepairInTx(dyingAt(script, second), { mode: 'apply', now: NOW, approved, batchSize: 1, crash: true }, tx)).rejects.toThrow('proses mati');
+    expect(await difference(tx, w, side)).toMatch(/^-?2000000\.00$/);
+    const [resumeRunId] = await findUnfinishedRuns(tx, script.name);
+    const resumed = await runRepairInTx(script, { mode: 'apply', now: NOW, approved, resumeRunId }, tx);
+    expect(resumed.matches.map((m) => [m.key, m.status])).toEqual([[first, 'applied-before'], [second, 'apply']]);
+    expect(resumed.outcomes).toEqual([{ key: second, status: 'applied' }]);
+    expect(await difference(tx, w, side)).toBe('0.00');
+    expect((await plan(tx, script)).plan.rows).toEqual([]);
+  }), 180_000);
+
+  it.each(PAIRS)('%s: another change of the difference since the interruption voids the approval of the row left', (_name, side, build) => inWorld(async (tx, w) => {
+    const { script, decided } = await build(tx, w);
+    const [first, second] = Object.keys(decided).sort();
+    const approved = await plan(tx, script, decided);
+    await expect(runRepairInTx(dyingAt(script, second), { mode: 'apply', now: NOW, approved, batchSize: 1, crash: true }, tx)).rejects.toThrow('proses mati');
+    const [partyId, control] = side === 'CUSTOMER' ? [w.customer.id, w.ar] : [w.supplier.id, w.ap];
+    await legacyJournal(tx, w.book, { day: `${Y}-05-01`, lines: [{ accountId: control, debit: JT, partyId }, { accountId: w.sales, credit: JT }] });
+    const [resumeRunId] = await findUnfinishedRuns(tx, script.name);
+    const resumed = await runRepairInTx(script, { mode: 'apply', now: NOW, approved, resumeRunId }, tx);
+    expect(resumed.matches.map((m) => [m.key, m.status])).toEqual([[first, 'applied-before'], [second, 'changed-since-plan']]);
+    expect(resumed.outcomes).toEqual([]);
+    expect(widenedBy(approved.manifest.widening.effects, new Set([first])).filter((i) => i.scope === 'party')).toMatchObject([{ keys: [first], unwritten: [second] }]);
+  }), 180_000);
+
+  it('a closed year: neither row tells to do what no script can; once the year is open again both are repaired', () => inWorld(async (tx, w) => {
+    const [payment, stale] = [await overpaid(tx, w, 'CUSTOMER'), await wrongSale(tx, w, 'Cancelled')];
+    const key = `JE-${stale}`;
+    const setClosed = (isClosed: boolean) => tx.fiscalYear.update({ where: { id: w.fyId }, data: { isClosed } });
+    await setClosed(true);
+    const closed = rowOf(await plan(tx, voids(stale)), key);
+    expect([closed.cls, closed.cause, closed.choices, closed.correction, closed.detail.if_apply]).toEqual(['closed-year', 'impact-worse', undefined, undefined, undefined]);
+    expect(closed.detail.note).toMatch(/no script writes in a closed year.*reopen that year/);
+    expect(closed.detail.note).not.toContain('if_apply');
+    const hidden = rowOf(await plan(tx, deposits(w)), payment).detail;
+    expect(hidden.opposite_rows).toContain(key);
+    expect(hidden.note).toMatch(/cannot repair it now: no script writes in a closed year.*reopen that year/);
+    expect(hidden.note).not.toContain('repair that one first');
+    await setClosed(false);
+    expect((await run(tx, voids(stale), { [key]: 'apply' })).outcomes).toEqual([{ key, status: 'applied' }]);
+    expect((await run(tx, deposits(w))).outcomes).toEqual([{ key: payment, status: 'applied' }]);
+    await assertCustomerRight(tx, w);
+  }), 180_000);
+
+  it('a locked period: both rows say to move the lock date first, and then the decision is there', () => inWorld(async (tx, w) => {
+    const [payment, stale] = [await overpaid(tx, w, 'CUSTOMER'), await wrongSale(tx, w, 'Cancelled')];
+    const key = `JE-${stale}`;
+    await tx.$executeRaw`INSERT INTO period_lock (id, lock_date) VALUES (1, ${`${Y}-04-30`}::date) ON CONFLICT (id) DO UPDATE SET lock_date = EXCLUDED.lock_date`;
+    const locked = rowOf(await plan(tx, voids(stale)), key);
+    expect([locked.cls, locked.choices]).toEqual(['period-locked', undefined]);
+    expect(locked.detail.note).toContain('move it back first');
+    expect(rowOf(await plan(tx, deposits(w)), payment).detail.note).toMatch(/cannot repair it now: .*move it back first/);
+    await tx.$executeRaw`UPDATE period_lock SET lock_date = NULL WHERE id = 1`;
+    expect(await verdict(tx, voids(stale), key)).toBe('review impact-worse skip|apply');
   }), 180_000);
 
   it('11.S4 against 11.S1: the row says that a void is final; either order ends with a clear payable and the right stock', () => inWorld(async (tx, w) => {

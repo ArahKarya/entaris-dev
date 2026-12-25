@@ -13,6 +13,9 @@
 //                      file of a dry run made after the apply
 //   period-locked      on or before the period lock date: move the lock back first
 //   handled-elsewhere  the fiscal year of the journal is not that of its date: e11-fiscal-year-retag, then this again
+// A run that wrote one of two opposite rows and stopped names the difference it opened (WIDER DIFFERENCE left by this
+// run). --resume goes on with the other one as approved, unless something else moved the difference since.
+// An 'impact-worse' row of a closed year or a locked period takes no decision: `note` says what has to come first.
 // A dry run with decisions is refused while they make another approved row widen a difference: skip that row.
 // Runbook stage R2, after e11-ale-stale-void, again in R3 after e11-fiscal-year-retag, and in R6 after
 // e11-overpayment-to-deposit while a skipped 'impact-worse' row is left. Run
@@ -35,7 +38,7 @@ export function aleResyncScript({ scope, clock }: { scope?: AleMismatchScope; cl
   return {
     name: ALE_RESYNC_SCRIPT,
     version: 2,
-    plan: async (tx, { now }) => withOppositeErrors(tx, ALE_RESYNC_SCRIPT, await planAleResync(tx, now, scope), now),
+    plan: async (tx, { now, approved }) => withOppositeErrors(tx, ALE_RESYNC_SCRIPT, await planAleResync(tx, now, scope, approved), now),
     preview: previewAleResync,
     impactTogether: (tx, items, { now }) => impactAleResync(tx, items, now),
     step: aleResyncStep(clock),

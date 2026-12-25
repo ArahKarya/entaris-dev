@@ -7,8 +7,8 @@ import { parse } from 'csv-parse/sync';
 import { z } from 'zod';
 import { csvCell } from '../../utils/csv';
 import type { ApprovedRow } from './repairApproval';
-import { worsens } from './repairImpact';
 import { approvalRows, type ImpactRow, type RepairPlan, type RepairPlanRow, type Tx } from './repairPlan';
+import { impactId, widenedBy, wideningOf, wideningSchema, type PlanWidening, type RowEffect, type WidenedDifference } from './repairWidening';
 
 /** An approved dry run may be applied for 72 hours (question #15). */
 export const MANIFEST_TTL_MS = 72 * 3_600_000;
@@ -35,6 +35,7 @@ export interface RepairManifest {
   approvalHash: string | null;
   /** Earlier runs of the same plan and decisions; part of approvalHash (approvalHashOf). */
   attempt: number;
+  widening: PlanWidening;
   createdAt: string;
   expiresAt: string;
   operator: string | null;
@@ -91,15 +92,16 @@ export function sameInstance(a: InstanceIdentity, b: InstanceIdentity): boolean 
 
 export function buildManifest(
   plan: RepairPlan,
-  input: Pick<RepairManifest, 'instance' | 'options' | 'approvalHash' | 'attempt' | 'operator'> & { now: Date },
+  input: Pick<RepairManifest, 'instance' | 'options' | 'approvalHash' | 'attempt' | 'operator'> & { now: Date; effective?: readonly EffectiveRow[] },
 ): RepairManifest {
-  const { now, ...rest } = input;
+  const { now, effective = [], ...rest } = input;
   return {
     script: plan.script,
     version: plan.version,
     ...rest,
     planHash: plan.planHash,
     rows: approvalRows(plan),
+    widening: wideningOf(plan.rows, effectsOf(effective)),
     createdAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + MANIFEST_TTL_MS).toISOString(),
   };
@@ -116,6 +118,7 @@ const manifestSchema = z.object({
   rows: z.record(z.string(), z.string()),
   approvalHash: z.string().nullable(),
   attempt: z.number().int().min(0),
+  widening: wideningSchema,
   createdAt: z.iso.datetime(),
   expiresAt: z.iso.datetime(),
   operator: z.string().nullable(),
@@ -236,8 +239,6 @@ export interface EffectiveRow {
   impact?: readonly ImpactRow[];
 }
 
-const impactId = (i: ImpactRow): string => `${i.scope} ${i.role} ${i.key}`;
-
 /** Impact under the decision; a planned party or account the decision does not touch keeps its difference. */
 function impactOf({ item, impact }: EffectiveRow): ImpactRow[] {
   const planned = item.row.impact ?? [];
@@ -252,21 +253,10 @@ function impactCells(group: readonly ImpactRow[]): EffectiveCells {
   return { section: scope, key: role, [scope === 'party' ? 'party' : 'account_name']: label, before: before.toFixed(2), after: after.toFixed(2) };
 }
 
-export interface WidenedDifference extends ImpactRow {
-  /** Rows that move it. */
-  keys: readonly string[];
-}
+const effectsOf = (rows: readonly EffectiveRow[]): RowEffect[] => rows.map((r) => ({ key: r.item.row.key, impact: impactOf(r) }));
 
 /** Differences that all rows together leave wider than they are: an opposite error of the party or register is still to be repaired. */
-export function widenedDifferences(rows: readonly EffectiveRow[]): WidenedDifference[] {
-  return groupBy(rows.flatMap((r) => impactOf(r).map((impact) => ({ impact, key: r.item.row.key }))), ({ impact }) => impactId(impact)).flatMap((group) => {
-    const { before } = group[0].impact;
-    const after = before.plus(sum(group.map(({ impact }) => impact.after.minus(impact.before))));
-    const keys = group.filter(({ impact }) => !impact.after.eq(impact.before)).map(({ key }) => key);
-    const total = { ...group[0].impact, after, keys };
-    return worsens([total]) ? [total] : [];
-  });
-}
+export const widenedDifferences = (rows: readonly EffectiveRow[]): WidenedDifference[] => widenedBy(effectsOf(rows));
 
 /**
  * What the approved decisions lead to: section `journal` per row, then `account` totals, `profit-loss`

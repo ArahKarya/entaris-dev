@@ -11,9 +11,11 @@ import { ALE_RESYNC_SCRIPT, planAleResync } from './aleResync';
 import { ALE_STALE_VOID_SCRIPT, planAleStaleVoid } from './aleStaleVoid';
 import { CANCELLED_PI_REVISIONS_SCRIPT, loadRevisionFacts, revisionJournalKey } from './cancelledPiRevisionFacts';
 import { payableChange } from './cancelledPiRevisionFit';
+import { planCancelledPiRevisions } from './cancelledPiRevisions';
 import { planOverpaymentToDeposit } from './overpaymentToDeposit';
+import { isWriteDecision } from './repairApproval';
 import { NO_PARTY_KEY, loadPartyBaseline, partyImpactOf, worsens } from './repairImpact';
-import type { ImpactRow, RepairPlanRow, Tx } from './repairPlan';
+import { PERIOD_STEPS, type ImpactRow, type RepairPlanRow, type Tx } from './repairPlan';
 
 /** What a repair would do to one difference. */
 interface Move {
@@ -24,6 +26,10 @@ interface Move {
   target: string;
   role: string;
   delta: Decimal;
+  /** Set when a period keeps the script from writing the row. */
+  held?: RepairPlanRow['cls'];
+  /** A correction of the row is proposed in corrections.csv. */
+  proposed?: boolean;
 }
 
 /** Causes of 11.L1 and 11.L2 that stand for an error; the others say that the journal may be right. */
@@ -40,8 +46,12 @@ const deltaOf = (i: ImpactRow): Decimal => dec(i.after).minus(dec(i.before));
 const signed = (v: Decimal): string => `${v.isNegative() ? '' : '+'}${v.toFixed(2)}`;
 const documentOf = (row: RepairPlanRow): string => String(row.detail.document ?? row.key);
 
+/** A row in a closed year, a locked period or no year at all that takes no decision. */
+const holdOf = (row: RepairPlanRow): Pick<Move, 'held' | 'proposed'> =>
+  (PERIOD_STEPS[row.cls] && !row.choices?.some(isWriteDecision) ? { held: row.cls, proposed: (row.correction?.length ?? 0) > 0 } : {});
+
 const movesOf = (script: string, row: RepairPlanRow, impact: readonly ImpactRow[]): Move[] =>
-  impact.map((i) => ({ script, key: row.key, document: documentOf(row), target: targetOf(i), role: i.role, delta: deltaOf(i) }));
+  impact.map((i) => ({ script, key: row.key, document: documentOf(row), target: targetOf(i), role: i.role, delta: deltaOf(i), ...holdOf(row) }));
 
 /** Journals whose ledger is out of step and that touch one of these parties, accounts, or a line without a party. */
 async function journalsTouching(tx: Tx, wanted: readonly ImpactRow[]): Promise<string[]> {
@@ -75,13 +85,16 @@ const partiesOf = (wanted: readonly ImpactRow[], roles: readonly string[]): stri
   [...new Set(wanted.filter((i) => i.scope === 'party' && i.key !== NO_PARTY_KEY && roles.includes(i.role)).map((i) => i.key))];
 
 /** Price revisions of cancelled invoices: off the payable whether voided or corrected today. */
-async function revisionMoves(tx: Tx, wanted: readonly ImpactRow[]): Promise<Move[]> {
+async function revisionMoves(tx: Tx, wanted: readonly ImpactRow[], now: Date): Promise<Move[]> {
   const partyIds = partiesOf(wanted, ['AP']);
   if (partyIds.length === 0) return [];
   const facts = (await loadRevisionFacts(tx)).filter((f) => !f.doubt && f.manual.length === 0 && f.payable && partyIds.includes(f.payable.partyId));
+  if (facts.length === 0) return [];
   const baseline = await loadPartyBaseline(tx, facts.map(payableChange));
+  const rows = new Map((await planCancelledPiRevisions(tx, now, { journalIds: facts.map((f) => f.journal.id) })).map((r) => [r.key, r]));
+  const heldOf = (key: string): Pick<Move, 'held' | 'proposed'> => { const row = rows.get(key); return row ? holdOf(row) : {}; };
   return facts.flatMap((f) => partyImpactOf(baseline, payableChange(f)).map((i) => ({
-    script: CANCELLED_PI_REVISIONS_SCRIPT, key: revisionJournalKey(f.journal.id), document: f.journal.entryNumber, target: targetOf(i), role: i.role, delta: deltaOf(i),
+    script: CANCELLED_PI_REVISIONS_SCRIPT, key: revisionJournalKey(f.journal.id), document: f.journal.entryNumber, target: targetOf(i), role: i.role, delta: deltaOf(i), ...heldOf(revisionJournalKey(f.journal.id)),
   })));
 }
 
@@ -142,8 +155,17 @@ function decorated(script: string, row: RepairPlanRow, moves: readonly Move[]): 
 export async function withOppositeErrors(tx: Tx, script: string, rows: readonly RepairPlanRow[], now: Date): Promise<RepairPlanRow[]> {
   const wanted = rows.flatMap((r) => (r.impact ?? []).filter(isWidened));
   if (wanted.length === 0) return [...rows];
-  const moves = [...await ledgerMoves(tx, wanted, now), ...await revisionMoves(tx, wanted), ...await overpaymentMoves(tx, wanted)];
+  const moves = [...await ledgerMoves(tx, wanted, now), ...await revisionMoves(tx, wanted, now), ...await overpaymentMoves(tx, wanted)];
   return rows.map((r) => (worsens(r.impact ?? []) ? decorated(script, r, moves) : r));
+}
+
+/** The next step for a payment whose rest these rows may hide, one that can be taken: a row in a closed year cannot simply go first. */
+function stepAgainst(found: readonly Move[]): string {
+  if (found.some((m) => !m.held)) return 'an opposite error may hide the rest (opposite_rows): repair that one first, then run this script again';
+  if (found.some((m) => m.proposed)) return 'an opposite error of a closed year may hide the rest (opposite_rows): post its correction from the corrections.csv of that script with e11-correction-journals first, then run this script again';
+  // A lock date can be moved, so it goes before a closed year.
+  const [cls] = [...new Set(found.map((m) => m.held!))].sort((a, b) => Number(a === 'closed-year') - Number(b === 'closed-year'));
+  return `an opposite error may hide the rest (opposite_rows), but its script cannot repair it now: ${PERIOD_STEPS[cls]}`;
 }
 
 /** The rows of 11.S1; a payment whose rest the balances of its party do not show names the errors that may hide it. */
@@ -156,12 +178,12 @@ export async function withHiddenBy(tx: Tx, rows: readonly RepairPlanRow[], now: 
     scope: 'party', role: p.paymentType === 'Receive' ? 'AR' : 'AP', key: p.partyId, label: '', before: row.amount!.times(0), after: row.amount!,
   }));
   const wanted = hidden.flatMap(wantedOf);
-  const moves = [...await ledgerMoves(tx, wanted, now), ...await revisionMoves(tx, wanted)];
+  const moves = [...await ledgerMoves(tx, wanted, now), ...await revisionMoves(tx, wanted, now)];
   return rows.map((row) => {
     if (!hidden.includes(row)) return row;
     const found = wantedOf(row).flatMap((i) => against(moves, i, []));
     return found.length === 0 ? row : {
-      ...row, detail: { ...row.detail, opposite_rows: listed(found), note: `${row.detail.note}; an opposite error may hide the rest (opposite_rows): repair that one first, then run this script again` },
+      ...row, detail: { ...row.detail, opposite_rows: listed(found), note: `${row.detail.note}; ${stepAgainst(found)}` },
     };
   });
 }

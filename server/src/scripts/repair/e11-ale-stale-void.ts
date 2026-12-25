@@ -11,6 +11,9 @@
 //                      file of a dry run made after the apply
 //   period-locked      on or before the period lock date: move the lock back first
 //   handled-elsewhere  legacy STT cancel: e1-stt-cancel-model
+// A run that wrote one of two opposite rows and stopped names the difference it opened (WIDER DIFFERENCE left by this
+// run). --resume goes on with the other one as approved, unless something else moved the difference since.
+// An 'impact-worse' row of a closed year or a locked period takes no decision: `note` says what has to come first.
 // A dry run with decisions is refused while they make another approved row widen a difference: skip that row.
 // Runbook stage R2, after e1-stt-cancel-model and e2-orphan-ale-repair and before e11-ale-resync, and again in
 // R6 after e11-overpayment-to-deposit while a skipped 'impact-worse' row is left. Run
@@ -35,7 +38,7 @@ export function aleStaleVoidScript({ scope, clock }: { scope?: AleMismatchScope;
   return {
     name: ALE_STALE_VOID_SCRIPT,
     version: 2,
-    plan: async (tx, { now }) => withOppositeErrors(tx, ALE_STALE_VOID_SCRIPT, await planAleStaleVoid(tx, now, scope), now),
+    plan: async (tx, { now, approved }) => withOppositeErrors(tx, ALE_STALE_VOID_SCRIPT, await planAleStaleVoid(tx, now, scope, approved), now),
     preview: previewAleStaleVoid,
     impactTogether: (tx, items, { now }) => impactAleStaleVoid(tx, items, now),
     step: aleStaleVoidStep(clock),

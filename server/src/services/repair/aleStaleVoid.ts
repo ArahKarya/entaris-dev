@@ -30,7 +30,9 @@ import {
   type ImpactLine, type ImpactRow, type PartyBaseline, type RegisterBaseline,
 } from './repairImpact';
 import type { EffectiveLine } from './repairManifest';
-import { assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx } from './repairPlan';
+import {
+  PERIOD_STEPS, approvedStateOf, assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint, type ApprovedImpact, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx,
+} from './repairPlan';
 import type { UndoHandler } from './repairUndo';
 
 export const ALE_STALE_VOID_SCRIPT = 'e11-ale-stale-void';
@@ -94,6 +96,14 @@ const WAY_OUT: Partial<Record<StaleVoidCause, string>> = {
   'manual-draft': 'void-ale, or submit the draft from the Journal menu',
   'cash-lines': 'apply only when the bank statement does not show the money',
 };
+
+/** `impact-worse` in a period that takes no decision: `if_apply` is not there to follow. */
+function worseNote(cls: RepairClass): string | null {
+  const step = PERIOD_STEPS[cls];
+  if (!step) return null;
+  const first = cls === 'closed-year' ? 'where that row takes a decision, repair it first and a new dry run proposes a correction here; otherwise ' : '';
+  return `a void would widen the difference of a party or register, because an opposite error (opposite_rows) may hide it: ${first}${step}`;
+}
 
 /** Causes whose rows would be voided if their period were open: only those get a correction proposal. */
 const VOIDABLE: readonly StaleVoidCause[] = ['cancelled-active-ale', 'draft-with-ale', 'cash-lines'];
@@ -169,11 +179,11 @@ function inventoryEffect(inventory: Differences['inventory'], ledger: readonly S
 }
 
 /** The columns the accountant reads. */
-function detailOf(journal: StaleJournal, cause: StaleVoidCause, shown: { bank: string | undefined; inventory: Differences['inventory']; worse: boolean; split: boolean }): RepairPlanRow['detail'] {
+function detailOf(journal: StaleJournal, { cls, cause }: { cls: RepairClass; cause: StaleVoidCause }, shown: { bank: string | undefined; inventory: Differences['inventory']; worse: boolean; split: boolean }): RepairPlanRow['detail'] {
   const { ledger, document: source, counterparts, documentLedger } = journal;
   const stock = inventoryEffect(shown.inventory, ledger);
   const notes = [
-    WAY_OUT[cause],
+    (cause === 'impact-worse' ? worseNote(cls) : null) ?? WAY_OUT[cause],
     shown.worse && cause !== 'impact-worse' ? 'a void widens the difference of a party or register, see impact' : null,
     stock.grows ? 'a void takes the inventory ledger away from the value book (inventory_effect), e11-inventory-gl-align has to follow' : null,
     shown.split ? 'income or expense in open and in closed years, write the correction per year by hand' : null,
@@ -246,8 +256,8 @@ function planRow({ journal, period, cash, bank }: Candidate, impact: ImpactRow[]
     }),
     fiscalYear: period.fiscalYear, yearClosed: period.yearClosed, originFiscalYear: origin.fiscalYear, originClosed: origin.closed,
     amount: ledger.reduce((sum, r) => sum.plus(r.debit), new Prisma.Decimal(0)),
-    impact,
-    detail: detailOf(journal, verdict.cause, { bank, inventory: at.inventory, worse, split: proposes && origin.split }),
+    impact, approvedImpact: approved?.impact,
+    detail: detailOf(journal, { cls, cause: verdict.cause }, { bank, inventory: at.inventory, worse, split: proposes && origin.split }),
     correction: proposes ? correctionOf(journal, origin, at.parties.roles) : undefined,
   };
 }
@@ -258,8 +268,6 @@ function afterRow(at: Differences, impact: readonly ImpactRow[], { ledger }: Sta
     ({ ...baseline, differences: new Map([...baseline.differences, ...impact.map((i) => [`${i.role}|${i.key}`, i.after] as const)]) });
   return { parties: moved(at.parties), registers: moved(at.registers), inventory: new Map([...at.inventory, ...inventoryAfter(at.inventory, ledger)]) };
 }
-
-type ApprovedImpact = { cause?: string; impact: readonly ImpactRow[] };
 
 interface JudgeOptions {
   now: Date;
@@ -308,9 +316,9 @@ async function judge(tx: Tx, scope: AleMismatchScope, { now, written, approved, 
   return rows;
 }
 
-/** Every Cancelled or Draft journal with active ledger rows, classified. Reads only, without locks. */
-export function planAleStaleVoid(tx: Tx, now: Date, scope: AleMismatchScope = {}): Promise<RepairPlanRow[]> {
-  return judge(tx, scope, { now, written: (row) => row.cls === 'repair', inventory: true });
+/** Every Cancelled or Draft journal with active ledger rows, classified. Reads only, without locks. `approved`: PlanInput.approved. */
+export function planAleStaleVoid(tx: Tx, now: Date, scope: AleMismatchScope = {}, approved?: ReadonlyMap<string, ApprovedImpact>): Promise<RepairPlanRow[]> {
+  return judge(tx, scope, { now, approved, written: (row) => row.cls === 'repair', inventory: true });
 }
 
 const idsOf = (items: readonly ApprovedRow[]): string[] => items.map((i) => journalIdOf(i.row.key));
@@ -400,7 +408,7 @@ export function aleStaleVoidStep(clock: () => Date = () => new Date()): RepairSt
     lock: (tx, items) => lockJournals(tx, idsOf(items)),
     current: async (tx, items) => {
       const planned = new Map(items.map((i) => [i.row.key, i.row.fingerprint]));
-      const approved = new Map(items.map(({ row }) => [row.key, { cause: row.cause, impact: row.impact ?? [] }]));
+      const approved = new Map(items.map(({ row }) => [row.key, approvedStateOf(row)]));
       const rows = await judge(tx, { journalIds: idsOf(items) }, { now: clock(), approved, written: (row) => planned.get(row.key) === row.fingerprint });
       return new Map(rows.map((r) => [r.key, r.fingerprint]));
     },

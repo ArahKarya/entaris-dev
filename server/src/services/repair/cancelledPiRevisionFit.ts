@@ -8,7 +8,7 @@ import Decimal from 'decimal.js';
 import { findInventoryGlDiffs } from '../inventory/inventoryGlCheck';
 import { loadRevisionFacts, revisionJournalId, revisionJournalKey, type ItemShare, type RevisionFacts } from './cancelledPiRevisionFacts';
 import type { ApprovedRow } from './repairApproval';
-import { loadPartyBaseline, partyImpactOf, worsens, type ImpactRow, type PartyBaseline, type PartyChange } from './repairImpact';
+import { INVENTORY_VS_GL, loadPartyBaseline, partyImpactOf, worsens, type ImpactRow, type PartyBaseline, type PartyChange } from './repairImpact';
 import type { ImpactRow as PlanImpactRow, Tx } from './repairPlan';
 
 /** The decision under which the item values stay as they are. */
@@ -80,7 +80,7 @@ export async function misfitsOf(tx: Tx, items: readonly ApprovedRow[]): Promise<
 function changesOf(baseline: PartyBaseline, gaps: ReadonlyMap<string | null, Decimal>, { facts, decision }: DecidedRevision): ImpactRow[] {
   return [...partyImpactOf(baseline, payableChange(facts)), ...facts.stock.map(({ accountId, accountNumber, amount }): ImpactRow => {
     const before = gaps.get(accountId) ?? zero;
-    return { scope: 'register', role: 'Inventory vs GL', key: accountId, label: accountNumber, before, after: decision === VOID_ONLY ? before.minus(amount) : before };
+    return { scope: 'register', role: INVENTORY_VS_GL, key: accountId, label: accountNumber, before, after: decision === VOID_ONLY ? before.minus(amount) : before };
   })];
 }
 

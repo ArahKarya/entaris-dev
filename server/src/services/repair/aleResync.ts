@@ -37,7 +37,10 @@ import {
   type ImpactRow, type PartyBaseline, type PartyChange, type RegisterBaseline,
 } from './repairImpact';
 import type { EffectiveLine } from './repairManifest';
-import { assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx } from './repairPlan';
+import {
+  PERIOD_STEPS, approvedImpactsOf, approvedStateOf, assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint,
+  type ApprovedImpact, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx,
+} from './repairPlan';
 import type { UndoHandler } from './repairUndo';
 
 export const ALE_RESYNC_SCRIPT = 'e11-ale-resync';
@@ -104,6 +107,14 @@ const WAY_OUT: Partial<Record<ResyncCause, string>> = {
   'cash-lines': 'apply only when the bank statement shows the amounts of the lines',
   'impact-worse': 'the resync would widen the difference of a party or register (if_apply): apply only when the opposite error (opposite_rows) is repaired as well, before or after',
 };
+
+/** `impact-worse` in a period that takes no decision: `if_apply` is not there to follow. */
+function worseNote(cls: RepairClass): string | null {
+  const step = PERIOD_STEPS[cls];
+  if (!step) return null;
+  const first = cls === 'closed-year' ? 'where that row takes a decision, repair it first and a new dry run proposes a correction here; otherwise ' : '';
+  return `the resync would widen the difference of a party or register, because an opposite error (opposite_rows) may hide it: ${first}${step}`;
+}
 
 /** Causes whose rows would be written if their period were open: only those get a correction proposal. */
 const WRITABLE: readonly ResyncCause[] = ['no-ledger', 'amount-differs', 'cash-lines'];
@@ -195,13 +206,13 @@ const rowsText = (rows: readonly LedgerRow[]): string | null => rows.map((r) =>
   `${r.accountNumber} ${r.debit.isZero() ? `C ${r.credit.toFixed(2)}` : `D ${r.debit.toFixed(2)}`}${r.partyName ? ` (${r.partyName})` : ''}`).join(', ') || null;
 
 /** The columns the accountant reads. */
-function detailOf(c: Candidate, cause: ResyncCause, at: Differences, { worse, noProposal }: { worse: boolean; noProposal: boolean }): RepairPlanRow['detail'] {
+function detailOf(c: Candidate, { cls, cause }: { cls: RepairClass; cause: ResyncCause }, at: Differences, { worse, noProposal }: { worse: boolean; noProposal: boolean }): RepairPlanRow['detail'] {
   const { inventory } = at;
   const { journal, accounts, cash } = c;
   const { lines, ledger, target, document: source, documentLedger } = journal;
   const stock = [...inventoryAfter(inventory, accounts)].map(([id, after]) => ({ number: accounts.find((r) => r.accountId === id)?.accountNumber, before: inventory.get(id) ?? after, after }));
   const notes = [
-    WAY_OUT[cause],
+    (cause === 'impact-worse' ? worseNote(cls) : null) ?? WAY_OUT[cause],
     worse && cause !== 'impact-worse' ? 'the resync widens the difference of a party or register, see impact' : null,
     stock.some((a) => a.after.abs().gt(a.before.abs())) ? 'the resync takes the inventory ledger away from the value book (inventory_effect), e11-inventory-gl-align has to follow' : null,
     accounts.some((r) => r.retired) ? 'moves the balance of a group or inactive account, reclassify it with e11-correction-journals' : null,
@@ -263,8 +274,8 @@ function planRow(c: Candidate, impact: ImpactRow[], at: Differences, hidden?: re
     // A decided row approved as widening a difference may widen it no longer, once the rows before it are written; never the other way.
     approvedAs: choices && !worse ? [fingerprintIf(true)] : undefined,
     fiscalYear: period.fiscalYear, yearClosed: period.yearClosed, originFiscalYear: origin.fiscalYear, originClosed: origin.closed,
-    amount: journal.difference, impact, correction,
-    detail: detailOf(c, verdict.cause, at, { worse, noProposal: correction?.length === 0 }),
+    amount: journal.difference, impact, approvedImpact: hidden, correction,
+    detail: detailOf(c, { cls, cause: verdict.cause }, at, { worse, noProposal: correction?.length === 0 }),
   };
 }
 
@@ -331,9 +342,11 @@ async function judge(tx: Tx, scope: AleMismatchScope, { now, written, hidden, fo
   return rows;
 }
 
-/** Every Submitted journal whose active ledger rows are missing or differ from its lines, classified. Reads only, without locks. */
-export function planAleResync(tx: Tx, now: Date, scope: AleMismatchScope = {}): Promise<RepairPlanRow[]> {
-  return judge(tx, scope, { now, written: (row) => row.cls === 'repair', forCsv: true });
+/** Every Submitted journal whose active ledger rows are missing or differ from its lines, classified. Reads only, without locks. `approved`: PlanInput.approved. */
+export function planAleResync(
+  tx: Tx, now: Date, scope: AleMismatchScope = {}, approved: ReadonlyMap<string, ApprovedImpact> = new Map(),
+): Promise<RepairPlanRow[]> {
+  return judge(tx, scope, { now, hidden: approvedImpactsOf(approved, 'impact-worse'), written: (row) => row.cls === 'repair', forCsv: true });
 }
 
 const isWorse = (row: RepairPlanRow): boolean => worsens(row.impact ?? []);
@@ -440,7 +453,7 @@ export function aleResyncStep(clock: () => Date = () => new Date()): RepairStep 
     current: async (tx, items) => {
       const planned = new Map(items.map((i) => [i.row.key, i.row.fingerprint]));
       const found = ({ key, fingerprint, approvedAs = [] }: RepairPlanRow): string => approvedAs.find((f) => f === planned.get(key)) ?? fingerprint;
-      const hidden = new Map(items.flatMap(({ row }) => (row.cause === 'impact-worse' ? [[row.key, row.impact ?? []] as const] : [])));
+      const hidden = approvedImpactsOf(new Map(items.map(({ row }) => [row.key, approvedStateOf(row)])), 'impact-worse');
       const rows = await judge(tx, { journalIds: idsOf(items) }, { now: clock(), hidden, written: (row) => found(row) === planned.get(row.key) });
       return new Map(rows.map((r) => [r.key, found(r)]));
     },
