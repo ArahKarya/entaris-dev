@@ -69,7 +69,10 @@ const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   EMPLOYEE_REIMBURSE_PAYABLE: 'Hutang Reimburse Karyawan',
   ALLOWANCE_DOUBTFUL: 'Cadangan Kerugian Piutang',
   INCOME_TAX: 'Pajak Penghasilan (PPh)',
+  PREPAID_EXPENSE: 'Biaya Dibayar Dimuka',
 };
+
+const roleLabels = (roles: readonly SystemAccountRole[]): string => roles.map((role) => KIND_LABELS[role] ?? role).join('/');
 
 export interface PostableRule {
   /** What the account is for, as the message prefix, e.g. "Akun lawan". */
@@ -266,8 +269,8 @@ export const PURCHASE_LINE_INVENTORY = 'PURCHASE_LINE_INVENTORY';
  * The account of a purchase invoice line without an inventory item and without an STT line (a
  * service, or goods by name only), and of biayaLain that is not landed cost (E5-R10, owner decision
  * #9): an active detail expense account, or an account mapped to PREPAID_EXPENSE. Never a control
- * or tax account, a fixed asset, project guarantee or employee advance account, nor anything in the
- * inventory account group. GET /api/coa/flat?rule=purchase_line lists the accounts it accepts. A line
+ * or tax account, a fixed asset, accumulated depreciation, project guarantee or employee advance
+ * account (one an asset uses without a mapping included), nor anything in the inventory account group. GET /api/coa/flat?rule=purchase_line lists the accounts it accepts. A line
  * that buys a fixed asset has PURCHASE_ASSET_LINE_RULE instead.
  */
 export const PURCHASE_LINE_RULE: PostableRule = {
@@ -275,7 +278,7 @@ export const PURCHASE_LINE_RULE: PostableRule = {
   rootTypes: ['EXPENSE'],
   allowRoles: ['PREPAID_EXPENSE'],
   allowControl: false,
-  alsoRestrict: [...TAX_ACCOUNT_ROLES, 'FIXED_ASSET', 'PROJECT_GUARANTEE', 'EMPLOYEE_ADVANCE'],
+  alsoRestrict: [...TAX_ACCOUNT_ROLES, 'FIXED_ASSET', 'ACCUM_DEPRECIATION', 'PROJECT_GUARANTEE', 'EMPLOYEE_ADVANCE'],
   controlHint: 'Pilih akun beban atau biaya dibayar dimuka.',
   outsideGroupOf: { role: 'INVENTORY', code: PURCHASE_LINE_INVENTORY },
 };
@@ -560,16 +563,16 @@ export function postableAccountProblem(
   const roleAllowed = (rule.allowRoles?.some((role) => mappedRoles.includes(role)) ?? false)
     || (rule.allowAccountNumbers?.includes(acc.accountNumber) ?? false);
   if (rule.rootTypes && !rule.rootTypes.includes(acc.rootType) && !roleAllowed) {
+    const mappedAs = rule.allowRoles?.length ? ` atau akun yang dipetakan sebagai ${roleLabels(rule.allowRoles)} di Akun Sistem` : '';
     return {
       code: ACCOUNT_ROOT_TYPE,
-      message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} bertipe ${acc.rootType}, seharusnya ${rule.rootTypes.join('/')}.`,
+      message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} bertipe ${acc.rootType}, seharusnya ${rule.rootTypes.join('/')}${mappedAs}.`,
     };
   }
   if (rule.requireRoles && !rule.requireRoles.some((role) => mappedRoles.includes(role))) {
-    const roleLabels = rule.requireRoles.map((role) => KIND_LABELS[role] ?? role).join('/');
     return {
       code: ACCOUNT_ROLE_REQUIRED,
-      message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} tidak dipetakan sebagai akun ${roleLabels} di Akun Sistem.`,
+      message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} tidak dipetakan sebagai akun ${roleLabels(rule.requireRoles)} di Akun Sistem.`,
     };
   }
   const incomeTax = rule.denyTaxAccountNumbers?.includes(acc.accountNumber) ?? false;

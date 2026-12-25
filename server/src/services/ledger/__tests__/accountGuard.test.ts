@@ -451,6 +451,7 @@ describe('PURCHASE_LINE_RULE (E5-R10, decision #9)', () => {
     expect(postableAccountProblem(prepaid, PURCHASE_LINE_RULE, null, ['PREPAID_EXPENSE'])).toBeNull();
     expect(postableAccountProblem(prepaid, PURCHASE_LINE_RULE, null, [])?.code).toBe(ACCOUNT_ROOT_TYPE);
     expect(postableAccountProblem(prepaid, PURCHASE_LINE_RULE, ['FIXED_ASSET'], ['PREPAID_EXPENSE'])?.code).toBe(ACCOUNT_CONTROL);
+    expect(PURCHASE_LINE_RULE.alsoRestrict).toContain('ACCUM_DEPRECIATION');
     expect(postableAccountProblem(prepaid, PURCHASE_LINE_RULE, ['INVENTORY'], ['PREPAID_EXPENSE'])?.code).toBe(ACCOUNT_CONTROL);
     expect(postableAccountProblem({ ...prepaid, isGroup: true }, PURCHASE_LINE_RULE, null, ['PREPAID_EXPENSE'])?.code).toBe(ACCOUNT_GROUP);
     expect(postableAccountProblem({ ...prepaid, isActive: false }, PURCHASE_LINE_RULE, null, ['PREPAID_EXPENSE'])?.code).toBe(ACCOUNT_INACTIVE);
@@ -494,8 +495,11 @@ describe('PURCHASE_LINE_RULE (E5-R10, decision #9)', () => {
       'Purchase Invoice line account: account 6.6 Beban Ganda is a control account (Fixed asset) and cannot be posted to directly. Choose an expense or prepaid expense account.',
     );
     const cash = acc({ accountNumber: '1.1.1', name: 'Kas Kecil', rootType: 'ASSET' });
+    expect(postableAccountProblem(cash, PURCHASE_LINE_RULE, null)!.message).toBe(
+      'Akun baris Invoice pembelian: akun 1.1.1 Kas Kecil bertipe ASSET, seharusnya EXPENSE atau akun yang dipetakan sebagai Biaya Dibayar Dimuka di Akun Sistem.',
+    );
     expect(translateMessage(postableAccountProblem(cash, PURCHASE_LINE_RULE, null)!.message, 'en')).toBe(
-      'Purchase Invoice line account: account 1.1.1 Kas Kecil is of type ASSET; expected EXPENSE.',
+      'Purchase Invoice line account: account 1.1.1 Kas Kecil is of type ASSET; expected EXPENSE or an account mapped as Prepaid expense in System Accounts.',
     );
   });
 });
@@ -828,7 +832,7 @@ describe('step 8 account rules (plan §2.9): SALES_LINE, PAYMENT_SPLIT, cash boo
       'Sales line revenue account: account 4.8 PPN Jual is a control account (Output VAT) and cannot be posted to directly. Choose a revenue account.',
     );
     expect(en(postableAccountProblem(ar, PAYMENT_SPLIT_RULE, null))).toBe(
-      'Payment split account: account 1.2.1 Piutang Dagang is of type ASSET; expected EXPENSE/REVENUE.',
+      'Payment split account: account 1.2.1 Piutang Dagang is of type ASSET; expected EXPENSE/REVENUE or an account mapped as Cash & Bank in System Accounts.',
     );
     expect(en(postableAccountProblem(ar, cashBookRule(true), ['AR']))).toBe(
       'Cash book account: account 1.2.1 Piutang Dagang is a control account (Accounts Receivable) and cannot be posted to directly. The cash book cannot use control accounts; use the Payments, Deposits or Inventory module.',

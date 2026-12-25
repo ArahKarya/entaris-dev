@@ -26,7 +26,7 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { ACCOUNT_MAPPING_MISSING, type SystemAccountRole } from '../../types/systemAccounts';
 import { translateMessage } from '../../i18n/translateMessage';
 import { createCapUser } from '../helpers/rbacFixture';
-import { createRegisterWorld, mapRegisterRole, type RegisterWorld } from '../helpers/registerFixture';
+import { createAsset, createRegisterWorld, mapRegisterRole, type RegisterWorld } from '../helpers/registerFixture';
 import { assertReportsAgree, leaf } from '../helpers/reportFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -160,11 +160,21 @@ d('EAM bill accounts', () => {
     });
   }, 180_000);
 
-  it('refuses an account mapped to PREPAID_EXPENSE that a register uses too', async () => {
+  it('refuses an account mapped to PREPAID_EXPENSE that a register uses too, mapped or on an asset only', async () => {
     await inWorld(async (tx, w) => {
-      await tx.systemAccountMapping.create({ data: { role: 'PREPAID_EXPENSE', accountId: w.registers.fixedAsset.id, sortOrder: 900 } });
-      const res = await pay(w, 'VEHICLE_TAX', 'JOURNAL', { accountId: w.registers.fixedAsset.id, creditAccountId: w.accounts.cash.id });
-      expect([res.status, res.body.code]).toEqual([400, ACCOUNT_CONTROL]);
+      const { fixedAsset, accumulated, depreciationExpense } = w.registers;
+      // Only the asset row names this one: ACCUM_DEPRECIATION does not map it.
+      const onAssetOnly = await leaf(tx, 'AKUM-LAMA', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING');
+      await createAsset(tx, w, { asset: fixedAsset, accum: onAssetOnly, expense: depreciationExpense }, { acquired: DAY, cost: AMOUNT });
+      const before = await written(tx);
+      for (const [i, [what, account]] of Object.entries({ fixedAsset, accumulated, onAssetOnly }).entries()) {
+        await tx.systemAccountMapping.create({ data: { role: 'PREPAID_EXPENSE', accountId: account.id, sortOrder: 900 + i } });
+        for (const [kind, method] of PATHS) {
+          const res = await pay(w, kind, method, { accountId: account.id, creditAccountId: method === 'JOURNAL' ? w.accounts.cash.id : null });
+          expect([res.status, res.body.code], `${kind} ${method} ${what}: ${JSON.stringify(res.body)}`).toEqual([400, ACCOUNT_CONTROL]);
+        }
+      }
+      expect(await written(tx)).toEqual(before);
     });
   }, 120_000);
 
@@ -189,8 +199,8 @@ d('EAM bill accounts', () => {
       expect(translateMessage(message, 'en')).toBe(`Payment cash/bank account: account 1.1.${YEAR} Kas titipan is not mapped as a Cash & Bank account in System Accounts.`);
       const asset = await pay(w, 'VEHICLE_TAX', 'JOURNAL', { accountId: w.registers.fixedAsset.id, creditAccountId: w.accounts.cash.id });
       const { accountNumber, name } = await tx.account.findUniqueOrThrow({ where: { id: w.registers.fixedAsset.id } });
-      expect(asset.body.error).toBe(`Akun beban: akun ${accountNumber} ${name} bertipe ASSET, seharusnya EXPENSE.`);
-      expect(translateMessage(asset.body.error, 'en')).toBe(`Expense account: account ${accountNumber} ${name} is of type ASSET; expected EXPENSE.`);
+      expect(asset.body.error).toBe(`Akun beban: akun ${accountNumber} ${name} bertipe ASSET, seharusnya EXPENSE atau akun yang dipetakan sebagai Biaya Dibayar Dimuka di Akun Sistem.`);
+      expect(translateMessage(asset.body.error, 'en')).toBe(`Expense account: account ${accountNumber} ${name} is of type ASSET; expected EXPENSE or an account mapped as Prepaid expense in System Accounts.`);
 
       await tx.systemAccountMapping.deleteMany({ where: { role: 'CASH' } });
       systemAccounts.invalidateCache();
