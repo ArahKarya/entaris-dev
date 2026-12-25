@@ -62,6 +62,11 @@ export interface PostingTool {
 
 const fields = (...keys: string[]) => (d: Rec): unknown[] => keys.map((k) => d[k]);
 const debits = (d: Rec): unknown[] => (Array.isArray(d.items) ? d.items.map((i) => (isRec(i) ? i.debit : null)) : []);
+/**
+ * A tax or material request keeps what was paid. A service log paid in cash answers with its journal; one
+ * paid by purchase invoice may be billed at another amount than its own cost, which is never told instead.
+ */
+const eamBillAmount = (d: Rec): unknown[] => (Array.isArray(d.items) ? debits(d) : [d.postedAmount ?? d.paidAmount]);
 const cancel = (label: string, rest: Partial<PostingTool> = {}): PostingTool => ({ label, cancels: true, ...rest });
 const DEPOSIT_REFUND: Omit<PostingTool, 'label'> = { table: 'payment', id: 'refundPaymentId', amount: fields('offsetApplied', 'cashRefunded') };
 const BY_JOURNAL = { table: 'journal', id: 'journalEntryId' } as const;
@@ -108,7 +113,7 @@ export const POSTING_TOOLS: Readonly<Record<string, PostingTool>> = {
   payreq_cancel_payment: cancel('Pembayaran pengajuan dana'),
   payreq_settlement_post: { label: 'Pertanggungjawaban pengajuan dana', amount: fields('settlementRealized') },
   payreq_settlement_cancel_posting: cancel('Pertanggungjawaban pengajuan dana', { amount: () => [] }),
-  eambill_pay: { label: 'Tagihan aset umum', at: 'data', amount: (d) => [d.paidAmount ?? d.biaya] },
+  eambill_pay: { label: 'Tagihan aset umum', at: 'data', amount: eamBillAmount },
   eambill_cancel: cancel('Tagihan aset umum', { at: 'data', amount: () => [] }),
   ga_veh_post_service_journal: { label: 'Jurnal servis kendaraan', table: 'journal', at: 'journalEntry' },
   ga_veh_add_service: { label: 'Jurnal servis kendaraan', table: 'journal', at: 'journalEntry', posts: (a) => isRec(a.journalEntry) },

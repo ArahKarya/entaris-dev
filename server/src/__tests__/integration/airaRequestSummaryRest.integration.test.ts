@@ -512,6 +512,25 @@ d('What a request only points at', () => {
     await reports(c.tx);
   }), 120_000);
 
+  it('cancelling a reimbursement: the booked expense is its value, and not after it was booked meanwhile', withWorld(async (c) => {
+    const w = await createRegisterWorld(c.tx, Y);
+    const type = await c.tx.paymentRequestType.create({ data: { code: `A1B-${Date.now()}`, name: 'IT-13A1b reimburse', kind: 'REIMBURSEMENT' } });
+    const { id } = await c.tx.paymentRequest.create({ data: {
+      number: `PR-A1B-${Date.now()}`, requesterId: c.person.userId, typeId: type.id, payeeName: 'IT-13A1b', purpose: 'IT-13A1b', totalAmount: 2_000_000, status: 'APPROVED',
+    } });
+    const args = { id, reason: CLAIM };
+    const early = await ask(c, 'payreq_cancel', args);
+    expect(early).toMatchObject({ amountState: 'tanpa_nilai', amount: null });
+
+    const { journal: entry } = await postReportJournal(c.tx, w, { at: day('04-30'), lines: [{ accountId: w.accounts.cash.id, debit: 2_000_000 }, { accountId: w.accounts.capital.id, credit: 2_000_000 }] });
+    await c.tx.paymentRequestJournal.create({ data: { paymentRequestId: id, journalEntryId: entry.id, kind: 'ACCRUAL', originDay: new Date(day('04-30')), advanceAmount: 0 } });
+    await refusedAsChanged(c, early);
+    const booked = await ask(c, 'payreq_cancel', args);
+    expectValue(booked, 2_000_000);
+    await cancels(c, booked);
+    expect(await c.tx.paymentRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'CANCELLED' });
+  }), 120_000);
+
   it('level Langsung: a changed template and reconciliation are carried out at once, without a request', withWorld(async (c) => {
     const w = await createRegisterWorld(c.tx, Y);
     const direct = await asAdmin(c, 'direct');

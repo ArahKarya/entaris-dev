@@ -7,7 +7,7 @@ import { prisma } from '../lib/prisma';
 import { listDepositRefunds, type DepositSide } from '../services/depositRefundCancel';
 import { findDocumentJournals } from '../services/ledger/cancelJournals';
 import { sourceKeys } from '../services/ledger/journalSource';
-import { activeSettlementJournals } from '../services/paymentRequestJournals';
+import { activeAccrualJournals, activeSettlementJournals } from '../services/paymentRequestJournals';
 import { canViewRequest } from '../services/paymentRequestRules';
 import { paymentRequestViewer } from '../services/paymentRequestViewer';
 import { productionJournalBase } from '../services/production/productionPosting';
@@ -101,7 +101,7 @@ async function assertMayRead({ args, requester }: FamilyInput): Promise<void> {
   if (!pr || !canViewRequest(pr, await paymentRequestViewer({ userId: requester.id, role: requester.role }))) throw refused();
 }
 
-const paymentRequest = (posted: (pr: Prisma.PaymentRequestGetPayload<{ include: { party: typeof PARTY } }>) => Promise<Pick<Doc, 'value' | 'date'>> | Pick<Doc, 'value' | 'date'>): Load => async (id) => {
+const paymentRequest = (posted: (pr: Prisma.PaymentRequestGetPayload<{ include: { party: typeof PARTY } }>) => Promise<Pick<Doc, 'value' | 'date' | 'fixed'>> | Pick<Doc, 'value' | 'date' | 'fixed'>): Load => async (id) => {
   const pr = await prisma.paymentRequest.findUnique({ ...byId(id), include: { party: PARTY } });
   return pr && { status: pr.status, party: pr.party, ...(await posted(pr)), rujukan: [{ jenis: 'Pengajuan Pembayaran', nomor: pr.number, jumlah: money(pr.totalAmount.toString()) }] };
 };
@@ -221,7 +221,11 @@ const LOADERS: Readonly<Record<string, Load>> = {
     const d = await prisma.proformaInvoice.findUnique({ ...byId(id), include: { customer: PARTY, items: { orderBy } } });
     return offer(d, d?.customer, 'Proforma Invoice', d?.proformaNumber);
   },
-  payreq_cancel: paymentRequest((pr) => ({ date: pr.createdAt })),
+  payreq_cancel: paymentRequest(async (pr) => {
+    // A reimbursement whose expense was booked when it was approved: the cancel voids those journals.
+    const booked = await activeAccrualJournals(prisma, pr.id);
+    return { date: pr.createdAt, value: booked.length > 0 ? debits(booked) : null, fixed: booked.map((j) => j.id) };
+  }),
   payreq_cancel_payment: paymentRequest((pr) => ({ date: pr.paymentDate ?? pr.createdAt, value: pr.totalAmount })),
   payreq_settlement_cancel_posting: paymentRequest(async (pr) => ({ date: pr.settlementDate ?? pr.createdAt, value: debits(await activeSettlementJournals(prisma, pr)) })),
 };

@@ -25,6 +25,7 @@ import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { assertApClean } from '../helpers/purchaseFlowFixture';
 import { systemAccounts } from '../../services/systemAccounts';
+import { postedFacts } from '../../mcp/postedFacts';
 import { GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN, cancelJournalInTx, payServiceLogViaInvoiceInTx } from '../../services/gaFinance';
 import { revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
 import { ACCOUNT_ROLE_REQUIRED, ACCOUNT_ROOT_TYPE } from '../../services/ledger/accountGuard';
@@ -265,6 +266,20 @@ d('GA vehicle service journal (E7-R6)', () => {
       expect((await tx.journalEntry.findUniqueOrThrow({ where: { id: billed.journalEntryId! } })).status).toBe('Submitted');
       const after = await tx.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: log.id } });
       expect([after.journalEntryId, after.purchaseInvoiceId]).toEqual([billed.journalEntryId, billed.purchaseInvoiceId]);
+      await assertApClean(tx, [supplier.id]);
+    });
+  });
+
+  it('a log billed at another amount than its own cost answers with the amount that was posted', async () => {
+    await inTx(async (tx) => {
+      const w = await world(tx);
+      const supplier = await tx.party.create({ data: { name: `IT-${YEAR} Bengkel ${tag()}`, partyType: 'Supplier', isActive: true } });
+      const log = await serviceLog(tx, w, 500_000);
+      const { status, body } = await billQueuePay(w.finance, log.id, { method: 'PURCHASE_INVOICE', accountId: w.expense.id, partyId: supplier.id, amount: 5_000_000 });
+      expect(status, JSON.stringify(body)).toBe(200);
+      const invoice = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: body.data.purchaseInvoiceId } });
+      expect(postedFacts('eambill_pay', {}, status, JSON.parse(JSON.stringify(body))).amount).toBe(invoice.grandTotal.toFixed(2));
+      expect(invoice.grandTotal.toFixed(2)).toBe('5000000.00');
       await assertApClean(tx, [supplier.id]);
     });
   });

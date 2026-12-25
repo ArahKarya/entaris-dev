@@ -485,7 +485,7 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
 
   const apAccount = await mappedAccount(tx, 'AP');
 
-  return tx.gaVehicleServiceLog.update({
+  const billed = await tx.gaVehicleServiceLog.update({
     where: { id: log.id },
     data: {
       journalEntryId: journalEntry.id,
@@ -494,6 +494,8 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
       creditAccountId: apAccount.id,
     },
   });
+  // The log keeps its own cost, which may differ from what was billed.
+  return { ...billed, postedAmount: invoice.grandTotal.toFixed(2) };
 }
 
 export async function cancelServiceLogInvoiceInTx(tx: Tx, id: string, opts: CancelGaBillOptions = {}) {

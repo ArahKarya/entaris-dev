@@ -23,6 +23,14 @@ describe('postedFacts', () => {
     expect(postedFacts('quot_create', {}, 201, { id: ID, quotationNumber: 'Q-1', grandTotal: '9' })).toEqual({ docId: ID, docNumber: 'Q-1', amount: '9.00' });
   });
 
+  it('an EAM bill tells what was billed, never the cost on the service log', () => {
+    const log = { id: ID, biaya: '500000', purchaseInvoiceId: 'pi' };
+    expect(postedFacts('eambill_pay', {}, 200, { data: { ...log, postedAmount: '5000000.00' } })).toEqual({ docId: ID, amount: '5000000.00' });
+    expect(postedFacts('eambill_pay', {}, 200, { data: log })).toEqual({ docId: ID });
+    expect(postedFacts('eambill_pay', {}, 200, { data: { id: ID, amount: '1', paidAmount: '750000' } })).toEqual({ docId: ID, amount: '750000.00' });
+    expect(postedFacts('eambill_pay', {}, 200, { data: { id: ID, entryNumber: 'JV-1', items: [{ debit: '500000' }, { debit: 0 }] } })).toEqual({ docId: ID, docNumber: 'JV-1', amount: '500000.00' });
+  });
+
   it('leaves out what is not there instead of guessing', () => {
     expect(postedFacts('pay_record', {}, 201, { id: ID, amount: 'dua juta' })).toEqual({ docId: ID });
     expect(postedFacts('je_create', {}, 201, { id: ID, items: [{ debit: 5 }, {}] })).toEqual({ docId: ID });
