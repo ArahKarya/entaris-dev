@@ -379,6 +379,7 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
             </Field>
             <Field label={t('page.form.minAmount')} required error={amountError}>
               <NumberInput
+                step="0.01"
                 min={0}
                 inputMode="decimal"
                 value={minAmount}

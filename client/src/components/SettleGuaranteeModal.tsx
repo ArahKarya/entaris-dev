@@ -145,7 +145,7 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
 
             <div className="grid gap-2">
               <Field label={t('settleGuaranteeModal.returnAmount')}>
-                <NumberInput min={0} value={returnAmount || ''} onChange={(e) => setReturnAmount(Number(e.target.value) || 0)}
+                <NumberInput step="0.01" min={0} value={returnAmount || ''} onChange={(e) => setReturnAmount(Number(e.target.value) || 0)}
                   className="h-10 text-right tabular-nums md:h-9" placeholder="0" />
               </Field>
               <Button type="button" variant="link" size="sm" className="justify-self-end text-xs" onClick={setReturnMax}>
@@ -169,7 +169,7 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
 
             <div className="grid gap-2">
               <Field label={t('settleGuaranteeModal.forfeitAmount')}>
-                <NumberInput min={0} value={forfeitAmount || ''} onChange={(e) => setForfeitAmount(Number(e.target.value) || 0)}
+                <NumberInput step="0.01" min={0} value={forfeitAmount || ''} onChange={(e) => setForfeitAmount(Number(e.target.value) || 0)}
                   className="h-10 text-right tabular-nums md:h-9" placeholder="0" />
               </Field>
               <Button type="button" variant="link" size="sm" className="justify-self-end text-xs" onClick={setForfeitRest}>

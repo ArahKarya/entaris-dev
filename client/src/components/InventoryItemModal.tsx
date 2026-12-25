@@ -170,6 +170,7 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
               hint={t('inventoryItemModal.hints.minimumStock')}
             >
               <NumberInput
+                step="0.001"
                 min={0}
                 value={form.minimumStock}
                 onChange={e => setForm(f => ({ ...f, minimumStock: Number(e.target.value) }))}

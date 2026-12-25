@@ -608,6 +608,7 @@ const SalesInvoiceModal: React.FC<{
                     placeholder={t('salesInvoiceModal.deductionLabelPlaceholder')}
                   />
                   <NumberInput
+                    step="0.01"
                     aria-label={t('salesInvoiceModal.deductionValueAria')}
                     value={potongan || ''}
                     onChange={(e) => setPotongan(Math.max(0, Number(e.target.value)))}
@@ -624,6 +625,7 @@ const SalesInvoiceModal: React.FC<{
                     placeholder={t('salesInvoiceModal.extraChargeLabelPlaceholder')}
                   />
                   <NumberInput
+                    step="0.01"
                     aria-label={t('salesInvoiceModal.extraChargeValueAria')}
                     value={biayaLain || ''}
                     onChange={(e) => setBiayaLain(Math.max(0, Number(e.target.value)))}

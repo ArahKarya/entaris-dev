@@ -300,7 +300,7 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
         <Button variant="outline" onClick={onBack}>{t('opnameDraft.actions.back')}</Button>
         {editable && (
           <>
-            <Button variant="outline" onClick={() => void handleSave()} loading={busy === 'save'} disabled={busy !== null || !validDate || !stock}>
+            <Button variant="outline" data-saves onClick={() => void handleSave()} loading={busy === 'save'} disabled={busy !== null || !validDate || !stock}>
               {t('opnameDraft.actions.save')}
             </Button>
             <Button onClick={() => void handlePost()} loading={busy === 'post'} disabled={busy !== null || !validDate || !stock}>

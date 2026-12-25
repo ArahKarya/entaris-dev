@@ -160,7 +160,7 @@ describe('PurchaseReturnModal', () => {
       resubmit: { requestId: 'req-1', draft: { kind: 'invoice', sourceId: 'pi-1', date: '2026-11-18', reason: 'basah', notes: 'n1', qty: { 'pii-1': '500' } } },
     });
     const input = await qtyInput();
-    expect(input).toHaveValue(500);
+    expect(input).toHaveValue('500');
     expect(screen.getByRole('textbox', { name: 'Alasan' })).toHaveValue('basah');
 
     fireEvent.change(input, { target: { value: '400' } });

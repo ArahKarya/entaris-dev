@@ -257,7 +257,7 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
             <Button variant="outline" onClick={onClose} disabled={dispose.isPending}>
               {t('disposeAssetDialog.cancel')}
             </Button>
-            <Button variant="danger" onClick={submit} loading={dispose.isPending} disabled={!upToDate}>
+            <Button variant="danger" data-saves onClick={submit} loading={dispose.isPending} disabled={!upToDate}>
               {t('disposeAssetDialog.submit')}
             </Button>
           </DialogFooter>

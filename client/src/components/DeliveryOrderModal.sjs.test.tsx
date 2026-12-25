@@ -79,11 +79,11 @@ describe('DeliveryOrderModal — centang Surat Jalan Sementara', () => {
     expect(screen.getByDisplayValue('Pak Penerima')).toBeInTheDocument();
     const table = screen.getByRole('table');
     expect(within(table).getAllByRole('row').length - 1).toBe(2); // header + 2 baris SJS
-    expect(within(table).getByDisplayValue('1500.5')).toBeInTheDocument();
+    expect(within(table).getByDisplayValue('1.500,5')).toBeInTheDocument();
     expect(within(table).getByDisplayValue('200')).toBeInTheDocument();
 
     fireEvent.click(box);
-    await waitFor(() => expect(within(screen.getByRole('table')).queryByDisplayValue('1500.5')).not.toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByRole('table')).queryByDisplayValue('1.500,5')).not.toBeInTheDocument());
     expect(within(screen.getByRole('table')).getAllByRole('row').length - 1).toBe(1); // satu baris kosong tersisa
   });
 

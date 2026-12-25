@@ -270,6 +270,7 @@ export function InvoiceLineEditor({
                   <>
                     <Cell label={t('lineEditor.truckWeight')} htmlFor={`pi-truk-${k}`}>
                       <NumberInput
+                        step="0.001"
                         id={`pi-truk-${k}`}
                         inputMode="decimal"
                         value={item.timbanganTruk || ''}
@@ -280,6 +281,7 @@ export function InvoiceLineEditor({
                     </Cell>
                     <Cell label={t('lineEditor.refraction')} htmlFor={`pi-ref-${k}`}>
                       <NumberInput
+                        step="0.001"
                         id={`pi-ref-${k}`}
                         inputMode="decimal"
                         value={item.refaksi || ''}
@@ -294,6 +296,7 @@ export function InvoiceLineEditor({
                 )}
                 <Cell label={isService ? t('lineEditor.quantityRequired') : t('lineEditor.receivedKgRequired')} htmlFor={`pi-qty-${k}`}>
                   <NumberInput
+                    step="0.001"
                     id={`pi-qty-${k}`}
                     inputMode="decimal"
                     value={item.timbanganDiterima || ''}
@@ -304,6 +307,7 @@ export function InvoiceLineEditor({
                 </Cell>
                 <Cell label={isService ? t('lineEditor.unitPriceRequired') : t('lineEditor.unitPriceKgRequired')} htmlFor={`pi-rate-${k}`}>
                   <NumberInput
+                    step="0.01"
                     id={`pi-rate-${k}`}
                     aria-label={t('lineEditor.unitPriceRow', { n })}
                     inputMode="decimal"
@@ -315,6 +319,7 @@ export function InvoiceLineEditor({
                 </Cell>
                 <Cell label={t('lineEditor.vatPct')} htmlFor={`pi-ppn-${k}`}>
                   <NumberInput
+                    step="0.01"
                     id={`pi-ppn-${k}`}
                     inputMode="decimal"
                     value={item.taxPct || ''}
@@ -326,6 +331,7 @@ export function InvoiceLineEditor({
                 </Cell>
                 <Cell label={t('lineEditor.pphPct')} htmlFor={`pi-pph-${k}`}>
                   <NumberInput
+                    step="0.01"
                     id={`pi-pph-${k}`}
                     inputMode="decimal"
                     value={item.pphPct || ''}
@@ -337,6 +343,7 @@ export function InvoiceLineEditor({
                 </Cell>
                 <Cell label={t('lineEditor.deduction')} htmlFor={`pi-pot-${k}`}>
                   <NumberInput
+                    step="0.01"
                     id={`pi-pot-${k}`}
                     inputMode="decimal"
                     value={item.potonganItem || ''}

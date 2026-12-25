@@ -110,6 +110,7 @@ export function OffsetInvoicePicker({ side, partyId, date, value, onChange }: Pr
           </div>
           <div className="flex items-center gap-1">
             <NumberInput
+              step="0.01"
               min={0}
               max={inv.outstanding}
               inputMode="decimal"

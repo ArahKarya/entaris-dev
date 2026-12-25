@@ -286,7 +286,7 @@ function SettlementBody({ pr }: { pr: PaymentRequestDetail }) {
         <Button type="button" variant="outline" onClick={() => navigate(detailUrl)}>
           {t('paymentRequestSettlement.footer.cancel')}
         </Button>
-        <Button type="button" variant="secondary" onClick={() => onSave(false)} loading={save.isPending && save.variables === false}>
+        <Button type="button" variant="secondary" data-saves onClick={() => onSave(false)} loading={save.isPending && save.variables === false}>
           <Save aria-hidden />
           {t('paymentRequestSettlement.footer.saveDraft')}
         </Button>

@@ -118,7 +118,7 @@ describe('stock count drafts', () => {
     press('Kembali');
 
     fireEvent.click(await screen.findByRole('button', { name: 'DSO-262603-0001' }));
-    expect((await cell('Gabah Kering Panen')).value).toBe('9990.5');
+    expect((await cell('Gabah Kering Panen')).value).toBe('9.990,5');
     expect((await cell('Beras')).value).toBe('0');
     expect(screen.getByLabelText(/Catatan/)).toHaveValue('rak depan');
 
@@ -152,7 +152,7 @@ describe('stock count drafts', () => {
     openDraft();
     await screen.findByText(/Stok sistem sekarang 9.000/);
     press('Hitung ulang Gabah Kering Panen');
-    expect(await cell('Gabah Kering Panen')).toHaveValue(null);
+    expect(await cell('Gabah Kering Panen')).toHaveValue('');
     expect(await cell('Gabah Kering Panen')).toHaveFocus();
     press('Posting');
     expect(api.post).not.toHaveBeenCalled();
@@ -178,7 +178,7 @@ describe('stock count drafts', () => {
     stored = { ...stored!, versi: 5, lines: [{ itemId: 'gkp', actualStock: 9970, expectedSystemStock: 10000, diubahOleh: 'Budi' }, { itemId: 'brs', actualStock: 498, expectedSystemStock: 500 }] };
     press('Posting');
     expect(await screen.findByText('Budi mengubah baris ini menjadi 9.970. Isian Anda menggantikannya saat disimpan.')).toBeInTheDocument();
-    expect([(await cell('Gabah Kering Panen')).value, (await cell('Beras')).value]).toEqual(['9980', '498']);
+    expect([(await cell('Gabah Kering Panen')).value, (await cell('Beras')).value]).toEqual(['9.980', '498']);
     expect(posts()).toEqual([]);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Simpan Draf' })).toBeEnabled());
     press('Simpan Draf');

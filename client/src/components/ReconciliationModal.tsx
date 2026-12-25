@@ -131,6 +131,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
         </Field>
         <Field label={t('reconciliationModal.statementBalance')} required>
           <NumberInput
+            step="0.01"
             value={statementBalance}
             onChange={(e) => setStatementBalance(e.target.value)}
             placeholder="0"
@@ -170,6 +171,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
                 </Field>
                 <Field label={t('reconciliationModal.items.amount', { n: idx + 1 })} hideLabel>
                   <NumberInput
+                    step="0.01"
                     value={item.statementAmount}
                     onChange={(e) => handleItemChange(idx, 'statementAmount', e.target.value)}
                     placeholder={t('reconciliationModal.items.amountPlaceholder')}

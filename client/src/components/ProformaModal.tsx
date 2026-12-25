@@ -434,7 +434,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
                         )}
                       </Field>
                       <Field label={t('proformaModal.items.qty')} className="col-span-4 md:col-span-2">
-                        <NumberInput min={0} value={it.quantity || ''} className={compactNum}
+                        <NumberInput step="0.001" min={0} value={it.quantity || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value) || 0)} />
                       </Field>
                       <Field label={t('proformaModal.items.unit')} className="col-span-4 md:col-span-2">
@@ -448,22 +448,22 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
                         )}
                       </Field>
                       <Field label={t('proformaModal.items.rate')} className="col-span-4 md:col-span-3">
-                        <NumberInput min={0} value={it.rate || ''} className={compactNum}
+                        <NumberInput step="0.01" min={0} value={it.rate || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'rate', Number(e.target.value) || 0)} />
                       </Field>
                     </div>
 
                     <div className="grid grid-cols-12 gap-2">
                       <Field label={t('proformaModal.items.discountPct')} className="col-span-4 md:col-span-2">
-                        <NumberInput min={0} max={100} value={it.discount || ''} className={compactNum}
+                        <NumberInput step="0.01" min={0} max={100} value={it.discount || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'discount', Math.min(100, Number(e.target.value) || 0))} />
                       </Field>
                       <Field label={t('proformaModal.items.vatPct')} className="col-span-4 md:col-span-2">
-                        <NumberInput min={0} max={100} value={it.taxPct || ''} className={compactNum}
+                        <NumberInput step="0.01" min={0} max={100} value={it.taxPct || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'taxPct', Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
                       </Field>
                       <Field label={t('proformaModal.items.pphPct')} className="col-span-4 md:col-span-2">
-                        <NumberInput min={0} max={100} value={it.pphPct || ''} className={compactNum}
+                        <NumberInput step="0.01" min={0} max={100} value={it.pphPct || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'pphPct', Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
                       </Field>
                       <div className="col-span-12 flex items-end justify-end text-right md:col-span-6">
@@ -482,7 +482,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
                 </Field>
                 <Field label={t('proformaModal.fields.requestedAmount')} hint={t('proformaModal.hints.requestedAmount')}>
                   {(c) => (
-                    <NumberInput id={c.id} min={0} value={requestedAmount || ''}
+                    <NumberInput step="0.01" id={c.id} min={0} value={requestedAmount || ''}
                       onChange={(e) => setRequestedAmount(Number(e.target.value) || 0)} className={compactNum} />
                   )}
                 </Field>
@@ -505,13 +505,13 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
                 <div className="flex items-center gap-2">
                   <Input aria-label={t('proformaModal.summary.discountLabelAria')} value={labelPotongan} onChange={(e) => setLabelPotongan(e.target.value)}
                     className="flex-1 text-sm" />
-                  <NumberInput aria-label={t('proformaModal.summary.discountValueAria')} min={0} value={potongan || ''} onChange={(e) => setPotongan(Number(e.target.value) || 0)}
+                  <NumberInput step="0.01" aria-label={t('proformaModal.summary.discountValueAria')} min={0} value={potongan || ''} onChange={(e) => setPotongan(Number(e.target.value) || 0)}
                     className={`${compactNum} w-32`} />
                 </div>
                 <div className="flex items-center gap-2">
                   <Input aria-label={t('proformaModal.summary.otherCostLabelAria')} value={labelBiaya} onChange={(e) => setLabelBiaya(e.target.value)}
                     className="flex-1 text-sm" />
-                  <NumberInput aria-label={t('proformaModal.summary.otherCostValueAria')} value={biayaLain || ''} onChange={(e) => setBiayaLain(Number(e.target.value) || 0)}
+                  <NumberInput step="0.01" aria-label={t('proformaModal.summary.otherCostValueAria')} value={biayaLain || ''} onChange={(e) => setBiayaLain(Number(e.target.value) || 0)}
                     className={`${compactNum} w-32`} />
                 </div>
                 <div className="flex justify-between border-t border-border pt-2 font-bold">

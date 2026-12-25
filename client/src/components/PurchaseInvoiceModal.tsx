@@ -619,6 +619,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
               <dd className="flex shrink-0 items-center gap-1">
                 <span className="text-xs text-muted-foreground" aria-hidden>{biayaLain < 0 ? '−' : '+'}</span>
                 <NumberInput
+                  step="0.01"
                   id="pi-biaya-lain"
                   inputMode="decimal"
                   value={biayaLain || ''}

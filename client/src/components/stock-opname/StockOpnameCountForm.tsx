@@ -253,7 +253,7 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
         <Button variant="outline" onClick={onBack}>
           {t('stockOpnameCountForm.actions.cancel')}
         </Button>
-        <Button variant="outline" onClick={handleSaveDraft} loading={busy === 'draft'} disabled={busy !== null || !warehouseId || !validDate}>
+        <Button variant="outline" data-saves onClick={handleSaveDraft} loading={busy === 'draft'} disabled={busy !== null || !warehouseId || !validDate}>
           {t('opnameDraft.actions.save')}
         </Button>
         <Button onClick={handleSubmit} loading={submitting} disabled={busy !== null || !warehouseId || !validDate}>

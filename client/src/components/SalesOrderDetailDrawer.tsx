@@ -442,7 +442,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
                             {(c) => <DateInput id={c.id} value={dpDate} onChange={setDpDate} />}
                           </Field>
                           <Field label={t('salesOrderDetailDrawer.deposit.amount')}>
-                            <NumberInput value={dpAmount} onChange={(e) => setDpAmount(Number(e.target.value))} className={numberInputClass} min={0} />
+                            <NumberInput step="0.01" value={dpAmount} onChange={(e) => setDpAmount(Number(e.target.value))} className={numberInputClass} min={0} />
                           </Field>
                         </div>
                         <Field label={t('salesOrderDetailDrawer.deposit.account')}>

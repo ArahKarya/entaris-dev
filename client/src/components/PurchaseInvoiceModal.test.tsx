@@ -157,7 +157,7 @@ describe('PurchaseInvoiceModal — tagihan bertahap (E5-R12)', () => {
 
   it('memuat sisa sebagai qty dan mengirim tagihan penutup secara default', async () => {
     await pickReceipt();
-    expect(screen.getByLabelText('Diterima (kg) *')).toHaveValue(400);
+    expect(screen.getByLabelText('Diterima (kg) *')).toHaveValue('400');
     expect(screen.getByText('Sisa belum ditagih: 400 Kg')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Tagihan penutup/ })).toBeChecked();
     await waitFor(() => expect(saveButton()).toBeEnabled());
@@ -195,9 +195,9 @@ describe('PurchaseInvoiceModal — tagihan bertahap (E5-R12)', () => {
   it('beralih ke bertahap menghapus refaksi; refaksi hanya di tagihan penutup', async () => {
     await pickReceipt();
     fireEvent.change(screen.getByLabelText('Refaksi (kg)'), { target: { value: '20' } });
-    expect(screen.getByLabelText('Diterima (kg) *')).toHaveValue(400);
+    expect(screen.getByLabelText('Diterima (kg) *')).toHaveValue('400');
     fireEvent.click(screen.getByRole('radio', { name: /Tagihan bertahap/ }));
-    expect(screen.getByLabelText('Refaksi (kg)')).toHaveValue(null);
+    expect(screen.getByLabelText('Refaksi (kg)')).toHaveValue('');
     expect(screen.getByLabelText('Refaksi (kg)')).toBeDisabled();
   });
 });

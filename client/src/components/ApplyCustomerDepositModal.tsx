@@ -175,6 +175,7 @@ const ApplyCustomerDepositModal: React.FC<ApplyCustomerDepositModalProps> = ({
                     </Field>
                     <Field label={t('applyCustomerDepositModal.amount')} required>
                       <NumberInput
+                        step="0.01"
                         value={amount}
                         onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
                         placeholder="0"

@@ -627,6 +627,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                         </td>
                         <td className="px-3 py-3">
                           <NumberInput
+                            step="0.001"
                             aria-label={t('deliveryOrderModal.rows.qty', { row: idx + 1 })}
                             value={item.quantity}
                             onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value))}

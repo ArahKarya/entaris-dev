@@ -166,6 +166,7 @@ const TransferModal: React.FC<TransferModalProps> = ({ isOpen, onClose }) => {
 
       <Field label={t('transferModal.fields.amount')}>
         <NumberInput
+          step="0.01"
           value={amount}
           onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
           placeholder="0"

@@ -2,6 +2,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DateInput } from '@/components/shared';
 import { TRAVEL_CATEGORIES, TRAVEL_CATEGORY_LABEL, formatMoney, type TravelCategory } from './payment-request';
@@ -131,11 +132,9 @@ export function TravelLinesEditor({
                       <span aria-hidden className="pb-2 text-muted-foreground">×</span>
                       <label className="grid w-20 gap-1 text-xs text-muted-foreground">
                         {labels.qty}
-                        <Input
-                          type="number"
+                        <FormNumberInput
                           min={0}
-                          step={1}
-                          inputMode="decimal"
+                          step="0.01"
                           className="num text-right"
                           aria-label={t('travelLinesEditor.rowField', { label: labels.qty, n: i + 1 })}
                           value={l.quantity ?? ''}

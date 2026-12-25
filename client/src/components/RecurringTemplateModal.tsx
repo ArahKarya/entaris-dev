@@ -239,6 +239,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
               {monthly && (
                 <Field label={t('recurringTemplateModal.dayOfMonth')}>
                   <NumberInput
+                    step={1}
                     min={1}
                     max={31}
                     value={dayOfMonth}
@@ -323,6 +324,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
                         </Select>
                       </div>
                       <NumberInput
+                        step="0.01"
                         min={0}
                         value={line.debit || ''}
                         onChange={(e) => updateLine(idx, 'debit', parseFloat(e.target.value) || 0)}
@@ -331,6 +333,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
                         aria-label={t('recurringTemplateModal.journal.debitRow', { n: idx + 1 })}
                       />
                       <NumberInput
+                        step="0.01"
                         min={0}
                         value={line.credit || ''}
                         onChange={(e) => updateLine(idx, 'credit', parseFloat(e.target.value) || 0)}

@@ -309,6 +309,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                         </td>
                         <td className="px-3 py-2">
                           <NumberInput
+                            step="0.01"
                             aria-label={t('salesOrderModal.table.rateRow', { row: idx + 1 })}
                             value={it.rate}
                             onChange={(e) => updateItem(it.id, { rate: Number(e.target.value) })}
@@ -318,6 +319,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                         </td>
                         <td className="px-3 py-2">
                           <NumberInput
+                            step="0.01"
                             aria-label={t('salesOrderModal.table.discountRow', { row: idx + 1 })}
                             value={it.discount}
                             onChange={(e) => updateItem(it.id, { discount: Number(e.target.value) })}
@@ -357,13 +359,13 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="grid gap-3 sm:grid-cols-3 md:grid-cols-1">
                 <Field label={t('salesOrderModal.fields.discountAmount')}>
-                  <NumberInput value={potongan} onChange={num(setPotongan)} className={numberInputClass} min={0} />
+                  <NumberInput step="0.01" value={potongan} onChange={num(setPotongan)} className={numberInputClass} min={0} />
                 </Field>
                 <Field label={t('salesOrderModal.fields.taxPct')}>
-                  <NumberInput value={taxPct} onChange={num(setTaxPct)} className={numberInputClass} min={0} max={100} />
+                  <NumberInput step="0.01" value={taxPct} onChange={num(setTaxPct)} className={numberInputClass} min={0} max={100} />
                 </Field>
                 <Field label={t('salesOrderModal.fields.otherCosts')}>
-                  <NumberInput value={biayaLain} onChange={num(setBiayaLain)} className={numberInputClass} />
+                  <NumberInput step="0.01" value={biayaLain} onChange={num(setBiayaLain)} className={numberInputClass} />
                 </Field>
               </div>
               <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-3">

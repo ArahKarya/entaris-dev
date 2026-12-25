@@ -465,7 +465,7 @@ export const CashBookDraftReview = () => {
               {t('cashBookDraftReview.footer.discard')}
               <span className="hidden sm:inline">&nbsp;{t('cashBookDraftReview.footer.discardSuffix')}</span>
             </Button>
-            <Button variant="outline" className="px-3 sm:px-4" onClick={() => save.mutate()} loading={save.isPending} disabled={!dirty}>
+            <Button variant="outline" data-saves className="px-3 sm:px-4" onClick={() => save.mutate()} loading={save.isPending} disabled={!dirty}>
               <Save aria-hidden />
               {t('cashBookDraftReview.footer.save')}
               <span className="hidden sm:inline">&nbsp;{t('cashBookDraftReview.footer.saveSuffix')}</span>

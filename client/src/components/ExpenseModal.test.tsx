@@ -95,6 +95,28 @@ describe('ExpenseModal', () => {
     expect(body.narration).not.toContain(supplier.name);
   });
 
+  it('posts the amount as it is written, and nothing while it cannot be read', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><ExpenseModal isOpen onClose={vi.fn()} /></QueryClientProvider>);
+
+    const debit = await screen.findByLabelText(tf('expenseModal.debitPlaceholder'));
+    await waitFor(() => expect(debit.querySelectorAll('option').length).toBeGreaterThan(1));
+    fireEvent.change(debit, { target: { value: 'exp' } });
+    fireEvent.change(screen.getByLabelText(tf('expenseModal.creditPlaceholder')), { target: { value: 'cash' } });
+    const amount = screen.getByPlaceholderText('0');
+    const submit = () => fireEvent.click(screen.getByRole('button', { name: tf('expenseModal.submit') }));
+
+    fireEvent.change(amount, { target: { value: '250,000' } });
+    submit();
+    expect(post).not.toHaveBeenCalled();
+    expect(amount).toHaveAccessibleDescription(/bisa dibaca dengan dua cara/);
+
+    fireEvent.change(amount, { target: { value: '250.000.000' } });
+    submit();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1].items[0]).toMatchObject({ debit: 250000000 });
+  });
+
   it('shows the register warnings of the posted journal', async () => {
     const warning = 'Akun 1.7.3 Akumulasi Penyusutan Mesin harus sama dengan register Aset Tetap';
     post.mockResolvedValue({ data: { id: 'je-1', warnings: [warning] } });

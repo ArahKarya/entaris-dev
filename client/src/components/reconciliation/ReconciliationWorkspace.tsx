@@ -14,6 +14,7 @@ import { formatDate, formatRupiah, toNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ConfirmDialog, DateInput, EmptyState, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
 import { ReconciliationSummary } from './ReconciliationSummary';
@@ -371,10 +372,9 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
                   <label htmlFor={`${formId}-amount-${idx}`} className="sr-only">
                     {t('reconciliationWorkspace.bank.amountRp')}
                   </label>
-                  <Input
+                  <FormNumberInput
+                    step="0.01"
                     id={`${formId}-amount-${idx}`}
-                    type="number"
-                    inputMode="decimal"
                     value={item.amount}
                     onChange={(e) => updateRow(idx, { amount: e.target.value })}
                     placeholder={t('reconciliationWorkspace.columns.amount')}

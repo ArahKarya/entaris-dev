@@ -834,6 +834,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               <Button
                 type="button"
                 variant="outline"
+                data-saves
                 disabled={isSubmitting}
                 onClick={(e) => handleSubmit(e as unknown as React.FormEvent, true)}
               >

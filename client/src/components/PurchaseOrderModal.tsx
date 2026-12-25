@@ -317,6 +317,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
           <Button
             type="button"
             variant="secondary"
+            data-saves
             className="h-11 sm:h-9"
             onClick={() => handleSave('draft')}
             disabled={mutation.isPending}

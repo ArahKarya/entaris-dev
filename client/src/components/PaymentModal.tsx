@@ -598,6 +598,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
           : undefined}
       >
         <NumberInput
+          step="0.01"
           value={amount}
           onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
           placeholder="0"
@@ -648,6 +649,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
                 </div>
                 <div className="sm:col-span-3">
                   <NumberInput
+                    step="0.01"
                     aria-label={t('paymentModal.split.rowAmount', { n })}
                     value={sp.amount}
                     onChange={(e) => updateSplit(idx, { amount: e.target.value === '' ? '' : Number(e.target.value) })}
