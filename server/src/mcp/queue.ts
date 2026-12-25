@@ -18,7 +18,7 @@ import { redactForStorage } from '../utils/redact';
 import { toolShape } from './args';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
-import { findTwinInTx, waitsUntil } from './requestAge';
+import { findHeldRequests, findTwinInTx, waitsUntil } from './requestAge';
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType, approvalIdempotencyKey, CONFIRM_SELF, CONFIRM_SELF_HOURS } from './constants';
@@ -116,6 +116,8 @@ export interface QueuedCall {
   sameAs?: Date;
   /** When an identical request was made that has been approved since. */
   approvedTwin?: Date;
+  /** An identical request that nobody can approve now, so it did not answer for this call. */
+  heldTwin?: { id: string; at: Date };
 }
 
 export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
@@ -151,17 +153,19 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
     mcpChannel: input.channel ?? undefined, mcpRef: input.ref?.slice(0, 200),
   };
   const { replaces } = input;
-  const { req, twin } = await prisma.$transaction(async (tx) => {
+  const mayRepeat = !input.intendedTwin && !expiresAt;
+  const held = mayRepeat ? await findHeldRequests({ requestedBy: input.actor.id, documentType, tokenId: input.tokenId, now }) : [];
+  const { req, twin, heldTwin } = await prisma.$transaction(async (tx) => {
     // One that waits for the person's own press is only warned about (retry.warningFor).
-    const found = input.intendedTwin || expiresAt ? null : await findTwinInTx(tx, {
-      requestedBy: input.actor.id, documentType, args: input.args, contentHash, scheduledBy: await scheduleMaker(tx, session), replaces, heldBy, now,
-    });
+    const { twin: found, heldTwin } = mayRepeat ? await findTwinInTx(tx, {
+      requestedBy: input.actor.id, documentType, args: input.args, contentHash, scheduledBy: await scheduleMaker(tx, session), replaces, held, heldBy, now,
+    }) : { twin: null, heldTwin: null };
     const answers = !!found && found.status !== 'Approved';
     if (replaces) await closeReplacedInTx(tx, session, replaces, { resent: answers });
     if (answers) {
       // Refused at the limit of batas_pending like any other call: nothing about that option changes.
       await requestOriginInTx(tx, session, input.actor.id);
-      return { req: null, twin: found };
+      return { req: null, twin: found, heldTwin };
     }
     const made = await tx.approvalRequest.create({
       data: {
@@ -178,7 +182,7 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
         ...(await requestOriginInTx(tx, session, input.actor.id)),
       },
     });
-    return { req: made, twin: found };
+    return { req: made, twin: found, heldTwin };
   });
   if (!req) {
     const { [HUMAN_ONLY_FIELD]: waitsFor, expiresAt: end, confirm: asked } = twin!.payload as unknown as QueuedToolPayload;
@@ -205,7 +209,7 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
     message: `${[asked, messageLines(digest)].filter(Boolean).join('\n')}${footer}`,
     groupMessage: `${asked}${footer}`,
   });
-  return { approvalId: req.id, confirm, ...(heldBy ? { heldBy } : {}), waitsUntil: payload.expiresAt, ...(twin ? { approvedTwin: twin.createdAt } : {}) };
+  return { approvalId: req.id, confirm, ...(heldBy ? { heldBy } : {}), waitsUntil: payload.expiresAt, ...(twin ? { approvedTwin: twin.createdAt } : {}), ...(heldTwin ? { heldTwin: { id: heldTwin.id, at: heldTwin.createdAt } } : {}) };
 }
 
 const heldAfterUncertain = (heldBy: AiraSwitchKey): string => `Belum dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES[heldBy].name}", dan panggilan sebelumnya ke tool ini hasilnya belum pasti. `

@@ -208,6 +208,9 @@ export const sameRequestMessage = (at: Date): string => `Tidak diajukan lagi: pe
 /** Warning on a request identical to one that was approved a moment ago. */
 export const approvedTwinWarning = (at: Date): string => `Sama persis dengan permintaan pukul ${clock(at)} yang sudah disetujui. Bila ini pengulangan, tarik yang baru ini dengan appr_withdraw, dan beri tahu pengguna.`;
 
+/** Warning on a request identical to one that nobody can approve now (mcp/requestAge.findHeldRequests). */
+export const heldTwinWarning = ({ id, at }: { id: string; at: Date }): string => `Permintaan yang sama persis pukul ${clock(at)} (approvalId ${id}) tertahan karena token atau sambungannya sudah tidak berlaku, jadi yang ini diajukan tersendiri. Tarik yang lama dengan appr_withdraw, supaya tidak dijalankan dua kali.`;
+
 /** Warning on a call that runs, or waits for its person's press, although an earlier one deserves a look. */
 export function warningFor({ otherUnknown, twin, pressTwin }: EarlierCalls, readTool: string): string | undefined {
   const parts = [

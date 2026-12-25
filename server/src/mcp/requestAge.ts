@@ -2,8 +2,10 @@
 // just made (plan step 13, PR-13.N2). Neither concerns a call that runs at once or an approval of a document.
 
 import type { ApprovalRequest, Prisma } from '@prisma/client';
-import { AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK } from './constants';
+import { prisma } from '../lib/prisma';
 import { HUMAN_ONLY_FIELD } from '../services/approvalAuthority';
+import { AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK } from './constants';
+import { readOriginStates } from './originState';
 
 export const REQUEST_DAYS = 7;
 
@@ -31,23 +33,49 @@ export interface TwinQuery {
   scheduledBy: string | null;
   /** The request the call takes the place of is no twin of it. */
   replaces?: string;
+  /** Ids nobody can approve now (findHeldRequests): they do not answer. */
+  held: readonly string[];
   /** Only a person may decide the new request: one an agent may decide does not stand in for it. */
   heldBy?: string;
   now: Date;
+}
+
+const twinsSince = (now: Date): Date => new Date(now.getTime() - TWIN_MINUTES * 60_000);
+
+/**
+ * The person's waiting requests of the last minutes to this tool that came through another token and
+ * cannot be approved now, for instance because that token was revoked (mcp/originState.ts). Read before
+ * the transaction of findTwinInTx: it takes connections of its own.
+ */
+export async function findHeldRequests(q: Pick<TwinQuery, 'requestedBy' | 'documentType' | 'now'> & { tokenId?: string }): Promise<string[]> {
+  const waiting = await prisma.approvalRequest.findMany({
+    where: { requestedBy: q.requestedBy, documentType: q.documentType, status: 'Pending', confirmMode: null, createdAt: { gte: twinsSince(q.now) } },
+  });
+  const others = waiting.filter((r) => r.mcpTokenId !== (q.tokenId ?? null));
+  if (others.length === 0) return [];
+  const stateOf = await readOriginStates(others);
+  return others.map((r) => r.id).filter((id) => stateOf(id).originHeld);
+}
+
+export interface Twins {
+  /** Answers for the call, or was approved a moment ago. */
+  twin: ApprovalRequest | null;
+  /** Identical too, but one of `held`. */
+  heldTwin: ApprovalRequest | null;
 }
 
 /**
  * The person's identical request of the last minutes that may still take effect, or did. Concurrent
  * calls take turns here until their transaction ends, so of two at once the second finds the first.
  */
-export async function findTwinInTx(tx: Prisma.TransactionClient, q: TwinQuery): Promise<ApprovalRequest | null> {
+export async function findTwinInTx(tx: Prisma.TransactionClient, q: TwinQuery): Promise<Twins> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('aira_twin_request'), hashtext(${`${q.requestedBy}:${q.documentType}`}))`;
   const twins = await tx.approvalRequest.findMany({
     where: {
       requestedBy: q.requestedBy, documentType: q.documentType, scheduledBy: q.scheduledBy, contentHash: q.contentHash,
       confirmMode: null, // one its person presses does not stand in for one somebody else decides
       status: { in: ['Pending', AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, 'Approved'] },
-      createdAt: { gte: new Date(q.now.getTime() - TWIN_MINUTES * 60_000) },
+      createdAt: { gte: twinsSince(q.now) },
       payload: { path: ['args'], equals: q.args as Prisma.InputJsonObject },
       ...(q.replaces ? { id: { not: q.replaces } } : {}),
       ...(q.heldBy ? { AND: [{ payload: { path: [HUMAN_ONLY_FIELD], equals: q.heldBy } }] } : {}),
@@ -55,5 +83,9 @@ export async function findTwinInTx(tx: Prisma.TransactionClient, q: TwinQuery): 
     orderBy: { createdAt: 'desc' },
   });
   // One that still waits says more than one that was approved.
-  return twins.find((t) => t.status !== 'Approved') ?? twins[0] ?? null;
+  const usable = twins.filter((t) => !q.held.includes(t.id));
+  return {
+    twin: usable.find((t) => t.status !== 'Approved') ?? usable[0] ?? null,
+    heldTwin: twins.find((t) => q.held.includes(t.id)) ?? null,
+  };
 }

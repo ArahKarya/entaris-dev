@@ -331,6 +331,33 @@ d('The same request twice', () => {
   }), 60_000);
 });
 
+d('An identical request that nobody can approve any more', () => {
+  const guard = (c: World) => c.tx.airaSwitch.create({ data: { key: 'tahan_antrean_dicabut', kind: 'pengaman', enabled: true } });
+  const revoke = async (c: World) => expect((await mcp.api(c.approver, 'POST', `/ai/mcp/tokens/${c.token.id}/revoke`)).status).toBe(200);
+
+  it('does not answer for a call through a new token, which waits on its own with a warning', withWorld(standard, async (c) => {
+    await guard(c);
+    const held = (await receive(c, 100)).approvalId;
+    await revoke(c);
+    expect((await decide(c, held)).body).toMatchObject({ code: 'AIRA_REQUEST_HELD' });
+    const renewed = { ...c, token: await mcpToken(c.person) };
+    const mine = await receive(renewed, 100);
+    expect(mine).toMatchObject({ ok: true, status: 'pending_approval', peringatan: expect.stringContaining(held) });
+    expect(mine).not.toHaveProperty('sudah_diajukan');
+    expect(mine.approvalId).not.toBe(held);
+    // The new one answers for the next repeat, and is the one that can be approved.
+    expect(await receive(renewed, 100)).toMatchObject({ approvalId: mine.approvalId, sudah_diajukan: true });
+    expect((await decide(c, mine.approvalId)).body).toMatchObject({ ok: true });
+    expect(await receipts(c)).toBe(1);
+  }), 90_000);
+
+  it('still answers while it can be approved: with the option off a revoked token is only a warning', withWorld(standard, async (c) => {
+    const first = (await receive(c, 100)).approvalId;
+    await revoke(c);
+    expect(await receive({ ...c, token: await mcpToken(c.person) }, 100)).toMatchObject({ approvalId: first, sudah_diajukan: true });
+  }), 60_000);
+});
+
 d('Expiry after 7 days', () => {
   const later = (iso: string, hours: number) => new Date(new Date(iso).getTime() + hours * 3_600_000);
   const endOf = async (c: World, id: string) => ((await c.tx.approvalRequest.findUniqueOrThrow({ where: { id } })).payload as { expiresAt: string }).expiresAt;

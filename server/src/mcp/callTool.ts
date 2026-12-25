@@ -560,7 +560,8 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
         ...(replaces ? { menggantikan: replaces } : {}),
         ...(q.sameAs ? { sudah_diajukan: true, message: sameRequestMessage(q.sameAs) } : {}),
       });
-      return { result, decision: 'queued', approvalId: q.approvalId, ...(q.approvedTwin ? { warning: approvedTwinWarning(q.approvedTwin) } : {}) };
+      const warning = [q.approvedTwin && approvedTwinWarning(q.approvedTwin), q.heldTwin && heldTwinWarning(q.heldTwin)].filter(Boolean).join(' ');
+      return { result, decision: 'queued', approvalId: q.approvalId, ...(warning ? { warning } : {}) };
     }
 
     if (closedBefore) tookPlace = await closeBeforeRun(ctx, tool.name, replaces);
