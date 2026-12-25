@@ -381,9 +381,19 @@
       "maxTierHint": "Bila diisi, agen lewat token ini tidak melebihi level ini, juga untuk pengguna Langsung.",
       "toolsets": "Toolset",
       "toolsetsAll": "semua",
+      "view": "Daftar tool",
+      "views": {
+        "penuh": "Penuh",
+        "ringkas": "Ringkas (cari dulu, lalu panggil)",
+        "toolset": "Toolset pilihan"
+      },
+      "viewHint": "Hanya tampilan di klien. Hak agen tidak berubah, dan tool yang tidak tampil tetap bisa dipanggil. Klien yang meminta daftar ringkas selalu mendapat yang ringkas.",
+      "viewToolsets": "Toolset yang ditampilkan",
+      "viewToolsetsRequired": "Pilih minimal satu toolset untuk ditampilkan.",
       "dateIncomplete": "Tanggal kedaluwarsa belum lengkap.",
       "onePersonExpiry": "Wajib diisi, paling lama {{days}} hari.",
-      "config": "Konfigurasi klien MCP"
+      "config": "Konfigurasi klien MCP",
+      "configCompact": "Konfigurasi ini meminta daftar ringkas, dan itu menang atas pilihan Penuh pada token. Agar klien menampilkan semua tool, hapus baris X-Entaris-Tools beserta koma di akhir baris sebelumnya."
     }
   },
   "confirm": {

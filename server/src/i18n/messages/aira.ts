@@ -78,7 +78,7 @@ export const AIRA_MESSAGES: MessageDictionary = {
   'Isi salah satu: name (tool), toolset, atau prosedur.': 'Fill in one of: name (tool), toolset, or prosedur (procedure).',
   "Prosedur '{0}' tidak dikenal. Pilihan: {1}.": "Procedure '{0}' is unknown. Options: {1}.",
   "Tool '{0}' tidak ditemukan. Gunakan cari_tool.": "Tool '{0}' not found. Use cari_tool.",
-  "Toolset '{0}' tidak dikenal. Pilihan: {1}.": "Unknown toolset '{0}'. Options: {1}.",
+  "Toolset '{0}' tidak dikenal atau tidak tersedia. Pilihan: {1}.": "Toolset '{0}' is unknown or not available. Options: {1}.",
   "Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.\n\n{0} (via AIRA/{1}) meminta: {2}{3}": "The outcome of an earlier AIRA call to this tool is uncertain. Before approving, check whether the transaction is already recorded.\n\n{0} (via AIRA/{1}) requests: {2}{3}",
   "{0} (via AIRA/{1}) meminta: {2}{3}": "{0} (via AIRA/{1}) requests: {2}{3}",
   "Payload pengajuan AIRA tidak valid.": "Invalid AIRA request payload.",
@@ -169,6 +169,8 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Tidak ada yang digantikan: idempotencyKey ini sudah dipakai, dan panggilan pertamanya tidak bisa menjadi pengganti permintaan itu. Untuk menggantinya, kirim panggilan yang benar dengan idempotencyKey baru.": "Nothing was replaced: this idempotencyKey was already used, and its first call cannot take the place of that request. To replace it, send the right call with a new idempotencyKey.",
   "Permintaan AIRA ini tidak diputus dalam {0} hari, jadi sudah kedaluwarsa dan ditutup tanpa dijalankan. Minta pengajunya mengajukan lagi bila masih diperlukan.": "This AIRA request was not decided within {0} days, so it expired and was closed without running. Ask the requester to submit it again if it is still needed.",
   "Ini dibuat jadwal milik orang lain, jadi hanya jadwal buatan orang itu yang bisa mengubah atau mengajukannya. Jangan membuat salinannya; beri tahu pembuat jadwalnya.": "This was made by a schedule of somebody else, so only a schedule made by that person can change or submit it. Do not make a copy; tell the person who made the schedule.",
+  // list view of a token (13.S3a)
+  "Pilih minimal satu toolset untuk ditampilkan.": "Choose at least one toolset to show.",
   // token limits (13.T1)
   "Token satu orang harus menunjuk tepat satu pengguna.": "A one-person token must name exactly one user.",
   "Token satu orang wajib punya tanggal kedaluwarsa, paling lama {0} hari dari sekarang.": "A one-person token needs an expiry date, at most {0} days from now.",

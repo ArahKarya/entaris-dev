@@ -4255,6 +4255,9 @@ model McpToken {
   /// read | standard | confirm; null = the person's own level
   maxTier            String?      @map("max_tier")
   allowedToolsets    String[]     @default([]) @map("allowed_toolsets")
+  /// what tools/list shows: penuh | ringkas | toolset (then listToolsets); no effect on rights (mcp/listView.ts)
+  listView           String       @default("penuh") @map("list_view")
+  listToolsets       String[]     @default([]) @map("list_toolsets")
   calls              McpCallLog[]
   nonces             McpNonce[]
 

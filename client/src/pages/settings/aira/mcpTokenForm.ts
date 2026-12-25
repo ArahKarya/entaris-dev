@@ -6,6 +6,10 @@ export type TokenKind = 'banyak_orang' | 'satu_orang' | 'jadwal';
 
 const KNOWN_KINDS: readonly string[] = ['banyak_orang', 'satu_orang', 'jadwal'] satisfies TokenKind[];
 
+/** What tools/list shows for a token; it never changes what the agent may do (server: mcp/listView.ts). */
+export const LIST_VIEWS = ['penuh', 'ringkas', 'toolset'] as const;
+export type ListView = (typeof LIST_VIEWS)[number];
+
 export interface McpTokenRow {
   id: string;
   name: string;
@@ -26,6 +30,8 @@ export interface McpTokenRow {
   allowedUsers: { id: string; fullName: string | null }[];
   maxTier: string | null;
   allowedToolsets: string[];
+  listView: ListView;
+  listToolsets: string[];
   /** Old token nobody has limited yet. */
   unlimited: boolean;
   actsAsSuperAdmin: boolean;
@@ -54,13 +60,15 @@ export interface TokenForm {
   people: string[];
   maxTier: string | null;
   toolsets: string[];
+  view: ListView;
+  viewToolsets: string[];
   /** Local day, '' = never. */
   expires: string;
   rate: string;
 }
 
 export const newTokenForm = (): TokenForm => ({
-  name: '', kind: 'banyak_orang', defaultActor: null, allUsers: false, allowPrivileged: false, people: [], maxTier: null, toolsets: [], expires: todayLocal(TOKEN_DAYS.banyak_orang), rate: '120',
+  name: '', kind: 'banyak_orang', defaultActor: null, allUsers: false, allowPrivileged: false, people: [], maxTier: null, toolsets: [], view: 'penuh', viewToolsets: [], expires: todayLocal(TOKEN_DAYS.banyak_orang), rate: '120',
 });
 
 /** The level limit after choosing another kind: never wider than chosen, except that Standard is what a schedule starts with. */
@@ -84,6 +92,8 @@ export const formOf = (row: McpTokenRow, limit = false): TokenForm => ({
   people: limit && row.defaultActorUserId ? [row.defaultActorUserId] : row.allowedUserIds,
   maxTier: row.maxTier,
   toolsets: row.allowedToolsets,
+  view: row.listView,
+  viewToolsets: row.listToolsets,
   expires: row.expiresAt ? toLocalIsoDate(new Date(row.expiresAt)) : '',
   rate: String(row.rateLimitPerMin),
 });
@@ -96,6 +106,8 @@ export function tokenBody(f: TokenForm): Record<string, unknown> {
     ...(f.kind === 'jadwal' ? {} : { allUsers: f.allUsers, allowPrivileged: f.allUsers && f.allowPrivileged, allowedUserIds: f.allUsers ? [] : f.people }),
     maxTier: f.maxTier,
     allowedToolsets: f.toolsets,
+    listView: f.view,
+    listToolsets: f.view === 'toolset' ? f.viewToolsets : [],
     expiresAt: f.expires ? new Date(`${f.expires}T23:59:59`).toISOString() : null,
     rateLimitPerMin: Number(f.rate) || 120,
   };
@@ -110,6 +122,6 @@ export function changedBody(row: McpTokenRow, f: TokenForm, confirm = false): Re
 /** Whether "all AIRA users" of this form includes the person. */
 export const isIncluded = (f: TokenForm, p: TokenPerson): boolean => (f.allUsers ? f.allowPrivileged || !p.privileged : f.people.includes(p.id));
 
-/** Ready-to-paste entry for a client that reads the common `mcpServers` form. */
-export const clientConfig = (baseUrl: string, token: string): string =>
-  JSON.stringify({ mcpServers: { entaris: { url: mcpUrl(baseUrl), headers: { Authorization: `Bearer ${token}`, 'X-Entaris-Tools': 'compact' } } } }, null, 2);
+/** Ready-to-paste entry for a client that reads the common `mcpServers` form. The compact header would win over the view `toolset`, so that one goes without it. */
+export const clientConfig = (baseUrl: string, token: string, view: ListView = 'penuh'): string =>
+  JSON.stringify({ mcpServers: { entaris: { url: mcpUrl(baseUrl), headers: { Authorization: `Bearer ${token}`, ...(view === 'toolset' ? {} : { 'X-Entaris-Tools': 'compact' }) } } } }, null, 2);

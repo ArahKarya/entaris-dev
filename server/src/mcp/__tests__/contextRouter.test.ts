@@ -22,6 +22,7 @@ import router, { extractEmbeddedAssertion } from '../router';
 import { resolveActor } from '../context';
 import { encryptSecret, generateMcpToken, sha256Hex, signPayload } from '../crypto';
 import { resetRateLimits } from '../rateLimit';
+import { KNOWN_MISSES } from './fixtures/toolSearchRequests';
 
 const SECRET = 'entsig_unit-secret';
 const TOKEN = generateMcpToken();
@@ -178,7 +179,7 @@ describe('POST /mcp (HTTP gates)', () => {
   it('compact mode lists only the meta tools (+ panggil_tool)', async () => {
     const r = await post(LIST, { ...assertion(), 'x-entaris-tools': 'compact' });
     const names = ((await r.json()) as any).result.tools.map((t: any) => t.name);
-    expect(names).toEqual(['cari_tool', 'dokumen_tool', 'whoami', 'pratinjau_tool', 'panggil_tool']);
+    expect(names).toEqual(['cari_tool', 'dokumen_tool', 'whoami', 'pratinjau_tool', 'baca_tool', 'panggil_tool']);
   });
 
   it('oversized body -> 413 JSON-RPC error; invalid JSON -> 400; GET/DELETE -> 405; health is open', async () => {
@@ -195,7 +196,7 @@ describe('POST /mcp (HTTP gates)', () => {
   it('compact tools/list needs no actor (static meta tools only); full list still does', async () => {
     const compact = await post(LIST, { 'x-entaris-tools': 'compact' });
     expect(compact.status).toBe(200);
-    expect(((await compact.json()) as any).result.tools.map((t: any) => t.name)).toEqual(['cari_tool', 'dokumen_tool', 'whoami', 'pratinjau_tool', 'panggil_tool']);
+    expect(((await compact.json()) as any).result.tools.map((t: any) => t.name)).toEqual(['cari_tool', 'dokumen_tool', 'whoami', 'pratinjau_tool', 'baca_tool', 'panggil_tool']);
     expect((await post(LIST)).status).toBe(401);
   });
 
@@ -235,4 +236,19 @@ describe('POST /mcp (HTTP gates)', () => {
     expect(body.result.structuredContent.actor).toMatchObject({ nama: 'Budi', jabatan: 'Kasir' });
     expect(body.result.structuredContent.channel).toBe('cli');
   });
+
+  it('compact client: finds the tool by an everyday request, then gets its inputSchema (gap 10)', async () => {
+    m.user.findUnique.mockResolvedValue({ ...USER, airaTier: 'direct' });
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r = await post({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name, arguments: args } }, { ...assertion(), 'x-entaris-tools': 'compact' });
+      return ((await r.json()) as any).result.structuredContent;
+    };
+    for (const { query, tools } of KNOWN_MISSES) {
+      const found = (await call('cari_tool', { query, limit: 5 })).tools.map((t: any) => t.name);
+      expect(found.filter((n: string) => tools.includes(n)), query).not.toEqual([]);
+    }
+    const doc = await call('dokumen_tool', { name: 'si_create' });
+    expect(doc.inputSchema).toMatchObject({ type: 'object', required: expect.arrayContaining(['date', 'partyId', 'items']) });
+    expect(doc.markdown).toContain('si_create');
+  }, 30_000); // the first search reads the whole registry
 });

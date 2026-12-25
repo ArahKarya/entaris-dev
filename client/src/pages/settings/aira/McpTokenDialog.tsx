@@ -15,11 +15,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CopyButton } from './CopyButton';
 import { MCP_STATUS_KEY, MCP_TOKENS_KEY } from './keys';
 import {
-  TOKEN_DAYS, TOOLSETS, changedBody, formOf, isIncluded, kindChange, newTokenForm, tokenBody,
-  type McpTokenRow, type TokenForm, type TokenKind, type TokenPerson,
+  LIST_VIEWS, TOKEN_DAYS, TOOLSETS, changedBody, formOf, isIncluded, kindChange, newTokenForm, tokenBody,
+  type ListView, type McpTokenRow, type TokenForm, type TokenKind, type TokenPerson,
 } from './mcpTokenForm';
 
-export interface CreatedToken { name: string; token: string; signingSecret: string }
+export interface CreatedToken { name: string; token: string; signingSecret: string; listView?: ListView }
 
 interface McpTokenDialogProps {
   /** The token to change; left out: a new one. */
@@ -90,6 +90,7 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
     e.preventDefault();
     if (!form.name.trim()) return setError(t('mcp.tokens.nameRequired'));
     if (!schedule && !form.allUsers && form.people.length === 0) return setError(t('mcp.tokens.peopleRequired'));
+    if (form.view === 'toolset' && form.viewToolsets.length === 0) return setError(t('mcp.tokens.viewToolsetsRequired'));
     if (dateIncomplete) return setError(t('mcp.tokens.dateIncomplete'));
     if (one && !form.expires) return setError(t('mcp.tokens.onePersonExpiry', { days: TOKEN_DAYS.satu_orang }));
     setError('');
@@ -190,6 +191,22 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
               {TOOLSETS.map((x) => <Tick key={x} label={x} checked={form.toolsets.includes(x)} onChange={(on) => set({ toolsets: toggled(form.toolsets, x, on) })} />)}
             </div>
           </details>
+          <Field label={t('mcp.tokens.view')} hint={t('mcp.tokens.viewHint')}>
+            {(control) => (
+              <Select value={form.view} onValueChange={(v) => set({ view: v as ListView })}>
+                <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                <SelectContent>{LIST_VIEWS.map((v) => <SelectItem key={v} value={v}>{t(`mcp.tokens.views.${v}`)}</SelectItem>)}</SelectContent>
+              </Select>
+            )}
+          </Field>
+          {form.view === 'toolset' && (
+            <fieldset className="grid gap-2 rounded-lg border border-border px-3 py-2 sm:grid-cols-2">
+              <legend className="px-1 text-sm text-foreground">{t('mcp.tokens.viewToolsets')}</legend>
+              {TOOLSETS.filter((x) => form.toolsets.length === 0 || form.toolsets.includes(x) || form.viewToolsets.includes(x)).map((x) => (
+                <Tick key={x} label={x} checked={form.viewToolsets.includes(x)} onChange={(on) => set({ viewToolsets: toggled(form.viewToolsets, x, on) })} />
+              ))}
+            </fieldset>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t(one ? 'mcp.tokens.expires' : 'mcp.tokens.expiresOptional')} hint={one ? t('mcp.tokens.onePersonExpiry', { days: TOKEN_DAYS.satu_orang }) : t('mcp.tokens.expiresHint')}>
               {(control) => (
