@@ -66,7 +66,11 @@ describe('queueToolCall', () => {
     // The database here holds no such deposit: an argument named amount is not taken for the value (13.A1a).
     expect(data).toMatchObject({ documentType: 'ai_tool:cdep_apply', status: 'Pending', requestedBy: 'u1', amount: null, amountState: 'tidak_diketahui', contentHash: expect.any(String) });
     expect(data.payload).toMatchObject({ tool: 'cdep_apply', handler: 'POST /api/customer-deposits/apply', via: 'mcp', tokenName: 'aira-dev', channel: 'whatsapp', actor: { userId: 'u1' }, args: { amount: '150000' } });
-    expect(m.notifyApprovers).toHaveBeenCalledWith({ id: 'apr-9' }, { alone: false, title: '🔔 Persetujuan: Permintaan AIRA', message: expect.stringContaining('Budi (via AIRA/whatsapp) meminta: Bayar pengajuan pr-1') });
+    expect(m.notifyApprovers).toHaveBeenCalledWith({ id: 'apr-9' }, {
+      alone: false, title: '🔔 Persetujuan: Permintaan AIRA',
+      message: expect.stringMatching(/^Budi \(via AIRA\/whatsapp\) meminta: Pakai uang muka #0a3f1c2e[^\n]*\n⚠️ Nilai/),
+      groupMessage: 'Budi (via AIRA/whatsapp) meminta: Pakai uang muka #0a3f1c2e senilai 150000? [teks agen]',
+    });
   });
 
   it('shows the document number in the approval note but keeps the UUID in the stored args', async () => {

@@ -351,7 +351,10 @@
       "penerima_beda": "The payee or account holder on the payment request differs from the name of the Supplier or employee.",
       "tidak_seimbang": "Debit and credit are not equal.",
       "kemungkinan_tagihan_ganda": "Possible duplicate bill. Check the Purchase Invoices of this Supplier before paying.",
-      "boleh_sebagian": "Lines with a problem are skipped, so less than this total may be recorded."
+      "boleh_sebagian": "Lines with a problem are skipped, so less than this total may be recorded.",
+      "tanpa_jurnal": "Only recorded in its register: no journal is made.",
+      "posting_berkala": "This value is recorded again on every due date, without a new approval.",
+      "templat_nonaktif": "This template has been turned off. If approved, its journal is still recorded."
     },
     "reference": {
       "Invoice": "Invoice",

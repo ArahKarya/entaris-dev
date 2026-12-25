@@ -29,7 +29,7 @@ export const CLEARED_LABELS: Readonly<Record<string, string>> = {
   kontak: 'kontak', location: 'lokasi', model: 'model', nomorMobil: 'nomor mobil', notes: 'catatan', odometer: 'odometer', openingBalance: 'saldo awal',
   paidAt: 'tanggal bayar', phone: 'telepon', picUserId: 'PIC', poNumber: 'nomor PO', policyNumber: 'nomor polis', premium: 'premi',
   recipientName: 'nama penerima', reorderCycleDays: 'siklus order', reorderSnoozedUntil: 'jeda radar', reportGroup: 'kelompok laporan',
-  salesOwnerId: 'PIC sales', serialNumber: 'nomor seri', size: 'ukuran', sourceNote: 'catatan sumber', taxId: 'NPWP', terms: 'syarat pembayaran',
+  salesOwnerId: 'PIC sales', serialNumber: 'nomor seri', size: 'ukuran', sourceNote: 'catatan sumber', statementDate: 'tanggal mutasi', statementDesc: 'keterangan mutasi', taxId: 'NPWP', terms: 'syarat pembayaran',
   vendorName: 'nama vendor', warehouseId: 'gudang',
 };
 

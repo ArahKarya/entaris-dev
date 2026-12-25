@@ -29,6 +29,8 @@ export const NOT_USED: Reasons = {
   'gmr_summary.status': 'ringkasan menghitung semua status, jadi filter ini tidak dipakai',
   'gr_landed_targets.page': 'rutenya hanya memakai limit',
   'opn_create.items.unitCost': 'opname tidak menilai ulang stok; nilai dihitung server',
+  'opn_draft_create.items.unitCost': 'opname tidak menilai ulang stok; rutenya menolak kolom ini',
+  'opn_draft_update.items.unitCost': 'opname tidak menilai ulang stok; rutenya menolak kolom ini',
   'payreq_settlement_approve.duplicateInvoices': 'skema yang sama dengan payreq_approve; langkah ini hanya memakai note',
   'payreq_settlement_approve.duplicateReason': 'skema yang sama dengan payreq_approve; langkah ini hanya memakai note',
   'proforma_update.quotationId': 'asal proforma tidak bisa diganti sesudah dibuat',

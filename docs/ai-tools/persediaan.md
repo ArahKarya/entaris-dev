@@ -1516,6 +1516,8 @@ Aturan wajib:
 | `bukaLagi` | body | `boolean` | tidak | true = membuka lagi draf yang dibuang, dengan semua hitungannya. |
 | `kembalikanVersi` | body | `number` | tidak | Mengembalikan semua baris ke isi draf pada versi itu (lebih kecil dari versi sekarang; lihat `riwayat` di opn_draft_get). Tidak bisa bersama items atau hapusItemIds. |
 
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["notes"]`): `notes`
+
 **Contoh pemanggilan**
 
 ```json

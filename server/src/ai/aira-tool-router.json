@@ -16870,6 +16870,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Keterangan yang benar."
         },
         {
@@ -16877,6 +16878,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Tanggal mutasi yang benar (YYYY-MM-DD)."
         }
       ],
@@ -30161,6 +30163,7 @@
           "in": "body",
           "type": "string",
           "required": false,
+          "nullable": true,
           "description": "Catatan draf (maks 1000 karakter)."
         },
         {

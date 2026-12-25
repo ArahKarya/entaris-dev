@@ -49,13 +49,13 @@ const FULL: Required<RunSummaryDto> & { baris: Required<RunSummaryLine>[] } = {
     nama: 'Uang Muka Karyawan', pihak: 'Budi', tanggal: '2620-01-31', qty: '12.5', satuan: 'kg', gudang: 'Gudang Utama', akun: '4.1.1 Penjualan', harga: '2000.75', jumlah: '25000000.00',
     arah: 'kredit', teks: 'kasbon Andi',
   }],
-  barisLain: 3, rujukan: [{ jenis: 'PO', nomor: 'PO-77', jumlah: '770000.00' }], rekeningTujuan: '1234567890', penerima: 'Toko Tulisan Sendiri', lampiran: 2,
+  barisLain: 3, rujukan: [{ jenis: 'PO', nomor: 'PO-77', jumlah: '770000.00' }], rekeningTujuan: '1234567890', rekeningKetikan: '123 456 (BCA)', penerima: 'Toko Tulisan Sendiri', lampiran: 2,
   kolom: [{ nama: 'allowPartial', nilai: 'ya' }], peringatan: [{ code: 'stok_minus', message: 'Boleh membuat stok minus.' }], teksAgen: [{ kolom: 'notes', isi: 'catatan agen' }],
 };
 const SHOWN = [
   'Customer Lengkap', '10 Mar 2620', 'Rp 1.000.000', 'Stokkeluar', '1.1.2 Bank (keluar)', 'SubtotalRp 100.000.001', 'PPNRp 100.000.002', 'PPhRp 100.000.003', 'PotonganRp 99.000.000',
   'Biaya lainRp 100.000.005', 'Kas masukRp 100.000.006', 'Kas keluarRp 100.000.007', '31 Jan 2620', 'Uang Muka Karyawan', 'Budi', '12,5 kg', '@ Rp 2.000,75', 'Gudang Utama', '4.1.1 Penjualan',
-  'Rp 25.000.000', 'kredit', 'kasbon Andi', 'dan 3 baris lain', 'POPO-77, Rp 770.000', '1234567890', 'Toko Tulisan Sendiri', 'Lampiran2', 'allowPartialya', 'Boleh membuat stok minus.', 'notes: catatan agen',
+  'Rp 25.000.000', 'kredit', 'kasbon Andi', 'dan 3 baris lain', 'POPO-77, Rp 770.000', '1234567890', 'Rekening seperti diketik pengaju: 123 456 (BCA)', 'Toko Tulisan Sendiri', 'Lampiran2', 'allowPartialya', 'Boleh membuat stok minus.', 'notes: catatan agen',
 ];
 
 const button = () => screen.queryByRole('button', { name: 'Jalankan' });

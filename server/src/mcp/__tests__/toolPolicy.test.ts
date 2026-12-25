@@ -146,7 +146,8 @@ describe('decideTool', () => {
         expect(decide(t, 'direct', { maxTier, setting }), t.name).toEqual(free ? { decision: 'execute' } : press);
         expect(decide(t, 'standard', { maxTier, setting }), t.name).toEqual({ decision: free ? 'execute' : 'queue' });
       }
-      expect(decide(t, 'direct', { maxTier, setting: 'must_approve' }), t.name).toEqual({ decision: 'queue' });
+      // An approval cannot hand its link to the agent.
+      expect(decide(t, 'direct', { maxTier, setting: 'must_approve' }), t.name).toEqual(t.name === 'att_upload_link' ? { decision: 'deny', reason: 'answer_not_deliverable' } : { decision: 'queue' });
       expect(decide(t, 'read', { maxTier }), t.name).toEqual({ decision: 'deny', reason: 'tier' });
       // In a group chat level Langsung counts as Standar, so somebody else decides.
       expect(decide(t, 'direct', { maxTier, group: true }), t.name).toEqual({ decision: free && !LIGHT.includes(t.name) ? 'execute' : 'queue' });

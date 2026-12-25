@@ -56,7 +56,7 @@ curl -s ENTARIS_URL/mcp -H "Authorization: Bearer entmcp_..." \
 
 ### Daftar tool: penuh, ringkas, atau toolset
 
-`tools/list` penuh untuk Admin sekitar 770 KB (542 definisi), terlalu besar untuk konteks model. Isinya bisa dipilih per token di *Pengaturan > AIRA (MCP)*, kolom **Daftar tool**:
+`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->549<!--/--> definisi (sekitar 770 KB), terlalu besar untuk konteks model. Isinya bisa dipilih per token di *Pengaturan > AIRA (MCP)*, kolom **Daftar tool**:
 
 | Pilihan | Isi `tools/list` | Ukuran untuk Admin |
 |---|---|---|
@@ -68,7 +68,7 @@ Ini hanya tampilan. Tool yang tidak tampil tetap bisa dipanggil dengan namanya a
 
 ### Mode ringkas (compact)
 
-`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->549<!--/--> definisi (ratusan KB), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, `baca_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. `baca_tool({tool,args})` hanya menjalankan tool baca dan bertanda `readOnlyHint: true`, jadi klien yang meminta izin per tool bisa mengizinkan semua bacaan sekaligus. Tool tulis dan kritis ditolak di sana (`READ_TOOL_ONLY`), juga untuk level Langsung; panggil lewat `panggil_tool({tool,args})`, yang menerima keduanya. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
+Mode ringkas tidak butuh aktor untuk `tools/list`. `baca_tool({tool,args})` hanya menjalankan tool baca dan bertanda `readOnlyHint: true`, jadi klien yang meminta izin per tool bisa mengizinkan semua bacaan sekaligus. Tool tulis dan kritis ditolak di sana (`READ_TOOL_ONLY`), juga untuk level Langsung; panggil lewat `panggil_tool({tool,args})`, yang menerima keduanya. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
 
 `cari_tool` menerima permintaan sehari-hari dalam bahasa Indonesia atau Inggris, mis. "buat faktur penjualan". Yang dibandingkan kata utuh beserta padanannya (faktur = invoice, pemasok = supplier); yang disebut lebih dulu dan yang ada di nama tool berbobot lebih besar. Imbuhan, bahasa obrolan ("batalin SJ"), singkatan (SO, PO, STT, SJ, PI), dan salah ketik satu huruf dikenali; tanpa kata kerja, jumlah ("8 ton") dibaca sebagai mencatat dan waktu ("bulan ini") sebagai melihat. Beberapa jenis kalimat dibaca utuh: keputusan pelanggan atas penawaran, dokumen untuk diteruskan ("minta file invoice"), data baru beserta rinciannya, kewajiban yang akan datang, dan bahan yang menjadi hasil produksi. Pencarian bisa meleset: bila tool yang dicari tidak ada di hasil teratas, sebut tindakan dan nama dokumennya atau isi `toolset`. Hanya 500 karakter pertama dari `query` yang dibaca; bila terpotong, `hint` menyebutkannya.
 
@@ -320,7 +320,13 @@ Tautan adalah kredensial sementara: jangan ditampilkan ke pengguna atau ditulis 
 | `429 token_attempts_limited` | terlalu banyak token tak dikenal dari alamat ini; periksa token di konfigurasi klien. Token yang benar tetap diterima |
 | `429 rate_limited` | lebih dari batas per menit (lihat `Retry-After`); naikkan batas token bila perlu |
 | `413 payload_too_large` | body > 256 KB; kecilkan argumen. Untuk berkas pakai `att_upload_link` (bagian 5) |
-`tools/list` penuh untuk Admin memuat <!--jumlah-tool-->549<!--/--> definisi (ratusan KB), terlalu besar untuk konteks model. Dengan `X-Entaris-Tools: compact`, `tools/list` hanya memuat meta-tool: `cari_tool`, `dokumen_tool`, `whoami`, `pratinjau_tool({tool,args})`, dan `panggil_tool({tool,args})`. Mode ini tidak butuh aktor. Model mencari tool lewat `cari_tool`, membaca skemanya lewat `dokumen_tool` (`inputSchema`, sama dengan di `tools/list` penuh), lalu memanggilnya lewat `panggil_tool`.
+| `500 internal_error` pada setiap panggilan ber-assertion, padahal tokennya aktif | signing secret tersimpan tidak terbaca karena `MCP_SECRET_KEY` (atau `JWT_SECRET`) berubah; kembalikan kunci lama atau **Putar secret** (bagian 8) |
+| `504` atau halaman galat proxy | batas waktu proxy lebih pendek dari 60 detik server (bagian 8); transaksinya mungkin tetap tercatat, periksa datanya sebelum mengulang |
+| Tool tidak muncul di `tools/list` | level AIRA `Baca saja`, role tak punya izin modul/capability, tool dinonaktifkan di override, di luar toolset token, atau daftarnya ringkas / toolset pilihan (pakai `cari_tool`) |
+| `dokumen_tool` menjawab tool tidak ditemukan, atau panduan memuat "(tool tidak tersedia)" | tool itu dimatikan Admin atau di luar toolset token ini. Tool yang ada tetapi bukan hak orangnya tetap dijelaskan, dengan `boleh_dipakai: false` |
+| `READ_TOOL_ONLY` | `baca_tool` dipakai untuk tool tulis atau kritis; panggil lewat `panggil_tool` |
+| Hasil `needs_check: true` (`OUTCOME_UNCERTAIN`) | jawaban rutenya tidak sampai; transaksinya mungkin sudah tercatat, atau masih berjalan dan belum terlihat. Tunggu beberapa menit, lalu kirim lagi panggilan yang persis sama dengan `idempotencyKey` yang sama: tidak dijalankan lagi, dan hasil aslinya diberikan bila sudah ada. Bila tetap belum pasti, periksa dengan tool di `periksa_dengan`. Baru bila datanya memang belum ada, kirim dengan `sudahDicek: true` dan `idempotencyKey` baru; ini benar-benar dijalankan |
+| Sebuah kolom tidak ikut kosong | `null` dan `''` dianggap tidak dikirim; pakai `kosongkan: ["dueDate"]`. Lihat `argumen_diabaikan` di jawabannya |
 | Hasil `isError` "Argumen tidak valid" | enum/wajib salah; baca `dokumen_tool` |
 | Hasil `pending_approval` padahal ingin langsung | level `Standar` (kritis dan tulis di luar draf dan langkah ringan selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
 | `IDEMPOTENCY_KEY_REQUIRED` | Admin menyalakan pengaman "Panggilan tulis wajib membawa kunci pengulangan"; kirim `idempotencyKey` baru per transaksi, sama persis saat mengulang |

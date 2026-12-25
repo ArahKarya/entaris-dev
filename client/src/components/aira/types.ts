@@ -71,6 +71,8 @@ export interface RunSummaryDto {
   akun?: Array<{ akun: string; arah: 'masuk' | 'keluar' }>;
   rujukan?: Array<{ jenis: string; nomor: string; jumlah?: string }>;
   rekeningTujuan?: string;
+  /** The account number as typed, when it is not only digits. */
+  rekeningKetikan?: string;
   penerima?: string;
   lampiran?: number;
   kolom?: Array<{ nama: string; nilai: string }>;

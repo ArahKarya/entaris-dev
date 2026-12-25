@@ -572,6 +572,7 @@
     "date": "Date",
     "value": "Value",
     "toAccount": "Destination account",
+    "typedAccount": "Bank account as the requester typed it",
     "stock": "Stock",
     "accounts": "Accounts",
     "attachments": "Attachments",

@@ -2479,6 +2479,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `statementDesc` | body | `string` | tidak | Keterangan yang benar. |
 | `statementDate` | body | `string` | tidak | Tanggal mutasi yang benar (YYYY-MM-DD). |
 
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["statementDesc"]`): `statementDesc`, `statementDate`
+
 **Contoh pemanggilan**
 
 ```json

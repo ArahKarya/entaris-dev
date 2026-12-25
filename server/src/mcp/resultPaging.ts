@@ -38,6 +38,7 @@ interface CursorList {
 /** Lists paged by a cursor instead of page numbers. */
 export const CURSOR_LISTS: Readonly<Record<string, CursorList>> = {
   recon_get: { rows: 'unmatchedLedgerEntries', next: 'unmatchedNextCursor', cursor: 'cursor', limit: 'limit' },
+  recon_suggest: { rows: 'items', next: 'nextCursor', cursor: 'cursor', limit: 'limit' },
   rpt_ledger_detail: { rows: 'entries', next: 'nextCursor', cursor: 'cursor', limit: 'limit' },
   rpt_ledger_book: { rows: 'accounts', next: 'nextAccountCursor', cursor: 'accountCursor', limit: 'accountLimit' },
 };

@@ -572,6 +572,7 @@
     "date": "Tanggal",
     "value": "Nilai",
     "toAccount": "Rekening tujuan",
+    "typedAccount": "Rekening seperti diketik pengaju",
     "stock": "Stok",
     "accounts": "Akun",
     "attachments": "Lampiran",

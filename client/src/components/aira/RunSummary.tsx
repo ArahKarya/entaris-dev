@@ -37,6 +37,7 @@ export function RunSummary({ summary }: { summary: RunSummaryDto }) {
     ...kolom.map((k): [string, string] => [k.nama, k.nilai]),
   ];
   const written = [
+    ...(summary.rekeningKetikan ? [{ kolom: t('run.typedAccount'), isi: summary.rekeningKetikan }] : []),
     ...(summary.penerima ? [{ kolom: t('run.payee'), isi: summary.penerima }] : []),
     ...baris.flatMap((l) => (l.teks ? [{ kolom: t('run.line'), isi: l.teks }] : [])),
     ...teksAgen,
