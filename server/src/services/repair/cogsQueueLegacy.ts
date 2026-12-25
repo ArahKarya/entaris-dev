@@ -9,7 +9,8 @@
 //                     item's rows from before the baseline are closed along with it. It waits while the average
 //                     still holds an error: a settlement journal corrected here, a price revision of 11.S4 or a
 //                     value 11.I3 corrects. Settled at that average, the part taken along would come off twice.
-//                     A `skip` on such an error lets it settle and is not final: 11.S4, 11.I3 and the JV- rows
+//                     A `skip` on such an error lets it settle (one of a party-worse revision, which comes back once
+//                     the opposite error is repaired, only by decision) and is not final: 11.S4, 11.I3 and the JV- rows
 //                     below ask to undo the settlement first (settledErrors.ts) before they correct it, and
 //                     rows that open again meanwhile wait like the first ones
 //   JV-<journal>      an active settlement journal of a cancelled invoice: voided with its value row in an
@@ -115,23 +116,30 @@ type AverageHolds = ReadonlyMap<string, AverageHold>;
 
 /**
  * Items whose average a later script of this stage still corrects: a price revision of a cancelled invoice
- * without a decision (11.S4), or output valued above its cost (11.I3). The other findings of 11.I3 come from
+ * without a decision (11.S4), one skipped only because an opposite error hides it (party-worse), or output
+ * valued above its cost (11.I3). The other findings of 11.I3 come from
  * the audit file the accountant gives that script, so they do not show here.
  */
 async function openValueErrors(tx: Tx, itemIds: readonly string[]): Promise<AverageHolds> {
   if (itemIds.length === 0) return new Map();
   const decided = await loadRepairDecisions(tx, CANCELLED_PI_REVISIONS_SCRIPT, { unfinished: 'ignore' });
-  const revisions = (await loadRevisionFacts(tx)).filter((f) => !decided.has(revisionJournalKey(f.journal.id)))
+  const waits = (key: string): boolean => decided.get(key)?.decision === 'skip' && decided.get(key)?.detail.cause === 'party-worse';
+  const revisions = (await loadRevisionFacts(tx)).filter((f) => !decided.has(revisionJournalKey(f.journal.id)) || waits(revisionJournalKey(f.journal.id)))
     // Known to have left the stock whole: no void changes the average.
     .filter((f) => f.doubt !== null || f.unknown !== null || f.shares.some((s) => !s.inStock.isZero()));
   const outputs = (await suggestValueCorrections(tx, VALUE_CORRECTION_SCRIPT, null, { itemIds }))
     // Without an amount where an earlier settlement took a part of it along.
     .filter((r) => (r.amount && !r.amount.isZero()) || Number(r.detail.left_in_stock ?? 0) !== 0);
   const output: AverageHold = { reason: `production output of the item is valued above its cost: ${VALUE_CORRECTION_SCRIPT} first, or settle when that is not to be corrected`, open: true };
+  const holdOf = ({ journal }: (typeof revisions)[number]): AverageHold => (waits(revisionJournalKey(journal.id))
+    ? { reason: `price revision ${journal.entryNumber} of a cancelled invoice was skipped while an opposite error hides it: repair that one and run ${CANCELLED_PI_REVISIONS_SCRIPT} again first, or settle when the revision is to stay`, open: true }
+    : { reason: `price revision ${journal.entryNumber} of a cancelled invoice has no decision: ${CANCELLED_PI_REVISIONS_SCRIPT} first` });
+  // One without a decision comes last and wins over one that may be settled against.
+  const ordered = [...revisions].sort((a, b) => Number(waits(revisionJournalKey(b.journal.id))) - Number(waits(revisionJournalKey(a.journal.id))));
   return new Map([
     ...itemIds.filter((id) => outputs.some((r) => r.key.startsWith(`OUT-${id}-`))).map((id): [string, AverageHold] => [id, output]),
-    ...revisions.flatMap((f) => (f.journal.purchaseInvoiceRevision?.purchaseInvoice.items ?? []).flatMap(({ inventoryItem }): [string, AverageHold][] => (inventoryItem
-      ? [[inventoryItem.id, { reason: `price revision ${f.journal.entryNumber} of a cancelled invoice has no decision: ${CANCELLED_PI_REVISIONS_SCRIPT} first` }]] : []))),
+    ...ordered.flatMap((f) => (f.journal.purchaseInvoiceRevision?.purchaseInvoice.items ?? []).flatMap(({ inventoryItem }): [string, AverageHold][] => (inventoryItem
+      ? [[inventoryItem.id, holdOf(f)]] : []))),
   ]);
 }
 

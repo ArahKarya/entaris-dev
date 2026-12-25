@@ -566,6 +566,23 @@ d('open queue rows', () => {
     });
   });
 
+  it('a price revision skipped because an opposite error hides it still holds the settlement back, unless the accountant settles', async () => {
+    await inWorld(async (tx, w) => {
+      const { key, plan, decide } = await revisedStock(tx, w);
+      await legacyJournal(tx, bookOf(w, `${Y}-01-16`), {
+        day: `${Y}-01-16`, lines: [{ accountId: (await mappedAccount(tx, 'AP')).id, debit: JT, partyId: w.supplier.id }, { accountId: w.accounts.receiptOffset.id, credit: JT }],
+      });
+      expect((await plan()).plan.rows.map((r) => [r.key, r.cause])).toEqual([[key, 'party-worse']]);
+      await decide('skip');
+      const { approved, run } = await repair(tx, w);
+      expect(approved.plan.rows.map((r) => [r.cls, r.choices])).toEqual([['review', ['skip', 'settle', 'close']]]);
+      expect(approved.plan.rows[0].detail.settle_refused).toContain('an opposite error hides it');
+      expect([run.outcomes, await valueOf(tx, w)]).toEqual([[], 2 * JT]);
+      await decide('void-split');
+      expect((await repair(tx, w)).approved.plan.rows.map((r) => [r.cls, r.amount?.toNumber()])).toEqual([['repair', 0]]);
+    });
+  });
+
   it('goods all sold after that settlement: the whole amount is in COGS, so void-split is still offered and right', async () => {
     await inWorld(async (tx, w) => {
       const { decide } = await revisedStock(tx, w);

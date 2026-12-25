@@ -12,6 +12,8 @@
 //                  stock (with the value book) and Retained Earnings
 //
 // A void is final (question #14), so the open-year rows are irreversible and wait for their own decision.
+// A row that would take the payable further from its subledger (party-worse) offers the same decisions after
+// `skip`: an opposite error of the Supplier may hide it (oppositeErrors.ts).
 
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -32,7 +34,7 @@ import { isWriteDecision, type ApprovedRow } from './repairApproval';
 import { recordRepairItem, type RepairItemRecord } from './repairAudit';
 import type { RepairRunContext, RepairStep, StepResult } from './repairBatch';
 import type { CorrectionLine } from './repairCorrections';
-import { loadPartyBaseline, partyImpactOf, worsens, type PartyBaseline } from './repairImpact';
+import { impactFacts, loadPartyBaseline, partyImpactOf, worsens, type ImpactRow, type PartyBaseline } from './repairImpact';
 import {
   checkRepairJournal, inventoryAccountsAmong, inventoryRefusal, postRepairJournal, repairDate, voidRepairJournal, type RepairJournalLine, type RepairJournalShape,
 } from './repairJournal';
@@ -56,6 +58,8 @@ export interface RevisionVerdict {
   cls: Exclude<RepairClass, 'repair' | 'handled-elsewhere'>;
   cause: RevisionCause;
   choices: readonly string[];
+  /** What the row would be without party-worse; its way out still holds. */
+  under?: RevisionCause;
 }
 
 /** Class and decisions of one journal, the default first; only a clear closed-year row has one. The first rule that holds wins. */
@@ -74,7 +78,11 @@ export function classifyRevision(f: {
   if (f.doubt) return left(f.doubt);
   if (f.period === 'period-locked' || f.period === 'no-fiscal-year') return left('active-revision');
   if (f.corrected) return left('manually-corrected');
-  if (f.worse) return left('party-worse');
+  if (f.worse) {
+    const own = classifyRevision({ ...f, worse: false });
+    const writes = own.choices.filter(isWriteDecision);
+    return writes.length > 0 ? { cls: own.cls, cause: 'party-worse', choices: [SKIP, ...writes], under: own.cause } : left('party-worse');
+  }
   const limit = f.unknown ?? f.blocked;
   const cause = limit ?? (f.used ? 'used-elsewhere' : 'active-revision');
   if (f.period === null) return { cls: 'irreversible', cause, choices: limit ? [VOID_ONLY] : [f.used ? VOID_SPLIT_TO : VOID_SPLIT, VOID_ONLY] };
@@ -97,7 +105,7 @@ const WAY_OUT: Record<RevisionCause, string> = {
   'used-elsewhere': 'goods went out without a sale (see used_by), so COGS never held their part and it may sit in finished goods: void-split:<account number> names the account that takes it; void-only leaves it to e11-inventory-gl-align',
   'stored-year-closed': `the journal is of an open year, but a ledger row of it is stored in a closed one: ${PROPOSED}`,
   'manually-corrected': 'a manual journal moved the payable of the Supplier back since (see manual_journals) and the subledger follows it: if it corrected this revision, cancel it from the Journal menu while its year is open and run again; if it was for something else, correct the payable with e11-correction-journals',
-  'party-worse': 'the payable of the Supplier would end further from its subledger: a payment or another journal may already have settled it, or another revision of the Supplier has to go first',
+  'party-worse': 'the payable of the Supplier would end further from its subledger: a payment or another journal may already have settled it, or an opposite error of the Supplier hides it (opposite_rows). Take it off (if_apply) only when that error is repaired as well, before or after',
   'draft-journal': 'the journal is a draft: delete it or submit it from the menu',
   'already-reversed': 'another journal reverses it already',
   'no-revision-record': 'the revision is not in purchase_invoice_revisions, so its invoice is not certain',
@@ -219,8 +227,14 @@ const shareText = ({ item, delta, qtyAtRevision, qtyLeft, inStock, settled, sold
 const usedByText = (shares: readonly ItemShare[]): string | null =>
   shares.flatMap(({ item, usedBy }) => [...usedBy].map(([use, qty]) => `${item.code} ${use} ${qty.toFixed(3)}`)).join(', ') || null;
 
-const noteOf = ({ cls, cause }: RevisionVerdict): string =>
-  PERIOD_NOTES[cls] ?? (cls === 'closed-year' ? CLOSED_WAY_OUT[cause] : undefined) ?? WAY_OUT[cause];
+function noteOf({ cls, cause, under }: RevisionVerdict): string {
+  const own = PERIOD_NOTES[cls] ?? (cls === 'closed-year' ? CLOSED_WAY_OUT[cause] : undefined) ?? WAY_OUT[cause];
+  return under ? `${own}; ${noteOf({ cls, cause: under, choices: [] })}` : own;
+}
+
+/** Whether what the row offers can be taken back; null when it offers nothing. */
+const undoText = (verdict: RevisionVerdict): string | null => (!mayBeWritten(verdict) ? null : verdict.cls === 'irreversible'
+  ? 'none: a void cannot be undone, only a restore of the backup takes it back' : 'correct-today can be undone with --undo <runId>');
 
 function detailOf(facts: RevisionFacts, verdict: RevisionVerdict, refusedBy: string | null): RepairPlanRow['detail'] {
   const { journal, stock, shares, manual } = facts;
@@ -234,7 +248,7 @@ function detailOf(facts: RevisionFacts, verdict: RevisionVerdict, refusedBy: str
     inventory_delta: byAccount(stock), items: (facts.settled?.shares ?? shares).map(shareText).join(' | ') || null,
     in_stock: total((s) => s.inStock), sold: total((s) => s.sold), used: usedByText(shares) && total((s) => s.used), used_by: usedByText(shares),
     manual_journals: manual.map((m) => `${m.entryNumber} ${businessDay(m.date)} ${m.amount.toFixed(2)}`).join(', ') || null,
-    settled_by: facts.settled?.by ?? null, refused_by: refusedBy, note: noteOf(verdict),
+    settled_by: facts.settled?.by ?? null, refused_by: refusedBy, undo: undoText(verdict), note: noteOf(verdict),
   };
 }
 
@@ -251,14 +265,15 @@ async function proposalOf(tx: Tx, { journal, payable }: RevisionFacts): Promise<
   return [line(payableNumber, delta.isPositive(), partyId), line((await mappedAccount(tx, 'RETAINED_EARNINGS')).accountNumber, delta.isNegative(), null)];
 }
 
-/** Everything a decision rests on, the amounts that would be posted included. */
-function fingerprintOf({ journal, periods, shares }: RevisionFacts, { cls, cause }: RevisionVerdict): string {
+/** Everything a decision rests on, the amounts that would be posted included, and for party-worse the difference the approval showed. */
+function fingerprintOf({ journal, periods, shares }: RevisionFacts, { cls, cause, under }: RevisionVerdict, impact: readonly ImpactRow[]): string {
   const revision = journal.purchaseInvoiceRevision;
   return rowFingerprint(cls, 'cancel-revision', {
     cause, periods, journal: [journal.status, journal.date, journal.sourceType, journal.sourceKey, journal.reversedById],
     lines: journal.items.map((l) => [l.accountId, l.partyId, l.debit.toFixed(2), l.credit.toFixed(2)]),
     revision: revision && [revision.id, revision.status, revision.creditPaymentId, revision.purchaseInvoice.status],
     shares: shares.map((s) => [s.item.id, s.accountId, s.delta.toFixed(2), s.qtyAtRevision.toFixed(3), s.inStock.toFixed(2), s.used.toFixed(2)]),
+    ...(under ? { under, widens: impactFacts(impact) } : {}),
   });
 }
 
@@ -266,13 +281,15 @@ const swapped = ({ journal }: RevisionFacts): { accountId: string; partyId: stri
   journal.items.map((l) => ({ accountId: l.accountId, partyId: l.partyId, debit: l.credit.toFixed(2), credit: l.debit.toFixed(2) }));
 
 /** One journal on its own, against today's difference and item value (cancelledPiRevisionFit.ts says which rows fit together). */
-async function rowOf(tx: Tx, facts: RevisionFacts, baseline: PartyBaseline, { now, todayClosed }: { now: Date | null; todayClosed: boolean }): Promise<RepairPlanRow> {
+async function rowOf(
+  tx: Tx, facts: RevisionFacts, baseline: PartyBaseline, { now, todayClosed, hidden }: { now: Date | null; todayClosed: boolean; hidden?: readonly ImpactRow[] },
+): Promise<RepairPlanRow> {
   const period = await periodStatusNoLock(tx, facts.periods);
   const dated = await periodStatusNoLock(tx, [{ date: facts.journal.date }]);
   const origin = await closedOrigin(tx, facts);
-  const impact = partyImpactOf(baseline, payableChange(facts));
+  const impact = planImpact(partyImpactOf(baseline, payableChange(facts)));
   const judge = (blocked: Blocked | null): RevisionVerdict => classifyRevision({
-    doubt: facts.doubt, period: period.cls, dateYearClosed: origin !== null, corrected: facts.manual.length > 0, worse: worsens(impact),
+    doubt: facts.doubt, period: period.cls, dateYearClosed: origin !== null, corrected: facts.manual.length > 0, worse: worsens(impact) || hidden !== undefined,
     unknown: facts.unknown ?? (keepsValue(facts.shares) ? null : 'not-in-average'), blocked, used: facts.shares.some((s) => !s.used.isZero()),
   });
   const free = judge(null);
@@ -281,9 +298,9 @@ async function rowOf(tx: Tx, facts: RevisionFacts, baseline: PartyBaseline, { no
   const verdict = postsToday && todayClosed ? judge('today-closed') : refusedBy ? judge('journal-refused') : free;
   return {
     key: revisionJournalKey(facts.journal.id), cls: verdict.cls, action: 'cancel-revision', cause: verdict.cause, choices: verdict.choices,
-    fingerprint: fingerprintOf(facts, free), fiscalYear: period.fiscalYear, yearClosed: period.yearClosed,
+    fingerprint: fingerprintOf(facts, free, hidden ?? impact), fiscalYear: period.fiscalYear, yearClosed: period.yearClosed,
     originFiscalYear: dated.fiscalYear, originClosed: dated.yearClosed, amount: facts.payable && money(facts.payable.delta),
-    ...(mayBeWritten(verdict) ? { impact: planImpact(impact) } : {}),
+    ...(mayBeWritten(verdict) ? { impact } : {}),
     detail: detailOf(facts, verdict, refusedBy),
     ...(verdict.cls === 'closed-year' && PROPOSES.includes(verdict.cause) ? { correction: await proposalOf(tx, facts) } : {}),
   };
@@ -298,13 +315,18 @@ function withoutClashingDefaults(rows: readonly RepairPlanRow[], all: readonly R
     : r));
 }
 
-/** One row per journal. Without `now` the journals of today are not checked, which leaves the fingerprints as they are. */
-export async function planCancelledPiRevisions(tx: Tx, now: Date | null, scope: RevisionScope = {}): Promise<RepairPlanRow[]> {
+/**
+ * One row per journal. Without `now` the journals of today are not checked, which leaves the fingerprints as
+ * they are. `hidden`: row key -> impact of the rows approved as party-worse, which the rows before them may have changed.
+ */
+export async function planCancelledPiRevisions(
+  tx: Tx, now: Date | null, scope: RevisionScope = {}, hidden: ReadonlyMap<string, readonly ImpactRow[]> = new Map(),
+): Promise<RepairPlanRow[]> {
   const all = await loadRevisionFacts(tx, scope);
   const baseline = await loadPartyBaseline(tx, all.map(payableChange));
   const todayClosed = now !== null && (await periodStatusNoLock(tx, [{ date: repairDate({ now }) }])).cls !== null;
   const rows: RepairPlanRow[] = [];
-  for (const facts of all) rows.push(await rowOf(tx, facts, baseline, { now, todayClosed }));
+  for (const facts of all) rows.push(await rowOf(tx, facts, baseline, { now, todayClosed, hidden: hidden.get(revisionJournalKey(facts.journal.id)) }));
   return withoutClashingDefaults(rows, all, baseline);
 }
 
@@ -479,7 +501,8 @@ export function cancelledPiRevisionRepair(scope: RevisionScope = {}) {
     // Judged again on today's difference, which the batches before this one moved. Rows that no longer fit together count as changed.
     current: async (tx, items) => {
       const clashing = await misfitsOf(tx, items);
-      return new Map((await planCancelledPiRevisions(tx, null, scope)).filter((r) => !clashing.has(r.key)).map((r) => [r.key, r.fingerprint]));
+      const hidden = new Map(items.flatMap(({ row }) => (row.cause === 'party-worse' ? [[row.key, row.impact ?? []] as const] : [])));
+      return new Map((await planCancelledPiRevisions(tx, null, scope, hidden)).filter((r) => !clashing.has(r.key)).map((r) => [r.key, r.fingerprint]));
     },
     journalIds: ({ row }) => (row.cls === 'irreversible' ? [revisionJournalId(row.key)] : []),
     apply: async (tx, item, ctx) => {

@@ -7,6 +7,7 @@ import { parse } from 'csv-parse/sync';
 import { z } from 'zod';
 import { csvCell } from '../../utils/csv';
 import type { ApprovedRow } from './repairApproval';
+import { worsens } from './repairImpact';
 import { approvalRows, type ImpactRow, type RepairPlan, type RepairPlanRow, type Tx } from './repairPlan';
 
 /** An approved dry run may be applied for 72 hours (question #15). */
@@ -251,10 +252,26 @@ function impactCells(group: readonly ImpactRow[]): EffectiveCells {
   return { section: scope, key: role, [scope === 'party' ? 'party' : 'account_name']: label, before: before.toFixed(2), after: after.toFixed(2) };
 }
 
+export interface WidenedDifference extends ImpactRow {
+  /** Rows that move it. */
+  keys: readonly string[];
+}
+
+/** Differences that all rows together leave wider than they are: an opposite error of the party or register is still to be repaired. */
+export function widenedDifferences(rows: readonly EffectiveRow[]): WidenedDifference[] {
+  return groupBy(rows.flatMap((r) => impactOf(r).map((impact) => ({ impact, key: r.item.row.key }))), ({ impact }) => impactId(impact)).flatMap((group) => {
+    const { before } = group[0].impact;
+    const after = before.plus(sum(group.map(({ impact }) => impact.after.minus(impact.before))));
+    const keys = group.filter(({ impact }) => !impact.after.eq(impact.before)).map(({ key }) => key);
+    const total = { ...group[0].impact, after, keys };
+    return worsens([total]) ? [total] : [];
+  });
+}
+
 /**
  * What the approved decisions lead to: section `journal` per row, then `account` totals, `profit-loss`
- * per fiscal year (`after` = credit - debit of revenue and expense), and the difference per `party` and
- * `register` account before and after all rows together.
+ * per fiscal year (`after` = credit - debit of revenue and expense), the difference per `party` and
+ * `register` account before and after all rows together, and `widened` for each of those that ends wider.
  */
 export function writeEffectiveCsv(file: string, rows: readonly EffectiveRow[]): void {
   const lines = rows.flatMap((r) => r.lines);
@@ -270,6 +287,7 @@ export function writeEffectiveCsv(file: string, rows: readonly EffectiveRow[]): 
       return { section: 'profit-loss', fiscal_year: g[0].fiscalYear, debit, credit, after: net };
     }),
     ...groupBy(rows.flatMap(impactOf), impactId).map(impactCells),
+    ...widenedDifferences(rows).map((w) => ({ ...impactCells([w]), section: 'widened', key: w.keys.join(' '), account_name: w.scope === 'party' ? w.role : `${w.role} ${w.label}` })),
   ];
   writeCsv(file, EFFECTIVE_COLUMNS, cells.map((c) => EFFECTIVE_COLUMNS.map((column) => c[column])));
 }

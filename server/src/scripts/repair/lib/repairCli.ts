@@ -14,10 +14,11 @@ import {
   RepairBatchError, acquireRunLock, assertWriteFreeze, runBatchTx, withRepairBatch,
   type RepairRunContext, type RepairStep, type RowOutcome,
 } from '../../../services/repair/repairBatch';
+import { worsens } from '../../../services/repair/repairImpact';
 import { correctionRows, writeCorrectionsCsv, type CorrectionCsvRow } from '../../../services/repair/repairCorrections';
 import {
-  buildManifest, databaseTarget, parseManifest, readCsv, readInstance, writeEffectiveCsv, writePlanCsv, type EffectiveLine, type EffectiveRow,
-  type InstanceIdentity, type RowMark,
+  buildManifest, databaseTarget, parseManifest, readCsv, readInstance, widenedDifferences, writeEffectiveCsv, writePlanCsv, type EffectiveLine,
+  type EffectiveRow, type InstanceIdentity, type RowMark, type WidenedDifference,
 } from '../../../services/repair/repairManifest';
 import {
   approvalRows, buildRepairPlan, defaultDecision, needsApproval, readPlanTx, type ImpactRow, type RepairPlan, type RepairPlanRow, type Tx,
@@ -261,6 +262,28 @@ function logDefaults(s: Session, plan: RepairPlan): void {
   report('Rows left blank in the decisions file', open.filter((r) => s.listed?.has(r.key)));
 }
 
+/** Names each difference the decided rows leave wider together, as when only one of two opposite errors is taken. */
+function logWidened(s: Session, plan: Pick<RepairPlan, 'rows'>, widened: readonly WidenedDifference[]): void {
+  for (const { role, label, before, after, keys } of widened) {
+    const opposite = plan.rows.filter((r) => keys.includes(r.key) && r.detail.opposite_rows).map((r) => `${r.key}: ${r.detail.opposite_rows}`);
+    s.log(`WIDER DIFFERENCE under these decisions: ${role} ${label} ${before.toFixed(2)} -> ${after.toFixed(2)} by ${keys.join(', ')}. `
+      + `It stays until the opposite error is repaired as well${opposite.length > 0 ? ` (${opposite.join('; ')})` : ''}.`);
+  }
+}
+
+/** The same for the rows an apply is about to write. */
+async function widenedBy(s: Session, items: readonly ApprovedRow[]): Promise<WidenedDifference[]> {
+  if (!items.some((i) => worsens(i.row.impact ?? []))) return [];
+  try {
+    const together = await readPlanTx(async (tx) => s.script.impactTogether?.(tx, items, inputOf(s)), { timeoutMs: s.args.timeoutMs });
+    return widenedDifferences(items.map((item) => ({ item, lines: [], impact: together?.get(item.row.key) })));
+  } catch (e) {
+    // The batch judges the rows again under its locks and leaves alone what no longer fits; this is only the report.
+    s.log(`The differences after this run cannot be told beforehand: ${e instanceof Error ? e.message : String(e)}`);
+    return [];
+  }
+}
+
 async function dryRun(s: Session): Promise<number> {
   const out = outOf(s);
   const found = await readPlanTx((tx) => readDryRun(tx, s.script, inputOf(s), s.decisions), { timeoutMs: s.args.timeoutMs });
@@ -282,6 +305,7 @@ async function dryRun(s: Session): Promise<number> {
   const gone = s.decisions.filter((d) => !plan.rows.some((r) => r.key === d.key));
   if (gone.length > 0) s.log(`Decisions for rows no longer in the plan: ${gone.map((d) => d.key).join(', ')}`);
   if (s.listed !== null) logDefaults(s, plan);
+  if (decided) logWidened(s, plan, widenedDifferences(found.effective));
   s.log(`Files: ${out}, ${fileOf(out, 'manifest.json')}${decided ? `, ${fileOf(out, 'effective.csv')}` : ''}${found.corrections.length > 0 ? `, ${fileOf(out, 'corrections.csv')}` : ''}`);
   s.log(approvalHash
     ? `approvalHash: ${approvalHash.slice(0, APPROVED_HASH_LENGTH)} (valid until ${manifest.expiresAt})`
@@ -352,6 +376,7 @@ async function runApproved(
     return expected;
   }
   if (rows.some((r) => r.row.cls === 'irreversible')) await runBatchTx((tx) => assertWriteFreeze(tx, ctx));
+  const widened = await widenedBy(s, rows);
   await audit.startRun(ctx, plan, matches);
   s.log(`Run ${ctx.runId}: ${rows.length} row(s), approved by ${ctx.approvedBy} (${ctx.approvalRef})`);
   let outcomes: readonly RowOutcome[] = [];
@@ -365,6 +390,7 @@ async function runApproved(
   const final = settled(matches, outcomes);
   s.log(`${failure ? 'Stopped' : 'Done'}: ${outcomes.filter((o) => o.status === 'applied').length} row(s) applied. Result: ${out}`);
   logLeftAlone(s, final, gone);
+  if (outcomes.some((o) => o.status === 'applied')) logWidened(s, plan, widened);
   let fileError: unknown = null;
   try {
     writePlanCsv(out, plan, resultMarks(ctx, matches, gone, outcomes), true);

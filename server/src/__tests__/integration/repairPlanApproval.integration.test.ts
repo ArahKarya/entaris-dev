@@ -629,6 +629,24 @@ d('command line', () => {
     expect(decided).toEqual(['leave', 'void-only']);
   });
 
+  it('says which difference the decisions leave wider, in the dry run and after the apply', async () => {
+    const prefix = await accounts('L');
+    const toy = toyScript(prefix);
+    const wider = [{ ...DIFFERENCE, before: DIFFERENCE.after, after: DIFFERENCE.before }];
+    const script: RepairScript = {
+      ...toy, impact: undefined, impactTogether: async (_tx, items) => new Map(items.map((i) => [i.row.key, wider])),
+      plan: async (tx, input) => (await toy.plan(tx, input)).map((r) => ({ ...r, impact: wider, detail: { ...r.detail, opposite_rows: 'e11-lain PAY-1' } })),
+    };
+    writeFileSync(file('satu.csv'), `key,decision\n${prefix}-L,reclass\n`);
+    const message = `WIDER DIFFERENCE under these decisions: AR PT Uji 0.00 -> -2000000.00 by ${prefix}-L. It stays until the opposite error is repaired as well (${prefix}-L: e11-lain PAY-1).`;
+    const dry = await cli(script, ['--decisions', file('satu.csv'), '--out', file('15.csv')]);
+    expect(dry.text).toContain(message);
+    expect(readCsv(readFileSync(file('15.effective.csv'), 'utf8')).filter((r) => r.section === 'widened')).toHaveLength(1);
+    const hash = (manifestOf('15.manifest.json').approvalHash ?? '').slice(0, 12);
+    const run = await cli(script, [...memo('15.manifest.json', hash), '--decisions', file('satu.csv'), '--out', file('15a.csv')], { audit });
+    expect(run.text).toContain(message);
+  });
+
   it('refuses a decisions file without lines, and names the rows that take their default', async () => {
     const prefix = await accounts('CLX');
     const toy = toyScript(prefix);

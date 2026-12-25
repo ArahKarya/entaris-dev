@@ -23,6 +23,7 @@ import { runPurchaseAudit } from '../../services/purchasing/purchaseAudit';
 import { CANCELLED_PI_REVISIONS_SCRIPT, revisionJournalKey } from '../../services/repair/cancelledPiRevisionFacts';
 import { REPAIR_RUN, REPAIR_RUN_ENTITY } from '../../services/repair/repairApproval';
 import { loadRepairDecisions } from '../../services/repair/repairDecisions';
+import { widenedDifferences } from '../../services/repair/repairManifest';
 import { INVENTORY_ALIGN_SCRIPT } from '../../services/repair/registry';
 import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
@@ -373,16 +374,27 @@ d('e11-cancelled-pi-revisions', () => {
     const approved = await decide('skip', 'void-split');
     expect((await runRepairInTx(both, { mode: 'apply', now: NOW, approved }, tx)).outcomes).toEqual([{ key: second.key, status: 'applied' }]);
     expect([await payable(tx, w), await gap(tx, w)]).toEqual([[], '0.00']);
-    expect(await verdict(tx, first)).toBe('review party-worse |skip');
+    expect(await verdict(tx, first)).toBe('irreversible party-worse skip|void-split|void-only');
   }), 180_000);
 
   it('(i) a journal that is right only after another one waits for it; closed-year journals too much together have no default', () => inWorld(async (tx, w) => {
     const [up, down] = [await revision(tx, w), await revision(tx, w, { day: `${Y}-07-11`, deltas: [0, -2] })];
     const both = script(up, down);
-    await expect(runRepairInTx(both, { mode: 'dry-run', now: NOW, decisions: { [down.key]: 'void-split' } }, tx)).rejects.toThrow('does not take the decision "void-split"');
+    expect((await runRepairInTx(both, { mode: 'dry-run', now: NOW }, tx)).plan.rows.find((r) => r.key === down.key)).toMatchObject({ cause: 'party-worse', choices: ['skip', 'void-split', 'void-only'] });
     await repair(tx, up, { [up.key]: 'void-split' });
     expect(await verdict(tx, down)).toBe('irreversible active-revision void-split|void-only');
     await repair(tx, down, { [down.key]: 'void-split' });
+    expect(await payable(tx, w)).toEqual([]);
+
+    // Taken the other way round: one widens the difference first, or both go in one run, a batch each.
+    const [raised, lowered] = [await revision(tx, w), await revision(tx, w, { day: `${Y}-07-11`, deltas: [0, -2] })];
+    const pair = script(raised, lowered);
+    const alone = await runRepairInTx(pair, { mode: 'dry-run', now: NOW, decisions: { [lowered.key]: 'void-split' } }, tx);
+    expect(widenedDifferences(alone.effective).map((i) => [i.role, i.before.toFixed(0), i.after.toFixed(0)])).toEqual([['AP', '3000000', '5000000']]);
+    expect(alone.plan.rows.find((x) => x.key === lowered.key)?.detail.opposite_rows).toContain(raised.key);
+    const together = await runRepairInTx(pair, { mode: 'dry-run', now: NOW, decisions: { [raised.key]: 'void-split', [lowered.key]: 'void-split' } }, tx);
+    expect(widenedDifferences(together.effective)).toEqual([]);
+    expect((await runRepairInTx(pair, { mode: 'apply', now: NOW, approved: together, batchSize: 1 }, tx)).outcomes.map((o) => o.status)).toEqual(['applied', 'applied']);
     expect(await payable(tx, w)).toEqual([]);
 
     const old = [await revision(tx, w, { day: `${Y}-03-10`, deltas: [4] }), await revision(tx, w, { day: `${Y}-03-11`, deltas: [0, 4] })];
@@ -395,6 +407,21 @@ d('e11-cancelled-pi-revisions', () => {
     const one = await runRepairInTx(script(...old), { mode: 'dry-run', now: NOW, decisions: { [old[1].key]: 'correct-today' } }, tx);
     expect((await runRepairInTx(script(...old), { mode: 'apply', now: NOW, approved: one }, tx)).outcomes).toEqual([{ key: old[1].key, status: 'applied' }]);
     expect(await payable(tx, w)).toEqual([]);
+  }), 180_000);
+
+  it('(e)(f) a closed-year journal the payable hides can be corrected today by decision, and that can be undone', () => inWorld(async (tx, w) => {
+    const r = await revision(tx, w, { day: `${Y}-03-10` });
+    await payDown(tx, w, 5, 'CASH_BOOK');
+    await closeFixtureYear(tx, w.oldBook.fyId);
+    expect(await verdict(tx, r)).toBe('closed-year party-worse skip|correct-today');
+    expect((await dryRun(tx, r)).plan.rows[0].detail.undo).toContain('can be undone');
+    const before = await books(tx, w, r);
+    await repair(tx, r);
+    expect(await books(tx, w, r)).toEqual(before);
+    const { runId } = await assertClosedYearUntouched(tx, [w.oldBook.fyId], () => repair(tx, r, { [r.key]: 'correct-today' }));
+    expect(await payable(tx, w)).toEqual(['-5000000.00']);
+    await runRepairInTx(script(r), { mode: 'undo', now: NOW, runId }, tx);
+    expect(await books(tx, w, r)).toEqual(before);
   }), 180_000);
 
   it('goods a production run took are not sold: the part needs an account of its own, and COGS stays', () => inWorld(async (tx, w) => {

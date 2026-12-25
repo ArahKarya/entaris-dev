@@ -205,6 +205,10 @@ export async function registerImpact(tx: Tx, change: RegisterChange, opts: { asO
   return registerImpactOf(await loadRegisterBaseline(tx, [change], opts), change);
 }
 
+/** The impact as part of a fingerprint: an approval of a row that widens a difference is one of these amounts. */
+export const impactFacts = (rows: readonly ImpactRow[]): string[][] =>
+  rows.map((r) => [r.scope, r.role, r.key, r.before.toFixed(2), r.after.toFixed(2)]);
+
 /** True when a party or register account would end further from its subledger than it is now. */
 export function worsens(rows: readonly ImpactRow[]): boolean {
   return rows.some((r) => r.after.abs().gt(r.before.abs().add(TOLERANCE)));

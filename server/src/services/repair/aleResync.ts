@@ -4,7 +4,8 @@
 // difference. No journal is posted and no date changes. Every doubt is left to a person: lines that do
 // not balance, a document not in force or unknown or with ledger rows of its own, one half of a reversal
 // pair, a party the lines do not name, cash and bank rows, and a party or register that would end
-// further from its subledger.
+// further from its subledger. The last one takes a decision, `skip` unless the accountant writes `apply`: an
+// opposite error of the same party may hide the row (oppositeErrors.ts), and then neither would ever be repaired.
 //
 // The rows are judged in key order and each one accepted counts for the next, because two journals that
 // each narrow the difference of a party can overshoot together. The corrections proposed for closed
@@ -32,7 +33,7 @@ import type { RepairRunContext, RepairStep } from './repairBatch';
 import { loadMoneyAccountIds } from './repairCash';
 import type { CorrectionKind, CorrectionLine } from './repairCorrections';
 import {
-  loadPartyBaseline, loadRegisterBaseline, partyImpactOf, registerImpactOf, worsens,
+  impactFacts, loadPartyBaseline, loadRegisterBaseline, partyImpactOf, registerImpactOf, worsens,
   type ImpactRow, type PartyBaseline, type PartyChange, type RegisterBaseline,
 } from './repairImpact';
 import type { EffectiveLine } from './repairManifest';
@@ -86,7 +87,7 @@ export function classifyResync(f: ResyncFacts): ResyncVerdict {
   if (f.reconciled) return review('cash-reconciled');
   // Before the impact: an invoice and its payment, both without ledger rows, hide each other, and then only a decision gets one of them in.
   if (f.cash) return review('cash-lines', ['skip', 'apply']);
-  if (f.worse) return review('impact-worse');
+  if (f.worse) return review('impact-worse', ['skip', 'apply']);
   return { cls: 'repair', cause: f.cause };
 }
 
@@ -101,7 +102,7 @@ const WAY_OUT: Partial<Record<ResyncCause, string>> = {
   'party-unclear': 'a line names no party and the ledger rows of its account name several, or only some name one',
   'cash-reconciled': 'a ledger row is matched in a bank reconciliation, the resync would lose the match',
   'cash-lines': 'apply only when the bank statement shows the amounts of the lines',
-  'impact-worse': 'the resync would widen the difference of a party or register',
+  'impact-worse': 'the resync would widen the difference of a party or register (if_apply): apply only when the opposite error (opposite_rows) is repaired as well, before or after',
 };
 
 /** Causes whose rows would be written if their period were open: only those get a correction proposal. */
@@ -232,7 +233,8 @@ const impactOn = ({ parties, registers }: Differences, { change }: Candidate): I
 const factsOf = (rows: readonly LedgerRow[]): unknown[] =>
   rows.map((r) => [r.id, r.accountId, r.partyId, r.debit.toFixed(2), r.credit.toFixed(2), r.fiscalYearId, r.date]);
 
-function planRow(c: Candidate, impact: ImpactRow[], at: Differences): RepairPlanRow {
+/** `hidden`: impact of the row in the approved plan when its cause there was impact-worse; the rows before it may have changed that since. */
+function planRow(c: Candidate, impact: ImpactRow[], at: Differences, hidden?: readonly ImpactRow[]): RepairPlanRow {
   const { journal, period } = c;
   const { document: source, lines, ledger, target } = journal;
   const worse = worsens(impact);
@@ -240,21 +242,24 @@ function planRow(c: Candidate, impact: ImpactRow[], at: Differences): RepairPlan
     cause: journal.cause === 'no-ledger' ? 'no-ledger' : 'amount-differs', otherYear: journal.otherYear,
     balanced: lines.length > 0 && sumOf(lines, 'debit').eq(sumOf(lines, 'credit')),
     paired: journal.paired, documentType: source?.type ?? null, documentActive: source?.active ?? null,
-    documentTyped: journal.documentLedger.length > 0, partyUnclear: journal.partyUnclear, cash: c.cash.size > 0, reconciled: journal.reconciled, worse,
+    documentTyped: journal.documentLedger.length > 0, partyUnclear: journal.partyUnclear, cash: c.cash.size > 0, reconciled: journal.reconciled, worse: worse || hidden !== undefined,
   });
   const cls = period.cls ?? verdict.cls;
   const origin = originOf(journal, period);
   const proposes = cls === 'closed-year' && WRITABLE.includes(verdict.cause) && !worse;
   const correction = proposes ? correctionOf(journal, origin, at.parties.roles) : undefined;
   const choices = period.cls ? undefined : verdict.choices;
+  const isHidden = verdict.cause === 'impact-worse';
   // Not the amounts of the impact: a row written before this one moves them, and `cause` and `worse` tell when that matters.
+  // Only a decision to widen a difference is one about its amounts, those the approved plan showed.
   const fingerprintIf = (widens: boolean): string => rowFingerprint(cls, RESYNC_ALE, {
     cause: verdict.cause, worse: widens, status: journal.status, date: journal.date, fiscalYearId: journal.fiscalYearId, sourceType: journal.sourceType,
     source: source && { type: source.type, id: source.id, active: source.active },
     lines: factsOf(lines), ledger: factsOf(ledger), parties: target.map((r) => r.partyId),
+    ...(isHidden ? { widens: impactFacts(hidden ?? impact) } : {}),
   });
   return {
-    key: keyOf(journal.id), cls, action: RESYNC_ALE, cause: verdict.cause, choices, fingerprint: fingerprintIf(worse),
+    key: keyOf(journal.id), cls, action: RESYNC_ALE, cause: verdict.cause, choices, fingerprint: fingerprintIf(worse || isHidden),
     // A decided row approved as widening a difference may widen it no longer, once the rows before it are written; never the other way.
     approvedAs: choices && !worse ? [fingerprintIf(true)] : undefined,
     fiscalYear: period.fiscalYear, yearClosed: period.yearClosed, originFiscalYear: origin.fiscalYear, originClosed: origin.closed,
@@ -300,12 +305,14 @@ interface JudgeOptions {
   now: Date;
   /** Whether the row will be written: then it counts for those after it. */
   written: (row: RepairPlanRow) => boolean;
+  /** Row key -> the approved impact of a row of cause impact-worse. */
+  hidden?: ReadonlyMap<string, readonly ImpactRow[]>;
   /** Reads the value book and the stored outstanding for the CSV. */
   forCsv?: boolean;
 }
 
 /** Judges the journals of `scope` in key order, each on the differences the rows before it leave. */
-async function judge(tx: Tx, scope: AleMismatchScope, { now, written, forCsv }: JudgeOptions): Promise<RepairPlanRow[]> {
+async function judge(tx: Tx, scope: AleMismatchScope, { now, written, hidden, forCsv }: JudgeOptions): Promise<RepairPlanRow[]> {
   const candidates = await loadCandidates(tx, scope);
   if (candidates.length === 0) return [];
   const changes = candidates.map((c) => c.change);
@@ -317,7 +324,7 @@ async function judge(tx: Tx, scope: AleMismatchScope, { now, written, forCsv }: 
   const rows: RepairPlanRow[] = [];
   for (const candidate of candidates) {
     const impact = impactOn(at, candidate);
-    const row = planRow(candidate, impact, at);
+    const row = planRow(candidate, impact, at, hidden?.get(keyOf(candidate.journal.id)));
     rows.push(row);
     if (written(row) || row.correction?.length) at = afterRow(at, impact, candidate);
   }
@@ -433,7 +440,8 @@ export function aleResyncStep(clock: () => Date = () => new Date()): RepairStep 
     current: async (tx, items) => {
       const planned = new Map(items.map((i) => [i.row.key, i.row.fingerprint]));
       const found = ({ key, fingerprint, approvedAs = [] }: RepairPlanRow): string => approvedAs.find((f) => f === planned.get(key)) ?? fingerprint;
-      const rows = await judge(tx, { journalIds: idsOf(items) }, { now: clock(), written: (row) => found(row) === planned.get(row.key) });
+      const hidden = new Map(items.flatMap(({ row }) => (row.cause === 'impact-worse' ? [[row.key, row.impact ?? []] as const] : [])));
+      const rows = await judge(tx, { journalIds: idsOf(items) }, { now: clock(), hidden, written: (row) => found(row) === planned.get(row.key) });
       return new Map(rows.map((r) => [r.key, found(r)]));
     },
     apply: applyResync,
