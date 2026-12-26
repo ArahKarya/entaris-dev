@@ -424,5 +424,15 @@
     "title": "Anda tidak punya akses ke halaman ini",
     "description": "Peran Anda tidak mencakup {{page}}. Bila Anda memerlukannya, minta administrator menambah hak aksesnya.",
     "home": "Ke Dasbor"
+  },
+  "unusualDates": {
+    "future": "{{label}} {{date}} belum terjadi (hari ini {{today}}).",
+    "longAgo": "{{label}} {{date}} sudah lebih dari setahun yang lalu.",
+    "farDue": "{{label}} {{date}} lebih dari setahun setelah {{from}}."
+  },
+  "saveQuestions": {
+    "title": "Periksa sebelum menyimpan",
+    "confirm": "Sudah benar, simpan",
+    "cancel": "Periksa lagi"
   }
 }

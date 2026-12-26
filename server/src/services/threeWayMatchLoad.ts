@@ -31,6 +31,8 @@ export interface MatchInvoiceLine {
   timbanganDiterima?: number | string | { toString(): string } | null;
   rate: number | string | { toString(): string };
   discount?: number | string | { toString(): string } | null;
+  /** PPN %; absent = not compared with the PO line. */
+  taxPct?: number | string | { toString(): string } | null;
   /** Rupiah off the line's DPP (purchaseInvoiceCalc.ts). */
   potonganItem?: number | string | { toString(): string } | null;
   goodsReceiptItemId?: string | null;
@@ -136,6 +138,7 @@ export async function matchPurchaseInvoiceLines(
               unit: true,
               estimatedRate: true,
               discount: true,
+              taxPct: true,
               purchaseOrder: { select: { poNumber: true } },
             },
           },
@@ -173,6 +176,8 @@ export async function matchPurchaseInvoiceLines(
       poNumber: po?.purchaseOrder.poNumber ?? null,
       orderedQty: po ? num(po.quantity) : null,
       poUnitPrice: poPrice && poPrice.gt(0) ? poPrice.toNumber() : null,
+      invoiceTaxPct: l.taxPct == null ? null : num(l.taxPct),
+      poTaxPct: po ? num(po.taxPct) : null,
       otherBilledQty: po ? (otherBilled.get(po.id) ?? 0) : null,
     };
   });

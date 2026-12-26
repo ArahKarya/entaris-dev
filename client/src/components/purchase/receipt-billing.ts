@@ -5,7 +5,7 @@
  * line (refaksi allowed). The form defaults to final, as the server reads an empty mode (#13).
  * The server stays the judge; these checks only keep the form from sending what it refuses.
  */
-import { defaultItem, type BillingMode, type InvoiceItem } from './invoice-item';
+import { defaultItem, type BillingMode, type InvoiceItem, type PoTerms } from './invoice-item';
 
 export const DEFAULT_BILLING_MODE: BillingMode = 'final';
 
@@ -22,6 +22,9 @@ export interface PendingReceiptLine {
   quantity: Qty;
   unbilledQty?: Qty | null;
   billingStatus?: string | null;
+  poTerms?: PoTerms | null;
+  /** An invoice that bills this line already waits for approval. */
+  waitingRequest?: { id: string; requestedBy: string; requestedAt: string } | null;
 }
 
 export interface PendingReceipt {
@@ -42,7 +45,7 @@ export function receiptLineRemainder(line: Pick<PendingReceiptLine, 'quantity' |
   return Number(line.unbilledQty ?? line.quantity);
 }
 
-/** Form lines for the open STT lines, the remainder prefilled as quantity; the user fills the price. */
+/** Form lines for the open STT lines, the remainder prefilled as quantity, price and PPN from its PO line if there is one. */
 export function receiptLinesToItems(
   stt: PendingReceipt,
   newId: () => string = () => crypto.randomUUID(),
@@ -62,8 +65,22 @@ export function receiptLinesToItems(
       goodsReceiptItemId: line.id,
       billingMode: DEFAULT_BILLING_MODE,
       receiptRemainder: remainder,
+      rate: line.poTerms?.unitPrice ?? 0,
+      taxPct: line.poTerms?.taxPct ?? 0,
+      poTerms: line.poTerms ?? null,
     };
   });
+}
+
+/** The other request (not `ownRequestId`) that already bills a line of the STT, if any. */
+export function waitingRequestOf(stt: PendingReceipt, ownRequestId?: string | null) {
+  return (stt.items ?? []).map((l) => l.waitingRequest).find((w) => w && w.id !== ownRequestId) ?? null;
+}
+
+/** Days until the invoice is due: the payment term all PO lines agree on, else the default. */
+export function invoiceTermDays(items: readonly Pick<InvoiceItem, 'poTerms'>[], fallback: number): number {
+  const terms = new Set(items.flatMap((i) => (i.poTerms?.paymentTermDays != null ? [i.poTerms.paymentTermDays] : [])));
+  return terms.size === 1 ? [...terms][0] : fallback;
 }
 
 /** The mode an STT line is billed with; unset = final. */

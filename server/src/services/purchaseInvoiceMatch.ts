@@ -12,7 +12,7 @@
  * Soft rules (plan §2.3): a net unit price above the net PO price + PI_PRICE_TOLERANCE_PCT, or a PO
  * line billed past its ordered quantity by this and the other active invoices together, needs a
  * reason (>= 10 characters) from whoever posts directly, or an approval note of the same length when
- * a queued invoice is approved (owner decision #7). A price below the PO is only shown (decision #2).
+ * a queued invoice is approved (owner decision #7). A price below the PO (decision #2) and a PPN % that differs from the PO line are only shown.
  * The posting runs them under the PO line locks (step 1d of the purchase lock order) and keeps the
  * match snapshot with the reason on the invoice.
  */
@@ -309,6 +309,7 @@ export function matchSnapshot(match: MatchResult, variances: readonly SoftVarian
       invoiceQty: l.invoiceQty, receiptQty: l.receiptQty, orderedQty: l.orderedQty,
       otherBilledQty: l.otherBilledQty ?? null, overOrderedQty: l.overOrderedQty,
       invoiceUnitPrice: l.invoiceUnitPrice, poUnitPrice: l.poUnitPrice, priceDiffPct: l.priceDiffPct,
+      invoiceTaxPct: l.invoiceTaxPct ?? null, poTaxPct: l.poTaxPct ?? null, taxDiffPct: l.taxDiffPct,
     })),
   };
 }

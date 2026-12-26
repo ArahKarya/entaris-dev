@@ -424,5 +424,15 @@
     "title": "You do not have access to this page",
     "description": "Your role does not include {{page}}. If you need it, ask an administrator to add the right.",
     "home": "Go to Dashboard"
+  },
+  "unusualDates": {
+    "future": "{{label}} {{date}} is in the future (today is {{today}}).",
+    "longAgo": "{{label}} {{date}} is more than a year ago.",
+    "farDue": "{{label}} {{date}} is more than a year after {{from}}."
+  },
+  "saveQuestions": {
+    "title": "Check before saving",
+    "confirm": "This is right, save",
+    "cancel": "Review again"
   }
 }

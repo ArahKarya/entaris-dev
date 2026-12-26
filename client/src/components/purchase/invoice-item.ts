@@ -7,6 +7,14 @@ export type ItemType = 'material' | 'service';
 /** How a line billing an STT line bills it (E5-R12): part of the remainder, or the closing billing. */
 export type BillingMode = 'partial' | 'final';
 
+/** What an STT line's PO agreed: net unit price (before PPN; null = none), PPN % and payment term. */
+export interface PoTerms {
+  poNumber: string;
+  unitPrice: number | null;
+  taxPct: number;
+  paymentTermDays?: number | null;
+}
+
 export interface InvoiceItem {
   id: string;
   itemType: ItemType;          // 'material' = bahan baku w/ timbangan; 'service' = jasa/biaya
@@ -31,6 +39,8 @@ export interface InvoiceItem {
   billingMode?: BillingMode;
   /** STT lines only: what is left to bill on the STT line (GET /goods-receipts/pending); null = unknown. */
   receiptRemainder?: number | null;
+  /** STT lines only: the PO terms the price and PPN were filled in from. */
+  poTerms?: PoTerms | null;
   /** Account of a line without inventory item and STT line (service / name only); '' = none picked (E5-R10). */
   accountId: string;
   /** Such a line is landed cost: spread over the STT lines instead of booked to accountId (E5-R10). */

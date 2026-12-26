@@ -13,14 +13,17 @@
       "qtyPrice": "Selisih qty & harga",
       "unlinked": "Tanpa PO/STT",
       "variance": "Ada selisih",
-      "notLinked": "Tidak tertaut PO/STT"
+      "notLinked": "Tidak tertaut PO/STT",
+      "tax": "Selisih PPN",
+      "noPrice": "Harga belum diisi"
     },
     "detail": {
       "qty": "Qty invoice {{invoiceQty}} vs STT {{receiptQty}}: {{diff}}",
       "overOrdered": "Melebihi qty PO {{orderedQty}} sebesar {{overQty}}",
       "price": "Harga invoice {{invoicePrice}} vs PO {{poPrice}}: {{diff}}",
       "priceTotal": " · total {{amount}}",
-      "overOrderedOther": "Melebihi qty PO {{orderedQty}} sebesar {{overQty}} (Invoice lain sudah menagih {{otherQty}})"
+      "overOrderedOther": "Melebihi qty PO {{orderedQty}} sebesar {{overQty}} (Invoice lain sudah menagih {{otherQty}})",
+      "tax": "PPN Invoice {{invoicePct}}% vs PO {{poPct}}%"
     },
     "override": {
       "title": "Butuh alasan selisih terhadap PO",
@@ -101,7 +104,9 @@
     "landedCost": "Biaya perolehan",
     "landedCostHint": "Dibagi ke baris dari STT menurut DPP (harga x qty − potongan) dan masuk ke harga barangnya.",
     "landedCostNeedsReceipt": "Tanpa baris dari STT di Invoice ini, biaya perolehan dibagi ke STT yang dipilih (Supplier mana pun). Selain itu, pilih akun.",
-    "landedSpread": "Biaya perolehan: dibagi ke baris dari STT menurut DPP, tanpa akun sendiri."
+    "landedSpread": "Biaya perolehan: dibagi ke baris dari STT menurut DPP, tanpa akun sendiri.",
+    "fromPo": "Harga dan PPN diisi dari {{number}}. Cocokkan dengan Invoice Supplier.",
+    "vatFromPo": "PPN diisi dari {{number}}. Cocokkan dengan Invoice Supplier."
   },
   "invoiceExport": {
     "overdueStatus": "{{status}} (Jatuh Tempo)",
@@ -315,7 +320,6 @@
     "description": "Draft • belum disimpan",
     "footerTotal": "Total: {{amount}}",
     "footerOrphan": "Bahan baku harus via STT. Lihat peringatan di atas.",
-    "footerIncomplete": "Lengkapi supplier & minimal 1 item",
     "footerAccount": "Pilih akun untuk setiap baris tanpa barang dan untuk biaya lain.",
     "footerBilling": "Periksa qty dan jenis tagihan baris dari STT.",
     "footerLandedNoBasis": "Biaya perolehan tidak bisa dibagi: baris dari STT belum punya DPP (harga x qty − potongan).",
@@ -328,7 +332,7 @@
     "receiptOption_other": "{{number}} • {{date}} • {{count}} item",
     "receiptLineRemainder": "{{item}}: sisa {{remainder}} dari {{quantity}} {{unit}}",
     "noPendingReceipts": "Tidak ada STT pending untuk supplier ini. Buat STT/BPB dulu di menu Pembelian → BPB.",
-    "receiptsSelected": "{{count}} STT dipilih, items sudah di-load. Tinggal isi harga per baris. Stok tidak akan dibuat ulang oleh PI ini.",
+    "receiptsSelected": "{{count}} STT dipilih dan barisnya sudah dimuat. Harga dan PPN diisi dari PO bila ada; cocokkan dengan Invoice Supplier dan isi yang masih kosong. Stok tidak akan dibuat ulang oleh Invoice ini.",
     "invoiceDate": "Tanggal Invoice",
     "dueDate": "Jatuh Tempo",
     "attachments": "Dokumen Pendukung",
@@ -355,13 +359,25 @@
       "notLinked": ": belum link ke STT",
       "solution": "<strong>Solusi:</strong> buat <b>STT/BPB</b> dulu di menu Pembelian → STT, lalu kembali ke sini dan pilih dari daftar <b>STT Tertunda</b> di atas."
     },
-    "variance": {
-      "title": "Tetap simpan dengan selisih?",
-      "description": "{{qty}} baris selisih qty dan {{price}} baris selisih harga melebihi toleransi terhadap PO/STT. Harga di bawah PO dan qty di bawah STT hanya ditandai; harga di atas toleransi atau qty PO tertagih melebihi pesanan butuh alasan, dan qty di atas sisa STT yang belum ditagih ditolak saat menyimpan.",
-      "confirm": "Tetap simpan",
-      "cancel": "Periksa lagi"
+    "footerLandedTargets": "Pilih STT tujuan untuk baris biaya perolehan, dan pastikan pembagiannya bisa dihitung.",
+    "questions": {
+      "qty_one": "{{count}} baris qty-nya beda dari STT atau melebihi PO.",
+      "qty_other": "{{count}} baris qty-nya beda dari STT atau melebihi PO.",
+      "price_one": "{{count}} baris harganya beda dari PO di luar toleransi.",
+      "price_other": "{{count}} baris harganya beda dari PO di luar toleransi.",
+      "tax_one": "{{count}} baris PPN-nya beda dari PO.",
+      "tax_other": "{{count}} baris PPN-nya beda dari PO.",
+      "waiting": "{{numbers}}: sudah ada di pengajuan Invoice yang menunggu persetujuan ({{who}}). Bila yang itu disetujui lebih dulu, pengajuan ini gagal saat disetujui."
     },
-    "footerLandedTargets": "Pilih STT tujuan untuk baris biaya perolehan, dan pastikan pembagiannya bisa dihitung."
+    "receiptWaiting": "Sudah diajukan: menunggu persetujuan (oleh {{name}}, {{date}})",
+    "footer": {
+      "supplier": "Pilih Supplier.",
+      "item": "Baris {{n}}: isi barang atau namanya.",
+      "qty": "Baris {{n}}: isi qty.",
+      "price": "Baris {{n}}: isi harga per unit.",
+      "total": "Total harus lebih dari 0."
+    },
+    "dueBeforeDate": "Jatuh Tempo tidak boleh sebelum Tanggal Invoice."
   },
   "poTerm": {
     "cash": "Tunai",

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { notificationLink } from '@/lib/notificationNav';
 import {
   describeMatchLine,
-  hasMatchVariance,
+  withoutUnpriced,
   lineStatusMeta,
   softVarianceCount,
   overallStatusMeta,
@@ -45,13 +45,6 @@ describe('three-way match status mapping', () => {
     expect(overallStatusMeta('match').label).toBe('Sesuai');
     expect(overallStatusMeta('variance')).toEqual({ label: 'Ada selisih', tone: 'warning' });
     expect(overallStatusMeta('unlinked').tone).toBe('neutral');
-  });
-
-  it('requires confirmation only when a line exceeds tolerance', () => {
-    const base = { tolerance: { qtyPct: 0, pricePct: 2 }, lines: [], summary: {} } as unknown as MatchResult;
-    expect(hasMatchVariance({ ...base, status: 'variance' })).toBe(true);
-    expect(hasMatchVariance({ ...base, status: 'match' })).toBe(false);
-    expect(hasMatchVariance(undefined)).toBe(false);
   });
 
   it('describes price variance with amount and %', () => {
@@ -97,5 +90,29 @@ describe('softVarianceCount (soft match rules)', () => {
   it('names what other invoices billed in the over-billing detail', () => {
     const details = describeMatchLine(line({ status: 'qty', priceDiff: 0, qtyDiff: 0, overOrderedQty: 50, otherBilledQty: 80 }));
     expect(details.join(' ')).toMatch(/Invoice lain sudah menagih 80/);
+  });
+});
+
+describe('PPN and a price that is not typed yet (S14 #52)', () => {
+  const summary = { lines: 1, matched: 0, qtyVariance: 0, priceVariance: 1, taxVariance: 1, unlinked: 0, priceVarianceAmount: -680_000 };
+  const result = (l: MatchLine): MatchResult => ({ status: 'variance', tolerance: { qtyPct: 0, pricePct: 2 }, lines: [l], summary });
+  const empty = line({ key: 'gri-1', status: 'price', invoiceUnitPrice: 0, priceDiff: -6800, priceDiffPct: -100, invoiceTaxPct: 0, poTaxPct: 11, taxDiffPct: -11 });
+
+  it('names both PPN percentages', () => {
+    expect(lineStatusMeta('tax')).toEqual({ label: 'Selisih PPN', tone: 'warning' });
+    expect(describeMatchLine(line({ status: 'tax', invoiceTaxPct: 0, poTaxPct: 11, taxDiffPct: -11 }))).toEqual(['PPN Invoice 0% vs PO 11%']);
+  });
+
+  it('shows no -100% while the price is empty', () => {
+    const out = withoutUnpriced(result(empty), new Set(['gri-1']))!;
+    expect(out).toMatchObject({ status: 'no_price', summary: { priceVariance: 0, taxVariance: 0, qtyVariance: 0 } });
+    expect(lineStatusMeta(out.lines[0].status).label).toBe('Harga belum diisi');
+    expect(describeMatchLine(out.lines[0])).toEqual([]);
+  });
+
+  it('keeps a quantity difference and leaves priced lines alone', () => {
+    expect(withoutUnpriced(result({ ...empty, status: 'qty_price' }), new Set(['gri-1']))).toMatchObject({ status: 'variance', lines: [{ status: 'qty' }] });
+    const priced = result(empty);
+    expect(withoutUnpriced(priced, new Set())).toBe(priced);
   });
 });

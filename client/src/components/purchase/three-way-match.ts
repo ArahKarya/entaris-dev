@@ -5,8 +5,9 @@
 import i18n from '@/i18n';
 import { formatNumber, formatRupiah } from '@/lib/format';
 
-export type MatchLineStatus = 'match' | 'qty' | 'price' | 'qty_price' | 'unlinked';
-export type MatchOverallStatus = 'match' | 'variance' | 'unlinked';
+/** no_price is only used on the form (withoutUnpriced); the server does not know it. */
+export type MatchLineStatus = 'match' | 'qty' | 'price' | 'qty_price' | 'tax' | 'no_price' | 'unlinked';
+export type MatchOverallStatus = 'match' | 'variance' | 'no_price' | 'unlinked';
 export type MatchTone = 'success' | 'warning' | 'neutral';
 
 export interface MatchLine {
@@ -23,6 +24,10 @@ export interface MatchLine {
   poUnitPrice: number | null;
   /** Qty of this PO line on other active invoices. */
   otherBilledQty?: number | null;
+  /** PPN % of the invoice line and of the PO line, and their difference in percent points; null = not compared. */
+  invoiceTaxPct?: number | null;
+  poTaxPct?: number | null;
+  taxDiffPct?: number | null;
   status: MatchLineStatus;
   qtyDiff: number | null;
   qtyDiffPct: number | null;
@@ -41,6 +46,7 @@ export interface MatchResult {
     matched: number;
     qtyVariance: number;
     priceVariance: number;
+    taxVariance?: number;
     unlinked: number;
     priceVarianceAmount: number;
   };
@@ -53,13 +59,14 @@ export interface MatchItemPayload {
   timbanganDiterima?: number | null;
   rate: number;
   discount?: number | null;
+  taxPct?: number | null;
   potonganItem?: number | null;
   goodsReceiptItemId?: string | null;
   /** Partial or final billing of the STT line; a partial billing below the STT quantity is no variance (E5-R12). */
   billingMode?: 'partial' | 'final' | null;
 }
 
-type StatusMetaKey = { key: 'match' | 'qty' | 'price' | 'qtyPrice' | 'unlinked' | 'variance' | 'notLinked'; tone: MatchTone };
+type StatusMetaKey = { key: 'match' | 'qty' | 'price' | 'qtyPrice' | 'tax' | 'noPrice' | 'unlinked' | 'variance' | 'notLinked'; tone: MatchTone };
 
 /** Label keys (purchasing:threeWayMatch.status.*), translated when read so they follow the UI language. */
 const LINE_STATUS_KEYS: Record<MatchLineStatus, StatusMetaKey> = {
@@ -67,12 +74,15 @@ const LINE_STATUS_KEYS: Record<MatchLineStatus, StatusMetaKey> = {
   qty: { key: 'qty', tone: 'warning' },
   price: { key: 'price', tone: 'warning' },
   qty_price: { key: 'qtyPrice', tone: 'warning' },
+  tax: { key: 'tax', tone: 'warning' },
+  no_price: { key: 'noPrice', tone: 'neutral' },
   unlinked: { key: 'unlinked', tone: 'neutral' },
 };
 
 const OVERALL_STATUS_KEYS: Record<MatchOverallStatus, StatusMetaKey> = {
   match: { key: 'match', tone: 'success' },
   variance: { key: 'variance', tone: 'warning' },
+  no_price: { key: 'noPrice', tone: 'neutral' },
   unlinked: { key: 'notLinked', tone: 'neutral' },
 };
 
@@ -86,9 +96,28 @@ export function overallStatusMeta(status: MatchOverallStatus) {
   return toMeta(OVERALL_STATUS_KEYS[status] ?? OVERALL_STATUS_KEYS.unlinked);
 }
 
-/** True when at least one line exceeds tolerance (used for the confirm step). */
-export function hasMatchVariance(result: MatchResult | null | undefined): boolean {
-  return !!result && result.status === 'variance';
+/**
+ * The match without a price comparison on the STT lines in `unpriced`: a price that is not typed yet is
+ * no difference of -100%. A quantity difference on such a line stays.
+ */
+export function withoutUnpriced(result: MatchResult | undefined, unpriced: ReadonlySet<string>): MatchResult | undefined {
+  if (!result || !result.lines.some((l) => unpriced.has(l.key))) return result;
+  const lines = result.lines.map((l): MatchLine => {
+    if (!unpriced.has(l.key) || l.status === 'unlinked') return l;
+    const status = l.status === 'qty' || l.status === 'qty_price' ? 'qty' : 'no_price';
+    return { ...l, status, priceDiff: null, priceDiffPct: null, priceVarianceAmount: null, taxDiffPct: null };
+  });
+  const count = (...statuses: MatchLineStatus[]) => lines.filter((l) => statuses.includes(l.status)).length;
+  const summary = {
+    ...result.summary,
+    matched: count('match'),
+    qtyVariance: count('qty', 'qty_price'),
+    priceVariance: count('price', 'qty_price'),
+    taxVariance: lines.filter((l) => !!l.taxDiffPct).length,
+    priceVarianceAmount: lines.reduce((sum, l) => sum + (l.priceVarianceAmount ?? 0), 0),
+  };
+  const variance = summary.qtyVariance + summary.priceVariance + summary.taxVariance > 0;
+  return { ...result, lines, summary, status: variance ? 'variance' : count('no_price') > 0 ? 'no_price' : result.status };
 }
 
 /** Minimum length of the override reason / approval note (server MATCH_OVERRIDE_REASON_MIN). */
@@ -153,6 +182,14 @@ export function describeMatchLine(line: MatchLine): string[] {
         poPrice: formatRupiah(line.poUnitPrice),
         diff: `${signed(line.priceDiff, formatRupiah(line.priceDiff))}${pct(line.priceDiffPct)}`,
       }) + total,
+    );
+  }
+  if (line.taxDiffPct) {
+    out.push(
+      i18n.t('purchasing:threeWayMatch.detail.tax', {
+        invoicePct: formatNumber(line.invoiceTaxPct ?? 0, { maxDecimals: 2 }),
+        poPct: formatNumber(line.poTaxPct ?? 0, { maxDecimals: 2 }),
+      }),
     );
   }
   return out;

@@ -6700,7 +6700,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap item membawa unbilledQty (sisa yang belum ditagih = quantity − qtyInvoiced − qtyReturnedUnbilled) dan billingStatus (Unbilled/Partial); baris yang sudah habis ditagih tidak ikut. Untuk tagihan bertahap atau penutup, qty Invoice per baris paling banyak unbilledQty.",
+      "outputSummary": "{ data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap item membawa unbilledQty (sisa yang belum ditagih = quantity − qtyInvoiced − qtyReturnedUnbilled) dan billingStatus (Unbilled/Partial); baris yang sudah habis ditagih tidak ikut. poTerms = {poNumber, unitPrice, taxPct, paymentTermDays} dari baris PO-nya (harga setelah diskon sebelum PPN, null bila PO tanpa harga; poTerms null bila STT tanpa PO atau satuannya beda): cocokkan dengan Invoice Supplier, terutama PPN. waitingRequest = {id, requestedBy, requestedAt} bila baris itu sudah ada di pengajuan Invoice yang menunggu persetujuan: beri tahu pengguna dan jangan ajukan lagi tanpa penegasannya, karena pengajuan kedua gagal saat disetujui. Untuk tagihan bertahap atau penutup, qty Invoice per baris paling banyak unbilledQty.",
       "handler": "GET /api/goods-receipts/pending",
       "permAction": "view",
       "enabled": true,
@@ -28374,6 +28374,12 @@
               "required": false
             },
             {
+              "name": "taxPct",
+              "in": "body",
+              "type": "number",
+              "required": false
+            },
+            {
               "name": "potonganItem",
               "in": "body",
               "type": "number",
@@ -28396,13 +28402,13 @@
               ]
             }
           ],
-          "description": "Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah sisa STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty)."
+          "description": "Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, taxPct (isi supaya PPN dibandingkan dengan PO), potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah sisa STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty)."
         }
       ],
       "output": {
         "data": "object"
       },
-      "outputSummary": "Hasil pencocokan per baris (selisih kuantitas/harga terhadap PO dan STT, qty PO yang sudah ditagih Invoice lain dan kelebihannya).",
+      "outputSummary": "Hasil pencocokan per baris (selisih kuantitas/harga/PPN terhadap PO dan STT; status tax = hanya PPN yang beda, taxDiffPct = selisih PPN dalam poin persen, tidak butuh alasan; qty PO yang sudah ditagih Invoice lain dan kelebihannya).",
       "handler": "POST /api/purchase/invoices/match-preview",
       "permAction": "view",
       "safeNonGet": true,

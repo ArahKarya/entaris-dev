@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computeThreeWayMatch, exceedsTolerance, type MatchLineInput } from '../threeWayMatch';
+import { softVariancesOf } from '../purchaseInvoiceMatch';
 
 const line = (over: Partial<MatchLineInput> = {}): MatchLineInput => ({
   key: 'l1',
@@ -100,5 +101,26 @@ describe('computeThreeWayMatch', () => {
     expect(r.lines.map((l) => l.status)).toEqual(['qty', 'qty']);
     const within = computeThreeWayMatch([line({ invoiceQty: 2000, receiptQty: 2000, orderedQty: 10_000, otherBilledQty: 8000 })]);
     expect(within.lines[0]).toMatchObject({ status: 'match', overOrderedQty: null });
+  });
+});
+
+describe('PPN against the PO line (S14 #52)', () => {
+  it('marks a line whose only difference is the PPN, without a reason being needed', () => {
+    const r = computeThreeWayMatch([line({ invoiceTaxPct: 0, poTaxPct: 11 })]);
+    expect(r.lines[0]).toMatchObject({ status: 'tax', taxDiffPct: -11 });
+    expect(r).toMatchObject({ status: 'variance', summary: { matched: 0, taxVariance: 1, priceVariance: 0, qtyVariance: 0 } });
+    expect(softVariancesOf(r)).toEqual([]);
+  });
+
+  it('keeps the price status and still counts the PPN', () => {
+    const r = computeThreeWayMatch([line({ invoiceUnitPrice: 6000, invoiceTaxPct: 12, poTaxPct: 11 })]);
+    expect(r.lines[0]).toMatchObject({ status: 'price', taxDiffPct: 1 });
+    expect(r.summary.taxVariance).toBe(1);
+  });
+
+  it('does not compare a PPN that was not given, nor one without a PO line', () => {
+    expect(computeThreeWayMatch([line({ poTaxPct: 11 })]).lines[0]).toMatchObject({ status: 'match', taxDiffPct: null });
+    expect(computeThreeWayMatch([line({ poItemId: null, poUnitPrice: null, invoiceTaxPct: 11, poTaxPct: null })]).status).toBe('match');
+    expect(computeThreeWayMatch([line({ invoiceTaxPct: 11, poTaxPct: 11 })]).status).toBe('match');
   });
 });
