@@ -122,11 +122,11 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
   const canConvert = canEdit && p?.status === 'Sent' && !stockGoods;
   const canCancel = canEdit && p && ['Sent'].includes(p.status);
 
-  const pdfButton = (label: string) => (
+  const pdfButton = (label: string, status: string = display ?? p.status) => (
     <PDFDownloadButton
       build={async () => {
         const { default: ProformaInvoicePDF } = await import('../lib/pdf/ProformaInvoicePDF');
-        return <ProformaInvoicePDF proforma={{ ...p, status: display ?? p.status, paid: pay?.paid ?? 0 }} company={company} />;
+        return <ProformaInvoicePDF proforma={{ ...p, status, paid: pay?.paid ?? 0 }} company={company} />;
       }}
       fileName={`${p.proformaNumber}.pdf`}
       className={footBtn}
@@ -293,7 +293,8 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
         loading={sendMut.isPending}
         onConfirm={() => sendMut.mutateAsync()}
       >
-        {p && pdfButton(t('salesDoc.downloadForCustomer'))}
+        {/* The file goes to the Customer, so it must not say Draft. */}
+        {p && pdfButton(t('salesDoc.downloadForCustomer'), 'Sent')}
       </ConfirmDialog>
       {freeItemsDialog}
       <ConfirmDialog

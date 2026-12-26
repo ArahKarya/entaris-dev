@@ -143,11 +143,11 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
   const canCancel = canEdit && cap('doc.cancel') && q && ['Sent', 'Accepted', 'Rejected', 'Expired'].includes(q.status) && !q.convertedAt;
   const footBtn = 'max-sm:h-11';
 
-  const pdfButton = (label: string) => (
+  const pdfButton = (label: string, status: string = q.status) => (
     <PDFDownloadButton
       build={async () => {
         const { default: QuotationPDF } = await import('../lib/pdf/QuotationPDF');
-        return <QuotationPDF quotation={q} company={company} />;
+        return <QuotationPDF quotation={{ ...q, status }} company={company} />;
       }}
       fileName={`${q.quotationNumber}.pdf`}
       className={footBtn}
@@ -320,7 +320,8 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
         loading={sendMut.isPending}
         onConfirm={() => sendMut.mutateAsync()}
       >
-        {q && pdfButton(t('salesDoc.downloadForCustomer'))}
+        {/* The file goes to the Customer, so it must not say Draft. */}
+        {q && pdfButton(t('salesDoc.downloadForCustomer'), 'Sent')}
       </ConfirmDialog>
       {freeItemsDialog}
       <ConfirmDialog

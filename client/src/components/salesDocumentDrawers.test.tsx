@@ -12,6 +12,12 @@ import '@/i18n';
 const { get, post, patch } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post, patch } }));
 
+// The download buttons hand their document to this; the engine and the templates are not under test.
+const { renderPdfBlob } = vi.hoisted(() => ({ renderPdfBlob: vi.fn() }));
+vi.mock('@/lib/pdf/renderPdf', () => ({ renderPdfBlob, downloadBlob: vi.fn() }));
+vi.mock('../lib/pdf/QuotationPDF', () => ({ default: () => null }));
+vi.mock('../lib/pdf/ProformaInvoicePDF', () => ({ default: () => null }));
+
 import QuotationDetailDrawer from './QuotationDetailDrawer';
 import ProformaDetailDrawer from './ProformaDetailDrawer';
 
@@ -37,7 +43,7 @@ const button = (name: string | RegExp) => screen.queryByRole('button', { name })
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: (k: string) => (k === 'user' ? JSON.stringify({ id: 'u', role: 'Admin', isSuperAdmin: true }) : null), setItem: vi.fn(), removeItem: vi.fn() });
-  [get, post, patch].forEach((m) => m.mockReset());
+  [get, post, patch, renderPdfBlob].forEach((m) => m.mockReset());
   patch.mockResolvedValue({ data: {} });
   post.mockResolvedValue({ data: { id: 'si-1', invoiceNumber: 'SI-1' } });
 });
@@ -51,6 +57,22 @@ describe.each(['quotation', 'proforma'] as const)('%s detail', (kind) => {
     expect(within(dialog).getByRole('button', { name: 'Unduh PDF untuk dikirim' })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tandai terkirim' }));
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+  });
+
+  it('56: the PDF for the Customer says Sent, the one of the draft still says Draft', async () => {
+    open(kind, { status: 'Draft', displayStatus: 'Draft' });
+    const statusOfPdf = async () => {
+      const { props } = await renderPdfBlob.mock.calls.at(-1)![0]();
+      return (props.quotation ?? props.proforma).status;
+    };
+    fireEvent.click(await screen.findByRole('button', { name: 'PDF' }));
+    await waitFor(() => expect(renderPdfBlob).toHaveBeenCalledTimes(1));
+    expect(await statusOfPdf()).toBe('Draft');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tandai terkirim' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Unduh PDF untuk dikirim' }));
+    await waitFor(() => expect(renderPdfBlob).toHaveBeenCalledTimes(2));
+    expect(await statusOfPdf()).toBe('Sent');
   });
 
   it('57: shows PPN and PPh between the subtotal and the total', async () => {
