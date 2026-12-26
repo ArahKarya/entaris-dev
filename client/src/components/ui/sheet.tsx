@@ -5,6 +5,8 @@ import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { OverlayChildren } from './overlay-children';
+import { useOverlayContent } from './overlay-content';
+import { OverlayRoot, type OverlayRootProps } from './overlay-root';
 import { closeButtonClass, overlayClass } from './styles';
 
 function CloseLabel() {
@@ -12,7 +14,10 @@ function CloseLabel() {
   return <span className="sr-only">{t('actions.close')}</span>;
 }
 
-export const Sheet = SheetPrimitive.Root;
+/** A side panel. Most show a record, so only a panel with a form asks before it loses input: `guardUnsaved`. */
+export function Sheet({ guardUnsaved = false, ...props }: OverlayRootProps) {
+  return <OverlayRoot guardUnsaved={guardUnsaved} {...props} />;
+}
 export const SheetTrigger = SheetPrimitive.Trigger;
 export const SheetClose = SheetPrimitive.Close;
 export const SheetPortal = SheetPrimitive.Portal;
@@ -62,20 +67,23 @@ interface SheetContentProps
 }
 
 export const SheetContent = React.forwardRef<React.ElementRef<typeof SheetPrimitive.Content>, SheetContentProps>(
-  ({ side = 'right', size = 'md', hideClose = false, className, children, ...props }, ref) => (
-    <SheetPortal>
-      <SheetOverlay />
-      <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side, size }), className)} {...props}>
-        <OverlayChildren>{children}</OverlayChildren>
-        {!hideClose && (
-          <SheetPrimitive.Close data-overlay-close className={closeButtonClass}>
-            <X className="size-4" aria-hidden />
-            <CloseLabel />
-          </SheetPrimitive.Close>
-        )}
-      </SheetPrimitive.Content>
-    </SheetPortal>
-  ),
+  ({ side = 'right', size = 'md', hideClose = false, className, children, ...props }, ref) => {
+    const contentProps = useOverlayContent(props, ref);
+    return (
+      <SheetPortal>
+        <SheetOverlay />
+        <SheetPrimitive.Content className={cn(sheetVariants({ side, size }), className)} {...contentProps}>
+          <OverlayChildren>{children}</OverlayChildren>
+          {!hideClose && (
+            <SheetPrimitive.Close data-overlay-close className={closeButtonClass}>
+              <X className="size-4" aria-hidden />
+              <CloseLabel />
+            </SheetPrimitive.Close>
+          )}
+        </SheetPrimitive.Content>
+      </SheetPortal>
+    );
+  },
 );
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 

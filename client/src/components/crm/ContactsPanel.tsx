@@ -8,7 +8,7 @@ import api from '@/lib/api';
 import { crmKeys, whatsappUrl, type PartyContact } from '@/lib/crm';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { ConfirmDialog, Field, RowActions } from '@/components/shared';
@@ -132,9 +132,11 @@ function ContactForm({
         <FormError message={nameError ? undefined : error} />
       </OverlayBody>
       <OverlayFooter>
-        <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={mutation.isPending}>
-          {t('contacts.dialog.cancel')}
-        </Button>
+        <DialogClose asChild>
+          <Button type="button" variant="ghost" disabled={mutation.isPending}>
+            {t('contacts.dialog.cancel')}
+          </Button>
+        </DialogClose>
         <Button type="submit" loading={mutation.isPending} disabled={!name.trim()}>
           {mutation.isPending ? t('contacts.dialog.saving') : t('contacts.dialog.save')}
         </Button>

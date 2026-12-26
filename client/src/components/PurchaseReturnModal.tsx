@@ -12,7 +12,7 @@ import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { todayLocal } from '@/lib/date';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, DocumentPicker, Field, withValidDates } from '@/components/shared';
@@ -263,7 +263,9 @@ export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
         </FormDialogBody>
 
         <FormDialogFooter>
-          <FooterButton variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('purchaseReturnForm.cancel')}</FooterButton>
+          <DialogClose asChild>
+            <FooterButton variant="ghost" disabled={mutation.isPending}>{t('purchaseReturnForm.cancel')}</FooterButton>
+          </DialogClose>
           <FooterButton
             onClick={withValidDates(() => mutation.mutate())}
             loading={mutation.isPending}

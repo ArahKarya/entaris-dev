@@ -24,7 +24,7 @@ interface DashboardSettingsProps {
 const DashboardSettings: React.FC<DashboardSettingsProps> = ({ isOpen, onClose, widgets, onToggle }) => {
   const { t } = useTranslation('settings');
   return (
-  <Dialog open={isOpen} onOpenChange={(next) => !next && onClose()}>
+  <Dialog open={isOpen} guardUnsaved={false} onOpenChange={(next) => !next && onClose()}>
     <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
       <DialogHeader className="border-b border-border p-5">
         <DialogTitle>{t('dashboardSettings.title')}</DialogTitle>

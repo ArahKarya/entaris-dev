@@ -8,7 +8,7 @@ import { AlertCircle, Info, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Sheet, SheetBody, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import { activeFilterOptions, type ActiveFilter } from './master-data';
 
@@ -128,7 +128,7 @@ export function FormSheet({ open, onOpenChange, title, description, error, savin
     onSubmit();
   };
   return (
-    <Sheet open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
+    <Sheet open={open} guardUnsaved onOpenChange={(next) => !saving && onOpenChange(next)}>
       <SheetContent size="md" hideClose={saving}>
         <SheetHeader>
           <SheetTitle>{title}</SheetTitle>
@@ -147,9 +147,11 @@ export function FormSheet({ open, onOpenChange, title, description, error, savin
         </SheetBody>
         <SheetFooter className="sm:items-center">
           {footerNote && <p className="mr-auto hidden min-w-0 truncate text-xs text-muted-foreground sm:block">{footerNote}</p>}
-          <Button variant="outline" type="button" onClick={() => onOpenChange(false)} disabled={saving}>
-            {t('masterDataKit.cancel')}
-          </Button>
+          <SheetClose asChild>
+            <Button variant="outline" type="button" disabled={saving}>
+              {t('masterDataKit.cancel')}
+            </Button>
+          </SheetClose>
           <Button type="submit" form={formId} loading={saving}>
             {submitLabel}
           </Button>

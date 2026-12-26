@@ -8,7 +8,7 @@ import api from '../lib/api';
 import { formatDate, formatNumber } from '@/lib/format';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ConfirmDialog, Field, LoadingState, StatusBadge } from '@/components/shared';
 import { OverlayBody, OverlayFooter, OverlayHeader, ScrollRegion } from './sales/dialog-parts-b';
@@ -240,8 +240,9 @@ const TemporaryDeliveryNoteDrawer: React.FC<Props> = ({ noteId, onClose }) => {
               )}
             </OverlayBody>
             <OverlayFooter>
-              <Button type="button" variant="ghost" disabled={linkMutation.isPending}
-                onClick={() => { setLinkOpen(false); setLinkDoId(''); }}>{t('temporaryDeliveryNoteDrawer.linkDialog.cancel')}</Button>
+              <DialogClose asChild>
+                <Button type="button" variant="ghost" disabled={linkMutation.isPending}>{t('temporaryDeliveryNoteDrawer.linkDialog.cancel')}</Button>
+              </DialogClose>
               <Button type="submit" disabled={!linkDoId} loading={linkMutation.isPending}>
                 {linkMutation.isPending ? t('temporaryDeliveryNoteDrawer.linkDialog.linking') : t('temporaryDeliveryNoteDrawer.linkDialog.submit')}
               </Button>

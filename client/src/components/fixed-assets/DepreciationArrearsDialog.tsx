@@ -12,7 +12,7 @@ import api from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/shared';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -144,9 +144,11 @@ export function DepreciationArrearsDialog({ asset, months, onClose, onPosted }: 
         )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={post.isPending}>
-            {t('depreciationArrearsDialog.cancel')}
-          </Button>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={post.isPending}>
+              {t('depreciationArrearsDialog.cancel')}
+            </Button>
+          </DialogClose>
           <Button onClick={submit} loading={post.isPending} disabled={chosen.length === 0 || (question !== '' && !confirmed)}>
             {t('depreciationArrearsDialog.submit')}
           </Button>

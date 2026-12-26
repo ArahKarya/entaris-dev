@@ -5,6 +5,7 @@ import { Save, UserCog, X } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatNumber, formatRupiah } from '@/lib/format';
+import { useUnsavedChanges } from '@/lib/unsavedChanges';
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/inventory/dashboard-kit';
 import { AssetPhotoSection } from '@/components/AssetPhotoSection';
@@ -101,6 +102,7 @@ function VehicleDataPanel({ assetId, canEdit, data, loading }: { assetId: string
   const { t } = useTranslation('eam');
   const invalidate = useInvalidateVehicle(assetId);
   const [form, setForm] = useState<Form>(() => toForm(data));
+  useUnsavedChanges(JSON.stringify(form) !== JSON.stringify(toForm(data)), { inQuery: true });
   const set = (k: keyof Form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   const save = useMutation({
@@ -192,7 +194,8 @@ export function OverviewSection({ assetId, canEdit, row, asset, assetUnavailable
       </Panel>
 
       <VehicleDataPanel
-        key={vehicleQuery.dataUpdatedAt}
+        // Fresh data replaces the form only when it is different, so a reload never empties what is being typed.
+        key={JSON.stringify(vehicleQuery.data ?? null)}
         assetId={assetId}
         canEdit={canEdit}
         data={vehicleQuery.data}

@@ -118,7 +118,6 @@ export function TaxModal({ assetId, editRecord, onClose, onSaved }: BaseProps & 
     <ModalShell title={isEdit ? t('fleet.taxModals.taxEditTitle') : t('fleet.taxModals.taxNewTitle')} icon={isEdit ? Pencil : FileWarning} onClose={onClose}>
       <ModalForm
         onSubmit={() => mut.mutate()}
-        onCancel={onClose}
         submitting={pending}
         submitDisabled={!f.dueDate}
         submitLabel={uploading ? t('fleet.taxModals.uploading') : t('fleet.form.save')}
@@ -191,7 +190,7 @@ export function TaxRequestModal({ assetId, onClose, onSaved }: BaseProps) {
   };
   return (
     <ModalShell title={t('fleet.taxModals.requestTitle')} icon={FileWarning} onClose={onClose} description={t('fleet.taxModals.requestDescription')}>
-      <ModalForm onSubmit={submit} onCancel={onClose} submitting={save.isPending} submitLabel={t('fleet.taxModals.sendRequest')} submitIcon={Send}>
+      <ModalForm onSubmit={submit} submitting={save.isPending} submitLabel={t('fleet.taxModals.sendRequest')} submitIcon={Send}>
         <FieldRow>
           <SelectField label={t('fleet.taxModals.type')} value={f.type} onChange={set('type')} options={TAX_TYPES} labels={TAX_TYPE_LABELS} />
           <TextField step={1} grouping={false} label={t('fleet.taxModals.periodYear')} type="number" value={f.periodYear} onChange={set('periodYear')} inputMode="numeric" />
@@ -274,7 +273,6 @@ export function InsuranceModal({ assetId, editRecord, onClose, onSaved }: BasePr
     <ModalShell title={isEdit ? t('fleet.taxModals.insEditTitle') : t('fleet.taxModals.insNewTitle')} icon={isEdit ? Pencil : ShieldCheck} onClose={onClose} wide>
       <ModalForm
         onSubmit={() => mut.mutate()}
-        onCancel={onClose}
         submitting={pending}
         submitDisabled={!f.provider || !f.startDate || !f.endDate}
         submitLabel={uploading ? t('fleet.taxModals.uploading') : t('fleet.form.save')}

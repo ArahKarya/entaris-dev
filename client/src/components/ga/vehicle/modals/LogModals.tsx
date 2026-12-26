@@ -60,7 +60,6 @@ export function FuelModal({ assetId, onClose, onSaved }: BaseProps) {
     <ModalShell title={t('fleet.logModals.fuelTitle')} icon={Fuel} onClose={onClose}>
       <ModalForm
         onSubmit={() => mut.mutate()}
-        onCancel={onClose}
         submitting={mut.isPending}
         submitDisabled={!f.tanggal || !f.liters || !totalCost}
       >
@@ -155,7 +154,7 @@ function IncidentForm({ assetId, incidentId, existing, onClose, onSaved }: BaseP
 
   return (
     <ModalShell title={isEdit ? t('fleet.logModals.incidentDetail') : t('fleet.logModals.incidentReportTitle')} icon={TriangleAlert} onClose={onClose} wide>
-      <ModalForm onSubmit={() => mut.mutate()} onCancel={onClose} submitting={mut.isPending} submitDisabled={!f.tanggal || !f.description}>
+      <ModalForm onSubmit={() => mut.mutate()} submitting={mut.isPending} submitDisabled={!f.tanggal || !f.description}>
         <FieldRow>
           <TextField label={t('fleet.field.date')} type="date" value={f.tanggal} onChange={set('tanggal')} required />
           <TextField label={t('fleet.logModals.location')} value={f.location} onChange={set('location')} />
@@ -223,7 +222,6 @@ export function TireModal({ assetId, editRecord, onClose, onSaved }: BaseProps &
     <ModalShell title={isEdit ? t('fleet.logModals.tireEditTitle') : t('fleet.logModals.tireNewTitle')} icon={CircleDot} onClose={onClose}>
       <ModalForm
         onSubmit={() => mut.mutate()}
-        onCancel={onClose}
         submitting={mut.isPending}
         submitDisabled={!f.serialNumber || !f.brand || !f.installedAt}
       >
@@ -277,7 +275,6 @@ export function OilModal({ assetId, onClose, onSaved }: BaseProps) {
     <ModalShell title={t('fleet.logModals.oilTitle')} icon={Droplets} onClose={onClose}>
       <ModalForm
         onSubmit={() => mut.mutate()}
-        onCancel={onClose}
         submitting={mut.isPending}
         submitDisabled={!f.tanggal || !f.odometer || !nextOdometerDue || !f.brand || !f.volume}
       >

@@ -8,7 +8,7 @@ import { DateInput, Field, LoadingState } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { FormNumberInput } from '@/components/ui/number-input';
 import { Label } from '@/components/ui/label';
@@ -218,7 +218,9 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
           </div>
           {error && <p role="alert" className="rounded-md bg-danger-subtle px-3 py-2 text-sm text-danger-text">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={save.isPending}>{t('mcp.tokens.cancel')}</Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={save.isPending}>{t('mcp.tokens.cancel')}</Button>
+            </DialogClose>
             <Button type="submit" loading={save.isPending}>{t(row ? 'mcp.tokens.save' : 'mcp.tokens.create')}</Button>
           </DialogFooter>
         </form>

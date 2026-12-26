@@ -364,7 +364,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
 
   return (
     <>
-      <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <Sheet open guardUnsaved={isEditing} onOpenChange={(open) => !open && onClose()}>
         <SheetContent size="md" className="sm:max-w-2xl">
           <SheetHeader>
             <div className="flex flex-wrap items-center gap-2">

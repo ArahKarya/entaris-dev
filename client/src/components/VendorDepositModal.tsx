@@ -120,6 +120,7 @@ const VendorDepositModal: React.FC<VendorDepositModalProps> = ({ isOpen, onClose
       size="lg"
       className="sm:max-w-xl"
       busy={mutation.isPending}
+      saved={!!savedId}
       submitLabel={t('depositForm.submit')}
       onSubmit={handleSubmit}
       submitDisabled={!canSubmit}

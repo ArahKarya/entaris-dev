@@ -8,7 +8,7 @@ import { cap } from '../lib/permissions';
 import { toastJournalWarnings } from '../lib/journalWarnings';
 import { cn } from '../lib/utils';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { OverlayBody, OverlayFooter, OverlayHeader, ScrollRegion } from './sales/dialog-parts-b';
 import { dialogShellClass } from './sales/dialog-classes-b';
 
@@ -297,7 +297,7 @@ const ImportModal = ({ isOpen, onClose, importType }: Props) => {
   const stepLabel = t(`importModal.steps.${step}`);
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && !busy && handleClose()}>
+    <Dialog open={isOpen} guardUnsaved={step !== 'result'} onOpenChange={(open) => !open && !busy && handleClose()}>
       <DialogContent size="lg" className={cn(dialogShellClass, 'lg:max-w-3xl')}>
         <OverlayHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -498,7 +498,9 @@ const ImportModal = ({ isOpen, onClose, importType }: Props) => {
 
         <OverlayFooter>
           {step === 'upload' && (
-            <Button type="button" variant="ghost" onClick={handleClose} disabled={previewMutation.isPending}>{t('common:actions.cancel')}</Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={previewMutation.isPending}>{t('common:actions.cancel')}</Button>
+            </DialogClose>
           )}
           {step === 'preview' && preview && (
             <>

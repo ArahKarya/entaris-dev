@@ -7,7 +7,7 @@ import api from '../lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DateInput, Field, LineCheckAlert } from '@/components/shared';
 import { useLineCheck } from '@/hooks/useLineCheck';
@@ -382,9 +382,11 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
           </PinnedBody>
 
           <PinnedFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
-              {t('recurringTemplateModal.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={pending}>
+                {t('recurringTemplateModal.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" loading={pending}>
               {pending ? t('recurringTemplateModal.saving') : editTemplate ? t('recurringTemplateModal.saveChanges') : t('recurringTemplateModal.create')}
             </Button>

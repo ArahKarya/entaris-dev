@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatDate, toNumber } from '@/lib/format';
+import { useUnsavedChanges } from '@/lib/unsavedChanges';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
@@ -81,6 +82,10 @@ function SettlementBody({ pr }: { pr: PaymentRequestDetail }) {
   const [error, setError] = useState('');
   const [linesError, setLinesError] = useState('');
   const [showMissingDates, setShowMissingDates] = useState(false);
+
+  const typed = JSON.stringify([lines, note, deadline]);
+  const [initial] = useState(typed);
+  useUnsavedChanges(typed !== initial || pending.length > 0);
 
   const isTravel = pr.type.kind === 'TRAVEL';
   const advance = toNumber(pr.totalAmount) ?? 0;

@@ -10,7 +10,7 @@ import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Field } from '@/components/shared';
 import { PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
@@ -156,9 +156,11 @@ export function ServiceItemModal({ editService, onClose }: ServiceItemModalProps
             </Field>
           </PinnedBody>
           <PinnedFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={serviceSaving}>
-              {t('serviceItemModal.actions.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={serviceSaving}>
+                {t('serviceItemModal.actions.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" loading={serviceSaving}>
               {serviceSaving ? t('serviceItemModal.actions.saving') : editService ? t('serviceItemModal.actions.saveChanges') : t('serviceItemModal.actions.create')}
             </Button>

@@ -1,14 +1,15 @@
 /**
  * Dialog shell for the purchase / cash forms: header (title + description),
  * scrolling body and a pinned footer (Batal left of the primary action).
- * Esc and the close button are blocked while a request is in flight, and
- * outside clicks never dismiss (long forms lose data on a stray click).
+ * Esc and the close button are blocked while a request is in flight, outside
+ * clicks never dismiss, and leaving with changed fields asks first.
  */
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -29,6 +30,8 @@ export interface FormDialogProps {
   className?: string;
   /** A request is in flight: block Esc / close. */
   busy?: boolean;
+  /** The document is saved and the dialog only shows the result: closing it asks nothing. */
+  saved?: boolean;
   children: ReactNode;
   /** Full footer override; defaults to Batal + primary action. */
   footer?: ReactNode;
@@ -48,6 +51,7 @@ export function FormDialog({
   size = 'md',
   className,
   busy = false,
+  saved = false,
   children,
   footer,
   submitLabel,
@@ -59,7 +63,7 @@ export function FormDialog({
 }: FormDialogProps) {
   const { t } = useTranslation('purchasing');
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
+    <Dialog open={open} guardUnsaved={!saved} onOpenChange={(next) => !next && !busy && onClose()}>
       <DialogContent
         size={size}
         hideClose={busy}
@@ -86,9 +90,11 @@ export function FormDialog({
         <DialogFooter className="shrink-0 border-t border-border px-4 py-3 sm:px-6">
           {footer ?? (
             <>
-              <Button variant="outline" className="h-11 sm:h-9" onClick={onClose} disabled={busy}>
-                {cancelLabel ?? t('shared.cancel')}
-              </Button>
+              <DialogClose asChild>
+                <Button variant="outline" className="h-11 sm:h-9" disabled={busy}>
+                  {cancelLabel ?? t('shared.cancel')}
+                </Button>
+              </DialogClose>
               <Button
                 variant={submitVariant}
                 data-saves

@@ -22,25 +22,47 @@ function returnTarget(active: Element | null): HTMLElement | null {
   return active;
 }
 
+/** The places an open overlay goes back to; an overlay opened from it goes there when it closes first. */
+const placesOf = new WeakMap<Element, { current: HTMLElement[] }>();
+
+function placesFrom(active: Element | null): HTMLElement[] {
+  const target = returnTarget(active);
+  if (!target) return [];
+  const overlay = target.closest('[role="dialog"], [role="alertdialog"]');
+  return [target, ...((overlay && placesOf.get(overlay)?.current) ?? [])];
+}
+
+function focusFirst(places: HTMLElement[]): boolean {
+  return places.some((el) => {
+    if (!el.isConnected) return false;
+    el.focus({ preventScroll: true });
+    return document.activeElement === el;
+  });
+}
+
 /**
- * Focus return for Radix dialogs opened without a <Dialog.Trigger> (e.g. from
- * a hotkey or another menu). Radix only refocuses its own trigger, so without
- * one focus would fall to <body>. Spread the handlers on Dialog.Content.
+ * Focus return for Radix dialogs opened without a <Dialog.Trigger> (from state, a hotkey or another
+ * menu). Radix only refocuses its own trigger, so without this focus would fall to <body> and the next
+ * Tab would start at the top of the page. Every Dialog and Sheet has it (ui/overlay-root.tsx).
  */
 export function useReturnFocus() {
-  const previous = useRef<HTMLElement | null>(null);
+  const places = useRef<HTMLElement[]>([]);
   return {
     /** Remembers what had focus; call before (or inside) your own open handler. */
     capture: () => {
-      previous.current = returnTarget(document.activeElement);
+      places.current = placesFrom(document.activeElement);
+    },
+    /** Ties the overlay's element to its places, for overlays opened from it. */
+    attach: (overlay: Element | null) => {
+      if (overlay) placesOf.set(overlay, places);
     },
     onCloseAutoFocus: (event: Event) => {
-      const target = previous.current;
-      previous.current = null;
-      if (target?.isConnected) {
-        event.preventDefault();
-        target.focus();
-      }
+      const wanted = places.current;
+      places.current = [];
+      if (wanted.length === 0) return;
+      // The row or button is gone (deleted, or the list changed): the page content, not the top of the page.
+      const main = document.getElementById('main-content');
+      if (focusFirst(main ? [...wanted, main] : wanted)) event.preventDefault();
     },
   };
 }

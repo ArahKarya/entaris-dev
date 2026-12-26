@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/shared/field';
@@ -91,9 +91,11 @@ function PasswordForm({ onClose }: { onClose: () => void }) {
       </Field>
 
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
-          {t('common:actions.cancel')}
-        </Button>
+        <DialogClose asChild>
+          <Button type="button" variant="outline">
+            {t('common:actions.cancel')}
+          </Button>
+        </DialogClose>
         <Button
           type="submit"
           loading={mutation.isPending}

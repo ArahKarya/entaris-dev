@@ -7,7 +7,7 @@ import { formatRupiah, formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { NumberInput } from '@/components/ui/number-input';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DateInput, Field, LoadingState } from '@/components/shared';
 import { todayLocal } from '@/lib/date';
 import { applyDateFloor, applyDateIssue, applyErrorHintKey } from '@/lib/depositApplyDate';
@@ -192,7 +192,9 @@ const ApplyCustomerDepositModal: React.FC<ApplyCustomerDepositModalProps> = ({
           </OverlayBody>
 
           <OverlayFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('applyCustomerDepositModal.cancel')}</Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={mutation.isPending}>{t('applyCustomerDepositModal.cancel')}</Button>
+            </DialogClose>
             <Button type="submit" disabled={!canSubmit} loading={mutation.isPending}>
               {mutation.isPending ? t('applyCustomerDepositModal.saving') : t('applyCustomerDepositModal.apply')}
 

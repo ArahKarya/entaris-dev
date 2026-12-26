@@ -178,6 +178,7 @@ const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) => {
       title={t('expenseModal.title')}
       description={t('expenseModal.description')}
       busy={mutation.isPending}
+      saved={!!savedId}
       submitLabel={t('expenseModal.submit')}
       onSubmit={handleSubmit}
       submitDisabled={!canSubmit}

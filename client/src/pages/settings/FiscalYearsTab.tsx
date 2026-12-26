@@ -12,7 +12,7 @@ import { ConfirmDialog, DateInput, EmptyState, Field, LoadingState, StatusBadge 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { SettingsCard } from '../../components/settings/SettingsCard';
 import { PeriodLockCard } from '../../components/settings/PeriodLockCard';
@@ -207,7 +207,9 @@ export const FiscalYearsTab: React.FC = () => {
             </div>
           </form>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsModalOpen(false)} disabled={createMutation.isPending}>{t('fiscal.form.cancel')}</Button>
+            <DialogClose asChild>
+              <Button variant="outline" disabled={createMutation.isPending}>{t('fiscal.form.cancel')}</Button>
+            </DialogClose>
             <Button type="submit" form="fiscal-year-form" loading={createMutation.isPending}>{t('fiscal.form.save')}</Button>
           </DialogFooter>
         </DialogContent>

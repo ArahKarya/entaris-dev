@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/shared';
 import { DOCUMENTS_ENDPOINT, errorMessage, formatFileSize, type GaDocumentRow } from './ga-document-model';
 import { useTranslation } from 'react-i18next';
@@ -99,9 +99,11 @@ function UploadForm({
         <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('gaDocuments.upload.notesPlaceholder')} autoComplete="off" />
       </Field>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-          {t('shared.cancel')}
-        </Button>
+        <DialogClose asChild>
+          <Button type="button" variant="outline" disabled={saving}>
+            {t('shared.cancel')}
+          </Button>
+        </DialogClose>
         <Button type="submit" loading={saving}>
           <FileUp aria-hidden />
           {t('gaDocuments.upload.upload')}

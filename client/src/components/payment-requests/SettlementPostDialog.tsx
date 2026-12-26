@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field, withValidDates } from '@/components/shared';
@@ -182,9 +182,11 @@ export function SettlementPostDialog({ request, expenseAccounts, cashAccounts, o
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={post.isPending}>
-            {t('settlementPostDialog.cancel')}
-          </Button>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={post.isPending}>
+              {t('settlementPostDialog.cancel')}
+            </Button>
+          </DialogClose>
           <Button onClick={withValidDates(submit)} loading={post.isPending} disabled={!preview || outdated || preview.problems.length > 0}>
             {t('settlementPostDialog.submit')}
           </Button>

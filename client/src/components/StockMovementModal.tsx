@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { NumberInput } from '@/components/ui/number-input';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DateInput, Field, type ComboboxOption } from '@/components/shared';
 import {
@@ -372,9 +372,11 @@ export function StockMovementModal({ isOpen, onClose, editMovement }: StockMovem
             <FormError message={error} />
           </PinnedBody>
           <PinnedFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
-              {t('stockMovementModal.actions.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={pending}>
+                {t('stockMovementModal.actions.cancel')}
+              </Button>
+            </DialogClose>
             {!isProductionLinked && (
               <Button type="submit" loading={pending}>
                 {pending ? t('stockMovementModal.actions.saving') : isEdit ? t('stockMovementModal.actions.saveChanges') : t('stockMovementModal.actions.save')}

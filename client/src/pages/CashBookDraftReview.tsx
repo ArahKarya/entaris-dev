@@ -11,6 +11,7 @@ import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, CheckCircle2, HandCoin
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useUnsavedChanges } from '@/lib/unsavedChanges';
 import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { can, cap } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
@@ -151,12 +152,7 @@ export const CashBookDraftReview = () => {
   const postTotals = useMemo(() => liveTotals(toPost), [toPost]);
 
   const dirty = Object.keys(edits).length > 0 || Object.keys(header).length > 0;
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useUnsavedChanges(dirty);
 
   const onEdit = useCallback((rowId: string, change: RowEdit) => setEdits((prev) => mergeEdit(prev, rowId, change)), []);
   const onSelect = useCallback((rowId: string, checked: boolean) => {

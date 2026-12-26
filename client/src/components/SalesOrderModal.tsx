@@ -10,7 +10,7 @@ import { cents } from '@/components/sales-a/sales-order-share';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { DateInput, Field, StockUnitField } from '@/components/shared';
@@ -416,7 +416,9 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
           </FormDialogBody>
 
           <FormDialogFooter>
-            <FooterButton variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('salesOrderModal.cancel')}</FooterButton>
+            <DialogClose asChild>
+              <FooterButton variant="ghost" disabled={mutation.isPending}>{t('salesOrderModal.cancel')}</FooterButton>
+            </DialogClose>
             <FooterButton type="submit" loading={mutation.isPending}>
               {mutation.isPending ? t('salesOrderModal.saving') : isEdit ? t('salesOrderModal.saveChanges') : t('salesOrderModal.saveDraft')}
             </FooterButton>

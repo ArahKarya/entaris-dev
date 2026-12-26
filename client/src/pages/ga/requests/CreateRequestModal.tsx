@@ -6,7 +6,7 @@ import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { ComboboxField } from '@/components/overlays/ComboboxField';
 import { RupiahField } from '@/components/purchase-cash/RupiahField';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { OverlayBody, OverlayFooter, OverlayHeader } from '@/components/sales/dialog-parts-b';
 import { dialogShellClass } from '@/components/sales/dialog-classes-b';
@@ -238,9 +238,11 @@ export function CreateRequestModal({ mode, onClose }: { mode: Mode; onClose: () 
           </fieldset>
           </OverlayBody>
           <OverlayFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
-              {t('shared.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={pending}>
+                {t('shared.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" disabled={!valid} loading={pending}>
               {t('gaRequests.create.submit')}
             </Button>

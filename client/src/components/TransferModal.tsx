@@ -122,6 +122,7 @@ const TransferModal: React.FC<TransferModalProps> = ({ isOpen, onClose }) => {
       title={t('transferModal.title')}
       description={t('transferModal.description')}
       busy={mutation.isPending}
+      saved={!!savedId}
       submitLabel={t('transferModal.submit')}
       onSubmit={handleSubmit}
       submitDisabled={!canSubmit}

@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatDate, toNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field, withValidDates } from '@/components/shared';
@@ -144,9 +144,11 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={pay.isPending}>
-            {t('payDialog.cancel')}
-          </Button>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={pay.isPending}>
+              {t('payDialog.cancel')}
+            </Button>
+          </DialogClose>
           <Button onClick={withValidDates(submit)} loading={pay.isPending}>
             {t('payDialog.submit')}
           </Button>

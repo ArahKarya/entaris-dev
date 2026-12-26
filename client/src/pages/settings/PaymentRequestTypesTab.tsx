@@ -12,7 +12,7 @@ import api from '@/lib/api';
 import { can } from '@/lib/permissions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { FormNumberInput } from '@/components/ui/number-input';
 import { Switch } from '@/components/ui/switch';
@@ -300,9 +300,11 @@ export function PaymentRequestTypesTab() {
             </p>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)} disabled={save.isPending}>
-              {t('paymentRequestTypes.form.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button variant="outline" disabled={save.isPending}>
+                {t('paymentRequestTypes.form.cancel')}
+              </Button>
+            </DialogClose>
             <Button onClick={submit} loading={save.isPending}>
               {t('paymentRequestTypes.form.save')}
             </Button>

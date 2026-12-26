@@ -264,7 +264,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
 
   return (
     <>
-      <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <Sheet open guardUnsaved={dpOpen || genDOOpen} onOpenChange={(open) => !open && onClose()}>
         <SheetContent size="lg">
           <SheetHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">

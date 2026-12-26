@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { NumberInput } from '@/components/ui/number-input';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Field } from '@/components/shared';
 import {
@@ -204,9 +204,11 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
             <FormError message={error} />
           </PinnedBody>
           <PinnedFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
-              {t('inventoryItemModal.actions.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={pending}>
+                {t('inventoryItemModal.actions.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" loading={pending}>
               {pending ? t('inventoryItemModal.actions.saving') : t('inventoryItemModal.actions.save')}
             </Button>

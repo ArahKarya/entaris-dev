@@ -14,6 +14,7 @@ import { cap } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -101,9 +102,11 @@ function OpeningLoader({
         </p>
       )}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
-          {t('openingBalanceDialog.cancel')}
-        </Button>
+        <DialogClose asChild>
+          <Button type="button" variant="outline">
+            {t('openingBalanceDialog.cancel')}
+          </Button>
+        </DialogClose>
       </DialogFooter>
     </div>
   );
@@ -271,9 +274,11 @@ function BalanceForm({
       )}
 
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={mutation.isPending}>
-          {t('openingBalanceDialog.cancel')}
-        </Button>
+        <DialogClose asChild>
+          <Button type="button" variant="outline" disabled={mutation.isPending}>
+            {t('openingBalanceDialog.cancel')}
+          </Button>
+        </DialogClose>
         <Button type="submit" disabled={mutation.isPending || blocked}>
           {mutation.isPending && <Loader2 className="animate-spin" aria-hidden />}
           {t('openingBalanceDialog.save')}

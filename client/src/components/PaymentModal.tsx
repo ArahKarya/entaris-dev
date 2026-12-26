@@ -360,6 +360,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       size="lg"
       className="sm:max-w-xl"
       busy={mutation.isPending}
+      saved={!!savedId}
       submitLabel={t('paymentModal.save')}
       onSubmit={handleSubmit}
       submitDisabled={!canSubmit}

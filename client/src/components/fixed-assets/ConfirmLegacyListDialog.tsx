@@ -11,7 +11,7 @@ import api from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Field, fetchAllPages } from '@/components/shared';
@@ -144,9 +144,11 @@ export function ConfirmLegacyListDialog({ onClose }: { onClose: () => void }) {
         {error && <ErrorNote>{error}</ErrorNote>}
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={confirm.isPending}>
-            {t('confirmLegacyDialog.cancel')}
-          </Button>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={confirm.isPending}>
+              {t('confirmLegacyDialog.cancel')}
+            </Button>
+          </DialogClose>
           <Button
             disabled={!file || hasErrors}
             loading={confirm.isPending}

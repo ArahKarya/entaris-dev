@@ -66,6 +66,8 @@ export function InspectionModal({ assetId, onClose, onSaved }: Props) {
   const allItems = useMemo(() => categories.flatMap((c) => c.items), [categories]);
   const filledCount = Object.keys(checklist).length;
 
+  const unsaved = filledCount > 0 || Object.keys(photos).length > 0 || !!(odometer || notes || inspectorUserId || inspectorName || fuelLevel) || intervalDays !== '30' || tanggal !== todayLocal();
+
   const overallResult = useMemo(() => {
     const values = Object.values(checklist);
     if (values.some((v) => v === 'RUSAK')) return 'TIDAK_LAYAK';
@@ -147,10 +149,9 @@ export function InspectionModal({ assetId, onClose, onSaved }: Props) {
   const result = INSPECTION_RESULT_META[overallResult]!;
 
   return (
-    <ModalShell title={t('fleet.inspectionModal.title')} icon={ClipboardCheck} onClose={onClose} wide>
+    <ModalShell title={t('fleet.inspectionModal.title')} icon={ClipboardCheck} onClose={onClose} unsaved={unsaved} wide>
       <ModalForm
         onSubmit={() => mut.mutate()}
-        onCancel={onClose}
         submitting={mut.isPending}
         submitDisabled={!tanggal || filledCount === 0}
       >

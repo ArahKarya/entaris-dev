@@ -15,7 +15,7 @@ import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { SettingsCard } from '../../components/settings/SettingsCard';
 
@@ -258,7 +258,9 @@ export const TaxConfigTab: React.FC = () => {
             </div>
           </form>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setIsModalOpen(false); resetForm(); }} disabled={saving}>{t('tax.form.cancel')}</Button>
+            <DialogClose asChild>
+              <Button variant="outline" disabled={saving}>{t('tax.form.cancel')}</Button>
+            </DialogClose>
             <Button type="submit" form="tax-form" loading={saving}>{t('tax.form.save')}</Button>
           </DialogFooter>
         </DialogContent>

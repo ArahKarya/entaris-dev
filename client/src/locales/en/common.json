@@ -161,6 +161,12 @@
     "actions": "Actions",
     "total": "Total"
   },
+  "unsavedChanges": {
+    "title": "Discard changes?",
+    "description": "What you typed has not been saved and will be lost.",
+    "discard": "Discard changes",
+    "keep": "Keep editing"
+  },
   "confirmDialog": {
     "reason": "Reason",
     "reasonPlaceholder": "Write a reason…",

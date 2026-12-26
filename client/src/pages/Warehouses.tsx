@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -509,9 +510,11 @@ function WarehouseModal({ isOpen, onClose, editTarget }: ModalProps) {
           </div>
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              {t('warehouses.modal.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                {t('warehouses.modal.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" disabled={mutation.isPending}>
               {mutation.isPending && <Loader2 className="animate-spin" aria-hidden />}
               {isEdit ? t('warehouses.modal.save') : t('warehouses.modal.add')}

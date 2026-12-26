@@ -10,7 +10,7 @@ import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
@@ -556,7 +556,9 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
           </FormDialogBody>
 
           <FormDialogFooter>
-            <FooterButton variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('proformaModal.actions.cancel')}</FooterButton>
+            <DialogClose asChild>
+              <FooterButton variant="ghost" disabled={mutation.isPending}>{t('proformaModal.actions.cancel')}</FooterButton>
+            </DialogClose>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:gap-3">
               <p className="text-xs text-muted-foreground">
                 {canSubmit ? t('proformaModal.footer.total', { amount: formatRupiah(grandTotal) }) : t('proformaModal.footer.incomplete')}

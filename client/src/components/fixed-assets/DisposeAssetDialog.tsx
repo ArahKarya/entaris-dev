@@ -15,7 +15,7 @@ import { formatRupiah } from '@/lib/format';
 import { cap } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
@@ -254,9 +254,11 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
           )}
 
           <DialogFooter>
-            <Button variant="outline" onClick={onClose} disabled={dispose.isPending}>
-              {t('disposeAssetDialog.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button variant="outline" disabled={dispose.isPending}>
+                {t('disposeAssetDialog.cancel')}
+              </Button>
+            </DialogClose>
             <Button variant="danger" data-saves onClick={withValidDates(submit)} loading={dispose.isPending} disabled={!upToDate}>
               {t('disposeAssetDialog.submit')}
             </Button>

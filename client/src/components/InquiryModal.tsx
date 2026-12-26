@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DateInput, Field, LineCheckAlert } from '@/components/shared';
 import { useLineCheck } from '@/hooks/useLineCheck';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
@@ -353,7 +353,9 @@ const InquiryModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
           </OverlayBody>
 
           <OverlayFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('inquiryModal.actions.cancel')}</Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={mutation.isPending}>{t('inquiryModal.actions.cancel')}</Button>
+            </DialogClose>
             <Button type="submit" disabled={!prospectName.trim()} loading={mutation.isPending}>
               {mutation.isPending ? t('inquiryModal.actions.saving') : isEdit ? t('inquiryModal.actions.saveChanges') : t('inquiryModal.actions.save')}
             </Button>

@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { useUnreadableRows } from '@/hooks/useUnreadableRows';
 import api from '@/lib/api';
+import { useUnsavedChanges } from '@/lib/unsavedChanges';
 import { formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -72,6 +73,7 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
   const { draft, lines, entries, date, notes, conflicts } = state;
   const editable = draft.status === 'Draft' && canEdit;
   const validDate = ISO_DATE.test(date);
+  useUnsavedChanges(editable && (draftPatch(state) !== null || Object.keys(unreadable).length > 0), { inQuery: true });
 
   const stockQuery = useQuery({
     queryKey: ['stock-opname-system-stock', draft.warehouse.id, date],

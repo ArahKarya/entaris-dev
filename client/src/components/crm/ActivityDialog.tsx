@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { ACTIVITY_TYPES, crmKeys, type ActivityType, type PartyContact } from '@/lib/crm';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -187,9 +187,11 @@ function ActivityForm({
       </OverlayBody>
 
       <OverlayFooter>
-        <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={mutation.isPending}>
-          {t('activity.actions.cancel')}
-        </Button>
+        <DialogClose asChild>
+          <Button type="button" variant="ghost" disabled={mutation.isPending}>
+            {t('activity.actions.cancel')}
+          </Button>
+        </DialogClose>
         <Button type="submit" loading={mutation.isPending} disabled={!summary.trim()}>
           {mutation.isPending ? t('activity.actions.saving') : t('activity.actions.save')}
         </Button>

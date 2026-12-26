@@ -8,7 +8,7 @@ import api from '../lib/api';
 import { formatRupiah, formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ConfirmDialog, Field, LoadingState, StatusBadge } from '@/components/shared';
 import { OverlayBody, OverlayFooter, OverlayHeader, ScrollRegion } from './sales/dialog-parts-b';
@@ -308,8 +308,9 @@ const InquiryDetailDrawer: React.FC<Props> = ({ inquiryId, onClose, onEdit }) =>
               </Field>
             </OverlayBody>
             <OverlayFooter>
-              <Button type="button" variant="ghost" disabled={statusMut.isPending}
-                onClick={() => { setLossOpen(false); setLossReason(''); }}>{t('inquiryDetailDrawer.actions.cancel')}</Button>
+              <DialogClose asChild>
+                <Button type="button" variant="ghost" disabled={statusMut.isPending}>{t('inquiryDetailDrawer.actions.cancel')}</Button>
+              </DialogClose>
               <Button type="submit" variant="danger" disabled={lossReason.length < 5} loading={statusMut.isPending}>
                 {statusMut.isPending ? t('inquiryDetailDrawer.lost.processing') : t('inquiryDetailDrawer.lost.submit')}
               </Button>

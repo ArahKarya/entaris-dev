@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/select";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -360,14 +361,15 @@ function UserForm({ editUser, onClose, onBusyChange }: UserFormProps) {
       )}
 
       <DialogFooter>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onClose}
-          disabled={mutation.isPending}
-        >
-          {t("common:actions.cancel")}
-        </Button>
+        <DialogClose asChild>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={mutation.isPending}
+          >
+            {t("common:actions.cancel")}
+          </Button>
+        </DialogClose>
         <Button type="submit" loading={mutation.isPending}>
           {isEdit ? t("userForm.saveChanges") : t("userForm.addTitle")}
         </Button>

@@ -12,7 +12,8 @@ import { formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  Dialog,
+  DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 
 /** One old account as the server reports it (ACCOUNT_HAS_BALANCE balances / GET formerResidues). */
@@ -96,9 +97,11 @@ export function SystemAccountReclassDialog({ mode, balances, pending, onConfirm,
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={close} disabled={pending}>
-            {t('systemAccountsTab.reclass.cancel')}
-          </Button>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={pending}>
+              {t('systemAccountsTab.reclass.cancel')}
+            </Button>
+          </DialogClose>
           <Button onClick={() => onConfirm(trimmed)} loading={pending} disabled={tooShort || pending}>
             {t(`systemAccountsTab.reclass.${mode}.confirm`)}
           </Button>

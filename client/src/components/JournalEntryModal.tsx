@@ -8,7 +8,7 @@ import { toastJournalWarnings } from '@/lib/journalWarnings';
 import { RupiahField } from './purchase-cash/RupiahField';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { OptionPicker, type PickerOption } from '@/components/purchase-cash/OptionPicker';
 import { DateInput, Field, withValidDates } from '@/components/shared';
 import { FormError, PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
@@ -231,9 +231,11 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
         </PinnedBody>
 
         <PinnedFooter>
-          <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
-            {t('journalEntryModal.cancel')}
-          </Button>
+          <DialogClose asChild>
+            <Button type="button" variant="ghost" disabled={pending}>
+              {t('journalEntryModal.cancel')}
+            </Button>
+          </DialogClose>
           <Button
             type="button"
             onClick={withValidDates(() => mutation.mutate({ date, narration, items }))}

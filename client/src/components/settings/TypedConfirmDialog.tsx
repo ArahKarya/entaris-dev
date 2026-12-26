@@ -33,7 +33,7 @@ export function TypedConfirmDialog({
   const ready = value === keyword && !confirmDisabled;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !loading && onOpenChange(next)}>
+    <Dialog open={open} guardUnsaved={false} onOpenChange={(next) => !loading && onOpenChange(next)}>
       <DialogContent size="sm" role="alertdialog" hideClose={loading}>
         <DialogHeader className="flex-row items-start gap-3">
           <AlertTriangle className="mt-0.5 size-5 shrink-0 text-danger-text" aria-hidden />

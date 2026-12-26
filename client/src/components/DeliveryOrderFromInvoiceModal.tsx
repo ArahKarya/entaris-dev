@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { Trans, useTranslation } from 'react-i18next';
 import { LOCALE } from '@/lib/format';
 import api from '@/lib/api';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field } from '@/components/shared';
@@ -194,9 +194,11 @@ const DeliveryOrderFromInvoiceModal: React.FC<Props> = ({
           </FormDialogBody>
 
           <FormDialogFooter>
-            <FooterButton variant="ghost" onClick={onClose} disabled={mutation.isPending}>
-              {t('deliveryOrderFromInvoiceModal.cancel')}
-            </FooterButton>
+            <DialogClose asChild>
+              <FooterButton variant="ghost" disabled={mutation.isPending}>
+                {t('deliveryOrderFromInvoiceModal.cancel')}
+              </FooterButton>
+            </DialogClose>
             <FooterButton type="submit" loading={mutation.isPending} disabled={inventoryLines.length === 0}>
               {!mutation.isPending && <Truck aria-hidden />}
               {mutation.isPending ? t('deliveryOrderFromInvoiceModal.creating') : t('deliveryOrderFromInvoiceModal.title')}

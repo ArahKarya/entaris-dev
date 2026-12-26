@@ -13,7 +13,7 @@ import { formatRupiah } from '../../lib/formatters';
 import { LOCALE } from '@/lib/format';
 import { cn } from '../../lib/utils';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { StatusBadge } from '@/components/shared';
 import { pinnedDialogClass, PinnedBody, PinnedFooter, PinnedHeader } from '../overlays/dialog-parts';
 import type { ApprovalRequest } from '../ApprovalPanel';
@@ -701,9 +701,11 @@ function DetailContent({
         )}
       </PinnedBody>
       <PinnedFooter className="flex-wrap">
-        <Button size="sm" variant="ghost" onClick={onClose}>
-          {t('actions.close')}
-        </Button>
+        <DialogClose asChild>
+          <Button size="sm" variant="ghost">
+            {t('actions.close')}
+          </Button>
+        </DialogClose>
         {decision.kind === 'own' && <p className="mr-auto text-xs text-muted-foreground">{t('panel.decision.own')}</p>}
         {decision.kind === 'otherRole' && (
           <p className="mr-auto text-xs text-muted-foreground">{t('panel.decision.otherRole', { role: decision.requiredRole })}</p>

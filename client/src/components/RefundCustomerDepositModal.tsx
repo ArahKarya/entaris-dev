@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DateInput, Field } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { dialogShellClass } from './sales/dialog-classes-b';
@@ -208,7 +208,9 @@ const RefundCustomerDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit 
           </OverlayBody>
 
           <OverlayFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('refundCustomerDepositModal.cancel')}</Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={mutation.isPending}>{t('refundCustomerDepositModal.cancel')}</Button>
+            </DialogClose>
             <Button type="submit" disabled={!totalValid} loading={mutation.isPending}>
               {!mutation.isPending && <CheckCircle2 aria-hidden />}
               {mutation.isPending ? t('refundCustomerDepositModal.processing') : t('refundCustomerDepositModal.submit')}

@@ -11,6 +11,7 @@ import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -352,9 +353,11 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles, cashAccou
           </div>
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={mutation.isPending}>
-              {t('accountFormDialog.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={mutation.isPending}>
+                {t('accountFormDialog.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" disabled={mutation.isPending}>
               {mutation.isPending && <Loader2 className="animate-spin" aria-hidden />}
               {isEdit ? t('accountFormDialog.saveChanges') : t('accountFormDialog.save')}

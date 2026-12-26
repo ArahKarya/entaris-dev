@@ -10,7 +10,7 @@ import { TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DateInput, Field, LineCheckAlert, withValidDates, type ComboboxOption } from '@/components/shared';
 import { PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 import { WarehouseSelectField } from '@/components/overlays/WarehouseSelectField';
@@ -856,9 +856,11 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
           </PinnedBody>
 
           <PinnedFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={isSubmitting}>
-              {t('productionRunModal.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={isSubmitting}>
+                {t('productionRunModal.cancel')}
+              </Button>
+            </DialogClose>
             {!editRun && !resubmitRequestId && (
               <Button
                 type="button"

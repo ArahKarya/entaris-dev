@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field, withValidDates } from '@/components/shared';
@@ -222,9 +222,11 @@ function ImportForm({ onOpenChange, onCreated }: Omit<Props, 'open'>) {
           )}
         </OverlayBody>
         <OverlayFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            {t('cashBookImportDialog.cancel')}
-          </Button>
+          <DialogClose asChild>
+            <Button type="button" variant="outline">
+              {t('cashBookImportDialog.cancel')}
+            </Button>
+          </DialogClose>
           <Button type="button" onClick={withValidDates(() => create.mutate())} loading={create.isPending} disabled={!canSubmit}>
             {parsed.rows.length > 0 && !blocked ? t('cashBookImportDialog.submitCount', { count: parsed.rows.length }) : t('cashBookImportDialog.submit')}
           </Button>

@@ -9,6 +9,7 @@ import { FormDialog } from './purchase-cash/FormDialog';
 import { Callout, ErrorAlert } from './purchase-cash/ErrorAlert';
 import { DateInput, Field, StockUnitField, withValidDates } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { DialogClose } from '@/components/ui/dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { NumberInput } from '@/components/ui/number-input';
 import { Input } from '@/components/ui/input';
@@ -310,9 +311,11 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
 
   const footer = (
     <>
-      <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={onClose} disabled={mutation.isPending}>
-        {t('shared.cancel')}
-      </Button>
+      <DialogClose asChild>
+        <Button type="button" variant="outline" className="h-11 sm:h-9" disabled={mutation.isPending}>
+          {t('shared.cancel')}
+        </Button>
+      </DialogClose>
       {isDraftFlow ? (
         <>
           <Button

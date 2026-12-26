@@ -9,7 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { dialogShellClass } from './sales/dialog-classes-b';
@@ -288,7 +288,9 @@ const PartyFormModal: React.FC<PartyFormModalProps> = ({ isOpen, onClose, editPa
               {typeLabel}{form.name ? ` · ${form.name}` : ''}
             </p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button type="button" variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('partyFormModal.cancel')}</Button>
+              <DialogClose asChild>
+                <Button type="button" variant="ghost" disabled={mutation.isPending}>{t('partyFormModal.cancel')}</Button>
+              </DialogClose>
               <Button type="submit" disabled={!form.name.trim()} loading={mutation.isPending}>
                 {mutation.isPending ? t('partyFormModal.saving') : isEdit ? t('partyFormModal.saveChanges') : t('partyFormModal.saveCreate')}
 

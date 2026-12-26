@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -186,9 +187,11 @@ export const UploadAssetDocumentModal = ({ assetId, assetLabel, onClose }: Props
           </div>
 
           <DialogFooter className="border-t border-border px-6 py-3">
-            <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
-              {t('shared.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={busy}>
+                {t('shared.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" loading={busy}>
               {!busy && <Upload aria-hidden />}
               {busy ? t('assetDocuments.upload.uploading') : t('assetDocuments.upload.upload')}

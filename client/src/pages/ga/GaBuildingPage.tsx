@@ -10,6 +10,7 @@ import { Building2, KeyRound, Plus, QrCode, Save, StopCircle } from 'lucide-reac
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { can } from '@/lib/permissions';
+import { useUnsavedChanges } from '@/lib/unsavedChanges';
 import { formatDate, formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -385,6 +386,7 @@ function BuildingDataSection({ assetId, canEdit }: { assetId: string; canEdit: b
   });
   const [form, setForm] = useState<BuildingForm>(() => toForm(dataQuery.data ?? null));
   const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty, { inQuery: true });
   // Reset the form whenever fresh server data arrives (render-phase sync).
   const [syncedData, setSyncedData] = useState(dataQuery.data);
   if (dataQuery.data !== syncedData) {

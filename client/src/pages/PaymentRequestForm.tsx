@@ -29,6 +29,7 @@ import { EMPTY_TRAVEL, validateTravelValue, type TravelErrors, type TravelValue 
 import { linesTotal, missingDateRow, newLine, type DraftLine } from '@/components/payment-requests/lines';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { can } from '@/lib/permissions';
+import { useUnsavedChanges } from '@/lib/unsavedChanges';
 import {
   KIND_LABEL,
   PR_ENDPOINT,
@@ -186,6 +187,10 @@ function PaymentRequestFormBody({
   const [errors, setErrors] = useState<Errors>({});
   const [serverError, setServerError] = useState('');
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
+
+  const typed = JSON.stringify([form, lines, travel, invoice]);
+  const [initial] = useState(typed);
+  useUnsavedChanges(typed !== initial || pending.length > 0);
 
   const metaQuery = useQuery(metaQueryOptions);
   // The bank account belongs to the payee: the employee's own account never stays on a Supplier.

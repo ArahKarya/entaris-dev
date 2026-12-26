@@ -60,6 +60,8 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
   const [staleLines, setStaleLines] = useState<Record<string, StaleLine>>({});
   const [busy, setBusy] = useState<'submit' | 'draft' | null>(null);
   const submitting = busy === 'submit';
+  const counted = Object.values(actualStocks).some((v) => v.trim() !== '') || Object.keys(unreadable).length > 0;
+  useUnsavedChanges(counted || notes !== '', { inQuery: true });
 
   const validDate = ISO_DATE.test(date);
   const { data, isLoading, isError, refetch } = useQuery({
@@ -198,9 +200,12 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
           required
           value={warehouseId}
           onChange={(id) => {
+            if (id === warehouseId) return;
             // Reset entered values when switching warehouse: they were counted in the other one.
-            setWarehouseId(id);
-            resetCounts();
+            discardChangesThen(counted, () => {
+              setWarehouseId(id);
+              resetCounts();
+            });
           }}
           autoDefault
           placeholder={t('stockOpnameCountForm.fields.warehousePlaceholder')}
