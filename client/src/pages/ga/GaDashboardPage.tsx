@@ -14,6 +14,7 @@ import { cn } from '../../lib/utils';
 import { getRoute } from '../../app/routes';
 import { Card } from '../../components/ui/card';
 import { EmptyState, LoadingState, PageHeader, StatCard, StatusBadge } from '../../components/shared';
+import { workOrderPath } from '@/components/ga/maintenance/wo-meta';
 import { useTranslation } from 'react-i18next';
 import type { StatusTone } from '../../lib/status';
 import { tEam } from '../../components/ga/eam-i18n';
@@ -184,12 +185,12 @@ export const GaDashboardPage = () => {
         />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Fixed assets per category */}
         <Card className="p-5">
           <div className="mb-4 flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-foreground">{t('gaDashboard.byCategory')}</h2>
-            <SectionLink to="/ga/assets" />
+            {canViewFixedAssets && <SectionLink to="/fixed-assets" />}
           </div>
           {!canViewFixedAssets ? (
             <EmptyState compact title={t('shared.noAccess')} description={t('gaDashboard.needFixedAssetsDescription')} />
@@ -250,7 +251,7 @@ export const GaDashboardPage = () => {
                 return (
                   <li key={w.id}>
                     <Link
-                      to="/ga/maintenance"
+                      to={workOrderPath(w.id)}
                       className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <div className="min-w-0">

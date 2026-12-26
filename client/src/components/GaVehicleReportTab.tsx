@@ -200,6 +200,8 @@ export default function GaVehicleReportTab({ assetId }: { assetId: string }) {
     );
   }
   const tco = report?.tco;
+  // No tax or insurance record at all: nothing was checked, so "in order" would be wrong (14.109).
+  const noDocData = !!report && report.compliance.taxes.length === 0 && report.compliance.insurances.length === 0;
   const cond = report?.condition;
   const insp = cond?.lastInspection ? INSPECTION_RESULT_META[cond.lastInspection.overallResult] : undefined;
 
@@ -243,8 +245,8 @@ export default function GaVehicleReportTab({ assetId }: { assetId: string }) {
           label={t('fleetReport.vehicle.complianceIssues')}
           icon={AlertTriangle}
           loading={loading}
-          value={report ? formatNumber(report.compliance.issueCount) : '—'}
-          hint={report ? (report.compliance.issueCount > 0 ? t('fleetReport.vehicle.needsFollowUp') : t('fleetReport.vehicle.allDocsOk')) : undefined}
+          value={report && !(noDocData && report.compliance.issueCount === 0) ? formatNumber(report.compliance.issueCount) : '—'}
+          hint={report ? (report.compliance.issueCount > 0 ? t('fleetReport.vehicle.needsFollowUp') : noDocData ? t('fleetReport.vehicle.noDocData') : t('fleetReport.vehicle.allDocsOk')) : undefined}
         />
       </section>
 
