@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Clock, Check, X, Eye, Pencil, FileText, Play, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -6,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { formatDate } from '@/lib/format';
 import api from '../lib/api';
+import { correctionLink } from '../lib/notificationNav';
 import { cn } from '../lib/utils';
 import { can } from '../lib/permissions';
 import { ApprovalDetailDialog } from './approvals/ApprovalDetailDialog';
@@ -28,6 +30,8 @@ export interface ApprovalRequest {
   documentNumber: string | null;
   /** Read by the server for the list; absent when there is none or the viewer may not see it. */
   partyName?: string;
+  /** Day of the document the request is about (YYYY-MM-DD); absent like partyName, and while there is no document yet. */
+  documentDate?: string;
   status: string;
   amount: number | null;
   /** AIRA requests: whether the value is known; null on requests from before it was stored. */
@@ -70,7 +74,7 @@ const documentNoteOf = (req: ApprovalRequest): string | null =>
 /** Party and document date, which tell requests of one type apart. As read by Entaris, not as told by an agent. */
 function aboutRequest(req: ApprovalRequest): string {
   const isAi = isAiToolApproval(req.documentType);
-  const date: unknown = isAi ? req.payload?.summary?.tanggal : req.payload?.date;
+  const date: unknown = isAi ? req.payload?.summary?.tanggal : req.documentDate ?? (req.documentId ? null : req.payload?.date);
   const day = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(date) ? date.slice(0, 10) : null;
   return [isAi ? req.payload?.summary?.pihak : req.partyName, day && i18n.t('approvals:panel.documentDate', { date: formatDate(day) })].filter(Boolean).join(' · ');
 }
@@ -104,6 +108,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
   const [status, setStatus] = useState<StatusKey>('Pending');
   const resubmitFor = (req: ApprovalRequest | null) =>
     req && (!resubmitTypes || resubmitTypes.includes(req.documentType)) ? onResubmit : undefined;
+  const correctionFor = (req: ApprovalRequest | null) => (req?.requestedBy === currentUserId ? correctionLink(req) : null);
   const [detailReq, setDetailReq] = useState<ApprovalRequest | null>(null);
   const [withdrawing, setWithdrawing] = useState<ApprovalRequest | null>(null);
   const mayWithdraw = (req: ApprovalRequest): boolean =>
@@ -355,6 +360,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
             const isAi = isAiToolApproval(req.documentType);
             const access = req.status === 'Pending' ? accessOf(req) : null;
             const self = access?.kind === 'selfWithReason';
+            const correction = correctionFor(req);
             return (
               <li key={req.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start">
                 <div className="min-w-0 flex-1 space-y-1">
@@ -461,6 +467,11 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                       <Pencil aria-hidden /> {t('actions.editResubmit')}
                     </Button>
                   )}
+                  {correction && (
+                    <Button size="sm" asChild>
+                      <Link to={correction.to}><Pencil aria-hidden /> {t(`actions.${correction.label}`)}</Link>
+                    </Button>
+                  )}
                   {mayWithdraw(req) && (
                     <Button size="sm" variant="outline" onClick={() => setWithdrawing(req)} disabled={busy}>
                       <Undo2 aria-hidden /> {t('actions.withdraw')}
@@ -526,6 +537,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
         itemName={itemName}
         itemUnit={itemUnit}
         onResubmit={resubmitFor(detailReq)}
+        correction={correctionFor(detailReq)}
         onViewDocument={onViewDocument}
         onReject={(id) => setReasonModal({ mode: 'reject', id, self: isSelf(detailReq) })}
         onRevision={(id) => setReasonModal({ mode: 'revision', id, self: isSelf(detailReq), closes: !!detailReq && !comesBackAfterRevision(detailReq.documentType) })}

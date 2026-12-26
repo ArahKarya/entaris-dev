@@ -52,7 +52,9 @@
     "viewDocument": "View document",
     "close": "Close",
     "cancel": "Cancel",
-    "save": "Save"
+    "save": "Save",
+    "openPurchaseOrder": "Open PO",
+    "openProductionDraft": "Open production drafts"
   },
   "reason": {
     "rejected": "Rejection reason:",
@@ -480,7 +482,20 @@
     },
     "now": "Now:",
     "becomes": "Becomes:",
-    "empty": "(empty)"
+    "empty": "(empty)",
+    "compare": {
+      "now": "Lines now",
+      "next": "Lines if approved",
+      "none": "No lines.",
+      "differs": "Differs",
+      "discount": "Discount {{value}}%",
+      "vat": "VAT {{value}}%",
+      "pph": "Withholding tax {{value}}%",
+      "more_one": "{{count}} more line is not shown here. Open the document or Technical details.",
+      "more_other": "{{count}} more lines are not shown here. Open the document or Technical details.",
+      "note": "The lines if approved were written by the agent and replace all present lines. Accounts and links of lines are not compared here: see Technical details.",
+      "notCompared": "Not compared with the present content: {{fields}}. Open the document before you decide."
+    }
   },
   "ownConfirm": {
     "waiting": "Your request through AIRA. Check what it does, then press Run. Valid until {{until}}.",

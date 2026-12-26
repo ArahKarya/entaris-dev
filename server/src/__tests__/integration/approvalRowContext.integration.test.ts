@@ -29,6 +29,7 @@ const d = process.env.DATABASE_URL ? describe : describe.skip;
 const YEAR = 2641;
 const READS_ALL = ['approval.view_all', 'approval.decide'];
 const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
+const fiscalYear = (tx: Tx) => tx.fiscalYear.create({ data: { name: `FY-UJI-${tag()}`, startDate: new Date('2641-01-01T00:00:00.000Z'), endDate: new Date('2641-12-31T00:00:00.000Z') } });
 const it2 = (name: string, fn: (tx: Tx) => Promise<void>) => it(name, () => inRollback(state, fn), 120_000);
 
 d('what an approver reads', () => {
@@ -86,6 +87,53 @@ d('what an approver reads', () => {
     expect(await presentFor(boss, invoice.id)).toEqual({});
     await tx.approvalRequest.update({ where: { id: change.id }, data: { status: 'Approved' } });
     expect(await presentFor(boss)).toEqual({});
+  });
+
+  it2('a request about an existing document tells its date, not the day it was asked (43)', async (tx) => {
+    const staff = await createCapUser(tx, [], { perms: { approvals: 'edit' } });
+    const boss = await createCapUser(tx, READS_ALL, { perms: { approvals: 'edit' } });
+    const party = await tx.party.create({ data: { name: `CV Uji ${tag()}`, partyType: 'Supplier' } });
+    const po = await tx.purchaseOrder.create({ data: { poNumber: `PO-UJI-${tag()}`, date: new Date('2641-02-03T00:00:00.000Z'), partyId: party.id, createdBy: staff.userId, fiscalYearId: (await fiscalYear(tx)).id } });
+    const request = await tx.approvalRequest.create({ data: { documentType: 'PurchaseOrder', documentId: po.id, requestedBy: staff.userId, status: 'Pending', amount: 1 } });
+    const rowFor = async (user: typeof boss) => {
+      const list = await callRoute(approvals, 'get', '/requests', { ...user, query: { status: 'Pending' } });
+      return (list.body as { id: string; partyName?: string; documentDate?: string }[]).find((r) => r.id === request.id);
+    };
+    expect(await rowFor(boss)).toMatchObject({ partyName: party.name, documentDate: '2641-02-03' });
+    // The requester has no right on orders: neither the party nor the date.
+    const own = await rowFor(staff);
+    expect(own).toBeDefined();
+    expect([own?.partyName, own?.documentDate]).toEqual([undefined, undefined]);
+  });
+
+  it2('an AIRA change of the lines stands beside the present lines (44)', async (tx) => {
+    const boss = await createCapUser(tx, READS_ALL, { perms: { approvals: 'edit', sales_order: 'view' } });
+    const stranger = await createCapUser(tx, READS_ALL, { perms: { approvals: 'edit' } });
+    const party = await tx.party.create({ data: { name: `Toko Uji ${tag()}`, partyType: 'Customer' } });
+    const so = await tx.salesOrder.create({
+      data: {
+        soNumber: `SO-UJI-${tag()}`, date: new Date('2641-02-03T00:00:00.000Z'), partyId: party.id, createdBy: boss.userId, fiscalYearId: (await fiscalYear(tx)).id,
+        subtotal: 110_000, grandTotal: 110_000,
+        items: { create: [{ itemName: 'Beras', quantity: 10, unit: 'Kg', rate: 10_000, amount: 100_000 }, { itemName: 'Dedak', quantity: 5, unit: 'Kg', rate: 2_000, amount: 10_000 }] },
+      },
+    });
+    const items = [{ itemName: 'Beras', quantity: 10, unit: 'Kg', rate: 1_000 }, { itemName: 'Dedak', quantity: '5', unit: 'Kg', rate: 2_000, discount: 0 }];
+    const request = await tx.approvalRequest.create({
+      data: { documentType: 'ai_tool:so_update', payload: { tool: 'so_update', args: { id: so.id, items } }, requestedBy: boss.userId, status: 'Pending' },
+    });
+    const comparisonFor = async (user: typeof boss) =>
+      ((await callRoute(approvals, 'get', '/requests/:id/context', { ...user, params: { id: request.id } })).body as { lineComparison: { lines?: { now: { nama?: string }[]; next: object[] }; notCompared: string[] } }).lineComparison;
+    const seen = await comparisonFor(boss);
+    expect(seen.notCompared).toEqual([]);
+    expect([...seen.lines!.now].sort((a, b) => a.nama!.localeCompare(b.nama!))).toEqual([
+      { nama: 'Beras', qty: '10', satuan: 'Kg', harga: '10000.00', differs: true },
+      { nama: 'Dedak', qty: '5', satuan: 'Kg', harga: '2000.00' },
+    ]);
+    expect(seen.lines!.next).toEqual([
+      { nama: 'Beras', qty: '10', satuan: 'Kg', harga: '1000.00', differs: true },
+      { nama: 'Dedak', qty: '5', satuan: 'Kg', harga: '2000.00' },
+    ]);
+    expect(await comparisonFor(stranger)).toEqual({ notCompared: ['items'] });
   });
 
   it2('the audit trail finds a row by the number of its document (45)', async (tx) => {

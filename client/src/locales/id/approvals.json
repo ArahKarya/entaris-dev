@@ -52,7 +52,9 @@
     "viewDocument": "Lihat Dokumen",
     "close": "Tutup",
     "cancel": "Batal",
-    "save": "Simpan"
+    "save": "Simpan",
+    "openPurchaseOrder": "Buka PO",
+    "openProductionDraft": "Buka draf produksi"
   },
   "reason": {
     "rejected": "Alasan tolak:",
@@ -480,7 +482,20 @@
     },
     "now": "Sekarang:",
     "becomes": "Menjadi:",
-    "empty": "(kosong)"
+    "empty": "(kosong)",
+    "compare": {
+      "now": "Baris sekarang",
+      "next": "Baris bila disetujui",
+      "none": "Tidak ada baris.",
+      "differs": "Berbeda",
+      "discount": "Diskon {{value}}%",
+      "vat": "PPN {{value}}%",
+      "pph": "PPh {{value}}%",
+      "more_one": "{{count}} baris lain tidak ditampilkan di sini. Buka dokumennya atau Detail teknis.",
+      "more_other": "{{count}} baris lain tidak ditampilkan di sini. Buka dokumennya atau Detail teknis.",
+      "note": "Baris bila disetujui ditulis oleh agen dan menggantikan semua baris sekarang. Akun dan tautan baris tidak dibandingkan di sini: lihat Detail teknis.",
+      "notCompared": "Isi ini tidak dibandingkan dengan isinya sekarang: {{fields}}. Buka dokumennya sebelum memutus."
+    }
   },
   "ownConfirm": {
     "waiting": "Permintaan Anda lewat AIRA. Periksa isinya, lalu tekan Jalankan. Berlaku sampai {{until}}.",

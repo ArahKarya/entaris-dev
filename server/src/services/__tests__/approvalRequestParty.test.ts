@@ -3,13 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { mayView } = vi.hoisted(() => ({ mayView: vi.fn() }));
 vi.mock('../approvalRequestDocument', () => ({ mayViewRequestDocument: mayView }));
 
-import { requestPartyName } from '../approvalRequestParty';
+import { requestPartyName, withPartyAndDate } from '../approvalRequestParty';
 
 const found = { supplier: { name: 'CV Supplier' }, customer: { name: 'PT Customer' }, party: null, payeeName: 'Rini' };
 const model = () => ({ findUnique: vi.fn().mockResolvedValue(found) });
 const db = {
   purchaseOrder: model(), purchaseInvoice: model(), goodsReceipt: model(), salesInvoice: model(),
   salesReturn: model(), purchaseReturn: model(), deliveryOrder: model(), paymentRequest: model(),
+  productionRun: { findUnique: vi.fn().mockResolvedValue({ date: new Date('2641-02-04T00:00:00.000Z') }) },
 };
 const reader = { userId: 'u-boss', role: 'Accountant' };
 const ask = (over: Record<string, unknown>) =>
@@ -44,5 +45,17 @@ describe('requestPartyName', () => {
     mayView.mockResolvedValue(false);
     expect(await ask({ requestedBy: 'u-boss' })).toBeNull();
     expect(await ask({})).toBe('CV Supplier');
+  });
+});
+
+describe('withPartyAndDate', () => {
+  it('reads the date of the document itself, also where the request proposes another one', async () => {
+    const rows = [
+      { documentType: 'ProductionRunEdit', documentId: 'run', payload: { date: '2641-01-01' }, requestedBy: 'u-staff' },
+      { documentType: 'PurchaseInvoice', documentId: null, payload: { date: '2641-01-01' }, requestedBy: 'u-staff' },
+    ];
+    const [edit, waiting] = await withPartyAndDate(db as never, rows as never, reader) as unknown as { documentDate?: string }[];
+    expect(edit.documentDate).toBe('2641-02-04');
+    expect(waiting.documentDate).toBeUndefined();
   });
 });

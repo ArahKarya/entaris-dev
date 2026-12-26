@@ -1,3 +1,4 @@
+import { can } from './permissions';
 import { canOpen } from './routeAccess';
 
 // Route for a clicked notification. Approvals open the request itself on /approvals, or on the module's
@@ -13,6 +14,29 @@ export interface NotifItem {
 export function moduleApprovalLink(documentType: string | undefined, requestId?: string): string {
   const page = documentType?.startsWith('ProductionRun') ? '/inventory?tab=production&view=approval' : '/purchase?tab=approval';
   return requestId ? `${page}&request=${encodeURIComponent(requestId)}` : page;
+}
+
+/** The number a request carries when it was made by posting a production draft (server: productionRunDraft.ts). */
+const FROM_DRAFT = /^Data Produksi DPR-/;
+
+/**
+ * Where a requester corrects a request that came back and has no form of its own to send it in again: the
+ * Purchase Order itself, or the production draft the request was made from.
+ */
+export function correctionLink(
+  request: { documentType: string; documentId: string | null; documentNumber: string | null; status: string },
+): { to: string; label: 'openPurchaseOrder' | 'openProductionDraft' } | null {
+  const { documentType, documentId, documentNumber, status } = request;
+  if (documentType === 'PurchaseOrder' && documentId && (status === 'NeedsRevision' || status === 'Rejected')) {
+    const to = `/purchase-orders?po=${encodeURIComponent(documentId)}`;
+    return canOpen(to) ? { to, label: 'openPurchaseOrder' } : null;
+  }
+  // Sent back or rejected, the request is closed as Rejected and the draft can be edited again.
+  if (documentType === 'ProductionRun' && status === 'Rejected' && FROM_DRAFT.test(documentNumber ?? '')) {
+    const to = '/inventory?tab=production&view=draft';
+    return canOpen(to) && can('production', 'view') ? { to, label: 'openProductionDraft' } : null;
+  }
+  return null;
 }
 
 export function notificationLink(n: NotifItem): string | null {

@@ -7,10 +7,12 @@ import { approvalReceiptQtyMismatch, receiptLineRemainder } from '../purchase/re
 import AttachmentPreview from '../AttachmentPreview';
 import { Check, Pencil, FileText, AlertTriangle, Play } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Textarea } from '@/components/ui/textarea';
 import { useTranslation } from 'react-i18next';
 import { formatRupiah } from '../../lib/formatters';
 import { LOCALE } from '@/lib/format';
+import type { correctionLink } from '../../lib/notificationNav';
 import { cn } from '../../lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -39,6 +41,8 @@ export interface ApprovalDetailDialogProps {
   itemName: (id: string | null | undefined) => string;
   itemUnit: (id: string | null | undefined) => string;
   onResubmit?: (req: ApprovalRequest) => void;
+  /** For its requester: where a request that came back is corrected, when it has no form of its own. */
+  correction?: ReturnType<typeof correctionLink>;
   onViewDocument?: (req: ApprovalRequest) => void;
   /** The requester runs their own request (`decision.kind` is `run`). */
   onRun: (id: string) => void;
@@ -70,6 +74,7 @@ function DetailContent({
   itemName,
   itemUnit,
   onResubmit,
+  correction,
   onViewDocument,
   onRun,
   onReject,
@@ -219,6 +224,7 @@ function DetailContent({
             attachmentsOf={detailCtx?.requestAttachments?.length > 0 ? detailReq.id : undefined}
             ownRun={detailReq.confirmMode === 'self'}
             present={detailCtx?.present}
+            lineComparison={detailCtx?.lineComparison}
           />
         ) : isEdit ? (
           <>
@@ -750,6 +756,11 @@ function DetailContent({
             }}
           >
             <Pencil aria-hidden /> {t('actions.editResubmit')}
+          </Button>
+        )}
+        {correction && (
+          <Button size="sm" asChild>
+            <Link to={correction.to} onClick={onClose}><Pencil aria-hidden /> {t(`actions.${correction.label}`)}</Link>
           </Button>
         )}
         {detailReq.status === 'Approved' && !isEdit && detailReq.documentId && onViewDocument && (

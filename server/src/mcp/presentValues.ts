@@ -5,6 +5,7 @@
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { getTool } from '../ai/registry';
+import type { ToolDef } from '../ai/types';
 import { can } from '../services/permissionService';
 import { businessDayOf } from '../utils/businessDate';
 import { labelArgs, resourceOf, sourceFor } from './docLabels';
@@ -30,23 +31,42 @@ function plain(value: unknown): string | undefined {
   if (value instanceof Date) return businessDayOf(value);
   if (typeof value === 'string') return oneLine(value);
   if (typeof value === 'number') return String(value);
-  // Decimal; lists and objects are not compared.
+  // Decimal; for the lines of a document see lineComparison.ts, other lists and objects are not compared.
   return typeof value === 'object' && 'toFixed' in value ? String(value) : undefined;
 }
 
-interface Call { tool?: unknown; args?: unknown }
+export interface Call { tool?: unknown; args?: unknown }
 
-/** Per argument of the request the present value ('' = empty); {} when there is nothing to compare with. */
-export async function presentValues(payload: Call | null, reader: { role: string }): Promise<Record<string, string>> {
+type Delegate = { findUnique(a: unknown): Promise<Record<string, unknown> | null> };
+export interface UpdateCall {
+  tool: ToolDef;
+  args: Record<string, unknown>;
+  id: string;
+  resource: string;
+  /** The model of a comparable resource. */
+  delegate: Delegate;
+}
+
+/** The call, when it is a plain update of one record; whether that record may be compared is up to mayCompare. */
+export function updateCall(payload: Call | null): UpdateCall | null {
   const tool = typeof payload?.tool === 'string' ? getTool(payload.tool) : undefined;
   const args = (payload?.args ?? {}) as Record<string, unknown>;
   const resource = resourceOf(tool?.handler);
-  if (!tool || !resource || !COMPARABLE_RESOURCES.has(resource) || !UPDATES_RECORD.test(tool.handler) || typeof args.id !== 'string') return {};
-  if (!(await can(reader.role, tool.module, 'view'))) return {};
+  if (!tool || !resource || !UPDATES_RECORD.test(tool.handler) || typeof args.id !== 'string') return null;
+  const model = sourceFor(resource, 'id')?.model ?? '';
+  return { tool, args, id: args.id, resource, delegate: (prisma as unknown as Record<string, Delegate>)[model] };
+}
+
+export const mayCompare = async ({ tool, resource }: UpdateCall, reader: { role: string }): Promise<boolean> =>
+  COMPARABLE_RESOURCES.has(resource) && can(reader.role, tool.module, 'view');
+
+/** Per argument of the request the present value ('' = empty); {} when there is nothing to compare with. */
+export async function presentValues(payload: Call | null, reader: { role: string }): Promise<Record<string, string>> {
+  const call = updateCall(payload);
+  if (!call || !(await mayCompare(call, reader))) return {};
+  const { tool, args, id, delegate } = call;
   try {
-    const model = sourceFor(resource, 'id')!.model;
-    const delegate = (prisma as unknown as Record<string, { findUnique(a: unknown): Promise<Record<string, unknown> | null> }>)[model];
-    const record = await delegate.findUnique({ where: { id: args.id } });
+    const record = await delegate.findUnique({ where: { id } });
     if (!record) return {};
     const names = (tool.params ?? []).map((p) => p.name).filter((name) => name !== 'id' && Object.hasOwn(record, name) && Object.hasOwn(args, name));
     const labels = await labelArgs(tool.handler, Object.fromEntries(names.map((name) => [name, record[name]])));

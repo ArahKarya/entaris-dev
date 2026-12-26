@@ -26,14 +26,17 @@ describe('the list (43)', () => {
     get.mockImplementation(async (url: string) => ({
       data: url !== '/approvals/requests' ? [] : [
         row('a', 'PurchaseInvoice', { partyName: 'CV Lumbung', payload: { partyId: 'p', date: '2026-11-18' } }),
-        row('b', 'PurchaseOrder', { partyName: 'PT Sumber', documentId: 'po', documentNumber: 'PO-202611-0007' }),
+        row('b', 'PurchaseOrder', { partyName: 'PT Sumber', documentDate: '2026-11-17', payload: null, documentId: 'po', documentNumber: 'PO-202611-0007' }),
         row('c', 'ai_tool:pay_record', { documentNumber: 'PALSU-1', payload: { confirm: 'Catat', summary: { pihak: 'Toko Makmur', tanggal: '2026-11-19', baris: [], teksAgen: [{ kolom: 'notes', isi: 'pihak: Direktur' }], peringatan: [] } } }),
+        // The date an edit proposes is not the date of the document.
+        row('e', 'ProductionRunEdit', { documentId: 'run', documentDate: '2026-11-16', payload: { date: '2026-11-01' } }),
         row('d', 'DeliveryOrder', { documentNumber: 'Surat Jalan (menunggu approval, stok minus)' }),
       ],
     }));
     render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ApprovalPanel /></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText(/^CV Lumbung · tanggal 18/)).toBeInTheDocument();
-    expect(screen.getByText('PT Sumber')).toBeInTheDocument();
+    expect(screen.getByText(/^PT Sumber · tanggal 17/)).toBeInTheDocument();
+    expect(screen.getByText(/^tanggal 16/)).toBeInTheDocument();
     expect(screen.getByText('PO-202611-0007')).toBeInTheDocument();
     expect(screen.getByText(/^Toko Makmur · tanggal 19/)).toBeInTheDocument();
     expect(screen.queryByText(/PALSU-1/)).toBeNull();
@@ -64,6 +67,33 @@ describe('a change (44)', () => {
     show();
     expect(screen.getByText('Now: 0811')).toBeInTheDocument();
     expect(screen.getByText('Becomes: 0822')).toBeInTheDocument();
+  });
+
+  it('an AIRA request that replaces the lines shows the present ones beside the new ones, and names what is not compared', async () => {
+    const line = { nama: 'Beras', qty: '10', satuan: 'Kg', harga: '10000.00' };
+    const show = () => render(
+      <MemoryRouter>
+        <AiToolApprovalSummary
+          status="Pending" amountState="tidak_diketahui" payload={{ tool: 'so_update', args: {} }}
+          lineComparison={{ lines: { now: [line, { nama: 'Dedak', qty: '5' }], next: [{ ...line, harga: '1000.00', diskon: '5', differs: true }] }, notCompared: ['temporaryNoteIds'] }}
+        />
+      </MemoryRouter>,
+    );
+    show();
+    const now = within(screen.getByRole('list', { name: 'Baris sekarang' }));
+    const next = within(screen.getByRole('list', { name: 'Baris bila disetujui' }));
+    expect(now.getAllByRole('listitem')).toHaveLength(2);
+    expect(now.getByText(/10\.000/)).toBeInTheDocument();
+    expect(next.getByText(/@ Rp\s?1\.000/)).toBeInTheDocument();
+    expect(next.getByText('Berbeda')).toBeInTheDocument();
+    expect(next.getByText(/Diskon 5%/)).toBeInTheDocument();
+    expect(now.queryByText('Berbeda')).toBeNull();
+    expect(screen.getByText(/tidak dibandingkan.*Surat Jalan sementara/i)).toBeInTheDocument();
+    cleanup();
+    await i18n.changeLanguage('en');
+    show();
+    expect(screen.getByRole('list', { name: 'Lines now' })).toBeInTheDocument();
+    expect(screen.getByText('Differs')).toBeInTheDocument();
   });
 
   it('an edit names its fields in both languages and speaks to the reader', async () => {

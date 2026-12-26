@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
@@ -142,6 +142,56 @@ describe('a request sent back for revision (42)', () => {
   it('is offered only for modules the requester may open', async () => {
     show({});
     expect(await screen.findAllByRole('button', { name: 'Edit & Ajukan Ulang' })).toHaveLength(1);
+  });
+});
+
+describe('a sent-back request without a form of its own (42)', () => {
+  const Where = () => { const { pathname, search } = useLocation(); return <output>{pathname + search}</output>; };
+  const request = (over: object) => ({
+    id: 'r1', documentType: 'PurchaseOrder', documentId: 'po-1', documentNumber: 'PO-1', status: 'NeedsRevision', amount: 1000, payload: null, notes: 'perbaiki',
+    requestedBy: 'u1', requester: { fullName: 'Staf', role: 'Staf' }, decidedAt: null, createdAt: '2026-11-20T01:00:00.000Z', ...over,
+  });
+  const draftRun = { documentType: 'ProductionRun', documentId: null, documentNumber: 'Data Produksi DPR-202611-0001', status: 'Rejected', payload: {} };
+  const show = (over: object, permissions: object, path = '/approvals') => {
+    stubUser({ id: 'u1', role: 'Staf', permissions: { ...approvals, ...permissions }, caps: [] });
+    get.mockImplementation(async (url: string) => {
+      if (url.startsWith('/purchase-orders/')) return new Promise(() => {}); // the summary of the order stays loading
+      return { data: url === '/approvals/requests' ? [request(over)] : url === '/approvals/requests/r1' ? request(over) : [] };
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[path]}><ApprovalsPage /><Where /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+  const PO = { purchase_order: { view: true } };
+  const PRODUCTION = { inventory: { view: true }, production: { view: true } };
+
+  it.each(['NeedsRevision', 'Rejected'])('a %s Purchase Order leads to the order, from the list and from the notification', async (status) => {
+    show({ status }, PO, '/approvals?request=r1');
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('link', { name: 'Buka PO' }));
+    expect(screen.getByText('/purchase-orders?po=po-1')).toBeInTheDocument();
+    cleanup();
+    show({ status }, PO);
+    expect(await screen.findByRole('link', { name: 'Buka PO' })).toHaveAttribute('href', '/purchase-orders?po=po-1');
+  });
+
+  it('a production run whose draft came back leads to the drafts', async () => {
+    show(draftRun, PRODUCTION, '/approvals?request=r1');
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('link', { name: 'Buka draf produksi' }));
+    expect(screen.getByText('/inventory?tab=production&view=draft')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['somebody else', { requestedBy: 'u2' }, PO],
+    ['a requester who may not open orders', {}, {}],
+    ['a waiting order', { status: 'Pending' }, PO],
+    ['a run that had no draft', { ...draftRun, documentNumber: '(menunggu approval) Data Produksi' }, PRODUCTION],
+    ['a requester without production', draftRun, { inventory: { view: true } }],
+  ])('is not offered to %s', async (_who, over, permissions) => {
+    show(over, permissions);
+    expect(await screen.findByRole('button', { name: /^Detail pengajuan/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Buka/ })).toBeNull();
   });
 });
 
