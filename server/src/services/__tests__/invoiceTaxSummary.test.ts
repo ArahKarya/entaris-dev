@@ -36,6 +36,40 @@ describe('invoiceTaxSummary (S14 #7)', () => {
     expect(invoiceTaxSummary('purchase', { taxPct: 0, grandTotal: 0, items: lines }).ppn.toNumber()).toBe(0.03);
   });
 
+  // The posted amount used the rate as sent; the column keeps 2 decimals of it.
+  const storedLine = (l: Parameters<typeof purchaseLine>[0]) => ({ ...purchaseLine(l), rate: Math.round(l.rate * 100) / 100 });
+
+  it('purchase: a rate with more than 2 decimals gives the posted figures, not those of the stored rate', () => {
+    const line = storedLine({ quantity: 10_000, rate: 6756.756757, taxPct: 11 });
+    expect(line.amount.toNumber()).toBe(75_000_000);
+    expect(numbers(invoiceTaxSummary('purchase', { taxPct: 0, grandTotal: 75_000_000, items: [line] })))
+      .toEqual({ subtotal: 67_567_567.57, ppn: 7_432_432.43, pph: 0, perLine: true });
+  });
+
+  it.each([
+    { quantity: 10_000, rate: 6756.756757, taxPct: 11, pphPct: 1.5, potonganItem: 12_500 },
+    { quantity: 333.333, rate: 7123.45678, discount: 2.5, taxPct: 11, pphPct: 0.25 },
+    { quantity: 7_777, rate: 1234.56789, pphPct: 2, potonganItem: 0.05 },
+    { quantity: 1_000, rate: -45.678912, taxPct: 12, pphPct: 2 },
+  ])('purchase: subtotal + PPN - PPh - deduction is the posted amount ($quantity x $rate)', (l) => {
+    const line = storedLine(l);
+    const s = invoiceTaxSummary('purchase', { taxPct: 0, grandTotal: line.amount, items: [line] });
+    expect(s.subtotal.plus(s.ppn).minus(s.pph).minus(line.potonganItem).toNumber()).toBe(line.amount.toNumber());
+    expect(s.subtotal.minus(computePurchaseItem(l).subtotal).abs().toNumber()).toBeLessThanOrEqual(0.01);
+  });
+
+  it('purchase: a line from April 2026 whose amount is still before tax keeps that amount as its base', () => {
+    const line = { quantity: 10, rate: 100_000, discount: 0, amount: 1_000_000, taxPct: 11, pphPct: 0, potonganItem: 0 };
+    expect(numbers(invoiceTaxSummary('purchase', { taxPct: 0, grandTotal: 1_110_000, items: [line] })))
+      .toEqual({ subtotal: 1_000_000, ppn: 110_000, pph: 0, perLine: true });
+  });
+
+  it('purchase: PPh of 100% without PPN leaves nothing to work back from, so the stored rate counts', () => {
+    const line = { ...storedLine({ quantity: 10, rate: 100, pphPct: 100, potonganItem: 5 }), amount: -4 };
+    expect(numbers(invoiceTaxSummary('purchase', { taxPct: 0, grandTotal: -4, items: [line] })))
+      .toEqual({ subtotal: 1_000, ppn: 0, pph: 1_000, perLine: false });
+  });
+
   it('sales: the line amount is the base already; PPN and PPh round once per invoice', () => {
     const items = [
       { quantity: 1, rate: 1, amount: 1_000_000, taxPct: 11, pphPct: 0 },

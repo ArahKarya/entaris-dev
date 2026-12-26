@@ -3,8 +3,8 @@
 //
 // A sales line stores its amount before tax. A purchase line stores its final price (`amount` =
 // subtotal + PPN - PPh - potonganItem, see purchaseInvoiceCalc.ts), so its base is worked out again
-// from quantity, rate and discount. Rounding follows the posted totals: per line for purchases, per
-// invoice for sales.
+// from quantity, rate and discount, or from the amount when the stored rate is a rounded one.
+// Rounding follows the posted totals: per line for purchases, per invoice for sales.
 import Decimal from 'decimal.js';
 import { computePurchaseItem } from './purchaseInvoiceCalc';
 
@@ -48,6 +48,20 @@ const salesLine = (l: TaxedLine): LineTax => {
   return { base, ppn: share(base, D(l.taxPct)), pph: share(base, D(l.pphPct)) };
 };
 
+/**
+ * Works the base back from the posted price. The rate column keeps 2 decimals, but the line was posted
+ * with the rate as sent, so quantity x stored rate can miss the posted price. Null when PPh takes it all.
+ */
+function lineFromPrice(price: Decimal, taxPct: Decimal, pphPct: Decimal): LineTax | null {
+  const factor = taxPct.minus(pphPct).div(100).plus(1);
+  if (factor.lte(0)) return null;
+  const base = cents(price.div(factor));
+  const ppn = cents(share(base, taxPct));
+  const pph = cents(share(base, pphPct));
+  // A cent of rounding goes to the base, so the figures add up to the price.
+  return { base: price.minus(ppn).plus(pph), ppn, pph };
+}
+
 function purchaseLine(l: TaxedLine): LineTax {
   // Without tax the stored amount gives the base exactly, also for lines not priced as qty x rate.
   if (D(l.taxPct).isZero() && D(l.pphPct).isZero()) {
@@ -60,7 +74,11 @@ function purchaseLine(l: TaxedLine): LineTax {
     taxPct: D(l.taxPct).toNumber(),
     pphPct: D(l.pphPct).toNumber(),
   });
-  return { base: calc.subtotal, ppn: calc.ppnAmount, pph: calc.pphAmount };
+  const stored: LineTax = { base: calc.subtotal, ppn: calc.ppnAmount, pph: calc.pphAmount };
+  const price = D(l.amount).plus(D(l.potonganItem));
+  // Lines from before the April 2026 refactor hold their amount before tax.
+  if (price.eq(calc.hargaAkhir) || price.eq(calc.subtotal)) return stored;
+  return lineFromPrice(price, D(l.taxPct), D(l.pphPct)) ?? stored;
 }
 
 export function invoiceTaxSummary(side: 'sales' | 'purchase', invoice: TaxedInvoice): InvoiceTaxSummary {
