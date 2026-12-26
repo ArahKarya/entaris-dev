@@ -4,6 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { OverlayChildren } from './overlay-children';
 import { closeButtonClass, overlayClass } from './styles';
 
 function CloseLabel() {
@@ -56,9 +57,9 @@ export const DialogContent = React.forwardRef<React.ElementRef<typeof DialogPrim
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content ref={ref} className={cn(dialogContentVariants({ size }), className)} {...props}>
-        {children}
+        <OverlayChildren>{children}</OverlayChildren>
         {!hideClose && (
-          <DialogPrimitive.Close className={closeButtonClass}>
+          <DialogPrimitive.Close data-overlay-close className={closeButtonClass}>
             <X className="size-4" aria-hidden />
             <CloseLabel />
           </DialogPrimitive.Close>

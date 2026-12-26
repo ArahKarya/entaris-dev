@@ -4,6 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { OverlayChildren } from './overlay-children';
 import { closeButtonClass, overlayClass } from './styles';
 
 function CloseLabel() {
@@ -65,9 +66,9 @@ export const SheetContent = React.forwardRef<React.ElementRef<typeof SheetPrimit
     <SheetPortal>
       <SheetOverlay />
       <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side, size }), className)} {...props}>
-        {children}
+        <OverlayChildren>{children}</OverlayChildren>
         {!hideClose && (
-          <SheetPrimitive.Close className={closeButtonClass}>
+          <SheetPrimitive.Close data-overlay-close className={closeButtonClass}>
             <X className="size-4" aria-hidden />
             <CloseLabel />
           </SheetPrimitive.Close>
