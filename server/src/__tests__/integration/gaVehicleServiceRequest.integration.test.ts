@@ -79,7 +79,7 @@ d('decisions on one vehicle service request', () => {
       const { id } = await submit(f);
       const answers = await Promise.all([decide(f, id, 'approve'), decide(f, id, 'approve')]);
       expect(answers.map((a) => a.status).sort()).toEqual([200, 400]);
-      expect(answers.find((a) => a.status === 400)!.body.error).toBe('Tidak bisa approve dari status APPROVED.');
+      expect(answers.find((a) => a.status === 400)!.body.error).toBe('Tidak bisa menyetujui dari status APPROVED.');
 
       const orders = await prisma.gaWorkOrder.findMany({ where: { assetId: f.assetId } });
       const request = await prisma.gaVehicleServiceRequest.findUniqueOrThrow({ where: { id } });
@@ -100,7 +100,7 @@ d('decisions on one vehicle service request', () => {
       holder.release();
       await holder.done;
       const res = await running;
-      expect([res.status, res.body.error]).toEqual([400, `Tidak bisa ${decision} dari status APPROVED.`]);
+      expect([res.status, res.body.error]).toEqual([400, `Tidak bisa ${{ approve: 'menyetujui', reject: 'menolak', cancel: 'membatalkan' }[decision]} dari status APPROVED.`]);
       expect(waited).toBe(true);
       expect((await prisma.gaVehicleServiceRequest.findUniqueOrThrow({ where: { id } })).status).toBe('APPROVED');
       expect(await prisma.gaWorkOrder.count({ where: { assetId: f.assetId } })).toBe(0);

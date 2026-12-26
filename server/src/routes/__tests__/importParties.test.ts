@@ -30,7 +30,7 @@ describe('party import rows', () => {
 
   it('refuses a direction the party type does not have, and an unknown word', () => {
     const customerPayable = one({ name: 'E', partyType: 'Customer', openingBalance: '10', arahSaldo: 'Hutang' });
-    expect(customerPayable.errors[0]).toMatchObject({ code: 'PARTY_OPENING_DIRECTION', message: expect.stringContaining('Customer tidak punya hutang') });
+    expect(customerPayable.errors[0]).toMatchObject({ code: 'PARTY_OPENING_DIRECTION', message: expect.stringContaining('Customer tidak punya utang') });
     const supplierReceivable = one({ name: 'E', partyType: 'Supplier', piutang: '10' });
     expect(supplierReceivable.errors[0]).toMatchObject({ code: 'PARTY_OPENING_DIRECTION' });
     expect(one({ name: 'E', partyType: 'Both', openingBalance: '10', arahSaldo: 'kredit' }).errors[0].message).toContain('arahSaldo "kredit"');

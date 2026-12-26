@@ -119,7 +119,7 @@ export async function earliestOpenYearStart(db: Db, from?: string): Promise<stri
   });
   if (!fy) {
     throw new BusinessError(
-      'Belum ada tahun buku terbuka; tanggal cut-over saldo awal diambil dari awal tahun buku terbuka paling awal. Buat tahun buku terlebih dahulu.',
+      'Belum ada tahun buku terbuka; tanggal saldo awal diambil dari awal tahun buku terbuka paling awal. Buat tahun buku terlebih dahulu.',
       FISCAL_YEAR_MISSING,
     );
   }
@@ -502,7 +502,7 @@ export async function setOpeningBalanceInTx(tx: Tx, input: SetOpeningInput): Pro
   const { day } = await peekCutoverDate(tx);
   if (input.asOfDate !== undefined && input.asOfDate !== day) {
     throw new BusinessError(
-      `Saldo awal dicatat per tanggal cut-over ${day}; tanggal ${input.asOfDate} tidak bisa dipakai. Isi saldo per tanggal cut-over.`,
+      `Saldo awal dicatat per tanggal saldo awal ${day}; tanggal ${input.asOfDate} tidak bisa dipakai. Isi saldo per tanggal saldo awal.`,
       OPENING_DATE_MISMATCH,
     );
   }
@@ -514,7 +514,7 @@ export async function setOpeningBalanceInTx(tx: Tx, input: SetOpeningInput): Pro
   const fy = await fiscalYearOn(tx, instant);
   if (!fy) {
     throw new BusinessError(
-      `Tahun buku untuk tanggal cut-over ${day} tidak ditemukan. Buat tahun buku untuk tanggal ini terlebih dahulu.`,
+      `Tahun buku untuk tanggal saldo awal ${day} tidak ditemukan. Buat tahun buku untuk tanggal ini terlebih dahulu.`,
       FISCAL_YEAR_MISSING,
     );
   }
@@ -541,7 +541,7 @@ export async function setOpeningBalanceInTx(tx: Tx, input: SetOpeningInput): Pro
   const stored = await resolveCutoverDate(tx, input.userId);
   if (stored !== day) {
     throw new BusinessError(
-      `Tanggal cut-over berubah menjadi ${stored} saat saldo awal diproses. Ulangi penyimpanan.`,
+      `Tanggal saldo awal berubah menjadi ${stored} saat saldo awal diproses. Ulangi penyimpanan.`,
       OPENING_DATE_MISMATCH,
     );
   }

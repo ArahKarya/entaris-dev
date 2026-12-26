@@ -117,7 +117,7 @@ export async function assertDeliveryCoverageInTx(
   const lines = new Map<string, DeliveryLineSource>();
   for (const note of notes) {
     if (note.status === 'Cancelled') {
-      throw new BusinessError(`Surat Jalan ${note.doNumber} sudah dibatalkan dan tidak bisa di-invoice.`);
+      throw new BusinessError(`Surat Jalan ${note.doNumber} sudah dibatalkan dan tidak bisa ditagih.`);
     }
     if (note.invoiceId) throw new BusinessError(`Surat Jalan ${note.doNumber} sudah ada di invoice lain.`);
     if (note.partyId !== input.partyId) {
@@ -175,7 +175,7 @@ function sourceOf(note: NoteWithLines, noteLine: NoteWithLines['items'][number],
   const movement = noteLine.stockMovement;
   if (!movement || !isOwnActiveMovement(note.id, movement)) {
     throw new BusinessError(
-      `Baris "${noteLine.itemName}" di Surat Jalan ${note.doNumber} tidak punya pergerakan stok keluar aktif dari Surat Jalan itu, jadi HPP-nya tidak diketahui.`,
+      `Baris "${noteLine.itemName}" di Surat Jalan ${note.doNumber} tidak punya mutasi stok keluar aktif dari Surat Jalan itu, jadi HPP-nya tidak diketahui.`,
       DELIVERY_BILLING_NO_MOVEMENT,
     );
   }

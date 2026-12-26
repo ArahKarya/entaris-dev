@@ -21,7 +21,7 @@ import {
 
 const router = Router();
 
-const NEG_STOCK_FORBIDDEN = 'Anda tidak berwenang bypass validasi stok.';
+const NEG_STOCK_FORBIDDEN = 'Anda tidak berwenang mengizinkan stok minus.';
 
 const MANAGED = { createdById: true, scheduledBy: true } satisfies Prisma.ProductionRunDraftSelect;
 

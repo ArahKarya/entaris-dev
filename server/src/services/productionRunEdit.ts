@@ -70,7 +70,7 @@ export async function editProductionRunInTx(
   await tx.$queryRaw`SELECT id FROM production_runs WHERE id = ${runId} FOR UPDATE`;
   const oldRun = await tx.productionRun.findUnique({ where: { id: runId } });
   if (!oldRun) throw new BusinessError('Data proses produksi tidak ditemukan.');
-  if (oldRun.isCancelled) throw new BusinessError('Proses produksi yang sudah dibatalkan tidak bisa diedit.');
+  if (oldRun.isCancelled) throw new BusinessError('Proses produksi yang sudah dibatalkan tidak bisa diubah.');
 
   // Back-filled prices the form sent back are dropped, so the new HPP refills them (E6-R8). Read
   // before the details are cleared; the run row is locked above.
@@ -109,7 +109,7 @@ export async function editProductionRunInTx(
   const productionWarehouseId = await resolveWarehouseId(tx, sentBody.warehouseId);
   if (!productionWarehouseId) {
     throw new BusinessError(
-      'Gudang produksi wajib dipilih. Pilih gudang di form atau set salah satu gudang sebagai default.',
+      'Gudang produksi wajib dipilih. Pilih gudang di form atau jadikan salah satu gudang sebagai bawaan.',
     );
   }
   const conversion = await resolveConversionCosts(tx, sentBody.costs, {

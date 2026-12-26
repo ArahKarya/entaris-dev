@@ -98,7 +98,7 @@ export async function submitProductionRunInTx(
   const productionWarehouseId = await resolveWarehouseId(tx, body.warehouseId);
   if (!productionWarehouseId) {
     throw new BusinessError(
-      'Gudang produksi wajib dipilih. Pilih gudang di form atau set salah satu gudang sebagai default.',
+      'Gudang produksi wajib dipilih. Pilih gudang di form atau jadikan salah satu gudang sebagai bawaan.',
     );
   }
 

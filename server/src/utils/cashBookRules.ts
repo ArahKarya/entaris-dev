@@ -374,7 +374,7 @@ export function classifyRow(input: ClassifyInput): ClassifyResult {
       if (fallback && fallback !== input.cashAccountId) {
         accountId = fallback;
         source = 'default';
-        reasons.push(direction === 'keluar' ? 'belum terklasifikasi; akun usulan default beban lain-lain' : 'belum terklasifikasi; akun usulan default pendapatan lain-lain');
+        reasons.push(direction === 'keluar' ? 'belum terklasifikasi; akun usulan bawaan beban lain-lain' : 'belum terklasifikasi; akun usulan bawaan pendapatan lain-lain');
       } else {
         reasons.push('akun lawan belum dipilih');
       }

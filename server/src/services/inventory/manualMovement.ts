@@ -183,7 +183,7 @@ async function voidMovementJournal(tx: Tx, journalEntryId: string | null, userId
 /** Warehouse from the body or the default; it must exist and be active. */
 async function activeWarehouseId(tx: Tx, preferred: string | null | undefined): Promise<string> {
   const warehouseId = await resolveWarehouseId(tx, preferred || null);
-  if (!warehouseId) throw new BusinessError('Gudang tidak ditemukan dan tidak ada gudang default aktif.');
+  if (!warehouseId) throw new BusinessError('Gudang tidak ditemukan dan tidak ada gudang bawaan aktif.');
   const warehouse = await tx.warehouse.findUnique({ where: { id: warehouseId }, select: { isActive: true } });
   if (!warehouse) throw new BusinessError('Gudang tidak ditemukan.');
   if (!warehouse.isActive) throw new BusinessError('Gudang tidak aktif.');
@@ -294,9 +294,9 @@ async function lockManualMovement(tx: Tx, id: string, action: 'edit' | 'cancel')
   // A concurrent edit or cancel of the same row waits here, then re-reads.
   await tx.$queryRaw`SELECT id FROM stock_movements WHERE id = ${id} FOR UPDATE`;
   const movement = await tx.stockMovement.findUnique({ where: { id } });
-  if (!movement) throw new BusinessError('Gerakan stok tidak ditemukan.');
+  if (!movement) throw new BusinessError('Mutasi stok tidak ditemukan.');
   if (movement.isCancelled) {
-    throw new BusinessError(action === 'edit' ? 'Gerakan stok sudah dibatalkan, tidak bisa diedit.' : 'Gerakan stok sudah dibatalkan.');
+    throw new BusinessError(action === 'edit' ? 'Mutasi stok sudah dibatalkan, tidak bisa diubah.' : 'Mutasi stok sudah dibatalkan.');
   }
   // Document movements are changed from their document: a per-line change would orphan its journal.
   const lockMessage = documentMovementLockMessage(movement, action);
@@ -320,12 +320,12 @@ async function assertBatchNotConsumed(tx: Tx, movement: StockMovement, action: '
   const ref = consumers.map((c) => c.referenceNumber || c.movementNumber).join(', ');
   if (action === 'edit') {
     throw new BusinessError(
-      `Gerakan stok ${movement.movementNumber} tidak dapat diedit: barang dari stok masuk ini sudah dipakai di transaksi lain (${ref}). ` +
+      `Mutasi stok ${movement.movementNumber} tidak dapat diubah: barang dari stok masuk ini sudah dipakai di transaksi lain (${ref}). ` +
         'Batalkan transaksi tersebut terlebih dahulu.',
     );
   }
   throw new BusinessError(
-    `Gerakan stok ${movement.movementNumber} tidak dapat dibatalkan: barang dari stok masuk ini sudah dipakai di transaksi lain (${ref}). ` +
+    `Mutasi stok ${movement.movementNumber} tidak dapat dibatalkan: barang dari stok masuk ini sudah dipakai di transaksi lain (${ref}). ` +
       'Batalkan transaksi tersebut terlebih dahulu.',
   );
 }
@@ -378,7 +378,7 @@ export async function editManualMovementInTx(tx: Tx, id: string, input: ManualMo
   if (isNaN(movementDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
   await assertPeriodOpen(tx, { date: oldMov.date }, 'mutasi stok');
   const fiscalYear = await assertPeriodOpen(tx, { date: movementDate }, 'mutasi stok');
-  if (!oldMov.warehouseId) throw new BusinessError('Gerakan stok tanpa gudang tidak dapat diedit. Batalkan lalu catat ulang.');
+  if (!oldMov.warehouseId) throw new BusinessError('Mutasi stok tanpa gudang tidak dapat diubah. Batalkan lalu catat ulang.');
 
   const locked = await lockInventoryRows(tx, { itemIds: [oldMov.itemId], pairs: [{ itemId: oldMov.itemId, warehouseId: oldMov.warehouseId }] });
   const item = locked.items.get(oldMov.itemId);

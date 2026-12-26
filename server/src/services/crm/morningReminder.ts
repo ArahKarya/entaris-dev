@@ -32,10 +32,10 @@ export function isReminderDue(settings: CrmSettingsView, now: Date): boolean {
 }
 
 const KIND_LABEL: Record<FollowupItem['kind'], string> = {
-  inquiry: 'Inquiry',
-  party: 'Follow-up',
-  quotation: 'Quotation',
-  reorder: 'Telat order',
+  inquiry: 'Pertanyaan',
+  party: 'Tindak lanjut',
+  quotation: 'Penawaran',
+  reorder: 'Terlambat order',
 };
 
 /** Pure: the reminder text for one user, or null when there is nothing to do. */
@@ -44,10 +44,10 @@ export function formatReminder(result: FollowupResult): { title: string; message
   const total = items.length;
   if (total === 0) return null;
   const parts = [
-    counts.inquiry ? `${counts.inquiry} inquiry` : null,
-    counts.party ? `${counts.party} follow-up Customer` : null,
-    counts.quotation ? `${counts.quotation} Quotation tanpa jawaban` : null,
-    counts.reorder ? `${counts.reorder} Customer telat order` : null,
+    counts.inquiry ? `${counts.inquiry} pertanyaan Customer` : null,
+    counts.party ? `${counts.party} tindak lanjut Customer` : null,
+    counts.quotation ? `${counts.quotation} Penawaran tanpa jawaban` : null,
+    counts.reorder ? `${counts.reorder} Customer terlambat order` : null,
   ].filter(Boolean);
   const top = [...items]
     .sort((a, b) => b.overdueDays - a.overdueDays)

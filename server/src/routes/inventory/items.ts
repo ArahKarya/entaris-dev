@@ -281,7 +281,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
     return res.json(item);
   } catch (error: any) {
     if (error.code === 'P2025') return res.status(404).json({ error: 'Item stok tidak ditemukan.' });
-    return handleRouteError(res, error, 'PUT /inventory/items/:id error', 'Gagal mengupdate item stok.');
+    return handleRouteError(res, error, 'PUT /inventory/items/:id error', 'Gagal mengubah item stok.');
   }
 });
 
@@ -314,7 +314,7 @@ router.delete('/:id', async (req: AuthRequest, res) => {
         throw new BusinessError('Item sudah digunakan di invoice. Nonaktifkan item jika tidak ingin dipakai lagi.');
       }
       if ((await tx.stockOpnameDraftItem.count({ where: { itemId: id } })) > 0) {
-        throw new BusinessError('Item masih tercatat di draf opname. Nonaktifkan item jika tidak ingin dipakai lagi.');
+        throw new BusinessError('Item masih tercatat di draft opname. Nonaktifkan item jika tidak ingin dipakai lagi.');
       }
 
       // Stock without an active movement behind it (drift) would vanish from the stock book with the item

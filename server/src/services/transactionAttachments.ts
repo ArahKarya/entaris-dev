@@ -25,7 +25,7 @@ const NOT_FOUND: Record<AttachmentRefType, string> = {
   sales_invoice: 'Invoice penjualan tidak ditemukan.',
   sales_order: 'Pesanan (SO) tidak ditemukan.',
   delivery_order: 'Surat Jalan tidak ditemukan.',
-  goods_receipt: 'STT/BPB tidak ditemukan.',
+  goods_receipt: 'STT tidak ditemukan.',
   quotation: 'Penawaran tidak ditemukan.',
   proforma_invoice: 'Proforma Invoice tidak ditemukan.',
   purchase_order: 'Pesanan pembelian (PO) tidak ditemukan.',

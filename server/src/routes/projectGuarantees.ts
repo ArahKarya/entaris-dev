@@ -214,7 +214,7 @@ router.post('/:id/settle', async (req: AuthRequest, res) => {
       settleGuaranteeInTx(tx, req.params.id as string, body, req.user!.userId));
     return res.status(201).json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /project-guarantees/:id/settle', 'Gagal menyimpan settlement uang jaminan.');
+    return handleRouteError(res, error, 'POST /project-guarantees/:id/settle', 'Gagal menyimpan penyelesaian uang jaminan.');
   }
 });
 
@@ -246,8 +246,8 @@ router.post('/settlements/:id/cancel', requireCap('doc.cancel'), async (req: Aut
       const settlement = await tx.projectGuaranteeSettlement.findUnique({
         where: { id: settlementId },
       });
-      if (!settlement) throw new BusinessError('Settlement tidak ditemukan.');
-      if (settlement.isCancelled) throw new BusinessError('Settlement sudah dibatalkan.');
+      if (!settlement) throw new BusinessError('Penyelesaian tidak ditemukan.');
+      if (settlement.isCancelled) throw new BusinessError('Penyelesaian sudah dibatalkan.');
       await claimCancel(tx.projectGuaranteeSettlement, settlementId, { isCancelled: true, cancelledAt: new Date(), ...trail });
 
       await tx.$queryRaw`SELECT id FROM project_guarantees WHERE id = ${settlement.guaranteeId} FOR UPDATE`;
@@ -268,9 +268,9 @@ router.post('/settlements/:id/cancel', requireCap('doc.cancel'), async (req: Aut
       await recomputeGuaranteeStatusInTx(tx, guarantee.id);
     });
 
-    return res.json({ message: 'Settlement dibatalkan.' });
+    return res.json({ message: 'Penyelesaian dibatalkan.' });
   } catch (error) {
-    return handleRouteError(res, error, 'POST /project-guarantees/settlements/:id/cancel', 'Gagal membatalkan settlement.');
+    return handleRouteError(res, error, 'POST /project-guarantees/settlements/:id/cancel', 'Gagal membatalkan penyelesaian.');
   }
 });
 

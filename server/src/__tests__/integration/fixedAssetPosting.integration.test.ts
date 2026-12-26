@@ -286,7 +286,7 @@ d('month rule', () => {
 
       const refused = await postOne(w, id, e[dec]);
       expect(refused).toMatchObject({ status: 400, body: { code: DEPRECIATION_MAY_BE_IN_OPENING } });
-      expect(refused.body.error).toContain(`Bulan ${dec} sebelum tanggal cut-over saldo awal (${NEXT}-01-01)`);
+      expect(refused.body.error).toContain(`Bulan ${dec} sebelum tanggal saldo awal (${NEXT}-01-01)`);
       expect((await bulk(w, dec)).body).toMatchObject({ posted: 0, skipped: 1, skippedItems: [{ code: DEPRECIATION_MAY_BE_IN_OPENING }] });
       expect((await bulk(w, jan)).body).toMatchObject({ posted: 1, skipped: 0, items: [{ journalDate: `${NEXT}-01-01` }] });
       expect(await gl(tx, w.registers.accumulated.id, `${NEXT}-12-31`)).toBe(-1.2 * JT);

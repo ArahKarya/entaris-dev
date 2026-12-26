@@ -200,7 +200,7 @@ export async function cancelStockTransferInTx(
   const expected = transfer.items.length * 2;
   if (transferOuts.length !== transfer.items.length || transferIns.length !== transfer.items.length) {
     throw new BusinessError(
-      `Tidak dapat membatalkan transfer ${transfer.transferNumber}: hanya ${transferOuts.length + transferIns.length} dari ${expected} gerakan stok transfer ini yang masih aktif. ` +
+      `Tidak dapat membatalkan transfer ${transfer.transferNumber}: hanya ${transferOuts.length + transferIns.length} dari ${expected} mutasi stok transfer ini yang masih aktif. ` +
         'Sebagian pernah dibatalkan per baris; koreksi stok gudang lewat Penyesuaian Stok.',
       STOCK_TRANSFER_CANCEL_INCOMPLETE,
     );

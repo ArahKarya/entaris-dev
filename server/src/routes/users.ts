@@ -58,7 +58,7 @@ router.get('/', requirePerm('users'), async (req, res) => {
     const data = users.map(({ telegramChatId, ...u }) => ({ ...u, telegramLinked: !!telegramChatId }));
     return res.json({ data, total, page, limit: take });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /users', 'Gagal mengambil data user.');
+    return handleRouteError(res, error, 'GET /users', 'Gagal mengambil data pengguna.');
   }
 });
 
@@ -73,7 +73,7 @@ router.get('/summary', requirePerm('users'), async (req, res) => {
     });
     return res.json(summarizeUsers(rows));
   } catch (error) {
-    return handleRouteError(res, error, 'GET /users/summary', 'Gagal mengambil ringkasan user.');
+    return handleRouteError(res, error, 'GET /users/summary', 'Gagal mengambil ringkasan pengguna.');
   }
 });
 
@@ -95,7 +95,7 @@ router.post('/', requirePerm('users'), async (req: AuthRequest, res) => {
     // Validasi role harus ada (RBAC dinamis).
     const roleExists = await prisma.role.findUnique({ where: { key: body.role } });
     if (!roleExists) {
-      return res.status(400).json({ error: 'Role tidak valid.' });
+      return res.status(400).json({ error: 'Peran tidak valid.' });
     }
     await assertMayChangeAccount(req.user!, { role: body.role });
 
@@ -144,7 +144,7 @@ router.post('/', requirePerm('users'), async (req: AuthRequest, res) => {
 
     return res.status(201).json(user);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /users', 'Gagal membuat user.');
+    return handleRouteError(res, error, 'POST /users', 'Gagal membuat pengguna.');
   }
 });
 
@@ -157,7 +157,7 @@ router.put('/me/password', async (req: AuthRequest, res) => {
     const userId = req.user!.userId;
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
-      return res.status(404).json({ error: 'User tidak ditemukan.' });
+      return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
     }
 
     const isValid = await bcrypt.compare(body.currentPassword, user.passwordHash);
@@ -230,7 +230,7 @@ router.put('/:id', requirePerm('users'), async (req: AuthRequest, res) => {
     if (body.role !== undefined) {
       const roleExists = await prisma.role.findUnique({ where: { key: body.role } });
       if (!roleExists) {
-        return res.status(400).json({ error: 'Role tidak valid.' });
+        return res.status(400).json({ error: 'Peran tidak valid.' });
       }
     }
     await assertMayChangeAccount(req.user!, { userId: id, role: body.role });
@@ -300,8 +300,8 @@ router.put('/:id', requirePerm('users'), async (req: AuthRequest, res) => {
 
     return res.json(user);
   } catch (error: any) {
-    if (error.code === 'P2025') return res.status(404).json({ error: 'User tidak ditemukan.' });
-    return handleRouteError(res, error, 'PUT /users/:id', 'Gagal mengupdate user.');
+    if (error.code === 'P2025') return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+    return handleRouteError(res, error, 'PUT /users/:id', 'Gagal mengubah pengguna.');
   }
 });
 
@@ -317,7 +317,7 @@ router.patch('/:id/toggle', requirePerm('users'), async (req: AuthRequest, res) 
 
     const current = await prisma.user.findUnique({ where: { id }, select: { isActive: true } });
     if (!current) {
-      return res.status(404).json({ error: 'User tidak ditemukan.' });
+      return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
     }
     await assertMayChangeAccount(req.user!, { userId: id });
 
@@ -342,7 +342,7 @@ router.patch('/:id/toggle', requirePerm('users'), async (req: AuthRequest, res) 
 
     return res.json(user);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /users/:id/toggle', 'Gagal mengubah status user.');
+    return handleRouteError(res, error, 'PATCH /users/:id/toggle', 'Gagal mengubah status pengguna.');
   }
 });
 
@@ -351,7 +351,7 @@ router.post('/:id/telegram-link', requirePerm('users'), async (req: AuthRequest,
   try {
     const id = req.params.id as string;
     const user = await prisma.user.findUnique({ where: { id }, select: { id: true } });
-    if (!user) return res.status(404).json({ error: 'User tidak ditemukan.' });
+    if (!user) return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
     await assertMayChangeAccount(req.user!, { userId: id });
     await assertPersonForTelegram(id);
     // kode acak 6 char (huruf/angka tanpa ambigu)
@@ -373,9 +373,9 @@ router.post('/:id/telegram-test', requirePerm('users'), async (req: AuthRequest,
   try {
     const id = req.params.id as string;
     const user = await prisma.user.findUnique({ where: { id }, select: { telegramChatId: true, fullName: true } });
-    if (!user) return res.status(404).json({ error: 'User tidak ditemukan.' });
+    if (!user) return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
     if (!user.telegramChatId) {
-      return res.status(400).json({ error: 'User belum menautkan Telegram.' });
+      return res.status(400).json({ error: 'Pengguna belum menautkan Telegram.' });
     }
     const result = await sendTestToChat(user.telegramChatId);
     if (!result.ok) return res.status(400).json({ error: `Gagal kirim: ${result.error}` });

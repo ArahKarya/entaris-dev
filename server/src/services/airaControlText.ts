@@ -158,7 +158,7 @@ function companyLines(audit: AuditValues | undefined): ControlLine[] {
 
 /** Destination account of a payment request; empty when the edit kept it. */
 function requestAccountLines(audit: AuditValues | undefined, facts: PostedFacts): ControlLine[] {
-  const line = (text: string): ControlLine[] => [{ rank: 1, target: facts.docId ?? '', text: `rekening tujuan pengajuan dana ${docCode(facts.docNumber)}: ${text}` }];
+  const line = (text: string): ControlLine[] => [{ rank: 1, target: facts.docId ?? '', text: `rekening tujuan Pengajuan Pembayaran ${docCode(facts.docNumber)}: ${text}` }];
   if (!audit) return line(UNKNOWN);
   const [before, now] = [rec(audit.oldValues), rec(audit.newValues)];
   const names = `${now.bankName ?? ''}\n${now.bankAccountHolder ?? ''}`;

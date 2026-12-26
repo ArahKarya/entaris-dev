@@ -70,7 +70,7 @@ router.get('/metrics', async (req, res) => {
       netProfit: m.netProfit.toNumber(),
     });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /dashboard/metrics', 'Gagal mengambil metrik dashboard.');
+    return handleRouteError(res, error, 'GET /dashboard/metrics', 'Gagal mengambil metrik dasbor.');
   }
 });
 
@@ -212,7 +212,7 @@ router.get('/pending-do', async (_req, res) => {
     return res.json(result);
   } catch (error) {
     logger.error({ error }, 'GET /dashboard/pending-do error');
-    return res.status(500).json({ error: 'Gagal mengambil DO pending.' });
+    return res.status(500).json({ error: 'Gagal mengambil Surat Jalan yang belum ditagih.' });
   }
 });
 
@@ -333,7 +333,7 @@ router.get('/aging-summary', async (req, res) => {
     ] as const);
     return res.json(agingWidgetView(ar, ap, requestLanguage(req)));
   } catch (error) {
-    return handleRouteError(res, error, 'GET /dashboard/aging-summary', 'Gagal mengambil data aging.');
+    return handleRouteError(res, error, 'GET /dashboard/aging-summary', 'Gagal mengambil umur piutang dan utang.');
   }
 });
 

@@ -195,7 +195,7 @@ describe('POST /api/import/coa re-import', () => {
   it('a date other than the cut-over goes to the service, which refuses it, also for the same amount', async () => {
     db.rows = [{ accountNumber: '1.1.1', name: 'Kas Kecil', rootType: 'ASSET', openingBalance: '500000', openingDate: '2026-02-01' }];
     opening.previewAccountOpening.mockResolvedValue(preview({ allowed: false, reason: 'OPENING_DATE_MISMATCH' }));
-    opening.setOpeningBalanceInTx.mockRejectedValue(new BusinessError('Saldo awal dicatat per tanggal cut-over 2026-01-01; tanggal 2026-02-01 tidak bisa dipakai. Isi saldo per tanggal cut-over.', 'OPENING_DATE_MISMATCH'));
+    opening.setOpeningBalanceInTx.mockRejectedValue(new BusinessError('Saldo awal dicatat per tanggal saldo awal 2026-01-01; tanggal 2026-02-01 tidak bisa dipakai. Isi saldo per tanggal saldo awal.', 'OPENING_DATE_MISMATCH'));
 
     const shown = await post('/api/import/coa?preview=true');
     expect(opening.previewAccountOpening.mock.calls[0][3]).toBe('2026-02-01');

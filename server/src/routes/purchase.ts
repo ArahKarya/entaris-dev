@@ -306,7 +306,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
   try {
     const invoice = await prisma.purchaseInvoice.findUnique({ where: { id: req.params.id as string } });
     if (!invoice) return res.status(404).json({ error: 'Invoice tidak ditemukan.' });
-    if (invoice.status === 'Cancelled') return res.status(400).json({ error: 'Invoice sudah dibatalkan, tidak bisa diedit.' });
+    if (invoice.status === 'Cancelled') return res.status(400).json({ error: 'Invoice sudah dibatalkan, tidak bisa diubah.' });
 
     // A stored wrong order stays editable: only a changed due date is judged.
     if (body.dueDate !== undefined && !sameDay(body.dueDate, invoice.dueDate)) {
@@ -377,7 +377,7 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
     const allowNegativeStock = req.body?.allowNegativeStock === true;
     const negativeStockReason = typeof req.body?.negativeStockReason === 'string' ? req.body.negativeStockReason : null;
     if (allowNegativeStock && (!negativeStockReason || negativeStockReason.trim().length < 10)) {
-      return res.status(400).json({ error: 'Alasan bypass stok minus wajib diisi (minimal 10 karakter).' });
+      return res.status(400).json({ error: 'Alasan stok minus wajib diisi (minimal 10 karakter).' });
     }
     if (await negativeStockBypassDenied(req.user!.role, allowNegativeStock)) {
       return res.status(403).json(negativeStockForbiddenBody());

@@ -240,7 +240,7 @@ d('refunded part of a Customer deposit (E4-R7 S-6)', () => {
 
       const tooMuch = await apply(s, { amount: 10 * JT, date: day('03-31') });
       expect(tooMuch.status).toBe(400);
-      expect(tooMuch.body.error).toBe('Sisa deposit hanya Rp 6000000.00. Tidak cukup.');
+      expect(tooMuch.body.error).toBe('Sisa uang muka hanya Rp 6000000.00. Tidak cukup.');
       expect(await tx.customerDepositApplication.count({ where: { depositPaymentId: s.depositId } })).toBe(0);
 
       const res = await apply(s, { amount: 6 * JT, date: day('03-31') });

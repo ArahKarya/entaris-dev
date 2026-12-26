@@ -399,7 +399,7 @@ d('approval authority (E7-R2)', () => {
       expect(off.body).toMatchObject({ documentType: 'PurchaseOrder', requiredRole: w.director.role, isActive: false });
       expect(Number(off.body.minAmount)).toBe(50_000_000);
       const missing = await callRoute(approvalsRouter, 'put', '/rules/:id', { params: { id: '00000000-0000-0000-0000-000000000000' }, body: { isActive: true }, ...manager });
-      expect(missing).toMatchObject({ status: 404, body: { error: 'Aturan approval tidak ditemukan.' } });
+      expect(missing).toMatchObject({ status: 404, body: { error: 'Aturan persetujuan tidak ditemukan.' } });
       expect((await callRoute(approvalsRouter, 'get', '/rules', manager)).status).toBe(200);
     });
   });

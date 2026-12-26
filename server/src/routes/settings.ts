@@ -198,7 +198,7 @@ router.get('/check-update', requirePerm('settings'), async (_req, res) => {
     );
 
     if (!response.ok) {
-      return res.json({ currentVersion, remoteVersion: null, updateAvailable: false, error: 'Gagal cek GitHub.' });
+      return res.json({ currentVersion, remoteVersion: null, updateAvailable: false, error: 'Gagal memeriksa GitHub.' });
     }
 
     const content = await response.text();
@@ -240,7 +240,7 @@ router.get('/check-update', requirePerm('settings'), async (_req, res) => {
     });
   } catch (error) {
     logger.error({ error }, 'GET /settings/check-update error');
-    return res.status(500).json({ error: 'Gagal mengecek update.' });
+    return res.status(500).json({ error: 'Gagal memeriksa versi baru.' });
   }
 });
 

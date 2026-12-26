@@ -20,10 +20,10 @@ export interface InquirySource {
 export async function resolveInquiryCustomer(tx: Tx, inquiryId: string, chosenPartyId?: string | null): Promise<InquirySource> {
   await tx.$queryRaw`SELECT id FROM inquiries WHERE id = ${inquiryId} FOR UPDATE`;
   const inquiry = await tx.inquiry.findUnique({ where: { id: inquiryId } });
-  if (!inquiry) throw new BusinessError('Inquiry tidak ditemukan.');
+  if (!inquiry) throw new BusinessError('Pertanyaan Customer tidak ditemukan.');
   if (inquiry.quotationId || !['Baru', 'Diproses'].includes(inquiry.status)) {
     throw new BusinessError(
-      `Inquiry ${inquiry.inquiryNumber} sudah punya penawaran atau sudah ditutup.`,
+      `Pertanyaan Customer ${inquiry.inquiryNumber} sudah punya penawaran atau sudah ditutup.`,
       INQUIRY_NOT_CONVERTIBLE,
     );
   }

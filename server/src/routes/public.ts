@@ -46,7 +46,7 @@ const VALID_CHANNELS = ['WhatsApp', 'Telepon', 'Email', 'WalkIn', 'Referral', 'L
 const PublicInquirySchema = z.object({
   prospectName: z.string().min(2, 'Nama minimal 2 karakter.').max(200),
   prospectPhone: z.string().min(8, 'Nomor telepon minimal 8 digit.').max(50),
-  prospectEmail: z.string().email().or(z.literal('')).optional().nullable(),
+  prospectEmail: z.string().email('Format email tidak valid.').or(z.literal('')).optional().nullable(),
   itemsText: z.string().min(10, 'Permintaan minimal 10 karakter.').max(2000),
   channel: z.enum(VALID_CHANNELS).optional().default('Lainnya'),
   // Honeypot — must be empty. Real users never fill this hidden field.

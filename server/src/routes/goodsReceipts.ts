@@ -57,7 +57,7 @@ router.get('/', async (req, res) => {
 
     return res.json({ data, total, page, limit: take });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /goods-receipts', 'Gagal mengambil daftar STT/BPB.');
+    return handleRouteError(res, error, 'GET /goods-receipts', 'Gagal mengambil daftar STT.');
   }
 });
 
@@ -86,7 +86,7 @@ router.get('/pending', async (req, res) => {
     const waiting = await waitingInvoiceRequests(prisma, partyId);
     return res.json({ data: data.map((stt) => withInvoiceHints(withUnbilledLines(stt), waiting)) });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /goods-receipts/pending', 'Gagal mengambil STT pending.');
+    return handleRouteError(res, error, 'GET /goods-receipts/pending', 'Gagal mengambil STT yang belum ditagih.');
   }
 });
 
@@ -184,7 +184,7 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
     const allowNegativeStock = req.body?.allowNegativeStock === true;
     const negativeStockReason = typeof req.body?.negativeStockReason === 'string' ? req.body.negativeStockReason : null;
     if (allowNegativeStock && (!negativeStockReason || negativeStockReason.trim().length < 10)) {
-      return res.status(400).json({ error: 'Alasan bypass stok minus wajib diisi (minimal 10 karakter).' });
+      return res.status(400).json({ error: 'Alasan stok minus wajib diisi (minimal 10 karakter).' });
     }
     if (await negativeStockBypassDenied(req.user!.role, allowNegativeStock)) {
       return res.status(403).json(negativeStockForbiddenBody());

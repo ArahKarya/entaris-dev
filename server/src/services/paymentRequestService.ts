@@ -194,7 +194,7 @@ export async function assertExpenseAccount(tx: Tx, accountId: string, label: str
 }
 
 /** Label of a request type's default account: its refusal names the type setting, where it is corrected, not a line. */
-export const TYPE_DEFAULT_ACCOUNT_LABEL = 'Akun biaya default jenis pengajuan';
+export const TYPE_DEFAULT_ACCOUNT_LABEL = 'Akun biaya bawaan jenis pengajuan';
 
 /** The default expense account of a request type, when the type is saved: the rule of the lines that take it over. */
 export const assertTypeDefaultAccount = (tx: Tx, accountId: string) =>

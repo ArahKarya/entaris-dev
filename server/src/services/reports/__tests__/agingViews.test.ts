@@ -62,11 +62,11 @@ describe('aging widget view', () => {
   it('ages an invoice without a due date from its date; a sixth bucket holds what has no age; totals = GL', () => {
     const v = agingWidgetView(ar, ap, null);
     expect(v.receivable.map((b) => [b.label, b.amount])).toEqual([
-      ['Belum JT', 0], ['1-30 hari', 0], ['31-60 hari', 0], ['61-90 hari', 1000], ['>90 hari', 0], ['Penyesuaian & selisih GL', 0],
+      ['Belum JT', 0], ['1-30 hari', 0], ['31-60 hari', 0], ['61-90 hari', 1000], ['>90 hari', 0], ['Penyesuaian & selisih buku besar', 0],
     ]);
     expect(v.payable.map((b) => b.amount)).toEqual([0, 400, 0, 0, 0, 50]);
     expect([v.totalReceivable, v.totalPayable, v.asOf]).toEqual([1000, 450, AS_OF]);
-    expect(agingWidgetView(ar, ap, 'en').payable[5].label).toBe('Adjustments & GL difference');
+    expect(agingWidgetView(ar, ap, 'en').payable[5].label).toBe('Adjustments & ledger difference');
   });
 
   it('has five buckets when nothing is unaged', () => {

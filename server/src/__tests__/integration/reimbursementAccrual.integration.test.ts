@@ -260,7 +260,7 @@ d('approval steps and accounts', () => {
       expect(await statusOf(tx, r.id)).toBe('PENDING_DIRECTOR');
       expect(await accrualsOf(tx, r.id)).toEqual([]);
       await expect(verifyPaymentRequestAccountsInTx(tx, r.id, r.finance, set(null))).rejects.toThrow('Akun biaya baris 1 belum diisi');
-      await expect(verifyPaymentRequestAccountsInTx(tx, r.id, r.finance, set(w.registers.reimbursePayable.id))).rejects.toThrow('Hutang Reimburse Karyawan');
+      await expect(verifyPaymentRequestAccountsInTx(tx, r.id, r.finance, set(w.registers.reimbursePayable.id))).rejects.toThrow('Utang Reimburse Karyawan');
 
       await approve(tx, r, `${Y}-10-03`, actorOf(boss, false));
       expect(await statusOf(tx, r.id)).toBe('APPROVED');

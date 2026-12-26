@@ -51,13 +51,13 @@ export async function createActivityInTx(
 ): Promise<ActivityWithRelations> {
   let partyId = input.partyId ?? null;
   const inquiryId = input.inquiryId ?? null;
-  if (!partyId && !inquiryId) throw new BusinessError('Aktivitas harus tertaut ke Customer atau Inquiry.');
+  if (!partyId && !inquiryId) throw new BusinessError('Aktivitas harus tertaut ke Customer atau Pertanyaan Customer.');
 
   if (inquiryId) {
     const inquiry = await tx.inquiry.findUnique({ where: { id: inquiryId } });
-    if (!inquiry) throw new BusinessError('Inquiry tidak ditemukan.');
+    if (!inquiry) throw new BusinessError('Pertanyaan Customer tidak ditemukan.');
     if (partyId && inquiry.partyId && inquiry.partyId !== partyId) {
-      throw new BusinessError('Inquiry tidak milik Customer ini.');
+      throw new BusinessError('Pertanyaan Customer tidak milik Customer ini.');
     }
     partyId = partyId ?? inquiry.partyId;
   }
@@ -150,9 +150,9 @@ export async function settleFollowup(
   const snoozeTo = input.snoozeTo ? dateOnly(input.snoozeTo) : null;
   if (input.kind === 'inquiry') {
     const inquiry = await db.inquiry.findUnique({ where: { id: input.id }, select: { id: true, status: true } });
-    if (!inquiry) throw new BusinessError('Inquiry tidak ditemukan.');
+    if (!inquiry) throw new BusinessError('Pertanyaan Customer tidak ditemukan.');
     if (inquiry.status !== 'Baru' && inquiry.status !== 'Diproses') {
-      throw new BusinessError('Follow-up hanya untuk Inquiry yang masih aktif.');
+      throw new BusinessError('Follow-up hanya untuk Pertanyaan Customer yang masih aktif.');
     }
     await db.inquiry.update({
       where: { id: input.id },
@@ -166,7 +166,7 @@ export async function settleFollowup(
   });
   if (!activity) throw new BusinessError('Aktivitas tidak ditemukan.');
   if (activity.inquiryId || !activity.nextFollowUpDate) {
-    throw new BusinessError('Aktivitas ini tidak punya follow-up Customer.');
+    throw new BusinessError('Aktivitas ini tidak punya tindak lanjut Customer.');
   }
   await db.crmActivity.update({
     where: { id: input.id },

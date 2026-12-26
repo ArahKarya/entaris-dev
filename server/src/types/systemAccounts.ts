@@ -20,7 +20,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   AR: {
     key: 'AR',
     label: 'Piutang Usaha',
-    description: 'Auto-debit saat faktur penjualan di-submit',
+    description: 'Didebit otomatis saat Invoice Penjualan diposting',
     multiAccount: false,
     required: true,
     usage: 'posting' as RoleUsage,
@@ -28,8 +28,8 @@ export const SYSTEM_ACCOUNT_ROLES = {
   },
   AP: {
     key: 'AP',
-    label: 'Hutang Usaha',
-    description: 'Auto-credit saat faktur pembelian di-submit',
+    label: 'Utang Usaha',
+    description: 'Dikredit otomatis saat Invoice Pembelian diposting',
     multiAccount: false,
     required: true,
     usage: 'posting' as RoleUsage,
@@ -38,7 +38,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   INVENTORY: {
     key: 'INVENTORY',
     label: 'Persediaan',
-    description: 'Akun persediaan barang default',
+    description: 'Akun persediaan barang, dipakai bila barang tidak punya akun sendiri',
     multiAccount: false,
     required: true,
     usage: 'posting' as RoleUsage,
@@ -47,7 +47,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   SALES: {
     key: 'SALES',
     label: 'Penjualan',
-    description: 'Auto-credit pendapatan penjualan',
+    description: 'Dikredit otomatis saat barang terjual',
     multiAccount: false,
     required: true,
     usage: 'posting' as RoleUsage,
@@ -56,7 +56,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   SERVICE_REVENUE: {
     key: 'SERVICE_REVENUE',
     label: 'Pendapatan Jasa',
-    description: 'Default akun pendapatan jasa',
+    description: 'Akun pendapatan jasa',
     multiAccount: false,
     required: false,
     usage: 'posting' as RoleUsage,
@@ -65,7 +65,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   VENDOR_DEPOSIT: {
     key: 'VENDOR_DEPOSIT',
     label: 'Uang Muka Pembelian',
-    description: 'Akun uang muka ke vendor/supplier',
+    description: 'Akun uang muka ke Supplier',
     multiAccount: false,
     required: true,
     usage: 'posting' as RoleUsage,
@@ -73,8 +73,8 @@ export const SYSTEM_ACCOUNT_ROLES = {
   },
   CUSTOMER_DEPOSIT: {
     key: 'CUSTOMER_DEPOSIT',
-    label: 'Uang Muka Pelanggan',
-    description: 'Akun uang muka dari pelanggan',
+    label: 'Uang Muka Customer',
+    description: 'Akun uang muka dari Customer',
     multiAccount: false,
     required: true,
     usage: 'posting' as RoleUsage,
@@ -101,7 +101,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   COGS: {
     key: 'COGS',
     label: 'Beban Pokok Penjualan',
-    description: 'HPP - auto-debit saat penjualan barang',
+    description: 'HPP, didebit otomatis saat barang terjual',
     multiAccount: false,
     required: true,
     usage: 'posting' as RoleUsage,
@@ -110,7 +110,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   OPENING_EQUITY: {
     key: 'OPENING_EQUITY',
     label: 'Ekuitas Saldo Awal',
-    description: 'Contra account untuk import/setup saldo awal',
+    description: 'Akun lawan saldo awal',
     multiAccount: false,
     required: true,
     usage: 'posting' as RoleUsage,
@@ -128,7 +128,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   CURRENT_PROFIT: {
     key: 'CURRENT_PROFIT',
     label: 'Laba Tahun Berjalan',
-    description: 'Laba tahun berjalan (computed di neraca)',
+    description: 'Laba tahun berjalan, dihitung di Neraca',
     multiAccount: false,
     required: false,
     usage: 'posting' as RoleUsage,
@@ -139,7 +139,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   TAX_INPUT: {
     key: 'TAX_INPUT',
     label: 'PPN Masukan',
-    description: 'PPN masukan dari pembelian barang/jasa (VAT Input)',
+    description: 'PPN dari pembelian barang atau jasa',
     multiAccount: false,
     required: false,
     usage: 'manual' as RoleUsage,
@@ -148,7 +148,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   TAX_OUTPUT: {
     key: 'TAX_OUTPUT',
     label: 'PPN Keluaran',
-    description: 'PPN keluaran dari penjualan barang/jasa (VAT Output)',
+    description: 'PPN dari penjualan barang atau jasa',
     multiAccount: false,
     required: true,
     usage: 'posting' as RoleUsage,
@@ -168,7 +168,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   SALES_DISCOUNT: {
     key: 'SALES_DISCOUNT',
     label: 'Diskon Penjualan',
-    description: 'Contra revenue: potongan harga penjualan ke pelanggan',
+    description: 'Pengurang pendapatan: potongan harga penjualan ke Customer',
     multiAccount: false,
     required: false,
     usage: 'belum' as RoleUsage,
@@ -177,7 +177,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   SALES_RETURN: {
     key: 'SALES_RETURN',
     label: 'Retur Penjualan',
-    description: 'Contra revenue: pengembalian barang dari pelanggan',
+    description: 'Pengurang pendapatan: pengembalian barang dari Customer',
     multiAccount: false,
     required: false,
     usage: 'posting' as RoleUsage,
@@ -188,7 +188,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   SHIPPING_EXPENSE: {
     key: 'SHIPPING_EXPENSE',
     label: 'Beban Pengiriman',
-    description: 'Biaya ekspedisi/pengiriman barang ke pelanggan',
+    description: 'Biaya ekspedisi/pengiriman barang ke Customer',
     multiAccount: false,
     required: false,
     usage: 'belum' as RoleUsage,
@@ -199,7 +199,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   FIXED_ASSET: {
     key: 'FIXED_ASSET',
     label: 'Aset Tetap',
-    description: 'Akun default untuk pencatatan pembelian aset tetap',
+    description: 'Akun bawaan untuk pencatatan pembelian aset tetap',
     multiAccount: true,
     required: false,
     usage: 'manual' as RoleUsage,
@@ -208,7 +208,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   ACCUM_DEPRECIATION: {
     key: 'ACCUM_DEPRECIATION',
     label: 'Akumulasi Penyusutan',
-    description: 'Akun kontra aset untuk akumulasi penyusutan aset tetap',
+    description: 'Pengurang nilai aset tetap: jumlah penyusutannya sampai sekarang',
     multiAccount: true,
     required: false,
     usage: 'manual' as RoleUsage,
@@ -296,7 +296,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   ALLOWANCE_DOUBTFUL: {
     key: 'ALLOWANCE_DOUBTFUL',
     label: 'Cadangan Kerugian Piutang',
-    description: 'Contra asset: penyisihan piutang ragu-ragu',
+    description: 'Pengurang piutang: penyisihan piutang yang mungkin tidak tertagih',
     multiAccount: false,
     required: false,
     usage: 'manual' as RoleUsage,
@@ -315,8 +315,8 @@ export const SYSTEM_ACCOUNT_ROLES = {
   },
   ACCRUED_EXPENSE: {
     key: 'ACCRUED_EXPENSE',
-    label: 'Hutang Beban Akrual',
-    description: 'Kewajiban: beban yang sudah terjadi tapi belum dibayar',
+    label: 'Utang Beban Akrual',
+    description: 'Liabilitas: beban yang sudah terjadi tapi belum dibayar',
     multiAccount: false,
     required: false,
     usage: 'manual' as RoleUsage,
@@ -326,7 +326,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   // unmapped a reimbursement stays an expense on its payment day.
   EMPLOYEE_REIMBURSE_PAYABLE: {
     key: 'EMPLOYEE_REIMBURSE_PAYABLE',
-    label: 'Hutang Reimburse Karyawan',
+    label: 'Utang Reimburse Karyawan',
     description: 'Belanja karyawan yang belum diganti perusahaan; pakai akun khusus, tidak dibagi dengan peran lain',
     multiAccount: false,
     required: false,
@@ -349,7 +349,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   OTHER_INCOME: {
     key: 'OTHER_INCOME',
     label: 'Pendapatan Lain-lain',
-    description: 'Pendapatan di luar usaha utama (non-operating income)',
+    description: 'Pendapatan di luar usaha utama',
     multiAccount: false,
     required: false,
     usage: 'default' as RoleUsage,
@@ -358,7 +358,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   OTHER_EXPENSE: {
     key: 'OTHER_EXPENSE',
     label: 'Beban Lain-lain',
-    description: 'Beban di luar operasional utama (non-operating expense)',
+    description: 'Beban di luar usaha utama',
     multiAccount: false,
     required: false,
     usage: 'posting' as RoleUsage,
@@ -369,7 +369,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   PRODUCTION_CONVERSION: {
     key: 'PRODUCTION_CONVERSION',
     label: 'Biaya Konversi Produksi',
-    description: 'Selisih nilai output vs input produksi (biaya konversi: listrik, tenaga kerja, overhead)',
+    description: 'Selisih nilai hasil dan bahan produksi (listrik, tenaga kerja, overhead)',
     multiAccount: false,
     required: false,
     usage: 'posting' as RoleUsage,
@@ -391,7 +391,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   INVENTORY_VARIANCE: {
     key: 'INVENTORY_VARIANCE',
     label: 'Selisih Persediaan',
-    description: 'Beban selisih stok opname (inventory variance expense)',
+    description: 'Selisih stok dari stok opname',
     multiAccount: false,
     required: false,
     usage: 'posting' as RoleUsage,
@@ -415,10 +415,8 @@ export const SYSTEM_ACCOUNT_ROLES = {
   // Pembelian (STT/PI flow)
   ACCRUED_PAYABLE: {
     key: 'ACCRUED_PAYABLE',
-    label: 'Hutang Belum Tagih',
-    description:
-      'Accrual: posted CR saat STT/BPB submit (barang sudah diterima, ' +
-      'invoice belum). Reversed DR saat PI submit.',
+    label: 'Utang Belum Tagih',
+    description: 'Barang yang sudah diterima tetapi Invoice-nya belum ada. Dikredit saat STT diposting, didebit saat Invoice Pembelian diposting.',
     multiAccount: false,
     required: false,
     usage: 'posting' as RoleUsage,
@@ -427,9 +425,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   PURCHASE_PRICE_VARIANCE: {
     key: 'PURCHASE_PRICE_VARIANCE',
     label: 'Selisih Harga Pembelian',
-    description:
-      'Variance antara harga STT (locked) dan harga PI (aktual). DR kalau ' +
-      'PI lebih mahal, CR kalau lebih murah.',
+    description: 'Selisih harga STT dan harga Invoice Pembelian. Didebit bila Invoice lebih mahal, dikredit bila lebih murah.',
     multiAccount: false,
     required: false,
     usage: 'posting' as RoleUsage,

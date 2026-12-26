@@ -297,7 +297,7 @@ describe('named rules', () => {
       const text = (r: Parameters<typeof postableAccountProblem>[1], kind: 'PROJECT_GUARANTEE' | 'ACCUM_DEPRECIATION' | 'EMPLOYEE_REIMBURSE_PAYABLE') =>
         postableAccountProblem(guarantee, r, [kind])!.message;
       expect(text(manualJournalRule(true), 'PROJECT_GUARANTEE')).toBe(
-        'Akun jurnal: akun 1.8 Jaminan Tender adalah akun kontrol Uang Jaminan Proyek dan tidak boleh diposting langsung. Setoran dan settlement jaminan hanya lewat modul Uang Jaminan Proyek.',
+        'Akun jurnal: akun 1.8 Jaminan Tender adalah akun kontrol Uang Jaminan Proyek dan tidak boleh diposting langsung. Setoran dan penyelesaian jaminan hanya lewat modul Uang Jaminan Proyek.',
       );
       expect(text(manualJournalRule(false), 'ACCUM_DEPRECIATION')).toContain('Butuh hak Jurnal ke akun kontrol (journal.control), atau gunakan modul Aset Tetap.');
       expect(translateMessage(text(TEMPLATE_RULE, 'EMPLOYEE_REIMBURSE_PAYABLE'), 'en')).toBe(
@@ -334,7 +334,7 @@ describe('named rules', () => {
 
   it('rule messages translate to English', () => {
     expect(translateMessage(postableAccountProblem(ar, manualJournalRule(false), ['AR'])!.message, 'en')).toBe(
-      'Journal account: account 1.2.1 Piutang Usaha (Dagang) is a control account (Accounts Receivable) and cannot be posted to directly. Requires the Journal to control accounts right (journal.control); deposit accounts only through the Deposits module.',
+      'Journal account: account 1.2.1 Piutang Usaha (Dagang) is a control account (Receivables) and cannot be posted to directly. Requires the Journal to control accounts right (journal.control); deposit accounts only through the Deposits module.',
     );
     expect(translateMessage(postableAccountProblem(ar, manualJournalRule(true), ['CUSTOMER_DEPOSIT'])!.message, 'en')).toBe(
       'Journal account: account 1.2.1 Piutang Usaha (Dagang) is a control account (Customer deposit) and cannot be posted to directly. Deposit accounts can only be corrected through the Deposits module.',
@@ -835,7 +835,7 @@ describe('step 8 account rules (plan §2.9): SALES_LINE, PAYMENT_SPLIT, cash boo
       'Payment split account: account 1.2.1 Piutang Dagang is of type ASSET; expected EXPENSE/REVENUE or an account mapped as Cash & Bank in System Accounts.',
     );
     expect(en(postableAccountProblem(ar, cashBookRule(true), ['AR']))).toBe(
-      'Cash book account: account 1.2.1 Piutang Dagang is a control account (Accounts Receivable) and cannot be posted to directly. The cash book cannot use control accounts; use the Payments, Deposits or Inventory module.',
+      'Cash book account: account 1.2.1 Piutang Dagang is a control account (Receivables) and cannot be posted to directly. The cash book cannot use control accounts; use the Payments, Deposits or Inventory module.',
     );
     expect(en(postableAccountProblem(ppn, cashBookRule(false), ['TAX_INPUT']))).toBe(
       'Cash book account: account 1.5.3 PPN Masukan Impor is a control account (Input VAT) and cannot be posted to directly. The cash book cannot use control accounts; tax accounts require the Journal to control accounts right (journal.control).',

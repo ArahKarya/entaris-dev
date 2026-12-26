@@ -76,7 +76,7 @@ const call = (method: string, path: string, body?: unknown) =>
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
-const forbidden = { error: 'Anda tidak berwenang bypass validasi stok.', code: 'NEGATIVE_STOCK_FORBIDDEN' };
+const forbidden = { error: 'Anda tidak berwenang mengizinkan stok minus.', code: 'NEGATIVE_STOCK_FORBIDDEN' };
 
 // [label, method, path, body]: the three ways a cancel can ask for the bypass.
 const cancels: Array<[string, string, string, unknown]> = [
@@ -107,7 +107,7 @@ describe('negative-stock bypass on cancel', () => {
     const short = path.includes('?') ? { negativeStockReason: 'pendek' } : { allowNegativeStock: true, negativeStockReason: 'pendek' };
     const res = await call(method, path, short);
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toBe('Alasan bypass stok minus wajib diisi (minimal 10 karakter).');
+    expect((await res.json()).error).toBe('Alasan stok minus wajib diisi (minimal 10 karakter).');
     expect($transaction).not.toHaveBeenCalled();
   });
 

@@ -320,7 +320,7 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
       const [cancel, inv] = await race(() => cancelDelivery(f.s, doId), () => postInvoice(f.s, doId));
       expect(cancel.status, JSON.stringify(cancel.body)).toBe(200);
       expect(inv.status, JSON.stringify(inv.body)).toBe(400);
-      expect(inv.body.error).toMatch(/^Surat Jalan .+ sudah dibatalkan dan tidak bisa di-invoice\.$/);
+      expect(inv.body.error).toMatch(/^Surat Jalan .+ sudah dibatalkan dan tidak bisa ditagih\.$/);
       expect(await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doId } })).toMatchObject({ status: 'Cancelled', invoiceId: null });
       expect(await prisma.salesInvoice.count({ where: { fiscalYearId: f.s.fy.id } })).toBe(0);
       expect(await stockOf(f.db, beras.id, f.s.whA)).toEqual({ item: 500, warehouse: 500 });
@@ -369,7 +369,7 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
       const [inv2, edited2] = await race(() => postInvoice(f.s, doId), edit);
       expect(inv2.status, JSON.stringify(inv2.body)).toBe(201);
       expect(edited2.status, JSON.stringify(edited2.body)).toBe(400);
-      expect(edited2.body.error).toBe('Surat jalan sudah masuk invoice. Batalkan dulu invoice terkait sebelum edit.');
+      expect(edited2.body.error).toBe('Surat jalan sudah masuk invoice. Batalkan dulu Invoice-nya sebelum mengubah.');
       expect(await stockOf(f.db, beras.id, f.s.whA)).toEqual({ item: 250, warehouse: 250 });
     } finally {
       await f.cleanup();

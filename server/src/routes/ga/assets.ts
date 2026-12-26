@@ -256,7 +256,7 @@ router.get('/_next-code', async (req: AuthRequest, res) => {
     const code = await prisma.$transaction((tx) => nextAssetCodeInTx(tx, prefix));
     return res.json({ code });
   } catch (error) {
-    return handleGaError(res, error, 'GET /ga/assets/_next-code', 'Gagal generate kode.');
+    return handleGaError(res, error, 'GET /ga/assets/_next-code', 'Gagal membuat kode.');
   }
 });
 
@@ -309,7 +309,7 @@ router.post('/', async (req: AuthRequest, res) => {
       if (!code) {
         const prefix = await resolveAssetCodePrefix(tx, input.categoryId, input.branchId);
         if (!prefix) {
-          throw new BusinessError('Kategori atau cabang tidak ditemukan untuk auto-generate kode.');
+          throw new BusinessError('Kategori atau cabang tidak ditemukan, jadi kode tidak bisa dibuat otomatis.');
         }
         code = await nextAssetCodeInTx(tx, prefix);
       }
@@ -356,7 +356,7 @@ router.put('/:id', async (req, res) => {
     });
     return res.json({ id: updated.id });
   } catch (error) {
-    return handleGaError(res, error, 'PUT /ga/assets/:id', 'Gagal update aset.');
+    return handleGaError(res, error, 'PUT /ga/assets/:id', 'Gagal mengubah aset.');
   }
 });
 
@@ -377,7 +377,7 @@ router.patch('/bulk/update', async (req: AuthRequest, res) => {
   const updateData: Record<string, unknown> = {};
   for (const key of Object.keys(data)) {
     if (!allowedFields.includes(key)) {
-      return res.status(400).json({ error: `Field '${key}' tidak diizinkan untuk bulk update.` });
+      return res.status(400).json({ error: `Field '${key}' tidak bisa diubah sekaligus.` });
     }
     updateData[key] = data[key] ?? null;
   }
@@ -391,7 +391,7 @@ router.patch('/bulk/update', async (req: AuthRequest, res) => {
     });
     return res.json({ updated: result.count });
   } catch (error) {
-    return handleGaError(res, error, 'PATCH /ga/assets/bulk/update', 'Gagal bulk update aset.');
+    return handleGaError(res, error, 'PATCH /ga/assets/bulk/update', 'Gagal mengubah beberapa aset sekaligus.');
   }
 });
 
@@ -449,7 +449,7 @@ router.patch('/:id/condition', async (req: AuthRequest, res) => {
     });
     return res.json({ id: updated.id, condition: updated.condition });
   } catch (error) {
-    return handleGaError(res, error, 'PATCH /ga/assets/:id/condition', 'Gagal update kondisi.');
+    return handleGaError(res, error, 'PATCH /ga/assets/:id/condition', 'Gagal mengubah kondisi.');
   }
 });
 
@@ -479,7 +479,7 @@ router.post('/:id/photos', upload.single('photo'), async (req, res) => {
 
     return res.status(201).json(photo);
   } catch (error) {
-    return handleGaError(res, error, 'POST /ga/assets/:id/photos', 'Gagal upload foto.');
+    return handleGaError(res, error, 'POST /ga/assets/:id/photos', 'Gagal mengunggah foto.');
   }
 });
 

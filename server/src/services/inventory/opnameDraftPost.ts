@@ -82,7 +82,7 @@ async function refuseVersion(tx: Tx, id: string, versi: number): Promise<never> 
   if (draft?.status === 'Posted' && draft.postedOpnameId) {
     const opname = await tx.stockOpname.findUnique({ where: { id: draft.postedOpnameId }, select: { opnameNumber: true } });
     throw new OpnameDraftRefusal(
-      `Draf opname ${draft.draftNumber} sudah diposting sebagai stok opname ${opname?.opnameNumber ?? '-'}.`, OPNAME_DRAFT_NOT_EDITABLE,
+      `Draft opname ${draft.draftNumber} sudah diposting sebagai stok opname ${opname?.opnameNumber ?? '-'}.`, OPNAME_DRAFT_NOT_EDITABLE,
       { postedOpnameId: draft.postedOpnameId, opnameNumber: opname?.opnameNumber ?? null },
     );
   }
@@ -93,7 +93,7 @@ async function refuseVersion(tx: Tx, id: string, versi: number): Promise<never> 
   if (texts.length === 0) return refuseChange(tx, id, ['Draft']);
   const shown = texts.slice(0, NAMED_CHANGES).join(', ') + (texts.length > NAMED_CHANGES ? `, dan ${texts.length - NAMED_CHANGES} lainnya` : '');
   throw new OpnameDraftRefusal(
-    `Draf opname ${draft.draftNumber} sudah berubah sejak versi ${versi}, sekarang versi ${draft.version} (${shown}). Tidak ada yang diposting. Periksa perubahannya, lalu posting versi yang baru.`,
+    `Draft opname ${draft.draftNumber} sudah berubah sejak versi ${versi}, sekarang versi ${draft.version} (${shown}). Tidak ada yang diposting. Periksa perubahannya, lalu posting versi yang baru.`,
     OPNAME_DRAFT_CHANGED,
     { versi: draft.version, tanggalSebelumnya: previousDate, jumlahPerubahan: lines.length, perubahan: lines.slice(0, LISTED_LINES) },
   );
@@ -115,7 +115,7 @@ export async function postOpnameDraft(tx: Tx, id: string, versi: number, userId:
   });
   if (count === 0) return refuseVersion(tx, id, versi);
   const draft = await tx.stockOpnameDraft.findUniqueOrThrow({ where: { id }, include: DRAFT_TO_POST });
-  if (draft.items.length === 0) throw new BusinessError(`Draf opname ${draft.draftNumber} belum punya baris untuk diposting.`);
+  if (draft.items.length === 0) throw new BusinessError(`Draft opname ${draft.draftNumber} belum punya baris untuk diposting.`);
   try {
     const opname = (await submitOpnameInTx(tx, opnameBodyOf(draft), userId))!;
     await tx.stockOpnameDraft.update({ where: { id }, data: { postedOpnameId: opname.id } });
@@ -124,7 +124,7 @@ export async function postOpnameDraft(tx: Tx, id: string, versi: number, userId:
     if (!(error instanceof OpnameStockChangedError)) throw error;
     const actual = new Map(draft.items.map((l) => [l.itemId, l.actualStock.toString()]));
     throw recheckRequired(
-      `Stok sistem ${error.items.length} item berubah sejak dihitung (${changedLines(error.items)}), jadi draf opname ${draft.draftNumber} belum diposting. Untuk tiap barisnya, pastikan hitungan fisiknya masih benar atau hitung ulang, lalu posting lagi.`,
+      `Stok sistem ${error.items.length} item berubah sejak dihitung (${changedLines(error.items)}), jadi draft opname ${draft.draftNumber} belum diposting. Untuk tiap barisnya, pastikan hitungan fisiknya masih benar atau hitung ulang, lalu posting lagi.`,
       error.items.map((i) => ({ ...i, actualStock: actual.get(i.itemId)! })),
     );
   }
@@ -149,7 +149,7 @@ export async function recheckOpnameDraft(tx: Tx, id: string, { versi, items }: z
   const draft = await tx.stockOpnameDraft.findUniqueOrThrow({ where: { id }, include: { items: { where: { itemId: { in: itemIds } }, include: { item: { select: { name: true } } } } } });
   const lines = new Map(draft.items.map((l) => [l.itemId, l]));
   const missing = itemIds.find((itemId) => !lines.has(itemId));
-  if (missing) throw new BusinessError(`Item dengan ID ${missing} tidak ada di draf opname ini.`);
+  if (missing) throw new BusinessError(`Item dengan ID ${missing} tidak ada di draft opname ini.`);
   const stock = await qtyAsOf(tx, { warehouseId: draft.warehouseId, itemIds, day: businessDayOf(draft.date) });
   const moved = items.filter((i) => opnameStockChanged(stock.get(i.itemId)!, i.systemStock)).map((i) => ({
     itemId: i.itemId, itemName: lines.get(i.itemId)!.item.name, actualStock: lines.get(i.itemId)!.actualStock.toString(),

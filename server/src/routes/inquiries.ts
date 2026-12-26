@@ -57,7 +57,7 @@ router.get('/', async (req, res) => {
 
     return res.json({ data, total, page, limit: take });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /inquiries', 'Gagal mengambil data inquiry.');
+    return handleRouteError(res, error, 'GET /inquiries', 'Gagal mengambil data pertanyaan Customer.');
   }
 });
 
@@ -74,7 +74,7 @@ router.get('/summary', async (req, res) => {
     });
     return res.json(summarizeInquiries(groups));
   } catch (error) {
-    return handleRouteError(res, error, 'GET /inquiries/summary', 'Gagal menghitung ringkasan inquiry.');
+    return handleRouteError(res, error, 'GET /inquiries/summary', 'Gagal menghitung ringkasan pertanyaan Customer.');
   }
 });
 
@@ -99,7 +99,7 @@ router.get('/stats', async (req, res) => {
     const conversionRate = total > 0 ? Math.round((counts.Dikonversi / total) * 100) : 0;
     return res.json({ counts, total, conversionRate });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /inquiries/stats', 'Gagal mengambil statistik inquiry.');
+    return handleRouteError(res, error, 'GET /inquiries/stats', 'Gagal mengambil statistik pertanyaan Customer.');
   }
 });
 
@@ -116,10 +116,10 @@ router.get('/:id', async (req, res) => {
         salesOwner: { select: { id: true, fullName: true } },
       },
     });
-    if (!inquiry) return res.status(404).json({ error: 'Inquiry tidak ditemukan.' });
+    if (!inquiry) return res.status(404).json({ error: 'Pertanyaan Customer tidak ditemukan.' });
     return res.json(inquiry);
   } catch (error) {
-    return handleRouteError(res, error, 'GET /inquiries/:id', 'Gagal mengambil detail inquiry.');
+    return handleRouteError(res, error, 'GET /inquiries/:id', 'Gagal mengambil detail pertanyaan Customer.');
   }
 });
 
@@ -174,7 +174,7 @@ router.post('/', async (req: AuthRequest, res) => {
 
     return res.status(201).json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /inquiries', 'Gagal membuat inquiry.');
+    return handleRouteError(res, error, 'POST /inquiries', 'Gagal membuat pertanyaan Customer.');
   }
 });
 
@@ -186,9 +186,9 @@ router.put('/:id', async (req: AuthRequest, res) => {
   try {
     const result = await prisma.$transaction(async (tx) => {
       const existing = await tx.inquiry.findUnique({ where: { id: req.params.id as string } });
-      if (!existing) throw new BusinessError('Inquiry tidak ditemukan.');
+      if (!existing) throw new BusinessError('Pertanyaan Customer tidak ditemukan.');
       if (existing.status === 'Dikonversi') {
-        throw new BusinessError('Inquiry yang sudah dikonversi tidak dapat diedit.');
+        throw new BusinessError('Pertanyaan Customer yang sudah dikonversi tidak dapat diubah.');
       }
 
       // Validate only a changed owner, so an inquiry whose owner left can still be edited.
@@ -232,7 +232,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
     });
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'PUT /inquiries/:id', 'Gagal memperbarui inquiry.');
+    return handleRouteError(res, error, 'PUT /inquiries/:id', 'Gagal memperbarui pertanyaan Customer.');
   }
 });
 
@@ -240,9 +240,9 @@ router.put('/:id', async (req: AuthRequest, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const existing = await prisma.inquiry.findUnique({ where: { id: req.params.id as string } });
-    if (!existing) return res.status(404).json({ error: 'Inquiry tidak ditemukan.' });
+    if (!existing) return res.status(404).json({ error: 'Pertanyaan Customer tidak ditemukan.' });
     if (existing.status === 'Dikonversi') {
-      return res.status(400).json({ error: 'Inquiry yang sudah dikonversi tidak dapat dihapus.' });
+      return res.status(400).json({ error: 'Pertanyaan Customer yang sudah dikonversi tidak dapat dihapus.' });
     }
     await prisma.$transaction([
       // Activities of a prospect (no Customer) have nowhere left to show; Customer activities stay.
@@ -251,7 +251,7 @@ router.delete('/:id', async (req, res) => {
     ]);
     return res.json({ success: true });
   } catch (error) {
-    return handleRouteError(res, error, 'DELETE /inquiries/:id', 'Gagal menghapus inquiry.');
+    return handleRouteError(res, error, 'DELETE /inquiries/:id', 'Gagal menghapus pertanyaan Customer.');
   }
 });
 
@@ -262,9 +262,9 @@ router.patch('/:id/status', async (req, res) => {
   if (!body) return;
   try {
     const existing = await prisma.inquiry.findUnique({ where: { id: req.params.id as string } });
-    if (!existing) return res.status(404).json({ error: 'Inquiry tidak ditemukan.' });
+    if (!existing) return res.status(404).json({ error: 'Pertanyaan Customer tidak ditemukan.' });
     if (existing.status === 'Dikonversi') {
-      return res.status(400).json({ error: 'Inquiry sudah dikonversi, status terkunci.' });
+      return res.status(400).json({ error: 'Pertanyaan Customer sudah dikonversi, status terkunci.' });
     }
     if (body.status === 'Dikonversi') {
       return res.status(400).json({ error: 'Gunakan endpoint konversi untuk menjadikan Penawaran.' });
@@ -282,7 +282,7 @@ router.patch('/:id/status', async (req, res) => {
     });
     return res.json(updated);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /inquiries/:id/status', 'Gagal mengubah status inquiry.');
+    return handleRouteError(res, error, 'PATCH /inquiries/:id/status', 'Gagal mengubah status pertanyaan Customer.');
   }
 });
 
@@ -297,12 +297,12 @@ router.get('/:id/convert-payload', async (req: AuthRequest, res) => {
         where: { id: req.params.id as string },
         include: { items: true, party: true },
       });
-      if (!inquiry) throw new BusinessError('Inquiry tidak ditemukan.');
+      if (!inquiry) throw new BusinessError('Pertanyaan Customer tidak ditemukan.');
       if (inquiry.status === 'Dikonversi') {
-        throw new BusinessError('Inquiry sudah dikonversi.');
+        throw new BusinessError('Pertanyaan Customer sudah dikonversi.');
       }
       if (inquiry.status === 'Hilang' || inquiry.status === 'Ditutup') {
-        throw new BusinessError(`Inquiry ${inquiry.status} tidak bisa dikonversi.`);
+        throw new BusinessError(`Pertanyaan Customer ${inquiry.status} tidak bisa dikonversi.`);
       }
 
       // Resolve party — auto-create if prospect-only
@@ -358,8 +358,8 @@ router.post('/:id/link', async (req, res) => {
   try {
     const result = await prisma.$transaction(async (tx) => {
       const inq = await tx.inquiry.findUnique({ where: { id: req.params.id as string } });
-      if (!inq) throw new BusinessError('Inquiry tidak ditemukan.');
-      if (inq.quotationId) throw new BusinessError('Inquiry sudah ter-link ke Penawaran lain.');
+      if (!inq) throw new BusinessError('Pertanyaan Customer tidak ditemukan.');
+      if (inq.quotationId) throw new BusinessError('Pertanyaan Customer sudah tertaut ke Penawaran lain.');
       const q = await tx.quotation.findUnique({ where: { id: quotationId } });
       if (!q) throw new BusinessError('Penawaran tidak ditemukan.');
       return tx.inquiry.update({
@@ -371,7 +371,7 @@ router.post('/:id/link', async (req, res) => {
     logger.info({ inquiryId: req.params.id, quotationId }, 'Inquiry linked to quotation');
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /inquiries/:id/link', 'Gagal menghubungkan inquiry ke penawaran.');
+    return handleRouteError(res, error, 'POST /inquiries/:id/link', 'Gagal menghubungkan pertanyaan Customer ke penawaran.');
   }
 });
 

@@ -143,7 +143,7 @@ const notActiveRefusal = (): Refusal => ({
 
 const beforeCutoverRefusal = (originDay: string, cutoverDay: string): Refusal => ({
   code: DEPRECIATION_MAY_BE_IN_OPENING,
-  message: `Bulan ${originDay.slice(0, 7)} sebelum tanggal cut-over saldo awal (${cutoverDay}), jadi penyusutannya biasanya sudah termasuk akumulasi di saldo awal dan tidak diposting seperti biasa. Bulan sejak cut-over tetap bisa diposting. Periksa saldo awal akun akumulasi; bila bulan itu memang belum pernah dibebankan, pemegang hak journal.control bisa menyusulkannya dengan konfirmasi.`,
+  message: `Bulan ${originDay.slice(0, 7)} sebelum tanggal saldo awal (${cutoverDay}), jadi penyusutannya biasanya sudah termasuk akumulasi di saldo awal dan tidak diposting seperti biasa. Bulan sejak tanggal saldo awal tetap bisa diposting. Periksa saldo awal akun akumulasi; bila bulan itu memang belum pernah dibebankan, pemegang hak journal.control bisa menyusulkannya dengan konfirmasi.`,
 });
 
 /** The month's year is open but locked to its end: posting later would put the expense in another year. */

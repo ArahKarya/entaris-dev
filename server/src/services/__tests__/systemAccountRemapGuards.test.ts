@@ -96,7 +96,7 @@ describe('planRoleClears', () => {
     const err = await planRoleClears(clearTx([{ amount: '-40000000.00' }]), ['ACCRUED_PAYABLE'], [], stored, []).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: ROLE_CLEAR_HAS_BALANCE });
     expect((err as Error).message).toBe(
-      'Peran Hutang Belum Tagih: akun 2.1.5 Hutang Belum Ditagih masih bersaldo -40000000.00. Peran neraca yang akunnya bersaldo tidak dapat dilepas; pindahkan ke akun lain beserta saldonya.',
+      'Peran Utang Belum Tagih: akun 2.1.5 Hutang Belum Ditagih masih bersaldo -40000000.00. Peran neraca yang akunnya bersaldo tidak dapat dilepas; pindahkan ke akun lain beserta saldonya.',
     );
     expect(translateMessage((err as Error).message, 'en')).toContain('cannot be cleared');
   });

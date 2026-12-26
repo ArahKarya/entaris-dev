@@ -228,7 +228,7 @@ async function assertNoHistory(tx: Tx, partyId: string, partyName: string, accou
   });
   if (before) {
     throw new BusinessError(
-      `Mitra ${partyName} sudah punya mutasi ${kindLabel(kind)} sebelum tanggal cut-over ${day}. Saldo awal pihak hanya untuk ${kindLabel(kind)} di luar Invoice aplikasi per tanggal cut-over; koreksi lewat jurnal manual.`,
+      `Mitra ${partyName} sudah punya mutasi ${kindLabel(kind)} sebelum tanggal saldo awal ${day}. Saldo awal pihak hanya untuk ${kindLabel(kind)} di luar Invoice aplikasi per tanggal saldo awal; koreksi lewat jurnal manual.`,
       OPENING_PARTY_HAS_HISTORY,
     );
   }
@@ -242,7 +242,7 @@ function legacyReview(partyName: string, kind: OpeningPartyKind, detail: string)
 }
 
 const undirectedReview = (partyName: string, kind: OpeningPartyKind, undirected: Decimal): BusinessError =>
-  legacyReview(partyName, kind, `saldo awal ${undirected.toFixed(2)} yang belum diarahkan ke piutang atau hutang`);
+  legacyReview(partyName, kind, `saldo awal ${undirected.toFixed(2)} yang belum diarahkan ke piutang atau utang`);
 
 function inUse(partyName: string, kind: OpeningPartyKind): BusinessError {
   return new BusinessError(
@@ -275,7 +275,7 @@ export async function setPartyOpeningInTx(tx: Tx, input: SetOpeningInput, partyI
   const { day } = await peekCutoverDate(tx);
   if (input.asOfDate !== undefined && input.asOfDate !== day) {
     throw new BusinessError(
-      `Saldo awal dicatat per tanggal cut-over ${day}; tanggal ${input.asOfDate} tidak bisa dipakai. Isi saldo per tanggal cut-over.`,
+      `Saldo awal dicatat per tanggal saldo awal ${day}; tanggal ${input.asOfDate} tidak bisa dipakai. Isi saldo per tanggal saldo awal.`,
       OPENING_DATE_MISMATCH,
     );
   }
@@ -297,7 +297,7 @@ export async function setPartyOpeningInTx(tx: Tx, input: SetOpeningInput, partyI
   const fy = await fiscalYearOn(tx, instant);
   if (!fy) {
     throw new BusinessError(
-      `Tahun buku untuk tanggal cut-over ${day} tidak ditemukan. Buat tahun buku untuk tanggal ini terlebih dahulu.`,
+      `Tahun buku untuk tanggal saldo awal ${day} tidak ditemukan. Buat tahun buku untuk tanggal ini terlebih dahulu.`,
       FISCAL_YEAR_MISSING,
     );
   }
@@ -374,7 +374,7 @@ export async function setPartyOpeningInTx(tx: Tx, input: SetOpeningInput, partyI
 
   const stored = await resolveCutoverDate(tx, input.userId);
   if (stored !== day) {
-    throw new BusinessError(`Tanggal cut-over berubah menjadi ${stored} saat saldo awal diproses. Ulangi penyimpanan.`, OPENING_DATE_MISMATCH);
+    throw new BusinessError(`Tanggal saldo awal berubah menjadi ${stored} saat saldo awal diproses. Ulangi penyimpanan.`, OPENING_DATE_MISMATCH);
   }
   const cancelled: string[] = [];
   for (const d of found.deposits) {

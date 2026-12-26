@@ -38,7 +38,7 @@ export const OPNAME_DRAFT_NOT_EDITABLE = 'OPNAME_DRAFT_NOT_EDITABLE';
  */
 export const OPNAME_DRAFT_MAX_HISTORY = 50_000;
 
-const notFound = () => new BusinessError('Draf opname tidak ditemukan.', undefined, 404);
+const notFound = () => new BusinessError('Draft opname tidak ditemukan.', undefined, 404);
 
 /**
  * Checks that the warehouse can take an open draft. Its row stays locked until commit, so two drafts
@@ -52,7 +52,7 @@ async function claimWarehouse(tx: Tx, warehouseId: string): Promise<void> {
   const open = await tx.stockOpnameDraft.findFirst({ where: { warehouseId, status: 'Draft' }, select: { draftNumber: true } });
   if (open) {
     throw new BusinessError(
-      `Gudang ${warehouse.name} masih punya draf opname terbuka (${open.draftNumber}). Lanjutkan atau buang draf itu dulu.`,
+      `Gudang ${warehouse.name} masih punya draft opname terbuka (${open.draftNumber}). Lanjutkan atau buang draft itu dulu.`,
       OPNAME_DRAFT_EXISTS,
       409,
     );
@@ -91,14 +91,14 @@ export async function refuseChange(tx: Tx, id: string, editable: readonly Opname
   if (!(editable as readonly string[]).includes(draft.status)) {
     throw new BusinessError(
       draft.status === 'Posted'
-        ? `Draf opname ${draft.draftNumber} sudah diposting, jadi tidak bisa diubah.`
-        : `Draf opname ${draft.draftNumber} sudah dibuang. Buka lagi draf itu dulu untuk mengubahnya.`,
+        ? `Draft opname ${draft.draftNumber} sudah diposting, jadi tidak bisa diubah.`
+        : `Draft opname ${draft.draftNumber} sudah dibuang. Buka lagi draft itu dulu untuk mengubahnya.`,
       OPNAME_DRAFT_NOT_EDITABLE,
       409,
     );
   }
   throw new BusinessError(
-    `Draf opname ${draft.draftNumber} sudah berubah (sekarang versi ${draft.version}). Baca ulang drafnya, lalu ulangi perubahan Anda.`,
+    `Draft opname ${draft.draftNumber} sudah berubah (sekarang versi ${draft.version}). Baca ulang draftnya, lalu ulangi perubahan Anda.`,
     OPNAME_DRAFT_CHANGED,
     409,
   );
@@ -141,7 +141,7 @@ export async function replaceLines(
   if (touched.length === 0) return NO_LINES;
   if (await tx.stockOpnameDraftItemHistory.count({ where: { draftId } }) + touched.length > maxHistory) {
     throw new BusinessError(
-      `Riwayat draf opname ${draftNumber} sudah penuh, jadi barisnya tidak bisa diubah lagi. Hitungannya tetap tersimpan: buang draf ini, lalu lanjutkan di draf baru.`,
+      `Riwayat draft opname ${draftNumber} sudah penuh, jadi barisnya tidak bisa diubah lagi. Hitungannya tetap tersimpan: buang draft ini, lalu lanjutkan di draft baru.`,
       undefined,
       409,
     );

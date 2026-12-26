@@ -88,7 +88,7 @@ router.put('/branches/:id', async (req: AuthRequest, res) => {
     return res.json(updated);
   } catch (error) {
     logger.error({ error }, 'Update GA branch error');
-    return handleGaError(res, error, 'PUT /ga/master/branches/:id', 'Gagal update cabang.');
+    return handleGaError(res, error, 'PUT /ga/master/branches/:id', 'Gagal mengubah cabang.');
   }
 });
 
@@ -138,7 +138,7 @@ router.put('/cost-centers/:id', async (req: AuthRequest, res) => {
     return res.json(updated);
   } catch (error) {
     logger.error({ error }, 'Update GA cost center error');
-    return handleGaError(res, error, 'PUT /ga/master/cost-centers/:id', 'Gagal update cost center.');
+    return handleGaError(res, error, 'PUT /ga/master/cost-centers/:id', 'Gagal mengubah cost center.');
   }
 });
 
@@ -199,7 +199,7 @@ router.put('/asset-categories/:id', async (req: AuthRequest, res) => {
     return res.json(updated);
   } catch (error) {
     logger.error({ error }, 'Update GA asset category error');
-    return handleGaError(res, error, 'PUT /ga/master/asset-categories/:id', 'Gagal update kategori aset.');
+    return handleGaError(res, error, 'PUT /ga/master/asset-categories/:id', 'Gagal mengubah kategori aset.');
   }
 });
 
@@ -260,7 +260,7 @@ router.put('/document-types/:id', async (req: AuthRequest, res) => {
     return res.json(updated);
   } catch (error) {
     logger.error({ error }, 'Update GA document type error');
-    return handleGaError(res, error, 'PUT /ga/master/document-types/:id', 'Gagal update jenis dokumen.');
+    return handleGaError(res, error, 'PUT /ga/master/document-types/:id', 'Gagal mengubah jenis dokumen.');
   }
 });
 
@@ -307,7 +307,7 @@ router.put('/inventory-categories/:id', async (req: AuthRequest, res) => {
     return res.json(updated);
   } catch (error) {
     logger.error({ error }, 'Update GA inventory category error');
-    return handleGaError(res, error, 'PUT /ga/master/inventory-categories/:id', 'Gagal update kategori inventory.');
+    return handleGaError(res, error, 'PUT /ga/master/inventory-categories/:id', 'Gagal mengubah kategori inventory.');
   }
 });
 
@@ -357,7 +357,7 @@ router.put('/locations/:id', async (req: AuthRequest, res) => {
     return res.json(updated);
   } catch (error) {
     logger.error({ error }, 'Update GA location error');
-    return handleGaError(res, error, 'PUT /ga/master/locations/:id', 'Gagal update lokasi.');
+    return handleGaError(res, error, 'PUT /ga/master/locations/:id', 'Gagal mengubah lokasi.');
   }
 });
 

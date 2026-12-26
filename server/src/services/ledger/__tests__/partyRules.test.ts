@@ -31,7 +31,7 @@ describe('partyLineProblem', () => {
     const p = partyLineProblem(line('p-1', 'Supplier'), undefined, 'strict');
     expect(p).toEqual({
       code: 'PARTY_NOT_ALLOWED',
-      message: 'Pihak hanya boleh diisi di baris akun Piutang Usaha, Hutang Usaha, atau Uang Muka; kosongkan pihak di baris ini.',
+      message: 'Pihak hanya boleh diisi di baris akun Piutang Usaha, Utang Usaha, atau Uang Muka; kosongkan pihak di baris ini.',
     });
   });
 
@@ -95,13 +95,13 @@ describe('partyLineProblem', () => {
 
   it('messages translate to English', () => {
     expect(translateMessage(partyLineProblem(line(null), 'AP', 'strict')!.message, 'en')).toBe(
-      'A line to the Accounts Payable account needs a Supplier.',
+      'A line to the Payables account needs a Supplier.',
     );
     expect(translateMessage(partyLineProblem(line('s', 'Supplier'), 'CUSTOMER_DEPOSIT', 'strict')!.message, 'en')).toBe(
       'The Customer deposit account only accepts a Customer; the selected party is of type Supplier.',
     );
     expect(translateMessage(partyLineProblem(line('p', 'Customer'), undefined, 'strict')!.message, 'en')).toBe(
-      'A party can only be set on an Accounts Receivable, Accounts Payable or deposit account line; clear the party on this line.',
+      'A party can only be set on a Receivables, Payables or deposit account line; clear the party on this line.',
     );
   });
 });
@@ -154,7 +154,7 @@ describe('loadPartyRoleMap', () => {
       'Akun 1.2.1 Piutang Usaha dipetakan ke dua peran pihak (Piutang Usaha dan Uang Muka Customer). Perbaiki pemetaan di Pengaturan > Akun Sistem.',
     );
     expect(translateMessage((err as BusinessError).message, 'en')).toBe(
-      'Account 1.2.1 Accounts Receivable is mapped to two party roles (Accounts Receivable and Customer deposit). Fix the mapping in Settings > System Accounts.',
+      'Account 1.2.1 Receivables is mapped to two party roles (Receivables and Customer deposit). Fix the mapping in Settings > System Accounts.',
     );
   });
 
@@ -200,7 +200,7 @@ describe('loadPartyRoleMap', () => {
       'Akun 9.9 x memegang dua peran pihak (Piutang Usaha dan Uang Muka Customer) lewat pemindahan akun sistem. Satu akun hanya boleh memegang satu peran pihak; pilih akun lain di Pengaturan > Akun Sistem.',
     );
     expect(translateMessage((err as BusinessError).message, 'en')).toBe(
-      'Account 9.9 x has held two party roles (Accounts Receivable and Customer deposit) through a system account move. One account can hold only one party role; choose another account in Settings > System Accounts.',
+      'Account 9.9 x has held two party roles (Receivables and Customer deposit) through a system account move. One account can hold only one party role; choose another account in Settings > System Accounts.',
     );
   });
 

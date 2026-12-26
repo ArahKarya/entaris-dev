@@ -221,7 +221,7 @@ router.put('/items/:id', async (req: AuthRequest, res) => {
     });
     return res.json({ id: updated.id });
   } catch (error) {
-    return handleGaError(res, error, 'PUT /ga/inventory/items/:id', 'Gagal update item.');
+    return handleGaError(res, error, 'PUT /ga/inventory/items/:id', 'Gagal mengubah item.');
   }
 });
 
@@ -252,7 +252,7 @@ router.post('/items/:id/image', upload.single('image'), async (req: AuthRequest,
     });
     return res.status(201).json({ id: item.id, imagePath });
   } catch (error) {
-    return handleGaError(res, error, 'POST /ga/inventory/items/:id/image', 'Gagal upload gambar item.');
+    return handleGaError(res, error, 'POST /ga/inventory/items/:id/image', 'Gagal mengunggah gambar item.');
   }
 });
 

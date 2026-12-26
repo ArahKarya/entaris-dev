@@ -294,7 +294,7 @@ d('cancelGoodsReceiptInTx', () => {
           },
         });
 
-        await expect(cancelGoodsReceiptInTx(tx, legacy.id, userId)).rejects.toThrow(/backfill/i);
+        await expect(cancelGoodsReceiptInTx(tx, legacy.id, userId)).rejects.toThrow(/dibuat otomatis dari Invoice/);
         throw new RollbackSentinel();
       }, { timeout: 30000 });
     } catch (err) {

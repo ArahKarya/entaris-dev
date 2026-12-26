@@ -223,7 +223,7 @@ d('a count draft', () => {
       await fill(1_000, OPNAME_DRAFT_MAX_HISTORY - 4);
       const full = async (body: object) => {
         const refused = await edit(w, draft.id, body);
-        expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining('Riwayat draf opname')]);
+        expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining('Riwayat draft opname')]);
       };
       await full({ versi: 5, items: [line(a.id, 1), line(b.id, 1)] });
       await full({ versi: 5, hapusItemIds: [a.id, b.id] });
@@ -275,7 +275,7 @@ d('a count draft', () => {
       const { body: draft } = await save(w, empty.id, [line(w.others[0].id, 1)]);
       expect((await discard(w, draft.id, 1)).status).toBe(200);
       const item = await callRoute(itemsRouter, 'delete', '/:id', { ...admin, params: { id: w.others[0].id } });
-      expect([item.status, item.body.error]).toEqual([400, 'Item masih tercatat di draf opname. Nonaktifkan item jika tidak ingin dipakai lagi.']);
+      expect([item.status, item.body.error]).toEqual([400, 'Item masih tercatat di draft opname. Nonaktifkan item jika tidak ingin dipakai lagi.']);
       const warehouse = await callRoute(warehousesRouter, 'delete', '/:id', { ...admin, params: { id: empty.id } });
       expect([warehouse.status, warehouse.body.error]).toEqual([400, expect.stringContaining('riwayat transaksi')]);
       expect((await callRoute(itemsRouter, 'delete', '/:id', { ...admin, params: { id: w.others[1].id } })).status).toBe(200);

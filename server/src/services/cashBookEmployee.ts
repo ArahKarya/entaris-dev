@@ -261,7 +261,7 @@ function exceededMessage(name: string, row: AdvancePostRow, remaining: Decimal, 
   if (open.length === 0) return base;
   const named = open.slice(0, MAX_REQUESTS_NAMED).map((r) => r.number).join(', ');
   const more = open.length > MAX_REQUESTS_NAMED ? ` (+${open.length - MAX_REQUESTS_NAMED})` : '';
-  return `${base} Uang muka pengajuan ${named}${more} diselesaikan lewat Pertanggungjawaban di Pengajuan Dana.`;
+  return `${base} Uang muka pengajuan ${named}${more} diselesaikan lewat Pertanggungjawaban di Pengajuan Pembayaran.`;
 }
 
 /**
@@ -271,7 +271,7 @@ function exceededMessage(name: string, row: AdvancePostRow, remaining: Decimal, 
 const unsettledMessage = (request: RequestRef): string =>
   request.status === 'PAID' && request.settlementStatus === null
     ? `Pengajuan ${request.number} dibayar tanpa pertanggungjawaban, jadi pengembaliannya belum bisa dicatat. Batalkan dulu jurnal manual yang pernah menutupnya (bila ada), lalu batalkan dan ulangi pembayarannya supaya pertanggungjawabannya terbuka.`
-    : `Pengajuan ${request.number} belum dipertanggungjawabkan. Catat sisa uangnya lewat Pertanggungjawaban di Pengajuan Dana, bukan di Buku Kas.`;
+    : `Pengajuan ${request.number} belum dipertanggungjawabkan. Catat sisa uangnya lewat Pertanggungjawaban di Pengajuan Pembayaran, bukan di Buku Kas.`;
 
 /**
  * The advance rows of one post that may not post, with their codes. `rows` are those without another

@@ -176,7 +176,7 @@ router.delete('/:id', async (req: AuthRequest, res) => {
     logger.info({ poId: result.id, userId: req.user!.userId }, 'PO draft deleted via API');
     return res.json({ success: true, ...result });
   } catch (error) {
-    return handleRouteError(res, error, 'DELETE /purchase-orders/:id', 'Gagal menghapus draf PO.');
+    return handleRouteError(res, error, 'DELETE /purchase-orders/:id', 'Gagal menghapus draft PO.');
   }
 });
 

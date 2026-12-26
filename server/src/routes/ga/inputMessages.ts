@@ -13,7 +13,7 @@ const LABELS: Readonly<Record<string, string>> = {
   assignedToId: 'Teknisi', bengkel: 'Bengkel', biaya: 'Biaya', branchId: 'Cabang', brand: 'Merek', categoryId: 'Kategori',
   certificateNumber: 'No. sertifikat', certificateType: 'Jenis sertifikat', checklist: 'Checklist', classLabel: 'Kelas', code: 'Kode',
   component: 'Komponen', costCenterId: 'Cost center', coverageValue: 'Nilai pertanggungan', creditAccountId: 'Sumber dana',
-  defaultCalibrator: 'Lembaga kalibrator default', description: 'Deskripsi', deskripsi: 'Deskripsi', deviasi: 'Deviasi',
+  defaultCalibrator: 'Lembaga kalibrator bawaan', description: 'Deskripsi', deskripsi: 'Deskripsi', deviasi: 'Deviasi',
   documentId: 'Dokumen', driverName: 'Driver', dueAt: 'Tenggat', dueDate: 'Jatuh tempo', effectiveDate: 'Tanggal berlaku',
   endDate: 'Tanggal berakhir', estimatedAmount: 'Estimasi biaya', estimatedCost: 'Estimasi biaya', expiryDate: 'Tanggal kedaluwarsa',
   externalCost: 'Biaya eksternal', externalVendor: 'Supplier eksternal', fromLocationId: 'Lokasi asal', fuelLevel: 'Level BBM', hasil: 'Hasil',

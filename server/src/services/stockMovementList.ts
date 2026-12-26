@@ -40,14 +40,14 @@ export function buildStockMovementWhere(query: Record<string, unknown>): StockMo
 
   const movementType = firstString(query.movementType);
   if (movementType) {
-    if (!MOVEMENT_TYPES.has(movementType)) return { ok: false, error: 'Tipe gerakan stok tidak dikenal.' };
+    if (!MOVEMENT_TYPES.has(movementType)) return { ok: false, error: 'Tipe mutasi stok tidak dikenal.' };
     where.movementType = movementType as StockMovementType;
   }
 
   const status = firstString(query.status);
   if (status) {
     if (!(STOCK_MOVEMENT_STATUS_FILTERS as readonly string[]).includes(status)) {
-      return { ok: false, error: 'Status gerakan stok tidak dikenal.' };
+      return { ok: false, error: 'Status mutasi stok tidak dikenal.' };
     }
     where.isCancelled = status === 'cancelled';
   }

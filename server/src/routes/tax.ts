@@ -61,7 +61,7 @@ router.put('/config/:id', async (req, res) => {
     });
     return res.json(config);
   } catch (error) {
-    return handleRouteError(res, error, 'PUT /tax/config/:id', 'Gagal mengupdate konfigurasi pajak.');
+    return handleRouteError(res, error, 'PUT /tax/config/:id', 'Gagal mengubah konfigurasi pajak.');
   }
 });
 

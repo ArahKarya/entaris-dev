@@ -352,7 +352,7 @@ d('STT cancel racing a purchase invoice for the same STT', () => {
 
       link.release();
       await link.done;
-      expect(await cancel).toMatch(/terkait invoice .* \(Submitted, belum dibayar\)/);
+      expect(await cancel).toMatch(/terkait [Ii]nvoice .* \(belum dibayar\)/);
 
       const after = await prisma.goodsReceipt.findUniqueOrThrow({ where: { id: stt.id } });
       expect(after.status).toBe('Submitted');

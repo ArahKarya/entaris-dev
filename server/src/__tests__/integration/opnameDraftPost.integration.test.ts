@@ -297,7 +297,7 @@ d('agents over /mcp', () => {
     expect(Number(request.amount)).toBe(60_000);
     const { summary } = request.payload as any;
     expect(summary).toMatchObject({
-      tanggal: COUNT_DAY, total: '60000.00', rujukan: [{ jenis: 'Draf opname', nomor: `${draftNumber}, versi 3, 2 baris` }],
+      tanggal: COUNT_DAY, total: '60000.00', rujukan: [{ jenis: 'Draft opname', nomor: `${draftNumber}, versi 3, 2 baris` }],
       baris: [{ nama: w.item.name, arah: 'keluar', qty: '10', jumlah: '60000.00' }], peringatan: [{ code: 'nilai_perkiraan' }], teksAgen: [],
     });
     expect(summary).not.toHaveProperty('kolom');

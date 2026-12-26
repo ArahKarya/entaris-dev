@@ -365,7 +365,7 @@ d('Daily summary of what agents did', () => {
     const request = await tx.approvalRequest.create({ data: { documentType: 'ai_tool:payreq_pay', status: 'NeedsCheck', requestedBy: clerk.userId, payload: { tool: 'payreq_pay', args: { id }, confirm: 'x' }, createdAt: wib('10 08:00') } });
     await tx.idempotencyKey.create({ data: { userId: clerk.userId, key: `approval:${request.id}`, method: 'POST', path: '/x', requestHash: 'x', status: 'done', responseStatus: 200, responseBody: { id, number: 'PR-203303-0001', totalAmount: '5000000' } } });
     expect((await mcp.api(a, 'POST', `/approvals/requests/${request.id}/resolve-check`, { outcome: 'sudah_tercatat' })).status).toBe(200);
-    expect(await summaryAt(tx, a, '10 17:00:30')).toContain(`Pembayaran pengajuan dana 1, ${rp(5_000_000)}; 1 lewat persetujuan`);
+    expect(await summaryAt(tx, a, '10 17:00:30')).toContain(`Pembayaran Pengajuan Pembayaran 1, ${rp(5_000_000)}; 1 lewat persetujuan`);
   }), 60_000);
 
   it('calls from before the history kept documents: what may have posted nothing is told apart', world(async ({ tx, a, tokenA }) => {
@@ -374,7 +374,7 @@ d('Daily summary of what agents did', () => {
     const text = (await summaryAt(tx, a, '10 17:00:30'))!;
     expect(text).toContain('1 diposting, 0 dibatalkan.');
     expect(text).toContain('DIPOSTING (1)\n- Ani: Pembayaran 1, nilai tidak diketahui');
-    expect(text).toContain('TIDAK DIKETAHUI APAKAH MEMPOSTING (2)\n- Ani: Penyusutan 1\n- Ani: Beban pengajuan dana 1');
+    expect(text).toContain('TIDAK DIKETAHUI APAKAH MEMPOSTING (2)\n- Ani: Penyusutan 1\n- Ani: Beban Pengajuan Pembayaran 1');
     const { body } = await mcp.api(a, 'GET', '/ai/mcp/calls?posted=true');
     expect(body.data.map((r: any) => r.tool)).toEqual(['pay_record']);
   }), 60_000);
@@ -476,7 +476,7 @@ d('Daily summary of what agents did', () => {
     expect(await tx.journalEntry.findUniqueOrThrow({ where: { id: entry.id } })).toMatchObject({ status: 'Cancelled' });
     const text = (await summaryAt(tx, a, '10 17:00:30'))!;
     expect(text).toContain('1 diposting, 1 dibatalkan.');
-    expect(text).toContain(`DIBATALKAN (1)\n- Ani: Beban pengajuan dana 1, ${rp(2_000_000)}; ${booked.number}`);
+    expect(text).toContain(`DIBATALKAN (1)\n- Ani: Beban Pengajuan Pembayaran 1, ${rp(2_000_000)}; ${booked.number}`);
     await assertReportsAgree(tx, { day: `${Y}-12-31`, fyStart: `${Y}-01-01`, agingParties: [] });
   }), 120_000);
 

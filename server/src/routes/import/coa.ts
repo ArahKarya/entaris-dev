@@ -62,7 +62,7 @@ async function importOpening(
             OPENING_REPLACE_UNCONFIRMED,
           )
         : new BusinessError(
-            `nilai ${amount} sama dengan saldo berjalan akun, bukan saldo per tanggal cut-over ${preview.cutoverDate}. Isi saldo per tanggal cut-over, atau centang konfirmasi akun ini bila nilai ini memang saldo awalnya.`,
+            `nilai ${amount} sama dengan saldo berjalan akun, bukan saldo per tanggal saldo awal ${preview.cutoverDate}. Isi saldo per tanggal saldo awal, atau centang konfirmasi akun ini bila nilai ini memang saldo awalnya.`,
             OPENING_RUNNING_BALANCE,
           );
     }

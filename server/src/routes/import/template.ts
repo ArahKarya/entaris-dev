@@ -61,8 +61,8 @@ router.get(
         const openings = await recordedAccountOpenings(prisma);
         const cutover = await peekCutoverDate(prisma).catch(() => null);
         sheet.getCell('G1').note = cutover
-          ? `Saldo awal per tanggal cut-over ${cutover.day}, bukan saldo berjalan. Kosong = saldo awal tidak diubah.`
-          : 'Saldo awal per tanggal cut-over, bukan saldo berjalan. Kosong = saldo awal tidak diubah.';
+          ? `Saldo pada tanggal saldo awal ${cutover.day}, bukan saldo hari ini. Kosong = saldo awal tidak diubah.`
+          : 'Saldo pada tanggal saldo awal, bukan saldo hari ini. Kosong = saldo awal tidak diubah.';
 
         for (const acc of accounts) {
           const opening = openings.get(acc.id);
@@ -100,8 +100,8 @@ router.get(
         const openings = await recordedPartyOpenings(prisma);
         const cutover = await peekCutoverDate(prisma).catch(() => null);
         sheet.getCell('G1').note = cutover
-          ? `Saldo awal pihak per tanggal cut-over ${cutover.day}, bukan saldo berjalan. Isi arahSaldo (Piutang atau Hutang); pihak Both dengan dua sisi memakai dua baris. Kosong = saldo awal tidak diubah.`
-          : 'Saldo awal pihak per tanggal cut-over, bukan saldo berjalan. Isi arahSaldo (Piutang atau Hutang). Kosong = saldo awal tidak diubah.';
+          ? `Saldo awal pihak per tanggal saldo awal ${cutover.day}, bukan saldo hari ini. Isi arahSaldo (Piutang atau Utang); pihak Both dengan dua sisi memakai dua baris. Kosong = saldo awal tidak diubah.`
+          : 'Saldo awal pihak per tanggal saldo awal, bukan saldo hari ini. Isi arahSaldo (Piutang atau Utang). Kosong = saldo awal tidak diubah.';
 
         const amount = (v: Prisma.Decimal | undefined) => (v ? Number(v.toFixed(2)) : '');
         for (const p of parties) {

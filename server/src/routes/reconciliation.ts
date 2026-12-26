@@ -246,7 +246,7 @@ router.post('/:id/items', async (req, res) => {
 
     return res.status(201).json(items);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /reconciliation/:id/items', 'Gagal menambah item statement.');
+    return handleRouteError(res, error, 'POST /reconciliation/:id/items', 'Gagal menambah baris rekening koran.');
   }
 });
 
@@ -260,7 +260,7 @@ router.patch('/:id/items/:itemId', async (req, res) => {
     const { id, itemId } = req.params as { id: string; itemId: string };
     return res.json(await prisma.$transaction((tx) => updateStatementItemInTx(tx, id, itemId, body)));
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /reconciliation/:id/items/:itemId', 'Gagal mengubah item statement.');
+    return handleRouteError(res, error, 'PATCH /reconciliation/:id/items/:itemId', 'Gagal mengubah baris rekening koran.');
   }
 });
 
@@ -270,9 +270,9 @@ router.delete('/:id/items/:itemId', async (req, res) => {
   try {
     const { id, itemId } = req.params as { id: string; itemId: string };
     const deleted = await prisma.$transaction((tx) => deleteStatementItemInTx(tx, id, itemId));
-    return res.json({ ...deleted, message: 'Item statement dihapus.' });
+    return res.json({ ...deleted, message: 'Baris rekening koran dihapus.' });
   } catch (error) {
-    return handleRouteError(res, error, 'DELETE /reconciliation/:id/items/:itemId', 'Gagal menghapus item statement.');
+    return handleRouteError(res, error, 'DELETE /reconciliation/:id/items/:itemId', 'Gagal menghapus baris rekening koran.');
   }
 });
 

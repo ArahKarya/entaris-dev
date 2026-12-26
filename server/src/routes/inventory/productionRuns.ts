@@ -201,7 +201,7 @@ router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateProductionRunSchema, req.body, res);
   if (!body) return;
   if (body.allowNegativeStock && !(await hasCap(req.user!.role, 'inventory.negative_stock'))) {
-    return res.status(403).json({ error: 'Anda tidak berwenang bypass validasi stok.' });
+    return res.status(403).json({ error: 'Anda tidak berwenang mengizinkan stok minus.' });
   }
 
   try {
@@ -223,7 +223,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
   const body = validateBody(UpdateProductionRunSchema, req.body, res);
   if (!body) return;
   if (body.allowNegativeStock && !(await hasCap(req.user!.role, 'inventory.negative_stock'))) {
-    return res.status(403).json({ error: 'Anda tidak berwenang bypass validasi stok.' });
+    return res.status(403).json({ error: 'Anda tidak berwenang mengizinkan stok minus.' });
   }
 
   try {
@@ -249,7 +249,7 @@ router.put('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, res
   const allowNegativeStock = req.query.allowNegativeStock === 'true' || req.body?.allowNegativeStock === true;
   const negativeStockReason = typeof req.body?.negativeStockReason === 'string' ? req.body.negativeStockReason : null;
   if (allowNegativeStock && (!negativeStockReason || negativeStockReason.trim().length < 10)) {
-    return res.status(400).json({ error: 'Alasan bypass stok minus wajib diisi (minimal 10 karakter).' });
+    return res.status(400).json({ error: 'Alasan stok minus wajib diisi (minimal 10 karakter).' });
   }
   if (await negativeStockBypassDenied(req.user!.role, allowNegativeStock)) {
     return res.status(403).json(negativeStockForbiddenBody());

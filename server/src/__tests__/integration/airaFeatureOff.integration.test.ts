@@ -110,7 +110,7 @@ d('features ship off', () => {
     await tx.fiscalYear.updateMany({ data: { isClosed: true } });
     expect(await refused('opening_tools')).toMatch(/tahun buku .* tidak terbuka; bulan .* sudah dikunci/);
     await tx.companySettings.update({ where: { slug: 'default' }, data: { cutoverDate: null } });
-    expect(await refused('opening_tools')).toContain('belum ada tanggal cut-over');
+    expect(await refused('opening_tools')).toContain('belum ada tanggal saldo awal');
     await tx.fiscalYear.updateMany({ data: { isClosed: false } });
     await cutover(tx);
     await turn(admin, 'opening_tools', true);

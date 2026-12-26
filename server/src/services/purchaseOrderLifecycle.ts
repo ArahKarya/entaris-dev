@@ -36,14 +36,14 @@ export function derivePurchaseOrderDisplayStatus(po: PoLifecycleLike): PurchaseO
 }
 
 export function checkPurchaseOrderSubmittable(po: PoLifecycleLike): RuleResult {
-  if (po.status !== 'Draft') return { ok: false, error: 'Hanya PO berstatus Draf yang bisa diajukan.' };
+  if (po.status !== 'Draft') return { ok: false, error: 'Hanya PO berstatus Draft yang bisa diajukan.' };
   if (isPendingApproval(po)) return { ok: false, error: 'PO sedang menunggu persetujuan.' };
   return { ok: true };
 }
 
 export function checkPurchaseOrderDeletable(po: PoLifecycleLike): RuleResult {
   if (po.status !== 'Draft') {
-    return { ok: false, error: 'Hanya PO Draf yang bisa dihapus. PO yang sudah dipesan dibatalkan.' };
+    return { ok: false, error: 'Hanya PO Draft yang bisa dihapus. PO yang sudah dipesan dibatalkan.' };
   }
   if (isPendingApproval(po)) {
     return { ok: false, error: 'PO sedang menunggu persetujuan, tidak bisa dihapus.' };
@@ -62,7 +62,7 @@ export function checkPurchaseOrderEditableLifecycle(po: PoLifecycleLike): RuleRe
 /** Cancel ("Batalkan") applies to ordered POs only; drafts are deleted instead. */
 export function checkPurchaseOrderCancellable(po: PoLifecycleLike): RuleResult {
   if (po.status === 'Cancelled') return { ok: false, error: 'PO sudah dibatalkan.' };
-  if (po.status === 'Draft') return { ok: false, error: 'PO Draf tidak dibatalkan. Hapus draf.' };
+  if (po.status === 'Draft') return { ok: false, error: 'PO Draft tidak dibatalkan. Hapus draft.' };
   return { ok: true };
 }
 
@@ -72,7 +72,7 @@ export function checkPurchaseOrderReceivable(po: PoLifecycleLike): RuleResult {
     return { ok: false, error: 'Purchase Order sudah dibatalkan, tidak bisa dipakai untuk STT.' };
   }
   if (po.status !== 'Submitted') {
-    return { ok: false, error: 'Purchase Order belum dipesan (masih Draf / menunggu persetujuan).' };
+    return { ok: false, error: 'Purchase Order belum dipesan (masih Draft / menunggu persetujuan).' };
   }
   if (po.closedAt) return { ok: false, error: 'Purchase Order sudah ditutup, tidak bisa dipakai untuk STT.' };
   return { ok: true };

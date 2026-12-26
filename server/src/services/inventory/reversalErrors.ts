@@ -76,7 +76,7 @@ export function increaseAfterInbound(itemName: string): BusinessError {
 export function needsTrueUp(itemName: string, next: BookState, forEdit = false): BusinessError {
   if (forEdit) {
     return new BusinessError(
-      `Edit ditolak: '${itemName}' sudah sebagian keluar, jadi nilai persediaannya perlu dikoreksi `
+      `Perubahan ditolak: '${itemName}' sudah sebagian keluar, jadi nilai persediaannya perlu dikoreksi `
         + `(stok sesudahnya ${next.stock.toString()}, nilai ${next.value.toFixed(VALUE_DP)}). Koreksi nilai otomatis belum tersedia; hubungi akuntan.`,
       REVERSAL_NEEDS_TRUE_UP,
       409,
@@ -95,7 +95,7 @@ export function residueAtZero(itemName: string, next: BookState, forEdit = false
   const value = next.value.toFixed(VALUE_DP);
   return new BusinessError(
     forEdit
-      ? `Edit ditolak: stok '${itemName}' menjadi 0 tetapi nilai persediaannya masih ${value}, `
+      ? `Perubahan ditolak: stok '${itemName}' menjadi 0 tetapi nilai persediaannya masih ${value}, `
         + 'jadi sisa nilai itu perlu dikoreksi. Koreksi nilai otomatis belum tersedia; hubungi akuntan.'
       : `Pembatalan ditolak: stok '${itemName}' menjadi 0 tetapi nilai persediaannya masih ${value}, `
         + 'jadi sisa nilai itu perlu dikoreksi. Koreksi nilai otomatis belum tersedia; hubungi akuntan.',
@@ -112,14 +112,14 @@ export function residueAtZero(itemName: string, next: BookState, forEdit = false
 export function preBaseline(itemName: string, movement: StockMovement, forEdit = false): BusinessError {
   if (forEdit) {
     return new BusinessError(
-      `Edit ditolak: gerakan stok ${movement.movementNumber} '${itemName}' dicatat sebelum buku nilai dirilis (sudah termasuk nilai awalnya), `
+      `Perubahan ditolak: mutasi stok ${movement.movementNumber} '${itemName}' dicatat sebelum buku nilai dirilis (sudah termasuk nilai awalnya), `
         + 'dan barangnya sudah ikut keluar, jadi koreksi nilainya tidak bisa dihitung otomatis. Minta akuntan membuat jurnal koreksi.',
       TRUE_UP_PRE_BASELINE,
       409,
     );
   }
   return new BusinessError(
-    `Pembatalan ditolak: gerakan stok ${movement.movementNumber} '${itemName}' dicatat sebelum buku nilai dirilis (sudah termasuk nilai awalnya), `
+    `Pembatalan ditolak: mutasi stok ${movement.movementNumber} '${itemName}' dicatat sebelum buku nilai dirilis (sudah termasuk nilai awalnya), `
       + 'dan barangnya sudah ikut keluar, jadi koreksi nilainya tidak bisa dihitung otomatis. Minta akuntan membuat jurnal koreksi.',
     TRUE_UP_PRE_BASELINE,
     409,
@@ -130,14 +130,14 @@ export function preBaseline(itemName: string, movement: StockMovement, forEdit =
 export function unexplained(itemName: string, forEdit = false): BusinessError {
   if (forEdit) {
     return new BusinessError(
-      `Edit ditolak: riwayat gerakan stok '${itemName}' tidak menjelaskan stok dan nilainya saat ini, `
+      `Perubahan ditolak: riwayat mutasi stok '${itemName}' tidak menjelaskan stok dan nilainya saat ini, `
         + 'jadi koreksi nilai tidak bisa dihitung otomatis. Hubungi akuntan.',
       TRUE_UP_UNEXPLAINED,
       409,
     );
   }
   return new BusinessError(
-    `Pembatalan ditolak: riwayat gerakan stok '${itemName}' tidak menjelaskan stok dan nilainya saat ini, `
+    `Pembatalan ditolak: riwayat mutasi stok '${itemName}' tidak menjelaskan stok dan nilainya saat ini, `
       + 'jadi koreksi nilai tidak bisa dihitung otomatis. Hubungi akuntan.',
     TRUE_UP_UNEXPLAINED,
     409,
@@ -148,14 +148,14 @@ export function unexplained(itemName: string, forEdit = false): BusinessError {
 export function pricedPastZero(itemName: string, forEdit = false): BusinessError {
   if (forEdit) {
     return new BusinessError(
-      `Edit ditolak: tanpa gerakan stok ini, barang '${itemName}' yang keluar sesudahnya melebihi stoknya, `
+      `Perubahan ditolak: tanpa mutasi stok ini, barang '${itemName}' yang keluar sesudahnya melebihi stoknya, `
         + 'jadi koreksi nilainya tidak bisa dihitung otomatis. Hubungi akuntan.',
       TRUE_UP_UNEXPLAINED,
       409,
     );
   }
   return new BusinessError(
-    `Pembatalan ditolak: tanpa gerakan stok ini, barang '${itemName}' yang keluar sesudahnya melebihi stoknya, `
+    `Pembatalan ditolak: tanpa mutasi stok ini, barang '${itemName}' yang keluar sesudahnya melebihi stoknya, `
       + 'jadi koreksi nilainya tidak bisa dihitung otomatis. Hubungi akuntan.',
     TRUE_UP_UNEXPLAINED,
     409,

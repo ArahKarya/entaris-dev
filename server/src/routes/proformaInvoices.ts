@@ -182,7 +182,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
       const existing = await tx.proformaInvoice.findUnique({ where: { id: req.params.id as string } });
       if (!existing) throw new BusinessError('Proforma Invoice tidak ditemukan.');
       if (existing.status !== 'Draft') {
-        throw new BusinessError(`Hanya proforma berstatus Draft yang dapat diedit. Status saat ini: ${existing.status}.`);
+        throw new BusinessError(`Hanya proforma berstatus Draft yang dapat diubah. Status saat ini: ${existing.status}.`);
       }
       if (body.partyId !== existing.partyId && (existing.quotationId || existing.salesOrderId)) {
         throw new BusinessError('Customer tidak bisa diganti pada proforma yang berasal dari penawaran / Sales Order.');
@@ -244,7 +244,7 @@ router.patch('/:id/send', async (req, res) => {
       if (pf.items.length === 0) throw new BusinessError('Proforma harus memiliki minimal satu item.');
       const endOfValid = new Date(pf.validUntil);
       endOfValid.setUTCHours(23, 59, 59, 999);
-      if (endOfValid < new Date()) throw new BusinessError('Tanggal berlaku-sampai sudah lewat. Edit dulu sebelum mengirim.');
+      if (endOfValid < new Date()) throw new BusinessError('Tanggal berlaku-sampai sudah lewat. Ubah dulu sebelum mengirim.');
       return tx.proformaInvoice.update({ where: { id: pf.id }, data: { status: 'Sent', sentAt: new Date() } });
     });
     return res.json(result);
@@ -292,7 +292,7 @@ router.get('/:id/convert-payload', async (req, res) => {
   try {
     const pf = await loadOr404(req.params.id as string);
     if (pf.status !== 'Sent') {
-      return res.status(400).json({ error: `Hanya proforma berstatus Sent yang bisa dikonversi. Status saat ini: ${pf.status}.` });
+      return res.status(400).json({ error: `Hanya proforma yang sudah ditandai terkirim yang bisa diubah menjadi Invoice. Status saat ini: ${pf.status}.` });
     }
     const payment = computePaymentInfo(pf.grandTotal, pf.requestedAmount, pf.deposits.map(netDepositPaid));
     return res.json({
@@ -343,14 +343,14 @@ router.post('/:id/link', async (req, res) => {
     const result = await prisma.$transaction(async (tx) => {
       const pf = await tx.proformaInvoice.findUnique({ where: { id: req.params.id as string } });
       if (!pf) throw new BusinessError('Proforma Invoice tidak ditemukan.');
-      if (pf.status !== 'Sent') throw new BusinessError(`Hanya proforma Sent yang bisa di-link ke invoice. Status: ${pf.status}.`);
-      if (pf.salesInvoiceId) throw new BusinessError('Proforma sudah ter-link ke invoice lain.');
+      if (pf.status !== 'Sent') throw new BusinessError(`Hanya proforma yang sudah ditandai terkirim yang bisa ditautkan ke Invoice. Status: ${pf.status}.`);
+      if (pf.salesInvoiceId) throw new BusinessError('Proforma sudah tertaut ke invoice lain.');
       const invoice = await tx.salesInvoice.findUnique({ where: { id: salesInvoiceId } });
       if (!invoice) throw new BusinessError('Sales Invoice tidak ditemukan.');
       if (invoice.status === 'Cancelled') throw new BusinessError('Sales Invoice sudah dibatalkan.');
       if (invoice.partyId !== pf.partyId) throw new BusinessError('Customer pada invoice tidak sama dengan proforma.');
       const taken = await tx.proformaInvoice.findFirst({ where: { salesInvoiceId }, select: { proformaNumber: true } });
-      if (taken) throw new BusinessError(`Invoice ini sudah ter-link ke proforma ${taken.proformaNumber}.`);
+      if (taken) throw new BusinessError(`Invoice ini sudah tertaut ke proforma ${taken.proformaNumber}.`);
       return tx.proformaInvoice.update({
         where: { id: pf.id },
         data: { status: 'Converted', salesInvoiceId, convertedAt: new Date() },
@@ -360,7 +360,7 @@ router.post('/:id/link', async (req, res) => {
     logger.info({ proformaId: req.params.id as string, salesInvoiceId }, 'Proforma linked to sales invoice');
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /proforma-invoices/:id/link', 'Gagal me-link invoice ke proforma.');
+    return handleRouteError(res, error, 'POST /proforma-invoices/:id/link', 'Gagal menautkan Invoice ke proforma.');
   }
 });
 

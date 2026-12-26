@@ -148,7 +148,7 @@ export function overReceiptError(o: ReceiptOverage, poNumber: string): BusinessE
   return new BusinessError(
     `Qty STT untuk '${o.itemName}' melebihi sisa PO ${poNumber}: dipesan ${o.ordered.toString()} ${o.unit}, ` +
       `sudah diterima ${o.receivedBefore.toString()}, sisa ${o.remaining.toString()}, STT ini ${o.incoming.toString()}. ` +
-      'Ubah PO, atau minta pemegang hak Lewati antrian approval menerima dengan alasan.',
+      'Ubah PO, atau minta pemegang hak Lewati antrian persetujuan menerima dengan alasan.',
     GR_OVER_RECEIPT,
   );
 }

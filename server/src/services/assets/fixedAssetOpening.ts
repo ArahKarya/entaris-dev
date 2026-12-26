@@ -63,14 +63,14 @@ export async function resolveOpeningDay(tx: Tx, acquisitionDay: string, alreadyI
   const { day: cutover } = await peekCutoverDate(tx);
   if (acquisitionDay >= cutover) {
     throw new BusinessError(
-      `Tanggal perolehan ${acquisitionDay} tidak sebelum tanggal cut-over ${cutover}, jadi aset ini bukan saldo awal. Buat jurnal perolehannya atau tautkan jurnal pembeliannya.`,
+      `Tanggal perolehan ${acquisitionDay} tidak sebelum tanggal saldo awal ${cutover}, jadi aset ini bukan saldo awal. Buat jurnal perolehannya atau tautkan jurnal pembeliannya.`,
       OPENING_AFTER_CUTOVER,
     );
   }
   const { day, cutoverYearClosed } = await openingDayAfter(tx, cutover);
   if (cutoverYearClosed && !alreadyInGl) {
     throw new BusinessError(
-      `Tahun buku tanggal cut-over ${cutover} sudah ditutup, jadi jurnal saldo awal aset tidak bisa dibuat. Daftarkan aset ini sebagai saldo awal yang sudah ada di buku besar.`,
+      `Tahun buku tanggal saldo awal ${cutover} sudah ditutup, jadi jurnal saldo awal aset tidak bisa dibuat. Daftarkan aset ini sebagai saldo awal yang sudah ada di buku besar.`,
       OPENING_YEAR_CLOSED,
     );
   }
@@ -82,7 +82,7 @@ export async function settleOpeningDay(tx: Tx, day: string, actorId: string): Pr
   const settled = await assetOpeningDay(tx, actorId);
   if (settled.day === day) return;
   throw new BusinessError(
-    `Tanggal cut-over berubah menjadi ${settled.day} saat saldo awal diproses. Ulangi penyimpanan.`,
+    `Tanggal saldo awal berubah menjadi ${settled.day} saat saldo awal diproses. Ulangi penyimpanan.`,
     OPENING_DATE_MISMATCH,
   );
 }
@@ -271,7 +271,7 @@ const spanOf = (rows: readonly MonthlyScheduleRow[]) =>
 export function newJournalTooEarlyError(closed: readonly MonthlyScheduleRow[]): BusinessError {
   const { count, from, to, total } = spanOf(closed);
   return new BusinessError(
-    `${count} bulan penyusutan aset ini (${from} s.d. ${to}, Rp ${total}) ada sebelum tanggal cut-over, jadi aset ini tidak bisa didaftarkan dengan jurnal perolehan baru. Daftarkan sebagai saldo awal, atau tautkan jurnal pembeliannya bila sudah ada di buku besar.`,
+    `${count} bulan penyusutan aset ini (${from} s.d. ${to}, Rp ${total}) ada sebelum tanggal saldo awal, jadi aset ini tidak bisa didaftarkan dengan jurnal perolehan baru. Daftarkan sebagai saldo awal, atau tautkan jurnal pembeliannya bila sudah ada di buku besar.`,
     ACQUISITION_BEFORE_CUTOVER,
   );
 }
@@ -279,7 +279,7 @@ export function newJournalTooEarlyError(closed: readonly MonthlyScheduleRow[]): 
 export function undecidedMonthsError(closed: readonly MonthlyScheduleRow[]): BusinessError {
   const { count, from, to, total } = spanOf(closed);
   return new BusinessError(
-    `${count} bulan penyusutan aset ini (${from} s.d. ${to}, Rp ${total}) ada di tahun buku tertutup atau sebelum tanggal cut-over. Tentukan apakah bulan itu sudah dibebankan di buku besar, atau belum dan perlu disusulkan.`,
+    `${count} bulan penyusutan aset ini (${from} s.d. ${to}, Rp ${total}) ada di tahun buku tertutup atau sebelum tanggal saldo awal. Tentukan apakah bulan itu sudah dibebankan di buku besar, atau belum dan perlu disusulkan.`,
     CLOSED_MONTHS_UNDECIDED,
     409,
   );

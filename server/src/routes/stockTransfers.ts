@@ -107,7 +107,7 @@ router.patch('/:id', async (req: AuthRequest, res) => {
     const existing = await prisma.stockTransfer.findUnique({ where: { id: req.params.id as string } });
     if (!existing) return res.status(404).json({ error: 'Transfer tidak ditemukan.' });
     if (existing.status !== 'Submitted') {
-      return res.status(400).json({ error: 'Hanya transfer status Submitted yang bisa diedit.' });
+      return res.status(400).json({ error: 'Hanya transfer yang sudah diposting yang bisa diubah.' });
     }
     const updated = await prisma.stockTransfer.update({
       where: { id: req.params.id as string },
@@ -121,7 +121,7 @@ router.patch('/:id', async (req: AuthRequest, res) => {
     });
     return res.json(updated);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /stock-transfers/:id', 'Gagal edit transfer.');
+    return handleRouteError(res, error, 'PATCH /stock-transfers/:id', 'Gagal mengubah transfer.');
   }
 });
 
@@ -134,7 +134,7 @@ router.post('/:id/mark-printed', async (req: AuthRequest, res) => {
     });
     return res.json(updated);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /stock-transfers/:id/mark-printed', 'Gagal update timestamp print.');
+    return handleRouteError(res, error, 'POST /stock-transfers/:id/mark-printed', 'Gagal mengubah timestamp print.');
   }
 });
 
@@ -143,7 +143,7 @@ const CancelTransferSchema = z.object({
   allowNegativeStock: z.boolean().optional().default(false),
   negativeStockReason: z.string().max(500).nullable().optional(),
 }).refine((d) => !d.allowNegativeStock || (d.negativeStockReason?.trim().length ?? 0) >= 10, {
-  message: 'Alasan bypass stok minus wajib diisi (minimal 10 karakter).',
+  message: 'Alasan stok minus wajib diisi (minimal 10 karakter).',
   path: ['negativeStockReason'],
 });
 
@@ -152,7 +152,7 @@ router.patch('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, r
   const body = validateBody(CancelTransferSchema, req.body ?? {}, res);
   if (!body) return;
   if (body.allowNegativeStock && !(await hasCap(req.user!.role, 'inventory.negative_stock'))) {
-    return res.status(403).json({ error: 'Hanya Admin yang dapat bypass validasi stok.' });
+    return res.status(403).json({ error: 'Hanya Admin yang dapat mengizinkan stok minus.' });
   }
   try {
     const result = await prisma.$transaction(

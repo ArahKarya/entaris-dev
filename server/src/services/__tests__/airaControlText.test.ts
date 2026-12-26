@@ -87,13 +87,13 @@ describe('controlLines', () => {
   it('destination account of a payment request: only a change is a line', () => {
     const request = (bankAccountNo: string | null, purpose = 'x') => ({ bankName: 'BCA', bankAccountHolder: 'Sari', bankAccountNo, purpose });
     expect(text('payreq_update', request('1112223334'), request('1112223334', 'lain'))).toBeUndefined();
-    expect(text('payreq_update', request('1112223334'), request('5556667778'), { docNumber: 'PR-2633-1' })).toBe('rekening tujuan pengajuan dana PR-2633-1: 1112223334 menjadi 5556667778, periksa teksnya di pengajuannya');
+    expect(text('payreq_update', request('1112223334'), request('5556667778'), { docNumber: 'PR-2633-1' })).toBe('rekening tujuan Pengajuan Pembayaran PR-2633-1: 1112223334 menjadi 5556667778, periksa teksnya di pengajuannya');
     expect(controlLines('payreq_update', undefined, {})[0].text).toContain('tidak tercatat di jejak audit');
     // The old number moved to the bank name, the new one written in pieces.
     expect(text('payreq_update', request('1112223334'), { ...request('98/76/54/32/10'), bankName: 'BCA 1112223334' }, { docNumber: 'PR-1' }))
-      .toBe('rekening tujuan pengajuan dana PR-1: 1112223334 menjadi 9876543210, ada angka di nama bank atau pemilik, periksa teksnya di pengajuannya');
+      .toBe('rekening tujuan Pengajuan Pembayaran PR-1: 1112223334 menjadi 9876543210, ada angka di nama bank atau pemilik, periksa teksnya di pengajuannya');
     expect(text('payreq_update', request('1112223334'), { ...request('1112223334'), bankAccountHolder: 'Budi' }, { docNumber: 'PR-1' }))
-      .toBe('rekening tujuan pengajuan dana PR-1: nama bank atau pemilik diubah, nomornya tetap (1112223334), periksa teksnya di pengajuannya');
+      .toBe('rekening tujuan Pengajuan Pembayaran PR-1: nama bank atau pemilik diubah, nomornya tetap (1112223334), periksa teksnya di pengajuannya');
   });
 
   it('fiscal year, system accounts and approval rules', () => {

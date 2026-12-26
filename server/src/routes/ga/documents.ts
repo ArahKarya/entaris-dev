@@ -225,7 +225,7 @@ router.post('/', async (req: AuthRequest, res) => {
       let code = input.code?.trim() ?? '';
       if (!code) {
         const prefix = await resolveDocCodePrefix(tx, input.typeId);
-        if (!prefix) throw new BusinessError('Tipe dokumen tidak ditemukan untuk auto-generate kode.');
+        if (!prefix) throw new BusinessError('Jenis dokumen tidak ditemukan, jadi kode tidak bisa dibuat otomatis.');
         code = await nextDocCodeInTx(tx, prefix);
       }
       return tx.gaDocument.create({

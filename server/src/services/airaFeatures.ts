@@ -19,9 +19,9 @@ export const FEATURE_GAPS = {
   restore_belum_selesai: 'pengamanan sesudah pemulihan backup belum selesai; mulai ulang aplikasi',
   alamat_https: 'alamat publik https belum diisi (PUBLIC_BASE_URL)',
   kunci_rahasia: 'MCP_SECRET_KEY belum diisi',
-  tanggal_cut_over: 'belum ada tanggal cut-over saldo awal',
-  tahun_buku: 'tahun buku tanggal cut-over tidak terbuka',
-  bulan_terkunci: 'bulan tanggal cut-over sudah dikunci',
+  tanggal_cut_over: 'belum ada tanggal saldo awal',
+  tahun_buku: 'tahun buku tanggal saldo awal tidak terbuka',
+  bulan_terkunci: 'bulan tanggal saldo awal sudah dikunci',
 } as const;
 export type FeatureGap = keyof typeof FEATURE_GAPS;
 

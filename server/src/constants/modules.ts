@@ -13,24 +13,24 @@ export interface ModuleDef {
 }
 
 export const MODULES: ModuleDef[] = [
-  { key: 'sales_order', label: 'Pesanan Penjualan (SO)', group: 'Penjualan' },
-  { key: 'delivery_order', label: 'Surat Jalan (DO)', group: 'Penjualan' },
+  { key: 'sales_order', label: 'Sales Order', group: 'Penjualan' },
+  { key: 'delivery_order', label: 'Surat Jalan', group: 'Penjualan' },
   { key: 'sales_invoice', label: 'Invoice Penjualan', group: 'Penjualan' },
-  { key: 'quotation', label: 'Penawaran & Inquiry', group: 'Penjualan' },
+  { key: 'quotation', label: 'Penawaran & Pertanyaan Customer', group: 'Penjualan' },
   { key: 'proforma_invoice', label: 'Proforma Invoice', group: 'Penjualan' },
   { key: 'crm', label: 'CRM (Tindak Lanjut, Kontak, Aktivitas)', group: 'Penjualan' },
   { key: 'sales_return', label: 'Retur Penjualan', group: 'Penjualan' },
-  { key: 'customer_deposit', label: 'Uang Muka Pelanggan', group: 'Penjualan' },
-  { key: 'purchase_order', label: 'Pesanan Pembelian (PO)', group: 'Pembelian' },
-  { key: 'goods_receipt', label: 'Penerimaan Barang (BPB/STT)', group: 'Pembelian' },
+  { key: 'customer_deposit', label: 'Uang Muka Customer', group: 'Penjualan' },
+  { key: 'purchase_order', label: 'Purchase Order', group: 'Pembelian' },
+  { key: 'goods_receipt', label: 'Penerimaan Barang (STT)', group: 'Pembelian' },
   { key: 'purchase_invoice', label: 'Invoice Pembelian', group: 'Pembelian' },
   { key: 'purchase_return', label: 'Retur Pembelian', group: 'Pembelian' },
-  { key: 'vendor_deposit', label: 'Uang Muka Vendor', group: 'Pembelian' },
+  { key: 'vendor_deposit', label: 'Uang Muka Supplier', group: 'Pembelian' },
   { key: 'inventory', label: 'Stok & Gudang', group: 'Stok & Produksi' },
   { key: 'stock_transfer', label: 'Transfer Stok', group: 'Stok & Produksi' },
   { key: 'stock_opname', label: 'Stok Opname', group: 'Stok & Produksi' },
   // Fills in count drafts only; posting stays with stock_opname (owner decision UI/UX 32, routes/stockOpnameGate.ts).
-  { key: 'stock_opname_draft', label: 'Draf Stok Opname (tanpa posting)', group: 'Stok & Produksi' },
+  { key: 'stock_opname_draft', label: 'Draft Stok Opname (tanpa posting)', group: 'Stok & Produksi' },
   { key: 'production', label: 'Produksi', group: 'Stok & Produksi' },
   { key: 'warehouse', label: 'Daftar Gudang', group: 'Stok & Produksi' },
   { key: 'payment', label: 'Transaksi Bank/Kas', group: 'Bank & Kas' },
@@ -40,23 +40,23 @@ export const MODULES: ModuleDef[] = [
   // Verifikasi & pembayaran Pengajuan Pembayaran (Keuangan). Membuat/melihat pengajuan
   // sendiri & persetujuan atasan TIDAK butuh izin modul ini (semua user login).
   { key: 'payment_request', label: 'Pengajuan Pembayaran (Keuangan)', group: 'Bank & Kas' },
-  { key: 'coa', label: 'Bagan Akun (COA)', group: 'Akuntansi' },
+  { key: 'coa', label: 'Bagan Akun', group: 'Akuntansi' },
   { key: 'journal', label: 'Buku Besar / Jurnal', group: 'Akuntansi' },
   { key: 'fixed_assets', label: 'Aset Tetap', group: 'Akuntansi' },
-  { key: 'approvals', label: 'Approval (pengajuan)', group: 'Akuntansi' },
+  { key: 'approvals', label: 'Persetujuan', group: 'Akuntansi' },
   { key: 'ga_assets', label: 'Aset', group: 'EAM · Manajemen Aset' },
   { key: 'ga_vehicle', label: 'Kendaraan', group: 'EAM · Manajemen Aset' },
   { key: 'ga_building', label: 'Gedung & Sewa', group: 'EAM · Manajemen Aset' },
-  { key: 'ga_equipment', label: 'Equipment & Kalibrasi', group: 'EAM · Manajemen Aset' },
+  { key: 'ga_equipment', label: 'Peralatan & Kalibrasi', group: 'EAM · Manajemen Aset' },
   { key: 'ga_maintenance', label: 'Maintenance & Work Order', group: 'EAM · Manajemen Aset' },
-  { key: 'ga_material_request', label: 'Permintaan Barang (MR)', group: 'EAM · Manajemen Aset' },
+  { key: 'ga_material_request', label: 'Permintaan Barang', group: 'EAM · Manajemen Aset' },
   { key: 'ga_inventory', label: 'Inventaris (Sparepart/ATK)', group: 'EAM · Manajemen Aset' },
   { key: 'ga_documents', label: 'Dokumen Legal & Sertifikat', group: 'EAM · Manajemen Aset' },
   { key: 'ga_master', label: 'Master Data EAM', group: 'EAM · Manajemen Aset' },
   { key: 'reports', label: 'Laporan', group: 'Laporan' },
-  { key: 'parties', label: 'Pelanggan & Vendor', group: 'Master Data' },
+  { key: 'parties', label: 'Customer & Supplier', group: 'Master Data' },
   { key: 'settings', label: 'Pengaturan', group: 'Sistem' },
-  { key: 'users', label: 'Manajemen User', group: 'Sistem' },
+  { key: 'users', label: 'Manajemen Pengguna', group: 'Sistem' },
   { key: 'audit', label: 'Jejak Audit & Sistem', group: 'Sistem' },];
 
 export const MODULE_KEYS = MODULES.map((m) => m.key);
@@ -68,25 +68,25 @@ export interface CapabilityDef {
 }
 
 export const CAPABILITIES: CapabilityDef[] = [
-  { key: 'doc.cancel', label: 'Batalkan / finalisasi dokumen (cancel, hapus posting, finalize opname, tutup buku)' },
-  { key: 'approval.decide', label: 'Putuskan pengajuan orang lain (setujui/tolak/minta revisi), sesuai peran penyetuju di aturan approval' },
+  { key: 'doc.cancel', label: 'Batalkan / finalisasi dokumen (batal, hapus posting, selesaikan stok opname, tutup buku)' },
+  { key: 'approval.decide', label: 'Putuskan pengajuan orang lain (setujui/tolak/minta revisi), sesuai peran penyetuju di aturan persetujuan' },
   // Default Admin only, like period.lock (E7-R2, owner decision step 8 #26): not in DEFAULT_CAPS and no
   // BACKFILL_CAPS entry, so a custom role that managed rules through approval.decide loses it.
-  { key: 'approval.manage_rules', label: 'Kelola aturan approval (tipe dokumen, nilai minimum, peran penyetuju)' },
-  { key: 'approval.bypass', label: 'Lewati antrian approval (pengajuan langsung diproses)' },
+  { key: 'approval.manage_rules', label: 'Kelola aturan persetujuan (tipe dokumen, nilai minimum, peran penyetuju)' },
+  { key: 'approval.bypass', label: 'Lewati antrian persetujuan (pengajuan langsung diproses)' },
   { key: 'approval.view_all', label: 'Lihat semua pengajuan (bukan hanya milik sendiri)' },
-  { key: 'inventory.negative_stock', label: 'Bypass validasi stok minus' },
-  { key: 'rbac.manage', label: 'Kelola Role & Hak Akses' },
+  { key: 'inventory.negative_stock', label: 'Mengizinkan stok minus' },
+  { key: 'rbac.manage', label: 'Kelola Peran & Hak Akses' },
   // Default Admin only (super-admin): not in DEFAULT_CAPS and no BACKFILL_CAPS entry. An Admin can grant it per role.
   { key: 'period.lock', label: 'Kunci / buka kunci periode bulanan' },
   // Default Admin only, like period.lock (owner decision step 4 #1). Deposit, project guarantee and
   // employee register accounts stay closed to manual journals even with this right
   // (services/ledger/accountGuard.ts manualJournalRule, owner decision step 10 #14).
-  { key: 'journal.control', label: 'Jurnal manual ke akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih, aset tetap, akumulasi penyusutan)' },
+  { key: 'journal.control', label: 'Jurnal manual ke akun kontrol (piutang, utang, persediaan, PPN, utang belum ditagih, aset tetap, akumulasi penyusutan)' },
   // Default Admin only, like period.lock (owner decision step 6 #12): cost lines of a production run
   // without a master standard (services/production/productionCostContext.ts resolveConversionCosts),
   // and creating or changing a master standard (routes/inventory/productionCostStandards.ts).
-  { key: 'production.cost_adhoc', label: 'Biaya produksi ad-hoc (baris biaya tanpa standar biaya; buat/ubah standar biaya)' },
+  { key: 'production.cost_adhoc', label: 'Biaya produksi di luar standar (baris biaya tanpa standar; buat atau ubah standar biaya)' },
   // Default Admin only, like period.lock (owner decision step 6 #13): a production run's HPP set by hand
   // or a main output price typed, both at most the computed cost (services/production/productionCostContext.ts).
   { key: 'production.hpp_override', label: 'Ubah HPP produksi (HPP manual atau harga hasil diketik, paling tinggi sebesar hitungan sistem)' },
@@ -109,7 +109,7 @@ export interface BuiltinRoleDef {
 export const BUILTIN_ROLES: BuiltinRoleDef[] = [
   { key: 'Admin', name: 'Admin', description: 'Akses penuh sistem (super-admin, tidak bisa dibatasi).', isSuperAdmin: true },
   { key: 'Accountant', name: 'Akuntan / Keuangan', description: 'Operasional keuangan, penjualan, pembelian, stok.', isSuperAdmin: false },
-  { key: 'StaffProduksi', name: 'Staff Produksi', description: 'Operasional pembelian, stok, produksi, surat jalan.', isSuperAdmin: false },
+  { key: 'StaffProduksi', name: 'Staf Produksi', description: 'Operasional pembelian, stok, produksi, surat jalan.', isSuperAdmin: false },
   { key: 'Viewer', name: 'Viewer', description: 'Hanya melihat (read-only).', isSuperAdmin: false },
 ];
 

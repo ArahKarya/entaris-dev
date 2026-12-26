@@ -38,7 +38,7 @@ router.get('/', async (req, res) => {
 
     return res.json({ data: entries });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /cogs-backfill', 'Gagal mengambil daftar COGS backfill.');
+    return handleRouteError(res, error, 'GET /cogs-backfill', 'Gagal mengambil daftar HPP yang menunggu.');
   }
 });
 
@@ -81,7 +81,7 @@ router.get('/summary', async (_req, res) => {
 
     return res.json({ pendingCount, totalPendingValue, breakdown });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /cogs-backfill/summary', 'Gagal mengambil ringkasan COGS backfill.');
+    return handleRouteError(res, error, 'GET /cogs-backfill/summary', 'Gagal mengambil ringkasan HPP yang menunggu.');
   }
 });
 

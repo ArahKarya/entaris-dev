@@ -359,7 +359,7 @@ d('production run cancel claim and run lock (committed fixtures)', () => {
       );
       expect(r.waited).toBe(true);
       expect(reasonOf(r.first)).toBe('ok');
-      expect(reasonOf(r.second)).toBe('Proses produksi yang sudah dibatalkan tidak bisa diedit.');
+      expect(reasonOf(r.second)).toBe('Proses produksi yang sudah dibatalkan tidak bisa diubah.');
       const db = prisma as unknown as Tx;
       expect(await stockAt(db, f.gkp, f.wh)).toBe(1000);
       expect(await stockAt(db, f.beras, f.wh)).toBe(0);

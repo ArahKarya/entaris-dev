@@ -66,7 +66,7 @@ router.get('/po-outstanding', async (req, res) => {
     });
     return res.json(buildPoOutstanding(pos, businessToday(now)));
   } catch (error) {
-    return handleRouteError(res, error, 'GET /reports/po-outstanding', 'Gagal mengambil laporan PO outstanding.');
+    return handleRouteError(res, error, 'GET /reports/po-outstanding', 'Gagal mengambil laporan PO Outstanding.');
   }
 });
 

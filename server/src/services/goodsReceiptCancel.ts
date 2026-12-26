@@ -70,7 +70,7 @@ export async function cancelGoodsReceiptInTx(
 
   if (stt.isLegacyBackfill) {
     throw new BusinessError(
-      'STT ini adalah backfill otomatis dari PI lama. Untuk membatalkan, batalkan invoice pembelian asal.',
+      'STT ini dibuat otomatis dari Invoice Pembelian lama. Untuk membatalkannya, batalkan Invoice Pembelian asalnya.',
     );
   }
 
@@ -84,7 +84,7 @@ export async function cancelGoodsReceiptInTx(
     }
     if (invoice.status === 'Submitted') {
       throw new BusinessError(
-        `STT ${stt.sttNumber} terkait invoice ${invoice.invoiceNumber} (Submitted, belum dibayar). ` +
+        `STT ${stt.sttNumber} terkait invoice ${invoice.invoiceNumber} (belum dibayar). ` +
           'Batalkan invoice tersebut dulu.',
       );
     }

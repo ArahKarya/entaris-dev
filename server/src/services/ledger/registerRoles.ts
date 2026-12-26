@@ -38,7 +38,7 @@ export const ASSET_REGISTER_ROLES = ['FIXED_ASSET', 'ACCUM_DEPRECIATION'] as con
 export const REGISTER_HINTS: Readonly<Record<RegisterAccountRole, string>> = {
   FIXED_ASSET: 'Akun aset tetap hanya lewat modul Aset Tetap.',
   ACCUM_DEPRECIATION: 'Penyusutan hanya lewat modul Aset Tetap.',
-  PROJECT_GUARANTEE: 'Setoran dan settlement jaminan hanya lewat modul Uang Jaminan Proyek.',
-  EMPLOYEE_ADVANCE: 'Uang muka karyawan hanya lewat Pengajuan Dana, baris kasbon Buku Kas, atau saldo awal per karyawan.',
-  EMPLOYEE_REIMBURSE_PAYABLE: 'Hutang reimburse karyawan hanya lewat Pengajuan Dana.',
+  PROJECT_GUARANTEE: 'Setoran dan penyelesaian jaminan hanya lewat modul Uang Jaminan Proyek.',
+  EMPLOYEE_ADVANCE: 'Uang muka karyawan hanya lewat Pengajuan Pembayaran, baris kasbon Buku Kas, atau saldo awal per karyawan.',
+  EMPLOYEE_REIMBURSE_PAYABLE: 'Utang reimburse karyawan hanya lewat Pengajuan Pembayaran.',
 };

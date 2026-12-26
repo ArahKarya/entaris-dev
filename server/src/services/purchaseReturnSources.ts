@@ -226,7 +226,7 @@ export async function loadReceiptSource(
     throw new BusinessError(`STT ${stt.sttNumber} berisi barang titipan Customer, bukan pembelian, jadi tidak bisa diretur ke Supplier.`, PURCHASE_RETURN_CUSTOMER_OWNED);
   }
   if (stt.isLegacyBackfill) {
-    throw new BusinessError(`STT ${stt.sttNumber} adalah backfill otomatis dari Invoice lama. Buat returnya dari Invoice tersebut.`, PURCHASE_RETURN_LEGACY_RECEIPT);
+    throw new BusinessError(`STT ${stt.sttNumber} dibuat otomatis dari Invoice lama. Buat returnya dari Invoice tersebut.`, PURCHASE_RETURN_LEGACY_RECEIPT);
   }
   const reversed = await accrualReversedOf(tx, stt.items.map((l) => l.id));
   const lines = items.map((input, n) => {

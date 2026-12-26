@@ -10,7 +10,7 @@ const DOCUMENT_TYPES = [
 
 describe('documentMovementLockMessage', () => {
   it.each(DOCUMENT_TYPES)('locks %s movements that name their document, for edit and cancel', (type) => {
-    expect(documentMovementLockMessage(mov(type, 'doc-1'), 'edit')).toMatch(/tidak dapat diedit per baris/);
+    expect(documentMovementLockMessage(mov(type, 'doc-1'), 'edit')).toMatch(/tidak dapat diubah per baris/);
     expect(documentMovementLockMessage(mov(type, 'doc-1'), 'cancel')).toMatch(/tidak dapat dibatalkan per baris/);
   });
 

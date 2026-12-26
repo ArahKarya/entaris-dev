@@ -116,7 +116,7 @@ router.get('/me', authMiddleware, async (req: AuthRequest, res) => {
       select: { id: true, username: true, fullName: true, role: true, isActive: true, language: true },
     });
     if (!user || !user.isActive) {
-      return res.status(401).json({ error: 'User tidak ditemukan atau tidak aktif.' });
+      return res.status(401).json({ error: 'Pengguna tidak ditemukan atau tidak aktif.' });
     }
     const [access, companyLanguage] = await Promise.all([
       getEffectiveForClient(user.role),
@@ -135,7 +135,7 @@ router.get('/me', authMiddleware, async (req: AuthRequest, res) => {
     });
   } catch (error) {
     logger.error({ error }, 'GET /auth/me error');
-    return res.status(500).json({ error: 'Gagal mengambil data user.' });
+    return res.status(500).json({ error: 'Gagal mengambil data pengguna.' });
   }
 });
 

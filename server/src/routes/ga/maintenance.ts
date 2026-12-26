@@ -229,7 +229,7 @@ router.put('/schedules/:id', async (req: AuthRequest, res) => {
     });
     return res.json({ id: updated.id });
   } catch (error) {
-    return handleRouteError(res, error, 'PUT /ga/maintenance/schedules/:id', 'Gagal update jadwal maintenance.');
+    return handleRouteError(res, error, 'PUT /ga/maintenance/schedules/:id', 'Gagal mengubah jadwal maintenance.');
   }
 });
 
@@ -603,7 +603,7 @@ router.patch('/work-orders/:id/cancel', async (req: AuthRequest, res) => {
     });
     if (!wo) throw new BusinessError('Work order tidak ditemukan.');
     if (['DONE', 'CLOSED', 'CANCELLED'].includes(wo.status)) {
-      throw new BusinessError(`Tidak bisa cancel dari status ${wo.status}.`);
+      throw new BusinessError(`Tidak bisa membatalkan dari status ${wo.status}.`);
     }
 
     const updated = await prisma.gaWorkOrder.update({
@@ -647,7 +647,7 @@ router.post('/work-orders/:id/photos', upload.single('photo'), async (req: AuthR
 
     const uid = req.user!.userId;
     if (wo.reportedById !== uid && wo.assignedToId !== uid) {
-      return res.status(403).json({ error: 'Hanya pelapor atau teknisi yang bisa upload foto.' });
+      return res.status(403).json({ error: 'Hanya pelapor atau teknisi yang bisa mengunggah foto.' });
     }
 
     await fs.mkdir(WO_PHOTOS_DIR, { recursive: true });
@@ -665,7 +665,7 @@ router.post('/work-orders/:id/photos', upload.single('photo'), async (req: AuthR
     });
     return res.status(201).json(photo);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /ga/maintenance/work-orders/:id/photos', 'Gagal upload foto.');
+    return handleRouteError(res, error, 'POST /ga/maintenance/work-orders/:id/photos', 'Gagal mengunggah foto.');
   }
 });
 

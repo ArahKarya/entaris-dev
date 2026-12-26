@@ -253,7 +253,7 @@ router.put('/:id', async (req, res) => {
     logger.error({ error }, 'PUT /coa/:id error');
     if (error.code === 'P2025') return res.status(404).json({ error: 'Akun tidak ditemukan.' });
     if (error.code === 'P2002') return res.status(409).json({ error: 'Nomor akun sudah digunakan.' });
-    return res.status(500).json({ error: 'Gagal mengupdate akun.' });
+    return res.status(500).json({ error: 'Gagal mengubah akun.' });
   }
 });
 

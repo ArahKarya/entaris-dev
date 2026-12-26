@@ -246,7 +246,7 @@ const VEHICLE_INSPECTION_CATEGORIES = [
       { key: 'wiper', label: 'Wiper' },
       { key: 'ac', label: 'AC' },
       { key: 'body_cat', label: 'Body / Cat' },
-      { key: 'dashboard_indikator', label: 'Dashboard / Indikator' },
+      { key: 'dashboard_indikator', label: 'Dasbor / Indikator' },
     ],
   },
 ] as const;
@@ -301,6 +301,8 @@ const VehicleIncidentSchema = z.object({
 const VehicleIncidentUpdateSchema = VehicleIncidentSchema.partial().extend({ status: z.enum(VEHICLE_INCIDENT_STATUSES).optional() });
 
 // Tire & Oil schemas
+/** A tyre position in words: DEPAN_KIRI is "depan kiri". */
+const positionText = (code: string): string => code.toLowerCase().replace(/_/g, ' ');
 const TIRE_POSITIONS = [
   'DEPAN_KIRI', 'DEPAN_KANAN', 'BELAKANG_KIRI', 'BELAKANG_KANAN',
   'BELAKANG_KIRI_DALAM', 'BELAKANG_KIRI_LUAR', 'BELAKANG_KANAN_DALAM', 'BELAKANG_KANAN_LUAR', 'CADANGAN',
@@ -495,7 +497,7 @@ router.patch('/assets/:id/services/:sid', async (req, res) => {
     );
     return res.json({ ...log, ...odometerChangeReply(odometer) });
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/services/:sid', 'Gagal update service log.');
+    return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/services/:sid', 'Gagal mengubah service log.');
   }
 });
 
@@ -588,7 +590,7 @@ router.patch('/service-requests/:id/approve', humanOnlyWhen('putusan_oleh_orang'
     if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/vehicle/service-requests/:id/approve', 'Gagal approve.');
+    return handleRouteError(res, error, 'PATCH /ga/vehicle/service-requests/:id/approve', 'Gagal menyetujui.');
   }
 });
 
@@ -603,7 +605,7 @@ router.patch('/service-requests/:id/reject', humanOnlyWhen('putusan_oleh_orang')
     if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/vehicle/service-requests/:id/reject', 'Gagal reject.');
+    return handleRouteError(res, error, 'PATCH /ga/vehicle/service-requests/:id/reject', 'Gagal menolak.');
   }
 });
 
@@ -614,7 +616,7 @@ router.patch('/service-requests/:id/cancel', async (req: AuthRequest, res) => {
     if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/vehicle/service-requests/:id/cancel', 'Gagal cancel.');
+    return handleRouteError(res, error, 'PATCH /ga/vehicle/service-requests/:id/cancel', 'Gagal membatalkan.');
   }
 });
 
@@ -638,7 +640,7 @@ router.patch('/assets/:id/driver', async (req: AuthRequest, res) => {
     }
     return res.json({ id: updated.id, picUserId: updated.picUserId, picName });
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/driver', 'Gagal menugaskan driver.');
+    return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/driver', 'Gagal menugaskan sopir.');
   }
 });
 
@@ -695,7 +697,7 @@ router.patch('/assets/:id/taxes/:tid', async (req, res) => {
     if (!updated) return res.status(404).json({ error: 'Data pajak tidak ditemukan.' });
     return res.json(updated);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/taxes/:tid', 'Gagal update data pajak.');
+    return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/taxes/:tid', 'Gagal mengubah data pajak.');
   }
 });
 
@@ -789,7 +791,7 @@ router.patch('/tax-requests/:id/approve', humanOnlyWhen('putusan_oleh_orang'), a
     if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/vehicle/tax-requests/:id/approve', 'Gagal approve pengajuan pajak.');
+    return handleRouteError(res, error, 'PATCH /ga/vehicle/tax-requests/:id/approve', 'Gagal menyetujui pengajuan pajak.');
   }
 });
 
@@ -804,7 +806,7 @@ router.patch('/tax-requests/:id/reject', humanOnlyWhen('putusan_oleh_orang'), as
     if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/vehicle/tax-requests/:id/reject', 'Gagal reject pengajuan pajak.');
+    return handleRouteError(res, error, 'PATCH /ga/vehicle/tax-requests/:id/reject', 'Gagal menolak pengajuan pajak.');
   }
 });
 
@@ -814,7 +816,7 @@ router.patch('/tax-requests/:id/cancel', async (req: AuthRequest, res) => {
     if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/vehicle/tax-requests/:id/cancel', 'Gagal cancel pengajuan pajak.');
+    return handleRouteError(res, error, 'PATCH /ga/vehicle/tax-requests/:id/cancel', 'Gagal membatalkan pengajuan pajak.');
   }
 });
 
@@ -885,7 +887,7 @@ router.patch('/assets/:id/insurances/:iid', async (req, res) => {
     const updated = await prisma.gaVehicleInsurance.update({ where: { id: String(req.params.iid) }, data });
     return res.json(updated);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/insurances/:iid', 'Gagal update data asuransi.');
+    return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/insurances/:iid', 'Gagal mengubah data asuransi.');
   }
 });
 
@@ -1069,7 +1071,7 @@ router.post('/assets/:id/inspections/:iid/photos', inspectionPhotoUpload.single(
     });
     return res.status(201).json(photo);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /ga/vehicle/assets/:id/inspections/:iid/photos', 'Gagal upload foto inspeksi.');
+    return handleRouteError(res, error, 'POST /ga/vehicle/assets/:id/inspections/:iid/photos', 'Gagal mengunggah foto inspeksi.');
   }
 });
 
@@ -1173,7 +1175,7 @@ router.patch('/assets/:id/incidents/:iid', async (req, res) => {
     const updated = await prisma.gaVehicleIncident.update({ where: { id: String(req.params.iid) }, data });
     return res.json(updated);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/incidents/:iid', 'Gagal update data insiden.');
+    return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/incidents/:iid', 'Gagal mengubah data insiden.');
   }
 });
 
@@ -1212,7 +1214,7 @@ router.post('/assets/:id/tires', async (req: AuthRequest, res) => {
       });
       if (existing) {
         return res.status(400).json({
-          error: `Posisi ${input.position} sudah diisi oleh ban aktif (SN: ${existing.serialNumber}). Ganti status ban lama terlebih dahulu.`,
+          error: `Posisi ${positionText(input.position)} sudah diisi oleh ban aktif (SN: ${existing.serialNumber}). Ganti status ban lama terlebih dahulu.`,
         });
       }
     }
@@ -1258,7 +1260,7 @@ router.patch('/assets/:id/tires/:tid', async (req, res) => {
         });
         if (existing) {
           return res.status(400).json({
-            error: `Posisi ${targetPos} sudah diisi oleh ban aktif lain (SN: ${existing.serialNumber}).`,
+            error: `Posisi ${positionText(targetPos)} sudah diisi oleh ban aktif lain (SN: ${existing.serialNumber}).`,
           });
         }
       }
@@ -1278,7 +1280,7 @@ router.patch('/assets/:id/tires/:tid', async (req, res) => {
     const updated = await prisma.gaVehicleTire.update({ where: { id: tireId }, data });
     return res.json(updated);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/tires/:tid', 'Gagal update data ban.');
+    return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/tires/:tid', 'Gagal mengubah data ban.');
   }
 });
 

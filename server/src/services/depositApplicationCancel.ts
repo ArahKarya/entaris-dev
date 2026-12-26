@@ -17,7 +17,7 @@ type JournalWithItems = Prisma.JournalEntryGetPayload<{ include: { items: true }
 export const DEPOSIT_APPLICATION_JOURNAL_CANCELLED = 'DEPOSIT_APPLICATION_JOURNAL_CANCELLED';
 
 export const DEPOSIT_APPLICATION_JOURNAL_CANCELLED_MESSAGE =
-  'Jurnal aplikasi uang muka ini sudah dibatalkan di luar modul Uang Muka. Saat itu hanya jurnal dan saldo uang muka mitra yang dibalik; outstanding invoice dan aplikasi ini tidak dipulihkan. Aplikasi tidak dibatalkan lagi agar saldo uang muka tidak dibalik dua kali; minta akuntan mengoreksi outstanding invoice.';
+  'Jurnal aplikasi uang muka ini sudah dibatalkan di luar modul Uang Muka. Saat itu hanya jurnal dan saldo uang muka mitra yang dibalik; sisa tagihan Invoice dan aplikasi ini tidak dipulihkan. Aplikasi tidak dibatalkan lagi agar saldo uang muka tidak dibalik dua kali; minta akuntan mengoreksi sisa tagihan Invoice.';
 
 /**
  * Voids the application journal (PERIOD_CLOSED when its year is closed). Throws

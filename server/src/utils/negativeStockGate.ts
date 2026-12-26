@@ -9,7 +9,7 @@ export const NEGATIVE_STOCK_CAP = 'inventory.negative_stock';
 /** Error code of the 403 below, so clients and AIRA can tell it from other refusals. */
 export const NEGATIVE_STOCK_FORBIDDEN = 'NEGATIVE_STOCK_FORBIDDEN';
 /** Same text as the production-run create/edit/draft gates (English entry in i18n/messages/inventory.ts). */
-export const NEGATIVE_STOCK_FORBIDDEN_MESSAGE = 'Anda tidak berwenang bypass validasi stok.';
+export const NEGATIVE_STOCK_FORBIDDEN_MESSAGE = 'Anda tidak berwenang mengizinkan stok minus.';
 
 export const negativeStockForbiddenBody = () => ({ error: NEGATIVE_STOCK_FORBIDDEN_MESSAGE, code: NEGATIVE_STOCK_FORBIDDEN });
 

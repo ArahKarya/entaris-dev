@@ -228,7 +228,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
       const so = await tx.salesOrder.findUnique({ where: { id: req.params.id as string }, include: { items: true } });
       if (!so) throw new BusinessError('Sales Order tidak ditemukan.');
       if (so.status !== 'Draft') {
-        throw new BusinessError('Sales Order yang sudah Submitted tidak bisa diedit. Cancel dulu kalau perlu.');
+        throw new BusinessError('Sales Order yang sudah dikonfirmasi tidak bisa diubah. Batalkan dulu bila perlu.');
       }
       await assertStockUnits(tx, lines);
       const quotationId = await resolveSalesOrderQuotationId(tx, body.quotationId, so.quotationId, body.partyId);
@@ -255,7 +255,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
     });
     res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'PUT /sales-orders/:id', 'Gagal mengupdate Sales Order.');
+    return handleRouteError(res, error, 'PUT /sales-orders/:id', 'Gagal mengubah Sales Order.');
   }
 });
 
@@ -265,7 +265,7 @@ router.post('/:id/submit', async (req: AuthRequest, res) => {
     const result = await prisma.$transaction(async (tx) => {
       const so = await tx.salesOrder.findUnique({ where: { id: req.params.id as string }, include: { items: true } });
       if (!so) throw new BusinessError('Sales Order tidak ditemukan.');
-      if (so.status !== 'Draft') throw new BusinessError('Hanya SO status Draft yang bisa di-submit.');
+      if (so.status !== 'Draft') throw new BusinessError('Hanya Sales Order Draft yang bisa dikonfirmasi.');
       await assertStockUnits(tx, so.items);
       return tx.salesOrder.update({
         where: { id: so.id },
@@ -275,7 +275,7 @@ router.post('/:id/submit', async (req: AuthRequest, res) => {
     });
     res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /sales-orders/:id/submit', 'Gagal submit Sales Order.');
+    return handleRouteError(res, error, 'POST /sales-orders/:id/submit', 'Gagal mengonfirmasi Sales Order.');
   }
 });
 
@@ -290,7 +290,7 @@ router.post('/:id/cancel', async (req: AuthRequest, res) => {
         where: { salesOrderId: so.id, status: { not: 'Cancelled' } },
       });
       if (activeDOs > 0) {
-        throw new BusinessError(`Sales Order punya ${activeDOs} Surat Jalan aktif. Batalkan SJ dulu sebelum cancel SO.`);
+        throw new BusinessError(`Sales Order punya ${activeDOs} Surat Jalan aktif. Batalkan Surat Jalan itu dulu sebelum membatalkan Sales Order.`);
       }
       return tx.salesOrder.update({
         where: { id: so.id },
@@ -299,7 +299,7 @@ router.post('/:id/cancel', async (req: AuthRequest, res) => {
     });
     res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /sales-orders/:id/cancel', 'Gagal cancel Sales Order.');
+    return handleRouteError(res, error, 'POST /sales-orders/:id/cancel', 'Gagal membatalkan Sales Order.');
   }
 });
 
@@ -308,7 +308,7 @@ router.post('/:id/generate-do', async (req: AuthRequest, res) => {
   const body = validateBody(GenerateDOFromSOSchema, req.body, res);
   if (!body) return;
   if (body.allowNegativeStock && !(await hasCap(req.user!.role, 'inventory.negative_stock'))) {
-    return res.status(403).json({ error: 'Hanya Admin yang dapat bypass validasi stok.' });
+    return res.status(403).json({ error: 'Hanya Admin yang dapat mengizinkan stok minus.' });
   }
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -318,7 +318,7 @@ router.post('/:id/generate-do', async (req: AuthRequest, res) => {
       });
       if (!so) throw new BusinessError('Sales Order tidak ditemukan.');
       if (so.status !== 'Submitted' && so.status !== 'PartiallyDelivered') {
-        throw new BusinessError('Hanya SO status Submitted atau PartiallyDelivered yang bisa generate Surat Jalan.');
+        throw new BusinessError('Surat Jalan hanya bisa dibuat dari Sales Order yang sudah dikonfirmasi dan belum terkirim semua.');
       }
 
       // Validate every body item references a valid SO item. Over-delivery
@@ -387,7 +387,7 @@ router.post('/:id/generate-do', async (req: AuthRequest, res) => {
     logger.info({ doId: result?.id, soId: req.params.id }, 'DO generated from SO');
     res.status(201).json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /sales-orders/:id/generate-do', 'Gagal generate Surat Jalan dari Sales Order.');
+    return handleRouteError(res, error, 'POST /sales-orders/:id/generate-do', 'Gagal membuat Surat Jalan dari Sales Order.');
   }
 });
 

@@ -40,7 +40,7 @@ export async function setPurchaseInvoiceOutstandingInTx(
   if (!inv) throw new BusinessError('Invoice pembelian tidak ditemukan.');
   if (inv.status === 'Draft' || inv.status === 'Cancelled') {
     throw new BusinessError(
-      `Invoice ${inv.invoiceNumber} berstatus ${inv.status}, sisa hutangnya tidak bisa diubah.`,
+      `Invoice ${inv.invoiceNumber} berstatus ${inv.status}, sisa utangnya tidak bisa diubah.`,
       INVOICE_OUTSTANDING_RANGE,
     );
   }
@@ -48,7 +48,7 @@ export async function setPurchaseInvoiceOutstandingInTx(
   const next = new Decimal(inv.outstanding.toString()).plus(new Decimal(change.delta)).toDecimalPlaces(2);
   if (next.lt(OUTSTANDING_TOLERANCE.neg()) || next.gt(grandTotal.plus(OUTSTANDING_TOLERANCE))) {
     throw new BusinessError(
-      `Sisa hutang Invoice ${inv.invoiceNumber} akan menjadi Rp ${next.toFixed(2)}, di luar rentang Rp 0 sampai Rp ${grandTotal.toFixed(2)}. Periksa data Invoice ini.`,
+      `Sisa utang Invoice ${inv.invoiceNumber} akan menjadi Rp ${next.toFixed(2)}, di luar rentang Rp 0 sampai Rp ${grandTotal.toFixed(2)}. Periksa data Invoice ini.`,
       INVOICE_OUTSTANDING_RANGE,
     );
   }

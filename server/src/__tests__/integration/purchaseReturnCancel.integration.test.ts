@@ -566,7 +566,7 @@ d('purchase return cancel against the application of its credit (committed fixtu
       const [cancelled, applied] = await race(f.cancelReturn, f.applyCredit);
       expect(cancelled).toEqual({ ok: true });
       expect(applied.status, JSON.stringify(applied.body)).toBe(400);
-      expect(applied.body.error).toBe('Deposit sudah dibatalkan.');
+      expect(applied.body.error).toBe('Uang muka sudah dibatalkan.');
       expect(await invoiceState(f.db, f.pi.id)).toEqual({ outstanding: '5000000.00', status: 'Submitted' });
       expect(await depositBalanceOf(f.db, f.partyId)).toBe('0.00');
       await assertLedgerInvariant(f.db, [f.item.id], { warehouses: true });

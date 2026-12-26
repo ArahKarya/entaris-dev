@@ -170,7 +170,7 @@ router.patch('/assets/:id/rentals/:rid', async (req, res) => {
     });
     return res.json(updated);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/building/assets/:id/rentals/:rid', 'Gagal update rental.');
+    return handleRouteError(res, error, 'PATCH /ga/building/assets/:id/rentals/:rid', 'Gagal mengubah rental.');
   }
 });
 

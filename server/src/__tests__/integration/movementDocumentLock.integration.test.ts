@@ -174,7 +174,7 @@ d('transfer movements', () => {
       const res = await callRoute(stockTransfersRouter, 'patch', '/:id/cancel', { ...actor, params: { id: transfer.id } });
       expect(res.status).toBe(409);
       expect(res.body.code).toBe(STOCK_TRANSFER_CANCEL_INCOMPLETE);
-      expect(res.body.error).toMatch(/hanya 1 dari 2 gerakan stok/);
+      expect(res.body.error).toMatch(/hanya 1 dari 2 mutasi stok/);
 
       expect(await stockAt(tx, beras.id, a.id)).toBe(3000);
       expect(await stockAt(tx, beras.id, b.id)).toBe(1000);

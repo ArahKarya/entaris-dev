@@ -389,11 +389,11 @@ router.patch('/:id/submit', async (req: AuthRequest, res) => {
       String(req.params.id),
       ['DRAFT'],
       { status: 'SUBMITTED' },
-      (cur) => `Tidak bisa submit MR berstatus ${cur}.`,
+      (cur) => `Tidak bisa mengajukan MR berstatus ${cur}.`,
     );
     return res.json(out);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/material-requests/:id/submit', 'Gagal submit permintaan barang.');
+    return handleRouteError(res, error, 'PATCH /ga/material-requests/:id/submit', 'Gagal mengajukan permintaan barang.');
   }
 });
 
@@ -406,11 +406,11 @@ router.patch('/:id/approve', humanOnlyWhen('putusan_oleh_orang'), async (req: Au
       String(req.params.id),
       ['SUBMITTED'],
       { status: 'APPROVED', approvedById: req.user!.userId, approvedAt: new Date() },
-      (cur) => `Tidak bisa approve MR berstatus ${cur}.`,
+      (cur) => `Tidak bisa menyetujui MR berstatus ${cur}.`,
     );
     return res.json(out);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/material-requests/:id/approve', 'Gagal approve permintaan barang.');
+    return handleRouteError(res, error, 'PATCH /ga/material-requests/:id/approve', 'Gagal menyetujui permintaan barang.');
   }
 });
 
@@ -423,11 +423,11 @@ router.patch('/:id/reject', humanOnlyWhen('putusan_oleh_orang'), async (req: Aut
       String(req.params.id),
       ['SUBMITTED'],
       { status: 'REJECTED', rejectedById: req.user!.userId, rejectedAt: new Date(), rejectReason: input.reason },
-      (cur) => `Tidak bisa reject MR berstatus ${cur}.`,
+      (cur) => `Tidak bisa menolak MR berstatus ${cur}.`,
     );
     return res.json(out);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/material-requests/:id/reject', 'Gagal reject permintaan barang.');
+    return handleRouteError(res, error, 'PATCH /ga/material-requests/:id/reject', 'Gagal menolak permintaan barang.');
   }
 });
 
@@ -485,7 +485,7 @@ router.patch('/:id/items/:itemId/procurement', async (req: AuthRequest, res) => 
     });
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/material-requests/:id/items/:itemId/procurement', 'Gagal update procurement item.');
+    return handleRouteError(res, error, 'PATCH /ga/material-requests/:id/items/:itemId/procurement', 'Gagal mengubah procurement item.');
   }
 });
 

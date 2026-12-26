@@ -118,11 +118,11 @@ export async function editDeliveryOrderInTx(
   });
   if (!oldDo) throw new BusinessError('Surat jalan tidak ditemukan.');
   if (oldDo.status === 'Cancelled') {
-    throw new BusinessError('Surat jalan sudah dibatalkan dan tidak bisa diedit.');
+    throw new BusinessError('Surat jalan sudah dibatalkan dan tidak bisa diubah.');
   }
   if (oldDo.invoiceId) {
     throw new BusinessError(
-      'Surat jalan sudah masuk invoice. Batalkan dulu invoice terkait sebelum edit.',
+      'Surat jalan sudah masuk invoice. Batalkan dulu Invoice-nya sebelum mengubah.',
     );
   }
 
@@ -326,7 +326,7 @@ export async function editDeliveryOrderHeaderInTx(tx: Tx, doId: string, patch: D
   const existing = await tx.deliveryOrder.findUnique({ where: { id: doId }, select: { status: true, date: true } });
   if (!existing) return null;
   if (existing.status !== 'Submitted') {
-    throw new BusinessError('Hanya surat jalan berstatus Submitted yang bisa diedit.');
+    throw new BusinessError('Hanya Surat Jalan yang sudah diposting yang bisa diubah.');
   }
   await assertPeriodOpen(tx, { date: existing.date }, 'surat jalan');
   // A field left undefined is not written.

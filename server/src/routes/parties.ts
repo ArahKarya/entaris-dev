@@ -232,7 +232,7 @@ router.get('/dashboard', async (_req, res) => {
     });
   } catch (error) {
     logger.error({ error }, 'GET /parties/dashboard error');
-    return res.status(500).json({ error: 'Gagal mengambil data dashboard.' });
+    return res.status(500).json({ error: 'Gagal mengambil data dasbor.' });
   }
 });
 
@@ -345,7 +345,7 @@ router.put('/:id', async (req, res) => {
     return res.json(party);
   } catch (error: any) {
     if (error?.code === 'P2025') return res.status(404).json({ error: 'Data pihak tidak ditemukan.' });
-    return handleRouteError(res, error, 'PUT /parties/:id error', 'Gagal mengupdate data pihak.');
+    return handleRouteError(res, error, 'PUT /parties/:id error', 'Gagal mengubah data pihak.');
   }
 });
 

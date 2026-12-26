@@ -22,13 +22,13 @@ export function buildInquiryWhere(query: Record<string, unknown>): InquiryWhereR
 
   const status = firstString(query.status);
   if (status) {
-    if (!STATUSES.has(status)) return { ok: false, error: 'Status inquiry tidak dikenal.' };
+    if (!STATUSES.has(status)) return { ok: false, error: 'Status pertanyaan Customer tidak dikenal.' };
     where.status = status as InquiryStatus;
   }
 
   const channel = firstString(query.channel);
   if (channel) {
-    if (!CHANNELS.has(channel)) return { ok: false, error: 'Channel inquiry tidak dikenal.' };
+    if (!CHANNELS.has(channel)) return { ok: false, error: 'Kanal pertanyaan Customer tidak dikenal.' };
     where.channel = channel as InquiryChannel;
   }
 

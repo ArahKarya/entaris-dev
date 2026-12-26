@@ -305,7 +305,7 @@ export const CreateInquirySchema = z.object({
   partyId: z.string().min(1).nullable().optional(),
   prospectName: z.string().min(1, 'Nama prospek/customer wajib diisi.').max(200),
   prospectPhone: z.string().max(50).nullable().optional(),
-  prospectEmail: z.string().email().or(z.literal('')).nullable().optional(),
+  prospectEmail: z.string().email('Format email tidak valid.').or(z.literal('')).nullable().optional(),
   itemsMode: z.enum(['freetext', 'structured']).optional().default('freetext'),
   itemsText: z.string().nullable().optional(),
   items: z.array(InquiryItemInputSchema).optional().default([]),
@@ -316,7 +316,7 @@ export const CreateInquirySchema = z.object({
 }).refine(
   (data) =>
     data.itemsMode !== 'structured' || (data.items && data.items.length > 0) || !!data.itemsText,
-  { message: 'Inquiry harus berisi item (structured) atau permintaan (free-text).', path: ['items'] },
+  { message: 'Pertanyaan Customer harus berisi barang atau teks permintaan.', path: ['items'] },
 );
 
 export const UpdateInquirySchema = CreateInquirySchema;
@@ -448,7 +448,7 @@ const DepositApplyDateSchema = z
 
 // Vendor Deposit Application
 export const ApplyVendorDepositSchema = z.object({
-  depositPaymentId: z.string().uuid('ID deposit harus UUID yang valid.'),
+  depositPaymentId: z.string().uuid('ID uang muka harus UUID yang valid.'),
   purchaseInvoiceId: z.string().uuid('ID invoice harus UUID yang valid.'),
   amount: z.coerce.number().positive('Jumlah harus lebih dari 0.'),
   date: DepositApplyDateSchema.optional(),
@@ -456,7 +456,7 @@ export const ApplyVendorDepositSchema = z.object({
 
 // Customer Deposit Application
 export const ApplyCustomerDepositSchema = z.object({
-  depositPaymentId: z.string().uuid('ID deposit harus UUID yang valid.'),
+  depositPaymentId: z.string().uuid('ID uang muka harus UUID yang valid.'),
   salesInvoiceId: z.string().uuid('ID invoice harus UUID yang valid.'),
   amount: z.coerce.number().positive('Jumlah harus lebih dari 0.'),
   date: DepositApplyDateSchema.optional(),
@@ -504,7 +504,7 @@ export const RefundVendorDepositSchema = z
     notes: z.string().optional().nullable(),
   })
   .refine((d) => d.offsetAmount + d.cashAmount > 0, {
-    message: 'Masukkan jumlah offset hutang atau refund kas minimal salah satu.',
+    message: 'Masukkan jumlah offset utang atau refund kas minimal salah satu.',
   })
   .refine((d) => d.cashAmount === 0 || !!d.cashAccountId, {
     message: 'Pilih akun kas/bank untuk refund kas.',
@@ -767,7 +767,7 @@ export const UpdateMachineSchema = CreateMachineSchema.partial().extend({ unit: 
 
 // User Management
 // role is a Role key (string); the users route checks it against the roles table.
-const UserRoleEnum = z.string().min(1, 'Role wajib diisi.');
+const UserRoleEnum = z.string().min(1, 'Peran wajib diisi.');
 
 /** Registrasi AIRA (MCP) per user: akses, level (read/standard/direct), jabatan untuk persona agen. */
 const AiraUserFields = {
@@ -1020,7 +1020,7 @@ export const CreateProductionRunSchema = z.object({
   if (data.allowNegativeStock && (!data.negativeStockReason || data.negativeStockReason.trim().length < 10)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: 'Alasan bypass stok minus wajib diisi (minimal 10 karakter).',
+      message: 'Alasan stok minus wajib diisi (minimal 10 karakter).',
       path: ['negativeStockReason'],
     });
   }
@@ -1042,8 +1042,8 @@ export const UpdateProductionRunSchema = CreateProductionRunSchema;
 // Bank Reconciliation
 export const CreateReconciliationSchema = z.object({
   accountId: z.string().min(1, 'Akun bank wajib dipilih.'),
-  statementDate: z.string().min(1, 'Tanggal statement wajib diisi.'),
-  statementBalance: z.coerce.number({ message: 'Saldo statement harus berupa angka.' }),
+  statementDate: z.string().min(1, 'Tanggal rekening koran wajib diisi.'),
+  statementBalance: z.coerce.number({ message: 'Saldo rekening koran harus berupa angka.' }),
   notes: z.string().nullable().optional(),
 });
 
@@ -1054,7 +1054,7 @@ const StatementItemSchema = z.object({
 });
 
 export const AddStatementItemsSchema = z.object({
-  items: z.array(StatementItemSchema).min(1, 'Minimal satu item statement.'),
+  items: z.array(StatementItemSchema).min(1, 'Minimal satu baris rekening koran.'),
 });
 
 // A blank amount is refused: coercing it would store 0.
@@ -1132,16 +1132,16 @@ const draftQuantity = (required: string) => z.union([z.number(), z.string().trim
 
 // Caps per request: a draft keeps the lines of earlier changes, so the body limit alone does not bound it.
 // With line notes this short, a page of 100 lines fits the size limit of an /mcp answer.
-const OPNAME_DRAFT_NOTES = z.string().max(1000, 'Catatan draf opname maksimal 1000 karakter.').nullable().optional();
+const OPNAME_DRAFT_NOTES = z.string().max(1000, 'Catatan draft opname maksimal 1000 karakter.').nullable().optional();
 const OPNAME_DRAFT_MAX_LINES = 1000;
-const OPNAME_DRAFT_TOO_MANY = 'Maksimal 1000 baris draf opname per permintaan.';
+const OPNAME_DRAFT_TOO_MANY = 'Maksimal 1000 baris draft opname per permintaan.';
 const draftVersion = (message: string) => z.coerce.number({ message }).int(message).positive(message).max(2_147_483_647, message);
-const OpnameDraftVersion = draftVersion('Versi draf opname wajib dikirim.');
+const OpnameDraftVersion = draftVersion('Versi draft opname wajib dikirim.');
 
 const OpnameDraftItemSchema = StockOpnameItemSchema.extend({
   actualStock: draftQuantity('Stok aktual tiap baris wajib diisi angka.').refine((n) => n >= 0, 'Stok aktual tidak boleh negatif.'),
   expectedSystemStock: draftQuantity('Stok sistem yang ditampilkan form wajib dikirim.'),
-  notes: z.string().max(200, 'Catatan baris draf opname maksimal 200 karakter.').nullable().optional(),
+  notes: z.string().max(200, 'Catatan baris draft opname maksimal 200 karakter.').nullable().optional(),
 });
 // 2026-02-31 fits the pattern, but Date reads it as 3 March.
 const isCalendarDay = (day: string) => !Number.isNaN(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
@@ -1163,12 +1163,12 @@ export const UpdateOpnameDraftSchema = z.object({
   items: z.array(OpnameDraftItemSchema).max(OPNAME_DRAFT_MAX_LINES, OPNAME_DRAFT_TOO_MANY).refine(oncePerItem, ONCE_PER_ITEM).optional(),
   hapusItemIds: z.array(z.string().uuid('Item ID harus UUID yang valid.')).max(OPNAME_DRAFT_MAX_LINES, OPNAME_DRAFT_TOO_MANY).optional(),
   bukaLagi: z.boolean().optional(),
-  kembalikanVersi: draftVersion('Versi yang dikembalikan harus lebih kecil dari versi draf sekarang.').optional(),
+  kembalikanVersi: draftVersion('Versi yang dikembalikan harus lebih kecil dari versi draft sekarang.').optional(),
 }).refine(
   (b) => b.date !== undefined || b.notes !== undefined || !!b.items?.length || !!b.hapusItemIds?.length || b.bukaLagi === true || b.kembalikanVersi !== undefined,
-  { message: 'Isi minimal satu perubahan draf opname.' },
+  { message: 'Isi minimal satu perubahan draft opname.' },
 ).refine((b) => b.kembalikanVersi === undefined || b.kembalikanVersi < b.versi, {
-  message: 'Versi yang dikembalikan harus lebih kecil dari versi draf sekarang.',
+  message: 'Versi yang dikembalikan harus lebih kecil dari versi draft sekarang.',
 }).refine((b) => b.kembalikanVersi === undefined || (!b.items?.length && !b.hapusItemIds?.length), {
   message: 'Kembalikan versi lama dulu, lalu ubah atau hapus baris di permintaan berikutnya.',
 });
@@ -1185,7 +1185,7 @@ export const RecheckOpnameDraftSchema = z.object({
   items: z.array(z.object({
     itemId: z.string().uuid('Item ID harus UUID yang valid.'),
     systemStock: draftQuantity('Stok sistem baru yang ditampilkan wajib dikirim.'),
-  })).min(1, 'Pilih minimal satu baris draf opname.').max(OPNAME_DRAFT_MAX_LINES, OPNAME_DRAFT_TOO_MANY).refine(oncePerItem, ONCE_PER_ITEM),
+  })).min(1, 'Pilih minimal satu baris draft opname.').max(OPNAME_DRAFT_MAX_LINES, OPNAME_DRAFT_TOO_MANY).refine(oncePerItem, ONCE_PER_ITEM),
 });
 
 // Delivery Order (Surat Jalan)
@@ -1219,7 +1219,7 @@ export const CreateDeliveryOrderSchema = z.object({
   if (data.allowNegativeStock && (!data.negativeStockReason || data.negativeStockReason.trim().length < 10)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: 'Alasan bypass stok minus wajib diisi (minimal 10 karakter).',
+      message: 'Alasan stok minus wajib diisi (minimal 10 karakter).',
       path: ['negativeStockReason'],
     });
   }
@@ -1595,7 +1595,7 @@ export const CrmContactSchema = z.object({
 
 export const CrmActivityCreateSchema = z.object({
   partyId: z.string().uuid('Customer tidak valid.').nullable().optional(),
-  inquiryId: z.string().uuid('Inquiry tidak valid.').nullable().optional(),
+  inquiryId: z.string().uuid('Pertanyaan Customer tidak valid.').nullable().optional(),
   contactId: z.string().uuid('Kontak tidak valid.').nullable().optional(),
   type: z.enum(['Telepon', 'WhatsApp', 'Kunjungan', 'Email', 'Catatan']),
   summary: z.string().trim().min(1, 'Ringkasan aktivitas wajib diisi.').max(2000),

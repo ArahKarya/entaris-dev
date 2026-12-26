@@ -374,7 +374,7 @@ d('the employee advance flows while EMPLOYEE_ADVANCE is enforced', () => {
 d('the default account of a payment request type', () => {
   const typeBody = (defaultExpenseAccountId: string, over: object = {}) =>
     ({ code: `ITG1-${tag()}`, name: 'IT-G1 Jaminan tender', kind: 'OTHER', defaultExpenseAccountId, ...over });
-  const refused = { status: 400, body: { code: ACCOUNT_CONTROL, error: expect.stringMatching(/^Akun biaya default jenis pengajuan: .*modul Uang Jaminan Proyek/) } };
+  const refused = { status: 400, body: { code: ACCOUNT_CONTROL, error: expect.stringMatching(/^Akun biaya bawaan jenis pengajuan: .*modul Uang Jaminan Proyek/) } };
 
   it('is refused when saved on a register account, except a fixed asset or a type being switched off', async () => {
     await inWorld(async (tx, w) => {

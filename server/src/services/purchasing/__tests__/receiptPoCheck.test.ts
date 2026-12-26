@@ -87,7 +87,7 @@ describe('receiptOverages', () => {
     expect(err).toMatchObject({ code: GR_OVER_RECEIPT });
     expect(err.message).toBe(
       "Qty STT untuk 'Gabah' melebihi sisa PO PO-213301-0001: dipesan 10000 Kg, sudah diterima 8000, sisa 2000, STT ini 5000. " +
-        'Ubah PO, atau minta pemegang hak Lewati antrian approval menerima dengan alasan.',
+        'Ubah PO, atau minta pemegang hak Lewati antrian persetujuan menerima dengan alasan.',
     );
   });
 });

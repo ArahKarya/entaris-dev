@@ -27,7 +27,7 @@ router.get('/', async (req, res) => {
     const { data, total } = await listOpnameDrafts(prisma, { status, warehouseId: firstString(query.warehouseId), skip, take: limit });
     return res.json({ data, total, page, limit });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /stock-opname/drafts', 'Gagal mengambil draf opname.');
+    return handleRouteError(res, error, 'GET /stock-opname/drafts', 'Gagal mengambil draft opname.');
   }
 });
 
@@ -40,7 +40,7 @@ router.get('/:id', async (req, res) => {
     const page = query.page === undefined ? undefined : parseListPaging(query, { defaultLimit: 100, maxLimit: 100 });
     return res.json(await opnameDraftView(prisma, req.params.id as string, page));
   } catch (error) {
-    return handleRouteError(res, error, 'GET /stock-opname/drafts/:id', 'Gagal mengambil draf opname.');
+    return handleRouteError(res, error, 'GET /stock-opname/drafts/:id', 'Gagal mengambil draft opname.');
   }
 });
 
@@ -50,7 +50,7 @@ router.post('/', async (req: AuthRequest, res) => {
   try {
     return res.status(201).json(await prisma.$transaction((tx) => createOpnameDraft(tx, body, req.user!.userId)));
   } catch (error) {
-    return handleRouteError(res, error, 'POST /stock-opname/drafts', 'Gagal menyimpan draf opname.');
+    return handleRouteError(res, error, 'POST /stock-opname/drafts', 'Gagal menyimpan draft opname.');
   }
 });
 
@@ -61,7 +61,7 @@ router.patch('/:id', async (req: AuthRequest, res) => {
   try {
     return res.json(await prisma.$transaction((tx) => updateOpnameDraft(tx, req.params.id as string, body, req.user!.userId)));
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /stock-opname/drafts/:id', 'Gagal menyimpan draf opname.');
+    return handleRouteError(res, error, 'PATCH /stock-opname/drafts/:id', 'Gagal menyimpan draft opname.');
   }
 });
 
@@ -78,7 +78,7 @@ router.post('/:id/recheck', async (req: AuthRequest, res) => {
   try {
     return res.json(await prisma.$transaction((tx) => recheckOpnameDraft(tx, req.params.id as string, body, req.user!.userId)));
   } catch (error) {
-    return refuse(res, error, 'POST /stock-opname/drafts/:id/recheck', 'Gagal menyimpan draf opname.');
+    return refuse(res, error, 'POST /stock-opname/drafts/:id/recheck', 'Gagal menyimpan draft opname.');
   }
 });
 
@@ -93,7 +93,7 @@ router.post('/:id/post', async (req: AuthRequest, res) => {
     if (error instanceof BusinessError) {
       await notePostingRefused(prisma, id, body.versi, error.message).catch((err) => logger.warn({ err, id }, 'Sebab draf opname gagal diposting tidak tersimpan'));
     }
-    return refuse(res, error, 'POST /stock-opname/drafts/:id/post', 'Gagal memposting draf opname.');
+    return refuse(res, error, 'POST /stock-opname/drafts/:id/post', 'Gagal memposting draft opname.');
   }
 });
 
@@ -103,9 +103,9 @@ router.delete('/:id', async (req: AuthRequest, res) => {
   if (!query) return;
   try {
     const { version, ...draft } = await prisma.$transaction((tx) => discardOpnameDraft(tx, req.params.id as string, query.versi, req.user!.userId));
-    return res.json({ message: 'Draf opname dibuang. Hitungannya tetap tersimpan dan bisa dibuka lagi.', ...draft, versi: version });
+    return res.json({ message: 'Draft opname dibuang. Hitungannya tetap tersimpan dan bisa dibuka lagi.', ...draft, versi: version });
   } catch (error) {
-    return handleRouteError(res, error, 'DELETE /stock-opname/drafts/:id', 'Gagal membuang draf opname.');
+    return handleRouteError(res, error, 'DELETE /stock-opname/drafts/:id', 'Gagal membuang draft opname.');
   }
 });
 

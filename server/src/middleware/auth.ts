@@ -34,7 +34,7 @@ export const authMiddleware = async (req: AuthRequest, res: Response, next: Next
 
   const payload = verifyToken(token);
   if (!payload) {
-    return res.status(401).json({ error: 'Akses ditolak: Token tidak valid atau kadaluarsa.' });
+    return res.status(401).json({ error: 'Akses ditolak: Token tidak valid atau kedaluwarsa.' });
   }
 
   // Check if token has been revoked (blacklisted)

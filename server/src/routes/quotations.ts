@@ -231,7 +231,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
       const existing = await tx.quotation.findUnique({ where: { id: req.params.id as string } });
       if (!existing) throw new BusinessError('Penawaran tidak ditemukan.');
       if (existing.status !== 'Draft') {
-        throw new BusinessError(`Hanya penawaran berstatus Draft yang dapat diedit. Status saat ini: ${existing.status}.`);
+        throw new BusinessError(`Hanya penawaran berstatus Draft yang dapat diubah. Status saat ini: ${existing.status}.`);
       }
 
       const items = resolveItems(await withStockUnits(tx, body.items));
@@ -272,7 +272,7 @@ router.delete('/:id', async (req, res) => {
     const existing = await prisma.quotation.findUnique({ where: { id: req.params.id as string } });
     if (!existing) return res.status(404).json({ error: 'Penawaran tidak ditemukan.' });
     if (existing.status !== 'Draft') {
-      return res.status(400).json({ error: 'Hanya penawaran Draft yang bisa dihapus. Gunakan tombol Cancel untuk yang sudah diterbitkan.' });
+      return res.status(400).json({ error: 'Hanya penawaran Draft yang bisa dihapus. Pakai Batalkan untuk yang sudah diterbitkan.' });
     }
     await prisma.quotation.delete({ where: { id: req.params.id as string } });
     return res.json({ success: true });
@@ -289,7 +289,7 @@ router.patch('/:id/send', async (req, res) => {
       if (!q) throw new BusinessError('Penawaran tidak ditemukan.');
       if (q.status !== 'Draft') throw new BusinessError(`Hanya Draft yang bisa dikirim. Status saat ini: ${q.status}.`);
       if (q.items.length === 0) throw new BusinessError('Penawaran harus memiliki minimal satu item.');
-      if (isPastValidUntil(q.validUntil)) throw new BusinessError('Tanggal berlaku-sampai sudah lewat. Edit dulu sebelum mengirim.');
+      if (isPastValidUntil(q.validUntil)) throw new BusinessError('Tanggal berlaku-sampai sudah lewat. Ubah dulu sebelum mengirim.');
       return tx.quotation.update({
         where: { id: q.id },
         data: { status: 'Sent', sentAt: new Date() },
@@ -307,8 +307,8 @@ router.patch('/:id/accept', async (req, res) => {
     const result = await prisma.$transaction(async (tx) => {
       const q = await tx.quotation.findUnique({ where: { id: req.params.id as string } });
       if (!q) throw new BusinessError('Penawaran tidak ditemukan.');
-      if (q.status !== 'Sent') throw new BusinessError(`Hanya status Sent yang bisa di-Accept. Status saat ini: ${q.status}.`);
-      if (isPastValidUntil(q.validUntil)) throw new BusinessError('Penawaran sudah kadaluarsa. Buat penawaran baru.');
+      if (q.status !== 'Sent') throw new BusinessError(`Hanya Penawaran yang sudah ditandai terkirim yang bisa diterima. Status saat ini: ${q.status}.`);
+      if (isPastValidUntil(q.validUntil)) throw new BusinessError('Penawaran sudah kedaluwarsa. Buat penawaran baru.');
       return tx.quotation.update({
         where: { id: q.id },
         data: { status: 'Accepted', acceptedAt: new Date() },
@@ -328,7 +328,7 @@ router.patch('/:id/reject', async (req, res) => {
     const result = await prisma.$transaction(async (tx) => {
       const q = await tx.quotation.findUnique({ where: { id: req.params.id as string } });
       if (!q) throw new BusinessError('Penawaran tidak ditemukan.');
-      if (q.status !== 'Sent') throw new BusinessError(`Hanya status Sent yang bisa di-Reject. Status saat ini: ${q.status}.`);
+      if (q.status !== 'Sent') throw new BusinessError(`Hanya Penawaran yang sudah ditandai terkirim yang bisa ditolak. Status saat ini: ${q.status}.`);
       return tx.quotation.update({
         where: { id: q.id },
         data: { status: 'Rejected', rejectedAt: new Date(), rejectReason: body.reason },
@@ -381,7 +381,7 @@ router.get('/:id/convert-payload', async (req, res) => {
     });
     if (!q) return res.status(404).json({ error: 'Penawaran tidak ditemukan.' });
     if (q.status !== 'Accepted') {
-      return res.status(400).json({ error: `Hanya penawaran Accepted yang bisa dikonversi. Status saat ini: ${q.status}.` });
+      return res.status(400).json({ error: `Hanya Penawaran yang sudah diterima yang bisa diubah menjadi dokumen berikutnya. Status saat ini: ${q.status}.` });
     }
     if (q.salesInvoiceId) {
       return res.status(400).json({ error: 'Penawaran sudah dikonversi.' });
@@ -434,9 +434,9 @@ router.post('/:id/link', async (req, res) => {
       const q = await tx.quotation.findUnique({ where: { id: req.params.id as string } });
       if (!q) throw new BusinessError('Penawaran tidak ditemukan.');
       if (q.status !== 'Accepted') {
-        throw new BusinessError(`Hanya Accepted yang bisa di-link ke invoice. Status: ${q.status}.`);
+        throw new BusinessError(`Hanya Penawaran yang sudah diterima yang bisa ditautkan ke Invoice. Status: ${q.status}.`);
       }
-      if (q.salesInvoiceId) throw new BusinessError('Penawaran sudah ter-link ke invoice lain.');
+      if (q.salesInvoiceId) throw new BusinessError('Penawaran sudah tertaut ke invoice lain.');
 
       const invoice = await tx.salesInvoice.findUnique({ where: { id: salesInvoiceId } });
       if (!invoice) throw new BusinessError('Sales Invoice tidak ditemukan.');
@@ -453,7 +453,7 @@ router.post('/:id/link', async (req, res) => {
     logger.info({ quotationId: req.params.id as string, salesInvoiceId }, 'Quotation linked to sales invoice');
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /quotations/:id/link', 'Gagal me-link invoice ke penawaran.');
+    return handleRouteError(res, error, 'POST /quotations/:id/link', 'Gagal menautkan Invoice ke Penawaran.');
   }
 });
 

@@ -197,7 +197,7 @@ router.put('/:id', async (req, res) => {
     if (!outcome) return res.status(404).json({ error: 'Template tidak ditemukan.' });
     return res.json(outcome);
   } catch (error: any) {
-    return handleRouteError(res, error, 'PUT /recurring/:id', 'Gagal mengupdate template berulang.');
+    return handleRouteError(res, error, 'PUT /recurring/:id', 'Gagal mengubah template berulang.');
   }
 });
 

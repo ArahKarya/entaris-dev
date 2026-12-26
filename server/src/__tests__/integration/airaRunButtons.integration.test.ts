@@ -228,7 +228,7 @@ d('Jalankan in the chat panel', () => {
     const { body } = await mcp.call(c.token, 'pay_record', c.pay(3_001), { uid: accountant.userId, ch: 'panel', ref: `${session}:g` });
     await withoutApprovalsRight(c.tx, accountant);
     const refused = await c.run('POST', body.approvalId, { as: accountant, session });
-    expect(refused).toMatchObject({ status: 403, body: { code: 'AIRA_CONFIRM_NOT_ALLOWED', error: expect.stringContaining('ubah Approval') } });
+    expect(refused).toMatchObject({ status: 403, body: { code: 'AIRA_CONFIRM_NOT_ALLOWED', error: expect.stringContaining('ubah Persetujuan') } });
     expect(translateMessage(refused.body.error, 'en')).not.toBe(refused.body.error);
     expect(await c.payments()).toBe(0);
   }), 90_000);
@@ -327,7 +327,7 @@ d('Jalankan on Telegram', () => {
     const { body } = await mcp.call(c.token, 'pay_record', c.pay(62_000), { uid: accountant.userId, ch: 'telegram' });
     expect(body).toMatchObject(WAITS);
     expect((await messageTo(chat, 'AIRA menyiapkan')).reply_markup).toBeUndefined();
-    expect((await pressBot(`apv:run:${body.approvalId}`, chat)).said).toContain('ubah Approval');
+    expect((await pressBot(`apv:run:${body.approvalId}`, chat)).said).toContain('ubah Persetujuan');
     expect(await c.payments()).toBe(0);
   }), 120_000);
 

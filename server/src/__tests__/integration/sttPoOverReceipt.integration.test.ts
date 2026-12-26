@@ -188,7 +188,7 @@ d('STT against the PO quantity, item and unit (rollback)', () => {
       expect(over.body.code).toBe(GR_OVER_RECEIPT);
       expect(over.body.error).toBe(
         `Qty STT untuk '${w.item.name}' melebihi sisa PO ${po.poNumber}: dipesan 10000 Kg, sudah diterima 0, sisa 10000, STT ini 12000. ` +
-          'Ubah PO, atau minta pemegang hak Lewati antrian approval menerima dengan alasan.',
+          'Ubah PO, atau minta pemegang hak Lewati antrian persetujuan menerima dengan alasan.',
       );
       expect(await tx.goodsReceipt.count({ where: { purchaseOrderId: po.id } })).toBe(0);
 

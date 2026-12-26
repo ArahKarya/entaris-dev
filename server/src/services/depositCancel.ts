@@ -67,15 +67,15 @@ export async function cancelDepositPaymentInTx(
       journalEntry: { include: { items: true } },
     },
   });
-  if (!deposit) throw new BusinessError('Deposit tidak ditemukan.');
+  if (!deposit) throw new BusinessError('Uang muka tidak ditemukan.');
   if (deposit.paymentType !== cfg.paymentType) throw new BusinessError(cfg.wrongType);
-  if (deposit.status === 'Cancelled') throw new BusinessError('Deposit sudah dibatalkan.');
+  if (deposit.status === 'Cancelled') throw new BusinessError('Uang muka sudah dibatalkan.');
   // First write, like every cancel: nothing below runs for a deposit another request cancelled.
   await claimCancel(tx.payment, depositId, { status: 'Cancelled', cancelledAt: new Date(), ...trail });
 
   const applications = side === 'CUSTOMER' ? deposit.customerDepositApplications : deposit.depositApplications;
   if (applications.length > 0) {
-    throw new BusinessError('Deposit sudah digunakan untuk invoice. Batalkan penggunaan terlebih dahulu.');
+    throw new BusinessError('Uang muka sudah digunakan untuk invoice. Batalkan penggunaan terlebih dahulu.');
   }
   assertDepositNotRefunded(deposit);
   if (side === 'CUSTOMER') await assertDepositNotFromSalesReturn(tx, deposit.id);

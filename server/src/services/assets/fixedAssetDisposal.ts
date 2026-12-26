@@ -151,7 +151,7 @@ export function neverChargedMessage(plan: Pick<DisposalPlan, 'neverCharged'>): s
   const total = rupiah(sumOf(plan.neverCharged));
   const text = `${plan.neverCharged.length} bulan penyusutan (${months}) tidak pernah dibebankan, jadi Rp ${total} masuk ke laba/rugi pelepasan. Susulkan dulu, atau konfirmasi untuk tetap melepas aset.`;
   return plan.neverCharged.some((s) => s.code === DEPRECIATION_MAY_BE_IN_OPENING)
-    ? `${text} Sebagian bulan itu sebelum tanggal cut-over dan mungkin sudah ada di saldo awal akumulasi penyusutan; periksa dulu.`
+    ? `${text} Sebagian bulan itu sebelum tanggal saldo awal dan mungkin sudah ada di saldo awal akumulasi penyusutan; periksa dulu.`
     : text;
 }
 

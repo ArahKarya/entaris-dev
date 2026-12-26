@@ -96,10 +96,10 @@ export async function cancelPaymentInTx(tx: Tx, paymentId: string, trail: Cancel
  */
 function assertNotDepositPayment(paymentType: Payment['paymentType']): void {
   if (paymentType === 'VendorDeposit') {
-    throw new BusinessError('Gunakan endpoint Uang Muka Supplier untuk membatalkan deposit.');
+    throw new BusinessError('Gunakan endpoint Uang Muka Supplier untuk membatalkan uang muka.');
   }
   if (paymentType === 'CustomerDeposit') {
-    throw new BusinessError('Gunakan endpoint Uang Muka Customer untuk membatalkan deposit.');
+    throw new BusinessError('Gunakan endpoint Uang Muka Customer untuk membatalkan uang muka.');
   }
   if (paymentType === 'VendorDepositRefund') {
     throw new BusinessError('Refund Uang Muka Supplier dibatalkan dari menu Uang Muka Supplier.', DEPOSIT_REFUND_USE_DEPOSIT_MODULE);

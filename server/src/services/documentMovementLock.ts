@@ -40,13 +40,13 @@ export interface LockableMovement {
 export function documentMovementLockMessage(mov: LockableMovement, action: 'edit' | 'cancel'): string | null {
   if (mov.referenceType === STOCK_DRIFT_REFERENCE) {
     return action === 'edit'
-      ? 'Gerakan stok perbaikan selisih gudang tidak dapat diedit per baris. Koreksi lewat Penyesuaian Stok.'
-      : 'Gerakan stok perbaikan selisih gudang tidak dapat dibatalkan per baris. Koreksi lewat Penyesuaian Stok.';
+      ? 'Mutasi stok perbaikan selisih gudang tidak dapat diubah per baris. Koreksi lewat Penyesuaian Stok.'
+      : 'Mutasi stok perbaikan selisih gudang tidak dapat dibatalkan per baris. Koreksi lewat Penyesuaian Stok.';
   }
   if (mov.referenceType === 'OpeningBalance') {
     return action === 'edit'
-      ? 'Gerakan stok saldo awal tidak dapat diedit per baris. Koreksi stok awal lewat Penyesuaian Stok.'
-      : 'Gerakan stok saldo awal tidak dapat dibatalkan per baris. Koreksi stok awal lewat Penyesuaian Stok.';
+      ? 'Mutasi stok saldo awal tidak dapat diubah per baris. Koreksi stok awal lewat Penyesuaian Stok.'
+      : 'Mutasi stok saldo awal tidak dapat dibatalkan per baris. Koreksi stok awal lewat Penyesuaian Stok.';
   }
   const isTransfer = mov.movementType === 'TransferIn' || mov.movementType === 'TransferOut';
   const doc = isTransfer
@@ -54,11 +54,11 @@ export function documentMovementLockMessage(mov: LockableMovement, action: 'edit
     : mov.referenceType && mov.referenceId ? DOCUMENT_LABELS[mov.referenceType] : undefined;
   if (!doc && mov.movementType === 'Revaluation') {
     return action === 'edit'
-      ? 'Gerakan revaluasi nilai tidak dapat diedit per baris. Nilainya bagian dari buku nilai persediaan.'
-      : 'Gerakan revaluasi nilai tidak dapat dibatalkan per baris. Nilainya bagian dari buku nilai persediaan.';
+      ? 'Mutasi revaluasi nilai tidak dapat diubah per baris. Nilainya bagian dari buku nilai persediaan.'
+      : 'Mutasi revaluasi nilai tidak dapat dibatalkan per baris. Nilainya bagian dari buku nilai persediaan.';
   }
   if (!doc) return null;
   return action === 'edit'
-    ? `Gerakan stok dari ${doc.label} tidak dapat diedit per baris. Ubah atau batalkan dokumennya dari halaman ${doc.page}.`
-    : `Gerakan stok dari ${doc.label} tidak dapat dibatalkan per baris. Batalkan dokumennya dari halaman ${doc.page}.`;
+    ? `Mutasi stok dari ${doc.label} tidak dapat diubah per baris. Ubah atau batalkan dokumennya dari halaman ${doc.page}.`
+    : `Mutasi stok dari ${doc.label} tidak dapat dibatalkan per baris. Batalkan dokumennya dari halaman ${doc.page}.`;
 }

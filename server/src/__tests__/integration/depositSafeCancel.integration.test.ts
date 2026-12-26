@@ -566,7 +566,7 @@ d('return credit apply vs return cancel (committed fixtures, plan §2.2)', () =>
     await withFixture(async (f) => {
       const [cancel, apply] = await race(f.cancelReturn, f.applyCredit);
       expect(cancel).toEqual({ ok: true });
-      expect(apply).toEqual({ ok: false, code: undefined, message: 'Deposit sudah dibatalkan.' });
+      expect(apply).toEqual({ ok: false, code: undefined, message: 'Uang muka sudah dibatalkan.' });
       expect(await f.read()).toEqual({ returnStatus: 'Cancelled', creditStatus: 'Cancelled', outstandingB: '5000000.00', counter: '0.00' });
     });
   });

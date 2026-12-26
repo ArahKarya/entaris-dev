@@ -176,8 +176,8 @@ export async function submitSalesInvoiceInTx(
       .filter((n, i, arr) => arr.indexOf(n) === i)
       .join(', ');
     throw new BusinessError(
-      `Item inventori "${names}" tidak bisa di-invoice langsung. ` +
-      `Buat Surat Jalan (Delivery Order) terlebih dahulu. Invoice hanya bisa di-generate dari DO yang sudah submit. ` +
+      `Item persediaan "${names}" tidak bisa ditagih langsung. ` +
+      `Buat Surat Jalan dulu. Invoice hanya bisa dibuat dari Surat Jalan yang sudah diposting. ` +
       `Stok keluar lewat DO, bukan invoice.`,
     );
   }

@@ -178,7 +178,7 @@ d('postJournalInTx wraps postJournal', () => {
       const user = await createCapUser(tx, []);
       const base = { date: DAY, narration: 'IT-CB', fiscalYearId: b.fy.id, actorId: user.userId, now: new Date() };
       await expect(postJournalInTx(tx, { ...base, lines: lineFixture(b, b.arId, b.cashId) }))
-        .rejects.toMatchObject({ code: 'ACCOUNT_CONTROL', message: expect.stringContaining('Pengajuan dana') });
+        .rejects.toMatchObject({ code: 'ACCOUNT_CONTROL', message: expect.stringContaining('Pengajuan Pembayaran') });
       await expect(postJournalInTx(tx, { ...base, lines: lineFixture(b, b.depositId, b.cashId) }))
         .rejects.toMatchObject({ code: 'ACCOUNT_CONTROL' });
       // The same rule when the requester or finance picks the expense account.

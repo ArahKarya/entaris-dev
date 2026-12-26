@@ -422,7 +422,7 @@ d('decisions on one vehicle tax request', () => {
       holder.release();
       await holder.done;
       const res = await running;
-      expect([res.status, res.body.error]).toEqual([400, `Tidak bisa ${decision} dari status APPROVED.`]);
+      expect([res.status, res.body.error]).toEqual([400, `Tidak bisa ${{ approve: 'menyetujui', reject: 'menolak', cancel: 'membatalkan' }[decision]} dari status APPROVED.`]);
       expect(waited).toBe(true);
       const bills = await prisma.gaVehicleTax.findMany({ where: { assetId: f.assetId, type: 'KIR' } });
       const request = await prisma.gaVehicleTaxRequest.findUniqueOrThrow({ where: { id } });

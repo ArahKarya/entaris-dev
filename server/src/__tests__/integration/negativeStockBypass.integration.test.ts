@@ -86,7 +86,7 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
 /** Unique fixture year of this file (plan §5.2). */
 const Y = 2193;
 const REASON = 'Stok fisik sudah dihitung ulang';
-const FORBIDDEN = { error: 'Anda tidak berwenang bypass validasi stok.', code: 'NEGATIVE_STOCK_FORBIDDEN' };
+const FORBIDDEN = { error: 'Anda tidak berwenang mengizinkan stok minus.', code: 'NEGATIVE_STOCK_FORBIDDEN' };
 
 type Actor = { userId: string; role: string };
 

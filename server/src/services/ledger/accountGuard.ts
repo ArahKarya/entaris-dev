@@ -52,10 +52,10 @@ export const ACCOUNT_ROLE_REQUIRED = 'ACCOUNT_ROLE_REQUIRED';
 const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   CASH: 'Kas & Bank',
   AR: 'Piutang Usaha',
-  AP: 'Hutang Usaha',
+  AP: 'Utang Usaha',
   VENDOR_DEPOSIT: 'Uang Muka Supplier',
   CUSTOMER_DEPOSIT: 'Uang Muka Customer',
-  ACCRUED_PAYABLE: 'Hutang Belum Tagih',
+  ACCRUED_PAYABLE: 'Utang Belum Tagih',
   INVENTORY: 'Persediaan',
   INVENTORY_ITEM: 'Persediaan item',
   TAX_INPUT: 'PPN Masukan',
@@ -66,7 +66,7 @@ const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   DEPRECIATION_EXPENSE: 'Beban Penyusutan',
   PROJECT_GUARANTEE: 'Uang Jaminan Proyek',
   EMPLOYEE_ADVANCE: 'Uang Muka Karyawan',
-  EMPLOYEE_REIMBURSE_PAYABLE: 'Hutang Reimburse Karyawan',
+  EMPLOYEE_REIMBURSE_PAYABLE: 'Utang Reimburse Karyawan',
   ALLOWANCE_DOUBTFUL: 'Cadangan Kerugian Piutang',
   INCOME_TAX: 'Pajak Penghasilan (PPh)',
   PREPAID_EXPENSE: 'Biaya Dibayar Dimuka',
@@ -206,7 +206,7 @@ export const PAYMENT_REQUEST_RULE: PostableRule = {
   label: 'Akun biaya',
   allowControl: ['FIXED_ASSET'],
   alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
-  controlHint: 'Pengajuan dana tidak boleh memakai akun kontrol atau pajak; gunakan modul Pembayaran atau Uang Muka.',
+  controlHint: 'Pengajuan Pembayaran tidak boleh memakai akun kontrol atau pajak; gunakan modul Pembayaran atau Uang Muka.',
   kindHints: REGISTER_HINTS,
 };
 
@@ -241,7 +241,7 @@ export const OPENING_ACCOUNT_RULE: PostableRule = {
   rootTypes: ['ASSET', 'LIABILITY', 'EQUITY'],
   allowControl: false,
   alsoRestrict: [],
-  controlHint: 'Saldo awal piutang, hutang, dan uang muka diisi lewat saldo awal pihak; persediaan lewat impor stok awal.',
+  controlHint: 'Saldo awal piutang, utang, dan uang muka diisi lewat saldo awal pihak; persediaan lewat impor stok awal.',
 };
 
 /** Error code: the offset account of a manual stock movement sits in the inventory account group. */

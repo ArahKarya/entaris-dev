@@ -50,10 +50,10 @@ export interface StockSnapshot {
 }
 
 const NOTE =
-  'Kuantitas dan nilai dihitung dari riwayat pergerakan stok dan buku nilai persediaan per akhir tanggal. ' +
+  'Kuantitas dan nilai dihitung dari riwayat mutasi stok dan buku nilai persediaan per akhir tanggal. ' +
   'Nilai barang per gudang mengikuti porsi kuantitasnya.';
 const NOTE_BEFORE_BASELINE =
-  'Kuantitas dan nilai dihitung dari riwayat pergerakan stok dan buku nilai persediaan per akhir tanggal. ' +
+  'Kuantitas dan nilai dihitung dari riwayat mutasi stok dan buku nilai persediaan per akhir tanggal. ' +
   'Nilai barang per gudang mengikuti porsi kuantitasnya. ' +
   'Barang tanpa nilai: tanggalnya sebelum nilai awal buku nilai, kuantitasnya tetap tepat.';
 

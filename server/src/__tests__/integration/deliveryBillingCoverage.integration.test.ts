@@ -350,7 +350,7 @@ d('an invoice bills each Surat Jalan whole (rollback)', () => {
       // It cannot be billed again (the goods are back in stock, its movement is cancelled).
       const rebill = await refusal(tx, () => invoice(tx, w, billLinesOf(fromInvoice, 12_000)));
       expect(rebill.status).toBe(400);
-      expect(rebill.message).toMatch(/^Surat Jalan .+ sudah dibatalkan dan tidak bisa di-invoice\.$/);
+      expect(rebill.message).toMatch(/^Surat Jalan .+ sudah dibatalkan dan tidak bisa ditagih\.$/);
 
       // A note billed the normal way is released by the cancel and billed again whole.
       const note = await deliverLines(tx, w, DAY, [{ itemId: w.item.id, name: w.item.name, qty: 100 }]);
@@ -375,7 +375,7 @@ d('an invoice bills each Surat Jalan whole (rollback)', () => {
       expect(await tx.deliveryOrder.findUniqueOrThrow({ where: { id: legacy.deliveryOrderId } }))
         .toMatchObject({ status: 'Cancelled', invoiceId: legacy.invoiceId });
       const rebill = await refusal(tx, () => invoice(tx, w, billLinesOf(fromInvoice, 12_000)));
-      expect(rebill.message).toMatch(/^Surat Jalan .+ sudah dibatalkan dan tidak bisa di-invoice\.$/);
+      expect(rebill.message).toMatch(/^Surat Jalan .+ sudah dibatalkan dan tidak bisa ditagih\.$/);
     });
   });
 

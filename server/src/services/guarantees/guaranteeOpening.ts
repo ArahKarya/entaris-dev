@@ -45,7 +45,7 @@ async function cutoverAfter(tx: Tx, depositDay: Day): Promise<Day> {
   const { day: cutover } = await peekCutoverDate(tx);
   if (depositDay >= cutover) {
     throw new BusinessError(
-      `Jaminan yang sudah ada di buku besar harus disetor sebelum tanggal cut-over ${cutover}. Setoran mulai tanggal itu dicatat dengan akun kas/bank.`,
+      `Jaminan yang sudah ada di buku besar harus disetor sebelum tanggal saldo awal ${cutover}. Setoran mulai tanggal itu dicatat dengan akun kas/bank.`,
       GUARANTEE_NOT_BEFORE_CUTOVER,
     );
   }
@@ -252,7 +252,7 @@ export async function registerExistingGuaranteeInTx(
   const { account } = await openingAccount(tx, amount, opening.day, { lock: true });
   const stored = await resolveCutoverDate(tx, userId);
   if (stored !== cutover) {
-    throw new BusinessError(`Tanggal cut-over berubah menjadi ${stored} saat saldo awal diproses. Ulangi penyimpanan.`, OPENING_DATE_MISMATCH);
+    throw new BusinessError(`Tanggal saldo awal berubah menjadi ${stored} saat saldo awal diproses. Ulangi penyimpanan.`, OPENING_DATE_MISMATCH);
   }
 
   return tx.projectGuarantee.create({

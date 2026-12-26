@@ -82,7 +82,7 @@ export async function createDeliveryOrderFromInvoiceInTx(
   });
   if (ownMovements === 0) {
     throw new BusinessError(
-      `Invoice ${invoice.invoiceNumber} tidak punya pergerakan stok keluar aktif sendiri; Surat Jalan dari invoice hanya untuk invoice penjualan langsung lama. Buat Surat Jalan biasa lalu tagih dari Surat Jalan itu.`,
+      `Invoice ${invoice.invoiceNumber} tidak punya mutasi stok keluar aktif sendiri; Surat Jalan dari invoice hanya untuk invoice penjualan langsung lama. Buat Surat Jalan biasa lalu tagih dari Surat Jalan itu.`,
       DELIVERY_FROM_INVOICE_NOT_DIRECT_SALE,
     );
   }

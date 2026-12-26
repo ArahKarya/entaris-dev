@@ -471,7 +471,7 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
   }
   if (log.source !== 'EAM') {
     throw new BusinessError(
-      `Service log bersumber "${log.source}" (data historis) tidak dapat diposting karena nilainya sudah tercatat di GL lewat input manual.`,
+      `Service log bersumber "${log.source}" (data historis) tidak dapat diposting karena nilainya sudah tercatat di buku besar lewat input manual.`,
     );
   }
   if (!args.partyId) throw new BusinessError('Supplier/bengkel wajib dipilih untuk jalur Invoice Pembelian.');

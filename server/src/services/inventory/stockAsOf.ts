@@ -323,7 +323,7 @@ export async function valuedStockCard(db: Db, itemId: string, q: { from: string;
   const count = await db.stockMovement.count({ where });
   if (count > MAX_STOCK_CARD_ROWS) {
     throw new BusinessError(
-      `Kartu stok periode ini berisi ${count} gerakan, lebih dari batas ${MAX_STOCK_CARD_ROWS}. Persempit rentang tanggalnya.`,
+      `Kartu stok periode ini berisi ${count} mutasi, lebih dari batas ${MAX_STOCK_CARD_ROWS}. Persempit rentang tanggalnya.`,
       STOCK_CARD_TOO_MANY_ROWS,
     );
   }

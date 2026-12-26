@@ -391,7 +391,7 @@ export async function unmatchStatementItemInTx(tx: Tx, reconciliationId: string,
 export async function completeReconciliationInTx(tx: Tx, reconciliationId: string) {
   const rec = await lockDraft(tx, reconciliationId);
   const items = await tx.bankReconciliationItem.count({ where: { reconciliationId } });
-  if (items === 0) throw new BusinessError('Tidak ada item statement. Tambahkan item terlebih dahulu.');
+  if (items === 0) throw new BusinessError('Tidak ada baris rekening koran. Tambahkan item terlebih dahulu.');
   const figures = await draftFigures(tx, rec);
   if (!figures.difference.isZero()) {
     throw new BusinessError(

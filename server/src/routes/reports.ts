@@ -109,7 +109,7 @@ router.get('/aging', async (req, res) => {
     const report = await inAgingSnapshot(prisma, (tx) => agingAsOf(tx, side, asOf.day));
     return res.json(agingReportView(report, requestLanguage(req)));
   } catch (error) {
-    return handleRouteError(res, error, 'GET /reports/aging', 'Gagal membuat laporan aging.');
+    return handleRouteError(res, error, 'GET /reports/aging', 'Gagal membuat laporan umur piutang dan utang.');
   }
 });
 

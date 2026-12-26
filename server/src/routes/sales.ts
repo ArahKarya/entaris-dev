@@ -254,7 +254,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
   try {
     const invoice = await prisma.salesInvoice.findUnique({ where: { id: req.params.id as string } });
     if (!invoice) return res.status(404).json({ error: 'Invoice tidak ditemukan.' });
-    if (invoice.status === 'Cancelled') return res.status(400).json({ error: 'Invoice sudah dibatalkan, tidak bisa diedit.' });
+    if (invoice.status === 'Cancelled') return res.status(400).json({ error: 'Invoice sudah dibatalkan, tidak bisa diubah.' });
 
     // A stored wrong order stays editable: only a changed due date is judged.
     if (body.dueDate !== undefined && !sameDay(body.dueDate, invoice.dueDate)) {

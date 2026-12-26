@@ -132,15 +132,15 @@ export async function createGuaranteeInTx(tx: Tx, input: CreateGuaranteeInput, u
 function assertSettlementDay(day: string, guarantee: { date: Date; openingAsOf: Date | null }, settlements: ReadonlyArray<{ date: Date }>): void {
   const openingDay = guarantee.openingAsOf ? businessDay(guarantee.openingAsOf) : null;
   if (openingDay !== null && day < openingDay) {
-    throw new BusinessError(`Tanggal settlement ${day} sebelum jaminan ini mulai dihitung di buku besar (${openingDay}).`, GUARANTEE_DATE_BEFORE_OPENING);
+    throw new BusinessError(`Tanggal penyelesaian ${day} sebelum jaminan ini mulai dihitung di buku besar (${openingDay}).`, GUARANTEE_DATE_BEFORE_OPENING);
   }
   const depositDay = businessDay(guarantee.date);
   if (day < depositDay) {
-    throw new BusinessError(`Tanggal settlement ${day} sebelum tanggal setor jaminan (${depositDay}).`, GUARANTEE_DATE_BEFORE_DEPOSIT);
+    throw new BusinessError(`Tanggal penyelesaian ${day} sebelum tanggal setor jaminan (${depositDay}).`, GUARANTEE_DATE_BEFORE_DEPOSIT);
   }
   const lastDay = settlements.map((s) => businessDay(s.date)).reduce((a, b) => (a > b ? a : b), depositDay);
   if (day < lastDay) {
-    throw new BusinessError(`Tanggal settlement ${day} sebelum settlement terakhir jaminan ini (${lastDay}).`, GUARANTEE_DATE_BEFORE_LAST);
+    throw new BusinessError(`Tanggal penyelesaian ${day} sebelum penyelesaian terakhir jaminan ini (${lastDay}).`, GUARANTEE_DATE_BEFORE_LAST);
   }
 }
 
@@ -197,7 +197,7 @@ export async function settleGuaranteeInTx(tx: Tx, guaranteeId: string, input: Se
   const requested = returned.plus(forfeited);
   if (requested.gt(remaining)) {
     throw new BusinessError(
-      `Jumlah settlement (${requested.toFixed(2)}) melebihi sisa jaminan (${remaining.toFixed(2)}).`,
+      `Jumlah penyelesaian (${requested.toFixed(2)}) melebihi sisa jaminan (${remaining.toFixed(2)}).`,
       GUARANTEE_OVER_SETTLED,
     );
   }
@@ -276,7 +276,7 @@ export async function cancelGuaranteeInTx(tx: Tx, guaranteeId: string, trail: Ca
   if (guarantee.status === 'Dibatalkan') throw new BusinessError('Uang jaminan sudah dibatalkan.');
   await claimCancel(tx.projectGuarantee, guaranteeId, { status: 'Dibatalkan', cancelledAt: new Date(), ...trail });
   if (guarantee.settlements.length > 0) {
-    throw new BusinessError('Sudah ada settlement aktif. Batalkan settlement terlebih dahulu.');
+    throw new BusinessError('Sudah ada penyelesaian aktif. Batalkan penyelesaian terlebih dahulu.');
   }
   // Without a journal only the register changes: the year must be open, the monthly lock does not apply.
   await assertPeriodOpen(tx, { fiscalYearId: guarantee.fiscalYearId, date: guarantee.date }, 'uang jaminan', { ignoreLock: guarantee.isOpening });

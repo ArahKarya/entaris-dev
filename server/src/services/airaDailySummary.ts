@@ -36,7 +36,7 @@ const MAX_NAME = 40;
 const DECISIONS: ReadonlySet<string> = new Set(controlToolsOf('putusan_oleh_orang'));
 export const DECISION_TEXT: Readonly<Record<string, string>> = {
   appr_approve: 'menyetujui', appr_reject: 'menolak', appr_request_revision: 'meminta revisi',
-  payreq_approve: 'menyetujui pengajuan dana', payreq_reject: 'menolak pengajuan dana', payreq_return: 'mengembalikan pengajuan dana',
+  payreq_approve: 'menyetujui Pengajuan Pembayaran', payreq_reject: 'menolak Pengajuan Pembayaran', payreq_return: 'mengembalikan Pengajuan Pembayaran',
   payreq_settlement_approve: 'menyetujui pertanggungjawaban', payreq_settlement_return: 'mengembalikan pertanggungjawaban',
   gmr_approve: 'menyetujui permintaan barang', gmr_reject: 'menolak permintaan barang',
   ga_veh_approve_service: 'menyetujui servis kendaraan', ga_veh_reject_service: 'menolak servis kendaraan',

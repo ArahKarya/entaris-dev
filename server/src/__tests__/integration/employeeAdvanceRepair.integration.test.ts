@@ -322,7 +322,7 @@ d('advances closed by a manual journal', () => {
       const cancel = () => callRoute(journalsRouter, 'patch', '/:id/cancel', { ...control, params: { id: closing.id }, body: { reason: 'Salah catat' } });
       expect((await cancel()).status).toBe(400);
       await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: false } });
-      expect(await cancel()).toMatchObject({ status: 400, body: { error: expect.stringContaining('pengajuan dana') } });
+      expect(await cancel()).toMatchObject({ status: 400, body: { error: expect.stringContaining('Pengajuan Pembayaran') } });
     }, { nextYear: true });
   }, T);
 

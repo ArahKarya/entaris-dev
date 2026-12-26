@@ -27,8 +27,8 @@ export async function checkAccruedPayableVsReceipts(scope: { partyIds?: readonly
     name: ACCRUED_PAYABLE_CHECK,
     status: rows.length > 0 ? 'warning' : 'ok',
     message: rows.length > 0
-      ? `${rows.length} Supplier: saldo Hutang Belum Ditagih di Buku Besar berbeda dengan STT yang belum ditagih`
-      : 'Saldo Hutang Belum Ditagih di Buku Besar sama dengan STT yang belum ditagih per Supplier',
+      ? `${rows.length} Supplier: saldo Utang Belum Ditagih di Buku Besar berbeda dengan STT yang belum ditagih`
+      : 'Saldo Utang Belum Ditagih di Buku Besar sama dengan STT yang belum ditagih per Supplier',
     count: rows.length,
     details: detailRows(rows, NO_SUPPLIER),
     fixable: false,

@@ -105,7 +105,7 @@ describe('comparison builders', () => {
   it('registers new gated types with labels', () => {
     expect(GATED_DOCUMENT_TYPES).toContain('ProductionRunEdit');
     expect(GATED_LABELS.PurchaseInvoiceRevisePrice).toBe('Revisi Harga Invoice Pembelian');
-    expect(GATED_LABELS.ProductionRunEdit).toBe('Edit Data Produksi');
+    expect(GATED_LABELS.ProductionRunEdit).toBe('Ubah Data Produksi');
     expect(GATED_DOCUMENT_TYPES).toContain('SalesInvoiceCloseRemainder');
     expect(GATED_LABELS.SalesInvoiceCloseRemainder).toBe('Tutup Sisa Invoice Penjualan');
   });
@@ -373,7 +373,7 @@ describe('decideApproval for edit types', () => {
   it('state changed since request: error surfaces and request stays Pending', async () => {
     db.approvalRequest.findUnique = vi.fn().mockResolvedValue(req('ProductionRunEdit', RUN_BODY));
     const { BusinessError } = await import('../../utils/errors');
-    editRun.mockRejectedValue(new BusinessError('Proses produksi yang sudah dibatalkan tidak bisa diedit.'));
+    editRun.mockRejectedValue(new BusinessError('Proses produksi yang sudah dibatalkan tidak bisa diubah.'));
     const r = await decideApproval({ requestId: 'r1', action: 'approve', actorUserId: 'admin' });
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining('dibatalkan') });
     expectStillPending();

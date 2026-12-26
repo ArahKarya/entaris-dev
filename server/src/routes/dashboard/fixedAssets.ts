@@ -122,7 +122,7 @@ router.get('/', async (_req, res) => {
     return res.json({ summary, byCategory, topAssets, depreciationDue });
   } catch (error) {
     logger.error({ error }, 'GET /dashboard/fixed-assets error');
-    return res.status(500).json({ error: 'Gagal mengambil dashboard aset tetap.' });
+    return res.status(500).json({ error: 'Gagal mengambil dasbor aset tetap.' });
   }
 });
 

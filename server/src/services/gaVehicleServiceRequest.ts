@@ -74,7 +74,7 @@ async function createWorkOrder(tx: Tx, sr: ServiceRequest): Promise<{ id: string
 export async function approveServiceRequestInTx(tx: Tx, id: string, userId: string) {
   const request = await lockedRequest(tx, id);
   if (!request) return null;
-  if (request.status !== 'SUBMITTED') throw new BusinessError(`Tidak bisa approve dari status ${request.status}.`);
+  if (request.status !== 'SUBMITTED') throw new BusinessError(`Tidak bisa menyetujui dari status ${request.status}.`);
   const workOrder = request.workOrderId
     ? await tx.gaWorkOrder.findUnique({ where: { id: request.workOrderId }, select: { id: true, code: true } })
     : await createWorkOrder(tx, request);
@@ -90,7 +90,7 @@ export async function approveServiceRequestInTx(tx: Tx, id: string, userId: stri
 export async function rejectServiceRequestInTx(tx: Tx, id: string, userId: string, reason: string) {
   const request = await lockedRequest(tx, id);
   if (!request) return null;
-  if (request.status !== 'SUBMITTED') throw new BusinessError(`Tidak bisa reject dari status ${request.status}.`);
+  if (request.status !== 'SUBMITTED') throw new BusinessError(`Tidak bisa menolak dari status ${request.status}.`);
   return tx.gaVehicleServiceRequest.update({
     where: { id },
     data: { status: 'REJECTED', approvedById: userId, approvedAt: new Date(), rejectedReason: reason },
@@ -103,6 +103,6 @@ export async function cancelServiceRequestInTx(tx: Tx, id: string, userId: strin
   const request = await lockedRequest(tx, id);
   if (!request) return null;
   if (request.requestedById !== userId) throw new BusinessError('Hanya pengaju yang bisa membatalkan.', undefined, 403);
-  if (request.status !== 'SUBMITTED') throw new BusinessError(`Tidak bisa cancel dari status ${request.status}.`);
+  if (request.status !== 'SUBMITTED') throw new BusinessError(`Tidak bisa membatalkan dari status ${request.status}.`);
   return tx.gaVehicleServiceRequest.update({ where: { id }, data: { status: 'CANCELLED' }, select: { id: true, status: true } });
 }

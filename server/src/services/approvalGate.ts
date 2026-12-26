@@ -21,7 +21,7 @@ const GATED_LABELS: Record<GatedDocumentType, string> = {
   SalesReturn: 'Retur Penjualan',
   DeliveryOrder: 'Surat Jalan',
   PurchaseReturn: 'Retur Pembelian',
-  ProductionRunEdit: 'Edit Data Produksi',
+  ProductionRunEdit: 'Ubah Data Produksi',
   PurchaseInvoiceRevisePrice: 'Revisi Harga Invoice Pembelian',
   SalesInvoiceCloseRemainder: 'Tutup Sisa Invoice Penjualan',
 };

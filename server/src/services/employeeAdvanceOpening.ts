@@ -54,7 +54,7 @@ export async function peekOpeningDay(tx: Tx, asOf: Day | undefined, now: Date): 
   const day = asOf ?? await defaultDay(tx, cutover);
   const today = businessToday(now);
   if (day < cutover || day > today) {
-    throw new BusinessError(`Tanggal saldo awal kasbon harus antara tanggal cut-over ${cutover} dan hari ini ${today}.`, ADVANCE_OPENING_DAY_INVALID);
+    throw new BusinessError(`Tanggal saldo awal kasbon harus antara tanggal saldo awal ${cutover} dan hari ini ${today}.`, ADVANCE_OPENING_DAY_INVALID);
   }
   return day;
 }

@@ -40,7 +40,7 @@ async function resolveImportWarehouseId(tx: Tx, warehouseCode?: string): Promise
   }
   const id = await resolveWarehouseId(tx, null);
   if (!id) {
-    throw new BusinessError('Gudang belum ditentukan: isi kolom warehouseCode atau set salah satu gudang sebagai default.');
+    throw new BusinessError('Gudang belum ditentukan: isi kolom warehouseCode atau jadikan salah satu gudang sebagai bawaan.');
   }
   return id;
 }

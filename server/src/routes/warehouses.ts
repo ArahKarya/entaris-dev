@@ -16,8 +16,8 @@ export const WAREHOUSE_HAS_STOCK = 'WAREHOUSE_HAS_STOCK';
 export const WAREHOUSE_IS_DEFAULT = 'WAREHOUSE_IS_DEFAULT';
 export const WAREHOUSE_BUSY = 'WAREHOUSE_BUSY';
 
-const DEFAULT_UNSET_MESSAGE = 'Gudang default tidak bisa dilepas dari status default. Set gudang lain sebagai default dulu.';
-const DEFAULT_INACTIVE_MESSAGE = 'Gudang default tidak bisa dinonaktifkan. Set gudang lain sebagai default dulu.';
+const DEFAULT_UNSET_MESSAGE = 'Gudang bawaan tidak bisa berhenti menjadi bawaan. Jadikan gudang lain sebagai bawaan dulu.';
+const DEFAULT_INACTIVE_MESSAGE = 'Gudang bawaan tidak bisa dinonaktifkan. Jadikan gudang lain sebagai bawaan dulu.';
 
 /** Deadlock (40P01) or lock timeout (55P03), also as reported through the pg driver adapter. */
 function isLockConflict(err: unknown): boolean {
@@ -231,7 +231,7 @@ router.delete('/:id', requireCap('doc.cancel'), async (req, res) => {
     const id = req.params.id as string;
     const wh = await prisma.warehouse.findUnique({ where: { id } });
     if (!wh) return res.status(404).json({ error: 'Gudang tidak ditemukan.' });
-    if (wh.isDefault) return res.status(400).json({ error: 'Gudang default tidak bisa dihapus. Set gudang lain sebagai default dulu.' });
+    if (wh.isDefault) return res.status(400).json({ error: 'Gudang bawaan tidak bisa dihapus. Jadikan gudang lain sebagai bawaan dulu.' });
 
     const [stockCount, movementCount, transferCount, opnameDraftCount] = await Promise.all([
       prisma.inventoryStock.count({ where: { warehouseId: id, currentStock: { not: 0 } } }),

@@ -149,7 +149,7 @@ export function assertWithinUnbilled(
     if (!stt) continue; // resolveLinkedLines already refused it
     if (stt.isLegacyBackfill) {
       throw new BusinessError(
-        `STT ${stt.sttNumber} adalah backfill otomatis dari Invoice lama dan tidak bisa ditagih lagi.`,
+        `STT ${stt.sttNumber} dibuat otomatis dari Invoice lama dan tidak bisa ditagih lagi.`,
         PI_RECEIPT_LEGACY_BACKFILL,
       );
     }

@@ -236,7 +236,7 @@ router.put('/:id', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
   const body = validateBody(CreateDeliveryOrderSchema, req.body, res);
   if (!body) return;
   if (body.allowNegativeStock && !(await hasCap(req.user!.role, 'inventory.negative_stock'))) {
-    return res.status(403).json({ error: 'Hanya Admin yang dapat bypass validasi stok.' });
+    return res.status(403).json({ error: 'Hanya Admin yang dapat mengizinkan stok minus.' });
   }
   try {
     const result = await prisma.$transaction(

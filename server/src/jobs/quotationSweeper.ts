@@ -76,8 +76,8 @@ export async function notifyExpiringQuotations(): Promise<number> {
           data: {
             userId: q.createdBy,
             type: 'quotation_expiring',
-            title: 'Penawaran akan kadaluarsa',
-            message: `Penawaran ${q.quotationNumber} untuk ${q.customer.name} akan kadaluarsa pada ${q.validUntil.toISOString().slice(0, 10)}.`,
+            title: 'Penawaran akan kedaluwarsa',
+            message: `Penawaran ${q.quotationNumber} untuk ${q.customer.name} akan kedaluwarsa pada ${q.validUntil.toISOString().slice(0, 10)}.`,
             metadata: { quotationId: q.id, quotationNumber: q.quotationNumber },
           },
         });

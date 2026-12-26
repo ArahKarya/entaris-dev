@@ -230,6 +230,6 @@ export async function guaranteeHoldingAccount(
 }
 
 export const unknownGuaranteeAccountError = (guaranteeNumber: string): BusinessError => new BusinessError(
-  `Akun uang jaminan ${guaranteeNumber} tidak tersimpan karena jurnal setornya tidak ditemukan. Betulkan data jaminan ini sebelum settlement.`,
+  `Akun uang jaminan ${guaranteeNumber} tidak tersimpan karena jurnal setornya tidak ditemukan. Betulkan data jaminan ini sebelum penyelesaian.`,
   GUARANTEE_ACCOUNT_UNKNOWN,
 );

@@ -298,7 +298,7 @@ export async function openingDayAfter(tx: Tx, day: Day): Promise<{ day: Day; cut
   const fy = await fiscalYearOn(tx, startOfBusinessDay(day));
   if (!fy) {
     throw new BusinessError(
-      `Tahun buku untuk tanggal cut-over ${day} tidak ditemukan. Buat tahun buku untuk tanggal ini terlebih dahulu.`,
+      `Tahun buku untuk tanggal saldo awal ${day} tidak ditemukan. Buat tahun buku untuk tanggal ini terlebih dahulu.`,
       FISCAL_YEAR_MISSING,
     );
   }

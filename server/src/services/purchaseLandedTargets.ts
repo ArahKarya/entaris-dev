@@ -102,10 +102,10 @@ export async function loadLandedTargets(
     const row = byId.get(id);
     if (!row) throw invalid('Baris STT tujuan biaya perolehan tidak ditemukan.');
     const stt = row.goodsReceipt;
-    if (stt.status !== 'Submitted') throw invalid(`STT ${stt.sttNumber} tidak berstatus Submitted, jadi tidak bisa menerima biaya perolehan.`);
+    if (stt.status !== 'Submitted') throw invalid(`STT ${stt.sttNumber} tidak aktif, jadi tidak bisa menerima biaya perolehan.`);
     if (stt.isCustomerOwned) throw invalid(`STT ${stt.sttNumber} adalah barang titipan customer, jadi tidak bisa menerima biaya perolehan.`);
     if (stt.isLegacyBackfill || !row.stockMovementId) {
-      throw invalid(`STT ${stt.sttNumber} adalah backfill otomatis dari Invoice lama, jadi tidak bisa menerima biaya perolehan.`);
+      throw invalid(`STT ${stt.sttNumber} dibuat otomatis dari Invoice lama, jadi tidak bisa menerima biaya perolehan.`);
     }
     if (own.has(id)) {
       throw invalid(`STT ${stt.sttNumber} ditagih Invoice ini; biaya perolehannya pakai baris biaya perolehan tanpa STT tujuan.`);

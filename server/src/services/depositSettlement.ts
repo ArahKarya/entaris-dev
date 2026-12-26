@@ -186,9 +186,9 @@ const SIDES: Record<DepositSettlementSide, Side> = {
     narration: 'Aplikasi Uang Muka',
     lineDescription: 'Aplikasi UM',
     notThisType: 'Pembayaran bukan tipe Uang Muka Supplier.',
-    partyMismatch: 'Deposit dan invoice harus dari supplier yang sama.',
+    partyMismatch: 'Uang muka dan invoice harus dari supplier yang sama.',
     invoiceNotFound: 'Invoice pembelian tidak ditemukan.',
-    offsetShort: (rest) => `Hutang supplier tidak cukup untuk offset. Sisa offset yang tidak teralokasi: Rp ${rest}.`,
+    offsetShort: (rest) => `Utang supplier tidak cukup untuk offset. Sisa offset yang tidak teralokasi: Rp ${rest}.`,
     lockInvoice: async (tx, invoiceId) => {
       await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${invoiceId} FOR UPDATE`;
     },
@@ -241,7 +241,7 @@ const SIDES: Record<DepositSettlementSide, Side> = {
     narration: 'Aplikasi Uang Muka Pelanggan',
     lineDescription: 'Aplikasi UM Pelanggan',
     notThisType: 'Pembayaran bukan tipe Uang Muka Customer.',
-    partyMismatch: 'Deposit dan invoice harus dari customer yang sama.',
+    partyMismatch: 'Uang muka dan invoice harus dari customer yang sama.',
     invoiceNotFound: 'Invoice penjualan tidak ditemukan.',
     offsetShort: (rest) => `Piutang customer tidak cukup untuk offset. Sisa offset yang tidak teralokasi: Rp ${rest}.`,
     lockInvoice: (tx, invoiceId) => lockArThenSalesInvoiceInTx(tx, invoiceId),
@@ -347,9 +347,9 @@ export function assertApplyDate(day: string, deposit: { paymentNumber: string; d
 /** Reads the locked deposit and refuses another type or a cancelled one. */
 async function loadDeposit(tx: Tx, side: Side, depositId: string): Promise<Payment> {
   const deposit = await tx.payment.findUnique({ where: { id: depositId } });
-  if (!deposit) throw new BusinessError('Deposit tidak ditemukan.');
+  if (!deposit) throw new BusinessError('Uang muka tidak ditemukan.');
   if (deposit.paymentType !== side.paymentType) throw new BusinessError(side.notThisType);
-  if (deposit.status !== 'Submitted') throw new BusinessError('Deposit sudah dibatalkan.');
+  if (deposit.status !== 'Submitted') throw new BusinessError('Uang muka sudah dibatalkan.');
   return deposit;
 }
 
@@ -429,9 +429,9 @@ export async function applyDepositInTx(
 
   const amount = new Decimal(input.amount).toDecimalPlaces(2);
   const remaining = depositRemaining({ ...deposit, applications: await side.activeApplications(tx, deposit.id) });
-  if (amount.gt(remaining)) throw new BusinessError(`Sisa deposit hanya Rp ${remaining.toFixed(2)}. Tidak cukup.`);
+  if (amount.gt(remaining)) throw new BusinessError(`Sisa uang muka hanya Rp ${remaining.toFixed(2)}. Tidak cukup.`);
   const outstanding = toDecimal(invoice.outstanding);
-  if (amount.gt(outstanding)) throw new BusinessError(`Sisa outstanding invoice hanya Rp ${outstanding.toFixed(2)}.`);
+  if (amount.gt(outstanding)) throw new BusinessError(`sisa tagihan Invoice hanya Rp ${outstanding.toFixed(2)}.`);
 
   const application = await postApplicationInTx(tx, side, deposit, invoice, amount, input.date, input.userId);
   await recalcPartyOutstanding(tx, invoice.partyId);
@@ -494,7 +494,7 @@ function chosenLines(
     const outstanding = toDecimal(invoice.outstanding);
     if (lineAmount.lte(0) || lineAmount.gt(outstanding)) {
       throw new BusinessError(
-        `Sisa outstanding Invoice ${invoice.invoiceNumber} hanya Rp ${outstanding.toFixed(2)}.`,
+        `sisa tagihan Invoice ${invoice.invoiceNumber} hanya Rp ${outstanding.toFixed(2)}.`,
         DEPOSIT_OFFSET_ALLOCATION_INVALID,
       );
     }
@@ -565,7 +565,7 @@ export async function offsetDepositInTx(
   const amount = new Decimal(input.amount).toDecimalPlaces(2);
   const remaining = depositRemaining({ ...deposit, applications: await side.activeApplications(tx, deposit.id) });
   if (amount.gt(remaining)) {
-    throw new BusinessError(`Sisa deposit hanya Rp ${remaining.toFixed(2)}. Tidak cukup.`, DEPOSIT_OFFSET_EXCEEDS_REMAINING);
+    throw new BusinessError(`Sisa uang muka hanya Rp ${remaining.toFixed(2)}. Tidak cukup.`, DEPOSIT_OFFSET_EXCEEDS_REMAINING);
   }
 
   const invoices = lockedIds.length > 0 ? await side.findInvoices(tx, lockedIds) : [];
@@ -716,7 +716,7 @@ export async function refundDepositInTx(tx: Tx, input: RefundDepositInput): Prom
   const amount = new Decimal(input.amount).toDecimalPlaces(2);
   const remaining = depositRemaining({ ...deposit, applications: await side.activeApplications(tx, deposit.id) });
   if (amount.lte(0) || amount.gt(remaining)) {
-    throw new BusinessError(`Sisa deposit hanya Rp ${remaining.toFixed(2)}. Tidak cukup.`, DEPOSIT_REFUND_EXCEEDS_REMAINING);
+    throw new BusinessError(`Sisa uang muka hanya Rp ${remaining.toFixed(2)}. Tidak cukup.`, DEPOSIT_REFUND_EXCEEDS_REMAINING);
   }
   const cashAccount = await tx.account.findUnique({ where: { id: input.cashAccountId } });
   if (!cashAccount) throw new BusinessError('Akun kas/bank tidak ditemukan.');

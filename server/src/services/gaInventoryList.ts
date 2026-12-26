@@ -231,7 +231,7 @@ export function buildGaMovementWhere(query: Record<string, unknown>): GaMovement
 
   const type = firstString(query.type);
   if (type) {
-    if (!MOVEMENT_TYPES.has(type)) return { ok: false, error: 'Tipe pergerakan tidak dikenal.' };
+    if (!MOVEMENT_TYPES.has(type)) return { ok: false, error: 'Tipe mutasi tidak dikenal.' };
     and.push({ type: type as (typeof GA_MOVEMENT_TYPES)[number] });
   }
 

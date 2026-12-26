@@ -157,7 +157,7 @@ export async function submitPurchaseInvoiceInTx(
       }
       if (grItem.goodsReceipt.isCustomerOwned) {
         throw new BusinessError(
-          `STT ${grItem.goodsReceipt.sttNumber} adalah barang titipan customer (repros). Tidak bisa di-invoice sebagai pembelian.`,
+          `STT ${grItem.goodsReceipt.sttNumber} adalah barang titipan customer (repros). Tidak bisa ditagih sebagai pembelian.`,
         );
       }
       if (grItem.goodsReceipt.partyId !== body.partyId) {
@@ -217,8 +217,8 @@ export async function submitPurchaseInvoiceInTx(
       .filter((n, i, arr) => arr.indexOf(n) === i)
       .join(', ');
     throw new BusinessError(
-      `Item inventori "${names}" tidak bisa di-invoice langsung. ` +
-      `Buat STT / BPB (Bukti Penerimaan Barang) terlebih dahulu. Invoice hanya bisa di-generate dari STT yang sudah submit. ` +
+      `Item persediaan "${names}" tidak bisa ditagih langsung. ` +
+      `Buat STT dulu. Invoice hanya bisa dibuat dari STT yang sudah diposting. ` +
       `Stok masuk lewat STT, bukan invoice.`,
     );
   }

@@ -69,7 +69,7 @@ describe('formatReminder', () => {
     };
     const text = formatReminder(result)!;
     expect(text.title).toBe('Tindak lanjut hari ini: 2');
-    expect(text.message).toContain('1 inquiry, 1 Customer telat order.');
+    expect(text.message).toContain('1 pertanyaan Customer, 1 Customer terlambat order.');
     expect(text.message.indexOf('B (lewat 9 hari)')).toBeLessThan(text.message.indexOf('INQ-1: A'));
   });
 

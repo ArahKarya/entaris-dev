@@ -437,7 +437,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
     return res.json(updated);
   } catch (error) {
     if (isGaAssetLinkConflict(error)) return res.status(409).json({ error: GA_ASSET_LINK_CONFLICT_MESSAGE });
-    return handleRouteError(res, error, 'PUT /fixed-assets/:id error', 'Gagal mengupdate aset.');
+    return handleRouteError(res, error, 'PUT /fixed-assets/:id error', 'Gagal mengubah aset.');
   }
 });
 
@@ -460,7 +460,7 @@ router.post('/import', requireImportRight, async (req: AuthRequest, res) => {
       created: registered.map(({ id, assetNumber, journalEntryId }, i) => ({ id, assetNumber, name: body.assets[i].name, journalEntryId })),
     });
   } catch (error) {
-    return handleRouteError(res, error, 'POST /fixed-assets/import error', 'Gagal import aset.');
+    return handleRouteError(res, error, 'POST /fixed-assets/import error', 'Gagal mengimpor aset.');
   }
 });
 

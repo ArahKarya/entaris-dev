@@ -44,7 +44,7 @@ export async function assertCanPostVehicleJournal(roleKey: string | undefined): 
   }
   if (!allowed) {
     throw new BusinessError(
-      'Posting dan pembatalan jurnal servis kendaraan hanya untuk pemegang izin edit Pengajuan Dana.',
+      'Posting dan pembatalan jurnal servis kendaraan hanya untuk pemegang izin ubah Pengajuan Pembayaran.',
       GA_VEHICLE_JOURNAL_FORBIDDEN,
       403,
     );
@@ -84,7 +84,7 @@ async function assertNotInvoiced(
     select: { invoiceNumber: true },
   });
   throw new BusinessError(
-    `Service log ini ditagih lewat Invoice pembelian ${inv?.invoiceNumber ?? purchaseInvoiceId}. Posting dan pembatalannya lewat Pengajuan Dana → Tagihan EAM.`,
+    `Service log ini ditagih lewat Invoice pembelian ${inv?.invoiceNumber ?? purchaseInvoiceId}. Posting dan pembatalannya lewat Pengajuan Pembayaran → Tagihan EAM.`,
     GA_VEHICLE_LOG_INVOICED,
   );
 }
@@ -132,7 +132,7 @@ export async function postVehicleServiceJournalInTx(
   }
   if (log.source !== 'EAM') {
     throw new BusinessError(
-      `Service log bersumber "${log.source}" (data historis) tidak dapat diposting ke jurnal karena nilainya sudah tercatat di GL lewat input manual.`,
+      `Service log bersumber "${log.source}" (data historis) tidak dapat diposting ke jurnal karena nilainya sudah tercatat di buku besar lewat input manual.`,
     );
   }
 

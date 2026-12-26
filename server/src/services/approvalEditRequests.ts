@@ -209,7 +209,7 @@ export function buildProductionEditComparison(before: ProductionBefore, rawBody:
   ];
   const details = detailRows(before.details);
   return {
-    title: 'Edit Data Produksi',
+    title: 'Ubah Data Produksi',
     targetNumber: before.runNumber,
     targetType: 'ProductionRun',
     targetId: null,
@@ -290,7 +290,7 @@ function creditRows(body: InvBody): ComparisonRow[] {
   const credit = round(num(body.previewToCredit), 2);
   return [{
     label: 'Menjadi kredit Supplier', before: 0, after: credit, kind: 'currency', changed: credit !== 0,
-    note: 'Bagian penurunan yang melebihi sisa hutang saat diajukan; persetujuan ditolak bila sisa hutang berubah dan kreditnya ikut berubah.',
+    note: 'Bagian penurunan yang melebihi sisa utang saat diajukan; persetujuan ditolak bila sisa utang berubah dan kreditnya ikut berubah.',
   }];
 }
 
@@ -452,7 +452,7 @@ async function prepareProductionEdit(db: Db, runId: string, rawBody: Body, userI
     },
   });
   if (!run) throw new BusinessError('Data proses produksi tidak ditemukan.');
-  if (run.isCancelled) throw new BusinessError('Proses produksi yang sudah dibatalkan tidak bisa diedit.');
+  if (run.isCancelled) throw new BusinessError('Proses produksi yang sudah dibatalkan tidak bisa diubah.');
   // Same period check as editProductionRunInTx, so an edit of a closed period never enters the
   // queue; the edit checks again when the request is approved.
   await assertPeriodsOpen(db, [{ date: run.date }, { fiscalYearId: run.fiscalYearId, date: run.date }], 'produksi');
@@ -547,7 +547,7 @@ async function prepareInvoiceRevise(db: typeof import('../lib/prisma').prisma, i
   });
   if (!inv) throw new BusinessError('Invoice pembelian tidak ditemukan.');
   if (inv.status === 'Cancelled') throw new BusinessError('Invoice sudah dibatalkan, tidak bisa direvisi.');
-  if (inv.status === 'Draft') throw new BusinessError('Invoice masih Draft. Edit langsung, bukan revisi harga.');
+  if (inv.status === 'Draft') throw new BusinessError('Invoice masih Draft. Ubah langsung, bukan revisi harga.');
   const known = new Set(inv.items.map((i) => i.id));
   for (const l of body.lines ?? []) {
     if (!known.has(String(l.itemId))) throw new BusinessError('Ada baris revisi yang bukan bagian dari invoice ini.');

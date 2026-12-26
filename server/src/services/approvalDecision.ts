@@ -154,7 +154,7 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
       };
     }
     const code = error instanceof BusinessError ? error.code : undefined;
-    return { ok: false, error: error?.message || 'Gagal memproses keputusan approval.', ...(code ? { code } : {}) };
+    return { ok: false, error: error?.message || 'Gagal memproses keputusan persetujuan.', ...(code ? { code } : {}) };
   }
 }
 
@@ -282,7 +282,7 @@ async function executeApprovedDocument(
     const { body } = splitStoredPayload(request.payload);
     if (request.documentType === 'ProductionRunEdit') {
       const parsed = UpdateProductionRunSchema.safeParse(body);
-      if (!parsed.success) throw new Error('Payload edit produksi tidak valid: ' + parsed.error.issues[0]?.message);
+      if (!parsed.success) throw new Error('Payload ubah produksi tidak valid: ' + parsed.error.issues[0]?.message);
       const run = await editProductionRunInTx(tx, targetId, parsed.data, creator, { actingUserId: actorUserId });
       if (!run) throw new Error('Gagal mengedit data produksi.');
       return { id: run.id, number: run.runNumber };

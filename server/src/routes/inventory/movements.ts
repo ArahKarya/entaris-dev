@@ -54,7 +54,7 @@ router.get('/', async (req, res) => {
     return res.json({ data: movements, total, page, limit: take });
   } catch (error) {
     logger.error({ error }, 'GET /inventory/movements error');
-    return res.status(500).json({ error: 'Gagal mengambil data gerakan stok.' });
+    return res.status(500).json({ error: 'Gagal mengambil data mutasi stok.' });
   }
 });
 
@@ -73,7 +73,7 @@ router.get('/summary', async (req, res) => {
     });
     return res.json(summarizeStockMovements(groups));
   } catch (error) {
-    return handleRouteError(res, error, 'GET /inventory/movements/summary', 'Gagal menghitung ringkasan gerakan stok.');
+    return handleRouteError(res, error, 'GET /inventory/movements/summary', 'Gagal menghitung ringkasan mutasi stok.');
   }
 });
 
@@ -88,7 +88,7 @@ router.post('/', async (req: AuthRequest, res) => {
     const result = await prisma.$transaction((tx) => createManualMovementInTx(tx, body, req.user!.userId), { timeout: 15000 });
     return res.status(201).json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /inventory/movements', 'Gagal mencatat gerakan stok.');
+    return handleRouteError(res, error, 'POST /inventory/movements', 'Gagal mencatat mutasi stok.');
   }
 });
 
@@ -103,12 +103,12 @@ router.get('/:id', async (req, res) => {
         offsetAccount: { select: { id: true, name: true, accountNumber: true } },
       },
     });
-    if (!movement) return res.status(404).json({ error: 'Gerakan stok tidak ditemukan.' });
+    if (!movement) return res.status(404).json({ error: 'Mutasi stok tidak ditemukan.' });
     // The edit form clears an offset an edit would refuse (a legacy 3.1 row) instead of sending it back.
     const offsetAllowed = movement.offsetAccountId ? await stockOffsetAllowed(prisma, movement.offsetAccountId) : true;
     return res.json({ ...movement, offsetAllowed });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /inventory/movements/:id', 'Gagal mengambil data gerakan stok.');
+    return handleRouteError(res, error, 'GET /inventory/movements/:id', 'Gagal mengambil data mutasi stok.');
   }
 });
 
@@ -123,7 +123,7 @@ router.put('/:id', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
     const result = await prisma.$transaction((tx) => editManualMovementInTx(tx, id, body, req.user!.userId), { timeout: 15000 });
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'PUT /inventory/movements/:id', 'Gagal mengupdate gerakan stok.');
+    return handleRouteError(res, error, 'PUT /inventory/movements/:id', 'Gagal mengubah mutasi stok.');
   }
 });
 
@@ -133,9 +133,9 @@ router.put('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, res
 
   try {
     await prisma.$transaction((tx) => cancelManualMovementInTx(tx, id, req.user!.userId), { timeout: 15000 });
-    return res.json({ message: 'Gerakan stok dibatalkan.' });
+    return res.json({ message: 'Mutasi stok dibatalkan.' });
   } catch (error) {
-    return handleRouteError(res, error, 'PUT /inventory/movements/:id/cancel', 'Gagal membatalkan gerakan stok.');
+    return handleRouteError(res, error, 'PUT /inventory/movements/:id/cancel', 'Gagal membatalkan mutasi stok.');
   }
 });
 

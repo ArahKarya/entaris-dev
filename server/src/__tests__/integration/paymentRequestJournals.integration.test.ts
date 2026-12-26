@@ -163,8 +163,8 @@ d('payment_request_journals (PR-10.P1a)', () => {
       expect(detail.body.journals.map((j: { journalEntry: { id: string } }) => j.journalEntry.id)).toEqual([second.journal.id]);
 
       // Only the table still names the first journal: settlement_journal_id moved on.
-      expect(await journalMenuCancelBlockReason(tx, first.journal.id)).toMatch(/pengajuan dana/);
-      expect(await journalMenuCancelBlockReason(tx, second.journal.id)).toMatch(/pengajuan dana/);
+      expect(await journalMenuCancelBlockReason(tx, first.journal.id)).toMatch(/Pengajuan Pembayaran/);
+      expect(await journalMenuCancelBlockReason(tx, second.journal.id)).toMatch(/Pengajuan Pembayaran/);
     });
   });
 
@@ -172,7 +172,7 @@ d('payment_request_journals (PR-10.P1a)', () => {
     await inWorld(4_000_000, async (tx, x) => {
       const { journal } = await settle(tx, x, '03-20');
       await tx.paymentRequestJournal.deleteMany({ where: { paymentRequestId: x.requestId } });
-      expect(await journalMenuCancelBlockReason(tx, journal.id)).toMatch(/pengajuan dana/);
+      expect(await journalMenuCancelBlockReason(tx, journal.id)).toMatch(/Pengajuan Pembayaran/);
     });
   });
 

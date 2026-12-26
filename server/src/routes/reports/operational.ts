@@ -126,7 +126,7 @@ const answerScheduleFile = async (req: Request, res: Response, side: AgingSide, 
 
 router.get('/payable-schedule/export', (req, res) => answerScheduleFile(req, res, 'PAYABLE', 'payable-schedule'));
 router.get('/receivable-schedule/export', (req, res) => answerScheduleFile(req, res, 'RECEIVABLE', 'receivable-schedule'));
-router.get('/payable-schedule', (req, res) => answerSchedule(req, res, 'PAYABLE', 'payable-schedule', 'Gagal mengambil jadwal hutang.'));
+router.get('/payable-schedule', (req, res) => answerSchedule(req, res, 'PAYABLE', 'payable-schedule', 'Gagal mengambil jadwal utang.'));
 router.get('/receivable-schedule', (req, res) => answerSchedule(req, res, 'RECEIVABLE', 'receivable-schedule', 'Gagal mengambil jadwal piutang.'));
 
 // GET /api/reports/daily — consolidated daily activity report. The finance blocks (cash, receivables,

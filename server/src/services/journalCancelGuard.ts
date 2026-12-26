@@ -100,7 +100,7 @@ export async function journalMenuCancelBlockReason(tx: Tx, journalId: string): P
     entry._count.depreciationEntries > 0 ||
     entry._count.cogsBackfillSettlements > 0;
   if (linkedToModule) {
-    return 'Jurnal ini terhubung ke dokumen modul lain (stok, uang muka, aset tetap, GA, atau pengajuan dana). Batalkan dari modul asalnya.';
+    return 'Jurnal ini terhubung ke dokumen modul lain (stok, uang muka, aset tetap, GA, atau Pengajuan Pembayaran). Batalkan dari modul asalnya.';
   }
 
   const [guarantees, guaranteeSettlements] = await Promise.all([

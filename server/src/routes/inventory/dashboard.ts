@@ -172,7 +172,7 @@ router.get('/movement-trend', async (_req, res) => {
     return res.json(result);
   } catch (error) {
     logger.error({ error }, 'GET /inventory/dashboard/movement-trend error');
-    return res.status(500).json({ error: 'Gagal mengambil tren pergerakan.' });
+    return res.status(500).json({ error: 'Gagal mengambil tren mutasi.' });
   }
 });
 
@@ -230,7 +230,7 @@ router.get('/recent-movements', async (_req, res) => {
     })));
   } catch (error) {
     logger.error({ error }, 'GET /inventory/dashboard/recent-movements error');
-    return res.status(500).json({ error: 'Gagal mengambil riwayat pergerakan.' });
+    return res.status(500).json({ error: 'Gagal mengambil riwayat mutasi.' });
   }
 });
 
@@ -491,7 +491,7 @@ router.get('/production', async (req, res) => {
     });
   } catch (error) {
     logger.error({ error }, 'GET /inventory/dashboard/production error');
-    return res.status(500).json({ error: 'Gagal mengambil dashboard produksi.' });
+    return res.status(500).json({ error: 'Gagal mengambil dasbor produksi.' });
   }
 });
 

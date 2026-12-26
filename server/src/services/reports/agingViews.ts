@@ -21,7 +21,7 @@ const ZERO = new Prisma.Decimal(0);
 /** Label of the row for ledger lines on the side's accounts without a party. */
 export const NO_PARTY_LABEL = 'Tanpa pihak';
 /** Widget bucket for what has no age: manual adjustments and the difference against the GL. */
-export const UNAGED_LABEL = 'Penyesuaian & selisih GL';
+export const UNAGED_LABEL = 'Penyesuaian & selisih buku besar';
 
 /** `type=Supplier` is the payable side; anything else the receivable side (the route's old default). */
 export const agingSideOf = (type: unknown): AgingSide => (type === 'Supplier' ? 'PAYABLE' : 'RECEIVABLE');

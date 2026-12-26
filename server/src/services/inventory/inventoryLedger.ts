@@ -741,7 +741,7 @@ function replaySweep(itemName: string, next: ItemState, opts: ReverseOptions): D
 /** Claims the row for this reversal: a concurrent reversal of the same row finds it cancelled. */
 async function claimReversal(tx: Tx, movementId: string): Promise<void> {
   const { count } = await tx.stockMovement.updateMany({ where: { id: movementId, isCancelled: false }, data: { isCancelled: true } });
-  if (count !== 1) throw new BusinessError('Gerakan stok sudah dibatalkan.');
+  if (count !== 1) throw new BusinessError('Mutasi stok sudah dibatalkan.');
 }
 
 /**
@@ -776,10 +776,10 @@ async function reverseTransferLeg(tx: Tx, movement: StockMovement, item: LockedI
  */
 export async function reverseMovement(tx: Tx, movementId: string, opts: ReverseOptions): Promise<ReverseResult> {
   const ref = await tx.stockMovement.findUnique({ where: { id: movementId }, select: { itemId: true, warehouseId: true } });
-  if (!ref) throw new BusinessError('Gerakan stok tidak ditemukan.');
+  if (!ref) throw new BusinessError('Mutasi stok tidak ditemukan.');
   const item = await lockItem(tx, ref.itemId, ref.warehouseId);
   const movement = await tx.stockMovement.findUniqueOrThrow({ where: { id: movementId } });
-  if (movement.isCancelled) throw new BusinessError('Gerakan stok sudah dibatalkan.');
+  if (movement.isCancelled) throw new BusinessError('Mutasi stok sudah dibatalkan.');
   if (TRANSFER_TYPES.has(movement.movementType)) return reverseTransferLeg(tx, movement, item);
   const inbound = INBOUND_TYPES.has(movement.movementType);
   if (!inbound && !OUTBOUND_TYPES.has(movement.movementType) && movement.movementType !== 'Revaluation') {
@@ -908,11 +908,11 @@ export interface RevisedOutbound extends PostedMovement {
  */
 export async function reviseOutbound(tx: Tx, movementId: string, i: ReviseOutboundInput): Promise<RevisedOutbound> {
   const ref = await tx.stockMovement.findUnique({ where: { id: movementId }, select: { itemId: true, warehouseId: true } });
-  if (!ref) throw new BusinessError('Gerakan stok tidak ditemukan.');
+  if (!ref) throw new BusinessError('Mutasi stok tidak ditemukan.');
   if (!ref.warehouseId) throw new Error(`reviseOutbound: movement ${movementId} has no warehouse`);
   const item = await lockItem(tx, ref.itemId, ref.warehouseId);
   const movement = await tx.stockMovement.findUniqueOrThrow({ where: { id: movementId } });
-  if (movement.isCancelled) throw new BusinessError('Gerakan stok sudah dibatalkan.');
+  if (movement.isCancelled) throw new BusinessError('Mutasi stok sudah dibatalkan.');
   if (!OUTBOUND_TYPES.has(movement.movementType)) throw new Error(`reviseOutbound: ${movement.movementType} is not an outbound type`);
   const quantity = positiveQuantity(i.quantity, 'reviseOutbound');
   const oldQty = dec(movement.quantity);
