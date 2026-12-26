@@ -4200,7 +4200,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### si_get
 
-**Ringkasan:** Detail satu Invoice Penjualan: baris (item, WAC, batch sumber, DO asal), pelanggan, alokasi pembayaran (dengan split), aplikasi uang muka (termasuk yang dibatalkan), dan penyesuaian piutang (tutup sisa) beserta batas tutup sisa.
+**Ringkasan:** Detail satu Invoice Penjualan: baris (item, WAC, batch sumber, DO asal), pelanggan, alokasi pembayaran (dengan split), aplikasi uang muka (termasuk yang dibatalkan), retur, dan penyesuaian piutang (tutup sisa) beserta batas tutup sisa. Uang yang diterima dihitung dari alokasi pembayaran dan uang muka, bukan dari grandTotal - outstanding: retur, tutup sisa, dan pembatalan juga menurunkan outstanding.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `sales_invoice` / `view`)
@@ -4234,7 +4234,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Isi hasil:** SalesInvoice lengkap + paymentAllocations + depositApplications + arAdjustments[] {id, adjustmentNumber, date, amount, status, reason, account} + closeRemainderLimit.
+**Isi hasil:** SalesInvoice lengkap + paymentAllocations + depositApplications + arAdjustments[] {id, adjustmentNumber, date, amount, status, reason, account} + salesReturns[] {id, returnNumber, date, status, arReducedAmount (mengurangi piutang Invoice ini), creditCreatedAmount (menjadi saldo Customer)} + closeRemainderLimit.
 
 **Error umum**
 
@@ -4286,7 +4286,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Isi hasil:** { data: SalesInvoice[], total, page, limit } — invoiceNumber, pelanggan, tanggal, dueDate, grandTotal, outstanding, status.
+**Isi hasil:** { data: SalesInvoice[], total, page, limit } — invoiceNumber, pelanggan, tanggal, dueDate, grandTotal, outstanding, returnedAmount dan adjustedAmount (bagian yang selesai lewat retur atau tutup sisa, bukan dibayar), status.
 
 **Tool terkait:** [`si_get`](#si_get), [`si_summary`](#si_summary)
 

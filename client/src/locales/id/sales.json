@@ -140,6 +140,8 @@
     "deposit": "Uang Muka",
     "cashBank": "Tunai/Bank",
     "revisionCredit": "Kredit Supplier (revisi harga)",
+    "salesReturn": "Retur penjualan",
+    "purchaseReturn": "Retur pembelian",
     "cancelledTag": "(Dibatalkan)",
     "cancelledOn": "dibatalkan {{date}}",
     "cancelAllocationAria": "Batalkan alokasi uang muka {{label}}",
@@ -302,6 +304,8 @@
       "itemSubtotal": "Subtotal Item",
       "invoiceTotal": "Total Invoice",
       "paid": "Sudah Dibayar",
+      "returned": "Retur",
+      "arAdjustment": "Penyesuaian Piutang",
       "outstanding": "Sisa Tagihan",
       "status": "Status",
       "notes": "Catatan",
@@ -1826,6 +1830,7 @@
     "cashNoRight": "Refund kas butuh izin edit Pembayaran dan hak refund uang muka; yang bisa dilakukan di sini hanya offset."
   },
   "invoiceExtras": {
+    "returned": "Retur",
     "marginAnalysis": "Analisis margin",
     "totalQty": "Total Qty",
     "paidPercent": "Persentase terbayar",

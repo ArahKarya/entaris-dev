@@ -14,12 +14,40 @@ export interface InvoicePdfArgs {
   items: any[];
   company: CompanyPDF;
   outstanding: number;
+  /** Net of the active payment allocations. */
   paidFromCash: number;
   paidFromDeposit: number;
+  /** Part settled by active returns: no money came in or went out for it. */
+  paidFromReturns: number;
+  /** Numbers of the returns counted in `paidFromReturns`. */
+  returnNumbers: string[];
   /** Sales only: active receivable adjustments (Tutup sisa), written off, not received. */
   paidFromAdjustment: number;
   partyDepositBalance: number;
   paymentBreakdown: any[];
+}
+
+export interface InvoiceReturn {
+  id: string;
+  number: string;
+  date: string;
+  /** What the return took off the invoice's outstanding; the rest became a credit. */
+  amount: number;
+  isCancelled: boolean;
+}
+
+/** Returns of the detail payload that lowered the outstanding, cancelled ones included. */
+export function invoiceReturns(type: 'sales' | 'purchase', invoice: any): InvoiceReturn[] {
+  const rows: any[] = (type === 'sales' ? invoice?.salesReturns : invoice?.purchaseReturns) ?? [];
+  return rows
+    .map((r) => ({
+      id: r.id,
+      number: r.returnNumber,
+      date: r.date,
+      amount: Number((type === 'sales' ? r.arReducedAmount : r.apReducedAmount) ?? 0),
+      isCancelled: r.status === 'Cancelled',
+    }))
+    .filter((r) => r.amount > 0);
 }
 
 /**
@@ -70,9 +98,14 @@ export function deriveInvoicePdfArgs(
   const paidFromAdjustment = ((invoice?.arAdjustments ?? []) as any[])
     .filter((a: any) => a.status !== 'Cancelled')
     .reduce((sum: number, a: any) => sum + Number(a.amount ?? 0), 0);
-  const paidFromCash = Math.max(0, Number(invoice?.grandTotal ?? 0) - outstanding - paidFromDeposit - paidFromAdjustment);
+  // Taken from the payments, not from what is left of the total: returns and a cancelled Invoice also
+  // lower the outstanding without any money moving.
+  const paidFromCash = Math.max(0, paymentBreakdown.reduce((sum: number, p: any) => sum + Number(p.allocatedAmount ?? 0), 0));
+  const settlingReturns = invoiceReturns(type, invoice).filter((r) => !r.isCancelled);
+  const paidFromReturns = settlingReturns.reduce((sum, r) => sum + r.amount, 0);
+  const returnNumbers = settlingReturns.map((r) => r.number);
   const partyDepositBalance = Number((isSales ? party?.customerDepositBalance : party?.depositBalance) ?? 0);
-  return { type, invoice, party, items, outstanding, paidFromCash, paidFromDeposit, paidFromAdjustment, partyDepositBalance, paymentBreakdown };
+  return { type, invoice, party, items, outstanding, paidFromCash, paidFromDeposit, paidFromReturns, returnNumbers, paidFromAdjustment, partyDepositBalance, paymentBreakdown };
 }
 
 export function buildInvoicePdf({
@@ -84,6 +117,8 @@ export function buildInvoicePdf({
   outstanding,
   paidFromCash,
   paidFromDeposit,
+  paidFromReturns,
+  returnNumbers,
   paidFromAdjustment,
   partyDepositBalance,
   paymentBreakdown,
@@ -107,6 +142,8 @@ export function buildInvoicePdf({
       outstanding={outstanding}
       paidFromCash={paidFromCash}
       paidFromDeposit={paidFromDeposit}
+      paidFromReturns={paidFromReturns}
+      returnNumbers={returnNumbers}
       paidFromAdjustment={paidFromAdjustment}
       partyDepositBalance={partyDepositBalance}
       party={{

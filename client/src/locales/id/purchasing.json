@@ -128,6 +128,7 @@
       "vehicleNo": "Nomor Mobil",
       "invoiceTotal": "Total Invoice",
       "paid": "Sudah Dibayar",
+      "returned": "Retur",
       "outstanding": "Sisa Tagihan",
       "status": "Status",
       "notes": "Catatan"

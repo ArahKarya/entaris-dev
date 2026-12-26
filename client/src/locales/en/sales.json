@@ -140,6 +140,8 @@
     "deposit": "Deposit",
     "cashBank": "Cash/bank",
     "revisionCredit": "Supplier credit (price revision)",
+    "salesReturn": "Sales return",
+    "purchaseReturn": "Purchase return",
     "cancelledTag": "(Cancelled)",
     "cancelledOn": "cancelled {{date}}",
     "cancelAllocationAria": "Cancel deposit allocation {{label}}",
@@ -302,6 +304,8 @@
       "itemSubtotal": "Item subtotal",
       "invoiceTotal": "Invoice total",
       "paid": "Paid",
+      "returned": "Returned",
+      "arAdjustment": "Receivable Adjustment",
       "outstanding": "Outstanding",
       "status": "Status",
       "notes": "Notes",
@@ -1826,6 +1830,7 @@
     "cashNoRight": "A cash refund needs edit on Payments and the deposit refund right; only the offset is available here."
   },
   "invoiceExtras": {
+    "returned": "Returned",
     "marginAnalysis": "Margin analysis",
     "totalQty": "Total qty",
     "paidPercent": "Percentage paid",

@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import api from '@/lib/api';
 import { exportToExcel } from '@/lib/exportExcel';
+import { invoiceAmountPaid } from '@/lib/invoiceAmountPaid';
 import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { getStatusLabel, statusOptions } from '@/lib/status';
 import { can } from '@/lib/permissions';
@@ -60,6 +61,9 @@ interface SalesInvoiceRow {
   grandTotal: Money;
   outstanding: Money;
   deductionTotal?: number;
+  /** Settled by active returns and by receivable adjustments, not paid. */
+  returnedAmount?: Money;
+  adjustedAmount?: Money;
   notes?: string | null;
   customer?: { name: string; phone?: string | null } | null;
   items?: SalesInvoiceItemRow[];
@@ -98,7 +102,7 @@ function toExportRows(invoices: SalesInvoiceRow[], t: TFunction<'sales'>): Recor
   const c = (key: string) => t(`salesInvoicesPage.export.${key}` as 'salesInvoicesPage.export.date');
   const now = new Date();
   return invoices.flatMap((inv) => {
-    const totalPaid = num(inv.grandTotal) - num(inv.outstanding);
+    const totalPaid = invoiceAmountPaid(inv);
     const status = getStatusLabel(inv.status, 'sales_invoice');
     const statusLabel = isOverdue(inv, now) ? t('salesInvoicesPage.export.overdueStatus', { status }) : status;
     const items: Array<SalesInvoiceItemRow | null> = inv.items && inv.items.length > 0 ? inv.items : [null];
@@ -120,6 +124,8 @@ function toExportRows(invoices: SalesInvoiceRow[], t: TFunction<'sales'>): Recor
       [c('itemSubtotal')]: it ? num(it.amount) : '',
       [c('invoiceTotal')]: num(inv.grandTotal),
       [c('paid')]: totalPaid,
+      [c('returned')]: num(inv.returnedAmount),
+      [c('arAdjustment')]: num(inv.adjustedAmount),
       [c('outstanding')]: num(inv.outstanding),
       [c('status')]: statusLabel,
       [c('notes')]: inv.notes ?? '',

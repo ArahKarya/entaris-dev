@@ -128,13 +128,16 @@ d('purchase return routes (E5-R15, PR-7.12c)', () => {
     await inWorld(async (tx, w) => {
       const { pi, line } = await billed(tx, w);
       const actor = await poster(tx);
-      const made = await callRoute(router, 'post', '/', { body: invoiceBody(pi.id, line.id, 100), user: actor });
+      const made = await callRoute(router, 'post', '/', { body: invoiceBody(pi.id, line.id, 100), ...actor });
       expect(made.status).toBe(201);
-      const detail = await callRoute(purchaseRouter, 'get', '/:id', { params: { id: pi.id }, user: actor });
+      const detail = await callRoute(purchaseRouter, 'get', '/:id', { params: { id: pi.id }, ...actor });
       expect(detail.body.purchaseReturns).toHaveLength(1);
       const [ret] = detail.body.purchaseReturns;
       expect(ret).toMatchObject({ returnNumber: made.body.returnNumber, status: 'Submitted' });
       expect(money(ret.apReducedAmount)).toBe(money(new Decimal(pi.grandTotal.toString()).minus(detail.body.outstanding.toString())));
+      const list = await callRoute(purchaseRouter, 'get', '/', { query: { search: pi.invoiceNumber }, ...actor });
+      expect(list.body.data).toHaveLength(1);
+      expect(money(list.body.data[0].returnedAmount)).toBe(money(ret.apReducedAmount));
     });
   });
 

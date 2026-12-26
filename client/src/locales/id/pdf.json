@@ -122,6 +122,7 @@
     "paidCash": "Bayar Tunai/Bank",
     "arAdjustment": "Penyesuaian Piutang",
     "paidDeposit": "Bayar Uang Muka",
+    "settledByReturn": "Retur {{numbers}}",
     "outstanding": "Sisa Tagihan",
     "paidInFull": "LUNAS",
     "depositBalanceCustomer": "Saldo Uang Muka Customer",
