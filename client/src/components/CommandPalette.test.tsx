@@ -9,8 +9,8 @@ const { get } = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, patch: vi.fn(), post: vi.fn() } }));
 
 const RECORDS = [
-  { type: 'sales', id: '1', title: 'INV-001', subtitle: 'PT A', url: '/sales?id=1' },
-  { type: 'sales', id: '2', title: 'INV-002', subtitle: 'PT B', url: '/sales?id=2' },
+  { type: 'sales', id: '1', title: 'INV-001', subtitle: 'PT A', url: '/sales' },
+  { type: 'sales', id: '2', title: 'INV-002', subtitle: 'PT B', url: '/sales' },
 ];
 
 function stubStorage(user: object) {
@@ -57,7 +57,23 @@ describe('CommandPalette: which row Enter opens', () => {
     await waitFor(() => expect(selected()).toEqual([expect.stringContaining('INV-001')]));
     expect(document.getElementById(input.getAttribute('aria-activedescendant') ?? '')).toHaveTextContent('INV-001');
     fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/sales?id=1'));
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/sales?q=INV-001'));
+  });
+
+  // Addresses as server/src/services/globalSearch.ts sends them.
+  it.each([
+    ['purchase', 'PI/2026/001', '/purchase', '/purchase?q=PI%2F2026%2F001'],
+    ['journal', 'JV-009', '/gl', '/gl?q=JV-009'],
+    ['party', 'PT Maju & Jaya', '/parties', '/parties?q=PT%20Maju%20%26%20Jaya'],
+    ['account', '1-1100 Kas Besar', '/coa', '/coa?q=1-1100'],
+    ['item', 'BRS-01 Beras Premium', '/inventory', '/inventory?tab=items&q=BRS-01'],
+    ['payment_request', 'PR-001', '/payment-requests/abc', '/payment-requests/abc'],
+  ])('opens the screen of a %s with that record on it', async (type, title, url, target) => {
+    get.mockResolvedValue({ data: [{ type, id: 'abc', title, subtitle: null, url }] });
+    const input = await open();
+    fireEvent.change(input, { target: { value: 'zzz-001' } });
+    fireEvent.click(await screen.findByRole('option', { name: new RegExp(title.split(' ')[0]) }, later));
+    expect(screen.getByTestId('path').textContent).toBe(target);
   });
 
   it('keeps the row the person moved to when documents arrive later', async () => {

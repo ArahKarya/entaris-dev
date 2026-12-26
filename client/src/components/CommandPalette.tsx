@@ -29,6 +29,7 @@ import api from '@/lib/api';
 import i18n from '@/i18n';
 import { LOCALE } from '@/lib/format';
 import { can, cap } from '@/lib/permissions';
+import { searchResultLink } from '@/lib/searchResultLink';
 import { cn } from '@/lib/utils';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useGoToShortcuts } from '@/hooks/useHotkeys';
@@ -395,7 +396,7 @@ function PaletteBody({ inputRef, onClose }: PaletteBodyProps) {
                     title={r.title}
                     subtitle={[r.cancelled && t('commandPalette.cancelled'), !redundant && r.subtitle].filter(Boolean).join(' · ')}
                     trailing={<span className="text-xs text-muted-foreground">{typeLabel}</span>}
-                    onSelect={() => go(r.url)}
+                    onSelect={() => go(searchResultLink(r))}
                   />
                 );
               })
