@@ -287,33 +287,7 @@
   },
   "salesInvoicesPage": {
     "export": {
-      "date": "Tanggal",
-      "documentNumber": "Nomor Dokumen",
-      "customer": "Customer",
-      "phone": "Telepon",
-      "dueDate": "Jatuh Tempo",
-      "itemType": "Jenis Item",
-      "productName": "Nama Produk",
-      "description": "Deskripsi",
-      "qty": "Qty",
-      "unit": "Unit",
-      "unitPrice": "Harga Satuan",
-      "discountPct": "Diskon (%)",
-      "vatPct": "PPN (%)",
-      "pphPct": "PPh (%)",
-      "itemSubtotal": "Subtotal Item",
-      "invoiceTotal": "Total Invoice",
-      "paid": "Sudah Dibayar",
-      "returned": "Retur",
-      "arAdjustment": "Penyesuaian Piutang",
-      "outstanding": "Sisa Tagihan",
-      "status": "Status",
-      "notes": "Catatan",
-      "service": "Jasa",
-      "product": "Produk",
-      "overdueStatus": "{{status}} (Jatuh Tempo)",
       "fileName": "invoice-penjualan-{{stamp}}",
-      "truncated": "Ekspor dibatasi {{count}} invoice pertama. Persempit filter.",
       "failed": "Gagal mengekspor invoice. Coba lagi."
     },
     "columns": {
@@ -1433,25 +1407,7 @@
   },
   "quotationsPage": {
     "export": {
-      "number": "No. Penawaran",
-      "date": "Tanggal",
-      "validUntil": "Berlaku Sampai",
-      "customer": "Customer",
-      "status": "Status",
-      "productName": "Nama Produk",
-      "qty": "Qty",
-      "unit": "Unit",
-      "unitPrice": "Harga Satuan",
-      "discountPct": "Diskon (%)",
-      "vatPct": "PPN (%)",
-      "pphPct": "PPh (%)",
-      "itemSubtotal": "Subtotal Item",
-      "grandTotal": "Grand Total Penawaran",
-      "salesInvoice": "Invoice Penjualan",
-      "notes": "Catatan",
       "fileName": "penawaran",
-      "truncated_one": "Ekspor dibatasi {{formatted}} penawaran pertama. Persempit filter.",
-      "truncated_other": "Ekspor dibatasi {{formatted}} penawaran pertama. Persempit filter.",
       "failed": "Gagal mengekspor penawaran. Coba lagi."
     },
     "fromInquiryNote": "[Dari inquiry {{number}}]",
@@ -1695,7 +1651,6 @@
     },
     "export": {
       "fileName": "customer-supplier",
-      "truncated": "Ekspor dibatasi {{total}} mitra pertama. Persempit filter.",
       "failed": "Gagal mengekspor data mitra. Coba lagi."
     },
     "columns": {

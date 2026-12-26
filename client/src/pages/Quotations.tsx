@@ -6,11 +6,10 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { AlertTriangle, CheckCircle2, Clock, Download, Eye, FileText, Pencil, Percent, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
-import i18n from '@/i18n';
 import api from '@/lib/api';
-import { exportToExcel } from '@/lib/exportExcel';
-import { formatDate, formatNumber, formatPercent, formatRupiah, toNumber } from '@/lib/format';
-import { getStatusLabel, statusOptions } from '@/lib/status';
+import { downloadExcel } from '@/lib/exportExcel';
+import { formatDate, formatNumber, formatPercent, formatRupiah } from '@/lib/format';
+import { statusOptions } from '@/lib/status';
 import { can } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useListState } from '@/hooks/useListState';
@@ -25,7 +24,6 @@ import {
   RowActions,
   StatCard,
   StatusBadge,
-  fetchAllPages,
   listTableProps,
   type Paginated,
 } from '@/components/shared';
@@ -90,7 +88,6 @@ const withUnit = (label: string) => (
   </>
 );
 
-const num = (v: Money | null | undefined) => toNumber(v) ?? 0;
 const money = (v: Money | null | undefined) => formatRupiah(v, { symbol: false });
 
 /** Sent and valid for at most 3 more days. */
@@ -98,35 +95,6 @@ function isExpiringSoon(q: QuotationRow, now = Date.now()): boolean {
   if (q.status !== 'Sent' || !q.validUntil) return false;
   const days = (new Date(q.validUntil).getTime() - now) / 86_400_000;
   return days >= 0 && days <= EXPIRING_SOON_DAYS;
-}
-
-type ExportColumn =
-  | 'number' | 'date' | 'validUntil' | 'customer' | 'status' | 'productName' | 'qty' | 'unit'
-  | 'unitPrice' | 'discountPct' | 'vatPct' | 'pphPct' | 'itemSubtotal' | 'grandTotal' | 'salesInvoice' | 'notes';
-const col = (key: ExportColumn): string => i18n.t(`sales:quotationsPage.export.${key}`);
-
-function toExportRows(quotations: QuotationRow[]): Record<string, unknown>[] {
-  return quotations.flatMap((q) => {
-    const items: Array<QuotationItemRow | null> = q.items && q.items.length > 0 ? q.items : [null];
-    return items.map((it) => ({
-      [col('number')]: q.quotationNumber,
-      [col('date')]: formatDate(q.date),
-      [col('validUntil')]: formatDate(q.validUntil),
-      [col('customer')]: q.customer?.name ?? '',
-      [col('status')]: getStatusLabel(q.status, 'quotation'),
-      [col('productName')]: it?.itemName ?? '',
-      [col('qty')]: it ? num(it.quantity) : '',
-      [col('unit')]: it?.unit ?? '',
-      [col('unitPrice')]: it ? num(it.rate) : '',
-      [col('discountPct')]: it ? num(it.discount) : '',
-      [col('vatPct')]: it ? num(it.taxPct) : '',
-      [col('pphPct')]: it ? num(it.pphPct) : '',
-      [col('itemSubtotal')]: it ? num(it.amount) : '',
-      [col('grandTotal')]: num(q.grandTotal),
-      [col('salesInvoice')]: q.salesInvoice?.invoiceNumber ?? '',
-      [col('notes')]: q.notes ?? '',
-    }));
-  });
 }
 
 export const Quotations = () => {
@@ -199,10 +167,8 @@ export const Quotations = () => {
     setExporting(true);
     try {
       const params = { ...list.filterParams, ...(list.params.sort ? { sort: list.params.sort } : {}) };
-      const { rows, truncated } = await fetchAllPages<QuotationRow>(ENDPOINT, params);
       const stamp = new Date().toISOString().slice(0, 10);
-      exportToExcel(toExportRows(rows), `${t('quotationsPage.export.fileName')}-${stamp}`);
-      if (truncated) toast.warning(t('quotationsPage.export.truncated', { count: rows.length, formatted: formatNumber(rows.length) }));
+      await downloadExcel(`${ENDPOINT}/export`, params, `${t('quotationsPage.export.fileName')}-${stamp}`);
     } catch {
       toast.error(t('quotationsPage.export.failed'));
     } finally {

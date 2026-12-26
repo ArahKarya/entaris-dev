@@ -3,9 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
-const { get, exportToExcel, toastError } = vi.hoisted(() => ({ get: vi.fn(), exportToExcel: vi.fn(), toastError: vi.fn() }));
+const { get, downloadExcel, toastError } = vi.hoisted(() => ({ get: vi.fn(), downloadExcel: vi.fn(), toastError: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
-vi.mock('@/lib/exportExcel', () => ({ exportToExcel }));
+vi.mock('@/lib/exportExcel', () => ({ downloadExcel }));
 vi.mock('sonner', async (importOriginal) => ({
   ...(await importOriginal<typeof import('sonner')>()),
   toast: Object.assign(vi.fn(), { error: toastError, success: vi.fn() }),
@@ -41,7 +41,7 @@ const old = account('old', '6.99', 'Beban Lama', { rootType: 'EXPENSE', isActive
 
 beforeEach(() => {
   get.mockReset();
-  exportToExcel.mockReset();
+  downloadExcel.mockReset();
   toastError.mockReset();
   get.mockImplementation(async (url: string, opts?: { params?: Record<string, string> }) => {
     const params = opts?.params ?? {};
@@ -154,38 +154,22 @@ describe('LedgerBook page', () => {
     expect(within(kasSection).getByText('3 mutasi')).toBeInTheDocument();
   });
 
-  it('refuses an export whose rows would pass the server body limit, without posting it', async () => {
-    const long = 'x'.repeat(5000);
-    const bigPage2 = { ...kasPage2, entries: Array.from({ length: 1000 }, (_, i) => ({ ...entry(`b${i}`, '2405-03-20', 0, 0, 600 * JT), description: long })) };
-    get.mockImplementation(async (url: string, opts?: { params?: Record<string, string> }) => {
-      const params = opts?.params ?? {};
-      if (url === '/reports/ledger-detail') return { data: bigPage2 };
-      return params.accountCursor === 'page-2'
-        ? { data: { accounts: [hpp, old], truncated: false, nextAccountCursor: null } }
-        : { data: { accounts: [kas], truncated: true, nextAccountCursor: 'page-2' } };
-    });
+  it('has the server build the Excel file, for the period and the search of the page (finding 73)', async () => {
+    renderPage('?startDate=2405-03-01&endDate=2405-03-31&q=beban');
+    await screen.findByText('Beban Pokok', undefined, { timeout: 5000 });
+    fireEvent.click(screen.getByRole('button', { name: /Ekspor Excel/ }));
+    await waitFor(() => expect(downloadExcel).toHaveBeenCalledWith(
+      '/reports/ledger-book/export', { startDate: '2405-03-01', endDate: '2405-03-31', search: 'beban' }, 'Buku-Besar-2405-03-01-sd-2405-03-31',
+    ));
+    // The further lines of a long account are not read into the browser first.
+    expect(get.mock.calls.filter(([url]) => url === '/reports/ledger-detail')).toEqual([]);
+  });
+
+  it('says so when the file cannot be made', async () => {
+    downloadExcel.mockRejectedValue(new Error('500'));
     renderPage();
     await screen.findByText('Beban Pokok', undefined, { timeout: 5000 });
     fireEvent.click(screen.getByRole('button', { name: /Ekspor Excel/ }));
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
-    // 1,000 rows is far below the 50,000-row cap; about 5 MB of JSON is not.
-    expect(toastError.mock.calls[0]?.[0]).toMatch(/terlalu besar untuk satu file Excel \(maks\. 50\.000 baris dan sekitar 4,5 MB data\)/);
-    expect(exportToExcel).not.toHaveBeenCalled();
-  });
-
-  it('exports every line to Excel, walking the truncated account cursor in the largest pages', async () => {
-    renderPage();
-    await screen.findByText('Beban Pokok', undefined, { timeout: 5000 });
-    fireEvent.click(screen.getByRole('button', { name: /Ekspor Excel/ }));
-    await waitFor(() => expect(exportToExcel).toHaveBeenCalledTimes(1));
-    const detail = get.mock.calls.filter(([url]) => url === '/reports/ledger-detail');
-    expect(detail.map(([, opts]) => opts.params)).toEqual([
-      { accountId: 'kas', startDate: '2405-03-01', endDate: '2405-03-31', cursor: 'kas-2', limit: '5000' },
-    ]);
-    const [rows] = exportToExcel.mock.calls[0] as [Record<string, string | number>[]];
-    const kasRows = rows.filter((r) => Object.values(r)[0] === '1.1.1');
-    expect(kasRows.map((r) => Object.values(r).at(-1))).toEqual([500 * JT, 600 * JT, 510 * JT, 510 * JT]);
-    // Opening, lines and total per account plus a blank separator: Kas 2 lines, HPP 1, Beban Lama 0.
-    expect(rows).toHaveLength(5 + 4 + 3);
   });
 });

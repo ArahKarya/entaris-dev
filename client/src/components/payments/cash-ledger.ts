@@ -3,8 +3,7 @@
  * GET /api/payments/ledger (payments and cash-account journal lines combined
  * and paginated server-side — see server/src/services/paymentList.ts).
  */
-import { formatDate, toNumber } from '@/lib/format';
-import { getStatusLabel, type DocType } from '@/lib/status';
+import { type DocType } from '@/lib/status';
 import i18n from '@/i18n';
 
 export type PaymentKind =
@@ -159,39 +158,4 @@ export function cancelRoute(row: Pick<CashLedgerRow, 'source' | 'kind'>): Cancel
 /** "+" for money in, "−" (U+2212) for money out — never colour alone. */
 export function signedPrefix(direction: CashDirection): string {
   return direction === 'in' ? '+' : '−';
-}
-
-type ExportColumn =
-  | 'date'
-  | 'number'
-  | 'source'
-  | 'type'
-  | 'direction'
-  | 'party'
-  | 'account'
-  | 'notes'
-  | 'reference'
-  | 'in'
-  | 'out'
-  | 'status';
-
-export function toExportRows(rows: readonly CashLedgerRow[]): Record<string, unknown>[] {
-  return rows.map((r) => {
-    const amount = toNumber(r.amount) ?? 0;
-    const col = (key: ExportColumn) => i18n.t(`finance:cashLedger.export.${key}`);
-    return {
-      [col('date')]: formatDate(r.date),
-      [col('number')]: r.number,
-      [col('source')]: r.source === 'journal' ? i18n.t('finance:cashLedger.source.journal') : i18n.t('finance:cashLedger.source.payment'),
-      [col('type')]: kindLabel(r.kind),
-      [col('direction')]: DIRECTION_LABEL[r.direction],
-      [col('party')]: r.partyName ?? '',
-      [col('account')]: r.accountName ? `${r.accountNumber ?? ''} ${r.accountName}`.trim() : '',
-      [col('notes')]: r.notes ?? '',
-      [col('reference')]: r.memo ?? '',
-      [col('in')]: r.direction === 'in' ? amount : '',
-      [col('out')]: r.direction === 'out' ? amount : '',
-      [col('status')]: getStatusLabel(r.status, statusDocType(r)),
-    };
-  });
 }

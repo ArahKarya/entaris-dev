@@ -203,6 +203,16 @@ export interface LedgerBookOut {
   nextAccountCursor: string | null;
 }
 
+/** Every account the book lists over the range, in book order, with its opening and range totals. */
+export async function ledgerBookAccounts(db: Db, range: DayRange) {
+  const trial = await accountTrial(db, range);
+  const listed = [...trial]
+    .filter(([, t]) => !t.opening.balance.isZero() || !t.debit.isZero() || !t.credit.isZero())
+    .map(([id]) => id);
+  const accounts = (await db.account.findMany({ where: { id: { in: listed } }, select: ACCOUNT_SELECT })).sort(compareBookOrder);
+  return { trial, accounts };
+}
+
 /**
  * The ledger book over the range: the accounts with an opening balance or a line in the range, in
  * account-number order, `accountLimit` per page, each with its first `lineLimit` lines. Three
@@ -216,13 +226,8 @@ export async function computeLedgerBook(
   page: { accountCursor: string | null; accountLimit: number; lineLimit: number },
 ): Promise<LedgerBookOut> {
   const after = page.accountCursor ? decodeAccountCursor(page.accountCursor) : null;
-  const trial = await accountTrial(db, range);
-  const listed = [...trial]
-    .filter(([, t]) => !t.opening.balance.isZero() || !t.debit.isZero() || !t.credit.isZero())
-    .map(([id]) => id);
-  const accounts = (await db.account.findMany({ where: { id: { in: listed } }, select: ACCOUNT_SELECT }))
-    .sort(compareBookOrder)
-    .filter((a) => !after || compareBookOrder(a, after) > 0);
+  const { trial, accounts: listed } = await ledgerBookAccounts(db, range);
+  const accounts = listed.filter((a) => !after || compareBookOrder(a, after) > 0);
   const onPage = accounts.slice(0, page.accountLimit);
   const pageTrial = new Map(onPage.flatMap((a) => {
     const t = trial.get(a.id);

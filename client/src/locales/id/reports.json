@@ -117,7 +117,11 @@
       "dueDate": "Jatuh Tempo",
       "outstanding": "Outstanding (Rp)",
       "timeLeft": "Sisa Waktu"
-    }
+    },
+    "searchPlaceholder": "Cari nomor invoice atau nama",
+    "allStatuses": "Semua status",
+    "dueRange": "Rentang jatuh tempo",
+    "itemLabel": "invoice"
   },
   "payableSchedule": {
     "title": "Jadwal Utang",
@@ -128,7 +132,8 @@
     "summary": {
       "total": "Total Utang",
       "dueSoon": "Segera (7 hari)"
-    }
+    },
+    "fileName": "jadwal-hutang"
   },
   "receivableSchedule": {
     "title": "Jadwal Piutang",
@@ -138,7 +143,8 @@
     "empty": "Tidak ada piutang outstanding.",
     "summary": {
       "total": "Total Piutang"
-    }
+    },
+    "fileName": "jadwal-piutang"
   },
   "agingAnalysis": {
     "columns": {
@@ -272,12 +278,7 @@
     "nextPage": "Halaman berikutnya",
     "lastPage": "Halaman terakhir",
     "truncatedNotice_one": "{{count}} akun punya mutasi lebih banyak dari yang tampil. Buka akunnya lalu pilih Muat lagi; ekspor Excel memuat semua mutasi.",
-    "truncatedNotice_other": "{{count}} akun punya mutasi lebih banyak dari yang tampil. Buka akunnya lalu pilih Muat lagi; ekspor Excel memuat semua mutasi.",
-    "excel": {
-      "openingMarker": "── SALDO AWAL ──",
-      "totalMarker": "── TOTAL ──",
-      "tooMany": "Buku besar terlalu besar untuk satu file Excel (maks. {{max}} baris dan sekitar {{mb}} MB data). Persempit periode atau cari akun tertentu."
-    }
+    "truncatedNotice_other": "{{count}} akun punya mutasi lebih banyak dari yang tampil. Buka akunnya lalu pilih Muat lagi; ekspor Excel memuat semua mutasi."
   },
   "profitLoss": {
     "title": "Laporan Laba Rugi",

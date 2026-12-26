@@ -440,6 +440,27 @@ describe('payment status of an invoice (UI audit finding 6)', () => {
 });
 
 describe('daily report amounts below zero', () => {
+  it('daily report: the largest balances, the others in one row, and where the full list is (finding 72)', () => {
+    const t = pdfT();
+    const party = (n: number) => ({ partyId: `c${n}`, customerName: `Customer ${n}`, supplierName: `Supplier ${n}`, current: n * 1000, d1_30: 0, d31_60: 0, d61_90: 0, d91_plus: 0, unaged: 0, total: n * 1000, remaining: n * 1000 });
+    const parties = Array.from({ length: 300 }, (_, i) => party(i + 1));
+    const texts = pdfTexts(<DailyReportPDF company={company} date={day} data={{
+      ...emptyDaily,
+      receivables: { ...emptyDaily.receivables, byCustomer: parties },
+      payables: { ...emptyDaily.payables, bySupplier: parties },
+      vendorDeposits: { ...emptyDaily.vendorDeposits, deposits: parties },
+    }} />);
+    expect(texts.filter((x) => /^Customer \d+$/.test(x))).toHaveLength(20);
+    expect(texts.filter((x) => /^Supplier \d+$/.test(x))).toHaveLength(40);
+    expect(texts).toContain('Customer 300');
+    expect(texts).not.toContain('Customer 280');
+    const others = texts.indexOf(t('daily.others', { count: 280 }));
+    // 1 + 2 + ... + 280 thousand, in the aging column and in the total.
+    expect(texts[others + 1]).toBe(pdfRp(39_340_000));
+    expect(texts).toContain(t('daily.receivables.fullList'));
+    expect(texts).toContain(t('daily.payables.fullList'));
+  });
+
   it('keeps the sign the page shows: net cash flow, GL receivable and payable, stock values', async () => {
     await i18n.changeLanguage('id');
     await i18n.loadNamespaces('pdf');

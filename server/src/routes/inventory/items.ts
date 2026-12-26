@@ -23,6 +23,8 @@ import { assertItemAccountValid, assertItemChangeAllowed, itemHoldsStock, ITEM_H
 import { valuedStockCard } from '../../services/inventory/stockAsOf';
 import { businessToday, parseDateParam } from '../../utils/businessDate';
 import { listBatchAvailability } from '../../services/inventory/batchAvailability';
+import { sendExcel } from '../../services/exports/excelFile';
+import { itemExport } from '../../services/exports/listExports';
 
 const router = Router();
 
@@ -92,6 +94,20 @@ router.get('/', async (req, res) => {
   } catch (error) {
     logger.error({ error }, 'GET /inventory/items error');
     return res.status(500).json({ error: 'Gagal mengambil data item stok.' });
+  }
+});
+
+// Excel file of every row matching the filters of the list, built here without a row limit (finding 73).
+router.get('/export', async (req, res) => {
+  try {
+    const query = req.query as Record<string, unknown>;
+    const parsed = parseItemListFilters(query);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const loaded = await loadItems(itemDbWhere(parsed.filters), parsed.filters.warehouseId);
+    const sort = parseSort(query.sort, ITEM_SORT_FIELDS, DEFAULT_ITEM_SORT);
+    return await sendExcel(res, prisma, itemExport(sortItems(filterByStockStatus(loaded, parsed.filters.stockStatus), sort)));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /inventory/items/export', 'Gagal mengekspor data.');
   }
 });
 

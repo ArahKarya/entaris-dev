@@ -56,21 +56,6 @@ export function itemStockStatus(item: Pick<InventoryItemRow, 'currentStock' | 'm
 /** Quantity with up to 3 decimals, e.g. "1.250,5". */
 export const formatQty = (v: Qty | null | undefined): string => formatNumber(v, { maxDecimals: 3 });
 
-/** Export rows in the import-template shape (kept from the old "Download"). */
-export function toItemExportRows(items: readonly InventoryItemRow[]): Record<string, unknown>[] {
-  return items.map((i) => ({
-    code: i.code,
-    name: i.name,
-    unit: i.unit,
-    category: i.category ?? '',
-    description: i.description ?? '',
-    currentStock: toNumber(i.currentStock) ?? 0,
-    minimumStock: toNumber(i.minimumStock) ?? 0,
-    openingQty: '',
-    openingPrice: '',
-  }));
-}
-
 // Stock movements
 
 export type MovementType = 'In' | 'Out' | 'AdjustmentIn' | 'AdjustmentOut' | 'TransferIn' | 'TransferOut' | 'Revaluation';

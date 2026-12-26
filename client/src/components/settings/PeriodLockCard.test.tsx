@@ -1,15 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 
 const { get, put, perms } = vi.hoisted(() => ({
   get: vi.fn(),
   put: vi.fn(),
-  perms: { journalEdit: false, caps: [] as string[] },
+  perms: { journalEdit: false, journalView: true, caps: [] as string[] },
 }));
 vi.mock('@/lib/api', () => ({ default: { get, put } }));
 vi.mock('@/lib/permissions', () => ({
-  can: (module: string, action = 'view') => action === 'view' || (module === 'journal' && perms.journalEdit),
+  can: (module: string, action = 'view') => (action === 'view' ? module !== 'journal' || perms.journalView : module === 'journal' && perms.journalEdit),
+  getStoredUser: () => ({ id: 'u1' }),
   cap: (name: string) => perms.caps.includes(name),
 }));
 vi.mock('@/lib/date', () => ({ todayLocal: (add = 0) => (add === -1 ? '2096-04-24' : '2096-04-25') }));
@@ -17,6 +19,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { PeriodLockCard } from './PeriodLockCard';
 import { movesLockBack } from '@/lib/periodLock';
+import { monthsToLock } from './monthsToLock';
 
 const state = {
   lockDate: '2096-03-31',
@@ -27,11 +30,18 @@ const state = {
   ],
 };
 
+const draft = { key: 'CashBookDraft:d-9', kind: 'CashBookDraft', label: 'DKB-209604-0002', date: '2096-04-10' };
+const monthCheck = (month: string, items = [draft]) => ({
+  month, startDay: `${month}-01`, clean: items.length === 0, fiscalYear: { startDay: '2096-01-01' },
+  checks: [{ id: 'drafts-other', severity: 'block', status: items.length ? 'fail' : 'ok', count: items.length, baselinedCount: 0, items }],
+});
+const lockNow = () => screen.getByRole('button', { name: /kunci periode|lock period/i });
+
 function renderCard() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <PeriodLockCard />
+      <MemoryRouter><PeriodLockCard /></MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -43,9 +53,11 @@ const saveButton = () => screen.getByRole('button', { name: /simpan kunci|save l
 beforeEach(() => {
   get.mockReset();
   put.mockReset();
-  get.mockResolvedValue({ data: state });
+  get.mockImplementation(async (url: string, config?: { params?: { month: string } }) =>
+    (url === '/period-lock' ? { data: state } : { data: monthCheck(config?.params?.month ?? '') }));
   put.mockResolvedValue({ data: {} });
   perms.journalEdit = false;
+  perms.journalView = true;
   perms.caps = [];
 });
 
@@ -55,6 +67,15 @@ describe('movesLockBack', () => {
     expect(movesLockBack('2096-03-31', null)).toBe(true);
     expect(movesLockBack(null, '2096-03-31')).toBe(false);
     expect(movesLockBack('2096-02-28', '2096-03-31')).toBe(false);
+  });
+});
+
+describe('monthsToLock', () => {
+  it('goes back from the target to the lock or the start of the fiscal year', () => {
+    expect(monthsToLock('2096-01-31', '2096-04-30', '2096-01-01')).toEqual(['2096-04', '2096-03', '2096-02']);
+    expect(monthsToLock('2096-02-15', '2096-03-31', '2096-01-01')).toEqual(['2096-03', '2096-02']);
+    expect(monthsToLock(null, '2096-02-29', '2096-01-01')).toEqual(['2096-02', '2096-01']);
+    expect(monthsToLock('2095-10-31', '2096-01-31', '2096-01-01')).toEqual(['2096-01']);
   });
 });
 
@@ -76,14 +97,70 @@ describe('PeriodLockCard', () => {
     expect(screen.queryByRole('button', { name: /simpan kunci|save lock/i })).toBeNull();
   });
 
-  it('moves the lock forward without a reason', async () => {
+  const askLock = async (typed: string) => {
     perms.journalEdit = true;
     perms.caps = ['period.lock'];
     renderCard();
     await screen.findByTestId('period-lock-current');
-    fireEvent.change(dateBox(), { target: { value: '20042096' } });
+    fireEvent.change(dateBox(), { target: { value: typed } });
     fireEvent.click(saveButton());
+    return screen.findByRole('alertdialog');
+  };
+
+  it('moving forward asks first and shows what is still open, then saves without a reason (finding 97)', async () => {
+    const dialog = await askLock('20042096');
+    const link = await within(dialog).findByRole('link', { name: 'DKB-209604-0002' });
+    expect(link).toHaveAttribute('href', '/cash-book-drafts/d-9');
+    // March is locked already, so only April is checked.
+    expect(get.mock.calls.filter(([url]) => url === '/fiscal-years/month-check').map(([, c]) => c.params.month)).toEqual(['2096-04']);
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.click(lockNow());
     await waitFor(() => expect(put).toHaveBeenCalledWith('/period-lock', { lockDate: '2096-04-20', reason: null }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('does not link an open item to a page the user may not open', async () => {
+    perms.journalView = false;
+    const dialog = await askLock('20042096');
+    expect(await within(dialog).findByText('DKB-209604-0002')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('link', { name: 'DKB-209604-0002' })).toBeNull();
+  });
+
+  it('says which listed items a lock inside a month does not touch (finding 97)', async () => {
+    get.mockImplementation(async (url: string, config?: { params?: { month: string } }) =>
+      (url === '/period-lock' ? { data: { ...state, lockDate: '2096-03-10' } } : { data: monthCheck(config?.params?.month ?? '') }));
+    const dialog = await askLock('20042096');
+    await within(dialog).findAllByRole('link', { name: 'DKB-209604-0002' });
+    const [april, march] = within(dialog).getAllByRole('region');
+    expect(within(april).getByText(/(setelah|after) 20 Apr 2096/)).toBeInTheDocument();
+    expect(within(march).getByText(/(sampai|up to) 10 Mar 2096/)).toBeInTheDocument();
+    expect(within(march).queryByText(/setelah|after/)).toBeNull();
+  });
+
+  it('has no such note when whole months are locked', async () => {
+    get.mockImplementation(async (url: string, config?: { params?: { month: string } }) =>
+      (url === '/period-lock' ? { data: { ...state, lockDate: '2096-01-31' } } : { data: monthCheck(config?.params?.month ?? '') }));
+    const dialog = await askLock('31032096');
+    await within(dialog).findAllByRole('link', { name: 'DKB-209604-0002' });
+    expect(within(dialog).queryByText(/sebulan penuh|whole month/i)).toBeNull();
+  });
+
+  it('cancelling the question leaves the lock as it is', async () => {
+    const dialog = await askLock('20042096');
+    fireEvent.click(within(dialog).getByRole('button', { name: /batal|cancel/i }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('can still lock when the list of open items cannot be loaded', async () => {
+    get.mockImplementation(async (url: string) => {
+      if (url === '/period-lock') return { data: state };
+      throw new Error('403');
+    });
+    const dialog = await askLock('20042096');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/tidak bisa dimuat|could not be loaded/i);
+    fireEvent.click(lockNow());
+    await waitFor(() => expect(put).toHaveBeenCalled());
   });
 
   it('asks for a reason before moving the lock back, then sends it', async () => {

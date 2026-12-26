@@ -103,37 +103,6 @@
     "landedCostNeedsReceipt": "Tanpa baris dari STT di Invoice ini, biaya perolehan dibagi ke STT yang dipilih (Supplier mana pun). Selain itu, pilih akun.",
     "landedSpread": "Biaya perolehan: dibagi ke baris dari STT menurut DPP, tanpa akun sendiri."
   },
-  "invoiceExport": {
-    "overdueStatus": "{{status}} (Jatuh Tempo)",
-    "columns": {
-      "date": "Tanggal",
-      "documentNumber": "Nomor Dokumen",
-      "supplier": "Supplier",
-      "phone": "Telepon",
-      "dueDate": "Jatuh Tempo",
-      "productName": "Nama Produk",
-      "description": "Deskripsi",
-      "qty": "Qty",
-      "unit": "Unit",
-      "unitPrice": "Harga Satuan",
-      "discountPct": "Diskon (%)",
-      "vatPct": "PPN (%)",
-      "pphPct": "PPh (%)",
-      "itemDeduction": "Potongan Item",
-      "itemSubtotal": "Subtotal Item",
-      "quality": "Kualitas",
-      "refraction": "Refaksi (Kg)",
-      "truckWeight": "Timbangan Truk (Kg)",
-      "receivedWeight": "Timbangan Diterima (Kg)",
-      "vehicleNo": "Nomor Mobil",
-      "invoiceTotal": "Total Invoice",
-      "paid": "Sudah Dibayar",
-      "returned": "Retur",
-      "outstanding": "Sisa Tagihan",
-      "status": "Status",
-      "notes": "Catatan"
-    }
-  },
   "refundDeposit": {
     "toastDone": "Uang muka supplier diselesaikan.",
     "errorFailed": "Gagal memproses refund/offset.",
@@ -631,7 +600,6 @@
     "toastRecreate": "Invoice {{number}} dibatalkan. Silakan edit & simpan ulang.",
     "errorCancel": "Gagal membatalkan invoice.",
     "exportFileName": "invoice-pembelian-{{date}}",
-    "exportTruncated": "Ekspor dibatasi {{count}} invoice pertama. Persempit filter.",
     "exportFailed": "Gagal mengekspor invoice. Coba lagi.",
     "columns": {
       "number": "Nomor",

@@ -612,12 +612,25 @@
         "expense-cutoff": {
           "title": "Employee expenses booked outside this year",
           "hint": "The expense date of these reimbursements or settlements is in this year, but this amount is booked in another year or not booked yet. Settle or pay them before closing, or accrue them with a journal."
+        },
+        "stt-unbilled": {
+          "title": "Goods receipts not billed yet",
+          "hint": "Goods were received but the Supplier invoice is not recorded yet."
+        },
+        "cash-unreconciled": {
+          "title": "Cash/bank accounts not reconciled",
+          "hint": "There are movements after the last reconciliation. Finish it in Bank Reconciliation."
+        },
+        "negative-stock": {
+          "title": "Negative stock",
+          "hint": "Items below zero at the month end. Look for receipts or production not recorded yet."
         }
       },
       "roles": {
         "CURRENT_PROFIT": "Current Year Profit",
         "RETAINED_EARNINGS": "Retained Earnings"
-      }
+      },
+      "yearRunning": "This fiscal year still runs until {{date}}. Once it is closed, transactions up to that day can no longer be recorded."
     },
     "reopenConfirm": {
       "title": "Reopen fiscal year {{name}}?",
@@ -668,6 +681,18 @@
         "saved": "Period locked up to {{date}}.",
         "cleared": "Period lock removed.",
         "saveError": "Failed to save the period lock."
+      },
+      "confirm": {
+        "title": "Lock the books up to {{date}}?",
+        "description": "This applies to every user: documents dated up to that day can no longer be posted, changed or cancelled.",
+        "action": "Lock Period",
+        "loading": "Checking what is still open…",
+        "loadFailed": "The list of open items could not be loaded. Check drafts and depreciation before locking.",
+        "clean": "Nothing is still open in the months being locked.",
+        "open": "Still open in the months being locked:",
+        "wholeMonth": "This list covers the whole month.",
+        "openAfter": "Items dated after {{date}} are not affected by this lock.",
+        "lockedUpTo": "Items dated up to {{date}} were already locked."
       }
     }
   },

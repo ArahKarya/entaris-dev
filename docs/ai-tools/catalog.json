@@ -24,7 +24,7 @@
       "produksi": 28,
       "master-data": 12
     },
-    "routes": 668
+    "routes": 679
   },
   "toolsets": [
     {
@@ -16468,19 +16468,90 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.",
+      "desc": "Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter = semua Invoice sekaligus; bila yang dicari satu Supplier, satu status, atau rentang jatuh tempo, pakai penyaringnya. summary dihitung dari semua Invoice yang cocok, bukan hanya halaman yang dikirim.",
       "risk": "read",
       "roles": [
         "Admin",
         "Accountant",
         "Viewer"
       ],
-      "input": {},
-      "params": [],
+      "input": {
+        "search": "string",
+        "partyId": "uuid",
+        "status": "enum",
+        "startDate": "date",
+        "endDate": "date",
+        "sort": "string",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Sebagian nomor Invoice atau nama Supplier."
+        },
+        {
+          "name": "partyId",
+          "in": "query",
+          "type": "uuid",
+          "required": false,
+          "description": "Id Supplier."
+        },
+        {
+          "name": "status",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "description": "overdue, due_soon (<=7 hari), atau on_track.",
+          "enum": [
+            "overdue",
+            "due_soon",
+            "on_track"
+          ]
+        },
+        {
+          "name": "startDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Jatuh tempo mulai tanggal ini (YYYY-MM-DD); Invoice tanpa jatuh tempo memakai tanggalnya sendiri."
+        },
+        {
+          "name": "endDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Jatuh tempo sampai tanggal ini (YYYY-MM-DD)."
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "dueDate (bawaan), invoiceNumber, party, date, atau outstanding; awali \"-\" untuk menurun."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman, mulai 1. Tanpa page dan limit = semua."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Jumlah per halaman (maks. 500, bawaan 25 bila page diisi)."
+        }
+      ],
       "output": {
         "report": "object"
       },
-      "outputSummary": "{invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.",
+      "outputSummary": "{invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}, total/page/limit hanya bila page atau limit diisi}.",
       "handler": "GET /api/reports/payable-schedule",
       "permAction": "view",
       "enabled": true,
@@ -16490,10 +16561,13 @@
         "rpt_aging",
         "rpt_dash_upcoming_due"
       ],
-      "doc": "### get_payable_schedule\n\n**Ringkasan:** Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.\n\n- **Risk:** `read`, dijalankan langsung\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/reports/payable-schedule` (src/routes/reports/operational.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"get_payable_schedule\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<{invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa j>\"\n}\n```\n\n**Isi hasil:** {invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.\n\n**Tool terkait:** [`rpt_aging`](#rpt_aging), [`rpt_dash_upcoming_due`](dashboard.md#rpt_dash_upcoming_due)\n",
+      "doc": "### get_payable_schedule\n\n**Ringkasan:** Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter = semua Invoice sekaligus; bila yang dicari satu Supplier, satu status, atau rentang jatuh tempo, pakai penyaringnya. summary dihitung dari semua Invoice yang cocok, bukan hanya halaman yang dikirim.\n\n- **Risk:** `read`, dijalankan langsung\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/reports/payable-schedule` (src/routes/reports/operational.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `search` | query | `string` | tidak | Sebagian nomor Invoice atau nama Supplier. |\n| `partyId` | query | `uuid` | tidak | Id Supplier. |\n| `status` | query | enum: `overdue`, `due_soon`, `on_track` | tidak | overdue, due_soon (<=7 hari), atau on_track. |\n| `startDate` | query | `date` | tidak | Jatuh tempo mulai tanggal ini (YYYY-MM-DD); Invoice tanpa jatuh tempo memakai tanggalnya sendiri. |\n| `endDate` | query | `date` | tidak | Jatuh tempo sampai tanggal ini (YYYY-MM-DD). |\n| `sort` | query | `string` | tidak | dueDate (bawaan), invoiceNumber, party, date, atau outstanding; awali \"-\" untuk menurun. |\n| `page` | query | `number` | tidak | Halaman, mulai 1. Tanpa page dan limit = semua. |\n| `limit` | query | `number` | tidak | Jumlah per halaman (maks. 500, bawaan 25 bila page diisi). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"get_payable_schedule\",\n  \"args\": {\n    \"search\": \"<search>\",\n    \"partyId\": \"00000000-0000-0000-0000-000000000000\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<{invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa j>\"\n}\n```\n\n**Isi hasil:** {invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}, total/page/limit hanya bila page atau limit diisi}.\n\n**Tool terkait:** [`rpt_aging`](#rpt_aging), [`rpt_dash_upcoming_due`](dashboard.md#rpt_dash_upcoming_due)\n",
       "example": {
         "tool": "get_payable_schedule",
-        "args": {}
+        "args": {
+          "search": "<search>",
+          "partyId": "00000000-0000-0000-0000-000000000000"
+        }
       }
     },
     {
@@ -16501,19 +16575,90 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.",
+      "desc": "Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter = semua Invoice sekaligus; bila yang dicari satu Customer, satu status, atau rentang jatuh tempo, pakai penyaringnya. summary dihitung dari semua Invoice yang cocok, bukan hanya halaman yang dikirim.",
       "risk": "read",
       "roles": [
         "Admin",
         "Accountant",
         "Viewer"
       ],
-      "input": {},
-      "params": [],
+      "input": {
+        "search": "string",
+        "partyId": "uuid",
+        "status": "enum",
+        "startDate": "date",
+        "endDate": "date",
+        "sort": "string",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Sebagian nomor Invoice atau nama Customer."
+        },
+        {
+          "name": "partyId",
+          "in": "query",
+          "type": "uuid",
+          "required": false,
+          "description": "Id Customer."
+        },
+        {
+          "name": "status",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "description": "overdue, due_soon (<=7 hari), atau on_track.",
+          "enum": [
+            "overdue",
+            "due_soon",
+            "on_track"
+          ]
+        },
+        {
+          "name": "startDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Jatuh tempo mulai tanggal ini (YYYY-MM-DD); Invoice tanpa jatuh tempo memakai tanggalnya sendiri."
+        },
+        {
+          "name": "endDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Jatuh tempo sampai tanggal ini (YYYY-MM-DD)."
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "dueDate (bawaan), invoiceNumber, party, date, atau outstanding; awali \"-\" untuk menurun."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman, mulai 1. Tanpa page dan limit = semua."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Jumlah per halaman (maks. 500, bawaan 25 bila page diisi)."
+        }
+      ],
       "output": {
         "report": "object"
       },
-      "outputSummary": "{invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.",
+      "outputSummary": "{invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}, total/page/limit hanya bila page atau limit diisi}.",
       "handler": "GET /api/reports/receivable-schedule",
       "permAction": "view",
       "enabled": true,
@@ -16523,10 +16668,13 @@
         "rpt_aging",
         "rpt_dash_overdue"
       ],
-      "doc": "### get_receivable_schedule\n\n**Ringkasan:** Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.\n\n- **Risk:** `read`, dijalankan langsung\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/reports/receivable-schedule` (src/routes/reports/operational.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"get_receivable_schedule\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<{invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa j>\"\n}\n```\n\n**Isi hasil:** {invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.\n\n**Tool terkait:** [`rpt_aging`](#rpt_aging), [`rpt_dash_overdue`](dashboard.md#rpt_dash_overdue)\n",
+      "doc": "### get_receivable_schedule\n\n**Ringkasan:** Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter = semua Invoice sekaligus; bila yang dicari satu Customer, satu status, atau rentang jatuh tempo, pakai penyaringnya. summary dihitung dari semua Invoice yang cocok, bukan hanya halaman yang dikirim.\n\n- **Risk:** `read`, dijalankan langsung\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/reports/receivable-schedule` (src/routes/reports/operational.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `search` | query | `string` | tidak | Sebagian nomor Invoice atau nama Customer. |\n| `partyId` | query | `uuid` | tidak | Id Customer. |\n| `status` | query | enum: `overdue`, `due_soon`, `on_track` | tidak | overdue, due_soon (<=7 hari), atau on_track. |\n| `startDate` | query | `date` | tidak | Jatuh tempo mulai tanggal ini (YYYY-MM-DD); Invoice tanpa jatuh tempo memakai tanggalnya sendiri. |\n| `endDate` | query | `date` | tidak | Jatuh tempo sampai tanggal ini (YYYY-MM-DD). |\n| `sort` | query | `string` | tidak | dueDate (bawaan), invoiceNumber, party, date, atau outstanding; awali \"-\" untuk menurun. |\n| `page` | query | `number` | tidak | Halaman, mulai 1. Tanpa page dan limit = semua. |\n| `limit` | query | `number` | tidak | Jumlah per halaman (maks. 500, bawaan 25 bila page diisi). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"get_receivable_schedule\",\n  \"args\": {\n    \"search\": \"<search>\",\n    \"partyId\": \"00000000-0000-0000-0000-000000000000\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<{invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa j>\"\n}\n```\n\n**Isi hasil:** {invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}, total/page/limit hanya bila page atau limit diisi}.\n\n**Tool terkait:** [`rpt_aging`](#rpt_aging), [`rpt_dash_overdue`](dashboard.md#rpt_dash_overdue)\n",
       "example": {
         "tool": "get_receivable_schedule",
-        "args": {}
+        "args": {
+          "search": "<search>",
+          "partyId": "00000000-0000-0000-0000-000000000000"
+        }
       }
     },
     {
@@ -46900,6 +47048,24 @@
         "POST /api/reports/export"
       ],
       "reason": "Membuat berkas .xlsx dari data yang dikirim klien (stream biner, bukan pembacaan data ERP). Agen memakai tool laporan JSON."
+    },
+    {
+      "id": "list-export-binary",
+      "category": "file-biner",
+      "exact": [
+        "GET /api/payments/ledger/export",
+        "GET /api/sales/invoices/export",
+        "GET /api/purchase/invoices/export",
+        "GET /api/quotations/export",
+        "GET /api/parties/export",
+        "GET /api/inventory/items/export",
+        "GET /api/payment-requests/export",
+        "GET /api/audit-logs/export",
+        "GET /api/reports/ledger-book/export",
+        "GET /api/reports/receivable-schedule/export",
+        "GET /api/reports/payable-schedule/export"
+      ],
+      "reason": "Unduhan .xlsx (stream biner) dari daftar yang sama. Agen membaca datanya lewat tool daftar atau laporan masing-masing."
     },
     {
       "id": "recurring-run-due",

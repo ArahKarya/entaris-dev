@@ -156,14 +156,13 @@ export default function FixedAssetsPage() {
     setExporting(true);
     try {
       const params = { ...list.filterParams, ...(list.params.sort ? { sort: list.params.sort } : {}) };
-      const { rows, truncated } = await fetchAllPages<FixedAssetRow>(FIXED_ASSET_ENDPOINT, params);
+      const { rows } = await fetchAllPages<FixedAssetRow>(FIXED_ASSET_ENDPOINT, params, { maxRows: Infinity });
       if (rows.length === 0) {
         toast.error(t('fixedAssetsPage.toast.nothingToExport'));
         return;
       }
       downloadCsv(toFixedAssetCsv(rows), `fixed-assets-${new Date().toISOString().substring(0, 10)}.csv`);
-      if (truncated) toast.warning(t('fixedAssetsPage.toast.exportTruncated', { count: rows.length }));
-      else toast.success(t('fixedAssetsPage.toast.exported', { count: rows.length }));
+      toast.success(t('fixedAssetsPage.toast.exported', { count: rows.length }));
     } catch {
       toast.error(t('fixedAssetsPage.toast.exportFailed'));
     } finally {

@@ -498,20 +498,6 @@
       "journalMessage": "This transaction was created from a journal. Cancel it from the General Ledger.",
       "vendorDepositRefundMessage": "Cancel it from the deposit's refund list in the Supplier Deposits module.",
       "customerDepositRefundMessage": "Cancel it from the deposit's refund list in the Customer Deposits module."
-    },
-    "export": {
-      "date": "Date",
-      "number": "Number",
-      "source": "Source",
-      "type": "Type",
-      "direction": "Direction",
-      "party": "Party",
-      "account": "Cash/bank account",
-      "notes": "Description",
-      "reference": "Reference",
-      "in": "In",
-      "out": "Out",
-      "status": "Status"
     }
   },
   "coaPage": {
@@ -1048,8 +1034,6 @@
       "depreciationFailed": "Could not post the depreciation.",
       "nothingToExport": "There are no assets to export.",
       "exportFailed": "Could not export assets. Try again.",
-      "exportTruncated_one": "Export limited to the first {{count, number}} asset. Narrow the filter.",
-      "exportTruncated_other": "Export limited to the first {{count, number}} assets. Narrow the filter.",
       "exported_one": "{{count, number}} asset exported.",
       "exported_other": "{{count, number}} assets exported.",
       "postingCancelled": "Depreciation posting cancelled.",
@@ -1855,24 +1839,6 @@
     "create": "New request",
     "loadingList": "Loading list…",
     "rowActions": "Actions for {{number}}",
-    "export": {
-      "number": "Number",
-      "date": "Date",
-      "requester": "Requester",
-      "type": "Type",
-      "purpose": "Purpose",
-      "payee": "Payee",
-      "neededBy": "Needed by",
-      "total": "Total",
-      "status": "Status",
-      "paidAt": "Payment date",
-      "advanceAmount": "Advance amount",
-      "age": "Age (days)",
-      "settlementStatus": "Settlement status",
-      "overdue": "Over {{days}} days",
-      "yes": "Yes",
-      "no": "No"
-    },
     "exportFile": {
       "advances": "employee-advances",
       "requests": "payment-requests"
@@ -1913,8 +1879,6 @@
       "edit": "Edit"
     },
     "toast": {
-      "exportTruncated_one": "Export limited to the first {{count, number}} request. Narrow the filter.",
-      "exportTruncated_other": "Export limited to the first {{count, number}} requests. Narrow the filter.",
       "exportFailed": "Could not export requests. Try again."
     },
     "empty": {
@@ -2007,9 +1971,7 @@
     "toast": {
       "cancelled": "Payment cancelled.",
       "cancelFailed": "Could not cancel the payment.",
-      "exportFailed": "Could not export transactions. Try again.",
-      "exportTruncated_one": "Export limited to the first {{count, number}} transaction. Narrow the filter.",
-      "exportTruncated_other": "Export limited to the first {{count, number}} transactions. Narrow the filter."
+      "exportFailed": "Could not export transactions. Try again."
     },
     "columns": {
       "number": "Number",
@@ -2270,9 +2232,7 @@
       "notes": "Notes",
       "fileName": "project-guarantees-{{day}}",
       "fileNameAsOf": "project-guarantees-as-of-{{day}}",
-      "failed": "Could not export the guarantees. Try again.",
-      "truncated_one": "Export limited to the first {{count, number}} guarantee. Narrow the filters.",
-      "truncated_other": "Export limited to the first {{count, number}} guarantees. Narrow the filters."
+      "failed": "Could not export the guarantees. Try again."
     }
   },
   "reconciliationErrors": {

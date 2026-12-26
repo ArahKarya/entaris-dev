@@ -10,11 +10,10 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { AlarmClock, BadgeCheck, Download, Eye, FilePenLine, HandCoins, Hourglass, Pencil, Plus, Users, Banknote } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import i18n from '@/i18n';
 import api from '@/lib/api';
-import { exportToExcel } from '@/lib/exportExcel';
-import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
-import { getStatusLabel, statusOptions } from '@/lib/status';
+import { downloadExcel } from '@/lib/exportExcel';
+import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
+import { statusOptions } from '@/lib/status';
 import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
@@ -31,7 +30,6 @@ import {
   RowActions,
   StatCard,
   StatusBadge,
-  fetchAllPages,
   listTableProps,
   type Paginated,
 } from '@/components/shared';
@@ -66,56 +64,6 @@ const TAB_CARDS: Partial<Record<Tab, readonly string[]>> = { approvals: ['inAppr
 const ALL_CARDS = ['inApproval', 'ready', 'paid', 'needsWork'];
 
 const money = (v: string | number | null | undefined) => formatMoney(v, { symbol: false });
-
-type ExportColumn =
-  | 'number'
-  | 'date'
-  | 'requester'
-  | 'type'
-  | 'purpose'
-  | 'payee'
-  | 'neededBy'
-  | 'total'
-  | 'status'
-  | 'paidAt'
-  | 'advanceAmount'
-  | 'age'
-  | 'settlementStatus';
-
-const col = (key: ExportColumn) => i18n.t(`finance:paymentRequests.export.${key}`);
-
-function toExportRows(rows: PaymentRequestRow[]): Record<string, unknown>[] {
-  return rows.map((r) => ({
-    [col('number')]: r.number,
-    [col('date')]: formatDate(r.createdAt),
-    [col('requester')]: r.requester.fullName,
-    [col('type')]: r.type.name,
-    [col('purpose')]: r.purpose,
-    [col('payee')]: r.payeeName,
-    [col('neededBy')]: r.neededBy ? formatDate(r.neededBy) : '',
-    [col('total')]: toNumber(r.totalAmount) ?? 0,
-    [col('status')]: getStatusLabel(r.status, 'payment_request'),
-    [col('paidAt')]: r.paidAt ? formatDate(r.paidAt) : '',
-  }));
-}
-
-function toAdvanceExportRows(rows: PaymentRequestRow[], overdueDays: number): Record<string, unknown>[] {
-  return rows.map((r) => {
-    const age = advanceAgeDays(r.paymentDate);
-    return {
-      [col('requester')]: r.requester.fullName,
-      [col('number')]: r.number,
-      [col('type')]: r.type.name,
-      [col('purpose')]: r.purpose,
-      [col('advanceAmount')]: toNumber(r.totalAmount) ?? 0,
-      [col('paidAt')]: r.paymentDate ? formatDate(r.paymentDate) : '',
-      [col('age')]: age,
-      [i18n.t('finance:paymentRequests.export.overdue', { days: overdueDays })]:
-        age > overdueDays ? i18n.t('finance:paymentRequests.export.yes') : i18n.t('finance:paymentRequests.export.no'),
-      [col('settlementStatus')]: getStatusLabel(r.settlementStatus, 'payment_request_settlement'),
-    };
-  });
-}
 
 function TabLabel({ label, count, suffix }: { label: string; count?: number; suffix?: string }) {
   const { t } = useTranslation('finance');
@@ -447,11 +395,9 @@ export const PaymentRequests = () => {
     setExporting(true);
     try {
       const exportParams = { ...filterParams, ...(list.params.sort ? { sort: list.params.sort } : {}) };
-      const { rows, truncated } = await fetchAllPages<PaymentRequestRow>(PR_ENDPOINT, exportParams);
       const day = new Date().toISOString().slice(0, 10);
-      if (tab === 'advances') await exportToExcel(toAdvanceExportRows(rows, overdueDays), `${t('paymentRequests.exportFile.advances')}-${day}`);
-      else await exportToExcel(toExportRows(rows), `${t('paymentRequests.exportFile.requests')}-${day}`);
-      if (truncated) toast.warning(t('paymentRequests.toast.exportTruncated', { count: rows.length }));
+      const name = tab === 'advances' ? t('paymentRequests.exportFile.advances') : t('paymentRequests.exportFile.requests');
+      await downloadExcel(`${PR_ENDPOINT}/export`, exportParams, `${name}-${day}`);
     } catch {
       toast.error(t('paymentRequests.toast.exportFailed'));
     } finally {

@@ -60,7 +60,13 @@
       "description": "New follow-ups appear on their own from Inquiries, sent Quotations, and Customer order history."
     },
     "error": "The follow-up list failed to load.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "searchPlaceholder": "Search name, number or note",
+    "itemLabel": "follow-ups",
+    "noMatch": {
+      "title": "No results",
+      "description": "No follow-up matches this search."
+    }
   },
   "radar": {
     "intro": "Customers with a repeat order pattern. The cycle uses the number set for the Customer, or the average gap between invoices when there are at least {{min}} invoices. Late once past the cycle x {{factor}}.",

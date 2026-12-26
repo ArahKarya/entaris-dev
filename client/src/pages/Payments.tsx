@@ -28,7 +28,7 @@ import { toast } from 'sonner';
 import i18n from '@/i18n';
 import api from '@/lib/api';
 import { useCashAccounts } from '@/hooks/useCashAccounts';
-import { exportToExcel } from '@/lib/exportExcel';
+import { downloadExcel } from '@/lib/exportExcel';
 import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
 import { can, cap } from '@/lib/permissions';
@@ -68,7 +68,6 @@ import {
   RowActions,
   StatCard,
   StatusBadge,
-  fetchAllPages,
   listTableProps,
   type Paginated,
 } from '@/components/shared';
@@ -81,7 +80,6 @@ import {
   kindLabel,
   signedPrefix,
   statusDocType,
-  toExportRows,
   type CashLedgerRow,
   type CashLedgerSummary,
 } from '@/components/payments/cash-ledger';
@@ -288,10 +286,8 @@ export const Payments = () => {
     setExporting(true);
     try {
       const params = { ...list.filterParams, ...(list.params.sort ? { sort: list.params.sort } : {}) };
-      const { rows, truncated } = await fetchAllPages<CashLedgerRow>(ENDPOINT, params);
       const stamp = new Date().toISOString().slice(0, 10);
-      await exportToExcel(toExportRows(rows), `${t('payments.exportFile')}-${stamp}`);
-      if (truncated) toast.warning(t('payments.toast.exportTruncated', { count: rows.length }));
+      await downloadExcel(`${ENDPOINT}/export`, params, `${t('payments.exportFile')}-${stamp}`);
     } catch {
       toast.error(t('payments.toast.exportFailed'));
     } finally {

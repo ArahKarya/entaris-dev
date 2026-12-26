@@ -17,6 +17,7 @@ const NUMBER_FIELDS = [
   'documentNumber', 'number', 'invoiceNumber', 'paymentNumber', 'entryNumber', 'poNumber', 'sttNumber', 'soNumber', 'doNumber', 'quotationNumber', 'proformaNumber',
   'returnNumber', 'transferNumber', 'runNumber', 'draftNumber', 'opnameNumber', 'movementNumber', 'inquiryNumber', 'assetNumber', 'guaranteeNumber', 'accountNumber', 'code',
 ] as const;
+export const AUDIT_NUMBER_FIELDS: ReadonlySet<string> = new Set(NUMBER_FIELDS);
 
 function numberMatches(search: string): Prisma.AuditLogWhereInput[] {
   const holds = (path: string[]) => ({ path, string_contains: search, mode: 'insensitive' as const });

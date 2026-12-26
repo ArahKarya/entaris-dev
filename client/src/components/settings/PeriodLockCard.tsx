@@ -3,7 +3,7 @@
  * clear it, and the change history (server: GET/PUT /period-lock). Postings, edits and cancels
  * dated on or before the lock date are rejected with PERIOD_LOCKED. Changing it needs edit on the
  * journal module (route mount) and the period.lock capability; moving it back or clearing it needs
- * a reason (at least 5 characters, as on the server).
+ * a reason (at least 5 characters, as on the server). Moving it forward asks for confirmation first (LockConfirmDialog).
  */
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DateInput, Field, LoadError, LoadingState } from '@/components/shared';
+import { LockConfirmDialog } from './LockConfirmDialog';
 import { SettingsCard } from './SettingsCard';
 
 const REASON_MIN = 5;
@@ -35,6 +36,7 @@ export function PeriodLockCard() {
   const [date, setDate] = useState('');
   const [reason, setReason] = useState('');
   const [submitted, setSubmitted] = useState<'set' | 'clear' | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
 
   const lockQuery = usePeriodLock();
   const current = lockQuery.data?.lockDate ?? null;
@@ -68,8 +70,11 @@ export function PeriodLockCard() {
     setSubmitted(mode);
     const next = mode === 'clear' ? null : date || null;
     if (mode === 'set' && (!date || date > latestLockable)) return;
-    if (movesLockBack(current, next) && reason.trim().length < REASON_MIN) return;
-    saveMutation.mutate({ lockDate: next, reason: reason.trim() });
+    const back = movesLockBack(current, next);
+    if (back && reason.trim().length < REASON_MIN) return;
+    // Forward it closes more days for everyone: ask first, showing what is still open in them.
+    if (!back && next) setConfirming(next);
+    else saveMutation.mutate({ lockDate: next, reason: reason.trim() });
   };
 
   const logs = lockQuery.data?.logs ?? [];
@@ -175,6 +180,12 @@ export function PeriodLockCard() {
           </div>
         </div>
       )}
+      <LockConfirmDialog
+        current={current}
+        target={confirming}
+        onOpenChange={(open) => !open && setConfirming(null)}
+        onConfirm={() => saveMutation.mutateAsync({ lockDate: confirming, reason: reason.trim() })}
+      />
     </SettingsCard>
   );
 }

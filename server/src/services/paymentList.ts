@@ -364,28 +364,38 @@ export function summarizeCashLedger(groups: readonly CashLedgerGroupRow[]): Cash
 
 type RawClient = { $queryRaw<T = unknown>(query: Prisma.Sql): Prisma.PrismaPromise<T> };
 
+/** The rows of one page, without the count (the Excel export reads every page). */
+export async function cashLedgerPage(
+  db: RawClient,
+  filter: CashLedgerFilter,
+  sort: SortSpec<CashLedgerSortField>,
+  paging: { skip: number; take: number },
+): Promise<CashLedgerRow[]> {
+  const rows = await db.$queryRaw<CashLedgerRawRow[]>(Prisma.sql`
+    ${CASH_LEDGER_CTE}
+    SELECT l.* FROM ledger l
+    ${cashLedgerWhereSql(filter)}
+    ${cashLedgerOrderBySql(sort)}
+    LIMIT ${paging.take} OFFSET ${paging.skip}
+  `);
+  return rows.map(mapCashLedgerRow);
+}
+
 export async function listCashLedger(
   db: RawClient,
   filter: CashLedgerFilter,
   sort: SortSpec<CashLedgerSortField>,
   paging: { skip: number; take: number },
 ): Promise<{ rows: CashLedgerRow[]; total: number }> {
-  const where = cashLedgerWhereSql(filter);
   const [rows, counted] = await Promise.all([
-    db.$queryRaw<CashLedgerRawRow[]>(Prisma.sql`
-      ${CASH_LEDGER_CTE}
-      SELECT l.* FROM ledger l
-      ${where}
-      ${cashLedgerOrderBySql(sort)}
-      LIMIT ${paging.take} OFFSET ${paging.skip}
-    `),
+    cashLedgerPage(db, filter, sort, paging),
     db.$queryRaw<Array<{ total: number | bigint }>>(Prisma.sql`
       ${CASH_LEDGER_CTE}
       SELECT count(*)::int AS total FROM ledger l
-      ${where}
+      ${cashLedgerWhereSql(filter)}
     `),
   ]);
-  return { rows: rows.map(mapCashLedgerRow), total: Number(counted[0]?.total ?? 0) };
+  return { rows, total: Number(counted[0]?.total ?? 0) };
 }
 
 export async function summarizeCashLedgerQuery(db: RawClient, filter: CashLedgerFilter): Promise<CashLedgerSummary> {

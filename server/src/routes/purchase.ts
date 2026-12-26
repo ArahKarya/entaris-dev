@@ -38,6 +38,10 @@ import {
   purchaseOverdueWhere,
   summarizePurchaseInvoices,
 } from '../services/purchaseInvoiceList';
+import { sendExcel } from '../services/exports/excelFile';
+import { purchaseInvoiceExport } from '../services/exports/listExports';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { DEFAULT_LANGUAGE } from '../utils/language';
 
 const router = Router();
 
@@ -78,6 +82,19 @@ router.get('/', async (req, res) => {
   } catch (error) {
     logger.error({ error }, 'GET /purchase/invoices error');
     return res.status(500).json({ error: 'Gagal mengambil data invoice pembelian.' });
+  }
+});
+
+// Excel file of every row matching the filters of the list, built here without a row limit (finding 73).
+router.get('/export', async (req, res) => {
+  try {
+    const query = req.query as Record<string, unknown>;
+    const filter = buildPurchaseInvoiceWhere(query);
+    if (!filter.ok) return res.status(400).json({ error: filter.error });
+    const sort = parseSort(query.sort, PURCHASE_INVOICE_SORT_FIELDS, DEFAULT_PURCHASE_INVOICE_SORT);
+    return await sendExcel(res, prisma, purchaseInvoiceExport(filter.where, purchaseInvoiceOrderBy(sort), requestLanguage(req) ?? DEFAULT_LANGUAGE));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /purchase/invoices/export', 'Gagal mengekspor data.');
   }
 });
 

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { ageFrom, assembleAging, type AgingDocument, type AgingInput } from '../agingAsOf';
 import {
-  agingReportView, agingSideOf, agingWidgetView, openDocumentsNow, overdueView, partyBookAging, scheduleView, upcomingDueView,
+  agingReportView, agingSideOf, agingWidgetView, openDocumentsNow, overdueView, parseScheduleQuery, partyBookAging, scheduleView, upcomingDueView,
   type OpenDocument,
 } from '../agingViews';
 
@@ -130,6 +130,28 @@ describe('due lists, schedules and the party book', () => {
     expect(r.invoices.map((i) => [i.invoiceNumber, i.customerName, i.status])).toEqual([
       ['INV-late', 'Nama p1', 'overdue'], ['INV-today', 'Nama p1', 'due_soon'], ['INV-soon', 'Nama p2', 'due_soon'],
     ]);
+  });
+
+  it('schedules: searched, filtered, sorted and paged; the summary covers every match, not the page', () => {
+    const view = (query: Record<string, string>) => {
+      const parsed = parseScheduleQuery(query);
+      if (!parsed.ok) throw new Error(parsed.error);
+      return scheduleView(docs.filter((x) => x.side === 'RECEIVABLE'), 'RECEIVABLE', parsed.query);
+    };
+    const numbers = (query: Record<string, string>) => view(query).invoices.map((i) => i.invoiceNumber);
+    expect(numbers({ search: 'nama P1' })).toEqual(['INV-late', 'INV-today']);
+    expect(numbers({ search: 'inv-soon' })).toEqual(['INV-soon']);
+    expect(numbers({ partyId: 'p2' })).toEqual(['INV-soon']);
+    expect(numbers({ status: 'overdue' })).toEqual(['INV-late']);
+    expect(numbers({ startDate: AS_OF, endDate: AS_OF })).toEqual(['INV-today']);
+    expect(numbers({ sort: '-dueDate' })).toEqual(['INV-soon', 'INV-today', 'INV-late']);
+    const page = view({ page: '2', limit: '1' });
+    expect(page).toMatchObject({ total: 3, page: 2, limit: 1, summary: view({}).summary });
+    expect(page.invoices.map((i) => i.invoiceNumber)).toEqual(['INV-today']);
+    // Without page and limit the body is what it always was.
+    expect(Object.keys(view({}))).toEqual(['invoices', 'summary']);
+    expect(parseScheduleQuery({ status: 'x' })).toMatchObject({ ok: false });
+    expect(parseScheduleQuery({ endDate: '31/12/2026' })).toMatchObject({ ok: false });
   });
 
   it('party book: old bucket keys plus what has no age and the GL total; the longest overdue invoices', () => {

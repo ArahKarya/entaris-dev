@@ -160,12 +160,11 @@ export const ProjectGuarantees = () => {
     setExporting(true);
     try {
       const params = { ...list.filterParams, ...(list.params.sort ? { sort: list.params.sort } : {}) };
-      const all = await fetchAllPages<ProjectGuaranteeRow>(ENDPOINT, params, { pageSize: EXPORT_PAGE_SIZE });
+      const all = await fetchAllPages<ProjectGuaranteeRow>(ENDPOINT, params, { pageSize: EXPORT_PAGE_SIZE, maxRows: Infinity });
       const fileName = asOf
         ? t('projectGuarantees.export.fileNameAsOf', { day: asOf })
         : t('projectGuarantees.export.fileName', { day: todayLocal() });
       await exportToExcel(toGuaranteeExportRows(all.rows, asOf), fileName);
-      if (all.truncated) toast.warning(t('projectGuarantees.export.truncated', { count: all.rows.length }));
     } catch (err: unknown) {
       toast.error(errorMessage(err, t('projectGuarantees.export.failed')));
     } finally {

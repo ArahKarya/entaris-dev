@@ -11,7 +11,7 @@ import { Download, Eye, FilePlus2, FileX2, History, PencilLine } from 'lucide-re
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
-import { exportToExcel } from '@/lib/exportExcel';
+import { downloadExcel } from '@/lib/exportExcel';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { auditActionLabel, auditActionTone, auditDocumentNumber, auditEntityLabel, formatRelativeTime } from '@/lib/auditDiff';
 import { LIST_PARAM, useListState } from '@/hooks/useListState';
@@ -26,7 +26,6 @@ import {
   RowActions,
   StatCard,
   StatusBadge,
-  fetchAllPages,
   listTableProps,
   type Paginated,
 } from '@/components/shared';
@@ -141,24 +140,7 @@ export const AuditTrail = () => {
     setExporting(true);
     try {
       const params = { ...list.filterParams, ...(list.params.sort ? { sort: list.params.sort } : {}) };
-      const { rows, truncated } = await fetchAllPages<AuditLogEntry>(ENDPOINT, params, { pageSize: 200 });
-      exportToExcel(
-        rows.map((l) => ({
-          [t('auditTrail.export.time')]: formatDateTime(l.createdAt),
-          [t('auditTrail.export.user')]: l.user?.fullName ?? '—',
-          [t('auditTrail.export.email')]: l.user?.email ?? '—',
-          [t('auditTrail.export.action')]: auditActionLabel(l.action),
-          [t('auditTrail.export.actionCode')]: l.action,
-          [t('auditTrail.export.entity')]: auditEntityLabel(l.entityType),
-          [t('auditTrail.export.documentNumber')]: auditDocumentNumber(l) ?? '—',
-          [t('auditTrail.export.entityId')]: l.entityId,
-          [t('auditTrail.export.ipAddress')]: l.ipAddress ?? '—',
-          [t('auditTrail.export.oldValues')]: l.oldValues ? JSON.stringify(l.oldValues) : '—',
-          [t('auditTrail.export.newValues')]: l.newValues ? JSON.stringify(l.newValues) : '—',
-        })),
-        `${t('auditTrail.export.fileName')}-${new Date().toISOString().slice(0, 10)}`,
-      );
-      if (truncated) toast.warning(t('auditTrail.exportTruncated', { count: rows.length, formatted: formatNumber(rows.length) }));
+      await downloadExcel(`${ENDPOINT}/export`, params, `${t('auditTrail.export.fileName')}-${new Date().toISOString().slice(0, 10)}`);
     } catch {
       toast.error(t('auditTrail.exportFailed'));
     } finally {

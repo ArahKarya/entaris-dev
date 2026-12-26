@@ -2,6 +2,8 @@
 import type { MessageDictionary } from '../types';
 
 export const DATA_MESSAGES: MessageDictionary = {
+  // Due-date schedules (services/reports/agingViews.ts)
+  "Status jadwal tidak dikenal.": "Unknown schedule status.",
   // Maintenance dashboard (services/dashboardMaintenance.ts)
   "Jadwal preventif": "Preventive schedule",
   "Perawatan berkala": "Routine maintenance",

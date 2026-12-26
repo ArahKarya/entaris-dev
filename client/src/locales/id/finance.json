@@ -498,20 +498,6 @@
       "journalMessage": "Transaksi ini dibuat dari jurnal. Batalkan dari Buku Besar.",
       "vendorDepositRefundMessage": "Batalkan dari daftar refund uang muka di modul Uang Muka Supplier.",
       "customerDepositRefundMessage": "Batalkan dari daftar refund uang muka di modul Uang Muka Customer."
-    },
-    "export": {
-      "date": "Tanggal",
-      "number": "Nomor",
-      "source": "Sumber",
-      "type": "Tipe",
-      "direction": "Arah",
-      "party": "Pihak",
-      "account": "Akun Kas/Bank",
-      "notes": "Keterangan",
-      "reference": "Referensi",
-      "in": "Masuk",
-      "out": "Keluar",
-      "status": "Status"
     }
   },
   "coaPage": {
@@ -1048,8 +1034,6 @@
       "depreciationFailed": "Gagal posting depresiasi",
       "nothingToExport": "Tidak ada aset untuk di-export",
       "exportFailed": "Gagal mengekspor aset. Coba lagi.",
-      "exportTruncated_one": "Ekspor dibatasi {{count, number}} aset pertama. Persempit filter.",
-      "exportTruncated_other": "Ekspor dibatasi {{count, number}} aset pertama. Persempit filter.",
       "exported_one": "{{count, number}} aset diekspor.",
       "exported_other": "{{count, number}} aset diekspor.",
       "postingCancelled": "Posting penyusutan dibatalkan.",
@@ -1855,24 +1839,6 @@
     "create": "Buat Pengajuan",
     "loadingList": "Memuat daftar…",
     "rowActions": "Aksi untuk {{number}}",
-    "export": {
-      "number": "Nomor",
-      "date": "Tanggal",
-      "requester": "Pengaju",
-      "type": "Jenis",
-      "purpose": "Keperluan",
-      "payee": "Penerima",
-      "neededBy": "Dibutuhkan Tanggal",
-      "total": "Total",
-      "status": "Status",
-      "paidAt": "Tanggal Bayar",
-      "advanceAmount": "Jumlah Uang Muka",
-      "age": "Umur (hari)",
-      "settlementStatus": "Status Pertanggungjawaban",
-      "overdue": "Lewat {{days}} hari",
-      "yes": "Ya",
-      "no": "Tidak"
-    },
     "exportFile": {
       "advances": "uang-muka-karyawan",
       "requests": "pengajuan-pembayaran"
@@ -1913,8 +1879,6 @@
       "edit": "Ubah"
     },
     "toast": {
-      "exportTruncated_one": "Ekspor dibatasi {{count, number}} pengajuan pertama. Persempit filter.",
-      "exportTruncated_other": "Ekspor dibatasi {{count, number}} pengajuan pertama. Persempit filter.",
       "exportFailed": "Gagal mengekspor pengajuan. Coba lagi."
     },
     "empty": {
@@ -2007,9 +1971,7 @@
     "toast": {
       "cancelled": "Pembayaran dibatalkan.",
       "cancelFailed": "Gagal membatalkan pembayaran.",
-      "exportFailed": "Gagal mengekspor transaksi. Coba lagi.",
-      "exportTruncated_one": "Ekspor dibatasi {{count, number}} transaksi pertama. Persempit filter.",
-      "exportTruncated_other": "Ekspor dibatasi {{count, number}} transaksi pertama. Persempit filter."
+      "exportFailed": "Gagal mengekspor transaksi. Coba lagi."
     },
     "columns": {
       "number": "Nomor",
@@ -2270,9 +2232,7 @@
       "notes": "Catatan",
       "fileName": "uang-jaminan-{{day}}",
       "fileNameAsOf": "uang-jaminan-per-{{day}}",
-      "failed": "Gagal mengekspor uang jaminan. Coba lagi.",
-      "truncated_one": "Ekspor dibatasi {{count, number}} jaminan pertama. Persempit filter.",
-      "truncated_other": "Ekspor dibatasi {{count, number}} jaminan pertama. Persempit filter."
+      "failed": "Gagal mengekspor uang jaminan. Coba lagi."
     }
   },
   "reconciliationErrors": {

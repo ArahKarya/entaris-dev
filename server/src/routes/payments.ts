@@ -13,6 +13,10 @@ import { cancelPaymentInTx } from '../services/paymentCancel';
 import { netOfRefundRows, withAllocationInvoiceNumbers } from '../services/paymentAllocationDetail';
 import { refundableViewOf } from '../services/paymentRefund';
 import { parseListPaging, parseSort } from '../utils/listQuery';
+import { sendExcel } from '../services/exports/excelFile';
+import { cashLedgerExport } from '../services/exports/listExports';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { DEFAULT_LANGUAGE } from '../utils/language';
 import { buildPaymentWhere } from '../services/paymentWhere';
 import {
   buildCashLedgerFilter,
@@ -119,6 +123,19 @@ router.get('/ledger', async (req, res) => {
   } catch (error) {
     logger.error({ error }, 'GET /payments/ledger error');
     return res.status(500).json({ error: 'Gagal mengambil data transaksi kas & bank.' });
+  }
+});
+
+// Excel file of every row matching the filters of the list, built here without a row limit (finding 73).
+router.get('/ledger/export', async (req, res) => {
+  try {
+    const query = req.query as Record<string, unknown>;
+    const parsed = buildCashLedgerFilter(query);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const sort = parseSort(query.sort, CASH_LEDGER_SORT_FIELDS, DEFAULT_CASH_LEDGER_SORT);
+    return await sendExcel(res, prisma, cashLedgerExport(parsed.filter, sort, requestLanguage(req) ?? DEFAULT_LANGUAGE));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /payments/ledger/export', 'Gagal mengekspor data.');
   }
 });
 

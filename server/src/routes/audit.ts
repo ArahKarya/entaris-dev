@@ -1,9 +1,13 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { handleRouteError } from '../utils/errors';
-import { parseListPaging } from '../utils/listQuery';
+import { firstString, parseListPaging } from '../utils/listQuery';
 import { buildAuditLogWhere, buildAuditOrderBy, summarizeAuditActions } from '../services/auditLogList';
 import auditRepairRunsRouter from './auditRepairRuns';
+import { sendExcel } from '../services/exports/excelFile';
+import { auditLogExport } from '../services/exports/listExports';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { DEFAULT_LANGUAGE } from '../utils/language';
 
 const router = Router();
 
@@ -32,6 +36,19 @@ router.get('/', async (req, res) => {
     return res.json({ data, total, page, limit: take });
   } catch (error) {
     return handleRouteError(res, error, 'GET /audit-logs', 'Gagal mengambil data audit log.');
+  }
+});
+
+// Excel file of every row matching the filters of the list, built here without a row limit (finding 73).
+router.get('/export', async (req, res) => {
+  try {
+    const built = buildAuditLogWhere(req.query);
+    if (!built.ok) return res.status(400).json({ error: built.error });
+    // With a sort the order has an id tie-breaker, which the pages of the file need.
+    const orderBy = buildAuditOrderBy(firstString(req.query.sort) ?? '-createdAt');
+    return await sendExcel(res, prisma, auditLogExport(built.where, orderBy, requestLanguage(req) ?? DEFAULT_LANGUAGE));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /audit-logs/export', 'Gagal mengekspor data.');
   }
 });
 

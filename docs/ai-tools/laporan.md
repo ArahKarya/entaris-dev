@@ -112,21 +112,35 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 ### get_payable_schedule
 
-**Ringkasan:** Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.
+**Ringkasan:** Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter = semua Invoice sekaligus; bila yang dicari satu Supplier, satu status, atau rentang jatuh tempo, pakai penyaringnya. summary dihitung dari semua Invoice yang cocok, bukan hanya halaman yang dikirim.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/payable-schedule` (src/routes/reports/operational.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
-**Parameter:** tidak ada.
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `search` | query | `string` | tidak | Sebagian nomor Invoice atau nama Supplier. |
+| `partyId` | query | `uuid` | tidak | Id Supplier. |
+| `status` | query | enum: `overdue`, `due_soon`, `on_track` | tidak | overdue, due_soon (<=7 hari), atau on_track. |
+| `startDate` | query | `date` | tidak | Jatuh tempo mulai tanggal ini (YYYY-MM-DD); Invoice tanpa jatuh tempo memakai tanggalnya sendiri. |
+| `endDate` | query | `date` | tidak | Jatuh tempo sampai tanggal ini (YYYY-MM-DD). |
+| `sort` | query | `string` | tidak | dueDate (bawaan), invoiceNumber, party, date, atau outstanding; awali "-" untuk menurun. |
+| `page` | query | `number` | tidak | Halaman, mulai 1. Tanpa page dan limit = semua. |
+| `limit` | query | `number` | tidak | Jumlah per halaman (maks. 500, bawaan 25 bila page diisi). |
 
 **Contoh pemanggilan**
 
 ```json
 {
   "tool": "get_payable_schedule",
-  "args": {}
+  "args": {
+    "search": "<search>",
+    "partyId": "00000000-0000-0000-0000-000000000000"
+  }
 }
 ```
 
@@ -140,27 +154,41 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 }
 ```
 
-**Isi hasil:** {invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.
+**Isi hasil:** {invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}, total/page/limit hanya bila page atau limit diisi}.
 
 **Tool terkait:** [`rpt_aging`](#rpt_aging), [`rpt_dash_upcoming_due`](dashboard.md#rpt_dash_upcoming_due)
 
 ### get_receivable_schedule
 
-**Ringkasan:** Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.
+**Ringkasan:** Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter = semua Invoice sekaligus; bila yang dicari satu Customer, satu status, atau rentang jatuh tempo, pakai penyaringnya. summary dihitung dari semua Invoice yang cocok, bukan hanya halaman yang dikirim.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/reports/receivable-schedule` (src/routes/reports/operational.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
-**Parameter:** tidak ada.
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `search` | query | `string` | tidak | Sebagian nomor Invoice atau nama Customer. |
+| `partyId` | query | `uuid` | tidak | Id Customer. |
+| `status` | query | enum: `overdue`, `due_soon`, `on_track` | tidak | overdue, due_soon (<=7 hari), atau on_track. |
+| `startDate` | query | `date` | tidak | Jatuh tempo mulai tanggal ini (YYYY-MM-DD); Invoice tanpa jatuh tempo memakai tanggalnya sendiri. |
+| `endDate` | query | `date` | tidak | Jatuh tempo sampai tanggal ini (YYYY-MM-DD). |
+| `sort` | query | `string` | tidak | dueDate (bawaan), invoiceNumber, party, date, atau outstanding; awali "-" untuk menurun. |
+| `page` | query | `number` | tidak | Halaman, mulai 1. Tanpa page dan limit = semua. |
+| `limit` | query | `number` | tidak | Jumlah per halaman (maks. 500, bawaan 25 bila page diisi). |
 
 **Contoh pemanggilan**
 
 ```json
 {
   "tool": "get_receivable_schedule",
-  "args": {}
+  "args": {
+    "search": "<search>",
+    "partyId": "00000000-0000-0000-0000-000000000000"
+  }
 }
 ```
 
@@ -174,7 +202,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 }
 ```
 
-**Isi hasil:** {invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.
+**Isi hasil:** {invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}, total/page/limit hanya bila page atau limit diisi}.
 
 **Tool terkait:** [`rpt_aging`](#rpt_aging), [`rpt_dash_overdue`](dashboard.md#rpt_dash_overdue)
 

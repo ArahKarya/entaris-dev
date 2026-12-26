@@ -91,7 +91,6 @@
     },
     "exportExcel": "Export to Excel",
     "exportFailed": "Could not export items. Try again.",
-    "exportTruncated": "Export limited to the first {{n}} items. Narrow the filters.",
     "inactive": "Inactive",
     "itemLabel": "items",
     "itemStatusFilter": "Item status",
