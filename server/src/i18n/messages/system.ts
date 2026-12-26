@@ -606,6 +606,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Memutus pengajuan sendiri wajib disertai alasan minimal {0} karakter.": "Deciding your own request requires a reason of at least {0} characters.",
   "Pengajuan ini harus diputus oleh peran {0}.": "This request must be decided by the {0} role.",
   "Peran {0} tidak ditemukan.": "Role {0} not found.",
+  "Peran {0} tidak berhak memutus pengajuan, jadi tidak ada yang bisa memutusnya. Pilih peran dengan hak \"Putuskan pengajuan orang lain\", atau beri peran itu hak tersebut dulu.": "Role {0} may not decide requests, so nobody could decide this one. Choose a role with the right to decide other people's requests, or give the role that right first.",
   "Aturan approval tidak ditemukan.": "Approval rule not found.",
   "Tipe dokumen aturan harus salah satu dari: {0}.": "The rule document type must be one of: {0}.",
   "Nilai minimum harus berupa angka.": "The minimum amount must be a number.",

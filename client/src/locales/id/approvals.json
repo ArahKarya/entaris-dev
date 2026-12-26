@@ -595,6 +595,7 @@
     "toast": {
       "ruleDeleted": "Aturan dihapus.",
       "resubmitUnreadable": "Data pengajuan tidak bisa dibuka ulang. Buat Retur Pembelian baru.",
+      "ruleUpdated": "Aturan diperbarui.",
       "ruleCreated": "Aturan dibuat.",
       "ruleCreateFailed": "Gagal membuat aturan"
     },
@@ -609,6 +610,7 @@
       "unusedType": "Tidak dipakai: tipe ini tidak pernah membuat pengajuan."
     },
     "rowActionsLabel": "Aksi untuk aturan {{type}}",
+    "editRule": "Ubah aturan",
     "deleteRule": "Hapus aturan",
     "tableLabel": "Daftar aturan persetujuan",
     "itemLabel": "aturan",
@@ -617,7 +619,7 @@
     "emptyAction": "Tambah aturan",
     "deleteDialog": {
       "title": "Hapus Aturan Approval",
-      "description": "Hapus aturan ini? Tindakan ini tidak bisa dibatalkan.",
+      "description": "Hapus aturan {{type}} mulai {{amount}} oleh peran {{role}}? Tindakan ini tidak bisa dibatalkan.",
       "confirm": "Ya, Hapus"
     },
     "form": {
@@ -631,6 +633,9 @@
       "requiredRole": "Role yang Dibutuhkan",
       "requiredRoleHint": "Role yang dipilih saat pengajuan dibuat tetap berlaku, walau aturan diubah kemudian.",
       "requiredRolePlaceholder": "Pilih role",
+      "editTitle": "Ubah Aturan Approval",
+      "active": "Aturan aktif",
+      "roleCannotDecide": "Peran {{role}} tidak berhak memutus pengajuan. Pilih peran lain.",
       "requiredRoleError": "Pilih role penyetuju.",
       "rolesLoading": "Memuat role…",
       "rolesLoadError": "Daftar role tidak bisa dimuat. Coba buka ulang form ini."

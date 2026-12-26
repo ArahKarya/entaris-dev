@@ -17688,7 +17688,7 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Key peran yang wajib memutus (harus peran yang ada, mis. Admin)."
+          "description": "Key peran yang wajib memutus (harus peran yang ada, mis. Admin, dan berhak memutus pengajuan (approval.decide); peran lain ditolak. Untuk PaymentRequest cukup peran yang ada)."
         }
       ],
       "output": {
@@ -31826,7 +31826,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Key peran penyetuju (harus peran yang ada)."
+          "description": "Key peran penyetuju (harus peran yang ada dan berhak memutus pengajuan (approval.decide); untuk PaymentRequest cukup peran yang ada)."
         },
         {
           "name": "isActive",

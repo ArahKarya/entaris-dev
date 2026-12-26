@@ -26,6 +26,7 @@ vi.mock('../../services/permissionService', () => ({
 import rolesRouter from '../roles';
 
 roleCaps.RuleKeeper = ['approval.manage_rules'];
+roleCaps.Admin = ['approval.decide'];
 roleModules.UserAdmin = ['users'];
 
 let server: Server;
@@ -54,7 +55,7 @@ describe('GET /roles/assignable', () => {
     role = 'RuleKeeper';
     const res = await fetch(`${base}/roles/assignable`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual([{ key: 'Admin', name: 'Admin' }, { key: 'Direktur', name: 'Direktur' }]);
+    expect(await res.json()).toEqual([{ key: 'Admin', name: 'Admin', canDecide: true }, { key: 'Direktur', name: 'Direktur', canDecide: false }]);
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { isActive: true } }));
   });
 

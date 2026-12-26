@@ -33,7 +33,8 @@ router.get('/assignable', canListAssignableRoles, async (_req, res) => {
       select: { key: true, name: true },
       orderBy: [{ isSystem: 'desc' }, { name: 'asc' }],
     });
-    res.json(roles);
+    // canDecide: whether an approval rule may name the role (routes/approvals.ts checks it again).
+    res.json(await Promise.all(roles.map(async (role) => ({ ...role, canDecide: await hasCap(role.key, 'approval.decide') }))));
   } catch (error) {
     return handleRouteError(res, error, 'GET /roles/assignable', 'Gagal mengambil daftar role.');
   }

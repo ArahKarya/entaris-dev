@@ -376,7 +376,19 @@ d('approval authority (E7-R2)', () => {
         const r = await callRoute(approvalsRouter, 'post', '/rules', { body: bad, ...manager });
         expect(r, JSON.stringify(bad)).toMatchObject({ status: 400, body: { error } });
       }
+      // A role that may not decide would leave requests nobody can decide (104); a payment request is decided by the role itself.
+      const bystander = await createCapUser(tx, []);
+      const cannot = { status: 400, body: { error: expect.stringContaining(`Peran ${bystander.role} tidak berhak memutus pengajuan`) } };
+      expect(await callRoute(approvalsRouter, 'post', '/rules', { body: { ...body, requiredRole: bystander.role }, ...manager })).toMatchObject(cannot);
       expect(await tx.approvalRule.count({ where: { isActive: true } })).toBe(0);
+      const payment = await callRoute(approvalsRouter, 'post', '/rules', { body: { ...body, documentType: 'PaymentRequest', requiredRole: bystander.role }, ...manager });
+      expect(payment.status).toBe(201);
+      const change = (data: object) => callRoute(approvalsRouter, 'put', '/rules/:id', { params: { id: payment.body.id }, body: data, ...manager });
+      expect(await change({ documentType: 'PurchaseOrder' })).toMatchObject(cannot);
+      // An older rule with such a role: switching it off works, switching it on again does not.
+      await tx.approvalRule.update({ where: { id: payment.body.id }, data: { documentType: 'PurchaseOrder' } });
+      expect((await change({ isActive: false })).status).toBe(200);
+      expect(await change({ isActive: true })).toMatchObject(cannot);
 
       const created = await callRoute(approvalsRouter, 'post', '/rules', { body, ...manager });
       expect(created.status).toBe(201);

@@ -41,11 +41,15 @@ const router = Router();
 // Approval rules: managing them is its own capability, approval.manage_rules (E7-R2, owner decision
 // #26: Admin only by default, no backfill). Deciding stays approval.decide.
 
-/** 400 when `requiredRole` is not the key of an existing role; null when it is. */
-async function unknownRoleError(requiredRole: string | undefined): Promise<string | null> {
-  if (requiredRole === undefined) return null;
+/** Decided on the payment request itself by whoever has the role of the rule: no approval.decide needed there. */
+const DECIDED_BY_ROLE = 'PaymentRequest';
+
+/** Why this role cannot decide what the rule covers: nobody could decide such a request. Null when it can. */
+async function approverRoleError(requiredRole: string, documentType: string): Promise<string | null> {
   const role = await prisma.role.findUnique({ where: { key: requiredRole }, select: { key: true } });
-  return role ? null : `Peran ${requiredRole} tidak ditemukan.`;
+  if (!role) return `Peran ${requiredRole} tidak ditemukan.`;
+  if (documentType === DECIDED_BY_ROLE || (await hasCap(requiredRole, 'approval.decide'))) return null;
+  return `Peran ${requiredRole} tidak berhak memutus pengajuan, jadi tidak ada yang bisa memutusnya. Pilih peran dengan hak "Putuskan pengajuan orang lain", atau beri peran itu hak tersebut dulu.`;
 }
 
 // GET /rules — list all approval rules
@@ -66,7 +70,7 @@ router.post('/rules', humanOnlyWhen('kendali_oleh_orang'), requireCap('approval.
   try {
     const parsed = CreateApprovalRuleSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
-    const roleError = await unknownRoleError(parsed.data.requiredRole);
+    const roleError = await approverRoleError(parsed.data.requiredRole, parsed.data.documentType);
     if (roleError) return res.status(400).json({ error: roleError });
     const rule = await prisma.approvalRule.create({ data: parsed.data });
     res.status(201).json(rule);
@@ -81,10 +85,14 @@ router.put('/rules/:id', humanOnlyWhen('kendali_oleh_orang'), requireCap('approv
   try {
     const parsed = UpdateApprovalRuleSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
-    const roleError = await unknownRoleError(parsed.data.requiredRole);
-    if (roleError) return res.status(400).json({ error: roleError });
-    const existing = await prisma.approvalRule.findUnique({ where: { id: req.params.id as string }, select: { id: true } });
+    const existing = await prisma.approvalRule.findUnique({ where: { id: req.params.id as string }, select: { id: true, requiredRole: true, documentType: true } });
     if (!existing) return res.status(404).json({ error: 'Aturan approval tidak ditemukan.' });
+    const { requiredRole = existing.requiredRole, documentType = existing.documentType, isActive } = parsed.data;
+    // An older rule with such a role can always be switched off, or get another amount.
+    if (parsed.data.requiredRole !== undefined || parsed.data.documentType !== undefined || isActive) {
+      const roleError = await approverRoleError(requiredRole, documentType);
+      if (roleError) return res.status(400).json({ error: roleError });
+    }
     const rule = await prisma.approvalRule.update({ where: { id: existing.id }, data: parsed.data });
     res.json(rule);
   } catch (error) {
