@@ -612,11 +612,12 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
               <dt className="text-muted-foreground">{t('invoiceForm.itemSubtotal')}</dt>
               <dd className="num text-foreground">{formatRupiah(subtotalItems)}</dd>
             </div>
-            <div className="flex items-center gap-2">
+            {/* The error of the field needs the whole width: the row wraps and the dd has no box of its own. */}
+            <div className="flex flex-wrap items-center gap-2">
               <dt className="flex-1 text-muted-foreground">
                 <label htmlFor="pi-biaya-lain">{t('invoiceForm.otherCosts')}</label>
               </dt>
-              <dd className="flex shrink-0 items-center gap-1">
+              <dd className="contents">
                 <span className="text-xs text-muted-foreground" aria-hidden>{biayaLain < 0 ? '−' : '+'}</span>
                 <NumberInput
                   step="0.01"

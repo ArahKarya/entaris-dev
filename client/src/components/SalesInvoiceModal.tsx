@@ -599,7 +599,7 @@ const SalesInvoiceModal: React.FC<{
                     <span className="tabular-nums text-warning-text">− {formatRupiah(pphAmount)}</span>
                   </div>
                 )}
-                <div className="flex items-center gap-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
                   <Input
                     aria-label={t('salesInvoiceModal.deductionLabelAria')}
                     value={labelPotongan}
@@ -616,7 +616,7 @@ const SalesInvoiceModal: React.FC<{
                     className={`${numberInputClass} w-32 shrink-0`}
                   />
                 </div>
-                <div className="flex items-center gap-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
                   <Input
                     aria-label={t('salesInvoiceModal.extraChargeLabelAria')}
                     value={labelBiaya}

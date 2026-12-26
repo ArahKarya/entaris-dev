@@ -502,15 +502,15 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
                   <span className="tabular-nums">{formatRupiah(taxAmount)}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">{t('proformaModal.summary.pph')}</span>
                   <span className="tabular-nums">−{formatRupiah(pphAmount)}</span></div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Input aria-label={t('proformaModal.summary.discountLabelAria')} value={labelPotongan} onChange={(e) => setLabelPotongan(e.target.value)}
-                    className="flex-1 text-sm" />
+                    className="min-w-0 flex-1 text-sm" />
                   <NumberInput step="0.01" aria-label={t('proformaModal.summary.discountValueAria')} min={0} value={potongan || ''} onChange={(e) => setPotongan(Number(e.target.value) || 0)}
                     className={`${compactNum} w-32`} />
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Input aria-label={t('proformaModal.summary.otherCostLabelAria')} value={labelBiaya} onChange={(e) => setLabelBiaya(e.target.value)}
-                    className="flex-1 text-sm" />
+                    className="min-w-0 flex-1 text-sm" />
                   <NumberInput step="0.01" aria-label={t('proformaModal.summary.otherCostValueAria')} value={biayaLain || ''} onChange={(e) => setBiayaLain(Number(e.target.value) || 0)}
                     className={`${compactNum} w-32`} />
                 </div>
