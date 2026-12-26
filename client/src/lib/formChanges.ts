@@ -4,13 +4,18 @@
  * that arrives later does not, and a field put back to its old value is no change.
  */
 
-/** Fields that do not belong to what would be saved, such as a search box or a filter. */
-const IGNORED = '[type="search"], [role="searchbox"], [role="search"] *, [data-no-guard], [data-no-guard] *';
+/**
+ * Fields that do not belong to what would be saved, such as a search box or a filter; and the hidden native
+ * copy that Radix keeps of a select, whose value changes while the choices load.
+ */
+const IGNORED = '[aria-hidden="true"], [type="search"], [role="searchbox"], [role="search"] *, [data-no-guard], [data-no-guard] *';
 const FIELDS = 'input:not([type="hidden"]):not([type="file"]), textarea, select, [role="combobox"], [role="checkbox"], [role="switch"], [role="radio"], [aria-pressed], [contenteditable="true"]';
 
 function valueOf(el: Element): string {
   if (el instanceof HTMLInputElement) return el.type === 'checkbox' || el.type === 'radio' ? String(el.checked) : el.value;
   if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return el.value;
+  // An empty select shows its placeholder, which may change while the choices load.
+  if (el.hasAttribute('data-placeholder')) return '';
   return el.getAttribute('aria-checked') ?? el.getAttribute('aria-pressed') ?? el.textContent ?? '';
 }
 
@@ -37,6 +42,7 @@ export function createFormWatch(): FormWatch {
   let changed = false;
   let files = false;
   let check: ReturnType<typeof setTimeout> | undefined;
+  let refresh: ReturnType<typeof setTimeout> | undefined;
 
   const settle = (root: HTMLElement | null) => {
     clearTimeout(check);
@@ -49,14 +55,23 @@ export function createFormWatch(): FormWatch {
       if (!root) return;
       if ((event.type === 'change' || event.type === 'drop') && root.contains(event.target as Node) && withFiles(event)) files = true;
       if (changed) return;
+      clearTimeout(refresh);
       // The text is already in the field here, so `before` stays what the earlier focus or key saw.
       if (event.type === 'input' || event.type === 'change') {
         if (check === undefined) check = setTimeout(() => settle(root));
         return;
       }
-      if (check !== undefined) settle(root);
+      const acted = check !== undefined;
+      if (acted) settle(root);
       if (changed) return;
       before = read(root);
+      if (!acted && event.type.startsWith('focus')) {
+        // Only the focus moved, as when the form opens: what its fields still fill in is no change of the person.
+        refresh = setTimeout(() => {
+          before = read(root);
+        });
+        return;
+      }
       check = setTimeout(() => settle(root));
     },
     isDirty(root) {
@@ -67,6 +82,7 @@ export function createFormWatch(): FormWatch {
     },
     reset() {
       clearTimeout(check);
+      clearTimeout(refresh);
       check = undefined;
       before = null;
       changed = false;

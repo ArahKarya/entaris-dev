@@ -10,6 +10,7 @@ import { TableCell, TableRow } from '@/components/ui/table';
 import { DateInput, withValidDates } from '@/components/shared';
 import { amountCents } from './reconciliationMath';
 import type { LineSuggestion, ReconciliationItem } from './useReconciliationDetail';
+import { discardChangesThen } from '@/lib/unsavedChanges';
 
 export interface StatementLinePatch {
   statementAmount?: number;
@@ -187,7 +188,7 @@ function LineForm({ item, busy, onSave, onClose }: { item: ReconciliationItem; b
         placeholder={t('reconciliationWorkspace.columns.description')}
         className="min-w-40 flex-1"
       />
-      <Button variant="outline" size="sm" onClick={onClose}>
+      <Button variant="outline" size="sm" onClick={() => discardChangesThen(JSON.stringify(form) !== JSON.stringify(saved), onClose)}>
         {t('reconciliationWorkspace.cancel')}
       </Button>
       <Button size="sm" onClick={withValidDates(save)} loading={busy} disabled={amountCents(form.amount) === null}>

@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post, put: vi.fn(), delete: vi.fn() } }));
 
+import { AppRouter } from '@/app/UnsavedChangesGate';
 import ApprovalsPage from './ApprovalsPage';
 
 // E7-R2 on the rules tab: it follows approval.manage_rules (not approval.decide), the approver roles
@@ -113,4 +114,30 @@ describe('ApprovalsPage rules tab', () => {
     expect(await within(dialog).findByText('Pilih role penyetuju.')).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
   });
+
+  it('asks on Batal once something is typed, and closes at once when nothing is (25)', async () => {
+    stubUser({ id: 'u1', role: 'RuleKeeper', permissions: approvals, caps: ['approval.manage_rules'] });
+    window.history.replaceState(null, '', '/approvals?tab=rules');
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <AppRouter><ApprovalsPage /></AppRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /Tambah Aturan/ }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Batal' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    fireEvent.click(await screen.findByRole('button', { name: /Tambah Aturan/ }));
+    const dialog = await screen.findByRole('dialog');
+    const amount = within(dialog).getByPlaceholderText('Mis: 10000000');
+    amount.focus();
+    fireEvent.change(amount, { target: { value: '1000' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Kembali mengisi' }));
+    await waitFor(() => expect(screen.queryByText('Buang perubahan?')).not.toBeInTheDocument());
+    expect(amount).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Buang perubahan' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  }, 20_000);
 });

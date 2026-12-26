@@ -44,7 +44,13 @@ export function OverlayRoot({ open, onOpenChange, guardUnsaved = true, unsaved, 
     // While a save runs the form decides itself whether it may close.
     return guard.current && !el?.querySelector('button[aria-busy="true"]') && (known.current ?? watch.isDirty(el));
   }, [watch]);
-  React.useEffect(() => (open ? registerUnsaved({ isDirty }) : undefined), [open, isDirty]);
+  // The part that holds this form may live in the query (?vehicle=), so another query asks too, unless the
+  // form changes it itself.
+  const inQuery = React.useCallback(() => {
+    const target = window.event?.target;
+    return !(target instanceof Node && content.current?.contains(target));
+  }, []);
+  React.useEffect(() => (open ? registerUnsaved({ isDirty, inQuery }) : undefined), [open, isDirty, inQuery]);
 
   const state: OverlayState = {
     attach: (el) => {

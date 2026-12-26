@@ -3,9 +3,12 @@
 import { useState } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Command } from 'cmdk';
 import { Link, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { discardChangesThen, useUnsavedChanges } from '@/lib/unsavedChanges';
 import { AppRouter } from './UnsavedChangesGate';
@@ -15,6 +18,7 @@ const settle = () => act(() => new Promise((r) => setTimeout(r, 30)));
 
 beforeAll(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  Element.prototype.scrollIntoView = vi.fn();
 });
 beforeEach(() => window.history.replaceState(null, '', '/form'));
 
@@ -105,6 +109,39 @@ describe('a form dialog', () => {
     view.rerender(<AppRouter><FormDialog late="SO-001" /></AppRouter>);
     escape();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('a select that fills in its text or its choices after the form opened is no change', async () => {
+    function LateSelect() {
+      const [open, setOpen] = useState(false);
+      const [roles, setRoles] = useState<string[]>([]);
+      return (
+        <>
+          <button type="button" onClick={() => { setOpen(true); setTimeout(() => setRoles(['Admin', 'Direktur']), 10); }}>Buka</button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent>
+              <DialogTitle>Aturan</DialogTitle>
+              <DialogDescription>Isi data</DialogDescription>
+              <form>
+                {[['Jenis', 'po', ['po', 'so']], ['Peran', '', roles]].map(([label, value, options]) => (
+                  <Select key={label as string} value={value as string}>
+                    <SelectTrigger aria-label={label as string}><SelectValue placeholder={roles.length ? 'Pilih' : 'Memuat'} /></SelectTrigger>
+                    <SelectContent>{(options as string[]).map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent>
+                  </Select>
+                ))}
+              </form>
+              <DialogClose asChild><Button variant="outline">Batal</Button></DialogClose>
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    }
+    render(<AppRouter><LateSelect /></AppRouter>);
+    await openForm();
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Batal' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
   });
 
   it('closing from code, as after a save, does not ask', async () => {
@@ -209,6 +246,120 @@ describe('a page with unsaved input', () => {
     expect(close()).toBe(false);
     fill();
     expect(close()).toBe(true);
+  });
+});
+
+/** An opened record in ?id=, with a form dialog inside it, like a vehicle and its fuel form. */
+function RecordPage({ formInQuery = false }: { formInQuery?: boolean }) {
+  const [params, setParams] = useSearchParams();
+  const [local, setLocal] = useState(false);
+  const open = formInQuery ? params.has('form') : local;
+  const setOpen = (next: boolean) => (formInQuery ? setParams(next ? { id: '1', form: '1' } : { id: '1' }) : setLocal(next));
+  if (!params.has('id')) return <button type="button" onClick={() => setParams({ id: '1' })}>Kendaraan 1</button>;
+  return (
+    <>
+      <p>Detail kendaraan</p>
+      <button type="button" onClick={() => setOpen(true)}>Isi BBM</button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogTitle>BBM</DialogTitle>
+          <DialogDescription>Isi data</DialogDescription>
+          <input aria-label="Liter" />
+          <button type="button" onClick={() => setParams((prev) => { prev.set('satuan', 'l'); return prev; })}>Pakai liter</button>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+describe('a form dialog inside a part that lives in the query', () => {
+  const openRecordForm = async (formInQuery = false) => {
+    render(<AppRouter><RecordPage formInQuery={formInQuery} /></AppRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Kendaraan 1' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Isi BBM' }));
+    await screen.findByRole('dialog', { name: 'BBM' });
+  };
+
+  it('asks on the Back button, and goes back after "Buang perubahan"', async () => {
+    await openRecordForm();
+    await type('Liter', '40');
+    act(() => window.history.back());
+    expect(await screen.findByText(QUESTION)).toBeInTheDocument();
+    await waitFor(() => expect(window.location.search).toBe('?id=1'));
+    expect(screen.getByLabelText('Liter')).toHaveValue('40');
+    fireEvent.click(screen.getByRole('button', { name: 'Buang perubahan' }));
+    expect(await screen.findByRole('button', { name: 'Kendaraan 1' })).toBeInTheDocument();
+  });
+
+  it('goes back at once when nothing was typed', async () => {
+    await openRecordForm();
+    act(() => window.history.back());
+    expect(await screen.findByRole('button', { name: 'Kendaraan 1' })).toBeInTheDocument();
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+  });
+
+  it('does not ask when the form itself changes the query', async () => {
+    await openRecordForm();
+    await type('Liter', '40');
+    fireEvent.click(screen.getByRole('button', { name: 'Pakai liter' }));
+    await waitFor(() => expect(window.location.search).toContain('satuan=l'));
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+  });
+
+  it('asks once when closing the form changes the query', async () => {
+    await openRecordForm(true);
+    await type('Liter', '40');
+    escape();
+    fireEvent.click(await screen.findByRole('button', { name: 'Buang perubahan' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+    expect(window.location.search).toBe('?id=1');
+  });
+});
+
+describe('a choice in a list that sends its own event', () => {
+  function Choices() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <Command>
+          <Command.Input aria-label="Palet" />
+          <Command.List><Command.Item onSelect={() => navigate('/lain')}>Invoice</Command.Item></Command.List>
+        </Command>
+        <DropdownMenu>
+          <DropdownMenuTrigger>Menu</DropdownMenuTrigger>
+          <DropdownMenuContent><DropdownMenuItem onSelect={() => navigate('/lain')}>Ke lain</DropdownMenuItem></DropdownMenuContent>
+        </DropdownMenu>
+      </>
+    );
+  }
+  const renderChoices = () => {
+    window.history.replaceState(null, '', '/form');
+    render(
+      <AppRouter>
+        <Routes>
+          <Route path="/form" element={<><PageForm /><Choices /></>} />
+          <Route path="/lain" element={<p>Halaman lain</p>} />
+        </Routes>
+      </AppRouter>,
+    );
+    fill();
+  };
+
+  it('asks when a palette item is picked with Enter', async () => {
+    renderChoices();
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Invoice' })).toHaveAttribute('aria-selected', 'true'));
+    fireEvent.keyDown(screen.getByLabelText('Palet'), { key: 'Enter' });
+    expect(await screen.findByText(QUESTION)).toBeInTheDocument();
+    expect(screen.queryByText('Halaman lain')).not.toBeInTheDocument();
+  });
+
+  it('asks when a menu item is picked', async () => {
+    renderChoices();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Menu' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Ke lain' }));
+    expect(await screen.findByText(QUESTION)).toBeInTheDocument();
+    expect(screen.queryByText('Halaman lain')).not.toBeInTheDocument();
   });
 });
 

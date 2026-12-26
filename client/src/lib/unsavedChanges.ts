@@ -8,12 +8,13 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 export interface UnsavedSource {
   isDirty: () => boolean;
   /** The part lives in the query string (?tab=, ?draft=): another query leaves it too. */
-  inQuery?: boolean;
+  inQuery?: boolean | (() => boolean);
 }
 
 const sources = new Set<UnsavedSource>();
 const listeners = new Set<() => void>();
 let hosts = 0;
+let discarding = false;
 let question: { discard: () => void } | null = null;
 
 const setQuestion = (next: typeof question) => {
@@ -28,13 +29,26 @@ export function registerUnsaved(source: UnsavedSource): () => void {
 
 /** Whether something would be lost; `samePath` = only the query changes. */
 export function hasUnsavedChanges(samePath = false): boolean {
-  return [...sources].some((s) => (!samePath || s.inQuery) && s.isDirty());
+  // The person agreed already; closing the form may also change the address.
+  if (discarding) return false;
+  return [...sources].some((s) => (!samePath || (typeof s.inQuery === 'function' ? s.inQuery() : s.inQuery)) && s.isDirty());
 }
 
 /** Asks "Buang perubahan?" and runs `discard` when the person says so. */
 export function askToDiscard(discard: () => void): void {
-  if (hosts === 0) discard();
-  else setQuestion({ discard });
+  if (hosts === 0) {
+    discard();
+    return;
+  }
+  const agreed = () => {
+    discarding = true;
+    try {
+      discard();
+    } finally {
+      discarding = false;
+    }
+  };
+  setQuestion({ discard: agreed });
 }
 
 /** For a choice inside a page that empties what was typed, such as another role or another warehouse. */

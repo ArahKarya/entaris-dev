@@ -10,7 +10,11 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { askToDiscard, hasUnsavedChanges, useDiscardQuestion } from '@/lib/unsavedChanges';
 
-const BY_HAND = new Set(['click', 'keydown', 'keyup', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchend', 'submit', 'change']);
+const BY_HAND = new Set([
+  'click', 'keydown', 'keyup', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchend', 'submit', 'change',
+  // The command palette (cmdk) and the menus (Radix) run a choice inside an event of their own.
+  'cmdk-item-select', 'menu.itemSelect',
+]);
 
 /** The person's own click or key is being handled now (not the answer of a request). */
 const isByHand = (): boolean => BY_HAND.has(window.event?.type ?? '');
