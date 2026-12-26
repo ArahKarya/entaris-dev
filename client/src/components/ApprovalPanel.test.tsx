@@ -27,6 +27,12 @@ const request = (id: string, documentType: string): ApprovalRequest => ({
   createdAt: '2026-11-20T01:00:00.000Z',
 });
 
+async function confirmApprove() {
+  const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Setuju' });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+}
+
 beforeEach(() => {
   // The panel reads the current user id from localStorage, which this test environment does not provide.
   vi.stubGlobal('localStorage', { getItem: (k: string) => (k === 'user' ? JSON.stringify({ id: 'u1' }) : null), setItem: vi.fn(), removeItem: vi.fn() });
@@ -70,8 +76,8 @@ describe('ApprovalPanel decision buttons', () => {
     vi.stubGlobal('localStorage', { getItem: (k: string) => (k === 'user' ? JSON.stringify(user) : null), setItem: vi.fn(), removeItem: vi.fn() });
   }
 
-  function renderPanel(rows: ApprovalRequest[]) {
-    get.mockImplementation(async (url: string) => ({ data: url === '/approvals/requests' ? rows : [] }));
+  function renderPanel(rows: ApprovalRequest[], context: Record<string, unknown> = {}) {
+    get.mockImplementation(async (url: string) => ({ data: url === '/approvals/requests' ? [...rows] : url.endsWith('/context') ? context : [] }));
     post.mockReset();
     post.mockResolvedValue({ data: {} });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -143,7 +149,78 @@ describe('ApprovalPanel decision buttons', () => {
     expect([warned, held, fromScreen].map((b) => (b as HTMLButtonElement).disabled)).toEqual([false, true, false]);
     expect(screen.getAllByRole('button', { name: /Tolak/ }).every((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
     fireEvent.click(warned);
+    await confirmApprove();
     await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/warned/approve', { notes: '' }));
+  });
+
+  // Audit #13: a click in the list approved at once, and a second click landed on the row that moved up.
+  it('asks first, with the kind, the party and the amount', async () => {
+    stubUser(decider);
+    renderPanel([{ ...pending('po-1', 'u-staff'), documentNumber: 'PO-2026-001', amount: 1_250_000.5 }], { partyName: 'CV Sekam Jaya' });
+    fireEvent.click(await screen.findByRole('button', { name: /Setuju/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(await within(dialog).findByText('CV Sekam Jaya')).toBeInTheDocument();
+    expect(within(dialog).getByText('Purchase Order')).toBeInTheDocument();
+    expect(within(dialog).getByText('PO-2026-001')).toBeInTheDocument();
+    expect(within(dialog).getByText(/1\.250\.000,50/)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('a second click approves nothing else, also when the next request moved up', async () => {
+    stubUser(decider);
+    const rows = [pending('first', 'u-staff'), pending('second', 'u-staff')];
+    renderPanel(rows);
+    let finish = () => {};
+    post.mockImplementation(() => new Promise((resolve) => { finish = () => { rows.shift(); resolve({ data: {} }); }; }));
+    fireEvent.click((await screen.findAllByRole('button', { name: /Setuju/ }))[0]);
+    const dialog = await screen.findByRole('alertdialog');
+    const confirm = within(dialog).getByRole('button', { name: 'Setuju' });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirm).toBeDisabled());
+    finish();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /Setuju/ })).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: /Setuju/ }));
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(post.mock.calls.map(([url]) => url)).toEqual(['/approvals/requests/first/approve']);
+  });
+
+  it('says plainly that an amount or a party is not known, and when there is no amount', async () => {
+    stubUser(decider);
+    renderPanel([
+      { ...pending('unknown', 'u-staff'), documentType: 'ai_tool:pay_record', amount: null, amountState: 'tidak_diketahui', payload: { confirm: 'Catat pembayaran' } },
+      { ...pending('sj', 'u-staff'), documentType: 'DeliveryOrder', amount: 0 },
+    ]);
+    const [unknown, note] = await screen.findAllByRole('button', { name: /Setuju/ });
+    fireEvent.click(unknown);
+    let dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Catat pembayaran')).toBeInTheDocument();
+    expect(within(dialog).getByText('Nilai tidak diketahui')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Pihak tidak diketahui')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    fireEvent.click(note);
+    dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Tanpa nilai rupiah')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Rp/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the question open with a refusal, and reads the list again', async () => {
+    stubUser(decider);
+    renderPanel([pending('po-1', 'u-staff')]);
+    post.mockRejectedValue(Object.assign(new Error('400'), { response: { data: { error: 'Stok tidak cukup.' } } }));
+    const failed = vi.spyOn(toast, 'error');
+    fireEvent.click(await screen.findByRole('button', { name: /Setuju/ }));
+    await confirmApprove();
+    await waitFor(() => expect(failed).toHaveBeenCalledWith('Stok tidak cukup.'));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await waitFor(() => expect(get.mock.calls.filter(([url]) => url === '/approvals/requests').length).toBeGreaterThan(1));
+    failed.mockRestore();
   });
 
   // PR-13.A2: asking for an edit always leads somewhere. A type that cannot be sent in again is closed.
@@ -247,6 +324,18 @@ describe('ApprovalPanel: a request its requester runs', () => {
     expect(screen.getByText(/Saat Anda menekan Jalankan/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Jalankan' }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  });
+
+  it('a second press does not run the request that moved up', async () => {
+    const rows = [own('satu'), own('dua')];
+    show(staff, rows);
+    get.mockImplementation(async (url: string) => ({ data: url === '/approvals/requests' ? [...rows] : [] }));
+    post.mockImplementation(async () => { rows.shift(); return { data: { ok: true, docNumber: 'PAY-1' } }; });
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Jalankan' }))[0]);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Jalankan' })).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Jalankan' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Jalankan' })).toBeEnabled(), { timeout: 3000 });
+    expect(post.mock.calls.map(([url]) => url)).toEqual(['/approvals/requests/satu/confirm']);
   });
 
   it('one that ran before and expired asks to check the data first', async () => {

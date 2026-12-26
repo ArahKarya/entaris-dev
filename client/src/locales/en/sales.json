@@ -476,7 +476,8 @@
       "minItem": "Add at least one item with qty > 0.",
       "warehouse": "Select a source warehouse for every stock item line.",
       "reasonMin": "A negative stock bypass reason is required (at least 10 characters).",
-      "noSoLines": "No lines were pulled from the SO."
+      "noSoLines": "No lines were pulled from the SO.",
+      "notFromSo": "Line {{rows}} is not from this Sales Order, so it would not be saved. Remove it, or make a separate Delivery Order without an SO."
     },
     "fields": {
       "fromSo": "Pull from Sales Order (optional)",
@@ -830,7 +831,8 @@
       "invoicePlaceholder": "Select invoice",
       "date": "Return date",
       "reason": "Return reason (optional)",
-      "reasonPlaceholder": "e.g. damaged in transit, wrong item shipped"
+      "reasonPlaceholder": "e.g. damaged in transit, wrong item shipped",
+      "invoiceNone": "There is no invoice to return yet."
     },
     "outstanding": "Invoice outstanding:",
     "total": "Total:",

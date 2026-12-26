@@ -395,7 +395,6 @@
     "descriptionDraft": "Enter input materials, output, costs, and OEE data. Saved as a draft. Stock, journals, and COGS are created only after the draft is posted.",
     "descriptionEdit": "Record input materials, output, costs, and OEE data for one production run.",
     "errors": {
-      "byProductNrv": "By-product row {{n}}: NRV is required.",
       "bypassReason": "A reason for allowing negative stock is required (at least 10 characters).",
       "dateRequired": "Date is required.",
       "hppReason": "A manual COGS or a typed main output price needs a reason (at least 10 characters).",
@@ -531,7 +530,9 @@
     "standardAria": "{{title}} cost standard, row {{n}}",
     "standardOption": "{{name}} (default Rp {{rate}})",
     "subtotal": "Subtotal:",
-    "yieldLabel": "Yield:"
+    "yieldLabel": "Yield:",
+    "description": "Description",
+    "standard": "Cost standard"
   },
   "runFormUtils": {
     "unknownMachine": "(unknown machine)"
@@ -560,7 +561,8 @@
     "sourceBatchLabel": "Source batch for input {{n}}",
     "splitBatch": "Split by batch",
     "splitBatchTitle": "Split automatically into rows by available batch (FIFO, oldest first)",
-    "warehouseStock": "Warehouse stock: {{qty}} {{unit}}"
+    "warehouseStock": "Warehouse stock: {{qty}} {{unit}}",
+    "item": "Item"
   },
   "runOeeSection": {
     "addDowntime": "Add downtime",

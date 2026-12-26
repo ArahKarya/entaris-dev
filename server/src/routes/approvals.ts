@@ -13,6 +13,7 @@ import { PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN } fr
 import { negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { purchaseInvoiceTotalsView } from '../services/purchaseInvoiceCalc';
 import { salesReturnApprovalView } from '../services/salesReturnApprovalView';
+import { requestPartyName } from '../services/approvalRequestParty';
 import { CreatePurchaseInvoiceBaseSchema } from '../utils/schemas';
 import { APPROVAL_BUSY } from '../services/approvalClaim';
 import { STALE_STATUS } from '../utils/cancelClaim';
@@ -259,9 +260,10 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
       }
     }
     const salesReturn = await salesReturnApprovalView(prisma, request, req.user!);
+    const partyName = lookups.party?.name ?? await requestPartyName(prisma, request, req.user!);
     res.json({
       sttLines, stts, requestAttachments: requestAtt, supplier, priceHistory,
-      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch, salesReturn,
+      party: lookups.party, partyName, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch, salesReturn,
       comparison: buildApprovalComparison(request),
     });
   } catch (error) {

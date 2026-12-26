@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import { NumberInput } from '@/components/ui/number-input';
-import { Field, DateInput, ConfirmDialog } from '@/components/shared';
+import { Field, DateInput, ConfirmDialog, LineCheckAlert } from '@/components/shared';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -18,6 +18,7 @@ import { todayLocal } from '@/lib/date';
 import { poNetPrice, sameUnit } from '@/lib/purchaseOrderCalc';
 import { cap } from '@/lib/permissions';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { useLineCheck } from '@/hooks/useLineCheck';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
 /** Same minimum as the server (routes/goodsReceipts.ts). */
@@ -114,8 +115,8 @@ function withoutStalePoPrice(prev: GRItem, next: GRItem): GRItem {
   return { ...next, estimatedCost: undefined };
 }
 
-/** True when the user has not entered anything on the line yet. */
-const isBlankLine = (it: GRItem) => !it.inventoryItemId && !it.itemName.trim() && !(it.quantity > 0);
+/** True when the user has not entered anything on the line yet (its warehouse can come from the PO). */
+const isBlankLine = (it: GRItem) => !it.inventoryItemId && !it.itemName.trim() && !(it.quantity > 0) && !it.description.trim();
 
 /** Outstanding PO lines → STT lines (warehouse defaults to the PO destination). */
 function itemsFromPO(po: GoodsReceiptSourcePO): GRItem[] {
@@ -172,6 +173,13 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
     initialPurchaseOrder ? itemsFromPO(initialPurchaseOrder) : [defaultItem()],
   );
   const [error, setError] = useState('');
+  // New lines go to the warehouse of the PO, as its own lines do.
+  const [poWarehouseId, setPoWarehouseId] = useState(initialPurchaseOrder?.warehouseId ?? '');
+  const lineCheck = useLineCheck(items, {
+    isBlank: isBlankLine,
+    missing: (it) => [!it.inventoryItemId && 'item', !it.warehouseId && 'warehouse', !(it.quantity > 0) && 'qty'],
+    labels: { item: t('receiptForm.columns.item'), warehouse: t('receiptForm.columns.warehouse'), qty: t('receiptForm.columns.qty') },
+  });
   const [loadingPO, setLoadingPO] = useState(false);
   // PO lines waiting for the user to confirm replacing lines they already typed.
   const [poItemRefs, setPoItemRefs] = useState<PoItemRef[]>(() => (initialPurchaseOrder?.items ?? []).map(toPoItemRef));
@@ -188,6 +196,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
     setPurchaseOrderId(id);
     if (!id) {
       setPoItemRefs([]);
+      setPoWarehouseId('');
       return;
     }
     setLoadingPO(true);
@@ -200,6 +209,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
         items: po.items ?? [],
       };
       setPoItemRefs(source.items.map(toPoItemRef));
+      setPoWarehouseId(source.warehouseId ?? '');
       const lines = itemsFromPO(source);
       if (!lines.some((l) => l.purchaseOrderItemId)) {
         toast.info(t('receiptForm.toastFullyReceived', { number: po.poNumber }));
@@ -299,7 +309,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
     setItems((prev) => prev.map((it, i) => (i === idx ? withoutStalePoPrice(it, { ...it, ...patch }) : it)));
   };
 
-  const addItem = () => setItems((prev) => [...prev, defaultItem()]);
+  const addItem = () => setItems((prev) => [...prev, { ...defaultItem(), warehouseId: poWarehouseId }]);
   const removeItem = (idx: number) =>
     setItems((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev));
 
@@ -350,7 +360,8 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
     setError('');
     if (!partyId) return setError(t('receiptForm.errorSupplier'));
     if (!date) return setError(t('receiptForm.errorDate'));
-    const validItems = items.filter((it) => it.inventoryItemId && it.warehouseId && it.quantity > 0);
+    if (lineCheck.refuses()) return;
+    const validItems = lineCheck.filled;
     if (validItems.length === 0) return setError(t('receiptForm.errorItems'));
     const missingPrice = validItems.find((it) => needsEstimate(it) && !((it.estimatedCost ?? 0) > 0));
     if (missingPrice) return setError(t('receiptForm.errorEstimatedCost', { name: missingPrice.itemName }));
@@ -465,10 +476,10 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
         <div className="space-y-2 p-2">
           <div className="hidden grid-cols-12 gap-2 px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground md:grid" aria-hidden>
             <div className="col-span-3">{t('receiptForm.columns.item')}</div>
-            <div className="col-span-2">{t('receiptForm.columns.warehouse')}</div>
+            <div className="col-span-3">{t('receiptForm.columns.warehouse')}</div>
             <div className="col-span-2 text-right">{t('receiptForm.columns.qty')}</div>
             <div className="col-span-1">{t('receiptForm.columns.unit')}</div>
-            <div className="col-span-3">{t('receiptForm.columns.description')}</div>
+            <div className="col-span-2">{t('receiptForm.columns.description')}</div>
             <div className="col-span-1" />
           </div>
           {items.map((it, idx) => {
@@ -494,9 +505,10 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
                     value={it.inventoryItemId}
                     onChange={(v) => onItemPick(idx, v)}
                     placeholder={t('receiptForm.itemPlaceholder')}
+                    aria-invalid={lineCheck.isMissing(idx, 'item') || undefined}
                   />
                 </div>
-                <div className="flex flex-col gap-1 md:col-span-2">
+                <div className="flex flex-col gap-1 md:col-span-3">
                   <label htmlFor={`gr-wh-${it.id}`} className={cellLabel}>{t('receiptForm.columns.warehouse')}</label>
                   <OptionPicker
                     id={`gr-wh-${it.id}`}
@@ -504,6 +516,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
                     value={it.warehouseId}
                     onChange={(v) => updateItem(idx, { warehouseId: v })}
                     placeholder={t('receiptForm.warehousePlaceholder')}
+                    aria-invalid={lineCheck.isMissing(idx, 'warehouse') || undefined}
                   />
                 </div>
                 <div className="flex flex-col gap-1 md:col-span-2">
@@ -515,7 +528,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
                     value={it.quantity || ''}
                     onChange={(e) => updateItem(idx, { quantity: Number(e.target.value) })}
                     aria-describedby={poRef || offPo ? `gr-qty-po-${it.id}` : undefined}
-                    aria-invalid={over || offPo || undefined}
+                    aria-invalid={over || offPo || lineCheck.isMissing(idx, 'qty') || undefined}
                     className="num h-10 text-right md:h-9"
                   />
                   {poRef && (
@@ -539,7 +552,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
                     onChange={(v) => updateItem(idx, { unit: v })}
                   />
                 </div>
-                <div className="flex flex-col gap-1 md:col-span-3">
+                <div className="flex flex-col gap-1 md:col-span-2">
                   <label htmlFor={`gr-desc-${it.id}`} className={cellLabel}>{t('receiptForm.columns.description')}</label>
                   <Input
                     id={`gr-desc-${it.id}`}
@@ -622,6 +635,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
         </div>
       )}
 
+      <LineCheckAlert messages={lineCheck.messages} />
       <ErrorAlert message={error} />
 
       <Callout tone="warning" icon={<span className="sr-only">{t('receiptForm.noteLabel')}</span>}>

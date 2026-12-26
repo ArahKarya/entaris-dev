@@ -301,5 +301,15 @@
     "title": "Terjadi kesalahan tak terduga",
     "body": "Silakan muat ulang halaman atau coba lagi.",
     "retry": "Coba lagi"
+  },
+  "lineCheck": {
+    "title": "Belum disimpan. Lengkapi atau hapus baris ini:",
+    "row": "Baris {{n}}: isi {{fields}}.",
+    "required": "Wajib diisi",
+    "rowIn": "{{section}}, baris {{n}}: isi {{fields}}."
+  },
+  "documentPicker": {
+    "loadFailed": "Daftar dokumen gagal dimuat.",
+    "more": "Menampilkan {{shown}} dari {{total}} dokumen, terbaru dulu. Ketik nomor atau nama untuk mencari yang lain."
   }
 }

@@ -2,14 +2,14 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **552** tool (read 254 · write 173 · critical 125); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md). Pekerjaan dari awal sampai akhir: [PROSEDUR.md](PROSEDUR.md).
+Total **554** tool (read 256 · write 173 · critical 125); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md). Pekerjaan dari awal sampai akhir: [PROSEDUR.md](PROSEDUR.md).
 
 ## Toolset
 
 | Toolset | Tool | read | write | critical | Ringkas |
 |---|---|---|---|---|---|
-| [Penjualan](penjualan.md) | 98 | 42 | 36 | 20 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan. |
-| [Pembelian](pembelian.md) | 38 | 18 | 5 | 15 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
+| [Penjualan](penjualan.md) | 99 | 43 | 36 | 20 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan. |
+| [Pembelian](pembelian.md) | 39 | 19 | 5 | 15 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
 | [Persediaan](persediaan.md) | 43 | 23 | 10 | 10 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
 | [Akuntansi](akuntansi.md) | 46 | 20 | 6 | 20 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
@@ -423,6 +423,7 @@ Total **552** tool (read 254 · write 173 · critical 125); semuanya aktif secar
 | [`pret_eligible`](pembelian.md#pret_eligible) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/purchase/returns/eligible/:sourceId` |
 | [`pret_get`](pembelian.md#pret_get) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/purchase/returns/:id` |
 | [`pret_list`](pembelian.md#pret_list) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/purchase/returns` |
+| [`pret_sources`](pembelian.md#pret_sources) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/purchase/returns/sources` |
 | [`prod_cost_create`](produksi.md#prod_cost_create) | produksi | write | tidak | Admin | `POST /api/inventory/production-cost-standards` |
 | [`prod_cost_delete`](produksi.md#prod_cost_delete) | produksi | critical | tidak | Admin, Accountant | `DELETE /api/inventory/production-cost-standards/:id` |
 | [`prod_cost_list`](produksi.md#prod_cost_list) | produksi | read | - | Admin, Accountant, StaffProduksi | `GET /api/inventory/production-cost-standards` |
@@ -535,6 +536,7 @@ Total **552** tool (read 254 · write 173 · critical 125); semuanya aktif secar
 | [`sret_create`](penjualan.md#sret_create) | penjualan | critical | ya | Admin, Accountant, StaffProduksi | `POST /api/sales-returns` |
 | [`sret_eligible`](penjualan.md#sret_eligible) | penjualan | read | - | Admin, Accountant, StaffProduksi | `GET /api/sales-returns/eligible/:invoiceId` |
 | [`sret_get`](penjualan.md#sret_get) | penjualan | read | - | Admin, Accountant, StaffProduksi | `GET /api/sales-returns/:id` |
+| [`sret_invoices`](penjualan.md#sret_invoices) | penjualan | read | - | Admin, Accountant, StaffProduksi | `GET /api/sales-returns/invoices` |
 | [`sret_list`](penjualan.md#sret_list) | penjualan | read | - | Admin, Accountant, StaffProduksi | `GET /api/sales-returns` |
 | [`sret_preview`](penjualan.md#sret_preview) | penjualan | read | - | Admin, Accountant, StaffProduksi | `POST /api/sales-returns/preview` |
 | [`stf_cancel`](persediaan.md#stf_cancel) | persediaan | critical | tidak | Admin, Accountant | `PATCH /api/stock-transfers/:id/cancel` |

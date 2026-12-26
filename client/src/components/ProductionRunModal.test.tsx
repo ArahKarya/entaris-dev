@@ -283,3 +283,80 @@ describe('ProductionRunModal: HPP manual (E6-R7)', () => {
     });
   });
 });
+
+// Audit #3: lines without an item, quantity, machine, duration or description were left out of the draft.
+describe('ProductionRunModal: incomplete lines', () => {
+  const save = () => fireEvent.click(screen.getByRole('button', { name: /^simpan draft$/i }));
+  function renderWith(over: Record<string, unknown>) {
+    put.mockResolvedValue({ data: { draft: { id: 'd1', draftNumber: 'DPR-1' } } });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <ProductionRunModal isOpen onClose={vi.fn()} items={items as never} prefillPayload={{ ...payload, ...over }} draft={{ id: 'd1', draftNumber: 'DPR-1' }} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('says per section which line lacks what, and saves nothing', async () => {
+    renderWith({
+      inputs: [...payload.inputs, { itemId: 'i1', quantity: '' }],
+      outputs: [...payload.outputs, { itemId: '', quantity: 5, isByProduct: false }],
+      runMachines: [{ machineId: '', startAt: '2026-10-14T01:00:00.000Z', endAt: '2026-10-14T05:00:00.000Z' }],
+      downtimes: [{ machineId: '', category: 'Setup', durationMin: null, reason: 'Ganti saringan' }],
+      costs: [{ standardId: null, description: '', costSide: 'InputSide', basis: 'Fixed', rate: 5000 }],
+    });
+    await screen.findByRole('dialog');
+    save();
+    const alert = await screen.findByText(/Belum disimpan\. Lengkapi/);
+    const text = alert.parentElement!.textContent;
+    expect(text).toContain('Bahan Input');
+    expect(text).toMatch(/baris 2: isi Qty\./);
+    expect(text).toMatch(/baris 2: isi Item\./);
+    expect(text).toMatch(/Mesin.*baris 1: isi Mesin\./);
+    expect(text).toMatch(/Downtime.*baris 1: isi Durasi/);
+    expect(text).toMatch(/Biaya.*baris 1: isi /);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('skips blank lines, and names a by-product by its own line number', async () => {
+    renderWith({
+      inputs: [...payload.inputs, { itemId: '', quantity: '' }],
+      outputs: [{ itemId: '', quantity: '', isByProduct: false }, ...payload.outputs, { itemId: 'i1', quantity: 5, isByProduct: true }],
+    });
+    await screen.findByRole('dialog');
+    save();
+    expect(await screen.findByText(/#?3/, { selector: '[role=alert] li' })).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('a downtime with only a category still needs its minutes; an untouched one is skipped', async () => {
+    renderWith({ downtimes: [
+      { machineId: '', category: 'Breakdown', durationMin: null, reason: '' },
+      { machineId: '', category: 'Setup', durationMin: null, reason: '' },
+    ] });
+    await screen.findByRole('dialog');
+    save();
+    expect(await screen.findByText(/^Downtime.*baris 2: isi Durasi/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Downtime.*baris 1/)).toBeNull();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('a manual cost needs its rate; a typed 0 is allowed, and a standard brings its own', async () => {
+    perms.caps = ['production.cost_adhoc'];
+    const cost = { costSide: 'InputSide', basis: 'Fixed', rate: null };
+    renderWith({ costs: [
+      { ...cost, standardId: null, description: 'Upah borongan' },
+      { ...cost, standardId: 's1', description: 'Listrik' },
+    ] });
+    await screen.findByRole('dialog');
+    save();
+    expect(await screen.findByText(/baris 1: isi Rate\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/baris 2: isi/)).toBeNull();
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/^Rate biaya .* baris 1$/), { target: { value: '0' } });
+    save();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][1].costs).toHaveLength(2);
+  });
+});

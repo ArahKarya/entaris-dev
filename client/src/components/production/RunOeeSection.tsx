@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Field } from '@/components/shared';
 import { useTranslation } from 'react-i18next';
 import { LOCALE } from '@/lib/format';
+import type { LineCheck } from '@/hooks/useLineCheck';
 import { DOWNTIME_CATEGORIES, type DowntimeLine, type MachineLine, type MachineOption, type OeePreview } from './run-form-utils';
 
 const NONE = '__none';
@@ -39,6 +40,8 @@ interface RunOeeSectionProps {
   onAddDowntime: () => void;
   onRemoveDowntime: (idx: number) => void;
   onUpdateDowntime: (idx: number, patch: Partial<DowntimeLine>) => void;
+  machineCheck: LineCheck<MachineLine, 'machine'>;
+  downtimeCheck: LineCheck<DowntimeLine, 'duration'>;
   preview: OeePreview | null;
 }
 
@@ -146,7 +149,7 @@ export function RunOeeSection(p: RunOeeSectionProps) {
                       <div className="flex items-center gap-2">
                         <div className="min-w-0 flex-1">
                           <Select value={m.machineId || NONE} onValueChange={(v) => p.onUpdateMachine(idx, { machineId: v === NONE ? '' : v })}>
-                            <SelectTrigger aria-label={t('runOeeSection.machineRowAria', { n: idx + 1 })}>
+                            <SelectTrigger aria-label={t('runOeeSection.machineRowAria', { n: idx + 1 })} aria-invalid={p.machineCheck.isMissing(idx, 'machine') || undefined}>
                               <SelectValue placeholder={t('runOeeSection.selectMachine')} />
                             </SelectTrigger>
                             <SelectContent>
@@ -236,7 +239,7 @@ export function RunOeeSection(p: RunOeeSectionProps) {
                       </SelectContent>
                     </Select>
                     <div className="flex items-center gap-2">
-                      <NumberInput min="0" step="0.01" value={d.durationMin} onChange={(e) => p.onUpdateDowntime(idx, { durationMin: e.target.value })} placeholder={t('runOeeSection.duration')} aria-label={t('runOeeSection.durationAria', { n: idx + 1 })} className="h-10 text-right tabular-nums" />
+                      <NumberInput min="0" step="0.01" value={d.durationMin} onChange={(e) => p.onUpdateDowntime(idx, { durationMin: e.target.value })} placeholder={t('runOeeSection.duration')} aria-label={t('runOeeSection.durationAria', { n: idx + 1 })} aria-invalid={p.downtimeCheck.isMissing(idx, 'duration') || undefined} className="h-10 text-right tabular-nums" />
                       <span className="text-xs text-muted-foreground">{t('runOeeSection.minutes')}</span>
                     </div>
                     <div className="flex items-center gap-2">

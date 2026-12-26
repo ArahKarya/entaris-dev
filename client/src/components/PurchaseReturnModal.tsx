@@ -12,15 +12,13 @@ import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { todayLocal } from '@/lib/date';
-import { PickerSelect } from '@/components/sales-a/PickerSelect';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field, withValidDates } from '@/components/shared';
+import { DateInput, DocumentPicker, Field, withValidDates } from '@/components/shared';
 import { FooterButton, FormDialogBody, FormDialogFooter, FormDialogHeader, TableRegion } from '@/components/sales-a/overlay-parts';
 import { formDialogClass, numberInputClass } from '@/components/sales-a/overlay-classes';
 import {
-  RETURNABLE_INVOICE_STATUSES,
   blockedHint,
   buildReturnBody,
   isBeforeSource,
@@ -33,6 +31,8 @@ import {
   type EligibleReturnSource,
   type ReturnSourceKind,
 } from '@/components/purchase/purchase-return-lines';
+import { DOCUMENT_PICKER_LIMIT, useDocumentPicker } from '@/hooks/useDocumentPicker';
+import { returnSourceLabel, type ReturnSource } from '@/lib/returnSource';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 export interface PurchaseReturnPrefill {
@@ -49,15 +49,6 @@ interface Props {
   prefill?: PurchaseReturnPrefill | null;
 }
 
-interface SourceRow {
-  id: string;
-  date: string;
-  status?: string;
-  invoiceNumber?: string;
-  sttNumber?: string;
-  supplier?: { name: string } | null;
-}
-
 const errorText = (err: unknown, fallback: string): string => {
   const data = (err as { response?: { data?: { error?: unknown } } })?.response?.data;
   if (typeof data?.error === 'string') return data.error;
@@ -66,25 +57,8 @@ const errorText = (err: unknown, fallback: string): string => {
 
 const qtyText = (n: number) => formatNumber(n, { maxDecimals: 3 });
 
-function useSourceOptions(open: boolean, kind: ReturnSourceKind, fixed: boolean) {
-  const { data } = useQuery({
-    queryKey: ['purchase-return-sources', kind],
-    queryFn: async () => {
-      const url = kind === 'invoice' ? '/purchase/invoices?limit=500' : '/goods-receipts?status=Uninvoiced&limit=200';
-      return ((await api.get(url)).data?.data ?? []) as SourceRow[];
-    },
-    enabled: open && !fixed,
-  });
-  return useMemo(
-    () => (data ?? [])
-      .filter((r) => kind === 'receipt' || RETURNABLE_INVOICE_STATUSES.has(r.status ?? ''))
-      .map((r) => ({
-        value: r.id,
-        label: `${(kind === 'invoice' ? r.invoiceNumber : r.sttNumber) ?? '—'} · ${r.supplier?.name ?? '—'} · ${formatDate(r.date)}`,
-      })),
-    [data, kind],
-  );
-}
+const fetchSources = async (kind: ReturnSourceKind, search: string) =>
+  (await api.get('/purchase/returns/sources', { params: { kind, search: search || undefined, limit: DOCUMENT_PICKER_LIMIT } })).data;
 
 export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
   const { t } = useTranslation('purchasing');
@@ -111,7 +85,12 @@ export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
     }
   }
 
-  const options = useSourceOptions(open, kind, !!prefill);
+  const sourcePicker = useDocumentPicker<ReturnSource>({
+    queryKey: ['purchase-return-sources', kind],
+    fetchPage: (search) => fetchSources(kind, search),
+    selectedId: sourceId,
+    enabled: open && !prefill,
+  });
 
   const { data: eligible, isLoading, error: eligibleError } = useQuery({
     queryKey: ['purchase-return-eligible', sourceId],
@@ -141,7 +120,7 @@ export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
       return (await api.post('/purchase/returns', body, { idempotencyKey })).data as { pendingApproval?: boolean; resubmitted?: boolean };
     },
     onSuccess: (res) => {
-      for (const key of ['approval-requests', 'purchase-returns', 'purchase-invoices', 'goods-receipts', 'goods-receipt-detail', 'purchase-return-eligible', 'vendor-deposits', 'inventory-items', 'stock-movements']) {
+      for (const key of ['purchase-return-sources', 'approval-requests', 'purchase-returns', 'purchase-invoices', 'goods-receipts', 'goods-receipt-detail', 'purchase-return-eligible', 'vendor-deposits', 'inventory-items', 'stock-movements']) {
         queryClient.invalidateQueries({ queryKey: [key] });
       }
       toast.success(t(`purchaseReturnForm.toast.${res?.resubmitted ? 'resubmitted' : res?.pendingApproval ? 'pendingApproval' : 'created'}`));
@@ -190,12 +169,15 @@ export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
               {() => prefill ? (
                 <p className="min-h-9 py-2 font-mono text-sm font-medium text-foreground">{eligible?.source.number ?? '…'}</p>
               ) : (
-                <PickerSelect
+                <DocumentPicker
+                  key={kind}
                   aria-label={t(`purchaseReturnForm.fields.${kind}`)}
                   placeholder={t(`purchaseReturnForm.fields.${kind}Placeholder`)}
+                  noneText={t(`purchaseReturnForm.fields.${kind}None`)}
+                  picker={sourcePicker}
                   value={sourceId}
                   onChange={(v) => { setSourceId(v); setQty({}); }}
-                  options={options}
+                  labelOf={returnSourceLabel}
                 />
               )}
             </Field>

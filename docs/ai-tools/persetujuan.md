@@ -403,7 +403,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 ### appr_request_context
 
-**Ringkasan:** Info pendukung dialog approval: untuk Invoice Pembelian, STT sumber per baris (nomor, tanggal, mobil, supir, harga terkunci) serta lampiran pengajuan dan lampiran STT.
+**Ringkasan:** Info pendukung dialog approval: untuk Invoice Pembelian, STT sumber per baris (nomor, tanggal, mobil, supir, harga terkunci) serta lampiran pengajuan dan lampiran STT. partyName = pihak pengajuan (juga untuk pengajuan atas dokumen yang sudah ada), null bila tidak ada atau tidak diketahui.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `view`)

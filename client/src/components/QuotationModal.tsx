@@ -12,7 +12,9 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, LineCheckAlert } from '@/components/shared';
+import { useLineCheck } from '@/hooks/useLineCheck';
+import { DEFAULT_LINE_QUANTITY, isBlankSalesLine } from '@/lib/blankSalesLine';
 import {
   FooterButton,
   FormDialogBody,
@@ -45,7 +47,7 @@ const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'
 
 const defaultItem = (): QuotationItem => ({
   id: crypto.randomUUID(), itemName: '', itemType: 'product', inventoryItemId: '', serviceItemId: '',
-  accountId: '', description: '', quantity: 1, unit: 'Kg', rate: 0, discount: 0, taxPct: 0, pphPct: 0,
+  accountId: '', description: '', quantity: DEFAULT_LINE_QUANTITY, unit: 'Kg', rate: 0, discount: 0, taxPct: 0, pphPct: 0,
 });
 
 interface Props {
@@ -246,11 +248,17 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
   const pphAmount = items.reduce((s, it) => s + lineTotal(it) * (it.pphPct / 100), 0);
   const grandTotal = subtotal + taxAmount - pphAmount - potongan + biayaLain;
 
+  const lineCheck = useLineCheck(items, {
+    isBlank: isBlankSalesLine,
+    missing: (it) => [!it.itemName.trim() && 'item'],
+    labels: { item: t('quotationModal.items.item') },
+  });
   const canSubmit = partyId && items.some((i) => i.itemName) && grandTotal >= 0 && !mutation.isPending;
 
   const handleSubmit = () => {
     setError('');
-    const validItems = items.filter((it) => it.itemName);
+    if (lineCheck.refuses()) return;
+    const validItems = lineCheck.filled;
     if (validItems.length === 0) { setError(t('quotationModal.errors.noItems')); return; }
     if (!partyId) { setError(t('quotationModal.errors.noCustomer')); return; }
     if (new Date(validUntil) < new Date(date)) { setError(t('quotationModal.errors.validUntilBeforeDate')); return; }
@@ -469,6 +477,7 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
               </div>
             </div>
 
+            <LineCheckAlert messages={lineCheck.messages} />
             <FormError>{error}</FormError>
           </FormDialogBody>
 

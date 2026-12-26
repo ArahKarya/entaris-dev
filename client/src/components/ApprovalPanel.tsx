@@ -7,6 +7,7 @@ import api from '../lib/api';
 import { cn } from '../lib/utils';
 import { can } from '../lib/permissions';
 import { ApprovalDetailDialog } from './approvals/ApprovalDetailDialog';
+import { ApproveConfirmDialog } from './approvals/ApproveConfirmDialog';
 import { AiRequestValue } from './approvals/AiRequestValue';
 import type { AmountState } from './approvals/ai-request-summary';
 import {
@@ -56,6 +57,8 @@ export interface ApprovalRequest {
 const STATUS_TABS = ['Pending', 'Approved', 'Rejected', 'NeedsRevision', 'NeedsCheck', 'Withdrawn', 'Expired'] as const;
 type StatusKey = typeof STATUS_TABS[number];
 const REASON_ACTION = { approve: 'approve', reject: 'reject', revision: 'requestEdit', recorded: 'alreadyRecorded', notRecorded: 'notRecorded' } as const;
+/** After a one-press decision the next request moves up: its buttons wait this long after the list is read again. */
+const SETTLE_MS = 1000;
 const CHECK_OUTCOME = { recorded: 'sudah_tercatat', notRecorded: 'belum_tercatat' } as const;
 
 interface Props {
@@ -95,11 +98,15 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
   // `closes`: asking for an edit ends this request, because its type cannot be sent in again.
   const [reasonModal, setReasonModal] = useState<{ mode: 'approve' | 'reject' | 'revision' | 'recorded' | 'notRecorded'; id: string; self: boolean; closes?: boolean } | null>(null);
 
+  // Approving from the list asks first, about the request as it was when clicked.
+  const [approving, setApproving] = useState<ApprovalRequest | null>(null);
+  const contextId = detailReq?.id ?? approving?.id;
+
   // Detail pendukung dialog: STT sumber per baris + lampiran pengajuan & STT.
   const { data: detailCtx, isLoading: detailCtxLoading } = useQuery<any>({
-    queryKey: ['approval-request-context', detailReq?.id],
-    queryFn: async () => (await api.get(`/approvals/requests/${detailReq!.id}/context`)).data,
-    enabled: !!detailReq,
+    queryKey: ['approval-request-context', contextId],
+    queryFn: async () => (await api.get(`/approvals/requests/${contextId}/context`)).data,
+    enabled: !!contextId,
     staleTime: 30 * 1000,
   });
 
@@ -169,6 +176,16 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     qc.invalidateQueries({ queryKey: ['stock-movements'] });
   };
 
+  const [settling, setSettling] = useState(false);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(settleTimer.current), []);
+  const settle = async () => {
+    clearTimeout(settleTimer.current);
+    setSettling(true);
+    await qc.invalidateQueries({ queryKey: ['approval-requests'] });
+    settleTimer.current = setTimeout(() => setSettling(false), SETTLE_MS);
+  };
+
   const failedRun = (e: unknown, fallback: string) => {
     const answer = (e as { response?: { data?: { error?: string; code?: string } } })?.response?.data;
     if (answer?.code === 'AIRA_NEEDS_CHECK') {
@@ -192,6 +209,8 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
       invalidateAll();
     },
     onError: (e: any) => failedRun(e, t('panel.toast.approveFailed')),
+    // Also after a refusal: somebody else may have decided it.
+    onSettled: () => { void settle(); },
   });
 
   const runMut = useMutation({
@@ -201,11 +220,9 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
       else toast.success(data?.docNumber ? t('panel.toast.ranWithDocument', { number: data.docNumber }) : t('panel.toast.ran'));
       invalidateAll();
     },
-    onError: (e) => {
-      failedRun(e, t('panel.toast.runFailed'));
-      // A refused press can have ended the request: a rule now leaves it to another role.
-      qc.invalidateQueries({ queryKey: ['approval-requests'] });
-    },
+    onError: (e) => failedRun(e, t('panel.toast.runFailed')),
+    // Reads the list again after a refusal too: it can have ended the request (a rule now leaves it to another role).
+    onSettled: () => { void settle(); },
   });
 
   const resolveCheckMut = useMutation({
@@ -217,6 +234,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
       invalidateAll();
     },
     onError: (e: unknown) => toast.error((e as { response?: { data?: { error?: string } } })?.response?.data?.error || t('panel.toast.resolveFailed')),
+    onSettled: () => { void settle(); },
   });
 
   const rejectMut = useMutation({
@@ -255,6 +273,15 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     else if (reasonModal.mode === 'revision') revisionMut.mutate({ id: reasonModal.id, notes: txt });
     else resolveCheckMut.mutate({ id: reasonModal.id, outcome: CHECK_OUTCOME[reasonModal.mode], notes: txt });
     setReasonModal(null); setDetailReq(null);
+  };
+
+  const approveFromList = async (id: string) => {
+    try {
+      await approveMut.mutateAsync(id);
+    } catch (e) {
+      // It ran without a certain answer and moved to Perlu Cek: nothing left to ask about.
+      if ((e as { response?: { data?: { code?: string } } })?.response?.data?.code !== 'AIRA_NEEDS_CHECK') throw e;
+    }
   };
 
   // The server asks a super-admin for a reason on their own request here too.
@@ -367,7 +394,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                     <Eye aria-hidden /> {t('actions.detail')}
                   </Button>
                   {access?.kind === 'run' && !access.expired && (
-                    <Button size="sm" onClick={() => runMut.mutate(req.id)} disabled={busy || req.originHeld} loading={runMut.isPending && runMut.variables === req.id}>
+                    <Button size="sm" onClick={() => runMut.mutate(req.id)} disabled={busy || settling || req.originHeld} loading={runMut.isPending && runMut.variables === req.id}>
                       {!(runMut.isPending && runMut.variables === req.id) && <Play aria-hidden />} {t('actions.run')}
                     </Button>
                   )}
@@ -380,7 +407,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                     <>
                       <Button
                         size="sm"
-                        onClick={() => (self ? setReasonModal({ mode: 'approve', id: req.id, self }) : approveMut.mutate(req.id))}
+                        onClick={() => (self ? setReasonModal({ mode: 'approve', id: req.id, self }) : setApproving(req))}
                         disabled={busy || req.originHeld}
                         loading={approveMut.isPending && approveMut.variables === req.id}
                       >
@@ -407,10 +434,10 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   )}
                   {viewer.mayDecide && req.status === 'NeedsCheck' && (
                     <>
-                      <Button size="sm" variant="outline" onClick={() => resolveCheck(req, 'recorded')} disabled={busy}>
+                      <Button size="sm" variant="outline" onClick={() => resolveCheck(req, 'recorded')} disabled={busy || settling}>
                         <Check aria-hidden /> {t('actions.alreadyRecorded')}
                       </Button>
-                      <Button size="sm" variant="outline" onClick={() => resolveCheck(req, 'notRecorded')} disabled={busy}>
+                      <Button size="sm" variant="outline" onClick={() => resolveCheck(req, 'notRecorded')} disabled={busy || settling}>
                         <X aria-hidden /> {t('actions.notRecorded')}
                       </Button>
                     </>
@@ -453,6 +480,14 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
         }}
         loading={busy}
         onConfirm={(reason) => submitReason(reason ?? '')}
+      />
+
+      <ApproveConfirmDialog
+        request={approving}
+        context={detailCtx}
+        contextLoading={detailCtxLoading}
+        onClose={() => setApproving(null)}
+        onApprove={approveFromList}
       />
 
       <ConfirmDialog

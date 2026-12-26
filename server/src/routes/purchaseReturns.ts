@@ -18,6 +18,7 @@ import { purchaseReturnEligible } from '../services/purchaseReturnEligible';
 import { needsApproval, queueApproval, approvalsLink } from '../services/approvalGate';
 import { viaAiraNote, type RequestSession } from '../services/approvalOrigin';
 import { notifyApprovers } from '../services/approvalNotice';
+import { purchaseReturnSources } from '../services/returnSources';
 import {
   buildPurchaseReturnWhere,
   DEFAULT_PURCHASE_RETURN_SORT,
@@ -58,6 +59,21 @@ router.get('/', async (req, res) => {
   } catch (error) {
     logger.error({ error }, 'GET /purchase/returns error');
     return res.status(500).json({ error: 'Gagal mengambil data retur pembelian.' });
+  }
+});
+
+// GET /api/purchase/returns/sources — documents a return can come from. kind=invoice (default): purchase
+// invoices, not Draft or Cancelled; kind=receipt: STT with something left to bill.
+// Query: search (number / Supplier; STT also by truck and PO number), page, limit (default 50, ≤200)
+// → { data: [{ id, number, date, status, party }], total, page, limit }
+router.get('/sources', async (req, res) => {
+  try {
+    const sources = await purchaseReturnSources(prisma, req.query as Record<string, unknown>);
+    if (!sources) return res.status(400).json({ error: 'Parameter kind harus invoice atau receipt.' });
+    return res.json(sources);
+  } catch (error) {
+    logger.error({ error }, 'GET /purchase/returns/sources error');
+    return res.status(500).json({ error: 'Gagal mengambil daftar sumber retur.' });
   }
 });
 

@@ -395,7 +395,6 @@
     "descriptionDraft": "Isi bahan input, hasil output, biaya, dan data OEE. Disimpan sebagai draft. Stok, jurnal, dan HPP baru terbentuk setelah draft diposting.",
     "descriptionEdit": "Catat bahan input, hasil output, biaya, dan data OEE untuk satu proses produksi.",
     "errors": {
-      "byProductNrv": "Produk samping baris ke-{{n}}: NRV wajib diisi.",
       "bypassReason": "Alasan bypass stok minus wajib diisi (minimal 10 karakter).",
       "dateRequired": "Tanggal wajib diisi.",
       "hppReason": "HPP manual atau harga hasil utama yang diketik wajib disertai alasan (minimal 10 karakter).",
@@ -531,7 +530,9 @@
     "standardAria": "Standar biaya {{title}} baris {{n}}",
     "standardOption": "{{name}} (default Rp {{rate}})",
     "subtotal": "Subtotal:",
-    "yieldLabel": "Yield:"
+    "yieldLabel": "Yield:",
+    "description": "Keterangan",
+    "standard": "Standar biaya"
   },
   "runFormUtils": {
     "unknownMachine": "(mesin?)"
@@ -560,7 +561,8 @@
     "sourceBatchLabel": "Batch sumber input {{n}}",
     "splitBatch": "Bagi Batch",
     "splitBatchTitle": "Pecah otomatis jadi beberapa baris sesuai batch tersedia (FIFO, tertua dulu)",
-    "warehouseStock": "Stok gudang: {{qty}} {{unit}}"
+    "warehouseStock": "Stok gudang: {{qty}} {{unit}}",
+    "item": "Item"
   },
   "runOeeSection": {
     "addDowntime": "Tambah Downtime",

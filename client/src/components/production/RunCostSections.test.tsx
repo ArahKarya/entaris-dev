@@ -10,6 +10,8 @@ const line = (standardId: string): CostLine => ({
   standardId, description: 'Listrik', costSide: 'InputSide', basis: 'InputQty', rate: '300', costAccountId: '',
 });
 
+const noProblems = { filled: [], refuses: () => false, messages: [], isMissing: () => false, errorOf: () => undefined };
+
 function renderSection(standards: CostStandard[], rows: CostLine[]) {
   render(
     <RunCostSection
@@ -24,6 +26,7 @@ function renderSection(standards: CostStandard[], rows: CostLine[]) {
       onPickStandard={vi.fn()}
       computeTotal={() => 0}
       canAdhoc={false}
+      check={noProblems}
     />,
   );
   return screen.getByRole('button', { name: /add cost|tambah biaya/i });

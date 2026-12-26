@@ -119,7 +119,20 @@
       "own": "Your request: someone else decides it.",
       "otherRole": "Waiting for a decision by the {{role}} role."
     },
-    "closedTypeHint": "This type of request cannot be resubmitted. Create a new request."
+    "closedTypeHint": "This type of request cannot be resubmitted. Create a new request.",
+    "approveDialog": {
+      "title": "Approve this request?",
+      "description": "Once approved, its document is processed right away.",
+      "kind": "Type",
+      "party": "Party",
+      "partyLoading": "Loading party…",
+      "partyUnknown": "Party not known",
+      "amount": "Amount",
+      "amountUnknown": "Amount not known",
+      "amountUnknownHint": "Read its contents in Detail before you approve.",
+      "requester": "Requested by",
+      "warnings": "Warnings"
+    }
   },
   "detail": {
     "title": "{{type}} request details",

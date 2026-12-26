@@ -20,6 +20,8 @@ export { listTableProps, fetchAllPages, type Paginated, type FetchAllResult } fr
 export { DateInput } from './date-input';
 export { withValidDates } from './valid-dates';
 export { Field, type FieldProps, type FieldControlProps } from './field';
+export { DocumentPicker } from './document-picker';
+export { LineCheckAlert } from './line-check-alert';
 export { ConfirmDialog, type ConfirmDialogProps, type ReasonOptions } from './confirm-dialog';
 export {
   BrandMark,

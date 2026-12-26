@@ -7,7 +7,7 @@ import api from '../lib/api';
 import { formatRupiah } from '@/lib/format';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Field, DateInput, withValidDates } from '@/components/shared';
+import { DateInput, Field, LineCheckAlert, withValidDates } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
@@ -18,6 +18,7 @@ import type { PickerOption as SelectOption } from './purchase-cash/OptionPicker'
 import { todayLocal } from '@/lib/date';
 import { toastJournalWarnings } from '@/lib/journalWarnings';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { useLineCheck } from '@/hooks/useLineCheck';
 import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';
 import { subKey } from '@/lib/idempotency';
 
@@ -171,15 +172,21 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
     return !!r.debitAccountId && Number(r.amount) > 0 && r.description.trim().length > 0;
   };
 
+  const lineCheck = useLineCheck(rows, {
+    isBlank: (r) => !r.debitAccountId && !(Number(r.amount) > 0) && !r.description.trim() && !r.partyId && r.files.length === 0,
+    missing: (r) => [!r.debitAccountId && 'account', !r.description.trim() && 'description', !(Number(r.amount) > 0) && 'amount'],
+    labels: {
+      account: t('bulkExpenseModal.columns.debitAccount'), description: t('bulkExpenseModal.columns.description'), amount: t('bulkExpenseModal.columns.amount'),
+    },
+  });
   const validRows = rows.filter(isRowValid);
   const total = validRows.reduce((sum, r) => sum + Number(r.amount || 0), 0);
 
   const canSubmit =
     !!date &&
     !!cashAccountId &&
-    validRows.length > 0 &&
     !isSubmitting &&
-    rows.some((r) => r.status !== 'done');
+    lineCheck.filled.some((r) => r.status !== 'done');
 
   const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const submitRow = async (row: ExpenseRow): Promise<ExpenseRow> => {
@@ -251,11 +258,11 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
   };
 
   const handleSubmit = async () => {
-    if (!canSubmit) return;
+    if (!canSubmit || lineCheck.refuses()) return;
     setIsSubmitting(true);
     setHasSubmitted(true);
 
-    const toProcess = rows.filter((r) => isRowValid(r) && r.status !== 'done');
+    const toProcess = lineCheck.filled.filter((r) => r.status !== 'done');
 
     // Mark all as saving
     setRows((prev) =>
@@ -280,7 +287,10 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
 
   const retryRow = async (tempId: string) => {
     const row = rows.find((r) => r.tempId === tempId);
-    if (!row) return;
+    if (!row || !isRowValid(row)) {
+      lineCheck.refuses();
+      return;
+    }
     setIsSubmitting(true);
     setRows((prev) => prev.map((r) => (r.tempId === tempId ? { ...r, status: 'saving', error: undefined } : r)));
     const result = await submitRow({ ...row, status: 'saving' });
@@ -290,7 +300,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
 
   const doneCount = rows.filter((r) => r.status === 'done').length;
   const errorCount = rows.filter((r) => r.status === 'error').length;
-  const allDone = hasSubmitted && !isSubmitting && errorCount === 0 && doneCount > 0;
+  const allDone = hasSubmitted && !isSubmitting && doneCount > 0 && lineCheck.filled.every((r) => r.status === 'done');
   const headerLocked = isSubmitting || hasSubmitted;
   const rowLabel = 'text-xs font-medium text-muted-foreground md:sr-only';
 
@@ -323,7 +333,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
               {hasSubmitted ? t('bulkExpenseModal.footer.close') : t('bulkExpenseModal.footer.cancel')}
             </Button>
             <Button className="h-11 sm:h-9" onClick={withValidDates(handleSubmit)} disabled={!canSubmit} loading={isSubmitting}>
-              {isSubmitting ? t('bulkExpenseModal.footer.saving') : t('bulkExpenseModal.footer.saveAll', { count: validRows.length })}
+              {isSubmitting ? t('bulkExpenseModal.footer.saving') : t('bulkExpenseModal.footer.saveAll', { count: validRows.filter((r) => r.status !== 'done').length })}
             </Button>
           </>
         )}
@@ -398,6 +408,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
                   value={row.debitAccountId}
                   onChange={(v) => updateRow(row.tempId, { debitAccountId: v })}
                   placeholder={t('bulkExpenseModal.row.accountPlaceholder')}
+                  aria-invalid={lineCheck.isMissing(idx, 'account') || undefined}
                   disabled={locked}
                 />
               </div>
@@ -409,6 +420,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
                   onChange={(e) => updateRow(row.tempId, { description: e.target.value })}
                   disabled={locked}
                   placeholder={t('bulkExpenseModal.row.descriptionPlaceholder', { n })}
+                  aria-invalid={lineCheck.isMissing(idx, 'description') || undefined}
                 />
               </div>
               <div className="flex flex-col gap-1 md:col-span-2">
@@ -428,6 +440,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
                   id={`bx-amt-${row.tempId}`}
                   value={typeof row.amount === 'number' ? row.amount : 0}
                   onChange={(v) => updateRow(row.tempId, { amount: v === 0 ? '' : v })}
+                  aria-invalid={lineCheck.isMissing(idx, 'amount') || undefined}
                   disabled={locked}
                 />
               </div>
@@ -517,6 +530,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
       <Button type="button" variant="outline" size="sm" className="h-11 border-dashed sm:h-8" onClick={addRow} disabled={isSubmitting}>
         <Plus aria-hidden /> {t('bulkExpenseModal.addRow')}
       </Button>
+      <LineCheckAlert messages={lineCheck.messages} />
     </FormDialog>
   );
 };

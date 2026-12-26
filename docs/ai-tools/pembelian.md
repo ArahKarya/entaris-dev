@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-38 tool (read 18, write 5, critical 15)
+39 tool (read 19, write 5, critical 15)
 
 ## Tujuan
 
@@ -168,6 +168,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | [`pret_eligible`](#pret_eligible) | read | - | `GET /api/purchase/returns/eligible/:sourceId` |
 | [`pret_get`](#pret_get) | read | - | `GET /api/purchase/returns/:id` |
 | [`pret_list`](#pret_list) | read | - | `GET /api/purchase/returns` |
+| [`pret_sources`](#pret_sources) | read | - | `GET /api/purchase/returns/sources` |
 | [`vdep_apply`](#vdep_apply) | critical | tidak | `POST /api/vendor-deposits/apply` |
 | [`vdep_apply_cancel`](#vdep_apply_cancel) | critical | tidak | `POST /api/vendor-deposits/apply/:id/cancel` |
 | [`vdep_balance`](#vdep_balance) | read | - | `GET /api/vendor-deposits/balance/:partyId` |
@@ -1915,6 +1916,54 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 **Isi hasil:** { data: PurchaseReturn[], total, page, limit }: returnNumber, Supplier, Invoice/STT sumber, apReducedAmount, creditCreatedAmount, accrualReducedAmount, inventoryCredit, varianceAmount, status.
 
 **Tool terkait:** [`pret_get`](#pret_get), [`pret_eligible`](#pret_eligible)
+
+### pret_sources
+
+**Ringkasan:** Dokumen yang bisa menjadi asal retur ke Supplier, terbaru dulu: Invoice Pembelian (bukan Draft atau Cancelled) atau STT yang masih punya sisa belum ditagih, dicari dengan nomor atau nama Supplier. Cukup hak Retur Pembelian. Ambil id-nya untuk pret_eligible lalu pret_create.
+
+- **Risk:** `read`, dijalankan langsung
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_return` / `view`)
+- **Handler:** `GET /api/purchase/returns/sources` (src/routes/purchaseReturns.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `kind` | query | enum: `invoice`, `receipt` | tidak | invoice (default) = Invoice Pembelian; receipt = STT. |
+| `search` | query | `string` | tidak | Cari nomor dokumen / nama Supplier; untuk STT juga nomor mobil dan nomor PO. |
+| `page` | query | `number` | tidak | Halaman (default 1). |
+| `limit` | query | `number` | tidak | Per halaman (default 50, maksimum 200). |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "pret_sources",
+  "args": {
+    "kind": "invoice",
+    "search": "<search>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "data": "<{ data: [{id,number,date,status (null untuk STT),party{id,name}}], total, page, limit }.>"
+}
+```
+
+**Isi hasil:** { data: [{id,number,date,status (null untuk STT),party{id,name}}], total, page, limit }.
+
+**Error umum**
+
+- 400: kind bukan invoice atau receipt.
+
+**Tool terkait:** [`pret_eligible`](#pret_eligible), [`pret_create`](#pret_create)
 
 ### vdep_apply
 

@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { NumberInput } from '@/components/ui/number-input';
-import { Field, DateInput } from '@/components/shared';
+import { Field, DateInput, DocumentPicker } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
@@ -20,6 +20,8 @@ import AttachmentPreview from './AttachmentPreview';
 import { todayLocal } from '@/lib/date';
 import { refundErrorMessage } from '@/lib/refundErrors';
 import { RefundLimit } from './payments/RefundLimit';
+import { useDocumentPicker } from '@/hooks/useDocumentPicker';
+import { fetchRefundSources, type RefundSource } from './payments/refundSources';
 import { useRefundable } from '@/hooks/useRefundable';
 import { canRefundDepositCash } from './deposit-settle/access';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -101,6 +103,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   };
   const choosePartyId = (id: string) => {
     setPartyId(id);
+    setRefundSourcePaymentId('');
     resetAllocation();
   };
 
@@ -142,45 +145,13 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   // via the deposit refund endpoint). `kind` routes the submit; balance caps the amount.
   // A deposit refund is a Payment that needs deposit.refund too, so deposits are listed only with it.
   const depositSources = canRefundDepositCash();
-  const { data: sourcePayments } = useQuery({
+  const sourcePicker = useDocumentPicker<RefundSource>({
     queryKey: ['payments-source-for-refund', partyId, paymentType, depositSources],
-    queryFn: async () => {
-      const isVendor = paymentType === 'VendorRefund';
-      const directType = isVendor ? 'Pay' : 'Receive';
-      const depositEndpoint = isVendor ? '/vendor-deposits' : '/customer-deposits';
-
-      const [directRes, depositRes] = await Promise.all([
-        api.get('/payments', { params: { limit: 500 } }),
-        depositSources ? api.get(depositEndpoint, { params: { partyId } }) : Promise.resolve(null),
-      ]);
-
-      const directs = (directRes.data.data ?? directRes.data)
-        .filter(
-          (p: any) =>
-            p.partyId === partyId &&
-            p.status === 'Submitted' &&
-            p.paymentType === directType,
-        )
-        .map((p: any) => ({
-          ...p,
-          kind: 'direct' as const,
-          remaining: Number(p.amount),
-        }));
-
-      const deposits = (depositRes ? depositRes.data.data ?? depositRes.data : [])
-        .filter((d: any) => d.status === 'Submitted' && Number(d.remaining ?? 0) > 0)
-        .map((d: any) => ({
-          ...d,
-          kind: 'deposit' as const,
-          remaining: Number(d.remaining),
-        }));
-
-      return [...deposits, ...directs];
-    },
+    fetchPage: (search) => fetchRefundSources({ vendor: paymentType === 'VendorRefund', partyId, deposits: depositSources, search }),
+    selectedId: refundSourcePaymentId,
     enabled: isOpen && isRefund && !!partyId,
   });
-
-  const selectedSource = sourcePayments?.find((p: any) => p.id === refundSourcePaymentId);
+  const selectedSource = sourcePicker.selected;
   const isDepositRefund = selectedSource?.kind === 'deposit';
   // A refund of a Receive / Pay gives back at most what its source still holds (PR-8.P5b).
   const refundable = useRefundable(refundSourcePaymentId, isOpen && isRefund && selectedSource?.kind === 'direct');
@@ -441,22 +412,21 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
             )
           }
         >
-          <OptionPicker
+          <DocumentPicker
             value={refundSourcePaymentId}
             onChange={setRefundSourcePaymentId}
             placeholder={t('paymentModal.source.choose')}
-            searchable={false}
-            options={(sourcePayments ?? []).map((p: any) => ({
-              value: p.id,
-              label:
-                p.kind === 'deposit'
-                  ? t('paymentModal.source.depositOption', {
-                      number: p.paymentNumber,
-                      date: formatDate(p.date),
-                      remaining: formatRupiah(p.remaining),
-                    })
-                  : `${p.paymentNumber} • ${formatDate(p.date)} • ${formatRupiah(Number(p.amount))}`,
-            }))}
+            noneText={t('paymentModal.source.none')}
+            picker={sourcePicker}
+            labelOf={(p) =>
+              p.kind === 'deposit'
+                ? t('paymentModal.source.depositOption', {
+                    number: p.paymentNumber,
+                    date: formatDate(p.date),
+                    remaining: formatRupiah(p.remaining),
+                  })
+                : `${p.paymentNumber} • ${formatDate(p.date)} • ${formatRupiah(p.remaining)}`
+            }
           />
         </Field>
       )}

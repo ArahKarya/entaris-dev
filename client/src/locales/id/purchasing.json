@@ -809,7 +809,9 @@
       "date": "Tanggal retur",
       "dateHint": "Paling awal {{date}} (tanggal dokumen sumber).",
       "reason": "Alasan",
-      "reasonPlaceholder": "Mis. barang rusak, mutu tidak sesuai"
+      "reasonPlaceholder": "Mis. barang rusak, mutu tidak sesuai",
+      "invoiceNone": "Belum ada Invoice yang bisa diretur.",
+      "receiptNone": "Tidak ada STT yang masih punya sisa belum ditagih."
     },
     "supplier": "Supplier:",
     "outstanding": "Sisa hutang Invoice:",

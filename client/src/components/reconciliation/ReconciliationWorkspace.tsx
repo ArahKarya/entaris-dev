@@ -15,7 +15,8 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ConfirmDialog, DateInput, EmptyState, LoadingState, PageHeader, StatusBadge, withValidDates } from '@/components/shared';
+import { ConfirmDialog, DateInput, EmptyState, LineCheckAlert, LoadingState, PageHeader, StatusBadge, withValidDates } from '@/components/shared';
+import { useLineCheck } from '@/hooks/useLineCheck';
 import { ReconciliationSummary } from './ReconciliationSummary';
 import { StatementLineRow, type StatementLinePatch } from './StatementLineRow';
 import {
@@ -147,8 +148,15 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
   const updateRow = (idx: number, patch: Partial<NewItemRow>) =>
     setNewItems((rows) => rows.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
 
+  const lineCheck = useLineCheck(newItems, {
+    isBlank: (i) => i.amount === '' && !i.desc.trim() && !i.date,
+    missing: (i) => [i.amount === '' && 'amount'],
+    labels: { amount: t('reconciliationWorkspace.columns.amount') },
+  });
+
   const handleAddItems = () => {
-    const valid = newItems.filter((i) => i.amount !== '');
+    if (lineCheck.refuses()) return;
+    const valid = lineCheck.filled;
     if (valid.length === 0) {
       toast.error(t('reconciliationWorkspace.toast.itemRequired'));
       return;
@@ -393,6 +401,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
                   )}
                 </fieldset>
               ))}
+              <LineCheckAlert messages={lineCheck.messages} />
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="link" size="sm" onClick={() => setNewItems((rows) => [...rows, EMPTY_ROW])}>
                   <Plus aria-hidden />

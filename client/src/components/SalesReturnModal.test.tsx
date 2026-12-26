@@ -53,11 +53,11 @@ beforeEach(() => {
   });
 });
 
-function renderModal(onClose = vi.fn()) {
+function renderModal(onClose = vi.fn(), prefillInvoiceId: string | null = 'si-1') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <SalesReturnModal open prefillInvoiceId="si-1" onClose={onClose} />
+      <SalesReturnModal open prefillInvoiceId={prefillInvoiceId} onClose={onClose} />
     </QueryClientProvider>,
   );
   return onClose;
@@ -192,5 +192,63 @@ describe('SalesReturnModal', () => {
     // would tie the key to the preview and refuse the commit with 422).
     expect(submit[2]).toEqual({ idempotencyKey: expect.stringMatching(/^[A-Za-z0-9:._-]{1,200}$/) });
     for (const call of previewCalls()) expect(call[2]?.idempotencyKey).toBeUndefined();
+  });
+});
+
+// Audit #15 and #16: the invoice is searched on the server, through a list the return right opens.
+describe('SalesReturnModal invoice picker', () => {
+  const sources = [
+    { id: 'si-old', number: 'SI-202501-0003', date: '2026-01-05', status: 'Paid', party: { id: 'c1', name: 'Toko Lama' } },
+    { id: 'si-new', number: 'SI-202611-0001', date: '2026-11-05', status: 'Submitted', party: { id: 'c2', name: 'Toko Baru' } },
+  ];
+  let list: (search?: string) => Promise<unknown>;
+  beforeEach(() => {
+    list = async (search) => {
+      const data = sources.filter((r) => !search || `${r.number} ${r.party.name}`.toLowerCase().includes(search.toLowerCase()));
+      return { data: { data: search ? data : data.slice(1), total: search ? data.length : 812 } };
+    };
+    get.mockImplementation(async (url: string, config?: { params?: { search?: string } }) => {
+      if (url === '/sales-returns/invoices') return list(config?.params?.search);
+      if (url.startsWith('/sales-returns/eligible/')) return { data: { invoice: { id: 'si-old', invoiceNumber: 'SI-202501-0003', outstanding: 0, grandTotal: 5 }, lines } };
+      throw Object.assign(new Error('403'), { response: { status: 403 } });
+    });
+  });
+  const openPicker = async () => {
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Invoice Penjualan' }));
+    return screen.findByPlaceholderText('Cari…');
+  };
+
+  it('finds an old invoice by Customer and keeps showing it once chosen', async () => {
+    renderModal(vi.fn(), null);
+    expect(await screen.findByText(/1 dari 812/)).toBeInTheDocument();
+    fireEvent.change(await openPicker(), { target: { value: 'toko lama' } });
+    fireEvent.click(await screen.findByRole('option', { name: /SI-202501-0003/ }));
+
+    expect(await screen.findByLabelText('Qty retur Beras Premium')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Invoice Penjualan' })).toHaveTextContent('SI-202501-0003 · Toko Lama'));
+    expect(get.mock.calls.some(([url]) => String(url).startsWith('/sales/invoices'))).toBe(false);
+  });
+
+  it('says so when no invoice matches', async () => {
+    renderModal(vi.fn(), null);
+    fireEvent.change(await openPicker(), { target: { value: 'SI-9999' } });
+    expect(await screen.findByText('Tidak ditemukan.')).toBeInTheDocument();
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+  });
+
+  it('says when the list did not load, and loads it again on request', async () => {
+    const works = list;
+    list = async () => { throw new Error('Network Error'); };
+    renderModal(vi.fn(), null);
+    expect(await screen.findByText(/Daftar dokumen gagal dimuat/)).toBeInTheDocument();
+    list = works;
+    fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    expect(await screen.findByText(/1 dari 812/)).toBeInTheDocument();
+    expect(screen.queryByText(/Daftar dokumen gagal dimuat/)).not.toBeInTheDocument();
+  });
+
+  it('names an invoice opened from its own page even though the list does not hold it', async () => {
+    renderModal(vi.fn(), 'si-old');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Invoice Penjualan' })).toHaveTextContent('SI-202501-0003'));
   });
 });

@@ -1,0 +1,48 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { mayView } = vi.hoisted(() => ({ mayView: vi.fn() }));
+vi.mock('../approvalRequestDocument', () => ({ mayViewRequestDocument: mayView }));
+
+import { requestPartyName } from '../approvalRequestParty';
+
+const found = { supplier: { name: 'CV Supplier' }, customer: { name: 'PT Customer' }, party: null, payeeName: 'Rini' };
+const model = () => ({ findUnique: vi.fn().mockResolvedValue(found) });
+const db = {
+  purchaseOrder: model(), purchaseInvoice: model(), goodsReceipt: model(), salesInvoice: model(),
+  salesReturn: model(), purchaseReturn: model(), deliveryOrder: model(), paymentRequest: model(),
+};
+const reader = { userId: 'u-boss', role: 'Accountant' };
+const ask = (over: Record<string, unknown>) =>
+  requestPartyName(db as never, { documentType: 'PurchaseOrder', documentId: 'd1', payload: null, requestedBy: 'u-staff', ...over } as never, reader);
+
+beforeEach(() => mayView.mockReset().mockResolvedValue(true));
+
+describe('requestPartyName', () => {
+  it.each([
+    ['PurchaseOrder', 'CV Supplier'],
+    ['PurchaseInvoiceRevisePrice', 'CV Supplier'],
+    ['SalesInvoiceCloseRemainder', 'PT Customer'],
+    ['DeliveryOrder', 'PT Customer'],
+    ['PaymentRequest', 'Rini'],
+  ])('reads the party of the document of a %s request', async (documentType, name) => {
+    expect(await ask({ documentType })).toBe(name);
+  });
+
+  it('reads the Supplier of a purchase return from its source: the request has no document yet', async () => {
+    expect(await ask({ documentType: 'PurchaseReturn', documentId: null, payload: { purchaseInvoiceId: 'pi-1' } })).toBe('CV Supplier');
+    expect(db.purchaseInvoice.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'pi-1' } }));
+    expect(await ask({ documentType: 'PurchaseReturn', documentId: null, payload: { goodsReceiptId: 'stt-1' } })).toBe('CV Supplier');
+  });
+
+  it('is null without a document, for a type without a party, and for an unknown type', async () => {
+    expect(await ask({ documentId: null })).toBeNull();
+    expect(await ask({ documentType: 'ProductionRunEdit' })).toBeNull();
+    expect(await ask({ documentType: 'toString' })).toBeNull();
+  });
+
+  it('does not tell a requester the party of a document they may not open', async () => {
+    mayView.mockResolvedValue(false);
+    expect(await ask({ requestedBy: 'u-boss' })).toBeNull();
+    expect(await ask({})).toBe('CV Supplier');
+  });
+});

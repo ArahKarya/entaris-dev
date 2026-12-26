@@ -25,12 +25,12 @@ export const PARITY_TOOLS = {
     inv_mov_list inv_mov_summary je_get je_list kas_daftar_akun kas_daftar_karyawan kas_draft_get kas_draft_list kas_pola_terpelajari mach_get mach_list notif_list notif_types notif_unread_count opn_get opn_list
     opn_system_stock party_dashboard party_get party_open_invoices party_search party_similar party_summary pay_cash_journals pay_get pay_ledger pay_ledger_summary pay_list payreq_advances_ledger
     payreq_advances_summary payreq_get payreq_list payreq_meta payreq_settlement_preview payreq_summary payreqtype_list period_lock_get pg_get pg_list pg_summary pi_get pi_list pi_match_preview pi_revise_preview
-    pi_summary po_get po_list pret_eligible pret_get pret_list prod_cost_list prod_dash_oee prod_dash_production prod_dash_stats prod_dash_yield_trend prod_draft_get prod_draft_list prod_proc_list prod_run_get
+    pi_summary po_get po_list pret_eligible pret_get pret_list pret_sources prod_cost_list prod_dash_oee prod_dash_production prod_dash_stats prod_dash_yield_trend prod_draft_get prod_draft_list prod_proc_list prod_run_get
     prod_run_list prod_run_summary proforma_convert_payload proforma_get proforma_list quot_convert_payload quot_get quot_list quot_stats quot_summary rec_list recon_get recon_list rpt_aging rpt_balance_sheet
     rpt_cash_flow rpt_daily rpt_dash_aging_summary rpt_dash_cash_flow rpt_dash_charts rpt_dash_expense_breakdown rpt_dash_financial_ratios rpt_dash_maintenance rpt_dash_monthly_profit rpt_dash_negative_stock
     rpt_dash_overdue rpt_dash_pending_do rpt_dash_stock_alerts rpt_dash_top_customers rpt_dash_top_vendors rpt_dash_upcoming_due rpt_dashboard rpt_fa_dashboard rpt_hpp rpt_ledger_book rpt_ledger_detail
     rpt_po_outstanding rpt_production_cost_summary rpt_profit_loss rpt_profitability_sku rpt_supplier_performance search_global set_company_get si_get si_list si_summary so_get so_list so_summary sret_eligible
-    sret_get sret_list sret_preview stf_get stf_list svc_list sysacct_get tax_get_config tax_report tdn_get tdn_linkable tdn_list tdn_summary vdep_balance vdep_list vdep_refund_list vdep_summary wh_get wh_list
+    sret_get sret_invoices sret_list sret_preview stf_get stf_list svc_list sysacct_get tax_get_config tax_report tdn_get tdn_linkable tdn_list tdn_summary vdep_balance vdep_list vdep_refund_list vdep_summary wh_get wh_list
     wh_stock_snapshot
   `),
   write: names(`

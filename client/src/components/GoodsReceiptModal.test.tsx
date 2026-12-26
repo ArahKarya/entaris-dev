@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
@@ -189,5 +189,42 @@ describe('GoodsReceiptModal — qty di atas sisa PO (E5-R9)', () => {
     submit();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0][1]).toMatchObject({ overReceiptReason: null });
+  });
+});
+
+// Audit #3: a line without a warehouse, item or quantity was left out while the message said "saved".
+describe('GoodsReceiptModal: incomplete lines', () => {
+  const row = (n: number) => within(screen.getByRole('group', { name: new RegExp(`${n}$`) }));
+  const addLine = () => fireEvent.click(screen.getByRole('button', { name: /Tambah Baris/i }));
+
+  it('a started line stops the save, is marked, and is sent once complete; a blank one is skipped', async () => {
+    renderModal(poFor(OLD_ITEM, 12_000));
+    await screen.findByText('Supplier A');
+    addLine();
+    addLine();
+    fireEvent.change(row(2).getByLabelText(/Qty/i), { target: { value: '400' } });
+    submit();
+    expect(await screen.findByText(/^Baris 2: isi Item\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Baris 3/)).not.toBeInTheDocument();
+    expect(row(2).getByLabelText('Item')).toHaveAttribute('aria-invalid', 'true');
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(row(2).getByRole('button', { name: /Hapus/ }));
+    expect(screen.queryByText(/^Baris 2/)).not.toBeInTheDocument();
+    submit();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1].items).toHaveLength(1);
+  });
+
+  it('a line without a warehouse says so; a new line starts with the warehouse of the PO', async () => {
+    renderModal({ ...poFor(OLD_ITEM, 12_000), warehouseId: null });
+    await screen.findByText('Supplier A');
+    submit();
+    expect(await screen.findByText(/^Baris 1: isi Gudang\.$/)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+    cleanup();
+    renderModal(poFor(OLD_ITEM, 12_000));
+    await screen.findByText('Supplier A');
+    addLine();
+    expect(row(2).getByLabelText('Gudang')).toHaveTextContent('Gudang Utama');
   });
 });

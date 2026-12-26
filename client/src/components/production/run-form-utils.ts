@@ -65,6 +65,8 @@ export interface MachineOption {
 }
 
 export const DOWNTIME_CATEGORIES = ['Breakdown', 'Setup', 'Material', 'Lain'] as const;
+/** What a new downtime row starts with; another category was chosen by the user. */
+export const DEFAULT_DOWNTIME_CATEGORY: (typeof DOWNTIME_CATEGORIES)[number] = 'Breakdown';
 
 export const clamp01Num = (x: number) => Math.max(0, Math.min(1, x));
 

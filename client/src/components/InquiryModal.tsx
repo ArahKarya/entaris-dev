@@ -12,7 +12,8 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, LineCheckAlert } from '@/components/shared';
+import { useLineCheck } from '@/hooks/useLineCheck';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { dialogShellClass } from './sales/dialog-classes-b';
 import { can } from '@/lib/permissions';
@@ -37,6 +38,8 @@ const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'
 const newRow = (): InquiryItem => ({
   id: crypto.randomUUID(), itemName: '', quantity: '', unit: 'Kg', estimatedPrice: '', description: '',
 });
+
+const NO_ITEMS: InquiryItem[] = [];
 
 interface Props {
   isOpen: boolean;
@@ -148,12 +151,19 @@ const InquiryModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
   });
 
 
+  const lineCheck = useLineCheck(itemsMode === 'structured' ? items : NO_ITEMS, {
+    isBlank: (it) => !it.itemName.trim() && !Number(it.quantity) && !Number(it.estimatedPrice),
+    missing: (it) => [!it.itemName.trim() && 'item'],
+    labels: { item: t('inquiryModal.items.item') },
+  });
+
   const handleSubmit = () => {
     setError('');
     if (!prospectName.trim()) { setError(t('inquiryModal.errors.nameRequired')); return; }
 
+    if (lineCheck.refuses()) return;
     const validItems = itemsMode === 'structured'
-      ? items.filter((it) => it.itemName.trim().length > 0).map((it) => ({
+      ? lineCheck.filled.map((it) => ({
           itemName: it.itemName.trim(),
           quantity: it.quantity ? Number(it.quantity) : null,
           unit: it.unit || null,
@@ -338,6 +348,7 @@ const InquiryModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                 placeholder={t('inquiryModal.placeholders.internalNotes')} />
             </Field>
 
+            <LineCheckAlert messages={lineCheck.messages} />
             <FormError message={formError} />
           </OverlayBody>
 

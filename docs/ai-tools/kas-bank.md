@@ -1289,7 +1289,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pay_list
 
-**Ringkasan:** Daftar transaksi pembayaran (Payment: terima, bayar, uang muka, refund) tanpa filter, urut tanggal terbaru dan dipaging. Untuk filter lengkap (tipe, arah, rekening, tanggal) gunakan pay_ledger.
+**Ringkasan:** Daftar transaksi pembayaran (Payment: terima, bayar, uang muka, refund), urut tanggal terbaru dan dipaging. Bisa disaring per Customer/Supplier, tipe, status, dan nomor. Untuk filter arah, rekening, dan tanggal gunakan pay_ledger.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
@@ -1302,6 +1302,10 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 |---|---|---|---|---|
 | `page` | query | `number` | tidak | Halaman (default 1). |
 | `limit` | query | `number` | tidak | Per halaman (default 50, maksimum 200). |
+| `partyId` | query | `uuid` | tidak | ID Customer / Supplier. |
+| `paymentType` | query | enum: `Receive`, `Pay`, `VendorDeposit`, `CustomerDeposit`, `VendorRefund`, `CustomerRefund`, `VendorDepositRefund`, `CustomerDepositRefund` | tidak | Tipe pembayaran. |
+| `status` | query | enum: `Draft`, `Submitted`, `Cancelled` | tidak | Status pembayaran. |
+| `search` | query | `string` | tidak | Cari nomor pembayaran / nomor referensi. |
 
 **Contoh pemanggilan**
 
@@ -1326,6 +1330,10 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ```
 
 **Isi hasil:** { data: Payment[] (+ party, splits), total, page, limit }.
+
+**Error umum**
+
+- 400: tipe atau status tidak dikenal.
 
 **Tool terkait:** [`pay_ledger`](#pay_ledger), [`pay_get`](#pay_get)
 

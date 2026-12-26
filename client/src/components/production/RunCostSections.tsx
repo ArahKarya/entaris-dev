@@ -11,6 +11,7 @@ import { Field } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { LOCALE } from '@/lib/format';
+import type { LineCheck } from '@/hooks/useLineCheck';
 import { fmtRupiah, type CostLine, type CostStandard } from './run-form-utils';
 
 const NONE = '__none';
@@ -28,10 +29,12 @@ interface CostSectionProps {
   computeTotal: (c: CostLine) => number;
   /** production.cost_adhoc: may enter a cost line without a standard (E6-R6). */
   canAdhoc: boolean;
+  /** Of `rows`, by their place in this section. */
+  check: LineCheck<CostSectionProps['rows'][number], 'description' | 'rate'>;
 }
 
 export function RunCostSection({
-  title, hint, rows, standards, usedStandardIds, onAdd, onRemove, onUpdate, onPickStandard, computeTotal, canAdhoc,
+  title, hint, rows, standards, usedStandardIds, onAdd, onRemove, onUpdate, onPickStandard, computeTotal, canAdhoc, check,
 }: CostSectionProps) {
   const { t } = useTranslation('production');
   const sectionTotal = rows.reduce((s, { c }) => s + computeTotal(c), 0);
@@ -52,7 +55,7 @@ export function RunCostSection({
       </div>
       {rows.length > 0 && (
         <div className="space-y-2">
-          {rows.map(({ c, idx }) => {
+          {rows.map(({ c, idx }, place) => {
             // Standards used on another row are hidden; this row keeps its own pick.
             const available = standards.filter((s) => !usedStandardIds.has(s.id) || s.id === c.standardId);
             // The server costs a standard line at the standard's rate, side and basis; a line without
@@ -63,7 +66,7 @@ export function RunCostSection({
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
                   <div className="col-span-2 min-w-0 sm:col-span-1">
                     <Select value={c.standardId || (canAdhoc ? NONE : '')} onValueChange={(v) => onPickStandard(idx, v === NONE ? '' : v)}>
-                      <SelectTrigger aria-label={t('runCostSections.standardAria', { title, n: idx + 1 })}>
+                      <SelectTrigger aria-label={t('runCostSections.standardAria', { title, n: idx + 1 })} aria-invalid={(!canAdhoc && check.isMissing(place, 'description')) || undefined}>
                         <SelectValue placeholder={t('runCostSections.pickStandard')} />
                       </SelectTrigger>
                       <SelectContent>
@@ -97,6 +100,7 @@ export function RunCostSection({
                     disabled={!c.standardId && !canAdhoc}
                     placeholder={t('runCostSections.descriptionPlaceholder')}
                     aria-label={t('runCostSections.descriptionAria', { title, n: idx + 1 })}
+                    aria-invalid={check.isMissing(place, 'description') || undefined}
                   />
                   <NumberInput
                     step="0.0001"
@@ -106,6 +110,7 @@ export function RunCostSection({
                     title={c.standardId ? t('runCostSections.rateFromStandard') : undefined}
                     placeholder={t('runCostSections.ratePlaceholder')}
                     aria-label={t('runCostSections.rateAria', { title, n: idx + 1 })}
+                    aria-invalid={check.isMissing(place, 'rate') || undefined}
                     className="h-10 text-right font-mono tabular-nums"
                   />
                   <span className="col-span-2 text-right font-mono text-xs tabular-nums text-muted-foreground">
