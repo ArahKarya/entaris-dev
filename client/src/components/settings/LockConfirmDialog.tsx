@@ -9,7 +9,7 @@ import api from '@/lib/api';
 import { showDay } from '@/lib/periodLock';
 import { ConfirmDialog, LoadingState } from '@/components/shared';
 import { CheckRow, type CloseCheckResult } from './CloseCheckRow';
-import { monthsToLock } from './monthsToLock';
+import { monthsToLock, untouchedDays } from './monthsToLock';
 
 interface MonthCheck {
   month: string;
@@ -27,6 +27,20 @@ async function loadMonths(current: string | null, target: string): Promise<Month
   const rest: MonthCheck[] = [];
   for (const month of earlier) rest.push(await load(month));
   return [newest, ...rest];
+}
+
+/** The check covers whole months; a lock inside a month leaves some of the listed items alone. */
+function UntouchedNote({ month, current, target }: { month: string; current: string | null; target: string }) {
+  const { t } = useTranslation('settings');
+  const { openAfter, lockedUpTo } = untouchedDays(month, current, target);
+  if (!openAfter && !lockedUpTo) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      {t('fiscal.lock.confirm.wholeMonth')}
+      {openAfter && ` ${t('fiscal.lock.confirm.openAfter', { date: showDay(openAfter, '') })}`}
+      {lockedUpTo && ` ${t('fiscal.lock.confirm.lockedUpTo', { date: showDay(lockedUpTo, '') })}`}
+    </p>
+  );
 }
 
 interface LockConfirmDialogProps {
@@ -71,6 +85,7 @@ export function LockConfirmDialog({ current, target, onOpenChange, onConfirm }: 
           {open.map((m) => (
             <section key={m.month} aria-label={monthName(m.startDay)} className="space-y-2">
               <h4 className="text-sm font-semibold text-foreground">{monthName(m.startDay)}</h4>
+              {target && <UntouchedNote month={m.month} current={current} target={target} />}
               <ul className="space-y-2">
                 {m.checks.filter((c) => c.status === 'fail').map((check) => (
                   <CheckRow key={check.id} check={check} onNavigate={() => onOpenChange(false)} />

@@ -689,7 +689,10 @@
         "loading": "Memeriksa yang masih terbuka…",
         "loadFailed": "Daftar yang masih terbuka tidak bisa dimuat. Periksa dulu draft dan penyusutan sebelum mengunci.",
         "clean": "Tidak ada yang masih terbuka di bulan yang dikunci.",
-        "open": "Masih terbuka di bulan yang dikunci:"
+        "open": "Masih terbuka di bulan yang dikunci:",
+        "wholeMonth": "Daftar ini mencakup sebulan penuh.",
+        "openAfter": "Yang bertanggal setelah {{date}} tidak ikut terkunci.",
+        "lockedUpTo": "Yang bertanggal sampai {{date}} sudah terkunci sebelumnya."
       }
     }
   },

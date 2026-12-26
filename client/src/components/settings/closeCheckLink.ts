@@ -21,7 +21,7 @@ const LINKS: Readonly<Record<string, (item: LinkedItem) => string>> = {
   GoodsReceipt: searched('/goods-receipts'),
   StockTransfer: searched('/stock-transfers'),
   StockOpname: searched('/stock-opname'),
-  StockOpnameDraft: () => '/stock-opname',
+  StockOpnameDraft: (item) => `/stock-opname?tab=drafts&draft=${idOf(item)}`,
   DepreciationEntry: searched('/fixed-assets'),
   CashBookDraft: (item) => `/cash-book-drafts/${idOf(item)}`,
   PaymentRequest: (item) => `/payment-requests/${idOf(item)}`,

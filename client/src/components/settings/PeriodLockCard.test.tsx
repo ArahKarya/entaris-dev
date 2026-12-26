@@ -117,6 +117,25 @@ describe('PeriodLockCard', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
+  it('says which listed items a lock inside a month does not touch (finding 97)', async () => {
+    get.mockImplementation(async (url: string, config?: { params?: { month: string } }) =>
+      (url === '/period-lock' ? { data: { ...state, lockDate: '2096-03-10' } } : { data: monthCheck(config?.params?.month ?? '') }));
+    const dialog = await askLock('20042096');
+    await within(dialog).findAllByRole('link', { name: 'DKB-209604-0002' });
+    const [april, march] = within(dialog).getAllByRole('region');
+    expect(within(april).getByText(/(setelah|after) 20 Apr 2096/)).toBeInTheDocument();
+    expect(within(march).getByText(/(sampai|up to) 10 Mar 2096/)).toBeInTheDocument();
+    expect(within(march).queryByText(/setelah|after/)).toBeNull();
+  });
+
+  it('has no such note when whole months are locked', async () => {
+    get.mockImplementation(async (url: string, config?: { params?: { month: string } }) =>
+      (url === '/period-lock' ? { data: { ...state, lockDate: '2096-01-31' } } : { data: monthCheck(config?.params?.month ?? '') }));
+    const dialog = await askLock('31032096');
+    await within(dialog).findAllByRole('link', { name: 'DKB-209604-0002' });
+    expect(within(dialog).queryByText(/sebulan penuh|whole month/i)).toBeNull();
+  });
+
   it('cancelling the question leaves the lock as it is', async () => {
     const dialog = await askLock('20042096');
     fireEvent.click(within(dialog).getByRole('button', { name: /batal|cancel/i }));

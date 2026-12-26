@@ -689,7 +689,10 @@
         "loading": "Checking what is still open…",
         "loadFailed": "The list of open items could not be loaded. Check drafts and depreciation before locking.",
         "clean": "Nothing is still open in the months being locked.",
-        "open": "Still open in the months being locked:"
+        "open": "Still open in the months being locked:",
+        "wholeMonth": "This list covers the whole month.",
+        "openAfter": "Items dated after {{date}} are not affected by this lock.",
+        "lockedUpTo": "Items dated up to {{date}} were already locked."
       }
     }
   },

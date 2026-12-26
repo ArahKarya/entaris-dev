@@ -77,6 +77,7 @@ describe('closeCheckLink', () => {
     expect(link('DepreciationEntry', 'd1', 'FA-0001 Mesin giling')).toBe('/fixed-assets?q=FA-0001');
     expect(link('PaymentRequest', 'PaymentRequest:pr-1', 'PP-1 Budi')).toBe('/payment-requests/pr-1');
     expect(link('ProductionRunDraft', 'ProductionRunDraft:x', 'DPR-1')).toBe('/inventory?tab=production&view=draft');
+    expect(link('StockOpnameDraft', 'StockOpnameDraft:so-1', 'SO-1')).toBe('/stock-opname?tab=drafts&draft=so-1');
     expect(link('SystemAccountRole', 'AR', 'Piutang')).toBeNull();
   });
 });
