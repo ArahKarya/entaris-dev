@@ -17,6 +17,7 @@ const LAYERS = [
   "app.use('/oauth', oauthEndpoints);",
   "app.use('/.well-known', wellKnownNotFound);",
   "app.use(express.json({ limit: '5mb' }));",
+  "app.use('/api', compressApi);",
   "app.use('/api', responseLanguage);",
   "app.use('/api', apiRateLimit);",
   "app.use('/api/auth', authRoutes);",
@@ -28,8 +29,7 @@ const LAYERS = [
   "app.use('/api/ai/mcp', requirePerm('settings'), aiMcpAdminRoutes);",
   "app.use('/api/oauth', oauthConsentRoutes);",
   "app.use('/uploads',",
-  'app.use(express.static(clientDist,',
-  "app.get('*path',",
+  'app.use(serveClient(',
   'app.use((err: any,',
 ];
 

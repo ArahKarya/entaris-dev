@@ -46,7 +46,7 @@ const filledIn = (schema: ZodType): string[] => Object.entries((schema as { shap
 /** Defaults in the body schema of a PUT or PATCH; a local schema built with partial() is read by leakedDefaults. */
 function editDefaults(source: string): string[] {
   const handlers = source.split(/\n(?=\w*[rR]outer\.\w+\()/).filter((part) => /^\w+\.(put|patch)\(/.test(part));
-  const names = new Set(handlers.flatMap((part) => [...part.matchAll(/\bvalidateBody\((\w+),/g)].map((m) => m[1])));
+  const names = new Set(handlers.flatMap((part) => [...part.matchAll(/\bvalidate(?:Ga)?Body\((\w+),/g)].map((m) => m[1])));
   return [...names].flatMap((name) => {
     const local = definitionOf(source, name);
     if (local.includes('.partial()')) return [];
