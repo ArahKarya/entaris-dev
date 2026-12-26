@@ -1225,7 +1225,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID aset equipment (GaAsset.id). |
-| `tanggal` | body | `date` | ya | Tanggal kalibrasi (YYYY-MM-DD, tanggal kalender yang benar). |
+| `tanggal` | body | `date` | ya | Tanggal kalibrasi (YYYY-MM-DD, tanggal kalender yang benar, tidak boleh setelah hari ini). |
 | `lembaga` | body | `string` | ya | Lembaga kalibrasi. |
 | `noSertifikat` | body | `string` | ya | Nomor sertifikat. |
 | `mode` | body | `enum` | tidak | ON_SITE atau SHIPPED (default ON_SITE). |
@@ -1413,7 +1413,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `classLabel` | body | `string` | tidak |  |
 | `defaultCalibrator` | body | `string` | tidak |  |
 | `intervalMonths` | body | `number` | tidak | Interval kalibrasi (bulan). |
-| `lastCalibratedAt` | body | `string` | tidak | Tanggal kalibrasi terakhir (YYYY-MM-DD) bila tidak ada log-nya; jatuh tempo = tanggal ini + intervalMonths. |
+| `lastCalibratedAt` | body | `string` | tidak | Tanggal kalibrasi terakhir (YYYY-MM-DD, tidak boleh setelah hari ini) bila tidak ada log-nya; jatuh tempo = tanggal ini + intervalMonths. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
 **Contoh pemanggilan**

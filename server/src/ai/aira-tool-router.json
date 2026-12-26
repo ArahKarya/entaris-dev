@@ -21027,7 +21027,7 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal kalibrasi (YYYY-MM-DD, tanggal kalender yang benar)."
+          "description": "Tanggal kalibrasi (YYYY-MM-DD, tanggal kalender yang benar, tidak boleh setelah hari ini)."
         },
         {
           "name": "lembaga",
@@ -32787,7 +32787,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Tanggal kalibrasi terakhir (YYYY-MM-DD) bila tidak ada log-nya; jatuh tempo = tanggal ini + intervalMonths."
+          "description": "Tanggal kalibrasi terakhir (YYYY-MM-DD, tidak boleh setelah hari ini) bila tidak ada log-nya; jatuh tempo = tanggal ini + intervalMonths."
         },
         {
           "name": "notes",

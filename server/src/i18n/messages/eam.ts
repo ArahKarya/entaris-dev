@@ -273,6 +273,8 @@ export const EAM_MESSAGES: MessageDictionary = {
   "Jatuh tempo tagihan bukan tanggal yang benar (YYYY-MM-DD).": "The bill due date is not a valid date (YYYY-MM-DD).",
   "Tanggal kalibrasi tidak valid (YYYY-MM-DD).": "The calibration date is not valid (YYYY-MM-DD).",
   "Masa berlaku sertifikat tidak valid (YYYY-MM-DD).": "The certificate validity date is not valid (YYYY-MM-DD).",
+  "Tanggal kalibrasi tidak boleh setelah hari ini.": "The calibration date cannot be after today.",
+  "Tanggal terakhir dikalibrasi tidak boleh setelah hari ini.": "The last calibration date cannot be after today.",
   "Tanggal terakhir dikalibrasi tidak valid (YYYY-MM-DD).": "The last calibration date is not valid (YYYY-MM-DD).",
   "Nominal pajak harus lebih besar dari 0.": "Tax amount must be greater than 0.",
   "Supplier wajib dipilih untuk jalur Invoice Pembelian.": "A supplier is required for the Purchase Invoice route.",

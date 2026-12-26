@@ -9,6 +9,7 @@ import { AuthRequest } from '../../middleware/auth';
 import { validateBody } from '../../utils/validate';
 import { handleRouteError } from '../../utils/errors';
 import { isCalendarDate } from '../../utils/calendarDay';
+import { businessToday } from '../../utils/businessDate';
 import { calibrationAfterDelete, calibrationDates, currentCalibration, newestCalibration } from '../../services/gaCalibration';
 
 const router = Router();
@@ -19,6 +20,9 @@ const CALIB_RESULTS = ['PASS', 'FAIL', 'CONDITIONAL'] as const;
 const CALIB_MODES = ['ON_SITE', 'SHIPPED'] as const;
 
 const calendarDate = (message: string) => z.string({ message }).refine(isCalendarDate, message);
+/** A calibration that was done: one dated after today would hide every real one until that day. */
+const pastDate = (message: string, afterToday: string) =>
+  calendarDate(message).refine((day) => day.slice(0, 10) <= businessToday(), afterToday);
 
 const EquipmentDataSchema = z.object({
   maxCapacity: z.number().nonnegative().optional().nullable(),
@@ -27,12 +31,14 @@ const EquipmentDataSchema = z.object({
   classLabel: z.string().max(50).optional().nullable(),
   defaultCalibrator: z.string().max(200).optional().nullable(),
   intervalMonths: z.number().int().positive().default(12),
-  lastCalibratedAt: z.preprocess((v) => (v === '' ? null : v), calendarDate('Tanggal terakhir dikalibrasi tidak valid (YYYY-MM-DD).').nullish()).optional(),
+  lastCalibratedAt: z.preprocess((v) => (v === '' ? null : v), pastDate(
+    'Tanggal terakhir dikalibrasi tidak valid (YYYY-MM-DD).', 'Tanggal terakhir dikalibrasi tidak boleh setelah hari ini.',
+  ).nullish()).optional(),
   notes: z.string().optional().nullable(),
 });
 
 const CalibrationLogSchema = z.object({
-  tanggal: calendarDate('Tanggal kalibrasi tidak valid (YYYY-MM-DD).'),
+  tanggal: pastDate('Tanggal kalibrasi tidak valid (YYYY-MM-DD).', 'Tanggal kalibrasi tidak boleh setelah hari ini.'),
   lembaga: z.string().min(1).max(200),
   noSertifikat: z.string().min(1).max(100),
   mode: z.enum(CALIB_MODES).default('ON_SITE'),

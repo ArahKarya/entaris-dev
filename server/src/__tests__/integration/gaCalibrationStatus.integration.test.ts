@@ -16,6 +16,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 import equipmentRouter from '../../routes/ga/equipment';
 import { translateMessage } from '../../i18n/translateMessage';
 import { createCapUser } from '../helpers/rbacFixture';
+import { businessToday } from '../../utils/businessDate';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -135,6 +136,36 @@ d('calibration status of an equipment asset', () => {
       await save(w, { intervalMonths: 12, lastCalibratedAt: '2026-07-10' });
       await removeLog(w, id);
       expect(await shown(w)).toEqual(['2026-07-10', '2027-07-10', null]);
+    });
+  }, 60_000);
+
+  it('refuses a calibration dated after today, and takes one of today', async () => {
+    await inWorld(async (w) => {
+      const today = businessToday();
+      const tomorrow = businessToday(new Date(Date.now() + 86_400_000));
+      const answers = [
+        [await addLog(w, tomorrow, '2099-01-01'), 'Tanggal kalibrasi tidak boleh setelah hari ini.', 'The calibration date cannot be after today.'],
+        [await save(w, { lastCalibratedAt: tomorrow }), 'Tanggal terakhir dikalibrasi tidak boleh setelah hari ini.', 'The last calibration date cannot be after today.'],
+      ] as const;
+      for (const [res, id, en] of answers) {
+        expect([res.status, res.body.error], JSON.stringify(res.body)).toEqual([400, id]);
+        expect(translateMessage(id, 'en')).toBe(en);
+      }
+      expect(await shown(w)).toBeNull();
+      expect((await addLog(w, today, '2099-01-01')).status).toBe(201);
+      expect(await shown(w)).toEqual([today, '2099-01-01', 'PASS']);
+    });
+  }, 60_000);
+
+  it('does not let a stored calibration of a later day hide one that failed today', async () => {
+    await inWorld(async (w) => {
+      const today = businessToday();
+      const [later, validUntil] = [new Date('2098-12-20'), new Date('2099-12-20')];
+      await w.tx.gaCalibrationLog.create({ data: { assetId: w.id, tanggal: later, validUntil, hasil: 'PASS', lembaga: 'Metrologi', noSertifikat: 'S-later', createdById: w.user.userId } });
+      await w.tx.gaEquipmentData.create({ data: { assetId: w.id, lastCalibratedAt: later, nextCalibrationDue: validUntil } });
+      expect(await shown(w)).toEqual([null, null, null]);
+      await addLog(w, today, '2099-01-01', 'FAIL');
+      expect(await shown(w)).toEqual([today, null, 'FAIL']);
     });
   }, 60_000);
 
