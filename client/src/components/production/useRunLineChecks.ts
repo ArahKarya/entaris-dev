@@ -1,7 +1,7 @@
 /** Which started lines of the production run form are incomplete, per list (useLineCheck). */
 import { useTranslation } from 'react-i18next';
 import { useLineCheck } from '@/hooks/useLineCheck';
-import type { CostLine, DowntimeLine, LineItem, MachineLine, OutputLineItem } from './run-form-utils';
+import { DEFAULT_DOWNTIME_CATEGORY, type CostLine, type DowntimeLine, type LineItem, type MachineLine, type OutputLineItem } from './run-form-utils';
 
 const positive = (value: string) => parseFloat(value) > 0;
 
@@ -42,14 +42,18 @@ export function useRunLineChecks({ inputs, outputs, runMachines, downtimes, inpu
     section: t('runOeeSection.machinesHeading'),
   });
   const downtimeCheck = useLineCheck(downtimes, {
-    isBlank: (d) => !d.machineId && !d.durationMin.trim() && !d.reason.trim(),
+    isBlank: (d) => !d.machineId && d.category === DEFAULT_DOWNTIME_CATEGORY && !d.durationMin.trim() && !d.reason.trim(),
     missing: (d) => [!(parseFloat(d.durationMin) >= 0) && 'duration'],
     labels: { duration: t('runOeeSection.duration') },
     section: t('runOeeSection.downtimeHeading'),
   });
   const costRule = {
     isBlank: ({ c }: { c: CostLine }) => !c.standardId && !c.description.trim() && !(Math.abs(parseFloat(c.rate)) > 0),
-    missing: ({ c }: { c: CostLine }) => [!c.description.trim() && 'description', parseFloat(c.rate) < 0 && 'rate'] as const,
+    // A typed 0 is a rate, an empty field is not. With a standard the server takes the rate from the standard.
+    missing: ({ c }: { c: CostLine }) => [
+      !c.description.trim() && 'description',
+      (parseFloat(c.rate) < 0 || (!c.standardId && !c.rate.trim())) && 'rate',
+    ] as const,
     // Without the ad hoc right a description only comes with a standard.
     labels: { description: t(canAdhoc ? 'runCostSections.description' : 'runCostSections.standard'), rate: t('runCostSections.ratePlaceholder') },
   };

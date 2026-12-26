@@ -117,6 +117,21 @@ describe('DeliveryOrderModal: lines that would be left out', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('a line with only a quantity or only a unit stops the save', async () => {
+    renderModal();
+    await pickCustomer();
+    fireEvent.change(nameOf(1), { target: { value: 'Palet' } });
+    addRow();
+    fireEvent.change(screen.getByLabelText(/^Qty.*2$/i), { target: { value: '400' } });
+    addRow();
+    fireEvent.click(screen.getByRole('combobox', { name: /^Satuan.*3$/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Ton' }));
+    save();
+    expect(await screen.findByText(/^Baris 2: isi /)).toBeInTheDocument();
+    expect(screen.getByText(/^Baris 3: isi /)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('a line that is not from the Sales Order is refused, one of the order at 0 is not', async () => {
     const order = { id: 'so-1', soNumber: 'SO-1', partyId: CUSTOMER.id, customer: CUSTOMER, status: 'Submitted', items: [
       { id: 'soi-1', itemName: 'Jasa Angkut', quantity: 5, deliveredQty: 0, unit: 'Unit' },

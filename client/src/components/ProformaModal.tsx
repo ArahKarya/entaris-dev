@@ -14,6 +14,7 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field, LineCheckAlert } from '@/components/shared';
 import { useLineCheck } from '@/hooks/useLineCheck';
+import { DEFAULT_LINE_QUANTITY, isBlankSalesLine } from '@/lib/blankSalesLine';
 import {
   FooterButton,
   FormDialogBody,
@@ -46,7 +47,7 @@ const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'
 
 const defaultItem = (): ProformaItem => ({
   id: crypto.randomUUID(), itemName: '', itemType: 'product', inventoryItemId: '', serviceItemId: '',
-  accountId: '', description: '', quantity: 1, unit: 'Kg', rate: 0, discount: 0, taxPct: 0, pphPct: 0,
+  accountId: '', description: '', quantity: DEFAULT_LINE_QUANTITY, unit: 'Kg', rate: 0, discount: 0, taxPct: 0, pphPct: 0,
 });
 
 interface ApiRow { id: string; code?: string; name: string; unit?: string | null; isActive?: boolean; accountNumber?: string }
@@ -286,7 +287,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
   const grandTotal = subtotal + taxAmount - pphAmount - potongan + biayaLain;
 
   const lineCheck = useLineCheck(items, {
-    isBlank: (it) => !it.itemName.trim() && !(Number(it.rate) > 0) && !it.description.trim(),
+    isBlank: isBlankSalesLine,
     missing: (it) => [!it.itemName.trim() && 'item'],
     labels: { item: t('proformaModal.items.item') },
   });

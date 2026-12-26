@@ -1,6 +1,8 @@
 // Isi otomatis form DO resmi dari Surat Jalan Sementara (SJS) yang dicentang di dialog tautan.
 // Fungsi murni supaya bisa diuji tanpa merender modal.
 
+import { isBlankSalesLine, type SalesLineEntry } from './blankSalesLine';
+
 export interface SjsLinkableItem {
   itemName: string;
   quantity: number | string;
@@ -41,17 +43,13 @@ export function rowsFromNote(note: SjsLinkable, newId: () => string): SjsDoRow[]
   }));
 }
 
-/** Baris bawaan yang belum disentuh (tanpa barang) dibuang saat baris SJS masuk. */
-export const isPristineRow = (r: { inventoryItemId: string; itemName: string }): boolean =>
-  !r.inventoryItemId && !r.itemName.trim();
-
 /** Tambah baris SJS ke daftar baris DO; baris kosong bawaan diganti. */
-export function addNoteRows<T extends { inventoryItemId: string; itemName: string; fromNoteId?: string }>(
+export function addNoteRows<T extends SalesLineEntry & { fromNoteId?: string }>(
   current: T[],
   noteRows: T[],
 ): T[] {
   if (noteRows.length === 0) return current;
-  return [...current.filter((r) => !isPristineRow(r)), ...noteRows];
+  return [...current.filter((r) => !isBlankSalesLine(r)), ...noteRows];
 }
 
 /** Tarik baris asal SJS tertentu (atau semua SJS bila `noteId` kosong); sisakan satu baris kosong bila habis. */

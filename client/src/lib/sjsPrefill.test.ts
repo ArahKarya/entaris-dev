@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addNoteRows, fillIfEmpty, isPristineRow, removeNoteRows, rowsFromNote } from './sjsPrefill';
+import { addNoteRows, fillIfEmpty, removeNoteRows, rowsFromNote } from './sjsPrefill';
 
 let n = 0;
 const newId = () => `id-${++n}`;
@@ -10,9 +10,9 @@ const note = {
     { itemName: 'Dedak', quantity: 200, unit: 'Kg', inventoryItemId: null },
   ],
 };
-type Row = { id: string; inventoryItemId: string; itemName: string; fromNoteId?: string };
-const blank = (): Row => ({ id: 'blank', inventoryItemId: '', itemName: '' });
-const manual = (): Row => ({ id: 'm', inventoryItemId: 'inv-9', itemName: 'Katul' });
+type Row = { id: string; inventoryItemId: string; itemName: string; quantity: number; unit: string; description: string; fromNoteId?: string };
+const blank = (): Row => ({ id: 'blank', inventoryItemId: '', itemName: '', quantity: 1, unit: 'Kg', description: '' });
+const manual = (): Row => ({ ...blank(), id: 'm', inventoryItemId: 'inv-9', itemName: 'Katul' });
 
 describe('rowsFromNote', () => {
   it('membentuk baris DO dari item SJS: qty angka, gudang kosong, penanda asal', () => {
@@ -36,9 +36,10 @@ describe('addNoteRows', () => {
     const cur = [blank()];
     expect(addNoteRows(cur, [])).toBe(cur);
   });
-  it('baris tanpa inventoryItemId tapi bernama dianggap sudah diisi', () => {
-    expect(isPristineRow({ inventoryItemId: '', itemName: 'Manual' })).toBe(false);
-    expect(isPristineRow({ inventoryItemId: '', itemName: '   ' })).toBe(true);
+  it('keeps a line where only a name, quantity or description was typed', () => {
+    const started = [{ itemName: 'Manual' }, { quantity: 400 }, { description: 'Titipan' }].map((over, i) => ({ ...blank(), id: `s${i}`, ...over }));
+    const out = addNoteRows<Row>([...started, { ...blank(), itemName: '   ' }], rowsFromNote(note, newId));
+    expect(out.slice(0, -2)).toEqual(started);
   });
 });
 

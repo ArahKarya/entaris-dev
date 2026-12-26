@@ -314,4 +314,34 @@ describe('ProductionRunModal: incomplete lines', () => {
     expect(await screen.findByText(/#?3/, { selector: '[role=alert] li' })).toBeInTheDocument();
     expect(put).not.toHaveBeenCalled();
   });
+
+  it('a downtime with only a category still needs its minutes; an untouched one is skipped', async () => {
+    renderWith({ downtimes: [
+      { machineId: '', category: 'Breakdown', durationMin: null, reason: '' },
+      { machineId: '', category: 'Setup', durationMin: null, reason: '' },
+    ] });
+    await screen.findByRole('dialog');
+    save();
+    expect(await screen.findByText(/^Downtime.*baris 2: isi Durasi/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Downtime.*baris 1/)).toBeNull();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('a manual cost needs its rate; a typed 0 is allowed, and a standard brings its own', async () => {
+    perms.caps = ['production.cost_adhoc'];
+    const cost = { costSide: 'InputSide', basis: 'Fixed', rate: null };
+    renderWith({ costs: [
+      { ...cost, standardId: null, description: 'Upah borongan' },
+      { ...cost, standardId: 's1', description: 'Listrik' },
+    ] });
+    await screen.findByRole('dialog');
+    save();
+    expect(await screen.findByText(/baris 1: isi Rate\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/baris 2: isi/)).toBeNull();
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/^Rate biaya .* baris 1$/), { target: { value: '0' } });
+    save();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][1].costs).toHaveLength(2);
+  });
 });

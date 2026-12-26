@@ -26,6 +26,7 @@ import {
   RunYieldSummary,
 } from './production/RunCostSections';
 import {
+  DEFAULT_DOWNTIME_CATEGORY,
   computeOeePreview,
   dateAtTime,
   toLocalInput,
@@ -373,7 +374,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   const updateMachine = (idx: number, patch: Partial<MachineLine>) =>
     setRunMachines(prev => prev.map((row, i) => i === idx ? { ...row, ...patch } : row));
 
-  const addDowntime = () => setDowntimes(prev => [...prev, { machineId: '', category: 'Breakdown', durationMin: '', reason: '' }]);
+  const addDowntime = () => setDowntimes(prev => [...prev, { machineId: '', category: DEFAULT_DOWNTIME_CATEGORY, durationMin: '', reason: '' }]);
   const removeDowntime = (idx: number) => setDowntimes(prev => prev.filter((_, i) => i !== idx));
   const updateDowntime = (idx: number, patch: Partial<DowntimeLine>) =>
     setDowntimes(prev => prev.map((row, i) => i === idx ? { ...row, ...patch } : row));

@@ -13,6 +13,7 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field, LineCheckAlert } from '@/components/shared';
 import { useLineCheck } from '@/hooks/useLineCheck';
+import { DEFAULT_LINE_QUANTITY, isBlankSalesLine } from '@/lib/blankSalesLine';
 import {
   FooterButton,
   FormDialogBody,
@@ -54,7 +55,7 @@ const defaultItem = (): DOItem => ({
   inventoryItemId: '',
   warehouseId: '',
   itemName: '',
-  quantity: 1,
+  quantity: DEFAULT_LINE_QUANTITY,
   unit: 'Kg',
   description: '',
 });
@@ -375,7 +376,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
   );
   // A Sales Order line left at 0 is not sent this time: nothing is missing from it.
   const lineCheck = useLineCheck(items, {
-    isBlank: (i) => (i.salesOrderItemId ? !(Number(i.quantity) > 0) : !i.itemName.trim() && !i.inventoryItemId && !i.description?.trim()),
+    isBlank: (i) => (i.salesOrderItemId ? !(Number(i.quantity) > 0) : isBlankSalesLine(i)),
     missing: (i) => [!i.itemName.trim() && 'item', !(Number(i.quantity) > 0) && 'qty'],
     labels: { item: t('deliveryOrderModal.columns.itemName'), qty: t('deliveryOrderModal.columns.qty') },
   });
