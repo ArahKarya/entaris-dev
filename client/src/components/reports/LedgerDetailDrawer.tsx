@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { EmptyState, LoadError, LoadingState } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { TableScroll } from '@/components/ui/scroll-box';
 import { useLedgerLinePages } from './ledgerPaging';
 
 /** The page that lists the documents of a ledger line's reference type. */
@@ -77,8 +78,7 @@ const LedgerDetailDrawer: React.FC<LedgerDetailDrawerProps> = ({
             <EmptyState title={t('ledgerDetailDrawer.emptyTitle')} description={t('ledgerDetailDrawer.emptyDescription')} />
           ) : (
             <div className="space-y-3">
-              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable at phone width */}
-              <div className="overflow-x-auto rounded-lg border border-border" role="region" aria-label={t('ledgerDetailDrawer.tableLabel')} tabIndex={0}>
+              <TableScroll label={t('ledgerDetailDrawer.tableLabel')} frameClassName="rounded-lg border border-border">
                 <table className="w-full min-w-[640px] text-sm">
                   <thead>
                     <tr className="bg-muted/50">
@@ -134,7 +134,7 @@ const LedgerDetailDrawer: React.FC<LedgerDetailDrawerProps> = ({
                     </tr>
                   </tfoot>
                 </table>
-              </div>
+              </TableScroll>
               {ledger.hasMore && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning bg-warning-subtle p-3 text-xs text-warning-text">
                   <span role="status">

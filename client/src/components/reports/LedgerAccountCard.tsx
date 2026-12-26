@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { TableScroll } from '@/components/ui/scroll-box';
 import { focusRing } from '@/components/ui/styles';
 import { formatDate, formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -110,13 +111,11 @@ function LedgerAccountCardBase({ account, expanded, onToggle, startDate, endDate
       </h2>
 
       {expanded && (
-        <div
+        <TableScroll
           id={panelId}
-          role="region"
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-          aria-label={t('ledgerAccountCard.regionLabel', { name: account.accountName })}
-          className={cn('max-h-[60vh] overflow-auto border-t border-border', focusRing)}
+          label={t('ledgerAccountCard.regionLabel', { name: account.accountName })}
+          frameClassName="border-t border-border"
+          className={cn('max-h-[60vh]', focusRing)}
         >
           <table className="w-full border-collapse text-sm">
             <caption className="sr-only">{t('ledgerAccountCard.caption', { number: account.accountNumber, name: account.accountName })}</caption>
@@ -179,7 +178,7 @@ function LedgerAccountCardBase({ account, expanded, onToggle, startDate, endDate
               </tr>
             </tfoot>
           </table>
-        </div>
+        </TableScroll>
       )}
     </section>
   );
