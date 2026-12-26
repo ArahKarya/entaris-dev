@@ -6,6 +6,7 @@
 import type { ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { DialogFooter, DialogHeader } from '@/components/ui/dialog';
+import { ScrollBody } from '@/components/ui/scroll-box';
 import { cn } from '@/lib/utils';
 
 export function OverlayHeader({ className, ...props }: React.ComponentProps<typeof DialogHeader>) {
@@ -13,7 +14,7 @@ export function OverlayHeader({ className, ...props }: React.ComponentProps<type
 }
 
 export function OverlayBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-6 py-4', className)} {...props} />;
+  return <ScrollBody className={cn('grid content-start gap-4 px-6 py-4', className)} {...props} />;
 }
 
 export function OverlayFooter({ className, ...props }: React.ComponentProps<typeof DialogFooter>) {

@@ -204,29 +204,36 @@ export default function PartiesDashboardTab() {
         {data.recentPayments.length === 0 ? (
           <div className="p-6 text-center text-sm text-muted-foreground">{t('partiesTab.noPayments')}</div>
         ) : (
-          <Table>
+          <Table aria-label={t('partiesTab.recentPayments')}>
             <TableHeader>
               <TableRow>
                 <TableHead>{t('partiesTab.paymentNo')}</TableHead>
-                <TableHead>{t('widgetsShared.date')}</TableHead>
-                <TableHead>{t('partiesTab.partner')}</TableHead>
-                <TableHead>{t('recentMovements.type')}</TableHead>
-                <TableHead>{t('partiesTab.account')}</TableHead>
+                <TableHead className="max-sm:hidden">{t('widgetsShared.date')}</TableHead>
+                <TableHead className="max-sm:hidden">{t('partiesTab.partner')}</TableHead>
+                <TableHead className="max-sm:hidden">{t('recentMovements.type')}</TableHead>
+                <TableHead className="max-sm:hidden">{t('partiesTab.account')}</TableHead>
                 <TableHead className="text-right">{t('widgetsShared.amount')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {data.recentPayments.map((p) => (
                 <TableRow key={p.id}>
-                  <TableCell className="num text-xs">{p.paymentNumber}</TableCell>
-                  <TableCell>{formatDate(p.date)}</TableCell>
-                  <TableCell className="font-medium">{p.partyName}</TableCell>
-                  <TableCell>
+                  <TableCell className="num text-xs">
+                    {p.paymentNumber}
+                    {/* Phones: the other columns stacked here, so the amount stays in view. */}
+                    <span className="block text-sm font-medium sm:hidden">{p.partyName}</span>
+                    <span className="block text-muted-foreground sm:hidden">
+                      {formatDate(p.date)} · {isInflowPaymentKind(p.paymentType) ? t('partiesTab.receive') : t('partiesTab.pay')} · {p.accountName}
+                    </span>
+                  </TableCell>
+                  <TableCell className="max-sm:hidden">{formatDate(p.date)}</TableCell>
+                  <TableCell className="font-medium max-sm:hidden">{p.partyName}</TableCell>
+                  <TableCell className="max-sm:hidden">
                     <Badge variant={isInflowPaymentKind(p.paymentType) ? 'success' : 'info'} className="uppercase">
                       {isInflowPaymentKind(p.paymentType) ? t('partiesTab.receive') : t('partiesTab.pay')}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{p.accountName}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground max-sm:hidden">{p.accountName}</TableCell>
                   <TableCell className="num text-right font-medium">{formatRupiah(p.amount)}</TableCell>
                 </TableRow>
               ))}
@@ -310,11 +317,11 @@ function OverdueTable({ title, invoices, nameField }: { title: string; invoices:
       {invoices.length === 0 ? (
         <div className="p-6 text-center text-sm text-muted-foreground">{t('partiesTab.noOverdue')}</div>
       ) : (
-        <Table className="text-xs">
+        <Table aria-label={title} className="text-xs">
           <TableHeader>
             <TableRow>
               <TableHead>{t('partiesTab.invoice')}</TableHead>
-              <TableHead>{t('partiesTab.partner')}</TableHead>
+              <TableHead className="max-sm:hidden">{t('partiesTab.partner')}</TableHead>
               <TableHead className="text-right">{t('partiesTab.outstanding')}</TableHead>
               <TableHead className="text-right">{t('partiesTab.days')}</TableHead>
             </TableRow>
@@ -322,8 +329,11 @@ function OverdueTable({ title, invoices, nameField }: { title: string; invoices:
           <TableBody>
             {invoices.map((inv) => (
               <TableRow key={inv.id}>
-                <TableCell className="num">{inv.invoiceNumber}</TableCell>
-                <TableCell className="max-w-[120px] truncate font-medium">{inv[nameField]}</TableCell>
+                <TableCell className="num">
+                  {inv.invoiceNumber}
+                  <span className="block font-medium break-words sm:hidden">{inv[nameField]}</span>
+                </TableCell>
+                <TableCell className="max-w-[120px] truncate font-medium max-sm:hidden">{inv[nameField]}</TableCell>
                 <TableCell className="num text-right font-semibold">{formatRupiah(inv.outstanding)}</TableCell>
                 <TableCell className="text-right">
                   <Badge

@@ -6,6 +6,7 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { DialogFooter, DialogHeader } from '@/components/ui/dialog';
+import { ScrollBody } from '@/components/ui/scroll-box';
 import { Button, type ButtonProps } from '@/components/ui/button';
 
 export function FormDialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
@@ -13,7 +14,7 @@ export function FormDialogHeader({ className, ...props }: HTMLAttributes<HTMLDiv
 }
 
 export function FormDialogBody({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4', className)} {...props} />;
+  return <ScrollBody className={cn('space-y-4 px-6 py-4', className)} {...props} />;
 }
 
 export function FormDialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {

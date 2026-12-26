@@ -58,7 +58,7 @@ export function EditComparisonView({ comparison, loading, amountText, ownRequest
         <section key={sec.title} aria-label={sectionTitle(sec)}>
           <h3 className="mb-1.5 text-xs font-semibold text-foreground">{sectionTitle(sec)}</h3>
           <div className="overflow-x-auto rounded-lg border border-border">
-            <Table className="table-fixed">
+            <Table aria-label={sectionTitle(sec)} className="table-fixed">
               <TableHeader>
                 <TableRow>
                   <TableHead className="px-2 sm:px-3">{t('comparison.columns.description')}</TableHead>

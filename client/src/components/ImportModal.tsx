@@ -9,6 +9,7 @@ import { toastJournalWarnings } from '../lib/journalWarnings';
 import { cn } from '../lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { ScrollBody } from './ui/scroll-box';
 import { OverlayBody, OverlayFooter, OverlayHeader, ScrollRegion } from './sales/dialog-parts-b';
 import { dialogShellClass } from './sales/dialog-classes-b';
 
@@ -377,14 +378,16 @@ const ImportModal = ({ isOpen, onClose, importType }: Props) => {
               </div>
 
               {preview.errors.length > 0 && (
-                <div role="alert" className="max-h-32 overflow-y-auto rounded-lg bg-danger-subtle p-3 text-danger-text">
-                  <p className="mb-1 text-xs font-semibold">{t('importModal.errorsCount', { count: preview.errors.length })}</p>
-                  {preview.errors.slice(0, 10).map((err, i) => (
-                    <p key={i} className="text-xs">{t('importModal.rowError', { row: err.row, message: err.message })}</p>
-                  ))}
-                  {preview.errors.length > 10 && (
-                    <p className="mt-1 text-xs">{t('importModal.moreErrors', { count: preview.errors.length - 10 })}</p>
-                  )}
+                <div role="alert" className="rounded-lg bg-danger-subtle text-danger-text">
+                  <ScrollBody label={t('importModal.errorsCount', { count: preview.errors.length })} className="max-h-32 flex-none rounded-lg p-3">
+                    <p className="mb-1 text-xs font-semibold">{t('importModal.errorsCount', { count: preview.errors.length })}</p>
+                    {preview.errors.slice(0, 10).map((err, i) => (
+                      <p key={i} className="text-xs">{t('importModal.rowError', { row: err.row, message: err.message })}</p>
+                    ))}
+                    {preview.errors.length > 10 && (
+                      <p className="mt-1 text-xs">{t('importModal.moreErrors', { count: preview.errors.length - 10 })}</p>
+                    )}
+                  </ScrollBody>
                 </div>
               )}
 
@@ -485,12 +488,12 @@ const ImportModal = ({ isOpen, onClose, importType }: Props) => {
               )}
 
               {result.errors.length > 0 && (
-                <div className="max-h-32 overflow-y-auto rounded-lg bg-danger-subtle p-3 text-danger-text">
+                <ScrollBody label={t('importModal.errorDetail')} className="max-h-32 flex-none rounded-lg bg-danger-subtle p-3 text-danger-text">
                   <p className="mb-1 text-xs font-semibold">{t('importModal.errorDetail')}</p>
                   {result.errors.map((err, i) => (
                     <p key={i} className="text-xs">{err.row > 0 ? t('importModal.rowError', { row: err.row, message: err.message }) : err.message}</p>
                   ))}
-                </div>
+                </ScrollBody>
               )}
             </div>
           )}

@@ -120,11 +120,7 @@ export function AllocationPicker({
       {amount > 0 && (
         <dl className="space-y-1 border-t border-border pt-2 text-sm">
           <SummaryRow label={t('paymentModal.allocation.allocated')} value={summary.allocated} />
-          {summary.remainder < -ALLOCATION_TOLERANCE ? (
-            <p role="alert" className="text-xs text-danger-text">
-              {t('paymentModal.allocation.overAmount', { amount: formatRupiah(-summary.remainder) })}
-            </p>
-          ) : (
+          {summary.remainder >= -ALLOCATION_TOLERANCE && (
             <>
               {summary.toOpening > 0 && (
                 <SummaryRow
@@ -140,6 +136,11 @@ export function AllocationPicker({
             </>
           )}
         </dl>
+      )}
+      {amount > 0 && summary.remainder < -ALLOCATION_TOLERANCE && (
+        <p role="alert" className="text-xs text-danger-text">
+          {t('paymentModal.allocation.overAmount', { amount: formatRupiah(-summary.remainder) })}
+        </p>
       )}
     </section>
   );

@@ -1,6 +1,7 @@
 /** What a disposal will post, from the server's preview: figures, depreciation posted with it, journal. */
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
+import { ScrollBody } from '@/components/ui/scroll-box';
 import { formatDate, formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { JournalPreview } from './JournalPreview';
@@ -11,20 +12,22 @@ import { monthLabel } from './fixed-asset-utils';
 export function MonthAmounts({ label, months }: { label: string; months: readonly { entryId: string; periodDate: string; amount: string | number; journalDate?: string }[] }) {
   const { t } = useTranslation('finance');
   return (
-    <ul aria-label={label} className="max-h-40 overflow-y-auto text-sm">
-      {months.map((m) => {
-        const moved = m.journalDate && m.journalDate !== businessDay(m.periodDate);
-        return (
-          <li key={m.entryId} className="flex justify-between gap-3 py-0.5">
-            <span>
-              {monthLabel(periodMonth(m.periodDate))}
-              {moved && <span className="block text-xs">{t('disposeAssetDialog.journalDated', { date: formatDate(m.journalDate) })}</span>}
-            </span>
-            <span className="num shrink-0">{formatRupiah(m.amount)}</span>
-          </li>
-        );
-      })}
-    </ul>
+    <ScrollBody label={label} className="max-h-40 flex-none">
+      <ul aria-label={label} className="text-sm">
+        {months.map((m) => {
+          const moved = m.journalDate && m.journalDate !== businessDay(m.periodDate);
+          return (
+            <li key={m.entryId} className="flex justify-between gap-3 py-0.5">
+              <span>
+                {monthLabel(periodMonth(m.periodDate))}
+                {moved && <span className="block text-xs">{t('disposeAssetDialog.journalDated', { date: formatDate(m.journalDate) })}</span>}
+              </span>
+              <span className="num shrink-0">{formatRupiah(m.amount)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </ScrollBody>
   );
 }
 
