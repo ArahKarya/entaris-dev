@@ -60,6 +60,10 @@ const SETTLEMENT_FILTER = statusOptions(SETTLEMENT_STATUSES, 'payment_request_se
 const FILTER_CLASS = 'w-[calc(50%-0.25rem)] sm:w-48';
 const IN_APPROVAL: PrStatus[] = ['SUBMITTED', 'PENDING_FINANCE', 'PENDING_DIRECTOR'];
 
+/** Cards whose status can occur on a tab. On the approvals tab, paid requests are there for their settlement. */
+const TAB_CARDS: Partial<Record<Tab, readonly string[]>> = { approvals: ['inApproval', 'paid'], payable: ['ready'] };
+const ALL_CARDS = ['inApproval', 'ready', 'paid', 'needsWork'];
+
 const money = (v: string | number | null | undefined) => formatMoney(v, { symbol: false });
 
 type ExportColumn =
@@ -230,6 +234,7 @@ export const PaymentRequests = () => {
   const ready = sumOf(['APPROVED']);
   const paid = sumOf(['PAID']);
   const needsWork = sumOf(['DRAFT', 'REVISION']);
+  const cards = TAB_CARDS[tab] ?? ALL_CARDS;
   const kpiLoading = !summary && !summaryQuery.isError;
   const kpiMoney = (v: number) => formatRupiah(v, { compact: true });
 
@@ -573,37 +578,48 @@ export const PaymentRequests = () => {
           )}
         </>
       ) : (
+      <div className="space-y-2">
+      <p className="text-xs text-muted-foreground">{t('paymentRequests.summary.scope', { tab: t(`paymentRequests.tabs.${scope}`) })}</p>
       <section aria-label={t('paymentRequests.summary.label')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard
-          label={t('paymentRequests.summary.inApproval')}
-          icon={Hourglass}
-          loading={kpiLoading}
-          value={summary ? formatNumber(inApproval.count) : '—'}
-          hint={summary ? kpiMoney(inApproval.amount) : undefined}
-        />
-        <StatCard
-          label={t('paymentRequests.summary.ready')}
-          icon={BadgeCheck}
-          loading={kpiLoading}
-          value={summary ? formatNumber(ready.count) : '—'}
-          hint={summary ? kpiMoney(ready.amount) : undefined}
-        />
-        <StatCard
-          label={t('paymentRequests.summary.paid')}
-          icon={Banknote}
-          loading={kpiLoading}
-          value={summary ? kpiMoney(paid.amount) : '—'}
-          valueTitle={summary ? formatRupiah(paid.amount) : undefined}
-          hint={summary ? t('paymentRequests.summary.requests', { count: paid.count }) : undefined}
-        />
-        <StatCard
-          label={t('paymentRequests.summary.needsWork')}
-          icon={FilePenLine}
-          loading={kpiLoading}
-          value={summary ? formatNumber(needsWork.count) : '—'}
-          hint={summary && (byStatus.REVISION?.count ?? 0) > 0 ? t('paymentRequests.summary.needsRevision', { count: byStatus.REVISION?.count ?? 0 }) : t('paymentRequests.summary.notSubmitted')}
-        />
+        {cards.includes('inApproval') && (
+          <StatCard
+            label={t('paymentRequests.summary.inApproval')}
+            icon={Hourglass}
+            loading={kpiLoading}
+            value={summary ? formatNumber(inApproval.count) : '—'}
+            hint={summary ? kpiMoney(inApproval.amount) : undefined}
+          />
+        )}
+        {cards.includes('ready') && (
+          <StatCard
+            label={t('paymentRequests.summary.ready')}
+            icon={BadgeCheck}
+            loading={kpiLoading}
+            value={summary ? formatNumber(ready.count) : '—'}
+            hint={summary ? kpiMoney(ready.amount) : undefined}
+          />
+        )}
+        {cards.includes('paid') && (
+          <StatCard
+            label={tab === 'approvals' ? t('paymentRequests.summary.settlementApproval') : t('paymentRequests.summary.paid')}
+            icon={Banknote}
+            loading={kpiLoading}
+            value={summary ? kpiMoney(paid.amount) : '—'}
+            valueTitle={summary ? formatRupiah(paid.amount) : undefined}
+            hint={summary ? t('paymentRequests.summary.requests', { count: paid.count }) : undefined}
+          />
+        )}
+        {cards.includes('needsWork') && (
+          <StatCard
+            label={t('paymentRequests.summary.needsWork')}
+            icon={FilePenLine}
+            loading={kpiLoading}
+            value={summary ? formatNumber(needsWork.count) : '—'}
+            hint={summary && (byStatus.REVISION?.count ?? 0) > 0 ? t('paymentRequests.summary.needsRevision', { count: byStatus.REVISION?.count ?? 0 }) : t('paymentRequests.summary.notSubmitted')}
+          />
+        )}
       </section>
+      </div>
       )}
 
       <div className="space-y-3">

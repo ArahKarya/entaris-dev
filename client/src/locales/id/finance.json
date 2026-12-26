@@ -1714,6 +1714,7 @@
     "editTitleNumber": "Ubah {{number}}",
     "createTitle": "Buat Pengajuan",
     "notEditable": "Pengajuan ini tidak bisa diubah lagi (hanya saat Draf atau Perlu Revisi).",
+    "notRequester": "Pengajuan ini dibuat oleh {{name}}. Hanya pengaju yang dapat mengubahnya.",
     "backToDetail": "Kembali ke detail",
     "flow": {
       "supervisor": "Setelah diajukan, pengajuan menunggu persetujuan atasan Anda ({{name}}), lalu Keuangan.",
@@ -1942,6 +1943,8 @@
     },
     "summary": {
       "label": "Ringkasan pengajuan sesuai filter",
+      "scope": "Dihitung dari tab {{tab}} sesuai saringan.",
+      "settlementApproval": "Pertanggungjawaban Menunggu",
       "inApproval": "Dalam Persetujuan",
       "ready": "Siap Dibayar",
       "paid": "Sudah Dibayar",

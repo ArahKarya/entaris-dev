@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
@@ -201,4 +201,19 @@ describe('the page after "Ajukan"', () => {
     expect(screen.queryByText('Belum diajukan')).not.toBeInTheDocument();
     expect(screen.queryByText('Draf')).not.toBeInTheDocument();
   }, SLOW);
+
+  it('says whose request it is when it is not the user\'s own, and the status otherwise (89)', async () => {
+    const store = new Map([['user', JSON.stringify({ id: 'u-2' })]]);
+    vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: vi.fn(), removeItem: vi.fn() });
+    answers[`${LIST}/pr-1`] = () => draft({ requester: { id: 'u-1', fullName: 'Rina Uji', email: 'r@contoh.id' }, actions: advanceDetail().actions });
+    open(`${LIST}/pr-1/edit`);
+    expect(await screen.findByText('Pengajuan ini dibuat oleh Rina Uji. Hanya pengaju yang dapat mengubahnya.', {}, { timeout: 10_000 })).toBeInTheDocument();
+    store.set('user', JSON.stringify({ id: 'u-1' }));
+    answers[`${LIST}/pr-1`] = () => sent();
+    cleanup();
+    open(`${LIST}/pr-1/edit`);
+    expect(await screen.findByText(/tidak bisa diubah lagi/, {}, { timeout: 10_000 })).toBeInTheDocument();
+    vi.unstubAllGlobals();
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
 });
