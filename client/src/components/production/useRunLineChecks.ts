@@ -32,7 +32,7 @@ export function useRunLineChecks({ inputs, outputs, runMachines, downtimes, inpu
     isBlank: (l) => !l.itemId && !positive(l.quantity) && !positive(l.unitPrice),
     // Main outputs may omit unitPrice: the server back-fills it from the loaded HPP. A by-product needs its NRV.
     missing: (l) => [!l.itemId && 'item', !positive(l.quantity) && 'qty', l.isByProduct && !(parseFloat(l.unitPrice) >= 0) && 'nrv'],
-    labels: { item, qty: 'Qty', nrv: t('runLinesSections.nrvPerKg') },
+    labels: { item, qty: 'Qty', nrv: t('runLinesSections.nrv') },
     section: t('runLinesSections.outputsHeading'),
   });
   const machineCheck = useLineCheck(runMachines, {

@@ -234,14 +234,14 @@ export function RunOutputsSection({
               </div>
 
               {/* HPP / unit price row + by-product toggle */}
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_1fr] sm:items-end">
-                <Field label={row.isByProduct ? t('runLinesSections.nrvPerKg') : t('runLinesSections.hppPerKg')} error={check.errorOf(idx, 'nrv')}>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,14rem)_1fr] sm:items-end">
+                <Field label={t(row.isByProduct ? 'runLinesSections.nrvPerUnit' : 'runLinesSections.hppPerUnit', { unit: item?.unit ?? 'kg' })} error={check.errorOf(idx, 'nrv')}>
                   <NumberInput
                     value={row.unitPrice}
                     onChange={(e) => onUpdate(idx, 'unitPrice', e.target.value)}
                     placeholder={
                       row.isByProduct
-                        ? t('runLinesSections.nrvPlaceholder')
+                        ? t('runLinesSections.nrvPlaceholder', { unit: item?.unit ?? 'kg' })
                         : autoHpp > 0
                           ? t('runLinesSections.autoHppPlaceholder', { amount: autoHpp.toLocaleString(LOCALE, { maximumFractionDigits: 0 }) })
                           : t('runLinesSections.emptyHppPlaceholder')

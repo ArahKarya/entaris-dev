@@ -556,7 +556,7 @@
     "inputsHeading": "Bahan Input",
     "notMassBadge": "Bukan satuan massa",
     "notMassHint": "Satuan item ini bukan kg, ton, atau kuintal, jadi barisnya tidak masuk basis biaya per kg dan rendemen.",
-    "nrvPlaceholder": "Nilai NRV per kg",
+    "nrvPlaceholder": "Nilai NRV per {{unit}}",
     "outputItemLabel": "Item output {{n}}",
     "outputsHeading": "Hasil Output",
     "removeInput": "Hapus input {{n}}",
@@ -565,11 +565,12 @@
     "sourceBatch": "Batch sumber",
     "sourceBatchLabel": "Batch sumber input {{n}}",
     "splitBatch": "Bagi Batch",
-    "splitBatchTitle": "Pecah otomatis jadi beberapa baris sesuai batch tersedia (FIFO, tertua dulu)",
+    "splitBatchTitle": "Pecah otomatis jadi beberapa baris sesuai batch tersedia, mulai dari yang tertua",
     "warehouseStock": "Stok gudang: {{qty}} {{unit}}",
     "item": "Item",
-    "hppPerKg": "HPP/kg (Rp)",
-    "nrvPerKg": "NRV/kg (Rp)"
+    "hppPerUnit": "HPP/{{unit}} (Rp)",
+    "nrvPerUnit": "NRV/{{unit}} (Rp)",
+    "nrv": "NRV"
   },
   "runOeeSection": {
     "addDowntime": "Tambah Downtime",

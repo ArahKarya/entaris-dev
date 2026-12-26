@@ -208,7 +208,7 @@ export function StockTransferModal({ isOpen, onClose }: ModalProps) {
           </PinnedHeader>
 
           <PinnedBody className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Field label={t('stockTransferModal.fields.date')}>
                 <DateInput value={date} onChange={setDate} />
               </Field>
@@ -235,7 +235,7 @@ export function StockTransferModal({ isOpen, onClose }: ModalProps) {
               <legend className="px-1 text-xs font-semibold uppercase tracking-widest text-info-text">
                 {t('stockTransferModal.shipping.title')}
               </legend>
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <Field label={t('stockTransferModal.shipping.vehicle')}>
                   <Input
                     value={nomorMobil}

@@ -1,13 +1,13 @@
 {
   "batchSelect": {
     "loading": "Memuat batch…",
-    "none": "Tidak ada batch tersedia untuk item ini di gudang terpilih. Sistem akan pakai WAC saat submit.",
-    "option": "{{date}} · {{qty}} Kg tersedia (@ Rp {{cost}}/Kg) · {{ref}}",
+    "none": "Tidak ada batch tersedia untuk item ini di gudang terpilih. Biayanya memakai harga rata-rata.",
+    "option": "{{date}} · {{qty}} {{unit}} tersedia (Rp {{cost}} per {{unit}}) · {{ref}}",
     "pickFirst": "Pilih item & gudang dulu untuk lihat batch.",
     "refreshing": "memuat ulang…",
-    "summary_one": "{{count}} batch · total {{total}} Kg tersedia (FIFO sudah serap outbound legacy)",
-    "summary_other": "{{count}} batch · total {{total}} Kg tersedia (FIFO sudah serap outbound legacy)",
-    "useWac": "Pakai WAC (tidak pilih batch)"
+    "summary_one": "{{count}} batch, total {{total}} {{unit}} tersedia",
+    "summary_other": "{{count}} batch, total {{total}} {{unit}} tersedia",
+    "useWac": "Tidak pilih batch (harga rata-rata)"
   },
   "filters": {
     "allItems": "Semua item",
@@ -721,7 +721,7 @@
       "qtyWithUnit": "Qty ({{unit}})",
       "removeRow": "Hapus baris {{n}}",
       "split": "Bagi Batch",
-      "splitHint": "Pecah otomatis jadi beberapa baris sesuai batch tersedia (FIFO, tertua dulu)",
+      "splitHint": "Pecah otomatis jadi beberapa baris sesuai batch tersedia, mulai dari yang tertua",
       "title": "Item",
       "item": "Item"
     },
@@ -741,9 +741,9 @@
       "batchesFailed": "Gagal mengambil daftar batch.",
       "created": "Transfer dibuat. Stok sudah pindah, SJG siap dicetak.",
       "noBatches": "Tidak ada batch tersedia untuk item ini di gudang asal.",
-      "shortfall": "{{qty}} melebihi total batch tersedia. Baris sisa memakai biaya rata-rata (WAC).",
-      "split_one": "Dibagi ke {{count}} batch (FIFO).",
-      "split_other": "Dibagi ke {{count}} batch (FIFO)."
+      "shortfall": "{{qty}} melebihi total batch tersedia. Baris sisa memakai harga rata-rata.",
+      "split_one": "Dibagi ke {{count}} batch, mulai dari yang tertua.",
+      "split_other": "Dibagi ke {{count}} batch, mulai dari yang tertua."
     }
   },
   "stockTransfers": {

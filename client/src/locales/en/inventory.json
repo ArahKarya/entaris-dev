@@ -1,13 +1,13 @@
 {
   "batchSelect": {
     "loading": "Loading batches…",
-    "none": "No batches available for this item in the selected warehouse. The system will use WAC on submit.",
-    "option": "{{date}} · {{qty}} Kg available (@ Rp {{cost}}/Kg) · {{ref}}",
+    "none": "No batches available for this item in the selected warehouse. Its cost uses the average cost.",
+    "option": "{{date}} · {{qty}} {{unit}} available (Rp {{cost}} per {{unit}}) · {{ref}}",
     "pickFirst": "Select an item and warehouse first to see batches.",
     "refreshing": "refreshing…",
-    "summary_one": "{{count}} batch · {{total}} Kg available in total (FIFO already absorbed legacy outbound)",
-    "summary_other": "{{count}} batches · {{total}} Kg available in total (FIFO already absorbed legacy outbound)",
-    "useWac": "Use WAC (no batch)"
+    "summary_one": "{{count}} batch, {{total}} {{unit}} available in total",
+    "summary_other": "{{count}} batches, {{total}} {{unit}} available in total",
+    "useWac": "No batch chosen (average cost)"
   },
   "filters": {
     "allItems": "All items",
@@ -721,7 +721,7 @@
       "qtyWithUnit": "Qty ({{unit}})",
       "removeRow": "Remove row {{n}}",
       "split": "Split by batch",
-      "splitHint": "Automatically split into rows per available batch (FIFO, oldest first)",
+      "splitHint": "Split automatically into rows by available batch, oldest first",
       "title": "Items",
       "item": "Item"
     },
@@ -741,9 +741,9 @@
       "batchesFailed": "Could not load the batch list.",
       "created": "Transfer created. Stock has moved and the SJG is ready to print.",
       "noBatches": "No batches available for this item in the source warehouse.",
-      "shortfall": "{{qty}} exceeds the total available in batches. The remaining row uses average cost (WAC).",
-      "split_one": "Split into {{count}} batch (FIFO).",
-      "split_other": "Split into {{count}} batches (FIFO)."
+      "shortfall": "{{qty}} exceeds the total available batches. The remaining row uses the average cost.",
+      "split_one": "Split into {{count}} batch, oldest first.",
+      "split_other": "Split into {{count}} batches, oldest first."
     }
   },
   "stockTransfers": {

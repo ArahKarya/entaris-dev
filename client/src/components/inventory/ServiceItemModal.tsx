@@ -101,8 +101,8 @@ export function ServiceItemModal({ editService, onClose }: ServiceItemModalProps
             <DialogTitle>{editService ? t('serviceItemModal.titleEdit') : t('serviceItemModal.titleCreate')}</DialogTitle>
             <DialogDescription>{t('serviceItemModal.description')}</DialogDescription>
           </PinnedHeader>
-          <PinnedBody className="grid gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+          <PinnedBody className="grid grid-cols-1 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label={t('serviceItemModal.fields.code')} required error={required(serviceForm.code)}>
                 <Input value={serviceForm.code} onChange={(e) => set({ code: e.target.value })} placeholder="JSG-001" />
               </Field>

@@ -84,6 +84,7 @@ export function BatchSelect({ itemId, warehouseId, value, onChange, label, disab
       </p>
     );
   }
+  const unit: string = data?.item?.unit ?? '';
   const sumAvailable = batches.reduce((s, b) => s + b.qtyAvailable, 0);
 
   return (
@@ -103,14 +104,14 @@ export function BatchSelect({ itemId, warehouseId, value, onChange, label, disab
           <SelectItem value={NONE}>{t('batchSelect.useWac')}</SelectItem>
           {batches.map((b) => (
             <SelectItem key={b.id} value={b.id}>
-              {t('batchSelect.option', { date: fmtDate(b.date), qty: fmtNum(b.qtyAvailable), cost: fmtRupiah(b.unitCost), ref: b.sourceRef ?? b.movementNumber })}
+              {t('batchSelect.option', { date: fmtDate(b.date), qty: fmtNum(b.qtyAvailable), cost: fmtRupiah(b.unitCost), ref: b.sourceRef ?? b.movementNumber, unit })}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
       <p className="flex items-center gap-1 text-xs text-muted-foreground">
         <Package className="size-3" aria-hidden />
-        {t('batchSelect.summary', { count: batches.length, total: fmtNum(sumAvailable) })}
+        {t('batchSelect.summary', { count: batches.length, total: fmtNum(sumAvailable), unit })}
         {isFetching && !isLoading && <span className="ml-1">{t('batchSelect.refreshing')}</span>}
       </p>
     </div>

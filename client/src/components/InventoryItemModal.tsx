@@ -125,7 +125,7 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
             <DialogTitle>{editItem ? t('inventoryItemModal.titleEdit') : t('inventoryItemModal.titleCreate')}</DialogTitle>
             <DialogDescription>{t('inventoryItemModal.description')}</DialogDescription>
           </PinnedHeader>
-          <PinnedBody className="grid gap-4">
+          <PinnedBody className="grid grid-cols-1 gap-4">
             <Field label={t('inventoryItemModal.fields.code')} required error={required(form.code)}>
               <Input
                 value={form.code}
@@ -140,7 +140,7 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
                 placeholder={t('inventoryItemModal.placeholders.name')}
               />
             </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label={t('inventoryItemModal.fields.unit')} required error={required(form.unit)}>
                 <Input
                   value={form.unit}
