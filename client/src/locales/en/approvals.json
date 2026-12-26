@@ -43,7 +43,7 @@
     "detail": "Details",
     "approve": "Approve",
     "run": "Run",
-    "requestEdit": "Request edit",
+    "requestEdit": "Request revision",
     "reject": "Reject",
     "editResubmit": "Edit & resubmit",
     "alreadyRecorded": "Already recorded",
@@ -96,7 +96,7 @@
       "description": "The {{type}} request is closed and can no longer be approved. Nothing was recorded from it. Submit a new one if it is still needed."
     },
     "reasonDialog": {
-      "revisionTitle": "Request edit (return to staff)",
+      "revisionTitle": "Request revision (return to staff)",
       "rejectTitle": "Reject request",
       "revisionDescription": "The request is returned so staff can fix and resubmit it.",
       "rejectDescription": "The request is rejected for good. Staff must submit a new one to continue.",
@@ -114,7 +114,7 @@
       "notRecordedPlaceholder": "e.g. The payment is not in the list",
       "selfDescription": "This is your own request. A reason of at least {{min}} characters is required and is recorded in the audit trail.",
       "selfReasonLabel": "Reason for deciding your own request (min. {{min}} characters)",
-      "revisionClosesTitle": "Request edit (close this request)",
+      "revisionClosesTitle": "Request revision (close this request)",
       "revisionClosesDescription": "This type of request cannot be resubmitted. It is closed as Rejected with your reason, and the requester makes a new one."
     },
     "decision": {
@@ -385,7 +385,8 @@
       "Pembayaran yang dikembalikan": "Payment refunded",
       "Pengajuan Pembayaran": "Payment Request",
       "Invoice yang mungkin sama": "Invoice that may be the same",
-      "Draf opname": "Count draft",
+      "Draf opname": "Stock count draft",
+      "Draft opname": "Stock count draft",
       "STT": "Goods receipt",
       "Penawaran": "Quotation",
       "Proforma Invoice": "Proforma Invoice",
@@ -403,6 +404,7 @@
       "Frekuensi": "Frequency",
       "Jatuh tempo terakhir": "Last due date",
       "Gerakan stok yang diganti": "Stock movement replaced",
+      "Mutasi stok yang diganti": "Stock movement replaced",
       "Permintaan AIRA": "AIRA request",
       "Pertanggungjawaban": "Settlement",
       "Pengajuan": "Approval request",
@@ -411,6 +413,7 @@
       "Retur Penjualan": "Sales return",
       "Retur Pembelian": "Purchase return",
       "Edit Data Produksi": "Production edit",
+      "Ubah Data Produksi": "Production edit",
       "Revisi Harga Invoice Pembelian": "Purchase Invoice price revision",
       "Tutup Sisa Invoice Penjualan": "Sales Invoice remainder write-off"
     },

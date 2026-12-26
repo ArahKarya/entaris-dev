@@ -57,9 +57,16 @@ Satu namespace per modul. `common`, `shell`, dan `auth` dimuat sejak awal; names
 
 Catatan rilis dua bahasa: `client/src/lib/version.ts` (Indonesia) dan `client/src/lib/changelog.en.ts` (English, kunci = versi). Setiap rilis baru wajib menambah entri di keduanya dengan jumlah butir yang sama; `changelog.test.ts` gagal kalau tidak. Halaman Pengaturan > Tentang menampilkan versi sesuai bahasa pengguna.
 
+## Teks yang disusun server
+
+- Pesan (`error`/`message`): sumber Indonesia, Inggrisnya di `server/src/i18n/messages/*`; middleware menerjemahkan jawaban.
+- Label di dalam data (akun sistem, hak akses, perbandingan pengajuan): `translateFields`, kamus `labels.ts`.
+- Notifikasi dan pesan Telegram pribadi: disimpan dalam Bahasa Indonesia, diterjemahkan saat dibaca atau dikirim (`services/notificationText.ts`, kamus `notifications.ts`).
+- Judul permintaan AIRA: disusun dari datanya dengan `confirm_template` / `confirm_template_en` di registry (`mcp/requestTitle.ts`). Teks yang ditulis agen tidak pernah masuk judul.
+
 ## Glosarium
 
-Istilah baku Indonesia mengikuti keputusan pemilik produk (10 Oktober 2026): istilah serapan yang lazim di kantor. Pakai persis seperti tabel ini di semua teks.
+Istilah baku Indonesia mengikuti keputusan pemilik produk (10 Oktober 2026): istilah serapan yang lazim di kantor. Bila ragu, menu yang menentukan. Pakai persis seperti tabel ini di semua teks: layar, pesan server, notifikasi, PDF, panduan, dan teks tool AIRA. Dijaga oleh `client/src/locales/terms.test.ts` dan `server/src/i18n/__tests__/terms.test.ts`.
 
 | Konsep | Indonesia | English |
 |---|---|---|
@@ -73,12 +80,12 @@ Istilah baku Indonesia mengikuti keputusan pemilik produk (10 Oktober 2026): ist
 | Pesanan dari customer | Sales Order | Sales Order |
 | Pesanan ke supplier | Purchase Order | Purchase Order |
 | Dokumen kirim barang | Surat Jalan | Delivery Order |
-| Penerimaan barang | STT/BPB | Goods Receipt |
+| Penerimaan barang | STT (layar: Penerimaan Barang) | Goods Receipt |
 | Retur penjualan | Retur Penjualan | Sales Return |
 | Uang muka dari customer | Uang Muka Customer | Customer Deposit |
 | Uang muka ke supplier | Uang Muka Supplier | Supplier Deposit |
 | Piutang | Piutang | Receivables |
-| Hutang | Hutang | Payables |
+| Utang | Utang | Payables |
 | Pembayaran | Pembayaran | Payment |
 | Pengajuan pembayaran | Pengajuan Pembayaran | Payment Request |
 | Bagan akun | Bagan Akun | Chart of Accounts |
@@ -96,11 +103,19 @@ Istilah baku Indonesia mengikuti keputusan pemilik produk (10 Oktober 2026): ist
 | Barang | Item | Item |
 | Gudang | Gudang | Warehouse |
 | Mutasi stok | Mutasi Stok | Stock Movement |
+| Biaya rata-rata per barang | HPP rata-rata | Average cost |
+| Tanggal mulai pembukuan | Tanggal saldo awal | Opening balance date |
+| Permintaan harga dari customer | Pertanyaan Customer | Customer Inquiry |
+| Dokumen yang menunggu keputusan | Pengajuan | Approval request |
+| Permintaan dari agen | Permintaan AIRA | AIRA request |
+| Sisa yang belum dibayar | Sisa tagihan | Outstanding |
+| Hak akses | Peran | Role |
+| Kewajiban di neraca | Liabilitas | Liabilities |
 | Stok opname | Stok Opname | Stock Count |
 | Transfer gudang | Transfer Stok | Stock Transfer |
 | Produksi | Produksi | Production |
 | Persetujuan | Persetujuan | Approval |
-| Jejak audit | Audit Trail | Audit Trail |
+| Jejak audit | Jejak Audit | Audit Trail |
 | Aset & pemeliharaan | Aset & Pemeliharaan | Assets & Maintenance |
 | Perintah kerja | Work Order | Work Order |
 | Draft | Draft | Draft |

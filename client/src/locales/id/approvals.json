@@ -347,7 +347,7 @@
     "source": {
       "paymentRequest": "Buka pengajuan pembayaran",
       "cashBookDraft": "Buka draft buku kas",
-      "stockCountDraft": "Buka draft opname"
+      "stockCountDraft": "Buka draft Stok Opname"
     },
     "listUnknown": "Nilai tidak diketahui. Buka Detail sebelum memutus.",
     "listWarnings_one": "{{count}} peringatan di Detail",
@@ -374,7 +374,7 @@
       "tanpa_jurnal": "Hanya dicatat di daftarnya: tidak ada jurnal yang dibuat.",
       "posting_berkala": "Nilai ini dicatat lagi pada setiap jatuh tempo, tanpa persetujuan baru.",
       "templat_nonaktif": "Template ini sudah dinonaktifkan. Bila disetujui, jurnalnya tetap dicatat.",
-      "baris_orang_lain": "Sebagian baris draft diisi atau diubah orang lain, bukan pengaju. Namanya ada di tiap baris draft opname.",
+      "baris_orang_lain": "Sebagian baris draft diisi atau diubah orang lain, bukan pengaju. Namanya ada di tiap baris draft Stok Opname.",
       "hitungan_dipastikan": "Stok sebagian baris bergerak sesudah dihitung. Hitungannya hanya dipastikan masih benar, tidak dihitung ulang."
     },
     "reference": {
@@ -385,7 +385,8 @@
       "Pembayaran yang dikembalikan": "Pembayaran yang dikembalikan",
       "Pengajuan Pembayaran": "Pengajuan Pembayaran",
       "Invoice yang mungkin sama": "Invoice yang mungkin sama",
-      "Draf opname": "Draft opname",
+      "Draf opname": "Draft Stok Opname",
+      "Draft opname": "Draft Stok Opname",
       "STT": "STT",
       "Penawaran": "Penawaran",
       "Proforma Invoice": "Proforma Invoice",
@@ -403,6 +404,7 @@
       "Frekuensi": "Frekuensi",
       "Jatuh tempo terakhir": "Jatuh tempo terakhir",
       "Gerakan stok yang diganti": "Mutasi stok yang diganti",
+      "Mutasi stok yang diganti": "Mutasi stok yang diganti",
       "Permintaan AIRA": "Permintaan AIRA",
       "Pertanggungjawaban": "Pertanggungjawaban",
       "Pengajuan": "Pengajuan",
@@ -411,6 +413,7 @@
       "Retur Penjualan": "Retur Penjualan",
       "Retur Pembelian": "Retur Pembelian",
       "Edit Data Produksi": "Ubah Data Produksi",
+      "Ubah Data Produksi": "Ubah Data Produksi",
       "Revisi Harga Invoice Pembelian": "Revisi Harga Invoice Pembelian",
       "Tutup Sisa Invoice Penjualan": "Tutup Sisa Invoice Penjualan"
     },
