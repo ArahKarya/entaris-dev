@@ -14,6 +14,7 @@ import { viaAiraNote } from '../services/approvalOrigin';
 import { notifyApprovers } from '../services/approvalNotice';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
+import { salesReturnSources } from '../services/returnSources';
 import {
   buildSalesReturnWhere,
   DEFAULT_SALES_RETURN_SORT,
@@ -55,6 +56,18 @@ router.get('/', async (req, res) => {
   } catch (error) {
     logger.error({ error }, 'GET /sales-returns error');
     return res.status(500).json({ error: 'Gagal mengambil data retur penjualan.' });
+  }
+});
+
+// GET /api/sales-returns/invoices — invoices a return can come from (not Draft or Cancelled).
+// Query: search (invoice number / customer), page, limit (default 50, ≤200)
+// → { data: [{ id, number, date, status, party }], total, page, limit }
+router.get('/invoices', async (req, res) => {
+  try {
+    return res.json(await salesReturnSources(prisma, req.query as Record<string, unknown>));
+  } catch (error) {
+    logger.error({ error }, 'GET /sales-returns/invoices error');
+    return res.status(500).json({ error: 'Gagal mengambil daftar Invoice untuk retur.' });
   }
 });
 

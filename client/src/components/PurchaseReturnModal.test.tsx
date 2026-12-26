@@ -131,25 +131,31 @@ describe('PurchaseReturnModal', () => {
     expect(saveButton()).toBeDisabled();
   });
 
-  it('without a prefill, lists returnable invoices only and switches to STTs not billed yet', async () => {
+  it('without a prefill, searches invoices or STTs not billed yet on the server (audit #15, #16)', async () => {
     source = eligible('invoice', 0, [line()]);
-    get.mockImplementation(async (url: string) => {
-      if (url.startsWith('/purchase/invoices')) {
-        return { data: { data: [
-          { id: 'pi-1', invoiceNumber: 'PI-202611-0001', date: '2026-11-10', status: 'Submitted', supplier: { name: 'Supplier A' } },
-          { id: 'pi-x', invoiceNumber: 'PI-202611-0009', date: '2026-11-10', status: 'Cancelled', supplier: { name: 'Supplier A' } },
-        ] } };
-      }
-      if (url.startsWith('/goods-receipts')) return { data: { data: [] } };
-      return { data: source };
+    get.mockImplementation(async (url: string, config?: { params?: { kind?: string; search?: string } }) => {
+      if (url !== '/purchase/returns/sources') return { data: source };
+      const { kind, search } = config?.params ?? {};
+      const all = kind === 'receipt'
+        ? [{ id: 'stt-1', number: 'STT-202501-0002', date: '2026-01-10', status: null, party: { id: 's1', name: 'Supplier A' } }]
+        : [{ id: 'pi-1', number: 'PI-202501-0001', date: '2026-01-10', status: 'Paid', party: { id: 's1', name: 'Supplier A' } }];
+      const data = all.filter((r) => !search || r.number.includes(search));
+      return { data: { data, total: data.length } };
     });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={qc}><PurchaseReturnModal open onClose={vi.fn()} /></QueryClientProvider>);
-    await waitFor(() => expect(get).toHaveBeenCalledWith('/purchase/invoices?limit=500'));
     const group = screen.getByRole('radiogroup', { name: 'Sumber retur' });
     fireEvent.click(within(group).getByRole('radio', { name: 'Dari STT belum ditagih' }));
-    await waitFor(() => expect(get).toHaveBeenCalledWith('/goods-receipts?status=Uninvoiced&limit=200'));
     expect(within(group).getByRole('radio', { name: 'Dari STT belum ditagih' })).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(await screen.findByRole('combobox', { name: 'STT' }));
+    const search = await screen.findByPlaceholderText('Cari…');
+    fireEvent.change(search, { target: { value: 'STT-9999' } });
+    expect(await screen.findByText('Tidak ditemukan.')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: '202501' } });
+    fireEvent.click(await screen.findByRole('option', { name: /STT-202501-0002 · Supplier A/ }));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/purchase/returns/eligible/stt-1'));
+    expect(get).toHaveBeenCalledWith('/purchase/returns/sources', { params: { kind: 'receipt', search: '202501', limit: 50 } });
   });
 
   it('resubmit mode reopens the queued payload and sends the corrected return to the request, not as a new one', async () => {

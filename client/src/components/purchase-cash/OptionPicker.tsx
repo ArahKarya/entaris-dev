@@ -42,6 +42,10 @@ interface OptionPickerProps {
   onSearchChange?: (query: string) => void;
   /** Shown in the empty state while options load. */
   loading?: boolean;
+  /** Label of the chosen option when it is not among `options` (server search). */
+  selectedLabel?: string;
+  /** Empty state in place of "not found", e.g. why there is nothing to choose. */
+  emptyText?: string;
   'aria-label'?: string;
   'aria-invalid'?: boolean | 'true' | 'false';
   'aria-describedby'?: string;
@@ -62,6 +66,8 @@ export function OptionPicker({
   className,
   onSearchChange,
   loading,
+  selectedLabel,
+  emptyText,
   ...aria
 }: OptionPickerProps) {
   const { t } = useTranslation('purchasing');
@@ -107,7 +113,7 @@ export function OptionPicker({
     );
   }
 
-  const selected = options.find((o) => o.value === value);
+  const chosenLabel = options.find((o) => o.value === value)?.label ?? (value ? selectedLabel : undefined);
   const groups: Array<[string | undefined, PickerOption[]]> = [];
   for (const o of options) {
     const found = groups.find(([g]) => g === o.group);
@@ -135,8 +141,8 @@ export function OptionPicker({
           {...aria}
           className={cn(controlBase, 'flex h-10 items-center justify-between gap-2 px-3 text-left md:h-9', className)}
         >
-          <span className={cn('truncate', !selected && !(value === '' && emptyLabel) && 'text-muted-foreground')}>
-            {selected?.label ?? (value === '' && emptyLabel ? emptyLabel : placeholder)}
+          <span className={cn('truncate', !chosenLabel && !(value === '' && emptyLabel) && 'text-muted-foreground')}>
+            {chosenLabel ?? (value === '' && emptyLabel ? emptyLabel : placeholder)}
           </span>
           <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         </button>
@@ -160,7 +166,7 @@ export function OptionPicker({
             </div>
             <Command.List className="max-h-64 overflow-y-auto p-1">
               <Command.Empty className="px-2 py-6 text-center text-sm text-muted-foreground">
-                {loading ? t('shared.loading') : t('shared.notFound')}
+                {loading ? t('shared.loading') : emptyText ?? t('shared.notFound')}
               </Command.Empty>
               {emptyLabel && (
                 <Command.Item value={`__empty ${emptyLabel}`} onSelect={() => choose('')} className={itemClass}>

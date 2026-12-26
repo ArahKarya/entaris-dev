@@ -3,13 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '@/lib/api';
-import { formatRupiah, formatDate } from '@/lib/format';
-import { PickerSelect } from '@/components/sales-a/PickerSelect';
+import { formatRupiah } from '@/lib/format';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, DocumentPicker, Field } from '@/components/shared';
 import {
   FooterButton,
   FormDialogBody,
@@ -21,6 +20,8 @@ import { formDialogClass, numberInputClass } from '@/components/sales-a/overlay-
 import { todayLocal } from '@/lib/date';
 import { SalesReturnPreviewPanel } from '@/components/sales-return/SalesReturnPreviewPanel';
 import { useSalesReturnPreview, type SalesReturnRequestLine } from '@/components/sales-return/useSalesReturnPreview';
+import { DOCUMENT_PICKER_LIMIT, useDocumentPicker } from '@/hooks/useDocumentPicker';
+import { returnSourceLabel, type ReturnSource } from '@/lib/returnSource';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface Props {
@@ -67,19 +68,13 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
     }
   }, [open, prefillInvoiceId]);
 
-  // Daftar invoice yang bisa diretur (Submitted/PartiallyPaid/Paid/Overdue).
-  const { data: invoiceList } = useQuery({
-    queryKey: ['sales-invoices', 'for-return'],
-    queryFn: async () => {
-      const r = await api.get('/sales/invoices?limit=500');
-      return (r.data?.data ?? []) as any[];
-    },
+  // Through the return's own list: a role that returns goods may not have the right to Sales Invoices.
+  const invoicePicker = useDocumentPicker<ReturnSource>({
+    queryKey: ['sales-return-sources'],
+    fetchPage: async (search) => (await api.get('/sales-returns/invoices', { params: { search: search || undefined, limit: DOCUMENT_PICKER_LIMIT } })).data,
+    selectedId: invoiceId,
     enabled: open,
   });
-  const returnableInvoices = useMemo(
-    () => (invoiceList ?? []).filter((i) => ['Submitted', 'PartiallyPaid', 'Paid', 'Overdue'].includes(i.status)),
-    [invoiceList],
-  );
 
   const { data: eligible, isLoading: eligibleLoading } = useQuery({
     queryKey: ['sales-return-eligible', invoiceId],
@@ -155,15 +150,15 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label={t('salesReturnModal.fields.invoice')} required>
               {() => (
-                <PickerSelect
+                <DocumentPicker
                   aria-label={t('salesReturnModal.fields.invoice')}
                   placeholder={t('salesReturnModal.fields.invoicePlaceholder')}
+                  noneText={t('salesReturnModal.fields.invoiceNone')}
+                  picker={invoicePicker}
                   value={invoiceId}
                   onChange={(v) => { setInvoiceId(v); setLines({}); }}
-                  options={returnableInvoices.map((i) => ({
-                    value: i.id,
-                    label: `${i.invoiceNumber} · ${i.customer?.name} · ${formatDate(i.date)} · ${i.status}`,
-                  }))}
+                  labelOf={returnSourceLabel}
+                  selectedLabel={eligible?.invoice?.invoiceNumber}
                 />
               )}
             </Field>

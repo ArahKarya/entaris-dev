@@ -809,7 +809,9 @@
       "date": "Return date",
       "dateHint": "Earliest {{date}} (the source document date).",
       "reason": "Reason",
-      "reasonPlaceholder": "E.g. damaged goods, quality not as agreed"
+      "reasonPlaceholder": "E.g. damaged goods, quality not as agreed",
+      "invoiceNone": "There is no Invoice to return yet.",
+      "receiptNone": "No STT has anything left to bill."
     },
     "supplier": "Supplier:",
     "outstanding": "Invoice outstanding:",

@@ -13,6 +13,7 @@ import { cancelPaymentInTx } from '../services/paymentCancel';
 import { netOfRefundRows, withAllocationInvoiceNumbers } from '../services/paymentAllocationDetail';
 import { refundableViewOf } from '../services/paymentRefund';
 import { parseListPaging, parseSort } from '../utils/listQuery';
+import { buildPaymentWhere } from '../services/paymentWhere';
 import {
   buildCashLedgerFilter,
   CASH_LEDGER_SORT_FIELDS,
@@ -23,21 +24,26 @@ import {
 
 const router = Router();
 
-// GET /api/payments
+// GET /api/payments — newest first. Query: page, limit (default 50, ≤200), partyId, paymentType, status,
+// search (payment or reference number); without a filter every payment, as before.
 router.get('/', async (req, res) => {
   try {
+    const filter = buildPaymentWhere(req.query as Record<string, unknown>);
+    if (!filter.ok) return res.status(400).json({ error: filter.error });
+    const { where } = filter;
     const { page = '1', limit = '50' } = req.query;
     const take = Math.min(Number(limit) || 50, 200);
     const skip = (Number(page) - 1) * take;
 
     const [payments, total] = await Promise.all([
       prisma.payment.findMany({
+        where,
         include: { party: true, splits: { include: { account: true } } },
         orderBy: [{ date: 'desc' }, { id: 'desc' }], // many payments share a day; the id keeps pages stable
         skip,
         take,
       }),
-      prisma.payment.count(),
+      prisma.payment.count({ where }),
     ]);
 
     return res.json({ data: payments, total, page: Number(page), limit: take });

@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-98 tool (read 42, write 36, critical 20)
+99 tool (read 43, write 36, critical 20)
 
 ## Tujuan
 
@@ -229,6 +229,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | [`sret_create`](#sret_create) | critical | ya | `POST /api/sales-returns` |
 | [`sret_eligible`](#sret_eligible) | read | - | `GET /api/sales-returns/eligible/:invoiceId` |
 | [`sret_get`](#sret_get) | read | - | `GET /api/sales-returns/:id` |
+| [`sret_invoices`](#sret_invoices) | read | - | `GET /api/sales-returns/invoices` |
 | [`sret_list`](#sret_list) | read | - | `GET /api/sales-returns` |
 | [`sret_preview`](#sret_preview) | read | - | `POST /api/sales-returns/preview` |
 | [`tdn_cancel`](#tdn_cancel) | critical | tidak | `POST /api/temporary-delivery-notes/:id/cancel` |
@@ -5091,6 +5092,49 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Error umum**
 
 - 404: retur tidak ditemukan.
+
+### sret_invoices
+
+**Ringkasan:** Invoice Penjualan yang bisa menjadi asal retur (bukan Draft atau Cancelled), terbaru dulu, dicari dengan nomor Invoice atau nama Customer. Cukup hak Retur Penjualan; tanpa nilai tagihan. Ambil id-nya untuk sret_eligible lalu sret_create.
+
+- **Risk:** `read`, dijalankan langsung
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
+- **Handler:** `GET /api/sales-returns/invoices` (src/routes/salesReturns.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `search` | query | `string` | tidak | Cari nomor Invoice / nama Customer. |
+| `page` | query | `number` | tidak | Halaman (default 1). |
+| `limit` | query | `number` | tidak | Per halaman (default 50, maksimum 200). |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "sret_invoices",
+  "args": {
+    "search": "<search>",
+    "page": 1
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "data": "<{ data: [{id,number,date,status,party{id,name}}], total, page, limit }.>"
+}
+```
+
+**Isi hasil:** { data: [{id,number,date,status,party{id,name}}], total, page, limit }.
+
+**Tool terkait:** [`sret_eligible`](#sret_eligible), [`sret_create`](#sret_create)
 
 ### sret_list
 

@@ -2045,7 +2045,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Info pendukung dialog approval: untuk Invoice Pembelian, STT sumber per baris (nomor, tanggal, mobil, supir, harga terkunci) serta lampiran pengajuan dan lampiran STT.",
+      "desc": "Info pendukung dialog approval: untuk Invoice Pembelian, STT sumber per baris (nomor, tanggal, mobil, supir, harga terkunci) serta lampiran pengajuan dan lampiran STT. partyName = pihak pengajuan (juga untuk pengajuan atas dokumen yang sudah ada), null bila tidak ada atau tidak diketahui.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -9878,7 +9878,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "payment",
-      "desc": "Daftar transaksi pembayaran (Payment: terima, bayar, uang muka, refund) tanpa filter, urut tanggal terbaru dan dipaging. Untuk filter lengkap (tipe, arah, rekening, tanggal) gunakan pay_ledger.",
+      "desc": "Daftar transaksi pembayaran (Payment: terima, bayar, uang muka, refund), urut tanggal terbaru dan dipaging. Bisa disaring per Customer/Supplier, tipe, status, dan nomor. Untuk filter arah, rekening, dan tanggal gunakan pay_ledger.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -9887,7 +9887,11 @@
       ],
       "input": {
         "page": "number",
-        "limit": "number"
+        "limit": "number",
+        "partyId": "uuid",
+        "paymentType": "enum",
+        "status": "enum",
+        "search": "string"
       },
       "params": [
         {
@@ -9903,6 +9907,49 @@
           "type": "number",
           "required": false,
           "description": "Per halaman (default 50, maksimum 200)."
+        },
+        {
+          "name": "partyId",
+          "in": "query",
+          "type": "uuid",
+          "required": false,
+          "description": "ID Customer / Supplier."
+        },
+        {
+          "name": "paymentType",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "Receive",
+            "Pay",
+            "VendorDeposit",
+            "CustomerDeposit",
+            "VendorRefund",
+            "CustomerRefund",
+            "VendorDepositRefund",
+            "CustomerDepositRefund"
+          ],
+          "description": "Tipe pembayaran."
+        },
+        {
+          "name": "status",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "Draft",
+            "Submitted",
+            "Cancelled"
+          ],
+          "description": "Status pembayaran."
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Cari nomor pembayaran / nomor referensi."
         }
       ],
       "output": {
@@ -9917,6 +9964,9 @@
       "related": [
         "pay_ledger",
         "pay_get"
+      ],
+      "errors": [
+        "400: tipe atau status tidak dikenal."
       ]
     },
     {
@@ -12523,6 +12573,60 @@
       "phase": 1,
       "errors": [
         "404: retur tidak ditemukan."
+      ]
+    },
+    {
+      "name": "sret_invoices",
+      "group": "Penjualan",
+      "toolset": "penjualan",
+      "module": "sales_return",
+      "desc": "Invoice Penjualan yang bisa menjadi asal retur (bukan Draft atau Cancelled), terbaru dulu, dicari dengan nomor Invoice atau nama Customer. Cukup hak Retur Penjualan; tanpa nilai tagihan. Ambil id-nya untuk sret_eligible lalu sret_create.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi"
+      ],
+      "input": {
+        "search": "string",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Cari nomor Invoice / nama Customer."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman (default 1)."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Per halaman (default 50, maksimum 200)."
+        }
+      ],
+      "output": {
+        "items": "array"
+      },
+      "outputSummary": "{ data: [{id,number,date,status,party{id,name}}], total, page, limit }.",
+      "handler": "GET /api/sales-returns/invoices",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "related": [
+        "sret_eligible",
+        "sret_create"
       ]
     },
     {
@@ -36354,6 +36458,75 @@
       "permAction": "view",
       "errors": [
         "404: retur pembelian tidak ditemukan."
+      ]
+    },
+    {
+      "name": "pret_sources",
+      "group": "Pembelian",
+      "toolset": "pembelian",
+      "module": "purchase_return",
+      "desc": "Dokumen yang bisa menjadi asal retur ke Supplier, terbaru dulu: Invoice Pembelian (bukan Draft atau Cancelled) atau STT yang masih punya sisa belum ditagih, dicari dengan nomor atau nama Supplier. Cukup hak Retur Pembelian. Ambil id-nya untuk pret_eligible lalu pret_create.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi"
+      ],
+      "input": {
+        "kind": "enum",
+        "search": "string",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "kind",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "invoice",
+            "receipt"
+          ],
+          "description": "invoice (default) = Invoice Pembelian; receipt = STT."
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Cari nomor dokumen / nama Supplier; untuk STT juga nomor mobil dan nomor PO."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman (default 1)."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Per halaman (default 50, maksimum 200)."
+        }
+      ],
+      "output": {
+        "items": "array"
+      },
+      "outputSummary": "{ data: [{id,number,date,status (null untuk STT),party{id,name}}], total, page, limit }.",
+      "handler": "GET /api/purchase/returns/sources",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "related": [
+        "pret_eligible",
+        "pret_create"
+      ],
+      "errors": [
+        "400: kind bukan invoice atau receipt."
       ]
     },
     {
