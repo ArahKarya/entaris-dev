@@ -10,12 +10,17 @@
  * Column meta (ColumnDef.meta):
  *   align: 'right'   → right-aligned tabular figures (amounts, qty) — header too
  *   hideBelow: 'sm' | 'md' | 'lg' | 'xl' → column hidden under that breakpoint
+ *   phoneFill: true → below sm the column takes the width the others leave, so its text is cut and not their
+ *     amounts; use it on the first column when its content truncates (`max-w-full truncate`) or wraps
  *   headerClassName / cellClassName → extra classes
  * Sorting is opt-in per column (`enableSorting: true`); in server mode the
  * column id must be the API sort field (e.g. id: 'date' → ?sort=-date).
  *
  * Mobile (<640px): priority columns plus horizontal scroll. Hide secondary
  * columns with `meta.hideBelow`; the scroll region is focusable for keyboard use.
+ *
+ * A table wider than its box: a shadow marks the side that hides columns (ui/scroll-box.tsx), and from sm up a last
+ * column with id 'actions' stays at the right edge, so the row menu is always in view.
  *
  * Density: rows are 44px (Nyaman) or 36px (Ringkas). Secondary lines inside
  * a cell can hide in compact mode with `group-data-[density=compact]/table:hidden`.
@@ -43,6 +48,8 @@ import { useMemo, useState, type CSSProperties, type KeyboardEvent, type MouseEv
 import { ArrowDown, ArrowUp, ChevronsUpDown, X } from 'lucide-react';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
+import { TableScroll } from '@/components/ui/scroll-box';
+import { stickyEndBodyCell, stickyEndCell } from '@/components/ui/styles';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { ListSort } from '@/hooks/useListState';
 import type { TableDensity } from '@/hooks/useTableDensity';
@@ -58,6 +65,7 @@ declare module '@tanstack/react-table' {
   interface ColumnMeta<TData extends RowData, TValue> {
     align?: 'left' | 'center' | 'right';
     hideBelow?: 'sm' | 'md' | 'lg' | 'xl';
+    phoneFill?: boolean;
     headerClassName?: string;
     cellClassName?: string;
   }
@@ -76,6 +84,9 @@ const ROW_HEIGHT: Record<TableDensity, string> = {
   comfortable: 'h-11 py-2',
   compact: 'h-9 py-1',
 };
+
+/** Columns with this id hold the row menu. */
+const ACTIONS_ID = 'actions';
 
 const INTERACTIVE = 'a,button,input,select,textarea,label,[role="menuitem"],[role="checkbox"],[data-row-click="ignore"]';
 
@@ -234,16 +245,19 @@ export function DataTable<TData, TValue = unknown>({
     }
   };
 
+  const stickyEnd = table.getVisibleLeafColumns().at(-1)?.id === ACTIONS_ID;
+  const stickyClass = (columnId: string, sticky: string) => stickyEnd && columnId === ACTIONS_ID && cn('max-sm:px-1', sticky);
+
   const cellClasses = (meta: ColumnDef<TData, TValue>['meta'] | undefined) =>
-    cn(meta?.align && ALIGN[meta.align], meta?.hideBelow && HIDE_BELOW[meta.hideBelow]);
+    cn(meta?.align && ALIGN[meta.align], meta?.hideBelow && HIDE_BELOW[meta.hideBelow], meta?.phoneFill && 'max-sm:w-full max-sm:max-w-0');
 
   let body: ReactNode;
   if (firstLoad) {
     const count = Math.min(server ? pagination.pageSize : pageSize, 8);
     body = Array.from({ length: count }, (_, i) => (
-      <TableRow key={`sk-${i}`} className="hover:bg-transparent">
+      <TableRow key={`sk-${i}`} className="bg-card hover:bg-card">
         {table.getVisibleLeafColumns().map((col) => (
-          <TableCell key={col.id} className={cn(ROW_HEIGHT[density], cellClasses(col.columnDef.meta))}>
+          <TableCell key={col.id} className={cn(ROW_HEIGHT[density], cellClasses(col.columnDef.meta), stickyClass(col.id, stickyEndBodyCell))}>
             <Skeleton className={cn('h-4', col.columnDef.meta?.align === 'right' ? 'ml-auto w-20' : 'w-[70%] max-w-40')} />
           </TableCell>
         ))}
@@ -283,6 +297,7 @@ export function DataTable<TData, TValue = unknown>({
         onClick={onRowClick ? (e) => handleRowClick(e, row.original) : undefined}
         onKeyDown={onRowClick ? (e) => handleRowKey(e, row.original) : undefined}
         className={cn(
+          'bg-card',
           onRowClick &&
             'cursor-pointer focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
           rowClassName?.(row.original),
@@ -291,7 +306,7 @@ export function DataTable<TData, TValue = unknown>({
         {row.getVisibleCells().map((cell) => {
           const meta = cell.column.columnDef.meta;
           return (
-            <TableCell key={cell.id} className={cn(ROW_HEIGHT[density], cellClasses(meta), meta?.cellClassName)}>
+            <TableCell key={cell.id} className={cn(ROW_HEIGHT[density], cellClasses(meta), meta?.cellClassName, stickyClass(cell.column.id, stickyEndBodyCell))}>
               {flexRender(cell.column.columnDef.cell, cell.getContext())}
             </TableCell>
           );
@@ -303,15 +318,12 @@ export function DataTable<TData, TValue = unknown>({
   const regionStyle = stickyHeader ? ({ '--dt-max-h': maxHeight } as CSSProperties) : undefined;
 
   const tableEl = (
-    <div
-      role="region"
-      aria-label={label}
-      // Focusable so keyboard users can scroll overflowing columns.
-      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-      tabIndex={0}
+    <TableScroll
+      label={label}
+      stickyEnd={stickyEnd}
       style={regionStyle}
       className={cn(
-        'relative overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+        'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
         stickyHeader && 'sm:max-h-[var(--dt-max-h)]',
       )}
     >
@@ -343,6 +355,7 @@ export function DataTable<TData, TValue = unknown>({
                       stickyHeader && 'sticky top-0 z-[var(--z-sticky)]',
                       cellClasses(meta),
                       meta?.headerClassName,
+                      stickyClass(header.column.id, stickyEndCell),
                     )}
                   >
                     {canSort ? (
@@ -370,7 +383,7 @@ export function DataTable<TData, TValue = unknown>({
         </TableHeader>
         <TableBody className={cn(fetching && !firstLoad && 'opacity-60 transition-opacity')}>{body}</TableBody>
       </table>
-    </div>
+    </TableScroll>
   );
 
   const densityToggle = onDensityChange ? (

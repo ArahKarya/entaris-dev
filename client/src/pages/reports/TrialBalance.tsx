@@ -184,6 +184,7 @@ const TrialBalance: React.FC = () => {
             labelHeader={t('reportsShared.accountName')}
             codeHeader={t('reportsShared.accountNumber')}
             zero="dash"
+            dense
             rows={rows}
             footer={
               report

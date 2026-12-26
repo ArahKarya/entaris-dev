@@ -88,8 +88,8 @@ export function visibleRows(rows: ReadonlyArray<ReportRow>, collapsed: ReadonlyS
 }
 
 /** Formats a report amount: parentheses for negatives, optional dash for zero. */
-export function formatAmount(value: number | null | undefined, zero: 'value' | 'dash' = 'value'): string {
+export function formatAmount(value: number | null | undefined, zero: 'value' | 'dash' = 'value', symbol = true): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '';
   if (zero === 'dash' && value === 0) return '\u2014';
-  return formatRupiah(value, { negative: 'parens' });
+  return formatRupiah(value, { negative: 'parens', symbol });
 }

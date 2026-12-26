@@ -26,3 +26,20 @@ export const overlayClass =
 /** Close (X) button shared by Dialog and Sheet. */
 export const closeButtonClass =
   'absolute right-3 top-3 inline-flex size-11 sm:size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card';
+
+/**
+ * Last column of a table in <TableScroll stickyEnd>: from sm up it stays in view while the rest scrolls. The row gives the
+ * background, so it has to be opaque. The cell lies over the row's focus outline, so it draws that again.
+ */
+export const stickyEndCell = [
+  'sm:sticky sm:right-0',
+  'sm:before:pointer-events-none sm:before:absolute sm:before:inset-y-0 sm:before:-left-4 sm:before:w-4',
+  'sm:group-data-[more=end]/scroll:before:bg-gradient-to-l sm:group-data-[more=both]/scroll:before:bg-gradient-to-l',
+  'before:from-black/15 before:to-transparent dark:before:from-black/60',
+].join(' ');
+
+export const stickyEndBodyCell = [
+  stickyEndCell,
+  'sm:z-[1] sm:bg-inherit',
+  'sm:[tr:focus-visible>&]:shadow-[inset_-2px_0_0_var(--ring),inset_0_2px_0_var(--ring),inset_0_-2px_0_var(--ring)]',
+].join(' ');

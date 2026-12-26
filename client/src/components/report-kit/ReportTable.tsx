@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { TableScroll } from '@/components/ui/scroll-box';
 import { focusRing } from '@/components/ui/styles';
 import { formatAmount, visibleRows, type ReportRow } from './rows';
 
@@ -24,12 +25,16 @@ export interface ReportTableProps {
   codeHeader?: string;
   /** 'dash' renders 0 as an em dash (trial balance style). Default 'value'. */
   zero?: 'value' | 'dash';
+  /** Many amount columns: narrower cells, and amounts without "Rp", so the column labels have to name the currency. */
+  dense?: boolean;
   /** Scroll container height cap. Default 70vh. */
   maxHeightClass?: string;
   className?: string;
 }
 
 const INDENT_PX = 20;
+
+const HEAD = 'sticky top-0 z-10 border-b border-border bg-muted py-2.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground';
 
 const ROW_CLASS: Record<string, string> = {
   item: 'border-b border-border hover:bg-muted/50',
@@ -53,12 +58,14 @@ export function ReportTable({
   labelHeader,
   codeHeader,
   zero = 'value',
+  dense = false,
   maxHeightClass = 'max-h-[70vh]',
   className,
 }: ReportTableProps) {
   const { t } = useTranslation('reports');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const visible = useMemo(() => visibleRows(rows, collapsed), [rows, collapsed]);
+  const pad = dense ? 'px-2' : 'px-4 max-sm:px-3';
   const span = columns.length + 1 + (codeHeader ? 1 : 0);
 
   const toggle = (key: string) =>
@@ -96,11 +103,11 @@ export function ReportTable({
     const emphasised = kind !== 'item';
     const flagged = row.tone === 'warning';
     return (
-      <tr key={row.key} className={cn(ROW_CLASS[kind], flagged && kind !== 'grand' && 'bg-warning-subtle text-warning-text')}>
+      <tr key={row.key} className={cn(ROW_CLASS[kind], dense && kind === 'grand' && 'text-sm', flagged && kind !== 'grand' && 'bg-warning-subtle text-warning-text')}>
         {codeHeader && (
-          <td className={cn('whitespace-nowrap px-4 py-2.5 max-sm:px-3 font-mono text-xs max-sm:hidden', kind === 'grand' ? '' : 'text-muted-foreground')}>{row.code}</td>
+          <td className={cn(pad, 'whitespace-nowrap py-2.5 font-mono text-xs max-sm:hidden', kind === 'grand' ? '' : 'text-muted-foreground')}>{row.code}</td>
         )}
-        <th scope="row" className="px-4 py-2.5 max-sm:px-3 text-left font-[inherit]" style={{ paddingLeft: `${level * INDENT_PX + 16}px` }}>
+        <th scope="row" className={cn(pad, 'py-2.5 text-left font-[inherit]')} style={{ paddingLeft: `${level * INDENT_PX + (dense ? 8 : 16)}px` }}>
           <span className="flex min-w-0 items-center gap-1.5">
             {expandable ? (
               <button
@@ -136,13 +143,14 @@ export function ReportTable({
             <td
               key={col.key}
               className={cn(
-                'num px-4 py-2.5 max-sm:px-3 text-right',
+                pad,
+                'num py-2.5 text-right',
                 kind === 'item' && 'font-normal',
                 typeof value === 'number' && value < 0 && kind !== 'grand' && !flagged && 'text-danger-text',
                 typeof value === 'number' && value === 0 && zero === 'dash' && 'text-muted-foreground',
               )}
             >
-              {formatAmount(value, zero)}
+              {formatAmount(value, zero, !dense)}
             </td>
           );
         })}
@@ -151,28 +159,25 @@ export function ReportTable({
   };
 
   return (
-    <div
-      role="region"
-      // Scroll container must be keyboard reachable (WCAG 2.1.1).
-      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-      tabIndex={0}
-      aria-label={caption}
-      className={cn('overflow-auto rounded-lg border border-border bg-card shadow-[var(--shadow-1)]', focusRing, maxHeightClass, className)}
+    <TableScroll
+      label={caption}
+      frameClassName={cn('rounded-lg border border-border bg-card shadow-[var(--shadow-1)]', className)}
+      className={cn(focusRing, maxHeightClass)}
     >
       <table className="w-full border-collapse text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
             {codeHeader && (
-              <th scope="col" className="sticky top-0 z-10 whitespace-nowrap max-sm:hidden border-b border-border bg-muted px-4 py-2.5 max-sm:px-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <th scope="col" className={cn(HEAD, pad, 'whitespace-nowrap text-left max-sm:hidden')}>
                 {codeHeader}
               </th>
             )}
-            <th scope="col" className="sticky top-0 z-10 border-b border-border bg-muted px-4 py-2.5 max-sm:px-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <th scope="col" className={cn(HEAD, pad, 'text-left')}>
               {labelHeader ?? t('kit.table.description')}
             </th>
             {columns.map((col) => (
-              <th key={col.key} scope="col" className="sticky top-0 z-10 whitespace-nowrap border-b border-border bg-muted px-4 py-2.5 max-sm:px-3 text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <th key={col.key} scope="col" className={cn(HEAD, pad, 'text-right', dense ? 'max-w-28' : 'whitespace-nowrap')}>
                 {col.label}
               </th>
             ))}
@@ -181,6 +186,6 @@ export function ReportTable({
         <tbody>{visible.map(({ row, expandable }) => renderRow(row, expandable))}</tbody>
         {footer && footer.length > 0 && <tfoot>{footer.map((row) => renderRow(row, false))}</tfoot>}
       </table>
-    </div>
+    </TableScroll>
   );
 }
