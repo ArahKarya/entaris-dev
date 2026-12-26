@@ -11830,19 +11830,90 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.",
+      "desc": "Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter = semua Invoice sekaligus; bila yang dicari satu Supplier, satu status, atau rentang jatuh tempo, pakai penyaringnya. summary dihitung dari semua Invoice yang cocok, bukan hanya halaman yang dikirim.",
       "risk": "read",
       "roles": [
         "Admin",
         "Accountant",
         "Viewer"
       ],
-      "input": {},
-      "params": [],
+      "input": {
+        "search": "string",
+        "partyId": "uuid",
+        "status": "enum",
+        "startDate": "date",
+        "endDate": "date",
+        "sort": "string",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Sebagian nomor Invoice atau nama Supplier."
+        },
+        {
+          "name": "partyId",
+          "in": "query",
+          "type": "uuid",
+          "required": false,
+          "description": "Id Supplier."
+        },
+        {
+          "name": "status",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "description": "overdue, due_soon (<=7 hari), atau on_track.",
+          "enum": [
+            "overdue",
+            "due_soon",
+            "on_track"
+          ]
+        },
+        {
+          "name": "startDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Jatuh tempo mulai tanggal ini (YYYY-MM-DD); Invoice tanpa jatuh tempo memakai tanggalnya sendiri."
+        },
+        {
+          "name": "endDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Jatuh tempo sampai tanggal ini (YYYY-MM-DD)."
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "dueDate (bawaan), invoiceNumber, party, date, atau outstanding; awali \"-\" untuk menurun."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman, mulai 1. Tanpa page dan limit = semua."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Jumlah per halaman (maks. 500, bawaan 25 bila page diisi)."
+        }
+      ],
       "output": {
         "report": "object"
       },
-      "outputSummary": "{invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.",
+      "outputSummary": "{invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}, total/page/limit hanya bila page atau limit diisi}.",
       "handler": "GET /api/reports/payable-schedule",
       "permAction": "view",
       "enabled": true,
@@ -12082,19 +12153,90 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.",
+      "desc": "Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter = semua Invoice sekaligus; bila yang dicari satu Customer, satu status, atau rentang jatuh tempo, pakai penyaringnya. summary dihitung dari semua Invoice yang cocok, bukan hanya halaman yang dikirim.",
       "risk": "read",
       "roles": [
         "Admin",
         "Accountant",
         "Viewer"
       ],
-      "input": {},
-      "params": [],
+      "input": {
+        "search": "string",
+        "partyId": "uuid",
+        "status": "enum",
+        "startDate": "date",
+        "endDate": "date",
+        "sort": "string",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Sebagian nomor Invoice atau nama Customer."
+        },
+        {
+          "name": "partyId",
+          "in": "query",
+          "type": "uuid",
+          "required": false,
+          "description": "Id Customer."
+        },
+        {
+          "name": "status",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "description": "overdue, due_soon (<=7 hari), atau on_track.",
+          "enum": [
+            "overdue",
+            "due_soon",
+            "on_track"
+          ]
+        },
+        {
+          "name": "startDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Jatuh tempo mulai tanggal ini (YYYY-MM-DD); Invoice tanpa jatuh tempo memakai tanggalnya sendiri."
+        },
+        {
+          "name": "endDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Jatuh tempo sampai tanggal ini (YYYY-MM-DD)."
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "dueDate (bawaan), invoiceNumber, party, date, atau outstanding; awali \"-\" untuk menurun."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman, mulai 1. Tanpa page dan limit = semua."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Jumlah per halaman (maks. 500, bawaan 25 bila page diisi)."
+        }
+      ],
       "output": {
         "report": "object"
       },
-      "outputSummary": "{invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.",
+      "outputSummary": "{invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}, total/page/limit hanya bila page atau limit diisi}.",
       "handler": "GET /api/reports/receivable-schedule",
       "permAction": "view",
       "enabled": true,

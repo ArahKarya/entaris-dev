@@ -1,12 +1,9 @@
 /**
  * Pure helpers for the Invoice Pembelian list page (/purchase): row types,
- * the overdue rule, Excel export rows and the PurchaseInvoiceModal prefill
+ * the overdue rule and the PurchaseInvoiceModal prefill
  * used by "Edit lengkap" (cancel + re-create) and approval resubmission.
  */
-import i18n from '@/i18n';
-import { formatDate, toNumber } from '@/lib/format';
-import { invoiceAmountPaid } from '@/lib/invoiceAmountPaid';
-import { getStatusLabel } from '@/lib/status';
+import { toNumber } from '@/lib/format';
 import type { LandedBasis, LandedTargetRef } from './landed-targets';
 
 type Money = string | number;
@@ -80,53 +77,6 @@ export function isPurchaseInvoiceOverdue(inv: Pick<PurchaseInvoiceRow, 'dueDate'
 /** Nothing paid yet → can be cancelled and re-created ("Edit lengkap"). */
 export function canEditFull(inv: Pick<PurchaseInvoiceRow, 'status' | 'outstanding' | 'grandTotal'>): boolean {
   return inv.status !== 'Cancelled' && num(inv.outstanding) === num(inv.grandTotal);
-}
-
-type ExportHeader =
-  | 'date' | 'documentNumber' | 'supplier' | 'phone' | 'dueDate' | 'productName' | 'description' | 'qty' | 'unit'
-  | 'unitPrice' | 'discountPct' | 'vatPct' | 'pphPct' | 'itemDeduction' | 'itemSubtotal' | 'quality' | 'refraction'
-  | 'truckWeight' | 'receivedWeight' | 'vehicleNo' | 'invoiceTotal' | 'paid' | 'returned' | 'outstanding' | 'status' | 'notes';
-
-/** Export column title in the current UI language. */
-const h = (key: ExportHeader): string => i18n.t(`purchasing:invoiceExport.columns.${key}`);
-
-export function toPurchaseInvoiceExportRows(invoices: PurchaseInvoiceRow[], now = new Date()): Record<string, unknown>[] {
-  return invoices.flatMap((inv) => {
-    const totalPaid = invoiceAmountPaid(inv);
-    const status = getStatusLabel(inv.status, 'purchase_invoice');
-    const statusLabel = isPurchaseInvoiceOverdue(inv, now)
-      ? i18n.t('purchasing:invoiceExport.overdueStatus', { status })
-      : status;
-    const items: Array<PurchaseInvoiceItemRow | null> = inv.items && inv.items.length > 0 ? inv.items : [null];
-    return items.map((it) => ({
-      [h('date')]: formatDate(inv.date),
-      [h('documentNumber')]: inv.invoiceNumber,
-      [h('supplier')]: inv.supplier?.name ?? '',
-      [h('phone')]: inv.supplier?.phone ?? '',
-      [h('dueDate')]: inv.dueDate ? formatDate(inv.dueDate) : '',
-      [h('productName')]: it?.itemName ?? '',
-      [h('description')]: it?.description ?? '',
-      [h('qty')]: it ? num(it.quantity) : '',
-      [h('unit')]: it?.unit ?? '',
-      [h('unitPrice')]: it ? num(it.rate) : '',
-      [h('discountPct')]: it ? num(it.discount) : '',
-      [h('vatPct')]: it ? num(it.taxPct) : '',
-      [h('pphPct')]: it ? num(it.pphPct) : '',
-      [h('itemDeduction')]: it ? num(it.potonganItem) : '',
-      [h('itemSubtotal')]: it ? num(it.amount) : '',
-      [h('quality')]: it?.kualitas ?? '',
-      [h('refraction')]: it?.refaksi != null ? num(it.refaksi) : '',
-      [h('truckWeight')]: it?.timbanganTruk != null ? num(it.timbanganTruk) : '',
-      [h('receivedWeight')]: it?.timbanganDiterima != null ? num(it.timbanganDiterima) : '',
-      [h('vehicleNo')]: it?.nomorMobil ?? '',
-      [h('invoiceTotal')]: num(inv.grandTotal),
-      [h('paid')]: totalPaid,
-      [h('returned')]: num(inv.returnedAmount),
-      [h('outstanding')]: num(inv.outstanding),
-      [h('status')]: statusLabel,
-      [h('notes')]: inv.notes ?? '',
-    }));
-  });
 }
 
 /** Item shape of PurchaseInvoiceModal's `prefill.items`. */

@@ -26,6 +26,10 @@ import {
   salesInvoiceOrderBy,
   summarizeSalesInvoices,
 } from '../services/salesInvoiceList';
+import { sendExcel } from '../services/exports/excelFile';
+import { salesInvoiceExport } from '../services/exports/listExports';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { DEFAULT_LANGUAGE } from '../utils/language';
 
 const router = Router();
 
@@ -108,6 +112,19 @@ router.get('/', async (req, res) => {
   } catch (error) {
     logger.error({ error }, 'GET /sales/invoices error');
     return res.status(500).json({ error: 'Gagal mengambil data invoice penjualan.' });
+  }
+});
+
+// Excel file of every row matching the filters of the list, built here without a row limit (finding 73).
+router.get('/export', async (req, res) => {
+  try {
+    const query = req.query as Record<string, unknown>;
+    const filter = buildSalesInvoiceWhere(query);
+    if (!filter.ok) return res.status(400).json({ error: filter.error });
+    const sort = parseSort(query.sort, SALES_INVOICE_SORT_FIELDS, DEFAULT_SALES_INVOICE_SORT);
+    return await sendExcel(res, prisma, salesInvoiceExport(filter.where, salesInvoiceOrderBy(sort), requestLanguage(req) ?? DEFAULT_LANGUAGE));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /sales/invoices/export', 'Gagal mengekspor data.');
   }
 });
 

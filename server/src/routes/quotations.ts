@@ -24,6 +24,10 @@ import {
   quotationOrderBy,
   summarizeQuotations,
 } from '../services/quotationList';
+import { sendExcel } from '../services/exports/excelFile';
+import { quotationExport } from '../services/exports/listExports';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { DEFAULT_LANGUAGE } from '../utils/language';
 
 const router = Router();
 
@@ -58,6 +62,19 @@ router.get('/', async (req, res) => {
     return res.json({ data: quotations, total, page, limit: take });
   } catch (error) {
     return handleRouteError(res, error, 'GET /quotations', 'Gagal mengambil data penawaran.');
+  }
+});
+
+// Excel file of every row matching the filters of the list, built here without a row limit (finding 73).
+router.get('/export', async (req, res) => {
+  try {
+    const query = req.query as Record<string, unknown>;
+    const filter = buildQuotationWhere(query);
+    if (!filter.ok) return res.status(400).json({ error: filter.error });
+    const sort = parseSort(query.sort, QUOTATION_SORT_FIELDS, DEFAULT_QUOTATION_SORT);
+    return await sendExcel(res, prisma, quotationExport(filter.where, quotationOrderBy(sort), requestLanguage(req) ?? DEFAULT_LANGUAGE));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /quotations/export', 'Gagal mengekspor data.');
   }
 });
 

@@ -12,9 +12,6 @@ export interface LedgerRange {
   endDate?: string;
 }
 
-/** The most lines GET /reports/ledger-detail answers per request (LEDGER_PAGE_MAX on the server). */
-export const LEDGER_DETAIL_MAX_LIMIT = 5000;
-
 export async function fetchLedgerDetail(
   accountId: string,
   range: LedgerRange,
@@ -70,25 +67,4 @@ export function useLedgerLinePages(
     isError: query.isError,
     refetch: query.refetch,
   };
-}
-
-/**
- * Every line of an account after its first page, walking nextCursor in the largest pages the server
- * allows. Stops as soon as the collected lines pass `maxLines` and answers null then, so a caller
- * with a row limit does not keep reading a ledger it cannot export.
- */
-export async function fetchRemainingLines(
-  account: AccountLedger,
-  range: LedgerRange,
-  maxLines: number,
-): Promise<LedgerEntry[] | null> {
-  const lines: LedgerEntry[] = [];
-  let cursor = account.truncated ? (account.nextCursor ?? null) : null;
-  while (cursor) {
-    const page = await fetchLedgerDetail(account.accountId, range, { cursor, limit: LEDGER_DETAIL_MAX_LIMIT });
-    lines.push(...page.entries);
-    if (lines.length > maxLines) return null;
-    cursor = nextCursorOf(page) ?? null;
-  }
-  return lines;
 }

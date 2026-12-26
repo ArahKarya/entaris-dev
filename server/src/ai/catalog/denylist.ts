@@ -162,6 +162,16 @@ export const DENY_RULES: DenyRule[] = [
     reason: 'Membuat berkas .xlsx dari data yang dikirim klien (stream biner, bukan pembacaan data ERP). Agen memakai tool laporan JSON.',
   },
   {
+    id: 'list-export-binary',
+    category: 'file-biner',
+    exact: [
+      'GET /api/payments/ledger/export', 'GET /api/sales/invoices/export', 'GET /api/purchase/invoices/export', 'GET /api/quotations/export',
+      'GET /api/parties/export', 'GET /api/inventory/items/export', 'GET /api/payment-requests/export', 'GET /api/audit-logs/export',
+      'GET /api/reports/ledger-book/export', 'GET /api/reports/receivable-schedule/export', 'GET /api/reports/payable-schedule/export',
+    ],
+    reason: 'Unduhan .xlsx (stream biner) dari daftar yang sama. Agen membaca datanya lewat tool daftar atau laporan masing-masing.',
+  },
+  {
     id: 'recurring-run-due',
     category: 'destruktif-sistem',
     exact: ['POST /api/recurring/run-due'],

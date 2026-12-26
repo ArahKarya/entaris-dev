@@ -10,7 +10,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Download, FileText, ListChecks, Pencil, Plus, ShoppingCart, Trash2, Upload, Users, Wallet, Scale, PiggyBank } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
-import { exportToExcel } from '@/lib/exportExcel';
+import { downloadExcel } from '@/lib/exportExcel';
 import i18n from '@/i18n';
 import { formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { outstandingLines, type PartySide } from '@/lib/partySides';
@@ -29,7 +29,6 @@ import {
   RowActions,
   StatCard,
   StatusBadge,
-  fetchAllPages,
   listTableProps,
   type Paginated,
 } from '@/components/shared';
@@ -112,21 +111,6 @@ function sideCaption(side: PartySide, value: number): string {
   if (value < 0) return i18n.t('sales:partiesPage.outstanding.overpaid');
   if (value === 0) return '';
   return i18n.t(`sales:partiesPage.outstanding.${side}`);
-}
-
-function toExportRows(rows: PartyRow[]): Record<string, unknown>[] {
-  // Same columns/keys as the previous "Download" so re-import keeps working.
-  return rows.map((p) => ({
-    name: p.name,
-    partyType: p.partyType,
-    phone: p.phone ?? '',
-    email: p.email ?? '',
-    address: p.address ?? '',
-    taxId: p.taxId ?? '',
-    outstandingAmount: num(p.outstandingAmount),
-    depositBalance: num(p.depositBalance),
-    customerDepositBalance: num(p.customerDepositBalance),
-  }));
 }
 
 export const PartiesPage = () => {
@@ -214,9 +198,7 @@ export const PartiesPage = () => {
     setExporting(true);
     try {
       const exportParams = { ...filterParams, sort: String(list.params.sort ?? 'name') };
-      const { rows, truncated } = await fetchAllPages<PartyRow>(ENDPOINT, exportParams);
-      exportToExcel(toExportRows(rows), t('partiesPage.export.fileName'));
-      if (truncated) toast.warning(t('partiesPage.export.truncated', { total: formatNumber(rows.length) }));
+      await downloadExcel(`${ENDPOINT}/export`, exportParams, t('partiesPage.export.fileName'));
     } catch {
       toast.error(t('partiesPage.export.failed'));
     } finally {

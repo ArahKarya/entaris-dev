@@ -115,7 +115,11 @@
       "dueDate": "Due Date",
       "outstanding": "Outstanding (Rp)",
       "timeLeft": "Time Left"
-    }
+    },
+    "searchPlaceholder": "Search invoice number or name",
+    "allStatuses": "All statuses",
+    "dueRange": "Due date range",
+    "itemLabel": "invoices"
   },
   "payableSchedule": {
     "title": "Payables Schedule",
@@ -126,7 +130,8 @@
     "summary": {
       "total": "Total Payables",
       "dueSoon": "Due Soon (7 days)"
-    }
+    },
+    "fileName": "payables-schedule"
   },
   "receivableSchedule": {
     "title": "Receivables Schedule",
@@ -136,7 +141,8 @@
     "empty": "No outstanding receivables.",
     "summary": {
       "total": "Total Receivables"
-    }
+    },
+    "fileName": "receivables-schedule"
   },
   "agingAnalysis": {
     "columns": {
@@ -269,12 +275,7 @@
     "nextPage": "Next page",
     "lastPage": "Last page",
     "truncatedNotice_one": "{{count}} account has more entries than shown. Open it and choose Load more; the Excel export holds every entry.",
-    "truncatedNotice_other": "{{count}} accounts have more entries than shown. Open them and choose Load more; the Excel export holds every entry.",
-    "excel": {
-      "openingMarker": "── OPENING BALANCE ──",
-      "totalMarker": "── TOTAL ──",
-      "tooMany": "The ledger is too large for one Excel file (at most {{max}} rows and about {{mb}} MB of data). Narrow the period or search for an account."
-    }
+    "truncatedNotice_other": "{{count}} accounts have more entries than shown. Open them and choose Load more; the Excel export holds every entry."
   },
   "profitLoss": {
     "title": "Profit and Loss Statement",

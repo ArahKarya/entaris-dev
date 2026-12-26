@@ -8,30 +8,7 @@ import {
   kindLabel,
   signedPrefix,
   statusDocType,
-  toExportRows,
-  type CashLedgerRow,
 } from './cash-ledger';
-
-const row = (patch: Partial<CashLedgerRow> = {}): CashLedgerRow => ({
-  id: 'p1',
-  source: 'payment',
-  journalEntryId: null,
-  date: '2026-10-02T17:00:00.000Z',
-  number: 'PAY-202610-0001',
-  partyId: 'party-1',
-  partyName: 'Toko Beras',
-  partyType: 'Customer',
-  kind: 'Receive',
-  direction: 'in',
-  amount: 1500000,
-  status: 'Submitted',
-  accountId: 'acc-1',
-  accountName: 'Bank BCA',
-  accountNumber: '1.1.5',
-  notes: 'Pelunasan',
-  memo: 'TF-01',
-  ...patch,
-});
 
 describe('kind labels', () => {
   it('labels every payment type and journal kind', () => {
@@ -84,55 +61,6 @@ describe('cancelRoute', () => {
     expect(cancelRoute({ source: 'payment', kind: 'CustomerDeposit' })).toMatchObject({
       message: 'Batalkan dari modul Uang Muka Customer.',
     });
-  });
-});
-
-describe('toExportRows', () => {
-  it('splits amounts into Masuk / Keluar columns with Indonesian labels', () => {
-    const [inRow, outRow] = toExportRows([
-      row(),
-      row({
-        id: 'ji-1',
-        source: 'journal',
-        journalEntryId: 'je-1',
-        number: 'JV-202610-0018',
-        kind: 'Expense',
-        direction: 'out',
-        amount: 750000,
-        partyName: null,
-        memo: null,
-        status: 'Submitted',
-      }),
-    ]);
-    expect(inRow).toMatchObject({
-      Nomor: 'PAY-202610-0001',
-      Sumber: 'Pembayaran',
-      Tipe: 'Penerimaan',
-      Arah: 'Masuk',
-      Pihak: 'Toko Beras',
-      'Akun Kas/Bank': '1.1.5 Bank BCA',
-      Masuk: 1500000,
-      Keluar: '',
-      Status: 'Diposting',
-    });
-    expect(outRow).toMatchObject({
-      Sumber: 'Jurnal',
-      Tipe: 'Kas Keluar (Jurnal)',
-      Arah: 'Keluar',
-      Pihak: '',
-      Referensi: '',
-      Masuk: '',
-      Keluar: 750000,
-    });
-  });
-
-  it('exports a deposit refund in the column of its server direction', () => {
-    const [vendor, customer] = toExportRows([
-      row({ kind: 'VendorDepositRefund', direction: 'in', amount: 400000 }),
-      row({ kind: 'CustomerDepositRefund', direction: 'out', amount: 250000 }),
-    ]);
-    expect(vendor).toMatchObject({ Tipe: 'Refund Uang Muka Supplier', Arah: 'Masuk', Masuk: 400000, Keluar: '' });
-    expect(customer).toMatchObject({ Tipe: 'Refund Uang Muka Customer', Arah: 'Keluar', Masuk: '', Keluar: 250000 });
   });
 });
 

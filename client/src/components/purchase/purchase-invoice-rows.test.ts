@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   canEditFull,
   isPurchaseInvoiceOverdue,
-  toPurchaseInvoiceExportRows,
   toPurchaseInvoicePrefill,
   type PurchaseInvoiceRow,
 } from './purchase-invoice-rows';
@@ -39,51 +38,6 @@ describe('canEditFull', () => {
     expect(canEditFull(invoice())).toBe(true);
     expect(canEditFull(invoice({ outstanding: '1000000' }))).toBe(false);
     expect(canEditFull(invoice({ status: 'Cancelled' }))).toBe(false);
-  });
-});
-
-describe('toPurchaseInvoiceExportRows', () => {
-  it('counts neither a return nor a cancelled invoice as paid (UI audit finding 6)', () => {
-    const rows = toPurchaseInvoiceExportRows([
-      invoice({ status: 'PartiallyPaid', outstanding: '400000', returnedAmount: '600000' }),
-      invoice({ status: 'Cancelled', outstanding: '0' }),
-    ], NOW);
-    expect(rows.map((r) => [r['Sudah Dibayar'], r['Retur']])).toEqual([[500_000, 600_000], [0, 0]]);
-  });
-
-  it('writes one row per item with Indonesian status labels', () => {
-    const rows = toPurchaseInvoiceExportRows(
-      [
-        invoice({
-          outstanding: '500000',
-          status: 'PartiallyPaid',
-          items: [
-            { itemName: 'Gabah', quantity: '1000', rate: '1500', amount: '1500000', refaksi: '2', timbanganDiterima: '1000' },
-            { itemName: 'Ongkos bongkar', quantity: '1', rate: '0', amount: '0' },
-          ],
-        }),
-      ],
-      NOW,
-    );
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({
-      'Nomor Dokumen': 'PI-202610-0001',
-      Supplier: 'CV Tani Makmur',
-      'Nama Produk': 'Gabah',
-      Qty: 1000,
-      'Refaksi (Kg)': 2,
-      'Timbangan Truk (Kg)': '',
-      'Total Invoice': 1500000,
-      'Sudah Dibayar': 1000000,
-      'Sisa Tagihan': 500000,
-      Status: 'Dibayar Sebagian (Jatuh Tempo)',
-    });
-  });
-
-  it('keeps invoices without items as a single row', () => {
-    const rows = toPurchaseInvoiceExportRows([invoice({ status: 'Paid', outstanding: 0 })], NOW);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ 'Nama Produk': '', Qty: '', Status: 'Lunas' });
   });
 });
 

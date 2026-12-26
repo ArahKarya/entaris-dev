@@ -9,12 +9,10 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { AlertTriangle, CheckCircle2, Download, Eye, Plus, Receipt, Undo2, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
 import api from '@/lib/api';
-import { exportToExcel } from '@/lib/exportExcel';
-import { invoiceAmountPaid } from '@/lib/invoiceAmountPaid';
+import { downloadExcel } from '@/lib/exportExcel';
 import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
-import { getStatusLabel, statusOptions } from '@/lib/status';
+import { statusOptions } from '@/lib/status';
 import { can } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useListState } from '@/hooks/useListState';
@@ -29,7 +27,6 @@ import {
   RowActions,
   StatCard,
   StatusBadge,
-  fetchAllPages,
   listTableProps,
   type Paginated,
 } from '@/components/shared';
@@ -98,41 +95,6 @@ function isOverdue(inv: SalesInvoiceRow, now = new Date()): boolean {
   return !!inv.dueDate && new Date(inv.dueDate) < now && num(inv.outstanding) > 0;
 }
 
-function toExportRows(invoices: SalesInvoiceRow[], t: TFunction<'sales'>): Record<string, unknown>[] {
-  const c = (key: string) => t(`salesInvoicesPage.export.${key}` as 'salesInvoicesPage.export.date');
-  const now = new Date();
-  return invoices.flatMap((inv) => {
-    const totalPaid = invoiceAmountPaid(inv);
-    const status = getStatusLabel(inv.status, 'sales_invoice');
-    const statusLabel = isOverdue(inv, now) ? t('salesInvoicesPage.export.overdueStatus', { status }) : status;
-    const items: Array<SalesInvoiceItemRow | null> = inv.items && inv.items.length > 0 ? inv.items : [null];
-    return items.map((it) => ({
-      [c('date')]: formatDate(inv.date),
-      [c('documentNumber')]: inv.invoiceNumber,
-      [c('customer')]: inv.customer?.name ?? '',
-      [c('phone')]: inv.customer?.phone ?? '',
-      [c('dueDate')]: inv.dueDate ? formatDate(inv.dueDate) : '',
-      [c('itemType')]: it ? (it.itemType === 'service' ? t('salesInvoicesPage.export.service') : t('salesInvoicesPage.export.product')) : '',
-      [c('productName')]: it?.itemName ?? '',
-      [c('description')]: it?.description ?? '',
-      [c('qty')]: it ? num(it.quantity) : '',
-      [c('unit')]: it?.unit ?? '',
-      [c('unitPrice')]: it ? num(it.rate) : '',
-      [c('discountPct')]: it ? num(it.discount) : '',
-      [c('vatPct')]: it ? num(it.taxPct) : '',
-      [c('pphPct')]: it ? num(it.pphPct) : '',
-      [c('itemSubtotal')]: it ? num(it.amount) : '',
-      [c('invoiceTotal')]: num(inv.grandTotal),
-      [c('paid')]: totalPaid,
-      [c('returned')]: num(inv.returnedAmount),
-      [c('arAdjustment')]: num(inv.adjustedAmount),
-      [c('outstanding')]: num(inv.outstanding),
-      [c('status')]: statusLabel,
-      [c('notes')]: inv.notes ?? '',
-    }));
-  });
-}
-
 export const SalesInvoices = () => {
   const { t } = useTranslation('sales');
   const statusFilter = statusOptions(STATUS_FILTER_VALUES, 'sales_invoice');
@@ -191,10 +153,8 @@ export const SalesInvoices = () => {
     setExporting(true);
     try {
       const params = { ...list.filterParams, ...(list.params.sort ? { sort: list.params.sort } : {}) };
-      const { rows, truncated } = await fetchAllPages<SalesInvoiceRow>(ENDPOINT, params);
       const stamp = new Date().toISOString().slice(0, 10);
-      exportToExcel(toExportRows(rows, t), t('salesInvoicesPage.export.fileName', { stamp }));
-      if (truncated) toast.warning(t('salesInvoicesPage.export.truncated', { count: formatNumber(rows.length) }));
+      await downloadExcel(`${ENDPOINT}/export`, params, t('salesInvoicesPage.export.fileName', { stamp }));
     } catch {
       toast.error(t('salesInvoicesPage.export.failed'));
     } finally {

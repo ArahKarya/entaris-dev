@@ -22,6 +22,8 @@ import {
   summarizeParties,
   summarizePartyDashboard,
 } from '../services/partyList';
+import { sendExcel } from '../services/exports/excelFile';
+import { partyExport } from '../services/exports/listExports';
 
 const router = Router();
 
@@ -102,6 +104,18 @@ router.get('/', async (req, res) => {
   } catch (error) {
     logger.error({ error }, 'GET /parties error');
     return res.status(500).json({ error: 'Gagal mengambil data pihak.' });
+  }
+});
+
+// Excel file of every row matching the filters of the list, built here without a row limit (finding 73).
+router.get('/export', async (req, res) => {
+  try {
+    const query = req.query as Record<string, unknown>;
+    const built = buildPartyWhere(query);
+    if (!built.ok) return res.status(400).json({ error: built.error });
+    return await sendExcel(res, prisma, partyExport(built.where, partyOrderBy(parsePartySort(query.sort), built.type)));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /parties/export', 'Gagal mengekspor data.');
   }
 });
 

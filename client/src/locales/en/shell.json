@@ -269,8 +269,6 @@
     "description": "History of data changes and user activity in the app.",
     "exportExcel": "Export to Excel",
     "exportFailed": "Could not export the audit trail. Try again.",
-    "exportTruncated_one": "Export limited to the first {{formatted}} record. Narrow the filters.",
-    "exportTruncated_other": "Export limited to the first {{formatted}} records. Narrow the filters.",
     "summaryLabel": "Activity summary for the current filters",
     "totalActivity": "Total activity",
     "loginCount_one": "{{formatted}} sign-in",
@@ -293,16 +291,6 @@
       "ipAddress": "IP address"
     },
     "export": {
-      "time": "Time",
-      "user": "User",
-      "email": "Email",
-      "action": "Action",
-      "actionCode": "Action code",
-      "entity": "Entity",
-      "entityId": "Entity ID",
-      "ipAddress": "IP address",
-      "oldValues": "Old values",
-      "newValues": "New values",
       "fileName": "audit-trail"
     },
     "repairs": {

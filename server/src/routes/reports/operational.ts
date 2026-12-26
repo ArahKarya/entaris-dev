@@ -15,7 +15,13 @@ import { translateMessage } from '../../i18n/translateMessage';
 import { requestLanguage } from '../../middleware/responseLanguage';
 import { asOfBound, businessDayRange, businessToday, reportRange } from '../../utils/businessDate';
 import type { AgingSide } from '../../services/reports/agingAsOf';
-import { NO_PARTY_LABEL, inAgingSnapshot, openDocumentsNow, scheduleView } from '../../services/reports/agingViews';
+import {
+  NO_PARTY_LABEL, inAgingSnapshot, openDocumentsNow, parseScheduleQuery, scheduleDocuments, scheduleRow, scheduleView,
+} from '../../services/reports/agingViews';
+import { sendExcel } from '../../services/exports/excelFile';
+import { scheduleExport } from '../../services/exports/listExports';
+import { DEFAULT_LANGUAGE } from '../../utils/language';
+import { handleRouteError } from '../../utils/errors';
 
 const router = Router();
 
@@ -92,19 +98,36 @@ router.get('/production-cost-summary', async (req, res) => {
 
 // GET /api/reports/payable-schedule and /receivable-schedule — invoices open now (any date, stored
 // outstanding) by the day they age from (due date, else invoice date: the one age rule of
-// services/reports/agingAsOf.ts), aged on today.
-const schedule = (side: AgingSide, label: string, fallback: string) => async (_req: Request, res: Response) => {
+// services/reports/agingAsOf.ts), aged on today. Optional: search, partyId, status, startDate/endDate (due
+// day), sort, and page/limit; without page and limit every matching invoice.
+const answerSchedule = async (req: Request, res: Response, side: AgingSide, label: string, fallback: string) => {
   try {
+    const parsed = parseScheduleQuery(req.query);
+    if (!parsed.ok) return void res.status(400).json({ error: parsed.error });
     const docs = await openDocumentsNow(prisma, businessToday(), [side]);
-    res.json(scheduleView(docs, side));
+    res.json(scheduleView(docs, side, parsed.query));
   } catch (error) {
     logger.error({ error }, `GET /reports/${label} error`);
     res.status(500).json({ error: fallback });
   }
 };
 
-router.get('/payable-schedule', schedule('PAYABLE', 'payable-schedule', 'Gagal mengambil jadwal hutang.'));
-router.get('/receivable-schedule', schedule('RECEIVABLE', 'receivable-schedule', 'Gagal mengambil jadwal piutang.'));
+// The same invoices as an Excel file.
+const answerScheduleFile = async (req: Request, res: Response, side: AgingSide, label: string) => {
+  try {
+    const parsed = parseScheduleQuery(req.query);
+    if (!parsed.ok) return void res.status(400).json({ error: parsed.error });
+    const docs = scheduleDocuments(await openDocumentsNow(prisma, businessToday(), [side]), parsed.query);
+    await sendExcel(res, prisma, scheduleExport(docs.map(scheduleRow), side, requestLanguage(req) ?? DEFAULT_LANGUAGE));
+  } catch (error) {
+    handleRouteError(res, error, `GET /reports/${label}/export`, 'Gagal mengekspor data.');
+  }
+};
+
+router.get('/payable-schedule/export', (req, res) => answerScheduleFile(req, res, 'PAYABLE', 'payable-schedule'));
+router.get('/receivable-schedule/export', (req, res) => answerScheduleFile(req, res, 'RECEIVABLE', 'receivable-schedule'));
+router.get('/payable-schedule', (req, res) => answerSchedule(req, res, 'PAYABLE', 'payable-schedule', 'Gagal mengambil jadwal hutang.'));
+router.get('/receivable-schedule', (req, res) => answerSchedule(req, res, 'RECEIVABLE', 'receivable-schedule', 'Gagal mengambil jadwal piutang.'));
 
 // GET /api/reports/daily — consolidated daily activity report. The finance blocks (cash, receivables,
 // payables, deposits) are as of the end of the report day from the ledger (services/reports/

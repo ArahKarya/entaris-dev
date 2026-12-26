@@ -1,0 +1,159 @@
+/**
+ * Excel exports the server builds from its own query (UI audit finding 73): every matching row in the
+ * order of the list, however many pages it takes, and what each column holds.
+ */
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import ExcelJS from 'exceljs';
+import { PrismaClient, Prisma } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import paymentsRouter from '../../routes/payments';
+import salesRouter from '../../routes/sales';
+import purchaseRouter from '../../routes/purchase';
+import quotationsRouter from '../../routes/quotations';
+import partiesRouter from '../../routes/parties';
+import itemsRouter from '../../routes/inventory/items';
+import auditRouter from '../../routes/audit';
+import reportsRouter from '../../routes/reports';
+import { cashLedgerExport, purchaseInvoiceExport, salesInvoiceExport } from '../../services/exports/listExports';
+import { ledgerBookExport } from '../../services/exports/ledgerBookExport';
+import { offsetPages, type ExcelExport, type Row } from '../../services/exports/excelFile';
+import { cashLedgerPage } from '../../services/paymentList';
+import { systemAccounts } from '../../services/systemAccounts';
+import { ledgerLines } from '../../services/ledger/ledgerQueries';
+import { createPaymentFlowWorld, pay, purchaseInvoice, receive, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
+
+const hasDb = !!process.env.DATABASE_URL;
+const d = hasDb ? describe : describe.skip;
+type Tx = Prisma.TransactionClient;
+const Y = 2413;
+
+let prisma: PrismaClient;
+let pool: Pool;
+let server: http.Server;
+let base: string;
+
+beforeAll(async () => {
+  if (!hasDb) return;
+  pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  prisma = new PrismaClient({ adapter: new PrismaPg(pool as never) });
+  const app = express();
+  app.use('/payments', paymentsRouter).use('/sales/invoices', salesRouter).use('/purchase/invoices', purchaseRouter).use('/quotations', quotationsRouter)
+    .use('/parties', partiesRouter).use('/items', itemsRouter).use('/audit', auditRouter).use('/reports', reportsRouter);
+  server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  systemAccounts.invalidateCache();
+  if (server) await new Promise((resolve) => server.close(resolve));
+  if (prisma) await prisma.$disconnect();
+  if (pool) await pool.end();
+});
+
+class RollbackSentinel extends Error {}
+
+async function inRollback(fn: (tx: Tx, w: PaymentFlowWorld) => Promise<void>) {
+  try {
+    await prisma.$transaction(async (tx) => {
+      systemAccounts.invalidateCache();
+      await fn(tx, await createPaymentFlowWorld(tx, Y));
+      throw new RollbackSentinel();
+    }, { timeout: 120_000 });
+  } catch (e) {
+    if (!(e instanceof RollbackSentinel)) throw e;
+  } finally {
+    systemAccounts.invalidateCache();
+  }
+}
+
+async function records(tx: Tx, spec: ExcelExport): Promise<Record<string, Row[number]>[]> {
+  const rows: Row[] = [];
+  for await (const page of spec.rows(tx)) rows.push(...page);
+  return rows.map((row) => {
+    expect(row).toHaveLength(spec.headers.length);
+    return Object.fromEntries(spec.headers.map((h, i) => [h, row[i]]));
+  });
+}
+
+d('list exports', () => {
+  it('invoices: paid is what was paid, not a return or a cancellation (finding 6)', async () => {
+    await inRollback(async (tx, w) => {
+      const si = await salesInvoice(tx, w, { day: `${Y}-03-05`, amount: 1_000 });
+      await receive(tx, w, { day: `${Y}-03-06`, amount: 400 });
+      const cancelled = await salesInvoice(tx, w, { day: `${Y}-03-07`, amount: 700, partyId: w.customerB.id });
+      await tx.salesInvoice.update({ where: { id: cancelled.id }, data: { status: 'Cancelled', outstanding: 0 } });
+      const where = { partyId: { in: [w.customerA.id, w.customerB.id] } };
+      const sales = await records(tx, salesInvoiceExport(where, [{ date: 'asc' }, { id: 'asc' }], 'id'));
+      expect(sales).toMatchObject([
+        { Tanggal: `05 Mar ${Y}`, 'Nomor Dokumen': si.invoiceNumber, 'Nama Produk': 'IT-PY jasa', Qty: 1, 'Total Invoice': 1_000, 'Sudah Dibayar': 400, 'Sisa Tagihan': 600, Status: 'Dibayar Sebagian' },
+        { 'Total Invoice': 700, 'Sudah Dibayar': 0, 'Sisa Tagihan': 0 },
+      ]);
+
+      await purchaseInvoice(tx, w, { day: `${Y}-03-05`, amount: 900 });
+      await pay(tx, w, { day: `${Y}-03-06`, amount: 900 });
+      const bought = await records(tx, purchaseInvoiceExport({ partyId: w.supplierA.id }, [{ date: 'asc' }, { id: 'asc' }], 'en'));
+      expect(Object.values(bought[0])).toEqual(expect.arrayContaining([900, 'Paid', 'IT-PY jasa', w.supplierA.name]));
+    });
+  }, 120_000);
+
+  it('cash ledger: the same rows in small pages as in one, each amount in its own column', async () => {
+    await inRollback(async (tx, w) => {
+      await salesInvoice(tx, w, { day: `${Y}-03-01`, amount: 1_000 });
+      for (let i = 1; i <= 7; i += 1) await receive(tx, w, { day: `${Y}-03-05`, amount: i });
+      const filter = { partyId: w.customerA.id } as never;
+      const sort = { field: 'date', dir: 'desc' } as const;
+      const whole = await cashLedgerPage(tx, filter, sort, { skip: 0, take: 100 });
+      const paged: string[] = [];
+      for await (const page of offsetPages((skip, take) => cashLedgerPage(tx, filter, sort, { skip, take }), 2)) paged.push(...page.map((r) => r.id));
+      expect(paged).toEqual(whole.map((r) => r.id));
+      const rows = await records(tx, cashLedgerExport(filter, sort, 'id'));
+      expect(rows.map((r) => Number(r.Masuk)).sort()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      expect(rows.every((r) => r.Keluar === '' && r.Pihak === w.customerA.name && r.Arah === 'Masuk')).toBe(true);
+    });
+  }, 120_000);
+
+  it('ledger book: per account opening, lines with running balance, total; searched like the page', async () => {
+    await inRollback(async (tx, w) => {
+      await salesInvoice(tx, w, { day: `${Y}-02-01`, amount: 1_000 });
+      await receive(tx, w, { day: `${Y}-02-02`, amount: 300 });
+      await receive(tx, w, { day: `${Y}-03-02`, amount: 200 });
+      const cash = await tx.account.findUniqueOrThrow({ where: { id: w.accounts.cash.id } });
+      const range = { start: `${Y}-03-01`, end: `${Y}-03-31` };
+      const expected = await ledgerLines(tx, cash, range, { limit: 100 });
+      const rows = (await records(tx, ledgerBookExport(range, cash.accountNumber, 'id'))).filter((r) => Object.values(r)[0] === cash.accountNumber);
+      const balance = (r: Record<string, Row[number]>) => Object.values(r).at(-1);
+      expect(rows).toHaveLength(expected.lines.length + 2);
+      expect([balance(rows[0]), balance(rows[1]), balance(rows[2])]).toEqual([
+        expected.opening.toNumber(), expected.lines[0].balance.toNumber(), expected.closing.toNumber(),
+      ]);
+      expect(Object.values(rows[1])[2]).toBe(`02/03/${Y}`);
+    });
+  }, 120_000);
+
+  it('the routes answer an Excel file with headers in the language of the user', async () => {
+    const paths = [
+      '/payments/ledger/export', '/sales/invoices/export', '/purchase/invoices/export', '/quotations/export', '/parties/export', '/items/export',
+      '/audit/export', '/reports/ledger-book/export', '/reports/receivable-schedule/export', '/reports/payable-schedule/export',
+    ];
+    for (const path of paths) {
+      const r = await fetch(`${base}${path}`, { headers: { 'X-Entaris-Lang': 'en' } });
+      expect(r.status, path).toBe(200);
+      expect(r.headers.get('content-type'), path).toContain('spreadsheetml');
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(await r.arrayBuffer());
+      expect(wb.worksheets[0].getRow(1).cellCount, path).toBeGreaterThan(5);
+      if (path.startsWith('/payments')) expect(wb.worksheets[0].getRow(1).values).toContain('Date');
+    }
+  }, 120_000);
+
+  it('a filter the list refuses is refused here too', async () => {
+    const r = await fetch(`${base}/payments/ledger/export?startDate=x`);
+    expect(r.status).toBe(400);
+    expect(await r.json()).toHaveProperty('error');
+  });
+});

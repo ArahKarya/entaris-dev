@@ -269,8 +269,6 @@
     "description": "Riwayat perubahan data dan aktivitas pengguna di aplikasi.",
     "exportExcel": "Ekspor Excel",
     "exportFailed": "Gagal mengekspor jejak audit. Coba lagi.",
-    "exportTruncated_one": "Ekspor dibatasi {{formatted}} catatan pertama. Persempit filter.",
-    "exportTruncated_other": "Ekspor dibatasi {{formatted}} catatan pertama. Persempit filter.",
     "summaryLabel": "Ringkasan aktivitas sesuai filter",
     "totalActivity": "Jumlah Aktivitas",
     "loginCount_one": "{{formatted}} kali masuk",
@@ -293,16 +291,6 @@
       "ipAddress": "Alamat IP"
     },
     "export": {
-      "time": "Waktu",
-      "user": "Pengguna",
-      "email": "Email",
-      "action": "Aksi",
-      "actionCode": "Kode Aksi",
-      "entity": "Entitas",
-      "entityId": "ID Entitas",
-      "ipAddress": "Alamat IP",
-      "oldValues": "Nilai Lama",
-      "newValues": "Nilai Baru",
       "fileName": "jejak-audit"
     },
     "repairs": {

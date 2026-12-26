@@ -103,37 +103,6 @@
     "landedCostNeedsReceipt": "Without goods receipt lines on this Invoice, landed cost is spread over the goods receipts you choose (any Supplier). Otherwise, choose an account.",
     "landedSpread": "Landed cost: spread over the goods receipt lines by tax base, without an account of its own."
   },
-  "invoiceExport": {
-    "overdueStatus": "{{status}} (Overdue)",
-    "columns": {
-      "date": "Date",
-      "documentNumber": "Document No.",
-      "supplier": "Supplier",
-      "phone": "Phone",
-      "dueDate": "Due Date",
-      "productName": "Product Name",
-      "description": "Description",
-      "qty": "Qty",
-      "unit": "Unit",
-      "unitPrice": "Unit Price",
-      "discountPct": "Discount (%)",
-      "vatPct": "VAT (%)",
-      "pphPct": "PPh (%)",
-      "itemDeduction": "Item Deduction",
-      "itemSubtotal": "Item Subtotal",
-      "quality": "Quality",
-      "refraction": "Refraction (Kg)",
-      "truckWeight": "Truck Weight (Kg)",
-      "receivedWeight": "Received Weight (Kg)",
-      "vehicleNo": "Vehicle No.",
-      "invoiceTotal": "Invoice Total",
-      "paid": "Paid",
-      "returned": "Returned",
-      "outstanding": "Outstanding",
-      "status": "Status",
-      "notes": "Notes"
-    }
-  },
   "refundDeposit": {
     "toastDone": "Supplier deposit settled.",
     "errorFailed": "Could not process the refund/offset.",
@@ -631,7 +600,6 @@
     "toastRecreate": "Invoice {{number}} cancelled. Edit it and save again.",
     "errorCancel": "Could not cancel the invoice.",
     "exportFileName": "purchase-invoices-{{date}}",
-    "exportTruncated": "Export limited to the first {{count}} invoices. Narrow the filter.",
     "exportFailed": "Could not export the invoices. Try again.",
     "columns": {
       "number": "Number",

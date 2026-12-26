@@ -2,10 +2,8 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search, X } from 'lucide-react';
-import { format } from 'date-fns';
-import { toast } from 'sonner';
 import api from '@/lib/api';
-import { exportToExcel } from '@/lib/exportExcel';
+import { downloadExcel } from '@/lib/exportExcel';
 import { formatNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,20 +11,8 @@ import { Label } from '@/components/ui/label';
 import { EmptyState } from '@/components/shared';
 import { ExportMenu, ReportFilters, ReportNotice, ReportPage, ReportState, periodLabel, useReportRange } from '@/components/report-kit';
 import { LedgerAccountCard, type AccountLedger, type LedgerBookResponse } from '@/components/reports/LedgerAccountCard';
-import { fetchRemainingLines } from '@/components/reports/ledgerPaging';
 
 const PAGE_SIZE = 200;
-/** POST /reports/export refuses more rows than this. */
-const EXCEL_MAX_ROWS = 50_000;
-/**
- * The server reads request bodies up to 5 MB (express.json limit), so the rows posted to
- * POST /reports/export stay below this many bytes of JSON, with headroom for the envelope.
- */
-const EXCEL_MAX_BYTES = 4_500_000;
-const MB = 1_000_000;
-const utf8 = new TextEncoder();
-/** Bytes of one array element in the posted JSON (its text plus the separating comma). */
-const jsonBytes = (value: unknown): number => utf8.encode(JSON.stringify(value)).length + 1;
 const ALL_HISTORY = { startDate: '', endDate: '' };
 
 const LedgerBook: React.FC = () => {
@@ -112,58 +98,13 @@ const LedgerBook: React.FC = () => {
 
   // The export holds every line: a truncated account's further pages are read through ledger-detail
   // (cursor loop) until the export would pass the row or body-size limit of POST /reports/export.
-  const handleExportExcel = async () => {
-    const h = {
-      number: t('reportsShared.accountNumber'),
-      name: t('reportsShared.accountName'),
-      date: t('reportsShared.date'),
-      description: t('reportsShared.description'),
-      debit: t('reportsShared.debitRp'),
-      credit: t('reportsShared.creditRp'),
-      balance: t('reportsShared.balanceRp'),
+  const handleExportExcel = () => {
+    const params = {
+      ...(startDate && { startDate }),
+      ...(endDate && { endDate }),
+      ...(searchTerm.trim() && { search: searchTerm.trim() }),
     };
-    type Cell = string | number;
-    const row = (number: Cell, name: Cell, date: Cell, description: Cell, debit: Cell, credit: Cell, balance: Cell) => ({
-      [h.number]: number,
-      [h.name]: name,
-      [h.date]: date,
-      [h.description]: description,
-      [h.debit]: debit,
-      [h.credit]: credit,
-      [h.balance]: balance,
-    });
-    const tooMany = (): void => {
-      toast.error(t('ledgerBook.excel.tooMany', { max: formatNumber(EXCEL_MAX_ROWS), mb: formatNumber(EXCEL_MAX_BYTES / MB, { maxDecimals: 1 }) }));
-    };
-    // No row is smaller than its keys, so this bounds how many more rows the byte limit leaves.
-    const minRowBytes = jsonBytes(row('', '', '', '', '', '', ''));
-    const rows: Record<string, Cell>[] = [];
-    let bytes = 0;
-    for (const account of filtered) {
-      const { accountNumber: no, accountName: name } = account;
-      // Opening, first page, total and a blank separator, plus the further pages below.
-      const rowsLeft = Math.min(EXCEL_MAX_ROWS - rows.length, Math.floor((EXCEL_MAX_BYTES - bytes) / minRowBytes));
-      const budget = rowsLeft - account.entries.length - 3;
-      const rest = budget < 0 ? null : await fetchRemainingLines(account, { startDate, endDate }, budget);
-      if (!rest) {
-        tooMany();
-        return;
-      }
-      const accountRows = [
-        row(no, name, '', t('ledgerBook.excel.openingMarker'), '', '', account.openingBalance),
-        ...[...account.entries, ...rest].map((entry) =>
-          row(no, name, format(new Date(entry.date), 'dd/MM/yyyy'), entry.description || '', entry.debit || '', entry.credit || '', entry.runningBalance)),
-        row(no, name, '', t('ledgerBook.excel.totalMarker'), account.totalDebit, account.totalCredit, account.closingBalance),
-        row('', '', '', '', '', '', ''),
-      ];
-      bytes = accountRows.reduce((sum, r) => sum + jsonBytes(r), bytes);
-      if (bytes > EXCEL_MAX_BYTES) {
-        tooMany();
-        return;
-      }
-      for (const r of accountRows) rows.push(r);
-    }
-    await exportToExcel(rows, `Buku-Besar-${startDate}-sd-${endDate}`);
+    return downloadExcel('/reports/ledger-book/export', params, `Buku-Besar-${startDate}-sd-${endDate}`);
   };
 
   const period = startDate && endDate ? periodLabel({ startDate, endDate }) : t('kit.filters.allHistory');

@@ -7,6 +7,7 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { translateMessage } from '../../i18n/translateMessage';
 import { DEFAULT_LANGUAGE, type Language } from '../../utils/language';
 import { businessDayOf } from '../../utils/businessDate';
+import { firstString, parseDateParam, parseListPaging, parseSort, type ListPaging, type SortSpec } from '../../utils/listQuery';
 import {
   AGING_BUCKETS, documentAge, type AgingBuckets, type AgingDocument, type AgingReport, type AgingSide,
 } from './agingAsOf';
@@ -200,29 +201,102 @@ export function upcomingDueView(docs: readonly OpenDocument[], horizon: number, 
     }));
 }
 
+export const SCHEDULE_STATUSES = ['overdue', 'due_soon', 'on_track'] as const;
+export type ScheduleStatus = (typeof SCHEDULE_STATUSES)[number];
+
 /** Schedule status from the days left to the age day: overdue, due within 7 days, or on track. */
-const scheduleStatus = (daysUntilDue: number) => (daysUntilDue < 0 ? 'overdue' : daysUntilDue <= 7 ? 'due_soon' : 'on_track');
+const scheduleStatus = (daysUntilDue: number): ScheduleStatus => (daysUntilDue < 0 ? 'overdue' : daysUntilDue <= 7 ? 'due_soon' : 'on_track');
+
+export const SCHEDULE_SORT_FIELDS = ['dueDate', 'invoiceNumber', 'party', 'date', 'outstanding'] as const;
+export type ScheduleSortField = (typeof SCHEDULE_SORT_FIELDS)[number];
+
+export interface ScheduleQuery {
+  /** Part of the invoice number or the party name. */
+  search?: string;
+  partyId?: string;
+  status?: ScheduleStatus;
+  /** Bounds of the day an invoice ages from: its due day, else its own day. */
+  startDate?: string;
+  endDate?: string;
+  sort: SortSpec<ScheduleSortField>;
+  /** Null: every matching invoice. */
+  paging: ListPaging | null;
+}
+
+const EVERY_INVOICE: ScheduleQuery = { sort: { field: 'dueDate', dir: 'asc' }, paging: null };
+
+/** The query of a schedule; without `page` and `limit` it answers every matching invoice. */
+export function parseScheduleQuery(query: Record<string, unknown>): { ok: true; query: ScheduleQuery } | { ok: false; error: string } {
+  const status = firstString(query.status);
+  if (status && !(SCHEDULE_STATUSES as readonly string[]).includes(status)) return { ok: false, error: 'Status jadwal tidak dikenal.' };
+  const [startDate, endDate] = [parseDateParam(query.startDate), parseDateParam(query.endDate)];
+  if (startDate === null || endDate === null) return { ok: false, error: 'Format tanggal harus YYYY-MM-DD.' };
+  const paged = firstString(query.page) !== undefined || firstString(query.limit) !== undefined;
+  return {
+    ok: true,
+    query: {
+      search: firstString(query.search), partyId: firstString(query.partyId), status: status as ScheduleStatus | undefined, startDate, endDate,
+      sort: parseSort(query.sort, SCHEDULE_SORT_FIELDS, EVERY_INVOICE.sort),
+      paging: paged ? parseListPaging(query, { defaultLimit: 25, maxLimit: 500 }) : null,
+    },
+  };
+}
+
+const SCHEDULE_ORDER: Readonly<Record<ScheduleSortField, (a: OpenDocument, b: OpenDocument) => number>> = {
+  dueDate: (a, b) => a.age.from.localeCompare(b.age.from),
+  invoiceNumber: (a, b) => a.number.localeCompare(b.number),
+  party: (a, b) => a.partyName.localeCompare(b.partyName, 'id-ID'),
+  date: (a, b) => a.day.localeCompare(b.day),
+  outstanding: (a, b) => a.outstanding.cmp(b.outstanding),
+};
+
+/** The open invoices a schedule query matches, in its order; equal ones by number. */
+export function scheduleDocuments(docs: readonly OpenDocument[], query: ScheduleQuery = EVERY_INVOICE): OpenDocument[] {
+  const { partyId, status, startDate, endDate, sort } = query;
+  const search = query.search?.toLowerCase();
+  const sign = sort.dir === 'desc' ? -1 : 1;
+  return docs
+    .filter((d) => (!search || d.number.toLowerCase().includes(search) || d.partyName.toLowerCase().includes(search))
+      && (!partyId || d.partyId === partyId) && (!status || scheduleStatus(daysLeft(d)) === status)
+      && (!startDate || d.age.from >= startDate) && (!endDate || d.age.from <= endDate))
+    .sort((a, b) => sign * SCHEDULE_ORDER[sort.field](a, b) || a.number.localeCompare(b.number));
+}
+
+export interface ScheduleRow {
+  id: string;
+  invoiceNumber: string;
+  partyName: string;
+  partyId: string;
+  date: Day;
+  dueDate: Day | null;
+  grandTotal: number;
+  outstanding: number;
+  daysUntilDue: number;
+  status: ScheduleStatus;
+}
+
+/** The answer names the party by side: customerName/customerId or supplierName/supplierId. */
+type ScheduleInvoice = Omit<ScheduleRow, 'partyName' | 'partyId'>
+  & Partial<Record<'customerName' | 'customerId' | 'supplierName' | 'supplierId', string>>;
+
+export const scheduleRow = (d: OpenDocument): ScheduleRow => ({
+  id: d.id, invoiceNumber: d.number, partyName: d.partyName, partyId: d.partyId, date: d.day, dueDate: d.dueDay,
+  grandTotal: d.grandTotal.toNumber(), outstanding: d.outstanding.toNumber(), daysUntilDue: daysLeft(d), status: scheduleStatus(daysLeft(d)),
+});
 
 /**
  * GET /reports/receivable-schedule and /payable-schedule body. `daysUntilDue` counts to the due day,
  * else to the invoice day, so an invoice without a due date is overdue from the day after its date.
+ * The summary covers every invoice the query matches, also those on other pages.
  */
-export function scheduleView(docs: readonly OpenDocument[], side: AgingSide) {
+export function scheduleView(open: readonly OpenDocument[], side: AgingSide, query: ScheduleQuery = EVERY_INVOICE) {
   const party = side === 'RECEIVABLE' ? 'customer' : 'supplier';
-  const invoices = [...docs]
-    .sort((a, b) => a.age.from.localeCompare(b.age.from) || a.number.localeCompare(b.number))
-    .map((d) => ({
-      id: d.id,
-      invoiceNumber: d.number,
-      [`${party}Name`]: d.partyName,
-      [`${party}Id`]: d.partyId,
-      date: d.day,
-      dueDate: d.dueDay,
-      grandTotal: d.grandTotal.toNumber(),
-      outstanding: d.outstanding.toNumber(),
-      daysUntilDue: daysLeft(d),
-      status: scheduleStatus(daysLeft(d)),
-    }));
+  const docs = scheduleDocuments(open, query);
+  const { paging } = query;
+  const invoices = (paging ? docs.slice(paging.skip, paging.skip + paging.limit) : docs).map((d): ScheduleInvoice => {
+    const { partyName, partyId, ...row } = scheduleRow(d);
+    return { ...row, [`${party}Name`]: partyName, [`${party}Id`]: partyId };
+  });
   const sum = (pick: (d: OpenDocument) => boolean) => docs.filter(pick).reduce((s, d) => s.add(d.outstanding), ZERO).toNumber();
   return {
     invoices,
@@ -230,8 +304,9 @@ export function scheduleView(docs: readonly OpenDocument[], side: AgingSide) {
       totalOutstanding: sum(() => true),
       overdueAmount: sum((d) => scheduleStatus(daysLeft(d)) === 'overdue'),
       dueSoonAmount: sum((d) => scheduleStatus(daysLeft(d)) === 'due_soon'),
-      totalInvoices: invoices.length,
+      totalInvoices: docs.length,
     },
+    ...(paging && { total: docs.length, page: paging.page, limit: paging.limit }),
   };
 }
 

@@ -114,6 +114,10 @@ import {
   saveSettlementDraftInTx,
   submitSettlementInTx,
 } from '../services/paymentRequestSettlementService';
+import { sendExcel } from '../services/exports/excelFile';
+import { paymentRequestExport } from '../services/exports/listExports';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { DEFAULT_LANGUAGE } from '../utils/language';
 
 const router = Router();
 
@@ -271,6 +275,22 @@ router.get('/', async (req: AuthRequest, res) => {
     return res.json({ data, total, page, limit });
   } catch (error) {
     return fail(res, error, 'GET /payment-requests', 'Gagal mengambil daftar pengajuan.');
+  }
+});
+
+// Excel file of every row matching the filters of the list, built here without a row limit (finding 73).
+router.get('/export', async (req: AuthRequest, res) => {
+  try {
+    const requested = parseScope(req.query.scope);
+    const scope = scopeWhere(requested, await viewerOf(req));
+    if (!scope) return res.status(403).json({ error: 'Akses ditolak: Tidak memiliki izin.' });
+    const query = req.query as Record<string, unknown>;
+    const built = buildPaymentRequestWhere(query, scope);
+    if (!built.ok) return res.status(400).json({ error: built.error });
+    const sort = parseSort(query.sort, PAYMENT_REQUEST_SORT_FIELDS, DEFAULT_PAYMENT_REQUEST_SORT);
+    return await sendExcel(res, prisma, paymentRequestExport(built.where, paymentRequestOrderBy(sort), requested === 'advances', requestLanguage(req) ?? DEFAULT_LANGUAGE));
+  } catch (error) {
+    return fail(res, error, 'GET /payment-requests/export', 'Gagal mengekspor data.');
   }
 });
 

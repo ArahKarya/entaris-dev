@@ -10,7 +10,7 @@ import { AlertTriangle, CheckCircle2, Download, Eye, PencilLine, Plus, Receipt, 
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
-import { exportToExcel } from '@/lib/exportExcel';
+import { downloadExcel } from '@/lib/exportExcel';
 import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
 import { can, cap } from '@/lib/permissions';
@@ -29,7 +29,6 @@ import {
   RowActions,
   StatCard,
   StatusBadge,
-  fetchAllPages,
   listTableProps,
   type Paginated,
 } from '@/components/shared';
@@ -37,7 +36,6 @@ import {
   canEditFull,
   isPurchaseInvoiceOverdue,
   num,
-  toPurchaseInvoiceExportRows,
   toPurchaseInvoicePrefill,
   type PrefillSource,
   type PurchaseInvoicePrefill,
@@ -155,10 +153,8 @@ export const PurchaseInvoices = () => {
     setExporting(true);
     try {
       const params = { ...list.filterParams, ...(list.params.sort ? { sort: list.params.sort } : {}) };
-      const { rows, truncated } = await fetchAllPages<PurchaseInvoiceRow>(ENDPOINT, params);
       const stamp = new Date().toISOString().slice(0, 10);
-      exportToExcel(toPurchaseInvoiceExportRows(rows), t('invoiceList.exportFileName', { date: stamp }));
-      if (truncated) toast.warning(t('invoiceList.exportTruncated', { count: formatNumber(rows.length) }));
+      await downloadExcel(`${ENDPOINT}/export`, params, t('invoiceList.exportFileName', { date: stamp }));
     } catch {
       toast.error(t('invoiceList.exportFailed'));
     } finally {

@@ -287,33 +287,7 @@
   },
   "salesInvoicesPage": {
     "export": {
-      "date": "Date",
-      "documentNumber": "Document number",
-      "customer": "Customer",
-      "phone": "Phone",
-      "dueDate": "Due date",
-      "itemType": "Item type",
-      "productName": "Product name",
-      "description": "Description",
-      "qty": "Qty",
-      "unit": "Unit",
-      "unitPrice": "Unit price",
-      "discountPct": "Discount (%)",
-      "vatPct": "VAT (%)",
-      "pphPct": "Income tax (%)",
-      "itemSubtotal": "Item subtotal",
-      "invoiceTotal": "Invoice total",
-      "paid": "Paid",
-      "returned": "Returned",
-      "arAdjustment": "Receivable Adjustment",
-      "outstanding": "Outstanding",
-      "status": "Status",
-      "notes": "Notes",
-      "service": "Service",
-      "product": "Product",
-      "overdueStatus": "{{status}} (overdue)",
       "fileName": "sales-invoices-{{stamp}}",
-      "truncated": "Export is limited to the first {{count}} invoices. Narrow the filter.",
       "failed": "Could not export invoices. Try again."
     },
     "columns": {
@@ -1431,25 +1405,7 @@
   },
   "quotationsPage": {
     "export": {
-      "number": "Quotation No.",
-      "date": "Date",
-      "validUntil": "Valid until",
-      "customer": "Customer",
-      "status": "Status",
-      "productName": "Product name",
-      "qty": "Qty",
-      "unit": "Unit",
-      "unitPrice": "Unit price",
-      "discountPct": "Discount (%)",
-      "vatPct": "VAT (%)",
-      "pphPct": "Income tax (PPh) (%)",
-      "itemSubtotal": "Item subtotal",
-      "grandTotal": "Quotation grand total",
-      "salesInvoice": "Sales Invoice",
-      "notes": "Notes",
       "fileName": "quotations",
-      "truncated_one": "Export limited to the first {{formatted}} quotation. Narrow the filters.",
-      "truncated_other": "Export limited to the first {{formatted}} quotations. Narrow the filters.",
       "failed": "Could not export quotations. Try again."
     },
     "fromInquiryNote": "[From inquiry {{number}}]",
@@ -1693,7 +1649,6 @@
     },
     "export": {
       "fileName": "customers-suppliers",
-      "truncated": "Export limited to the first {{total}} partners. Narrow the filters.",
       "failed": "Could not export partners. Try again."
     },
     "columns": {

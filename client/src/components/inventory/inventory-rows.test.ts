@@ -12,7 +12,6 @@ import {
   movementValueText,
   referenceTypeLabel,
   splitRunLines,
-  toItemExportRows,
 } from './inventory-rows';
 
 describe('itemStockStatus', () => {
@@ -116,13 +115,5 @@ describe('helpers', () => {
     });
     expect(inputs.map((l) => l.id)).toEqual(['1']);
     expect(outputs.map((l) => l.id)).toEqual(['2', '3']);
-  });
-
-  it('keeps the import-template export shape', () => {
-    expect(
-      toItemExportRows([{ id: 'x', code: 'A', name: 'B', unit: 'Kg', currentStock: '5', minimumStock: '1', isActive: true }]),
-    ).toEqual([
-      { code: 'A', name: 'B', unit: 'Kg', category: '', description: '', currentStock: 5, minimumStock: 1, openingQty: '', openingPrice: '' },
-    ]);
   });
 });

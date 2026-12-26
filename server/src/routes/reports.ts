@@ -24,6 +24,10 @@ import { asOfBound, businessToday, reportRange } from '../utils/businessDate';
 import { agingAsOf } from '../services/reports/agingAsOf';
 import { agingReportView, agingSideOf, inAgingSnapshot } from '../services/reports/agingViews';
 import { requestLanguage } from '../middleware/responseLanguage';
+import { DEFAULT_LANGUAGE } from '../utils/language';
+import { firstString } from '../utils/listQuery';
+import { sendExcel } from '../services/exports/excelFile';
+import { ledgerBookExport } from '../services/exports/ledgerBookExport';
 import operationalRouter from './reports/operational';
 import purchasingReportRouter from './reports/purchasing';
 
@@ -157,6 +161,20 @@ router.get('/ledger-book', async (req, res) => {
     return res.json(book);
   } catch (error) {
     return handleRouteError(res, error, 'GET /reports/ledger-book', 'Gagal mengambil data buku besar.');
+  }
+});
+
+// GET /api/reports/ledger-book/export — the whole ledger book over the range as an Excel file, without a
+// row limit (finding 73). `search` = part of an account name or number, as on the page.
+router.get('/ledger-book/export', async (req, res) => {
+  const parsed = reportRange(req.query, {});
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+
+  try {
+    const range = { start: parsed.startDay, end: parsed.endDay };
+    return await sendExcel(res, prisma, ledgerBookExport(range, firstString(req.query.search) ?? '', requestLanguage(req) ?? DEFAULT_LANGUAGE));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /reports/ledger-book/export', 'Gagal mengekspor data.');
   }
 });
 

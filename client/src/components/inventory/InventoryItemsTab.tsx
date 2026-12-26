@@ -10,7 +10,7 @@ import { AlertTriangle, Boxes, Download, History, NotebookTabs, PackageX, Pencil
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
-import { exportToExcel } from '@/lib/exportExcel';
+import { downloadExcel } from '@/lib/exportExcel';
 import { formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { can } from '@/lib/permissions';
 import { statusOptions } from '@/lib/status';
@@ -24,7 +24,6 @@ import {
   RowActions,
   StatCard,
   StatusBadge,
-  fetchAllPages,
   listTableProps,
   type Paginated,
 } from '@/components/shared';
@@ -35,7 +34,6 @@ import {
   ITEM_FILTER_KEYS,
   formatQty,
   itemStockStatus,
-  toItemExportRows,
   type InventoryItemRow,
   type InventoryItemSummary,
 } from './inventory-rows';
@@ -92,10 +90,7 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
     setExporting(true);
     try {
       const params = { ...list.filterParams, sort: list.params.sort ?? '-currentStock' };
-      // The endpoint caps a page at 200 rows.
-      const { rows, truncated } = await fetchAllPages<InventoryItemRow>(ENDPOINT, params, { pageSize: 200 });
-      exportToExcel(toItemExportRows(rows), 'master-item');
-      if (truncated) toast.warning(t('inventoryItemsTab.exportTruncated', { n: formatNumber(rows.length) }));
+      await downloadExcel(`${ENDPOINT}/export`, params, 'master-item');
     } catch {
       toast.error(t('inventoryItemsTab.exportFailed'));
     } finally {
