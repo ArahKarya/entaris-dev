@@ -96,7 +96,8 @@ export default function CustomerOverview() {
         <StatCard
           label={t('customer.stats.purchases')}
           icon={Receipt}
-          value={purchases.last12MonthsTotal != null ? formatRupiah(purchases.last12MonthsTotal) : t('customer.stats.hidden')}
+          value={purchases.last12MonthsTotal != null ? formatRupiah(purchases.last12MonthsTotal, { compact: true }) : t('customer.stats.hidden')}
+          valueTitle={purchases.last12MonthsTotal != null ? formatRupiah(purchases.last12MonthsTotal) : undefined}
           hint={t('customer.stats.purchasesHint', { count: purchases.last12MonthsCount })}
         />
         <StatCard
@@ -114,7 +115,8 @@ export default function CustomerOverview() {
         <StatCard
           label={t('customer.stats.receivable')}
           icon={Wallet}
-          value={party.outstandingAmount != null ? formatRupiah(party.outstandingAmount) : t('customer.stats.hidden')}
+          value={party.outstandingAmount != null ? formatRupiah(party.outstandingAmount, { compact: true }) : t('customer.stats.hidden')}
+          valueTitle={party.outstandingAmount != null ? formatRupiah(party.outstandingAmount) : undefined}
           hint={t('customer.stats.receivableHint')}
         />
       </section>
