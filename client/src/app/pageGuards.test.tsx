@@ -69,7 +69,7 @@ describe('payment request form', () => {
 });
 
 it('the stock count asks on leaving and before another warehouse empties the counts', async () => {
-  show(<StockOpnameCountForm breadcrumb={null} onBack={vi.fn()} onSuccess={vi.fn()} onDraft={vi.fn()} />);
+  show(<StockOpnameCountForm breadcrumb={null} canPost onBack={vi.fn()} onSuccess={vi.fn()} onDraft={vi.fn()} />);
   const count = await screen.findByLabelText('Stok aktual Gabah');
   fireEvent.change(count, { target: { value: '90' } });
   fireEvent.click(screen.getAllByRole('combobox')[0]);
