@@ -133,9 +133,10 @@ export const MainLayout = () => {
           }
         />
 
-        {/* Content */}
-        <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 bg-background focus:outline-none">
-          <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6">
+        {/* Content. `relative`: visually hidden elements inside (captions, file inputs) must scroll with it, not stretch the document. */}
+        <main id="main-content" tabIndex={-1} className="relative flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 bg-background focus:outline-none">
+          {/* A page marked `data-fill-page` takes the height that is left, under the banner when there is one. */}
+          <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6 has-data-fill-page:flex has-data-fill-page:h-full has-data-fill-page:flex-col">
             <DummyDataBanner />
             <Outlet />
           </div>

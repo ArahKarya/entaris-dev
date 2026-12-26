@@ -160,7 +160,7 @@ export function AiraChat() {
   const lastAssistant = (() => { for (let i = conv.messages.length - 1; i >= 0; i--) if (conv.messages[i].role === 'assistant') return i; return -1; })();
 
   return (
-    <div className="flex h-[calc(100dvh-5rem)] gap-4 sm:h-[calc(100dvh-5.5rem)] lg:h-[calc(100dvh-6.5rem)]">
+    <div data-fill-page className="flex min-h-0 flex-1 gap-4">
       {isDesktop && (
         <aside aria-label={t('chat.history')} className="w-72 shrink-0 rounded-lg border border-border bg-card p-3">
           {sessionPanel}
