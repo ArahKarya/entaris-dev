@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, withValidDates } from '@/components/shared';
 import { AccountPicker, type AccountOption } from '@/components/fixed-assets/AccountPicker';
 import { apiError } from '@/components/fixed-assets/errors';
 import { PR_ENDPOINT, formatMoney, type PaymentRequestDetail, type SettlementPreview } from './payment-request';
@@ -185,7 +185,7 @@ export function SettlementPostDialog({ request, expenseAccounts, cashAccounts, o
           <Button variant="outline" onClick={onClose} disabled={post.isPending}>
             {t('settlementPostDialog.cancel')}
           </Button>
-          <Button onClick={submit} loading={post.isPending} disabled={!preview || outdated || preview.problems.length > 0}>
+          <Button onClick={withValidDates(submit)} loading={post.isPending} disabled={!preview || outdated || preview.problems.length > 0}>
             {t('settlementPostDialog.submit')}
           </Button>
         </DialogFooter>

@@ -10,7 +10,7 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
-import { Field, DateInput, ConfirmDialog, StatusBadge } from '@/components/shared';
+import { Field, DateInput, ConfirmDialog, StatusBadge, withValidDates } from '@/components/shared';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -412,7 +412,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
               <Button variant="outline" className="h-11 sm:h-9" onClick={onClose} disabled={mutation.isPending}>
                 {t('shared.cancel')}
               </Button>
-              <Button className="h-11 sm:h-9" onClick={handleSave} disabled={!canSubmit} loading={mutation.isPending}>
+              <Button className="h-11 sm:h-9" onClick={withValidDates(handleSave)} disabled={!canSubmit} loading={mutation.isPending}>
                 {mutation.isPending ? t('shared.saving') : t('invoiceForm.submit')}
               </Button>
             </div>

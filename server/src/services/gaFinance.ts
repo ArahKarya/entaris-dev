@@ -5,6 +5,7 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { updateBalancesForItems, recalcPartyOutstanding } from '../utils/accountBalance';
 import { assertPartySideLocked } from './ledger/partySides';
 import { BusinessError } from '../utils/errors';
+import { isCalendarDate } from '../utils/calendarDay';
 import { mappedAccount } from './systemAccounts';
 import { lockAccounts } from './coa/accountStructure';
 import { PAYMENT_ACCOUNT_RULE, PURCHASE_LINE_RULE, assertPostableAccount, type PostableRule } from './ledger/accountGuard';
@@ -43,12 +44,23 @@ export interface PayGaBillArgs {
   partyId?: string | null;
   /** Override nominal (default ambil dari dokumen GA). */
   amount?: number | null;
-  /** Tanggal transaksi (default tanggal dokumen GA). */
+  /** Payment date, required (billDayOf): a missing one was once posted on the document's own date. */
   date?: string | null;
   dueDate?: string | null;
   notes?: string | null;
   userId: string;
 }
+
+function billDayOf(value: string | null | undefined, refusal: string): Date {
+  if (!isCalendarDate(value)) throw new BusinessError(refusal);
+  return new Date(value);
+}
+
+const paymentDateOf = (args: PayGaBillArgs): Date =>
+  billDayOf(args.date, 'Tanggal pembayaran tagihan wajib diisi dengan tanggal yang benar (YYYY-MM-DD).');
+
+const billDueDateOf = (args: PayGaBillArgs): Date | null =>
+  args.dueDate ? billDayOf(args.dueDate, 'Jatuh tempo tagihan bukan tanggal yang benar (YYYY-MM-DD).') : null;
 
 async function accountByNumber(tx: Tx, accountNumber: string) {
   const acc = await tx.account.findFirst({
@@ -360,8 +372,7 @@ export async function payVehicleTaxInTx(tx: Tx, args: PayGaBillArgs) {
   const amount = Number(args.amount ?? tax.amount ?? 0);
   if (!(amount > 0)) throw new BusinessError('Nominal pajak harus lebih besar dari 0.');
 
-  const date = args.date ? new Date(args.date) : new Date(tax.dueDate);
-  if (isNaN(date.getTime())) throw new BusinessError('Format tanggal tidak valid.');
+  const date = paymentDateOf(args);
 
   const expenseAccountId = await expenseAccountIdOf(tx, args.accountId, ACC_VEHICLE_TAX);
 
@@ -377,7 +388,7 @@ export async function payVehicleTaxInTx(tx: Tx, args: PayGaBillArgs) {
     if (!args.partyId) throw new BusinessError('Supplier wajib dipilih untuk jalur Invoice Pembelian.');
     const { invoice, journalEntry } = await createExpensePurchaseInvoice(tx, {
       date,
-      dueDate: args.dueDate ? new Date(args.dueDate) : null,
+      dueDate: billDueDateOf(args),
       partyId: args.partyId,
       expenseAccountId,
       amount,
@@ -464,7 +475,7 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
   const amount = Number(args.amount ?? log.biaya ?? 0);
   if (!(amount > 0)) throw new BusinessError('Biaya service harus lebih besar dari 0.');
 
-  const date = args.date ? new Date(args.date) : new Date(log.tanggal);
+  const date = paymentDateOf(args);
   const expenseAccountId = await expenseAccountIdOf(tx, args.accountId, ACC_VEHICLE_MAINTENANCE);
 
   const plat = log.asset?.name ?? log.asset?.code ?? '-';
@@ -472,7 +483,7 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
 
   const { invoice, journalEntry } = await createExpensePurchaseInvoice(tx, {
     date,
-    dueDate: args.dueDate ? new Date(args.dueDate) : null,
+    dueDate: billDueDateOf(args),
     partyId: args.partyId,
     expenseAccountId,
     amount,
@@ -548,7 +559,7 @@ export async function payMaterialRequestInTx(tx: Tx, args: PayGaBillArgs) {
     throw new BusinessError('Total nilai MR harus lebih besar dari 0. Lengkapi harga satuan di item MR dulu.');
   }
 
-  const date = args.date ? new Date(args.date) : new Date(mr.approvedAt ?? mr.requestedAt);
+  const date = paymentDateOf(args);
   const expenseAccountId = await expenseAccountIdOf(tx, args.accountId, ACC_VEHICLE_MAINTENANCE);
 
   const target = mr.asset?.name ?? mr.machineTarget ?? '-';
@@ -562,7 +573,7 @@ export async function payMaterialRequestInTx(tx: Tx, args: PayGaBillArgs) {
     if (!args.partyId) throw new BusinessError('Supplier wajib dipilih untuk jalur Invoice Pembelian.');
     const { invoice, journalEntry } = await createExpensePurchaseInvoice(tx, {
       date,
-      dueDate: args.dueDate ? new Date(args.dueDate) : null,
+      dueDate: billDueDateOf(args),
       partyId: args.partyId,
       expenseAccountId,
       amount,

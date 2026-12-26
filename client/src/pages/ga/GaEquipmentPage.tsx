@@ -14,7 +14,7 @@ import { formatDate, formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { DataTable, DateInput, EmptyState, Field, PageHeader, StatusBadge } from '@/components/shared';
+import { DataTable, DateInput, EmptyState, Field, PageHeader, StatusBadge, withValidDates } from '@/components/shared';
 import { AssetPhotoSection } from '@/components/AssetPhotoSection';
 import GaAssetQRModal from '@/components/GaAssetQRModal';
 import { FormNumberInput } from '@/components/inventory/master-data-kit';
@@ -23,10 +23,11 @@ import {
   CALIBRATION_RESULT_OPTIONS,
   WEIGHING_UNIT_OPTIONS,
   apiErrorMessage,
-  calibrationDue,
+  calibrationState,
   numOrNull,
   optionLabel,
   type AssetRow,
+  type CalibrationStatus,
 } from '@/components/ga/assets/asset-model';
 import { DueMarker, Section, TableSection } from '@/components/ga/assets/asset-ui';
 import { AssetPickerList } from '@/components/ga/assets/AssetPickerList';
@@ -40,15 +41,13 @@ import { useTranslation } from 'react-i18next';
 const MARKER_LIMIT = 40;
 const UNIT_OPTIONS = WEIGHING_UNIT_OPTIONS.map((u) => ({ value: u, label: u }));
 
-interface EquipmentData {
+interface EquipmentData extends CalibrationStatus {
   maxCapacity: string | number | null;
   unit: string | null;
   accuracy: string | number | null;
   classLabel: string | null;
   defaultCalibrator: string | null;
   intervalMonths: number | null;
-  lastCalibratedAt: string | null;
-  nextCalibrationDue: string | null;
   notes: string | null;
 }
 
@@ -74,6 +73,12 @@ function toForm(e: EquipmentData | null | undefined): EquipForm {
     lastCalibratedAt: e?.lastCalibratedAt ? e.lastCalibratedAt.slice(0, 10) : '',
     notes: e?.notes ?? '',
   };
+}
+
+/** Fresh server data in a form that is being filled in: typed fields stay, the others follow the server. */
+function mergeForm(typed: EquipForm, before: EquipForm, fresh: EquipForm): EquipForm {
+  const keys = Object.keys(fresh) as Array<keyof EquipForm>;
+  return Object.fromEntries(keys.map((k) => [k, typed[k] === before[k] ? fresh[k] : typed[k]])) as unknown as EquipForm;
 }
 
 const equipKey = (id: string | null) => ['ga-equipment', id];
@@ -195,7 +200,7 @@ export const GaEquipmentPage = () => {
   );
 
   const equip = equipQuery.data;
-  const due = calibrationDue(equip?.nextCalibrationDue);
+  const due = calibrationState(equip);
 
   return (
     <div className="space-y-5 pb-8">
@@ -214,10 +219,7 @@ export const GaEquipmentPage = () => {
           selectedId={selectedId}
           onSelect={onSelect}
           searchPlaceholder={t('equipment.searchPlaceholder')}
-          renderMarker={(a) => {
-            const e = equipByAsset.get(a.id);
-            return e?.nextCalibrationDue ? <DueMarker info={calibrationDue(e.nextCalibrationDue)} hideOk className="mt-0.5" /> : null;
-          }}
+          renderMarker={(a) => <DueMarker info={calibrationState(equipByAsset.get(a.id))} hideOk className="mt-0.5" />}
           empty={{
             title: t('equipment.emptyTitle'),
             description: t('equipment.emptyDescription'),
@@ -250,10 +252,11 @@ export const GaEquipmentPage = () => {
                   <div className="mt-1.5 text-sm text-foreground">
                     {equipQuery.isLoading ? (
                       <Skeleton className="h-4 w-48" />
-                    ) : equip?.nextCalibrationDue ? (
+                    ) : equip && due ? (
                       <span className="flex flex-wrap items-center gap-x-2">
                         <span>
-                          {t('equipment.nextCalibration')} <span className="num font-medium">{formatDate(equip.nextCalibrationDue)}</span>
+                          {equip.nextCalibrationDue ? t('equipment.nextCalibration') : t('equipment.data.lastCalibrated')}{' '}
+                          <span className="num font-medium">{formatDate(equip.nextCalibrationDue ?? equip.lastCalibratedAt)}</span>
                         </span>
                         <DueMarker info={due} />
                       </span>
@@ -336,14 +339,12 @@ function EquipmentDataSection({ assetId, canEdit, query }: EquipmentDataSectionP
   const queryClient = useQueryClient();
   const [form, setForm] = useState<EquipForm>(() => toForm(query.data ?? null));
   const [dirty, setDirty] = useState(false);
-  // Reset the form whenever fresh server data arrives (render-phase sync).
+  // Fresh server data goes into the form (render-phase sync), without the fields the user has typed: a new
+  // calibration log also loads the equipment again.
   const [syncedData, setSyncedData] = useState(query.data);
-  if (query.data !== syncedData) {
+  if (query.data !== undefined && query.data !== syncedData) {
     setSyncedData(query.data);
-    if (query.data !== undefined) {
-      setForm(toForm(query.data));
-      setDirty(false);
-    }
+    setForm(dirty ? mergeForm(form, toForm(syncedData), toForm(query.data)) : toForm(query.data));
   }
 
   const set = (k: keyof EquipForm, v: string) => {
@@ -353,7 +354,7 @@ function EquipmentDataSection({ assetId, canEdit, query }: EquipmentDataSectionP
 
   const save = useMutation({
     mutationFn: () =>
-      api.put(`/ga/equipment/assets/${assetId}`, {
+      api.put<EquipmentData>(`/ga/equipment/assets/${assetId}`, {
         maxCapacity: numOrNull(form.maxCapacity),
         unit: form.unit || null,
         accuracy: numOrNull(form.accuracy),
@@ -363,8 +364,11 @@ function EquipmentDataSection({ assetId, canEdit, query }: EquipmentDataSectionP
         lastCalibratedAt: form.lastCalibratedAt || null,
         notes: form.notes || null,
       }),
-    onSuccess: () => {
+    onSuccess: ({ data }) => {
       toast.success(t('equipment.data.saved'));
+      // The server may keep the date of a newer calibration log instead of the typed one.
+      setForm(toForm(data));
+      setDirty(false);
       queryClient.invalidateQueries({ queryKey: equipKey(assetId) });
     },
     onError: (e) => toast.error(apiErrorMessage(e, t('equipment.data.saveFailed'))),
@@ -378,7 +382,7 @@ function EquipmentDataSection({ assetId, canEdit, query }: EquipmentDataSectionP
       icon={<ScanLine />}
       actions={
         canEdit && (
-          <Button size="sm" onClick={() => save.mutate()} loading={save.isPending} disabled={!dirty || query.isLoading}>
+          <Button size="sm" onClick={withValidDates(() => save.mutate())} loading={save.isPending} disabled={!dirty || query.isLoading}>
             <Save aria-hidden />
             {t('shared.save')}
           </Button>

@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { DateInput, Field, type ComboboxOption } from '@/components/shared';
+import { DateInput, Field, withValidDates, type ComboboxOption } from '@/components/shared';
 import { PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 import { WarehouseSelectField } from '@/components/overlays/WarehouseSelectField';
 import { RunInputsSection, RunOutputsSection } from './production/RunLinesSections';
@@ -641,7 +641,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && onClose()}>
       <DialogContent size="lg" className={pinnedDialogClass}>
-        <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
+        <form onSubmit={withValidDates((e: React.FormEvent<HTMLFormElement>) => handleSubmit(e))} noValidate className="flex min-h-0 flex-1 flex-col">
           <PinnedHeader>
             <DialogTitle>
               {editRun ? t('productionRunModal.titleEdit', { number: editRun.runNumber }) : draft ? t('productionRunModal.titleEditDraft', { number: draft.draftNumber }) : resubmitRequestId ? t('productionRunModal.titleResubmit') : t('productionRunModal.titleNew')}
@@ -835,7 +835,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
                 type="button"
                 variant="outline"
                 disabled={isSubmitting}
-                onClick={(e) => handleSubmit(e as unknown as React.FormEvent, true)}
+                onClick={withValidDates((e) => handleSubmit(e as unknown as React.FormEvent, true))}
               >
                 {t('productionRunModal.saveAndPost')}
               </Button>

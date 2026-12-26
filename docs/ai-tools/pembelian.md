@@ -780,11 +780,11 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 {
   "ok": true,
   "status": 200,
-  "data": "<PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan th>"
+  "data": "<PI + items(goodsReceiptItem; amount per baris sudah termasuk PPN, PPh dan potongan), taxSu>"
 }
 ```
 
-**Isi hasil:** PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}), fixedAssets{accounts[{accountId,accountNumber,name,itemNames,booked,registered,left (yang masih bisa didaftarkan lewat fa_create LINK_PI)}],assets[{id,assetNumber,name,acquisitionCost,status}]}.
+**Isi hasil:** PI + items(goodsReceiptItem; amount per baris sudah termasuk PPN, PPh dan potongan), taxSummary {subtotal (sebelum pajak), ppn, pph}, depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}), fixedAssets{accounts[{accountId,accountNumber,name,itemNames,booked,registered,left (yang masih bisa didaftarkan lewat fa_create LINK_PI)}],assets[{id,assetNumber,name,acquisitionCost,status}]}.
 
 **Error umum**
 

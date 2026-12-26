@@ -207,8 +207,8 @@ Modul `ga_building`: data bangunan (1-1 per aset: jenis KANTOR/GUDANG/PABRIK/RUM
 Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, akurasi, kelas, interval kalibrasi) dan **log kalibrasi**.
 
 - `ga_eqp_get` / `ga_eqp_update` (upsert).
-- `ga_eqp_add_calibration` mencatat sertifikat (lembaga, nomor, hasil PASS/FAIL/CONDITIONAL, mode ON_SITE/SHIPPED, `validUntil`) **dan** memperbarui `lastCalibratedAt` serta `nextCalibrationDue` (= `validUntil`) pada data equipment dalam satu transaksi.
-- `ga_eqp_delete_calibration` menghapus log tetapi **tidak** menghitung ulang `nextCalibrationDue` — jadwal berikutnya bisa tidak sinkron setelah penghapusan.
+- `ga_eqp_add_calibration` mencatat sertifikat (lembaga, nomor, hasil PASS/FAIL/CONDITIONAL, mode ON_SITE/SHIPPED, `validUntil`) **dan** memperbarui `lastCalibratedAt` serta `nextCalibrationDue` (= `validUntil`) pada data equipment dalam satu transaksi. Yang menentukan adalah log dengan `tanggal` terbaru, bukan log yang terakhir dicatat. Hasil FAIL = **Gagal kalibrasi**: `nextCalibrationDue` kosong dan `ga_eqp_get` mengembalikan `lastCalibrationResult: FAIL` sampai ada kalibrasi baru.
+- `ga_eqp_delete_calibration` menghapus log lalu mengembalikan status ke log terbaru yang tersisa. `ga_eqp_update` tidak menimpa log yang sama atau lebih baru dari `lastCalibratedAt` yang dikirim.
 - Tidak ada efek GL/stok. `workOrderId` dapat menautkan kalibrasi ke WO pemeliharaan.
 
 ### Istilah
@@ -1212,7 +1212,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_eqp_add_calibration
 
-**Ringkasan:** Mencatat hasil kalibrasi dan menyinkronkan lastCalibratedAt serta jadwal kalibrasi berikutnya (= validUntil) pada data equipment.
+**Ringkasan:** Mencatat hasil kalibrasi. Status equipment (lastCalibratedAt, nextCalibrationDue = validUntil) mengikuti log dengan tanggal terbaru, jadi sertifikat lama yang baru dicatat tidak mengubahnya; hasil FAIL = gagal kalibrasi tanpa jatuh tempo berikutnya.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -1225,7 +1225,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID aset equipment (GaAsset.id). |
-| `tanggal` | body | `date` | ya | Tanggal kalibrasi. |
+| `tanggal` | body | `date` | ya | Tanggal kalibrasi (YYYY-MM-DD, tanggal kalender yang benar). |
 | `lembaga` | body | `string` | ya | Lembaga kalibrasi. |
 | `noSertifikat` | body | `string` | ya | Nomor sertifikat. |
 | `mode` | body | `enum` | tidak | ON_SITE atau SHIPPED (default ON_SITE). |
@@ -1233,7 +1233,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `hasil` | body | `enum` | ya | PASS, FAIL, CONDITIONAL. |
 | `deviasi` | body | `string` | tidak |  |
 | `rangeTested` | body | `string` | tidak |  |
-| `validUntil` | body | `string` | ya | Masa berlaku sertifikat. |
+| `validUntil` | body | `string` | ya | Masa berlaku sertifikat (YYYY-MM-DD). |
 | `documentId` | body | `string` | tidak | ID dokumen sertifikat (opsional). |
 | `workOrderId` | body | `string` | tidak | ID WO terkait (opsional). |
 
@@ -1266,7 +1266,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Isi hasil:** Log kalibrasi yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Memperbarui GaEquipmentData.lastCalibratedAt dan nextCalibrationDue.
+**Efek pembukuan/stok:** Tidak ada efek GL/stok. GaEquipmentData dibuat bila belum ada; lastCalibratedAt dan nextCalibrationDue mengikuti log bertanggal terbaru.
 
 **Teks konfirmasi:** Catat kalibrasi {tanggal} oleh {lembaga} (sertifikat {noSertifikat}, hasil {hasil}) untuk equipment {id}. Setujui?
 
@@ -1310,7 +1310,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_eqp_delete_calibration
 
-**Ringkasan:** Menghapus permanen log kalibrasi (catatan kepatuhan). Jadwal kalibrasi pada data equipment TIDAK dihitung ulang.
+**Ringkasan:** Menghapus permanen log kalibrasi (catatan kepatuhan). Status dan jatuh tempo kalibrasi kembali mengikuti log terbaru yang tersisa; tanpa log lain tanggalnya dikosongkan, kecuali tanggal yang diisi manual.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -1356,7 +1356,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_eqp_get
 
-**Ringkasan:** Data equipment/alat ukur (timbangan): kapasitas, satuan, akurasi, kelas, interval & tanggal kalibrasi terakhir/berikutnya. Null bila belum diisi.
+**Ringkasan:** Data equipment/alat ukur (timbangan): kapasitas, satuan, akurasi, kelas, interval & tanggal kalibrasi terakhir/berikutnya menurut kalibrasi bertanggal terbaru. Null bila belum diisi dan belum ada log.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_equipment` / `view`)
@@ -1386,15 +1386,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 {
   "ok": true,
   "status": 200,
-  "data": "<Objek GaEquipmentData atau null.>"
+  "data": "<Objek GaEquipmentData + lastCalibrationResult (PASS/FAIL/CONDITIONAL dari log terbaru; nul>"
 }
 ```
 
-**Isi hasil:** Objek GaEquipmentData atau null.
+**Isi hasil:** Objek GaEquipmentData + lastCalibrationResult (PASS/FAIL/CONDITIONAL dari log terbaru; null bila tanggalnya diisi manual), atau null. FAIL = gagal kalibrasi: nextCalibrationDue null, sebut alatnya gagal, bukan belum jatuh tempo.
 
 ### ga_eqp_update
 
-**Ringkasan:** Menyimpan (upsert) data equipment; field yang tidak dikirim dikosongkan.
+**Ringkasan:** Menyimpan (upsert) data equipment; field yang tidak dikirim dikosongkan. Tanggal kalibrasi tetap mengikuti log terbaru selama lastCalibratedAt tidak lebih baru dari log itu.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -1413,7 +1413,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `classLabel` | body | `string` | tidak |  |
 | `defaultCalibrator` | body | `string` | tidak |  |
 | `intervalMonths` | body | `number` | tidak | Interval kalibrasi (bulan). |
-| `lastCalibratedAt` | body | `string` | tidak | Tanggal kalibrasi terakhir. |
+| `lastCalibratedAt` | body | `string` | tidak | Tanggal kalibrasi terakhir (YYYY-MM-DD) bila tidak ada log-nya; jatuh tempo = tanggal ini + intervalMonths. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
 **Contoh pemanggilan**

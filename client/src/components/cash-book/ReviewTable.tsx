@@ -10,7 +10,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, BookCheck, ChevronDown, ChevronRight, Copy, Paperclip } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { ComboboxFilter, type ComboboxOption } from '@/components/shared';
+import { ComboboxFilter, DateInput, type ComboboxOption } from '@/components/shared';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -149,7 +149,7 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
         <th scope="row" className="num px-2 py-2 text-left font-normal text-muted-foreground">{n}</th>
         <td className="px-2 py-2">
           {canEdit ? (
-            <Input type="date" aria-label={t('reviewTable.row.date', { n })} className="w-36 px-2" value={row.rowDate} onChange={(e) => e.target.value && onEdit(row.id, { date: e.target.value })} />
+            <DateInput aria-label={t('reviewTable.row.date', { n })} className="w-36" value={row.rowDate} onChange={(day) => day && onEdit(row.id, { date: day })} />
           ) : (
             <span className="num whitespace-nowrap">{row.rowDate}</span>
           )}

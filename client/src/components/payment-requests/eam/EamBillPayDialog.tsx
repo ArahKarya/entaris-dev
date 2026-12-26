@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { controlBase } from '@/components/ui/styles';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, withValidDates } from '@/components/shared';
 import { AccountPicker } from '@/components/fixed-assets/AccountPicker';
 import { ComboField } from '@/components/fixed-assets/ComboField';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -157,6 +157,7 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
     if (method === 'JOURNAL' && !creditAccountId) return setError(t('eamBills.pay.cashRequired'));
     if (method === 'PURCHASE_INVOICE' && !partyId) return setError(t('eamBills.pay.supplierRequired'));
     if (!amount || Number(amount) <= 0) return setError(t('eamBills.pay.amountRequired'));
+    if (!date) return setError(t('eamBills.pay.dateRequired'));
     mutation.mutate();
   };
 
@@ -230,7 +231,7 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
               </fieldset>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label={t('shared.date')}>
+                <Field label={t('shared.date')} required>
                   {(control) => <DateInput id={control.id} value={date} onChange={setDate} disabled={vehicleJournal} />}
                 </Field>
                 <Field label={t('eamBills.pay.amount')}>
@@ -315,7 +316,7 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
               <Button variant="outline" onClick={onClose} disabled={mutation.isPending}>
                 {t('shared.cancel')}
               </Button>
-              <Button onClick={submit} loading={mutation.isPending}>
+              <Button onClick={withValidDates(submit)} loading={mutation.isPending}>
                 {method === 'JOURNAL' ? t('eamBills.pay.postJournal') : t('eamBills.pay.createInvoice')}
               </Button>
             </DialogFooter>

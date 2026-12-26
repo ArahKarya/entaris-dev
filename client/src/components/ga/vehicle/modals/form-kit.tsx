@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { controlBase } from '@/components/ui/styles';
 import { OverlayHeader } from '@/components/sales/dialog-parts-b';
+import { DateInput } from '@/components/shared/date-input';
 import { dialogShellClass } from '@/components/sales/dialog-classes-b';
 import { cn } from '@/lib/utils';
 
@@ -129,23 +130,27 @@ interface TextFieldProps {
 export function TextField({ label, value, onChange, type = 'text', step, min, disabled, required, placeholder, hint, inputMode, className }: TextFieldProps) {
   return (
     <FieldShell label={label} required={required} hint={hint} className={className}>
-      {(id, describedBy) => (
-        <input
-          id={id}
-          type={type}
-          step={step}
-          min={min}
-          value={value}
-          disabled={disabled}
-          required={required}
-          aria-required={required || undefined}
-          aria-describedby={describedBy}
-          placeholder={placeholder}
-          inputMode={inputMode ?? (type === 'number' ? 'decimal' : undefined)}
-          onChange={(e) => onChange(e.target.value)}
-          className={cn(controlBase, 'h-10 px-3 md:h-9', type === 'number' && 'num text-right')}
-        />
-      )}
+      {(id, describedBy) =>
+        type === 'date' ? (
+          <DateInput id={id} value={value} onChange={onChange} min={min} disabled={disabled} required={required} aria-describedby={describedBy} />
+        ) : (
+          <input
+            id={id}
+            type={type}
+            step={step}
+            min={min}
+            value={value}
+            disabled={disabled}
+            required={required}
+            aria-required={required || undefined}
+            aria-describedby={describedBy}
+            placeholder={placeholder}
+            inputMode={inputMode ?? (type === 'number' ? 'decimal' : undefined)}
+            onChange={(e) => onChange(e.target.value)}
+            className={cn(controlBase, 'h-10 px-3 md:h-9', type === 'number' && 'num text-right')}
+          />
+        )
+      }
     </FieldShell>
   );
 }

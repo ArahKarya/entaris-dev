@@ -43,7 +43,7 @@ function openModal() {
 }
 
 function fillAndSave() {
-  fireEvent.change(screen.getByLabelText(te('fleet.field.date'), { exact: false }), { target: { value: '2026-12-01' } });
+  fireEvent.change(screen.getByLabelText(new RegExp(`^${te('fleet.field.date')}`)), { target: { value: '01/12/2026' } });
   fireEvent.change(screen.getByLabelText(te('fleet.serviceModals.description'), { exact: false }), { target: { value: 'Ganti oli' } });
   fireEvent.click(screen.getByRole('button', { name: te('fleet.form.save') }));
 }

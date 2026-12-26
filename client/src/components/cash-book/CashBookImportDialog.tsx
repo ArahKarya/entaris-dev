@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, withValidDates } from '@/components/shared';
 import { ComboField } from '@/components/fixed-assets/ComboField';
 import { MoneyInput } from '@/components/payment-requests/MoneyInput';
 import { OverlayBody, OverlayFooter, OverlayHeader, ScrollRegion } from '@/components/sales/dialog-parts-b';
@@ -225,7 +225,7 @@ function ImportForm({ onOpenChange, onCreated }: Omit<Props, 'open'>) {
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {t('cashBookImportDialog.cancel')}
           </Button>
-          <Button type="button" onClick={() => create.mutate()} loading={create.isPending} disabled={!canSubmit}>
+          <Button type="button" onClick={withValidDates(() => create.mutate())} loading={create.isPending} disabled={!canSubmit}>
             {parsed.rows.length > 0 && !blocked ? t('cashBookImportDialog.submitCount', { count: parsed.rows.length }) : t('cashBookImportDialog.submit')}
           </Button>
         </OverlayFooter>

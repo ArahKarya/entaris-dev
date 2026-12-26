@@ -7,7 +7,7 @@ import api from '../lib/api';
 import { formatRupiah } from '@/lib/format';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Field, DateInput } from '@/components/shared';
+import { Field, DateInput, withValidDates } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
@@ -322,7 +322,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
             <Button variant="outline" className="h-11 sm:h-9" onClick={onClose} disabled={isSubmitting}>
               {hasSubmitted ? t('bulkExpenseModal.footer.close') : t('bulkExpenseModal.footer.cancel')}
             </Button>
-            <Button className="h-11 sm:h-9" onClick={handleSubmit} disabled={!canSubmit} loading={isSubmitting}>
+            <Button className="h-11 sm:h-9" onClick={withValidDates(handleSubmit)} disabled={!canSubmit} loading={isSubmitting}>
               {isSubmitting ? t('bulkExpenseModal.footer.saving') : t('bulkExpenseModal.footer.saveAll', { count: validRows.length })}
             </Button>
           </>

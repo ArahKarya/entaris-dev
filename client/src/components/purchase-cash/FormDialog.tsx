@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { withValidDates } from '@/components/shared';
 
 export interface FormDialogProps {
   open: boolean;
@@ -91,7 +92,7 @@ export function FormDialog({
               <Button
                 variant={submitVariant}
                 className="h-11 sm:h-9"
-                onClick={onSubmit}
+                onClick={onSubmit && withValidDates(onSubmit)}
                 loading={busy}
                 disabled={submitDisabled}
               >

@@ -168,6 +168,7 @@ describe('resolveDocumentPdf', () => {
     const base = {
       date: '2026-10-20', dueDate: '2026-11-20', terms: 'NET 30', status: 'PartiallyPaid', grandTotal: 16650000, outstanding: 6650000,
       taxPct: 11, potongan: 0, biayaLain: 0, items: [it1],
+      taxSummary: { subtotal: 15000000, ppn: 1650000, pph: 0, perLine: true },
       paymentAllocations: [{ allocatedAmount: 7000000, payment: { paymentNumber: 'PAY-T-1', status: 'Posted', date: '2026-10-21', amount: 7000000, referenceNo: 'TRF-9', notes: null, account: { accountNumber: '1.1.3', name: 'Bank Mandiri', rootType: 'ASSET' }, splits: [] } }],
       depositApplications: [{ appliedAmount: 3000000, isCancelled: false, appliedAt: '2026-10-22', depositPayment: { paymentNumber: 'DEP-1', date: '2026-10-15' } }],
     };

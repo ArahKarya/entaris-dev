@@ -6,7 +6,8 @@
  *   account or one mapped to PREPAID_EXPENSE. Register, control, tax, cash, group and inactive accounts
  *   are refused and nothing is written;
  * - credit of a journal: an account mapped to CASH, by id (PAYMENT_ACCOUNT_RULE), a default included;
- * - the default expense account (6.41, 6.7) passes the same check.
+ * - the default expense account (6.41, 6.7) passes the same check;
+ * - the payment date is required and a real calendar day (14.9).
  * Every fixture lives in a rollback transaction. Fixture year 2541.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -237,4 +238,43 @@ d('EAM bill accounts', () => {
       expect([res.body.data.accountId, res.body.data.creditAccountId]).toEqual([byNumber.id, await mapped(tx, 'CASH')]);
     });
   }, 120_000);
+});
+
+d('EAM bill payment date (14.9)', () => {
+  it('refuses a payment without a real date instead of posting on the document date', async () => {
+    await inWorld(async (tx, w) => {
+      const before = await written(tx);
+      for (const [kind, method] of PATHS) {
+        const creditAccountId = method === 'JOURNAL' ? w.accounts.cash.id : null;
+        for (const date of [undefined, null, '', '10/03/2541', `${YEAR}-02-31`, `${YEAR}-03`]) {
+          const res = await pay(w, kind, method, { creditAccountId, date });
+          expect([res.status, res.body.error], `${kind} ${method} ${date}`).toEqual([400, 'Tanggal pembayaran tagihan wajib diisi dengan tanggal yang benar (YYYY-MM-DD).']);
+          expect(translateMessage(res.body.error, 'en')).toBe('A valid bill payment date is required (YYYY-MM-DD).');
+        }
+        if (method === 'PURCHASE_INVOICE') {
+          const res = await pay(w, kind, method, { dueDate: `${YEAR}-02-31` });
+          expect([res.status, res.body.error]).toEqual([400, 'Jatuh tempo tagihan bukan tanggal yang benar (YYYY-MM-DD).']);
+          expect(translateMessage(res.body.error, 'en')).toBe('The bill due date is not a valid date (YYYY-MM-DD).');
+        }
+      }
+      expect(await written(tx)).toEqual(before);
+    });
+  }, 120_000);
+
+  it('posts on the given date, also when it comes with a time part', async () => {
+    await inWorld(async (tx, w) => {
+      const res = await pay(w, 'VEHICLE_TAX', 'JOURNAL', { creditAccountId: w.accounts.cash.id, date: `${YEAR}-04-05T00:00:00.000Z` });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const { journalEntryId, paidAt } = await tx.gaVehicleTax.findUniqueOrThrow({ where: { id: w.bills.VEHICLE_TAX } });
+      const journal = await tx.journalEntry.findUniqueOrThrow({ where: { id: journalEntryId! } });
+      expect([paidAt, journal.date].map((day) => day!.toISOString().slice(0, 10))).toEqual([`${YEAR}-04-05`, `${YEAR}-04-05`]);
+    });
+  }, 60_000);
+
+  it('still posts a service journal without a date: it is always on the date of the service log', async () => {
+    await inWorld(async (_tx, w) => {
+      const res = await pay(w, 'SERVICE_LOG', 'JOURNAL', { creditAccountId: w.accounts.cash.id, date: undefined });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+    });
+  }, 60_000);
 });

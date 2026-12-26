@@ -94,7 +94,7 @@ describe('RecurringTemplateModal: end date and preview', () => {
     renderEdit(10, '2455-01-10', '2455-06-30');
     fireEvent.change(endField(), { target: { value: typed } });
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Perubahan' }));
-    expect(await screen.findByText('Tanggal akhir belum lengkap atau tidak ada di kalender.')).toBeInTheDocument();
+    expect(await screen.findByText('Tanggal tidak valid. Isi dd/mm/yyyy.')).toBeInTheDocument();
     expect(endField()).toHaveValue(typed);
     expect(endField()).toBeInvalid();
     expect(put).not.toHaveBeenCalled();
@@ -108,7 +108,7 @@ describe('RecurringTemplateModal: end date and preview', () => {
     fireEvent.change(screen.getByLabelText(/^Jadwal Berikutnya/), { target: { value: '10/01/2455' } });
     fireEvent.change(endField(), { target: { value: '30/06' } });
     fireEvent.click(screen.getByRole('button', { name: 'Buat Template' }));
-    expect(await screen.findByText('Tanggal akhir belum lengkap atau tidak ada di kalender.')).toBeInTheDocument();
+    expect(await screen.findByText('Tanggal tidak valid. Isi dd/mm/yyyy.')).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
   });
 

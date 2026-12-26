@@ -173,6 +173,19 @@ export function calibrationDue(nextDue: string | null | undefined, today: Date =
   });
 }
 
+export interface CalibrationStatus {
+  lastCalibratedAt: string | null;
+  nextCalibrationDue: string | null;
+  /** Result of the newest calibration log; null when the date was typed in Data Peralatan. */
+  lastCalibrationResult?: string | null;
+}
+
+/** Calibration state of equipment: a failed newest calibration has no due date, it has failed. */
+export function calibrationState(equipment: CalibrationStatus | null | undefined, today: Date = new Date()): DueInfo | null {
+  if (equipment?.lastCalibrationResult !== 'FAIL') return calibrationDue(equipment?.nextCalibrationDue, today);
+  return { state: 'overdue', days: daysUntil(equipment.lastCalibratedAt, today) ?? 0, label: tEam('assets.due.calibration.failed') };
+}
+
 /** The active rental that ends first (the one to act on), or null. */
 export function nearestActiveRental<T extends { status: string; tanggalAkhir: string | null | undefined }>(
   rentals: readonly T[],

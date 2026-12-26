@@ -6,6 +6,7 @@ import { C, BADGE, FOOTER_SPACE } from './theme';
 import { pdfDate, pdfNum, pdfRp, pdfT, type PdfT } from './pdfFormat';
 import { PdfFooter, PdfHeader, PdfSignatureBlock } from './kit';
 import { splitShare } from '../invoiceDeductions';
+import type { InvoiceTaxSummary } from '../invoiceTax';
 
 // Register fonts (Helvetica is built-in: no download needed)
 Font.registerHyphenationCallback((word) => [word]);
@@ -167,6 +168,8 @@ export interface InvoicePDFProps {
   notes?: string | null;
   customerRefNo?: string | null;
   taxPct?: number | string;
+  /** Subtotal, PPN and PPh from the invoice detail response, the same figures as the tax report. */
+  taxSummary: InvoiceTaxSummary;
   potongan?: number | string;
   biayaLain?: number | string;
   labelPotongan?: string | null;
@@ -217,7 +220,7 @@ function statusStyle(status: string) {
 const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
   const {
     type, invoiceNumber, date, dueDate, terms, status, notes, customerRefNo,
-    taxPct = 0, potongan = 0, biayaLain = 0,
+    taxPct = 0, taxSummary, potongan = 0, biayaLain = 0,
     labelPotongan, labelBiaya, grandTotal,
     outstanding, paidFromCash, paidFromDeposit, paidFromAdjustment, partyDepositBalance,
     party, items, company, invoiceSettings,
@@ -242,16 +245,8 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
   const numBiaya = Number(biayaLain);
   const numGT    = Number(grandTotal);
 
-  const subtotal = items.reduce((s, i) => s + Number(i.amount), 0);
-  // Per-item tax: sum each item's tax, fallback to invoice-level for old invoices
-  const hasPerItemTax = items.some(i => Number(i.taxPct ?? 0) > 0);
-  const taxAmount = hasPerItemTax
-    ? items.reduce((s, i) => s + Number(i.amount) * Number(i.taxPct ?? 0) / 100, 0)
-    : (numTax > 0 ? subtotal * numTax / 100 : 0);
+  const { subtotal, ppn: taxAmount, pph: pphAmount, perLine: hasPerItemTax } = taxSummary;
   const hasPerItemPph = items.some(i => Number(i.pphPct ?? 0) > 0);
-  const pphAmount = hasPerItemPph
-    ? items.reduce((s, i) => s + Number(i.amount) * Number(i.pphPct ?? 0) / 100, 0)
-    : 0;
   const showTax = taxAmount > 0;
   const showPph = pphAmount > 0;
   const showPot = numPot > 0;

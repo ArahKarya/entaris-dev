@@ -13,7 +13,7 @@ import { formatDate, toNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field, LoadingState, PageHeader } from '@/components/shared';
+import { DateInput, Field, LoadingState, PageHeader, withValidDates } from '@/components/shared';
 import { apiError } from '@/components/fixed-assets/errors';
 import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker';
 import { LinesEditor } from '@/components/payment-requests/LinesEditor';
@@ -290,7 +290,7 @@ function SettlementBody({ pr }: { pr: PaymentRequestDetail }) {
         <Button type="button" variant="outline" onClick={() => navigate(detailUrl)}>
           {t('paymentRequestSettlement.footer.cancel')}
         </Button>
-        <Button type="button" variant="secondary" onClick={() => onSave(false)} loading={save.isPending && save.variables === false}>
+        <Button type="button" variant="secondary" onClick={withValidDates(() => onSave(false))} loading={save.isPending && save.variables === false}>
           <Save aria-hidden />
           {t('paymentRequestSettlement.footer.saveDraft')}
         </Button>

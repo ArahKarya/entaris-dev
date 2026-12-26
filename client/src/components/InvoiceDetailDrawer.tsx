@@ -10,12 +10,13 @@ import { formatRupiah, LOCALE } from '@/lib/format';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
-import { ConfirmDialog, LoadingState } from '@/components/shared';
+import { ConfirmDialog, LoadingState, withValidDates } from '@/components/shared';
 import { can, cap } from '@/lib/permissions';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { mergeInvoicePdfWithAttachments } from '../lib/pdf/mergePdfWithAttachments';
 import type { AttachmentRef } from '../lib/pdf/mergePdfWithAttachments';
 import { computeDeductions } from '../lib/invoiceDeductions';
+import { NO_INVOICE_TAX, type InvoiceTaxSummary } from '../lib/invoiceTax';
 import { usePendingApproval } from '@/hooks/usePendingApproval';
 import { PendingApprovalBadge, PendingApprovalNotice } from './approvals/PendingApprovalNotice';
 import ApplyDepositModal from './ApplyDepositModal';
@@ -228,7 +229,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const paidPct = grandTotal > 0 ? Math.round((paidAmount / grandTotal) * 100) : 0;
 
   const items = invoice?.items ?? [];
-  const subtotal = items.reduce((s: number, i: any) => s + Number(i.amount), 0);
+  const taxSummary: InvoiceTaxSummary = invoice?.taxSummary ?? NO_INVOICE_TAX;
   // Sum quantity per unit. For purchase invoices, prefer timbanganDiterima
   // (received weight) when present, else fall back to quantity.
   const totalQtyByUnit: Record<string, number> = {};
@@ -242,12 +243,6 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
     .map(([u, q]) => `${(q as number).toLocaleString(LOCALE, { maximumFractionDigits: 3 })} ${u}`)
     .join(' · ');
   const taxPct = Number(invoice?.taxPct ?? 0);
-  // Per-item tax: sum each item's tax, fallback to invoice-level for old invoices
-  const taxAmount = items.some((i: any) => Number(i.taxPct ?? 0) > 0)
-    ? items.reduce((s: number, i: any) => s + Number(i.amount) * Number(i.taxPct ?? 0) / 100, 0)
-    : (taxPct > 0 ? subtotal * taxPct / 100 : 0);
-  const hasPerItemTax = items.some((i: any) => Number(i.taxPct ?? 0) > 0);
-  const pphAmount = items.reduce((s: number, i: any) => s + Number(i.amount) * Number(i.pphPct ?? 0) / 100, 0);
   const hasPerItemPph = items.some((i: any) => Number(i.pphPct ?? 0) > 0);
   const potongan = Number(invoice?.potongan ?? 0);
   const biayaLain = Number(invoice?.biayaLain ?? 0);
@@ -463,11 +458,11 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                 <InvoiceSummary
                   invoice={invoice}
                   totalQtyLabel={totalQtyLabel}
-                  subtotal={subtotal}
-                  taxAmount={taxAmount}
-                  hasPerItemTax={hasPerItemTax}
+                  subtotal={taxSummary.subtotal}
+                  taxAmount={taxSummary.ppn}
+                  hasPerItemTax={taxSummary.perLine}
                   taxPct={taxPct}
-                  pphAmount={pphAmount}
+                  pphAmount={taxSummary.pph}
                   potongan={potongan}
                   biayaLain={biayaLain}
                   grandTotal={grandTotal}
@@ -537,7 +532,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                         <Button variant="ghost" className={footBtn} onClick={() => setIsEditing(false)} disabled={editMutation.isPending}>
                           {t('invoiceDetailDrawer.cancel')}
                         </Button>
-                        <Button className={footBtn} onClick={saveEdit} loading={editMutation.isPending}>
+                        <Button className={footBtn} onClick={withValidDates(saveEdit)} loading={editMutation.isPending}>
                           {!editMutation.isPending && <Save aria-hidden />}
                           {editMutation.isPending ? t('invoiceDetailDrawer.saving') : t('invoiceDetailDrawer.save')}
                         </Button>

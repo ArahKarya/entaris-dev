@@ -219,6 +219,7 @@
     }
   },
   "dateInput": {
+    "invalid": "Invalid date. Enter dd/mm/yyyy.",
     "placeholder": "dd/mm/yyyy",
     "openPicker": "Pick a date"
   },

@@ -7,6 +7,7 @@ import { clearable } from '../utils/clearable';
 import { CancelReasonSchema, CloseInvoiceRemainderSchema, CreateSalesInvoiceSchema, UpdateInvoiceMetaSchema } from '../utils/schemas';
 import { cancelTrail } from '../utils/cancelClaim';
 import { handleRouteError } from '../utils/errors';
+import { invoiceTaxSummaryView } from '../services/invoiceTaxSummary';
 import { cancelSalesInvoiceInTx } from '../services/invoiceCancellation';
 import { submitSalesInvoiceInTx } from '../services/salesInvoiceSubmit';
 import { cancelArAdjustmentInTx, closeInvoiceRemainderInTx, smallBalanceLimitOf } from '../services/arAdjustment';
@@ -187,7 +188,7 @@ router.get('/:id', async (req, res) => {
     });
     const closeRemainderLimit = (await smallBalanceLimitOf(prisma)).toFixed(2);
 
-    return res.json({ ...invoice, paymentAllocations: allocations, depositApplications, arAdjustments, closeRemainderLimit });
+    return res.json({ ...invoice, taxSummary: invoiceTaxSummaryView('sales', invoice), paymentAllocations: allocations, depositApplications, arAdjustments, closeRemainderLimit });
   } catch (error) {
     logger.error({ error }, 'GET /sales/invoices/:id error');
     return res.status(500).json({ error: 'Gagal mengambil detail invoice.' });

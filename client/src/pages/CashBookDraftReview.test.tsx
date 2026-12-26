@@ -109,3 +109,22 @@ describe('CashBookDraftReview: attachments of the rows (13.F2)', { timeout: 20_0
     expect(await screen.findByText('Lampiran barisnya (1 berkas) tetap tersimpan di draft yang dibuang.')).toBeInTheDocument();
   });
 });
+
+describe('CashBookDraftReview: emptied dates (S14 #9)', { timeout: 20_000 }, () => {
+  it.each([
+    ['row', () => screen.findByLabelText('Tanggal baris 1')],
+    ['page', () => screen.findByLabelText('Tanggal halaman')],
+  ])('an emptied %s date shows the stored date again before the draft can be posted', async (_name, find) => {
+    renderPage({ ...draft('Draft', [row({ rowDate: '2026-11-15' })]), entryDate: '2026-11-15' });
+    const input = await find();
+    input.focus();
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input).toHaveValue('');
+    const postButton = screen.getByRole('button', { name: /^Posting/ });
+    postButton.focus();
+    fireEvent.click(postButton);
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(input).toHaveValue('15/11/2026');
+    expect(put).not.toHaveBeenCalled();
+  });
+});

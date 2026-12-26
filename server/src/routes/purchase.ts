@@ -15,6 +15,7 @@ import { submitPurchaseInvoiceInTx } from '../services/purchaseInvoiceSubmit';
 import { revisePurchaseInvoiceInTx } from '../services/purchaseInvoiceRevise';
 import { previewPurchaseInvoiceRevision } from '../services/purchaseInvoiceRevisePreview';
 import { computePurchaseInvoiceTotals } from '../services/purchaseInvoiceCalc';
+import { invoiceTaxSummaryView } from '../services/invoiceTaxSummary';
 import { needsApproval, queueApproval, approvalsLink } from '../services/approvalGate';
 import { viaAiraNote } from '../services/approvalOrigin';
 import { notifyApprovers } from '../services/approvalNotice';
@@ -212,7 +213,7 @@ router.get('/:id', async (req, res) => {
     // Fixed asset lines and the assets registered from them (E8-R4), for "register as an asset".
     const fixedAssets = await purchaseInvoiceFixedAssets(prisma, invoice);
 
-    return res.json({ ...invoice, paymentAllocations: allocations, match, fixedAssets });
+    return res.json({ ...invoice, taxSummary: invoiceTaxSummaryView('purchase', invoice), paymentAllocations: allocations, match, fixedAssets });
   } catch (error) {
     logger.error({ error }, 'GET /purchase/invoices/:id error');
     return res.status(500).json({ error: 'Gagal mengambil detail invoice.' });

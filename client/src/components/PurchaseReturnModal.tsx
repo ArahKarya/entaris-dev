@@ -16,7 +16,7 @@ import { PickerSelect } from '@/components/sales-a/PickerSelect';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, withValidDates } from '@/components/shared';
 import { FooterButton, FormDialogBody, FormDialogFooter, FormDialogHeader, TableRegion } from '@/components/sales-a/overlay-parts';
 import { formDialogClass, numberInputClass } from '@/components/sales-a/overlay-classes';
 import {
@@ -283,7 +283,7 @@ export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
         <FormDialogFooter>
           <FooterButton variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('purchaseReturnForm.cancel')}</FooterButton>
           <FooterButton
-            onClick={() => mutation.mutate()}
+            onClick={withValidDates(() => mutation.mutate())}
             loading={mutation.isPending}
             disabled={!hasQty || overLimit || dateTooEarly || !!sourceBlocked}
           >

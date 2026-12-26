@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ConfirmDialog, DateInput, EmptyState, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, DateInput, EmptyState, LoadingState, PageHeader, StatusBadge, withValidDates } from '@/components/shared';
 import { ReconciliationSummary } from './ReconciliationSummary';
 import { StatementLineRow, type StatementLinePatch } from './StatementLineRow';
 import {
@@ -409,7 +409,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
                 >
                   {t('reconciliationWorkspace.cancel')}
                 </Button>
-                <Button size="sm" onClick={handleAddItems} loading={addItemsMutation.isPending}>
+                <Button size="sm" onClick={withValidDates(handleAddItems)} loading={addItemsMutation.isPending}>
                   {t('reconciliationWorkspace.save')}
                 </Button>
               </div>

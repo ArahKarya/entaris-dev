@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { OptionPicker, type PickerOption } from '@/components/purchase-cash/OptionPicker';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, withValidDates } from '@/components/shared';
 import { FormError, PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -236,7 +236,7 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
           </Button>
           <Button
             type="button"
-            onClick={() => mutation.mutate({ date, narration, items })}
+            onClick={withValidDates(() => mutation.mutate({ date, narration, items }))}
             disabled={!canPost}
             loading={pending}
           >

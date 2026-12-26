@@ -16,7 +16,7 @@ import { can, cap } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { ComboboxFilter, ConfirmDialog, DateInput, EmptyState, Field, LoadingState, PageHeader, StatCard, StatusBadge, type ComboboxOption } from '@/components/shared';
+import { ComboboxFilter, ConfirmDialog, DateInput, EmptyState, Field, LoadingState, PageHeader, StatCard, StatusBadge, type ComboboxOption, withValidDates } from '@/components/shared';
 import { ComboField } from '@/components/fixed-assets/ComboField';
 import { MoneyInput } from '@/components/payment-requests/MoneyInput';
 import { AdvanceSpentDialog } from '@/components/cash-book/AdvanceSpentDialog';
@@ -432,7 +432,7 @@ export const CashBookDraftReview = () => {
             {problems.length > 10 && <li>{t('cashBookDraftReview.moreProblems', { count: problems.length - 10 })}</li>}
           </ul>
           {offerPartial && editable && !dirty && (
-            <Button size="sm" variant="outline" loading={post.isPending} onClick={() => post.mutate(true)}>
+            <Button size="sm" variant="outline" loading={post.isPending} onClick={withValidDates(() => post.mutate(true))}>
               {t('cashBookDraftReview.postValidOnly')}
             </Button>
           )}
@@ -465,12 +465,12 @@ export const CashBookDraftReview = () => {
               {t('cashBookDraftReview.footer.discard')}
               <span className="hidden sm:inline">&nbsp;{t('cashBookDraftReview.footer.discardSuffix')}</span>
             </Button>
-            <Button variant="outline" className="px-3 sm:px-4" onClick={() => save.mutate()} loading={save.isPending} disabled={!dirty}>
+            <Button variant="outline" className="px-3 sm:px-4" onClick={withValidDates(() => save.mutate())} loading={save.isPending} disabled={!dirty}>
               <Save aria-hidden />
               {t('cashBookDraftReview.footer.save')}
               <span className="hidden sm:inline">&nbsp;{t('cashBookDraftReview.footer.saveSuffix')}</span>
             </Button>
-            <Button className="px-3 sm:px-4" onClick={() => setDialog('post')} disabled={dirty || toPost.length === 0} title={dirty ? t('cashBookDraftReview.footer.saveFirst') : undefined}>
+            <Button className="px-3 sm:px-4" onClick={withValidDates(() => setDialog('post'))} disabled={dirty || toPost.length === 0} title={dirty ? t('cashBookDraftReview.footer.saveFirst') : undefined}>
               <SendHorizontal aria-hidden />
               {t('cashBookDraftReview.footer.postAll')}
             </Button>

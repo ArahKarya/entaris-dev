@@ -6,7 +6,7 @@ import { formatDate, formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { TableCell, TableRow } from '@/components/ui/table';
-import { DateInput } from '@/components/shared';
+import { DateInput, withValidDates } from '@/components/shared';
 import { amountCents } from './reconciliationMath';
 import type { LineSuggestion, ReconciliationItem } from './useReconciliationDetail';
 
@@ -144,7 +144,6 @@ function LineForm({ item, busy, onSave, onClose }: { item: ReconciliationItem; b
   // The line as it was when the form opened: a reload meanwhile must not make an untouched field look edited.
   const [saved] = useState({ amount: String(item.statementAmount ?? ''), desc: item.statementDesc ?? '', date: item.statementDate?.slice(0, 10) ?? '' });
   const [form, setForm] = useState(saved);
-  const [dateIncomplete, setDateIncomplete] = useState(false);
 
   /** Sends the changed fields only; a refusal keeps the form open (the caller shows it). */
   const save = async () => {
@@ -161,12 +160,12 @@ function LineForm({ item, busy, onSave, onClose }: { item: ReconciliationItem; b
   };
 
   return (
-    <fieldset className="flex flex-wrap items-center gap-2">
+    <fieldset data-date-scope className="flex flex-wrap items-center gap-2">
       <legend className="sr-only">{t('reconciliationWorkspace.editItemLabel', { item: saved.desc || t('reconciliationWorkspace.itemFallback') })}</legend>
       <label htmlFor={`${formId}-date`} className="sr-only">
         {t('reconciliationWorkspace.columns.date')}
       </label>
-      <DateInput id={`${formId}-date`} value={form.date} onChange={(date) => setForm((f) => ({ ...f, date }))} onIncompleteChange={setDateIncomplete} className="w-36 shrink-0" />
+      <DateInput id={`${formId}-date`} value={form.date} onChange={(date) => setForm((f) => ({ ...f, date }))} className="w-36 shrink-0" />
       <label htmlFor={`${formId}-amount`} className="sr-only">
         {t('reconciliationWorkspace.bank.amountRp')}
       </label>
@@ -191,7 +190,7 @@ function LineForm({ item, busy, onSave, onClose }: { item: ReconciliationItem; b
       <Button variant="outline" size="sm" onClick={onClose}>
         {t('reconciliationWorkspace.cancel')}
       </Button>
-      <Button size="sm" onClick={save} loading={busy} disabled={dateIncomplete || amountCents(form.amount) === null}>
+      <Button size="sm" onClick={withValidDates(save)} loading={busy} disabled={amountCents(form.amount) === null}>
         {t('reconciliationWorkspace.save')}
       </Button>
     </fieldset>

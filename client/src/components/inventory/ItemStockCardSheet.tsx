@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { formatDate, formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { Input } from '@/components/ui/input';
+import { DateInput } from '@/components/shared';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { WarehouseFilter } from './filters';
@@ -59,11 +59,11 @@ export function ItemStockCardSheet({ item, onClose }: ItemStockCardSheetProps) {
               <div className="flex flex-wrap items-end gap-2">
                 <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                   {t('stockCardSheet.from')}
-                  <Input type="date" value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} className="w-40" />
+                  <DateInput value={range.from} onChange={(day) => setRange((r) => ({ ...r, from: day }))} className="w-40" />
                 </label>
                 <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                   {t('stockCardSheet.to')}
-                  <Input type="date" value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} className="w-40" />
+                  <DateInput value={range.to} onChange={(day) => setRange((r) => ({ ...r, to: day }))} className="w-40" />
                 </label>
                 <WarehouseFilter value={warehouseId} onChange={setWarehouseId} className="w-full sm:w-48" />
               </div>

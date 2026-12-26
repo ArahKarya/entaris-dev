@@ -18,6 +18,7 @@ export { PartyFilter, type PartyFilterProps } from './party-filter';
 export { DensityToggle, type DensityToggleProps } from './density-toggle';
 export { listTableProps, fetchAllPages, type Paginated, type FetchAllResult } from './list-kit';
 export { DateInput } from './date-input';
+export { withValidDates } from './valid-dates';
 export { Field, type FieldProps, type FieldControlProps } from './field';
 export { ConfirmDialog, type ConfirmDialogProps, type ReasonOptions } from './confirm-dialog';
 export {

@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, withValidDates } from '@/components/shared';
 import { AccountPicker, type AccountOption } from '@/components/fixed-assets/AccountPicker';
 import { JournalPreview, type JournalPreviewLine } from '@/components/fixed-assets/JournalPreview';
 import { apiError } from '@/components/fixed-assets/errors';
@@ -147,7 +147,7 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
           <Button variant="outline" onClick={onClose} disabled={pay.isPending}>
             {t('payDialog.cancel')}
           </Button>
-          <Button onClick={submit} loading={pay.isPending}>
+          <Button onClick={withValidDates(submit)} loading={pay.isPending}>
             {t('payDialog.submit')}
           </Button>
         </DialogFooter>

@@ -21,7 +21,8 @@
         "overdue": "Overdue",
         "today": "Due today",
         "soon": "Due",
-        "ok": "Still valid"
+        "ok": "Still valid",
+        "failed": "Calibration failed"
       }
     },
     "buildingType": {
@@ -170,7 +171,7 @@
       "saved": "Calibration log saved.",
       "saveFailed": "Could not save the calibration log.",
       "title": "New calibration log",
-      "description": "The certificate validity becomes the next calibration due date.",
+      "description": "The equipment status follows the calibration with the newest date. Its certificate validity becomes the next due date; a failed result is shown as Calibration failed.",
       "submit": "Save log",
       "date": "Calibration date",
       "validUntil": "Valid until",
@@ -1603,7 +1604,7 @@
       "defaultLab": "Default calibration body",
       "interval": "Calibration interval (months)",
       "lastCalibrated": "Last calibrated",
-      "lastCalibratedHint": "The due date is this date plus the interval."
+      "lastCalibratedHint": "Due date = this date plus the interval. If a calibration log is on the same day or newer, its date and validity are used."
     }
   },
   "gaDashboard": {
@@ -1948,6 +1949,7 @@
       "cashRequired": "Select the cash/bank account to pay from.",
       "supplierRequired": "Select the billing supplier.",
       "amountRequired": "The bill amount must be greater than 0.",
+      "dateRequired": "Enter the payment date.",
       "vehicleJournalFixed": "A vehicle service journal posts the service log amount on its date; change them on the service log, or use the invoice method.",
       "title": "Pay / post bill",
       "requestedAmount": "Requested amount:",

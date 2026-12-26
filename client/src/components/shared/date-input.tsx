@@ -1,28 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
+import { focusInvalidDate } from './valid-dates';
 
 type DateInputProps = {
   id?: string;
   value: string;
   onChange: (isoDate: string) => void;
-  /**
-   * True while the typed text is not a date. onChange reports '' then, the same as for an emptied
-   * field; an optional date needs this to tell them apart. Pass a stable function.
-   */
-  onIncompleteChange?: (incomplete: boolean) => void;
   placeholder?: string;
   disabled?: boolean;
   className?: string;
   required?: boolean;
   min?: string;
   max?: string;
+  'aria-label'?: string;
   /** Set by Field so the hint and error are announced with the text input. */
   'aria-describedby'?: string;
   'aria-invalid'?: boolean | 'true' | 'false';
 };
+
+const DISPLAY_LENGTH = 'dd/mm/yyyy'.length;
 
 function isoToDisplay(iso: string): string {
   if (!iso) return '';
@@ -55,17 +53,21 @@ function autoFormat(raw: string): string {
   return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
 }
 
+/**
+ * Text that is not a date reports '' like an emptied field, so it must never be saved: the field says
+ * so and stops the submit of its form. A save button outside a form uses `withValidDates`.
+ */
 export function DateInput({
   id,
   value,
   onChange,
-  onIncompleteChange,
   placeholder,
   disabled,
   className,
   required,
   min,
   max,
+  'aria-label': ariaLabel,
   'aria-describedby': ariaDescribedBy,
   'aria-invalid': ariaInvalid,
 }: DateInputProps) {
@@ -81,10 +83,24 @@ export function DateInput({
     }
   }
 
-  const incomplete = display !== '' && displayToIso(display) === '';
+  const invalid = display !== '' && displayToIso(display) === '';
+  const [left, setLeft] = useState(false);
+  if (left && !invalid) setLeft(false);
+  const showInvalid = invalid && (left || display.length === DISPLAY_LENGTH);
+  const messageId = useId();
+  const textRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
-    onIncompleteChange?.(incomplete);
-  }, [incomplete, onIncompleteChange]);
+    const form = textRef.current?.form;
+    if (!form || !invalid) return;
+    const stopSubmit = (e: Event) => {
+      if (!focusInvalidDate(form)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    form.addEventListener('submit', stopSubmit, true);
+    return () => form.removeEventListener('submit', stopSubmit, true);
+  }, [invalid]);
 
   function handleChange(raw: string) {
     const formatted = autoFormat(raw);
@@ -93,6 +109,12 @@ export function DateInput({
     if (iso !== value) {
       onChange(iso);
     }
+  }
+
+  function handleBlur() {
+    setLeft(invalid);
+    // An emptied field whose page kept its date shows that date again, so the screen never differs from what is saved.
+    if (display === '' && value) setDisplay(isoToDisplay(value));
   }
 
   function openNativePicker() {
@@ -110,47 +132,59 @@ export function DateInput({
   }
 
   return (
-    <div className={cn('relative', className)}>
-      <Input
-        id={id}
-        type="text"
-        inputMode="numeric"
-        placeholder={placeholder ?? t('dateInput.placeholder')}
-        value={display}
-        onChange={(e) => handleChange(e.target.value)}
-        disabled={disabled}
-        required={required}
-        aria-describedby={ariaDescribedBy}
-        aria-invalid={ariaInvalid}
-        autoComplete="off"
-        maxLength={10}
-        className="pr-9"
-      />
-      <button
-        type="button"
-        onClick={openNativePicker}
-        disabled={disabled}
-        className="absolute inset-y-0 right-0 flex items-center px-2 text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-        aria-label={t('dateInput.openPicker')}
-        tabIndex={-1}
-      >
-        <CalendarDays className="size-4" />
-      </button>
-      <input
-        ref={nativeRef}
-        type="date"
-        value={value}
-        onChange={(e) => {
-          const iso = e.target.value;
-          setDisplay(isoToDisplay(iso));
-          onChange(iso);
-        }}
-        min={min}
-        max={max}
-        tabIndex={-1}
-        aria-hidden
-        className="pointer-events-none absolute inset-0 size-0 opacity-0"
-      />
+    <div className={className}>
+      <div className="relative">
+        <Input
+          ref={textRef}
+          id={id}
+          type="text"
+          inputMode="numeric"
+          placeholder={placeholder ?? t('dateInput.placeholder')}
+          value={display}
+          onChange={(e) => handleChange(e.target.value)}
+          disabled={disabled}
+          required={required}
+          onBlur={handleBlur}
+          aria-label={ariaLabel}
+          aria-describedby={[ariaDescribedBy, showInvalid && messageId].filter(Boolean).join(' ') || undefined}
+          aria-invalid={showInvalid || ariaInvalid}
+          data-date-invalid={invalid ? '' : undefined}
+          autoComplete="off"
+          maxLength={DISPLAY_LENGTH}
+          className="pr-9"
+        />
+        <button
+          type="button"
+          onClick={openNativePicker}
+          disabled={disabled}
+          className="absolute inset-y-0 right-0 flex items-center px-2 text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+          aria-label={t('dateInput.openPicker')}
+          tabIndex={-1}
+        >
+          <CalendarDays className="size-4" />
+        </button>
+        <input
+          ref={nativeRef}
+          type="date"
+          value={value}
+          onChange={(e) => {
+            const iso = e.target.value;
+            // Cleared: keeps the text until the page takes the empty value (synced above).
+            setDisplay(isoToDisplay(iso || value));
+            onChange(iso);
+          }}
+          min={min}
+          max={max}
+          tabIndex={-1}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 size-0 opacity-0"
+        />
+      </div>
+      {showInvalid && (
+        <p id={messageId} role="alert" className="mt-1 text-xs font-medium text-danger-text">
+          {t('dateInput.invalid')}
+        </p>
+      )}
     </div>
   );
 }

@@ -14,7 +14,7 @@ import api from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { EmptyState, Field, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
+import { DateInput, EmptyState, Field, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
 import { OpnameCountSheet } from './OpnameCountSheet';
 import { ViaAiraLabel } from './ViaAiraLabel';
 import { qty, type SystemStockRow } from './opnameCount';
@@ -255,7 +255,7 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
 
       <div className="grid grid-cols-1 gap-4 rounded-lg border border-border bg-card p-4 md:grid-cols-3">
         <Field label={t('stockOpnameCountForm.fields.date')} required>
-          <Input type="date" value={date} disabled={!editable} onChange={(e) => setState((prev) => ({ ...prev, date: e.target.value }))} />
+          <DateInput value={date} disabled={!editable} onChange={(day) => setState((prev) => ({ ...prev, date: day }))} />
         </Field>
         {/* A draft belongs to one warehouse. */}
         <Field label={t('stockOpnameCountForm.fields.warehouse')}>

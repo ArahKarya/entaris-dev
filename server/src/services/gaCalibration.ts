@@ -1,0 +1,50 @@
+/**
+ * Calibration status of an equipment asset (14.10): the newest calibration by date decides. A log
+ * counts from its own day on; a later date typed in Data Peralatan replaces it. The dates are copied
+ * to ga_equipment_data on every write, and read again through currentCalibration, because rows
+ * written before this rule may hold an older certificate.
+ */
+import type { GaCalibrationLog, GaCalibrationResult, Prisma } from '@prisma/client';
+
+interface StoredCalibration {
+  lastCalibratedAt: Date | null;
+  nextCalibrationDue: Date | null;
+}
+
+type NewestLog = Pick<GaCalibrationLog, 'tanggal' | 'validUntil' | 'hasil'> | null;
+
+export interface CurrentCalibration extends StoredCalibration {
+  /** Null when the date was typed by hand, without a log. */
+  result: GaCalibrationResult | null;
+}
+
+const dayOf = (date: Date) => date.toISOString().slice(0, 10);
+
+export function newestCalibration(db: Pick<Prisma.TransactionClient, 'gaCalibrationLog'>, assetId: string): Promise<NewestLog> {
+  return db.gaCalibrationLog.findFirst({
+    where: { assetId },
+    orderBy: [{ tanggal: 'desc' }, { createdAt: 'desc' }],
+    select: { tanggal: true, validUntil: true, hasil: true },
+  });
+}
+
+/** Failed equipment has no next due date: it needs a new calibration now, whatever the certificate says. */
+export function currentCalibration(stored: StoredCalibration | null, newest: NewestLog): CurrentCalibration {
+  const typedLater = !!newest && !!stored?.lastCalibratedAt && dayOf(stored.lastCalibratedAt) > dayOf(newest.tanggal);
+  if (!newest || typedLater) {
+    return { lastCalibratedAt: stored?.lastCalibratedAt ?? null, nextCalibrationDue: stored?.nextCalibrationDue ?? null, result: null };
+  }
+  return { lastCalibratedAt: newest.tanggal, nextCalibrationDue: newest.hasil === 'FAIL' ? null : newest.validUntil, result: newest.hasil };
+}
+
+/** What ga_equipment_data stores of it. */
+export function calibrationDates(stored: StoredCalibration | null, newest: NewestLog): StoredCalibration {
+  const { lastCalibratedAt, nextCalibrationDue } = currentCalibration(stored, newest);
+  return { lastCalibratedAt, nextCalibrationDue };
+}
+
+/** The dates to store after a log is deleted: those of the log before it, unless they were typed by hand. */
+export function calibrationAfterDelete(stored: StoredCalibration, deletedOn: Date, newest: NewestLog): StoredCalibration {
+  const cameFromDeleted = !!stored.lastCalibratedAt && dayOf(stored.lastCalibratedAt) === dayOf(deletedOn);
+  return calibrationDates(cameFromDeleted ? null : stored, newest);
+}

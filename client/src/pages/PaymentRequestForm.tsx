@@ -15,7 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { DateInput, Field, LoadingState, PageHeader } from '@/components/shared';
+import { DateInput, Field, LoadingState, PageHeader, withValidDates } from '@/components/shared';
 import { ComboField } from '@/components/fixed-assets/ComboField';
 import { apiError } from '@/components/fixed-assets/errors';
 import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker';
@@ -587,7 +587,7 @@ function PaymentRequestFormBody({
         <Button type="button" variant="outline" onClick={() => navigate(isEdit ? `${PR_ENDPOINT}/${requestId}` : PR_ENDPOINT)}>
           {t('paymentRequestForm.footer.cancel')}
         </Button>
-        <Button type="button" variant="secondary" onClick={() => onSave(false)} loading={save.isPending && save.variables === false}>
+        <Button type="button" variant="secondary" onClick={withValidDates(() => onSave(false))} loading={save.isPending && save.variables === false}>
           <Save aria-hidden />
           {t('paymentRequestForm.footer.saveDraft')}
         </Button>
