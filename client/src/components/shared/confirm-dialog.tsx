@@ -39,6 +39,8 @@ export interface ConfirmDialogProps {
   onConfirm: (reason?: string) => void | Promise<unknown>;
   /** Externally controlled loading (e.g. a mutation's isPending). */
   loading?: boolean;
+  /** Blocks only the confirm button, e.g. while what is asked about still loads. */
+  confirmDisabled?: boolean;
   children?: React.ReactNode;
 }
 
@@ -53,6 +55,7 @@ export function ConfirmDialog({
   requireReason = false,
   onConfirm,
   loading: externalLoading = false,
+  confirmDisabled = false,
   children,
 }: ConfirmDialogProps) {
   const { t } = useTranslation('common');
@@ -127,7 +130,7 @@ export function ConfirmDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
             {cancelLabel ?? t('actions.cancel')}
           </Button>
-          <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={handleConfirm} loading={loading}>
+          <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={handleConfirm} loading={loading} disabled={confirmDisabled}>
             {confirmLabel ?? t('actions.confirm')}
           </Button>
         </DialogFooter>

@@ -119,7 +119,20 @@
       "own": "Pengajuan Anda: diputus oleh orang lain.",
       "otherRole": "Menunggu keputusan role {{role}}."
     },
-    "closedTypeHint": "Jenis pengajuan ini tidak bisa diajukan ulang. Buat pengajuan baru."
+    "closedTypeHint": "Jenis pengajuan ini tidak bisa diajukan ulang. Buat pengajuan baru.",
+    "approveDialog": {
+      "title": "Setujui pengajuan ini?",
+      "description": "Setelah disetujui, dokumennya langsung diproses.",
+      "kind": "Jenis",
+      "party": "Pihak",
+      "partyLoading": "Memuat pihak…",
+      "partyUnknown": "Pihak tidak diketahui",
+      "amount": "Nilai",
+      "amountUnknown": "Nilai tidak diketahui",
+      "amountUnknownHint": "Baca isinya lewat Detail sebelum menyetujui.",
+      "requester": "Diajukan oleh",
+      "warnings": "Peringatan"
+    }
   },
   "detail": {
     "title": "Detail Pengajuan {{type}}",

@@ -2,6 +2,7 @@
 
 import i18n from '@/i18n';
 import { LOCALE } from '@/lib/format';
+import { exactRupiah, type AiRequestSummary, type AmountState } from './ai-request-summary';
 import { sumKg } from '@/lib/massUnits';
 
 export const fmtNum = (n: number) => n.toLocaleString(LOCALE, { maximumFractionDigits: 3 });
@@ -46,6 +47,26 @@ export const isForwardedRequest = (r: { documentType: string; status: string; pa
 
 /** Label tampilan tipe pengajuan (mengenali ai_tool:*). */
 export const approvalTypeLabel = (t: string) => (isAiToolApproval(t) ? i18n.t('approvals:docTypes.aiTool') : docTypeLabel(t));
+
+export type RequestValue = { kind: 'known'; text: string } | { kind: 'none' } | { kind: 'unknown' };
+
+/** What an approver is told a request is worth: never a dash or Rp 0 for a value that is not known. */
+export function requestValue(r: {
+  documentType: string; amount: number | string | null; amountState?: AmountState | null; payload?: { summary?: AiRequestSummary } | null;
+}): RequestValue {
+  if (isAiToolApproval(r.documentType)) {
+    if (r.amountState === 'tanpa_nilai') return { kind: 'none' };
+    const total = r.payload?.summary?.total ?? r.amount;
+    return r.amountState === 'rupiah' && total != null ? { kind: 'known', text: exactRupiah(String(total)) } : { kind: 'unknown' };
+  }
+  if (r.amount == null) return { kind: 'unknown' };
+  if (r.documentType === 'ProductionRun' || r.documentType === 'ProductionRunEdit') {
+    return { kind: 'known', text: i18n.t('approvals:panel.amountKgInput', { value: fmtNum(Number(r.amount)) }) };
+  }
+  // A delivery note has no price: it is always sent in with 0.
+  if (r.documentType === 'DeliveryOrder' && Number(r.amount) === 0) return { kind: 'none' };
+  return { kind: 'known', text: exactRupiah(String(r.amount)) };
+}
 
 /** 2 decimals, half-up (server: Decimal ROUND_HALF_UP). */
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
