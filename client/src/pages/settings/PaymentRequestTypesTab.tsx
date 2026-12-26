@@ -182,8 +182,8 @@ export function PaymentRequestTypesTab() {
         ) : (
           <ul className="divide-y divide-border border-t border-border">
             {types.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-start gap-3 px-5 py-3">
-                <div className="min-w-0 flex-1 space-y-1">
+              <li key={row.id} className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-start">
+                <div className="min-w-0 space-y-1 sm:flex-1">
                   <p className="font-medium text-foreground">
                     {row.name} <span className="font-mono text-xs text-muted-foreground">{row.code}</span>
                   </p>
