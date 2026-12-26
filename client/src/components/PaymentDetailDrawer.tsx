@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { can, cap } from '@/lib/permissions';
+import { canEditAttachments } from '@/lib/attachmentRights';
 import { refundErrorMessage } from '@/lib/refundErrors';
 import api from '../lib/api';
 import { formatRupiah, formatDate } from '@/lib/format';
@@ -140,6 +141,7 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
 
   const tc = payment ? paymentTypeConfig(payment.paymentType) : typeConfig.Receive;
   const canCancelRefund = !!payment && isCancellableRefund(payment) && can('payment', 'edit') && cap('doc.cancel');
+  const canEditFiles = payment?.status !== 'Cancelled' && canEditAttachments('payment');
   const sectionTitle = 'mb-2 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
   const tableRegion =
     'overflow-x-auto rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -288,7 +290,7 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
                 <Paperclip className="size-3" aria-hidden /> {t('paymentDetailDrawer.attachments.title', { count: attachments.length })}
               </h3>
 
-              {payment.status !== 'Cancelled' && (
+              {canEditFiles && (
                 <div
                   className={cn(
                     'mb-3 rounded-lg border-2 border-dashed p-4 text-center transition-colors',
@@ -346,7 +348,7 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
                             <Download aria-hidden />
                           </a>
                         </Button>
-                        {payment.status !== 'Cancelled' && (
+                        {canEditFiles && (
                           <Button
                             type="button"
                             variant="ghost"

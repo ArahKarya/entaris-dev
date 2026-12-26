@@ -35,7 +35,7 @@ const GoodsReceiptDetailDrawer: React.FC<Props> = ({ sttId, onClose }) => {
   const [overrideMessage, setOverrideMessage] = useState<string | null>(null);
   const [returnOpen, setReturnOpen] = useState(false);
 
-  const canCancel = cap('doc.cancel');
+  const canCancel = can('goods_receipt', 'edit') && cap('doc.cancel');
   // The server refuses the forced cancel without this capability (Admin by default).
   const canForceNegative = cap('inventory.negative_stock');
   const canReturn = can('purchase_return', 'edit');

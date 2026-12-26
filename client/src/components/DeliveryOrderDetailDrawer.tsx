@@ -37,6 +37,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
 
   const isAdmin = cap('doc.cancel');
   const canEdit = can('delivery_order', 'edit');
+  const canViewInvoice = can('sales_invoice', 'view');
   const [editOpen, setEditOpen] = useState(false);
 
   const { data: doc, isLoading } = useQuery({
@@ -207,9 +208,11 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                           <p className="font-mono text-sm font-medium text-success-text">{invoiceRef.invoiceNumber}</p>
                         </div>
                       </div>
-                      <Button variant="link" size="sm" className="max-sm:h-11" onClick={handleLihatInvoice}>
-                        {t('deliveryOrderDetailDrawer.viewInvoice')} <ExternalLink aria-hidden />
-                      </Button>
+                      {canViewInvoice && (
+                        <Button variant="link" size="sm" className="max-sm:h-11" onClick={handleLihatInvoice}>
+                          {t('deliveryOrderDetailDrawer.viewInvoice')} <ExternalLink aria-hidden />
+                        </Button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -280,7 +283,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
           {doc && (
             <SheetFooter className="flex-wrap sm:justify-between">
               <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                {status === 'Submitted' && isAdmin && (
+                {status === 'Submitted' && canEdit && isAdmin && (
                   <Button
                     variant="ghost"
                     className={cn('text-danger-text', footBtn)}
@@ -320,11 +323,13 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                         <Pencil aria-hidden /> {t('deliveryOrderDetailDrawer.edit')}
                       </Button>
                     )}
-                    <Button className={footBtn} onClick={handleBuatInvoice}>{t('deliveryOrderDetailDrawer.createInvoice')}</Button>
+                    {can('sales_invoice', 'edit') && (
+                      <Button className={footBtn} onClick={handleBuatInvoice}>{t('deliveryOrderDetailDrawer.createInvoice')}</Button>
+                    )}
                   </>
                 )}
 
-                {status === 'Invoiced' && (
+                {status === 'Invoiced' && canViewInvoice && (
                   <Button className={footBtn} onClick={handleLihatInvoice}>
                     <ExternalLink aria-hidden /> {t('deliveryOrderDetailDrawer.viewInvoice')}
                   </Button>

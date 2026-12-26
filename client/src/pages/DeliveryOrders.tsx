@@ -30,7 +30,7 @@ export const DeliveryOrders = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const tab: Tab = searchParams.get(TAB_PARAM) === 'sjs' ? 'sjs' : 'official';
   const [createOpen, setCreateOpen] = useState<Tab | null>(null);
-  const canCreateSjs = can('delivery_order', 'edit');
+  const canCreate = can('delivery_order', 'edit');
 
   const { data: sjsSummary } = useQuery({
     queryKey: ['temporary-delivery-notes-summary', SJS_REMINDER_DAYS],
@@ -63,18 +63,18 @@ export const DeliveryOrders = () => {
             : t('deliveryOrdersPage.descriptionSjs')
         }
         actions={
-          tab === 'official' ? (
+          !canCreate ? null : tab === 'official' ? (
             <Button onClick={() => setCreateOpen('official')}>
               <Plus aria-hidden />
               {t('deliveryOrdersPage.createOfficial')}
             </Button>
-          ) : canCreateSjs ? (
+          ) : (
             <Button onClick={() => setCreateOpen('sjs')}>
               <Plus aria-hidden />
               <span className="sm:hidden">{t('deliveryOrdersPage.createSjsShort')}</span>
               <span className="hidden sm:inline">{t('deliveryOrdersPage.createSjs')}</span>
             </Button>
-          ) : null
+          )
         }
       >
         <TabsList variant="underline" aria-label={t('deliveryOrdersPage.tabsLabel')}>
@@ -92,12 +92,12 @@ export const DeliveryOrders = () => {
       </PageHeader>
 
       <TabsContent value="official" className="mt-0">
-        <DeliveryOrdersList onCreate={() => setCreateOpen('official')} />
+        <DeliveryOrdersList onCreate={canCreate ? () => setCreateOpen('official') : undefined} />
       </TabsContent>
       <TabsContent value="sjs" className="mt-0">
         <TemporaryDeliveryNotesList
           summary={sjsSummary}
-          onCreate={canCreateSjs ? () => setCreateOpen('sjs') : undefined}
+          onCreate={canCreate ? () => setCreateOpen('sjs') : undefined}
         />
       </TabsContent>
 

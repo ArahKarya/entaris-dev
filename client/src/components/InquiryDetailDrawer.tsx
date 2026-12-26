@@ -32,6 +32,7 @@ const InquiryDetailDrawer: React.FC<Props> = ({ inquiryId, onClose, onEdit }) =>
   const { t } = useTranslation('sales');
   const { t: tc } = useTranslation('crm');
   const showCrm = can('crm', 'view');
+  const canEdit = can('quotation', 'edit');
   const canLogActivity = can('crm', 'edit');
   const [activityOpen, setActivityOpen] = useState(false);
   const isOpen = inquiryId !== null;
@@ -222,18 +223,14 @@ const InquiryDetailDrawer: React.FC<Props> = ({ inquiryId, onClose, onEdit }) =>
             )}
           </SheetBody>
 
-          {q && (
+          {q && canEdit && q.status !== 'Dikonversi' && (
             <SheetFooter className="flex-wrap sm:justify-start [&>button]:min-h-11 sm:[&>button]:min-h-0">
-              {q.status !== 'Dikonversi' && (
-                <Button variant="danger" size="sm" onClick={() => setConfirmAction('delete')} className="sm:order-last sm:ml-auto">
-                  <Trash2 aria-hidden /> {t('inquiryDetailDrawer.actions.delete')}
-                </Button>
-              )}
-              {q.status !== 'Dikonversi' && (
-                <Button variant="outline" size="sm" onClick={() => onEdit?.(q)}>
-                  <Edit3 aria-hidden /> {t('inquiryDetailDrawer.actions.edit')}
-                </Button>
-              )}
+              <Button variant="danger" size="sm" onClick={() => setConfirmAction('delete')} className="sm:order-last sm:ml-auto">
+                <Trash2 aria-hidden /> {t('inquiryDetailDrawer.actions.delete')}
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => onEdit?.(q)}>
+                <Edit3 aria-hidden /> {t('inquiryDetailDrawer.actions.edit')}
+              </Button>
               {(q.status === 'Baru' || q.status === 'Diproses') && (
                 <>
                   <Button variant="outline" size="sm" onClick={() => setConfirmAction('close')} disabled={statusMut.isPending}>

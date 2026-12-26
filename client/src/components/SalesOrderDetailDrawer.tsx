@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { Pencil, Send, Ban, Truck, CheckCircle2, Download, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { can } from '@/lib/permissions';
+import { can, cap } from '@/lib/permissions';
 import { LOCALE, formatRupiah, formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -22,7 +22,6 @@ import { toast } from 'sonner';
 import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
-import { cap } from '@/lib/permissions';
 import { pdf } from '@react-pdf/renderer';
 import SalesOrderPDF from '../lib/pdf/SalesOrderPDF';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
@@ -257,9 +256,11 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
 
   if (!soId) return null;
 
-  const canGenerateDO = so && (so.status === 'Submitted' || so.status === 'PartiallyDelivered');
-  const canCancel = so && (so.status === 'Draft' || so.status === 'Submitted');
-  const showFooter = so && (so.status === 'Draft' || canGenerateDO || canCancel);
+  const canEdit = can('sales_order', 'edit');
+  const canGenerateDO = canEdit && so && (so.status === 'Submitted' || so.status === 'PartiallyDelivered');
+  const canCancel = canEdit && so && (so.status === 'Draft' || so.status === 'Submitted');
+  const canCreateProforma = so && ['Submitted', 'PartiallyDelivered'].includes(so.status) && can('proforma_invoice', 'edit');
+  const showFooter = so && ((canEdit && so.status === 'Draft') || canGenerateDO || canCancel || canCreateProforma);
   const metaLabel = 'text-muted-foreground';
 
   return (
@@ -430,7 +431,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
                         ))}
                       </ul>
                     )}
-                    {so.status !== 'Draft' && !dpOpen && (
+                    {so.status !== 'Draft' && !dpOpen && can('payment', 'edit') && (
                       <Button variant="secondary" size="sm" className="max-sm:h-11" onClick={() => { setDpOpen(true); setDpError(''); }}>
                         {t('salesOrderDetailDrawer.deposit.receive')}
                       </Button>
@@ -600,7 +601,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:flex-wrap [&>*:only-child]:col-span-2">
-                {so.status === 'Draft' && (
+                {canEdit && so.status === 'Draft' && (
                   <>
                     <Button variant="outline" className="max-sm:h-11" onClick={() => onEdit(so)}>
                       <Pencil aria-hidden /> {t('salesOrderDetailDrawer.edit')}
@@ -610,7 +611,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
                     </Button>
                   </>
                 )}
-                {['Submitted', 'PartiallyDelivered'].includes(so.status) && can('proforma_invoice', 'edit') && (
+                {canCreateProforma && (
                   <Button variant="outline" className="max-sm:h-11" onClick={() => navigate(`/proforma-invoices?fromSalesOrder=${encodeURIComponent(so.id)}`)}>
                     <FileText aria-hidden /> {t('salesOrderDetailDrawer.createProforma')}
                   </Button>

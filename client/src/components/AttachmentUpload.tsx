@@ -4,6 +4,7 @@ import { Upload, Loader2, AlertCircle, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { cn } from '@/lib/utils';
+import { canEditAttachments } from '@/lib/attachmentRights';
 
 interface AttachmentUploadProps {
   referenceType: 'payment' | 'journal' | 'purchase_invoice' | 'sales_invoice' | 'sales_order' | 'delivery_order' | 'goods_receipt' | 'cash_book_draft_row';
@@ -84,6 +85,9 @@ const AttachmentUpload: React.FC<AttachmentUploadProps> = ({ referenceType, refe
       e.target.value = '';
     }
   }, [validateAndUpload]);
+
+  // The server refuses these uploads too; without the right there is nothing to offer.
+  if (!canEditAttachments(referenceType)) return null;
 
   return (
     <div className="space-y-2">
