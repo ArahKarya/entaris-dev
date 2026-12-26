@@ -3,10 +3,10 @@
  * /inventory/items/summary (same filters), server-side paging/sort/filter of
  * /inventory/items in list mode, stock per warehouse via `warehouseId`.
  */
-import { useMemo, useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useCallback, useMemo, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, Boxes, Download, History, NotebookTabs, PackageX, Pencil, Plus, Trash2, Wallet } from 'lucide-react';
+import { AlertTriangle, Boxes, Download, History, NotebookTabs, PackageX, Pencil, Plus, Power, PowerOff, Trash2, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
@@ -19,6 +19,7 @@ import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
 import {
+  ConfirmDialog,
   DataTable,
   FilterBar,
   RowActions,
@@ -33,6 +34,7 @@ import { withUnit } from './list-helpers';
 import { ItemStockCardSheet } from './ItemStockCardSheet';
 import {
   ITEM_FILTER_KEYS,
+  errorMessage,
   formatQty,
   itemStockStatus,
   toItemExportRows,
@@ -59,6 +61,19 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
   // The stock card is movement history with values: inventory view, like the movement list.
   const canViewCard = can('inventory');
   const [stockCardItem, setStockCardItem] = useState<InventoryItemRow | null>(null);
+  const [deactivating, setDeactivating] = useState<InventoryItemRow | null>(null);
+  const queryClient = useQueryClient();
+  /** Only the flag is sent; the server refuses to switch off an item that still has stock. */
+  const setActive = useCallback(async (item: InventoryItemRow, isActive: boolean) => {
+    try {
+      await api.put(`${ENDPOINT}/${item.id}`, { isActive });
+      toast.success(t(isActive ? 'inventoryItemsTab.toast.activated' : 'inventoryItemsTab.toast.deactivated', { name: item.name }));
+    } catch (err) {
+      toast.error(errorMessage(err, t('inventoryItemsTab.toast.activeFailed')));
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: ['inventory-items'] });
+    }
+  }, [queryClient, t]);
   // Built per render so labels follow the UI language.
   const stockFilter = statusOptions(STOCK_STATUSES, 'inventory_item');
   const activeFilter = [
@@ -200,6 +215,8 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
                 { label: t('inventoryItemsTab.actions.history'), icon: History, onSelect: () => onShowMovements(i) },
                 { label: t('inventoryItemsTab.actions.stockCard'), icon: NotebookTabs, hidden: !canViewCard, onSelect: () => setStockCardItem(i) },
                 { label: t('inventoryItemsTab.actions.edit'), icon: Pencil, hidden: !canEdit, onSelect: () => onEdit(i) },
+                { label: t('inventoryItemsTab.actions.deactivate'), icon: PowerOff, hidden: !canEdit || !i.isActive, onSelect: () => setDeactivating(i) },
+                { label: t('inventoryItemsTab.actions.activate'), icon: Power, hidden: !canEdit || i.isActive, onSelect: () => void setActive(i, true) },
                 { label: t('inventoryItemsTab.actions.delete'), icon: Trash2, tone: 'danger', hidden: !canEdit, onSelect: () => onDelete(i) },
               ]}
             />
@@ -207,7 +224,7 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
         },
       },
     ],
-    [t, perWarehouse, canEdit, canViewCard, onEdit, onDelete, onShowMovements],
+    [t, perWarehouse, canEdit, canViewCard, onEdit, onDelete, onShowMovements, setActive],
   );
 
   return (
@@ -306,6 +323,14 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
           }}
         />
       </div>
+      <ConfirmDialog
+        open={deactivating !== null}
+        onOpenChange={(open) => !open && setDeactivating(null)}
+        title={t('inventoryItemsTab.deactivate.title', { name: deactivating?.name ?? '' })}
+        description={t('inventoryItemsTab.deactivate.description')}
+        confirmLabel={t('inventoryItemsTab.deactivate.confirm')}
+        onConfirm={() => (deactivating ? setActive(deactivating, false) : undefined)}
+      />
       <ItemStockCardSheet item={stockCardItem} onClose={() => setStockCardItem(null)} />
     </div>
   );

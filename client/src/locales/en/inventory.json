@@ -62,7 +62,9 @@
       "delete": "Delete item",
       "edit": "Edit item",
       "history": "Movement history",
-      "stockCard": "Valued stock card"
+      "stockCard": "Valued stock card",
+      "deactivate": "Deactivate item",
+      "activate": "Activate item"
     },
     "active": "Active",
     "activeAndInactive": "Active & inactive",
@@ -108,7 +110,17 @@
     "searchLabel": "Search items",
     "searchPlaceholder": "Search item code or name",
     "stockStatusFilter": "Stock status",
-    "tableLabel": "Inventory items"
+    "tableLabel": "Inventory items",
+    "deactivate": {
+      "title": "Deactivate {{name}}?",
+      "description": "The item can no longer be used in new documents. Its history stays, and you can activate it again.",
+      "confirm": "Yes, deactivate"
+    },
+    "toast": {
+      "activated": "{{name}} is active again.",
+      "deactivated": "{{name}} was deactivated.",
+      "activeFailed": "Could not change the item status."
+    }
   },
   "inventoryPage": {
     "actions": {

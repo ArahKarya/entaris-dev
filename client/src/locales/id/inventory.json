@@ -62,7 +62,9 @@
       "delete": "Hapus item",
       "edit": "Edit item",
       "history": "Riwayat gerakan",
-      "stockCard": "Kartu stok bernilai"
+      "stockCard": "Kartu stok bernilai",
+      "deactivate": "Nonaktifkan item",
+      "activate": "Aktifkan item"
     },
     "active": "Aktif",
     "activeAndInactive": "Aktif & nonaktif",
@@ -108,7 +110,17 @@
     "searchLabel": "Cari item",
     "searchPlaceholder": "Cari kode atau nama item",
     "stockStatusFilter": "Status stok",
-    "tableLabel": "Daftar item persediaan"
+    "tableLabel": "Daftar item persediaan",
+    "deactivate": {
+      "title": "Nonaktifkan {{name}}?",
+      "description": "Item tidak bisa dipakai lagi di dokumen baru. Riwayatnya tetap ada, dan item bisa diaktifkan lagi.",
+      "confirm": "Ya, nonaktifkan"
+    },
+    "toast": {
+      "activated": "{{name}} aktif lagi.",
+      "deactivated": "{{name}} dinonaktifkan.",
+      "activeFailed": "Gagal mengubah status item."
+    }
   },
   "inventoryPage": {
     "actions": {
