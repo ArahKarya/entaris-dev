@@ -463,11 +463,11 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
                 <th scope="col" className={`${th} w-8 text-left`}>#</th>
                 <th scope="col" className={`${th} w-56 text-left`}>{t('poForm.columns.inventoryItem')}</th>
                 <th scope="col" className={`${th} text-left`}>{t('poForm.columns.nameDescription')}</th>
-                <th scope="col" className={`${th} w-24 text-right`}>{t('poForm.columns.qty')}</th>
-                <th scope="col" className={`${th} w-24 text-center`}>{t('poForm.columns.unit')}</th>
-                <th scope="col" className={`${th} w-32 min-w-[130px] text-right`}>{t('poForm.columns.price')}</th>
-                <th scope="col" className={`${th} w-20 text-right`}>{t('poForm.columns.discountPct')}</th>
-                <th scope="col" className={`${th} w-20 text-right`}>{t('poForm.columns.vatPct')}</th>
+                <th scope="col" className={`${th} w-32 min-w-[130px] text-right`}>{t('poForm.columns.qty')}</th>
+                <th scope="col" className={`${th} w-24 min-w-[96px] text-center`}>{t('poForm.columns.unit')}</th>
+                <th scope="col" className={`${th} w-32 min-w-[150px] text-right`}>{t('poForm.columns.price')}</th>
+                <th scope="col" className={`${th} w-24 min-w-[96px] text-right`}>{t('poForm.columns.discountPct')}</th>
+                <th scope="col" className={`${th} w-24 min-w-[96px] text-right`}>{t('poForm.columns.vatPct')}</th>
                 <th scope="col" className={`${th} w-36 text-right`}>{t('poForm.columns.amount')}</th>
                 <th scope="col" className={`${th} w-12`}><span className="sr-only">{t('poForm.columns.actions')}</span></th>
               </tr>
