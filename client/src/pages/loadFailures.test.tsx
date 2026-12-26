@@ -93,6 +93,22 @@ describe('attachments that failed to load', () => {
   });
 });
 
+describe('records of an asset or a customer that failed to load', { timeout: 30_000 }, () => {
+  it.each([
+    ['Dokumen aset', () => import('./ga/assets/AssetDocumentsDrawer'), 'AssetDocumentsDrawer', { assetId: 'a1', assetCode: 'A-1', assetName: 'Truk', onClose: () => {} }],
+    ['Aktivitas customer', () => import('@/components/crm/ActivityTimeline'), 'ActivityTimeline', { partyId: 'p1' }],
+    ['Foto aset', () => import('@/components/AssetPhotoSection'), 'AssetPhotoSection', { assetId: 'a1', canEdit: true }],
+  ] as Drawer[])('%s: not shown as nothing there', async (_name, load, key, props) => {
+    const Screen = ((await load()) as Record<string, unknown>)[key] as ComponentType<Record<string, unknown>>;
+    show(<Screen {...props} />);
+    expect((await screen.findAllByText(/gagal dimuat/i, {}, WAIT)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/(tidak ada|belum ada|pertama)/i)).toBeNull();
+    const before = get.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(before));
+  });
+});
+
 describe('a batch list that failed to load', () => {
   it('does not say that there is no batch, and can be tried again', async () => {
     const { BatchSelect } = await import('@/components/overlays/BatchSelect');
