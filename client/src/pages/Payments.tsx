@@ -311,7 +311,7 @@ export const Payments = () => {
           const count = attachmentCount(r);
           return (
             <div className="flex flex-col items-start gap-0.5">
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex flex-wrap items-center gap-x-1.5">
                 <DocumentLink onClick={() => openDetail(r)}>{r.number}</DocumentLink>
                 {count > 0 && (
                   <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground" title={t('payments.attachmentCount', { count })}>

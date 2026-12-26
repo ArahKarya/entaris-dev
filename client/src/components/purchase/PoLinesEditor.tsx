@@ -100,7 +100,7 @@ export function PoLinesEditor({ items, amounts, itemOptions, stockItems, lineErr
           return (
             <li key={it.id} className={cn('space-y-2 p-3 xl:py-2', lineErr && 'bg-danger-subtle')}>
               <div className={cn('grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-6 xl:items-start', ROW)}>
-                <span className="order-1 self-center text-xs font-medium text-muted-foreground sm:col-span-5 xl:order-none xl:col-span-1 xl:pt-2.5">
+                <span className="order-1 self-center text-xs xl:self-start font-medium text-muted-foreground sm:col-span-5 xl:order-none xl:col-span-1 xl:pt-2.5">
                   <span className="xl:hidden">#</span>{n}
                 </span>
                 <Cell label={t('poForm.columns.inventoryItem')} className="order-3 col-span-2 sm:col-span-3 xl:order-none xl:col-span-1">

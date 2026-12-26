@@ -126,13 +126,13 @@ export function PurchaseReturnDetailDrawer({ returnId, onClose, onCancel }: Prop
               aria-label={t('purchaseReturnDetail.itemsTable')}
               className="overflow-x-auto rounded-xl border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <table className="w-full min-w-[36rem] text-sm">
+              <table className="w-full sm:min-w-[36rem] text-sm">
                 <thead className="border-b border-border bg-muted">
                   <tr>
                     <th scope="col" className={cn(th, 'text-left')}>{t('purchaseReturnDetail.columns.item')}</th>
                     <th scope="col" className={cn(th, 'text-right')}>{t('purchaseReturnDetail.columns.qty')}</th>
                     <th scope="col" className={cn(th, 'text-right')}>{t('purchaseReturnDetail.columns.apAmount')}</th>
-                    <th scope="col" className={cn(th, 'text-right')}>{t('purchaseReturnDetail.columns.outValue')}</th>
+                    <th scope="col" className={cn(th, 'text-right max-sm:hidden')}>{t('purchaseReturnDetail.columns.outValue')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -141,10 +141,11 @@ export function PurchaseReturnDetailDrawer({ returnId, onClose, onCancel }: Prop
                       <td className="px-3 py-2.5">
                         <p className="font-medium text-foreground">{it.itemName}</p>
                         <p className="text-xs text-muted-foreground">{it.warehouse?.name ?? '—'} · {formatRupiah(num(it.apUnitValue))}/{it.unit}</p>
+                        <p className="num text-xs text-muted-foreground sm:hidden">{t('purchaseReturnDetail.columns.outValue')} {formatRupiah(num(it.outValue))}</p>
                       </td>
                       <td className="num px-3 py-2.5 text-right text-xs">{formatNumber(num(it.quantity), { maxDecimals: 3 })} {it.unit}</td>
                       <td className="num px-3 py-2.5 text-right text-xs">{formatRupiah(num(it.apAmount))}</td>
-                      <td className="num px-3 py-2.5 text-right text-xs">{formatRupiah(num(it.outValue))}</td>
+                      <td className="num px-3 py-2.5 text-right text-xs max-sm:hidden">{formatRupiah(num(it.outValue))}</td>
                     </tr>
                   ))}
                 </tbody>

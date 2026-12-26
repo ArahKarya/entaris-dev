@@ -213,13 +213,13 @@ export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
 
           {sourceId && (
             <TableRegion label={t('purchaseReturnForm.table.label')}>
-              <table className="w-full min-w-[720px] text-sm">
+              <table className="w-full sm:min-w-[720px] text-sm">
                 <thead className="bg-muted/50 text-left">
                   <tr>
                     <th scope="col" className="px-3 py-2">{t('purchaseReturnForm.table.item')}</th>
-                    <th scope="col" className="px-3 py-2 text-right">{t(`purchaseReturnForm.table.quantity.${kind}`)}</th>
-                    <th scope="col" className="px-3 py-2 text-right">{t('purchaseReturnForm.table.remaining')}</th>
-                    <th scope="col" className="px-3 py-2 text-right">{t('purchaseReturnForm.table.unitValue')}</th>
+                    <th scope="col" className="px-3 py-2 text-right max-sm:hidden">{t(`purchaseReturnForm.table.quantity.${kind}`)}</th>
+                    <th scope="col" className="px-3 py-2 text-right max-sm:hidden">{t('purchaseReturnForm.table.remaining')}</th>
+                    <th scope="col" className="px-3 py-2 text-right max-sm:hidden">{t('purchaseReturnForm.table.unitValue')}</th>
                     <th scope="col" className="px-3 py-2 text-right">{t('purchaseReturnForm.table.returnQty')}</th>
                   </tr>
                 </thead>
@@ -298,6 +298,10 @@ function ReturnLineRow({ line: ln, value, onChange }: ReturnLineRowProps) {
         <div className="text-xs text-muted-foreground">
           {[ln.sttNumber, ln.warehouseName].filter(Boolean).join(' · ') || '—'}
         </div>
+        {/* Phone: under the item, so that the field to fill in stays next to it. */}
+        <div className="text-xs tabular-nums text-muted-foreground sm:hidden">
+          {t('purchaseReturnForm.table.remaining')} {qtyText(ln.remaining)} {ln.unit} · {t('purchaseReturnForm.table.unitValue')} {formatRupiah(ln.apUnitValue)}
+        </div>
         {hint && <p className="mt-1 text-xs text-warning-text">{t(`purchaseReturnForm.blocked.${hint}`)}</p>}
         {billedElsewhere && (
           <p className="mt-1 text-xs text-muted-foreground">
@@ -307,9 +311,9 @@ function ReturnLineRow({ line: ln, value, onChange }: ReturnLineRowProps) {
           </p>
         )}
       </td>
-      <td className="px-3 py-2 text-right tabular-nums">{qtyText(ln.quantity)} {ln.unit}</td>
-      <td className="px-3 py-2 text-right tabular-nums">{qtyText(ln.remaining)} {ln.unit}</td>
-      <td className="px-3 py-2 text-right tabular-nums">{formatRupiah(ln.apUnitValue)}</td>
+      <td className="px-3 py-2 text-right tabular-nums max-sm:hidden">{qtyText(ln.quantity)} {ln.unit}</td>
+      <td className="px-3 py-2 text-right tabular-nums max-sm:hidden">{qtyText(ln.remaining)} {ln.unit}</td>
+      <td className="px-3 py-2 text-right tabular-nums max-sm:hidden">{formatRupiah(ln.apUnitValue)}</td>
       <td className="px-3 py-2 text-right">
         <NumberInput
           min={0} max={ln.remaining} step="any" disabled={ln.remaining <= 0}

@@ -195,6 +195,13 @@ const PurchaseOrderDetailDrawer: React.FC<Props> = ({ poId, onClose, onCreateRec
   const sectionTitle = 'mb-2 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
   const dt = 'text-xs text-muted-foreground';
   const dd = 'text-xs font-medium text-foreground';
+  /** Phone: price, discount and PPN under the item, so that the quantity and amount stay in view. */
+  const priceText = (it: { estimatedRate: unknown; discount?: unknown; taxPct?: unknown }) =>
+    [
+      Number(it.estimatedRate) > 0 && `@ ${formatRupiah(Number(it.estimatedRate))}`,
+      Number(it.discount ?? 0) > 0 && `${t('poDetail.columns.discountPct')} ${Number(it.discount)}`,
+      Number(it.taxPct ?? 0) > 0 && `${t('poDetail.columns.vatPct')} ${Number(it.taxPct)}`,
+    ].filter(Boolean).join(' · ');
   const th = 'px-3 py-2.5 text-xs font-semibold uppercase text-muted-foreground';
   const actionBtn = 'h-11 sm:h-9';
 
@@ -385,16 +392,16 @@ const PurchaseOrderDetailDrawer: React.FC<Props> = ({ poId, onClose, onCreateRec
                 aria-label={t('poDetail.itemsTable')}
                 className="overflow-x-auto rounded-xl border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <table className="w-full min-w-[34rem] text-sm">
+                <table className="w-full sm:min-w-[34rem] text-sm">
                   <thead className="border-b border-border bg-muted">
                     <tr>
-                      <th scope="col" className={cn(th, 'w-8 text-left')}>#</th>
+                      <th scope="col" className={cn(th, 'w-8 text-left max-sm:hidden')}>#</th>
                       <th scope="col" className={cn(th, 'text-left')}>{t('poDetail.columns.item')}</th>
                       <th scope="col" className={cn(th, 'text-right')}>{t('poDetail.columns.qty')}</th>
-                      <th scope="col" className={cn(th, 'text-right')}>{t('poDetail.columns.remaining')}</th>
-                      <th scope="col" className={cn(th, 'text-right')}>{t('poDetail.columns.price')}</th>
-                      <th scope="col" className={cn(th, 'text-right')}>{t('poDetail.columns.discountPct')}</th>
-                      <th scope="col" className={cn(th, 'text-right')}>{t('poDetail.columns.vatPct')}</th>
+                      <th scope="col" className={cn(th, 'text-right max-sm:hidden')}>{t('poDetail.columns.remaining')}</th>
+                      <th scope="col" className={cn(th, 'text-right max-sm:hidden')}>{t('poDetail.columns.price')}</th>
+                      <th scope="col" className={cn(th, 'text-right max-sm:hidden')}>{t('poDetail.columns.discountPct')}</th>
+                      <th scope="col" className={cn(th, 'text-right max-sm:hidden')}>{t('poDetail.columns.vatPct')}</th>
                       <th scope="col" className={cn(th, 'text-right')}>{t('poDetail.columns.amount')}</th>
                     </tr>
                   </thead>
@@ -405,23 +412,24 @@ const PurchaseOrderDetailDrawer: React.FC<Props> = ({ poId, onClose, onCreateRec
                       const isFulfilled = received >= ordered;
                       return (
                         <tr key={it.id ?? idx} className="border-b border-border last:border-0">
-                          <td className="px-3 py-2.5 text-center text-xs text-muted-foreground">{idx + 1}</td>
-                          <td className="min-w-48 px-3 py-2.5">
+                          <td className="px-3 py-2.5 text-center text-xs text-muted-foreground max-sm:hidden">{idx + 1}</td>
+                          <td className="px-3 sm:min-w-48 py-2.5">
                             <p className="text-sm font-medium text-foreground">{it.itemName}</p>
                             {it.description && <p className="text-xs text-muted-foreground">{it.description}</p>}
+                            <p className="num text-xs text-muted-foreground sm:hidden">{priceText(it)}</p>
                             {status === 'Submitted' && <LineProgress ordered={ordered} received={received} unit={it.unit} />}
                           </td>
                           <td className="num whitespace-nowrap px-3 py-2.5 text-right text-xs font-medium text-foreground">
                             {qtyFmt(ordered)} <span className="font-sans text-muted-foreground">{it.unit}</span>
                           </td>
-                          <td className={cn('num px-3 py-2.5 text-right text-xs font-medium', isFulfilled ? 'text-success-text' : 'text-foreground')}>
+                          <td className={cn('num px-3 py-2.5 text-right text-xs font-medium max-sm:hidden', isFulfilled ? 'text-success-text' : 'text-foreground')}>
                             {isFulfilled ? '0' : qtyFmt(ordered - received)}
                           </td>
-                          <td className="num px-3 py-2.5 text-right text-xs text-foreground">
+                          <td className="num px-3 py-2.5 text-right text-xs text-foreground max-sm:hidden">
                             {Number(it.estimatedRate) > 0 ? formatRupiah(Number(it.estimatedRate)) : '—'}
                           </td>
-                          <td className="num px-3 py-2.5 text-right text-xs text-foreground">{Number(it.discount ?? 0) > 0 ? Number(it.discount) : '—'}</td>
-                          <td className="num px-3 py-2.5 text-right text-xs text-foreground">{Number(it.taxPct ?? 0) > 0 ? Number(it.taxPct) : '—'}</td>
+                          <td className="num px-3 py-2.5 text-right text-xs text-foreground max-sm:hidden">{Number(it.discount ?? 0) > 0 ? Number(it.discount) : '—'}</td>
+                          <td className="num px-3 py-2.5 text-right text-xs text-foreground max-sm:hidden">{Number(it.taxPct ?? 0) > 0 ? Number(it.taxPct) : '—'}</td>
                           <td className="num px-3 py-2.5 text-right text-xs font-semibold text-foreground">
                             {Number(it.estimatedAmount) > 0 ? formatRupiah(Number(it.estimatedAmount)) : '—'}
                           </td>
