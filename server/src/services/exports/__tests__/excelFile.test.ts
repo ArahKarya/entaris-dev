@@ -62,6 +62,19 @@ describe('writeExcel', () => {
     const text = (await read(file))[0].rows[1][0] as string;
     expect([text.length, text.endsWith('…')]).toEqual([CELL_MAX_CHARS, true]);
   });
+
+  it('fails instead of waiting forever when the file cannot be written', async () => {
+    await expect(writeExcel(path.join(dir, 'missing', 'd.xlsx'), ['N'], pagesOf([[1]]))).rejects.toMatchObject({ code: 'ENOENT' });
+  }, 3_000);
+
+  it('stops reading rows once writing has failed', async () => {
+    const read = vi.fn();
+    async function* slow(): AsyncGenerator<Row[]> {
+      for (let i = 0; i < 20; i += 1) { read(); await new Promise((done) => setTimeout(done, 20)); yield [[i]]; }
+    }
+    await expect(writeExcel(path.join(dir, 'missing', 'e.xlsx'), ['N'], slow())).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(read.mock.calls.length).toBeLessThan(20);
+  }, 3_000);
 });
 
 describe('sendExcel', () => {

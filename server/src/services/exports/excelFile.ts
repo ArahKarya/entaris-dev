@@ -4,7 +4,7 @@
  * only when it is complete, so a failure is an ordinary error answer and never a short file that looks
  * whole. All pages of one file read the same REPEATABLE READ snapshot.
  */
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream, type WriteStream } from 'node:fs';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -42,9 +42,8 @@ export async function* offsetPages<T>(load: (skip: number, take: number) => Prom
   }
 }
 
-/** Writes the rows to an .xlsx file at `file` and returns how many there were. */
-export async function writeExcel(file: string, headers: readonly string[], pages: Pages<Row>, sheetMaxRows = SHEET_MAX_ROWS): Promise<number> {
-  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ filename: file, useStyles: true, useSharedStrings: false });
+/** Adds the rows page by page and returns how many there were. */
+async function addRows(workbook: ExcelJS.stream.xlsx.WorkbookWriter, headers: readonly string[], pages: Pages<Row>, sheetMaxRows: number): Promise<number> {
   const addSheet = (n: number) => {
     const sheet = workbook.addWorksheet(n === 1 ? 'Report' : `Report ${n}`);
     sheet.columns = headers.map(() => ({ width: COLUMN_WIDTH }));
@@ -71,8 +70,32 @@ export async function writeExcel(file: string, headers: readonly string[], pages
     }
   }
   sheet.commit();
-  await workbook.commit();
   return total;
+}
+
+/** Throws the write error of the file, if there was one, before the next page is read. */
+async function* whileWritable<T>(output: WriteStream, pages: Pages<T>): Pages<T> {
+  for await (const page of pages) {
+    if (output.errored) throw output.errored;
+    yield page;
+  }
+}
+
+/** Writes the rows to an .xlsx file at `file` and returns how many there were. */
+export async function writeExcel(file: string, headers: readonly string[], pages: Pages<Row>, sheetMaxRows = SHEET_MAX_ROWS): Promise<number> {
+  const output = createWriteStream(file);
+  // ExcelJS listens for errors only at the very end: one before that (a full disk) would leave commit() waiting forever.
+  const failed = new Promise<never>((_, reject) => { output.on('error', reject); });
+  failed.catch(() => undefined);
+  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: output, useStyles: true, useSharedStrings: false });
+  try {
+    const total = await addRows(workbook, headers, whileWritable(output, pages), sheetMaxRows);
+    await Promise.race([workbook.commit(), failed]);
+    return total;
+  } catch (error) {
+    output.destroy();
+    throw error;
+  }
 }
 
 export interface ExcelExport {
