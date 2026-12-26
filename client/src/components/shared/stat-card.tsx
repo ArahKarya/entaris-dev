@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { isValidElement, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Minus, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -37,6 +37,10 @@ export interface StatCardProps {
   className?: string;
 }
 
+/** Characters from which a value no longer fits a narrow card at full size ("Rp 404,03 jt", "Rp 1.287.654.322"). */
+const MEDIUM_VALUE = 10;
+const LONG_VALUE = 15;
+
 function DeltaChip({ delta }: { delta: StatDelta }) {
   const { direction, upIsGood = true } = delta;
   const good = direction === 'flat' ? null : (direction === 'up') === upIsGood;
@@ -54,6 +58,18 @@ function DeltaChip({ delta }: { delta: StatDelta }) {
       {delta.value}
     </span>
   );
+}
+
+/**
+ * Classes that keep a value inside its card: a longer one gets a smaller type in a narrow card (two
+ * columns on a phone), and breaks onto a second line before it is cut or covered by the next card.
+ */
+function valueSizeClass(value: ReactNode): string {
+  const content = isValidElement<{ children?: ReactNode }>(value) ? value.props.children : value;
+  const length = typeof content === 'string' || typeof content === 'number' ? String(content).length : 0;
+  if (length < MEDIUM_VALUE) return 'text-[28px] leading-[34px]';
+  if (length < LONG_VALUE) return 'text-xl leading-7 @[11rem]:text-[28px] @[11rem]:leading-[34px]';
+  return 'text-lg leading-6 @[13rem]:text-xl @[13rem]:leading-7 @[17rem]:text-[28px] @[17rem]:leading-[34px]';
 }
 
 export function StatCard({
@@ -91,7 +107,7 @@ export function StatCard({
         <div className="mt-2 h-8 w-32 animate-pulse rounded-md bg-muted" aria-hidden />
       ) : (
         <>
-          <p className="mt-1 font-heading text-[28px] font-bold leading-[34px] tracking-tight text-foreground num">
+          <p className={cn('mt-1 font-heading font-bold tracking-tight text-foreground num whitespace-normal! [overflow-wrap:anywhere]', valueSizeClass(value))}>
             {countUp ? <CountUp key={String(value)} text={String(value)} /> : value}
           </p>
           {valueTitle && valueTitle !== value && <p className="text-xs text-muted-foreground num">{valueTitle}</p>}
@@ -113,7 +129,7 @@ export function StatCard({
   );
 
   const shell = cn(
-    'block rounded-lg border border-border bg-card p-4 text-card-foreground shadow-[var(--shadow-1)]',
+    '@container block min-w-0 rounded-lg border border-border bg-card p-4 text-card-foreground shadow-[var(--shadow-1)]',
     className,
   );
 

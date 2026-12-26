@@ -158,3 +158,24 @@ describe('DeliveryOrderModal: lines that would be left out', () => {
     expect(post.mock.calls[0][1].items).toHaveLength(1);
   });
 });
+
+describe('DeliveryOrderModal — tarik dari Sales Order lama', () => {
+  it('baris SO bersatuan lain menjelaskan jalan keluarnya, tanpa tombol satuan stok', async () => {
+    const so = { id: 'so-1', soNumber: 'PSN-1', partyId: CUSTOMER.id, status: 'Submitted', customer: CUSTOMER };
+    const other = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string) => {
+      if (url === '/sales-orders') return { data: { data: [so] } };
+      if (url === '/sales-orders/so-1') {
+        return { data: { ...so, items: [{ id: 'soi-1', inventoryItemId: 'inv-1', itemName: 'Beras Uji', quantity: 2, deliveredQty: 0, unit: 'Ton' }] } };
+      }
+      return other(url);
+    });
+    renderModal();
+    await pickCustomer();
+    fireEvent.click(screen.getByRole('combobox', { name: /Sales Order/i }));
+    fireEvent.click(await screen.findByText(/PSN-1/));
+    const unit = await screen.findByRole('textbox', { name: /satuan/i });
+    await waitFor(() => expect(unit).toHaveAccessibleDescription(/Buat Sales Order baru dalam Kg/));
+    expect(screen.queryByRole('button', { name: 'Pakai Kg' })).not.toBeInTheDocument();
+  });
+});

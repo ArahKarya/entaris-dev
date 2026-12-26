@@ -20,6 +20,7 @@ import { needsApproval, queueApproval, approvalsLink } from '../services/approva
 import { viaAiraNote } from '../services/approvalOrigin';
 import { notifyApprovers } from '../services/approvalNotice';
 import { queueEditApproval } from '../services/approvalEditRequests';
+import { sumMoney } from '../utils/sumMoney';
 import { logger } from '../lib/logger';
 import { z } from 'zod';
 import { matchPurchaseInvoiceLines } from '../services/threeWayMatchLoad';
@@ -60,7 +61,10 @@ router.get('/', async (req, res) => {
     const [invoices, total] = await Promise.all([
       prisma.purchaseInvoice.findMany({
         where,
-        include: { supplier: true, items: true },
+        include: {
+          supplier: true, items: true,
+          returns: { where: { status: { not: 'Cancelled' } }, select: { apReducedAmount: true } },
+        },
         orderBy: purchaseInvoiceOrderBy(sort),
         skip,
         take,
@@ -68,7 +72,9 @@ router.get('/', async (req, res) => {
       prisma.purchaseInvoice.count({ where }),
     ]);
 
-    return res.json({ data: invoices, total, page, limit: take });
+    // returnedAmount: settled by returns, not by a payment.
+    const data = invoices.map(({ returns, ...inv }) => ({ ...inv, returnedAmount: sumMoney(returns.map((r) => r.apReducedAmount)) }));
+    return res.json({ data, total, page, limit: take });
   } catch (error) {
     logger.error({ error }, 'GET /purchase/invoices error');
     return res.status(500).json({ error: 'Gagal mengambil data invoice pembelian.' });
@@ -163,6 +169,12 @@ router.get('/:id', async (req, res) => {
           },
           orderBy: { appliedAt: 'asc' },
         },
+        // Returns, cancelled ones included for the history: apReducedAmount settled part of the invoice
+        // without a payment, creditCreatedAmount became a Supplier credit.
+        returns: {
+          select: { id: true, returnNumber: true, date: true, status: true, apReducedAmount: true, creditCreatedAmount: true },
+          orderBy: { returnNumber: 'asc' },
+        },
         // Price revision history (E5-R13), cancelled and legacy ones included, oldest first.
         revisions: {
           select: {
@@ -213,7 +225,8 @@ router.get('/:id', async (req, res) => {
     // Fixed asset lines and the assets registered from them (E8-R4), for "register as an asset".
     const fixedAssets = await purchaseInvoiceFixedAssets(prisma, invoice);
 
-    return res.json({ ...invoice, taxSummary: invoiceTaxSummaryView('purchase', invoice), paymentAllocations: allocations, match, fixedAssets });
+    const { returns: purchaseReturns, ...detail } = invoice;
+    return res.json({ ...detail, taxSummary: invoiceTaxSummaryView('purchase', invoice), purchaseReturns, paymentAllocations: allocations, match, fixedAssets });
   } catch (error) {
     logger.error({ error }, 'GET /purchase/invoices/:id error');
     return res.status(500).json({ error: 'Gagal mengambil detail invoice.' });

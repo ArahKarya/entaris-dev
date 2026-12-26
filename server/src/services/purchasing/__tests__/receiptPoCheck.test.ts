@@ -16,22 +16,24 @@ const line = (quantity: number, extra: Partial<{ unit: string; inventoryItemId: 
   itemName: 'Gabah', unit: 'Kg', inventoryItemId: 'item-1', quantity, purchaseOrderItemId: 'pol-1', ...extra,
 });
 
+const PO = { poNumber: 'PO-1', stockUnit: 'Kg' };
+
 describe('assertReceiptLineMatchesPo', () => {
   it('accepts the PO line item in its unit, case and spaces of the unit ignored', () => {
-    expect(() => assertReceiptLineMatchesPo(line(1, { unit: ' kg' }), po())).not.toThrow();
+    expect(() => assertReceiptLineMatchesPo(line(1, { unit: ' kg' }), po(), PO)).not.toThrow();
   });
 
   it('accepts any item on a PO line without one (owner decision #4)', () => {
-    expect(() => assertReceiptLineMatchesPo(line(1, { inventoryItemId: 'item-9' }), po({ inventoryItemId: null }))).not.toThrow();
+    expect(() => assertReceiptLineMatchesPo(line(1, { inventoryItemId: 'item-9' }), po({ inventoryItemId: null }), PO)).not.toThrow();
   });
 
   it('refuses another item: GR_PO_ITEM_MISMATCH', () => {
-    expect(() => assertReceiptLineMatchesPo(line(1, { inventoryItemId: 'item-2' }), po()))
+    expect(() => assertReceiptLineMatchesPo(line(1, { inventoryItemId: 'item-2' }), po(), PO))
       .toThrow(expect.objectContaining({ code: GR_PO_ITEM_MISMATCH }));
   });
 
   it('refuses another unit: GR_PO_UNIT_MISMATCH (no conversion, owner decision #5)', () => {
-    expect(() => assertReceiptLineMatchesPo(line(1), po({ unit: 'Ton' })))
+    expect(() => assertReceiptLineMatchesPo(line(1), po({ unit: 'Ton' }), PO))
       .toThrow(expect.objectContaining({ code: GR_PO_UNIT_MISMATCH }));
   });
 });

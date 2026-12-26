@@ -311,5 +311,10 @@
   "documentPicker": {
     "loadFailed": "Daftar dokumen gagal dimuat.",
     "more": "Menampilkan {{shown}} dari {{total}} dokumen, terbaru dulu. Ketik nomor atau nama untuk mencari yang lain."
+  },
+  "stockUnit": {
+    "locked": "Satuan mengikuti satuan stok barang.",
+    "differs": "Stok dicatat dalam {{unit}}. Sesuaikan jumlah dan harga.",
+    "use": "Pakai {{unit}}"
   }
 }

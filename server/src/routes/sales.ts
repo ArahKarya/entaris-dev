@@ -15,6 +15,7 @@ import { needsApproval } from '../services/approvalGate';
 import { queueEditApproval } from '../services/approvalEditRequests';
 import { foldRefundRowsIntoSources, PAYMENT_ALLOCATION_PAYMENT_SELECT, withCashAccountFlags } from '../services/paymentAllocationDetail';
 import { systemAccounts } from '../services/systemAccounts';
+import { sumMoney } from '../utils/sumMoney';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -45,7 +46,11 @@ router.get('/', async (req, res) => {
     const [invoices, total] = await Promise.all([
       prisma.salesInvoice.findMany({
         where,
-        include: { customer: true, items: true },
+        include: {
+          customer: true, items: true,
+          returns: { where: { status: { not: 'Cancelled' } }, select: { arReducedAmount: true } },
+          arAdjustments: { where: { status: { not: 'Cancelled' } }, select: { amount: true } },
+        },
         orderBy: salesInvoiceOrderBy(sort),
         skip,
         take,
@@ -91,9 +96,12 @@ router.get('/', async (req, res) => {
       deductionMap = Object.fromEntries(rows.map((r) => [r.invoice_id, Number(r.total)]));
     }
 
-    const enriched = invoices.map((inv) => ({
+    // returnedAmount / adjustedAmount: settled without a payment, so the client can tell what was paid.
+    const enriched = invoices.map(({ returns, arAdjustments, ...inv }) => ({
       ...inv,
       deductionTotal: deductionMap[inv.id] ?? 0,
+      returnedAmount: sumMoney(returns.map((r) => r.arReducedAmount)),
+      adjustedAmount: sumMoney(arAdjustments.map((a) => a.amount)),
     }));
 
     return res.json({ data: enriched, total, page, limit: take });
@@ -186,9 +194,16 @@ router.get('/:id', async (req, res) => {
       select: { id: true, adjustmentNumber: true, date: true, amount: true, status: true, reason: true, account: { select: { accountNumber: true, name: true } } },
       orderBy: { adjustmentNumber: 'asc' },
     });
+    // Returns, cancelled ones included for the history: `arReducedAmount` settled part of the invoice
+    // without a payment, `creditCreatedAmount` became a Customer credit.
+    const salesReturns = await prisma.salesReturn.findMany({
+      where: { salesInvoiceId: invoice.id },
+      select: { id: true, returnNumber: true, date: true, status: true, arReducedAmount: true, creditCreatedAmount: true },
+      orderBy: { returnNumber: 'asc' },
+    });
     const closeRemainderLimit = (await smallBalanceLimitOf(prisma)).toFixed(2);
 
-    return res.json({ ...invoice, taxSummary: invoiceTaxSummaryView('sales', invoice), paymentAllocations: allocations, depositApplications, arAdjustments, closeRemainderLimit });
+    return res.json({ ...invoice, taxSummary: invoiceTaxSummaryView('sales', invoice), paymentAllocations: allocations, depositApplications, arAdjustments, salesReturns, closeRemainderLimit });
   } catch (error) {
     logger.error({ error }, 'GET /sales/invoices/:id error');
     return res.status(500).json({ error: 'Gagal mengambil detail invoice.' });

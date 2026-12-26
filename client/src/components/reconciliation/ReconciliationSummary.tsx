@@ -13,6 +13,8 @@ import type { ReconciliationDetail, Tally } from './useReconciliationDetail';
 
 /** The difference is shown to the cent: a 0.40 gap must not read as Rp 0. */
 const exact = (v: ReconciliationDetail['difference']) => formatRupiah(v, { decimals: 2 });
+/** Short form for the card, with the exact amount under it; below a thousand the cents stay. */
+const short = (v: ReconciliationDetail['difference']) => formatRupiah(v, { compact: true, decimals: 2 });
 
 interface Props {
   detail: ReconciliationDetail;
@@ -39,7 +41,7 @@ export function ReconciliationSummary({ detail }: Props) {
         <StatCard
           label={t('reconciliationWorkspace.summary.difference')}
           icon={AlertTriangle}
-          value={live ? <span className={balanced ? 'text-success-text' : 'text-warning-text'}>{exact(detail.difference)}</span> : '—'}
+          value={live ? <span className={balanced ? 'text-success-text' : 'text-warning-text'}>{short(detail.difference)}</span> : '—'}
           valueTitle={live ? exact(detail.difference) : undefined}
           hint={!live ? t('reconciliationWorkspace.summary.completedHint') : balanced ? t('reconciliationWorkspace.summary.balanced') : t('reconciliationWorkspace.summary.unbalanced')}
         />

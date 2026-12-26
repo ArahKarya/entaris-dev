@@ -4,6 +4,7 @@ import { BusinessError } from '../utils/errors';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { logger } from '../lib/logger';
 import { assertSalesOrderLinkable } from './salesDocumentLinks';
+import { assertStockUnits } from './inventory/stockUnit';
 
 type Tx = Prisma.TransactionClient;
 
@@ -53,6 +54,7 @@ async function nextNumber(tx: Tx, date: Date): Promise<string> {
 
 async function validateAndResolveItems(tx: Tx, items: TdnItemInput[]) {
   if (!items || items.length === 0) throw new BusinessError('Minimal satu item.');
+  await assertStockUnits(tx, items);
   const out: { inventoryItemId: string; itemName: string; quantity: number; unit: string; description: string | null }[] = [];
   for (const it of items) {
     if (!it.inventoryItemId) throw new BusinessError('Barang wajib dipilih dari master item.');

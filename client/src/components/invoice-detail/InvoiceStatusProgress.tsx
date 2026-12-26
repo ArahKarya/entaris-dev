@@ -15,6 +15,8 @@ interface InvoiceStatusProgressProps {
   outstanding: number;
   paidFromCash: number;
   paidFromDeposit: number;
+  /** Settled by active returns, not received. */
+  paidFromReturns?: number;
   /** Active receivable adjustments (Tutup sisa): settled but not received. */
   paidFromAdjustment?: number;
 }
@@ -29,11 +31,14 @@ export function InvoiceStatusProgress({
   outstanding,
   paidFromCash,
   paidFromDeposit,
+  paidFromReturns = 0,
   paidFromAdjustment = 0,
 }: InvoiceStatusProgressProps) {
+  const cancelled = status === 'Cancelled';
+  const settled = paidAmount + paidFromReturns + paidFromAdjustment;
   return (
     <div className="border-b border-border px-6 pb-4 pt-5">
-      <div className="mb-3 flex items-center justify-between">
+      <div className={cn('flex items-center justify-between', !cancelled && 'mb-3')}>
         <StatusBadge status={status} docType={isSales ? 'sales_invoice' : 'purchase_invoice'} />
         {isOverdue && (
           <span className="inline-flex items-center gap-1 rounded-sm bg-danger-subtle px-2 py-0.5 text-xs font-medium text-danger-text">
@@ -41,7 +46,8 @@ export function InvoiceStatusProgress({
           </span>
         )}
       </div>
-      <div className="space-y-1.5">
+      {/* A cancelled invoice is neither paid nor owed. */}
+      {!cancelled && <div className="space-y-1.5">
         <div className="flex items-center justify-between text-xs">
           <span className="text-muted-foreground">{i18n.t('sales:invoiceExtras.payment')}</span>
           <span className="font-medium tabular-nums text-foreground">
@@ -57,7 +63,7 @@ export function InvoiceStatusProgress({
           className="h-2 w-full overflow-hidden rounded-sm bg-muted"
         >
           <div
-            className={cn('h-full rounded-sm transition-all', paidPct >= 100 || (outstanding <= 0 && paidAmount + paidFromAdjustment > 0) ? 'bg-success' : paidPct > 0 ? 'bg-warning' : 'bg-border')}
+            className={cn('h-full rounded-sm transition-all', paidPct >= 100 || (outstanding <= 0 && settled > 0) ? 'bg-success' : paidPct > 0 ? 'bg-warning' : 'bg-border')}
             style={{ width: `${Math.min(paidPct, 100)}%` }}
           />
         </div>
@@ -65,13 +71,18 @@ export function InvoiceStatusProgress({
           <span>{paidPct}% terbayar</span>
           {outstanding > 0 && <span className="font-medium text-danger-text">Sisa: {formatRupiah(outstanding)}</span>}
         </div>
-        {(paidFromCash > 0 || paidFromDeposit > 0 || paidFromAdjustment > 0) && (
+        {settled > 0 && (
           <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-muted-foreground">
             {paidFromCash > 0 && (
               <span>Tunai/Bank: <span className="tabular-nums text-foreground">{formatRupiah(paidFromCash)}</span></span>
             )}
             {paidFromDeposit > 0 && (
               <span>Uang Muka: <span className="tabular-nums text-foreground">{formatRupiah(paidFromDeposit)}</span></span>
+            )}
+            {paidFromReturns > 0 && (
+              <span>
+                {i18n.t('sales:invoiceExtras.returned')}: <span className="tabular-nums text-foreground">{formatRupiah(paidFromReturns)}</span>
+              </span>
             )}
             {paidFromAdjustment > 0 && (
               <span>
@@ -80,7 +91,7 @@ export function InvoiceStatusProgress({
             )}
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

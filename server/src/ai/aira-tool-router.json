@@ -3659,7 +3659,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "delivery_order",
-      "desc": "Daftar Surat Jalan Submitted milik satu pelanggan yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create.",
+      "desc": "Daftar Surat Jalan Submitted milik satu pelanggan yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create. Teruskan billingShare: taxPct ke tiap baris (0 untuk pelanggan WAPU), potongan dan biayaLain ke header invoice.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3682,7 +3682,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount}, customer, salesOrder{soNumber,customerRefNo}).",
+      "outputSummary": "Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount}, customer, salesOrder{id,soNumber,customerRefNo,subtotal,taxPct,potongan,biayaLain,grandTotal,billedAmount,billedPotongan,billedBiayaLain} atau null, billingShare{taxPct,potongan,biayaLain} = PPN SO serta bagian potongan dan biaya lain SO untuk nilai barang di SJ itu).",
       "handler": "GET /api/delivery-orders/pending",
       "permAction": "view",
       "enabled": true,
@@ -10831,7 +10831,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: PI[] (+ supplier, items), total, page, limit }.",
+      "outputSummary": "{ data: PI[] (+ supplier, items, returnedAmount = bagian yang selesai lewat retur, bukan dibayar), total, page, limit }.",
       "handler": "GET /api/purchase/invoices",
       "permAction": "view",
       "enabled": true,
@@ -10851,7 +10851,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, ringkasan three-way match PO-STT-faktur, riwayat revisi harga, alokasi biaya perolehan ke baris STT (termasuk STT Supplier lain), dan baris aset tetap beserta aset yang sudah didaftarkan darinya.",
+      "desc": "Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, retur, ringkasan three-way match PO-STT-faktur, riwayat revisi harga, alokasi biaya perolehan ke baris STT (termasuk STT Supplier lain), dan baris aset tetap beserta aset yang sudah didaftarkan darinya. Uang yang dibayar dihitung dari alokasi pembayaran dan uang muka, bukan dari grandTotal - outstanding: retur dan pembatalan juga menurunkan outstanding.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -10873,7 +10873,7 @@
       "output": {
         "invoice": "object"
       },
-      "outputSummary": "PI + items(goodsReceiptItem; amount per baris sudah termasuk PPN, PPh dan potongan), taxSummary {subtotal (sebelum pajak), ppn, pph}, depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}), fixedAssets{accounts[{accountId,accountNumber,name,itemNames,booked,registered,left (yang masih bisa didaftarkan lewat fa_create LINK_PI)}],assets[{id,assetNumber,name,acquisitionCost,status}]}.",
+      "outputSummary": "PI + items(goodsReceiptItem; amount per baris sudah termasuk PPN, PPh dan potongan), taxSummary {subtotal (sebelum pajak), ppn, pph}, depositApplications, paymentAllocations, purchaseReturns[] {id, returnNumber, date, status, apReducedAmount (mengurangi hutang Invoice ini), creditCreatedAmount (menjadi saldo Supplier)}, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}), fixedAssets{accounts[{accountId,accountNumber,name,itemNames,booked,registered,left (yang masih bisa didaftarkan lewat fa_create LINK_PI)}],assets[{id,assetNumber,name,acquisitionCost,status}]}.",
       "handler": "GET /api/purchase/invoices/:id",
       "permAction": "view",
       "enabled": true,
@@ -12867,7 +12867,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: SalesInvoice[], total, page, limit } — invoiceNumber, pelanggan, tanggal, dueDate, grandTotal, outstanding, status.",
+      "outputSummary": "{ data: SalesInvoice[], total, page, limit } — invoiceNumber, pelanggan, tanggal, dueDate, grandTotal, outstanding, returnedAmount dan adjustedAmount (bagian yang selesai lewat retur atau tutup sisa, bukan dibayar), status.",
       "handler": "GET /api/sales/invoices",
       "permAction": "view",
       "enabled": true,
@@ -12883,7 +12883,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "sales_invoice",
-      "desc": "Detail satu Invoice Penjualan: baris (item, WAC, batch sumber, DO asal), pelanggan, alokasi pembayaran (dengan split), aplikasi uang muka (termasuk yang dibatalkan), dan penyesuaian piutang (tutup sisa) beserta batas tutup sisa.",
+      "desc": "Detail satu Invoice Penjualan: baris (item, WAC, batch sumber, DO asal), pelanggan, alokasi pembayaran (dengan split), aplikasi uang muka (termasuk yang dibatalkan), retur, dan penyesuaian piutang (tutup sisa) beserta batas tutup sisa. Uang yang diterima dihitung dari alokasi pembayaran dan uang muka, bukan dari grandTotal - outstanding: retur, tutup sisa, dan pembatalan juga menurunkan outstanding.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -12905,7 +12905,7 @@
       "output": {
         "invoice": "object"
       },
-      "outputSummary": "SalesInvoice lengkap + taxSummary {subtotal (sebelum pajak), ppn, pph} + paymentAllocations + depositApplications + arAdjustments[] {id, adjustmentNumber, date, amount, status, reason, account} + closeRemainderLimit.",
+      "outputSummary": "SalesInvoice lengkap + taxSummary {subtotal (sebelum pajak), ppn, pph} + paymentAllocations + depositApplications + arAdjustments[] {id, adjustmentNumber, date, amount, status, reason, account} + salesReturns[] {id, returnNumber, date, status, arReducedAmount (mengurangi piutang Invoice ini), creditCreatedAmount (menjadi saldo Customer)} + closeRemainderLimit.",
       "handler": "GET /api/sales/invoices/:id",
       "permAction": "view",
       "enabled": true,
@@ -18774,7 +18774,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": true
+              "required": true,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu."
             },
             {
               "name": "description",
@@ -18838,7 +18839,8 @@
         "400: item perlu gudang sumber.",
         "400: pelanggan tidak aktif.",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
-        "400 DO_SO_LINE_INVALID: baris membawa salesOrderItemId padahal SJ standalone tidak berasal dari Sales Order; buat SJ dari Sales Order lewat so_generate_do"
+        "400 DO_SO_LINE_INVALID: baris membawa salesOrderItemId padahal SJ standalone tidak berasal dari Sales Order; buat SJ dari Sales Order lewat so_generate_do",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ],
       "related": [
         "do_pending",
@@ -23414,7 +23416,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": true
+              "required": true,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu."
             },
             {
               "name": "lockedUnitCost",
@@ -23472,13 +23475,14 @@
         "400: item atau gudang tidak ditemukan/tidak aktif",
         "400 GR_OVER_RECEIPT: qty STT melebihi sisa baris PO (pesan menyebut dipesan, sudah diterima, dan sisa); kurangi qty, minta PO diubah, atau pemegang approval.bypass mengirim overReceiptReason",
         "400 GR_PO_ITEM_MISMATCH: baris STT terhubung ke baris PO untuk barang lain",
-        "400 GR_PO_UNIT_MISMATCH: satuan baris STT berbeda dengan satuan baris PO (tidak ada konversi satuan)",
+        "400 GR_PO_UNIT_MISMATCH: satuan baris STT berbeda dengan satuan baris PO (tidak ada konversi satuan), atau baris PO lama itu sendiri bukan dalam satuan stok sehingga tidak bisa diterima dalam satuan apa pun: bila PO belum punya STT ubah PO (po_update) ke satuan stok, bila sudah tutup PO (po_close) lalu buat PO baru dengan satuan stok untuk sisanya",
         "400 GR_PO_LINE_REQUIRED: baris STT terkait PO tidak terhubung ke baris PO (barang di luar PO, atau baris PO tanpa barang yang tidak dipilih lewat purchaseOrderItemId); pilih baris PO atau catat dengan STT terpisah tanpa PO",
         "400: overReceiptReason kurang dari 10 karakter",
         "403 GR_OVER_RECEIPT_FORBIDDEN: overReceiptReason dikirim oleh role tanpa approval.bypass",
         "400 GR_CUSTOMER_OWNED_OWN_STOCK: STT titipan Customer ke item yang punya stok milik perusahaan, atau STT barang perusahaan ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
-        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
+        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ],
       "related": [
         "gr_pending",
@@ -27245,7 +27249,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": true
+              "required": true,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu."
             },
             {
               "name": "estimatedRate",
@@ -27295,7 +27300,8 @@
       ],
       "errors": [
         "400: pemasok tidak ditemukan/tidak aktif/bukan supplier",
-        "400: format tanggal tidak valid"
+        "400: format tanggal tidak valid",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ],
       "related": [
         "po_submit",
@@ -27447,7 +27453,8 @@
       ],
       "errors": [
         "400: hanya PO berstatus Draf yang bisa diajukan",
-        "400: PO sedang menunggu persetujuan"
+        "400: PO sedang menunggu persetujuan",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ],
       "related": [
         "po_create",
@@ -28320,7 +28327,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": false
+              "required": false,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item."
             },
             {
               "name": "rate",
@@ -28432,7 +28440,8 @@
       "errors": [
         "400: format tanggal tidak valid.",
         "400: validasi body (minimal satu item).",
-        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ],
       "related": [
         "quot_send",
@@ -28990,7 +28999,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": true
+              "required": true,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu."
             },
             {
               "name": "rate",
@@ -29031,20 +29041,22 @@
           "name": "potongan",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "description": "Potongan nominal dokumen. Dari penawaran: bawa potongan penawaran."
         },
         {
           "name": "biayaLain",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "description": "Biaya tambahan nominal dokumen. Dari penawaran: bawa biayaLain penawaran."
         },
         {
           "name": "taxPct",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "PPN % tingkat dokumen, dihitung dari jumlah baris sebelum potongan (sama dengan Invoice)."
+          "description": "PPN % tingkat dokumen, dihitung dari jumlah baris sebelum potongan (sama dengan Invoice). PPN penawaran ada per baris (items[].taxPct): bila semua sama, pakai tarif itu; bila berbeda, tanyakan ke pengguna."
         }
       ],
       "output": {
@@ -29066,7 +29078,8 @@
       "errors": [
         "400: validasi body.",
         "400: tidak ada tahun fiskal aktif.",
-        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ],
       "related": [
         "so_submit",
@@ -29257,7 +29270,8 @@
         "403: bypass stok minus butuh capability.",
         "400 STOCK_INSUFFICIENT: stok gudang sumber tidak cukup (baris item yang sama dijumlah per gudang; pesan menyebut tersedia dan dibutuhkan)",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
-        "400: SO bukan Submitted/PartiallyDelivered."
+        "400: SO bukan Submitted/PartiallyDelivered.",
+        "400 STOCK_UNIT_MISMATCH: SO lama memakai satuan lain dari satuan stok item. Buat SO baru dengan satuan stok, lalu kirim dari sana."
       ],
       "related": [
         "so_submit",
@@ -29302,7 +29316,8 @@
       "postingEffect": "Tidak ada efek GL/stok/WAC. Status Draft -> Submitted (submittedAt terisi).",
       "confirm_template": "Submit Sales Order {id} (SO akan dikunci dan siap dibuat Surat Jalan)?",
       "errors": [
-        "400: hanya SO Draft yang bisa di-submit."
+        "400: hanya SO Draft yang bisa di-submit.",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ],
       "related": [
         "so_generate_do"
@@ -29693,14 +29708,14 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Potongan nominal dokumen."
+          "description": "Potongan nominal dokumen. Dari SJ ber-SO: billingShare.potongan di do_pending. Beberapa SJ dari satu SO dalam satu invoice: jumlah bagiannya; bila SO habis ditagih, sisanya (salesOrder.potongan - billedPotongan)."
         },
         {
           "name": "biayaLain",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Biaya tambahan (boleh negatif = potongan)."
+          "description": "Biaya tambahan (boleh negatif = potongan). Dari SJ ber-SO: billingShare.biayaLain di do_pending, dengan aturan yang sama seperti potongan."
         },
         {
           "name": "labelPotongan",
@@ -30972,7 +30987,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": false
+              "required": false,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item."
             },
             {
               "name": "description",
@@ -30998,7 +31014,8 @@
       "confirm_template": "Buat Surat Jalan Sementara untuk pelanggan {partyId} tanggal {date}?",
       "errors": [
         "400: minimal satu item / barang wajib dari master / qty > 0.",
-        "400: pelanggan tidak aktif atau bukan Customer."
+        "400: pelanggan tidak aktif atau bukan Customer.",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ],
       "related": [
         "tdn_link",
@@ -32067,7 +32084,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": true
+              "required": true,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu."
             },
             {
               "name": "description",
@@ -32136,7 +32154,8 @@
         "400 DO_CUSTOMER_LOCKED: Customer SJ dari Sales Order atau yang tertaut Surat Jalan Sementara tidak bisa diganti; batalkan SJ lalu buat yang baru",
         "400 DO_SO_LINE_AMBIGUOUS: baris tanpa salesOrderItemId sementara Sales Order punya lebih dari satu baris barang itu; kirim salesOrderItemId baris itu",
         "400 DO_SO_LINE_INVALID: salesOrderItemId bukan baris Sales Order SJ ini, barangnya beda, atau SJ tidak berasal dari Sales Order",
-        "403: tanpa capability doc.cancel"
+        "403: tanpa capability doc.cancel",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya; atau Sales Order asal SJ ini memakai satuan lain (pesan menyebut nomor SO): jangan ubah quantity, batalkan SJ (do_cancel), buat Sales Order baru dengan satuan stok, lalu kirim dari sana."
       ],
       "related": [
         "do_patch",
@@ -36182,7 +36201,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": true
+              "required": true,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu."
             },
             {
               "name": "estimatedRate",
@@ -36230,7 +36250,8 @@
       "errors": [
         "400: PO sedang menunggu persetujuan",
         "400: PO sudah dipakai STT/faktur",
-        "400: kenaikan total melampaui batas persetujuan"
+        "400: kenaikan total melampaui batas persetujuan",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ],
       "related": [
         "po_get",
@@ -36877,7 +36898,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": false
+              "required": false,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item."
             },
             {
               "name": "rate",
@@ -36982,7 +37004,8 @@
       "errors": [
         "400: hanya Draft yang dapat diedit.",
         "404: tidak ditemukan.",
-        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ],
       "related": [
         "quot_get"
@@ -37094,7 +37117,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": false
+              "required": false,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item."
             },
             {
               "name": "rate",
@@ -37144,7 +37168,7 @@
               "description": "Tidak dipakai di proforma (tanpa stok)."
             }
           ],
-          "description": "Baris proforma: itemType product|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct."
+          "description": "Baris proforma: itemType product|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. Dari Sales Order: PPN ada di taxPct dokumen SO, isi ke tiap baris."
         },
         {
           "name": "notes",
@@ -37235,7 +37259,8 @@
         "400: format tanggal tidak valid.",
         "400: validasi body (minimal satu item).",
         "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
-        "400: requestedAmount melebihi total proforma, validUntil sebelum date, penawaran asal Rejected/Cancelled, atau Sales Order asal Cancelled"
+        "400: requestedAmount melebihi total proforma, validUntil sebelum date, penawaran asal Rejected/Cancelled, atau Sales Order asal Cancelled",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ],
       "related": [
         "proforma_send",
@@ -37354,7 +37379,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": false
+              "required": false,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item."
             },
             {
               "name": "rate",
@@ -37474,7 +37500,8 @@
         "400: hanya Draft yang dapat diedit.",
         "400: proforma invoice tidak ditemukan.",
         "400: pelanggan proforma yang berasal dari penawaran atau Sales Order tidak bisa diganti.",
-        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ],
       "related": [
         "proforma_get"
@@ -38074,7 +38101,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": true
+              "required": true,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu."
             },
             {
               "name": "rate",
@@ -38145,7 +38173,8 @@
       "confirm_template": "Ubah Sales Order {id}?",
       "errors": [
         "400: SO yang sudah Submitted tidak bisa diedit — batalkan dulu bila perlu.",
-        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ]
     },
     {
@@ -38823,7 +38852,8 @@
               "name": "unit",
               "in": "body",
               "type": "string",
-              "required": false
+              "required": false,
+              "description": "Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item."
             },
             {
               "name": "description",
@@ -38848,7 +38878,8 @@
       "postingEffect": "Tidak ada efek GL/stok/WAC.",
       "confirm_template": "Ubah Surat Jalan Sementara {id}?",
       "errors": [
-        "400: hanya SJS berstatus Terbuka yang bisa diubah."
+        "400: hanya SJS berstatus Terbuka yang bisa diubah.",
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
       ]
     },
     {

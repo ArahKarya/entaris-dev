@@ -106,15 +106,19 @@ describe('GoodsReceiptModal — harga PO bersih untuk baris PO (E5-R8)', () => {
     expect(sentLine()).toMatchObject({ inventoryItemId: 'item-old', lockedUnitCost: 5700, purchaseOrderItemId: 'poi-1' });
   });
 
-  it('satuan diganti dari satuan PO: harga PO tidak dipakai, server memakai averageCost', async () => {
+  it('PO dalam satuan lain: menyebut jalan keluarnya, tanpa tombol satuan stok', async () => {
     renderModal(poFor(OLD_ITEM, 6_000_000, { discount: 5, unit: 'Ton' }));
     expect(await screen.findByLabelText(/Harga PO \/ satuan/)).toHaveValue(5_700_000);
-    fireEvent.click(screen.getByRole('combobox', { name: 'Satuan' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Kg' }));
-    await waitFor(() => expect(screen.queryByLabelText(/Harga PO \/ satuan/)).not.toBeInTheDocument());
-    submit();
-    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect(sentLine()).toMatchObject({ unit: 'Kg', lockedUnitCost: 0, purchaseOrderItemId: 'poi-1' });
+    const unit = screen.getByRole('textbox', { name: 'Satuan' });
+    await waitFor(() => expect(unit).toHaveAccessibleDescription(/PO ini memakai Ton.*tutup PO ini/));
+    expect(unit).toHaveValue('Ton');
+    expect(screen.queryByRole('button', { name: 'Pakai Kg' })).not.toBeInTheDocument();
+  });
+
+  it('PO dalam satuan stok: tanpa penjelasan satuan', async () => {
+    renderModal(poFor(OLD_ITEM, 6000));
+    await screen.findByText('Sisa PO: 1000 Kg');
+    expect(screen.queryByText(/PO ini memakai/)).not.toBeInTheDocument();
   });
 });
 

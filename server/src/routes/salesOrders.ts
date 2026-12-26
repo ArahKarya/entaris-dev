@@ -25,6 +25,7 @@ import {
 } from '../services/salesOrderList';
 import Decimal from 'decimal.js';
 import { computeTotals, lineAmount } from '../services/salesDocTotals';
+import { assertStockUnits } from '../services/inventory/stockUnit';
 
 const router = Router();
 
@@ -128,7 +129,7 @@ router.get('/:id', async (req, res) => {
           },
           orderBy: { date: 'asc' },
         },
-        quotation: { select: { id: true, quotationNumber: true } },
+        quotation: { select: { id: true, quotationNumber: true, grandTotal: true } },
         user: { select: { id: true, fullName: true } },
         depositPayments: {
           where: { status: { not: 'Cancelled' }, paymentType: 'CustomerDeposit' },
@@ -176,6 +177,7 @@ router.post('/', async (req: AuthRequest, res) => {
   try {
     const { lines, subtotal, grandTotal } = salesOrderLinesAndTotals(body);
     const result = await prisma.$transaction(async (tx) => {
+      await assertStockUnits(tx, lines);
       const date = new Date(body.date);
       // No GL or stock effect: the year only numbers the document, so the period lock does not apply.
       const fy = await getOpenFiscalYear(tx, date, { ignoreLock: true });
@@ -223,6 +225,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
       if (so.status !== 'Draft') {
         throw new BusinessError('Sales Order yang sudah Submitted tidak bisa diedit. Cancel dulu kalau perlu.');
       }
+      await assertStockUnits(tx, lines);
       const quotationId = await resolveSalesOrderQuotationId(tx, body.quotationId, so.quotationId, body.partyId);
       await tx.salesOrderItem.deleteMany({ where: { salesOrderId: so.id } });
       const updated = await tx.salesOrder.update({
@@ -255,9 +258,10 @@ router.put('/:id', async (req: AuthRequest, res) => {
 router.post('/:id/submit', async (req: AuthRequest, res) => {
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const so = await tx.salesOrder.findUnique({ where: { id: req.params.id as string } });
+      const so = await tx.salesOrder.findUnique({ where: { id: req.params.id as string }, include: { items: true } });
       if (!so) throw new BusinessError('Sales Order tidak ditemukan.');
       if (so.status !== 'Draft') throw new BusinessError('Hanya SO status Draft yang bisa di-submit.');
+      await assertStockUnits(tx, so.items);
       return tx.salesOrder.update({
         where: { id: so.id },
         data: { status: 'Submitted', submittedAt: new Date() },
@@ -328,6 +332,8 @@ router.post('/:id/generate-do', async (req: AuthRequest, res) => {
           );
         }
       }
+
+      await assertStockUnits(tx, body.items.map((bIt) => soItemMap.get(bIt.salesOrderItemId)!), so);
 
       // Build DO body for the existing submitDeliveryOrder service.
       const doBody = {

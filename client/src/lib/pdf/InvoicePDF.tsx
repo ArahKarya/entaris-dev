@@ -178,6 +178,9 @@ export interface InvoicePDFProps {
   outstanding?: number | string;
   paidFromCash?: number | string;
   paidFromDeposit?: number | string;
+  /** Settled by returns, with their numbers: no money moved. */
+  paidFromReturns?: number | string;
+  returnNumbers?: string[];
   /** Receivable adjustments (Tutup sisa): written off, not received. */
   paidFromAdjustment?: number | string;
   partyDepositBalance?: number | string;
@@ -222,7 +225,7 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
     type, invoiceNumber, date, dueDate, terms, status, notes, customerRefNo,
     taxPct = 0, taxSummary, potongan = 0, biayaLain = 0,
     labelPotongan, labelBiaya, grandTotal,
-    outstanding, paidFromCash, paidFromDeposit, paidFromAdjustment, partyDepositBalance,
+    outstanding, paidFromCash, paidFromDeposit, paidFromReturns, returnNumbers, paidFromAdjustment, partyDepositBalance,
     party, items, company, invoiceSettings,
     payments,
   } = props;
@@ -462,12 +465,15 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
 
         {/* Payment status */}
         {(() => {
+          // A cancelled invoice is neither paid nor owed; its outstanding is 0 all the same.
+          if (status === 'Cancelled') return null;
           const numOut = Number(outstanding ?? numGT);
           const numCash = Number(paidFromCash ?? 0);
           const numDep = Number(paidFromDeposit ?? 0);
+          const numRet = Number(paidFromReturns ?? 0);
           const numAdj = Number(paidFromAdjustment ?? 0);
           const numBal = Number(partyDepositBalance ?? 0);
-          const hasPaymentInfo = numCash > 0 || numDep > 0 || numAdj > 0 || numOut !== numGT || numBal > 0;
+          const hasPaymentInfo = numCash > 0 || numDep > 0 || numRet > 0 || numAdj > 0 || numOut !== numGT || numBal > 0;
           if (!hasPaymentInfo) return null;
           return (
             <View style={{ marginTop: 8, paddingTop: 6, borderTopWidth: 0.5, borderTopColor: C.border }}>
@@ -482,6 +488,12 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
                 <View style={S.summaryRight}>
                   <Text style={S.summaryLabel}>{t('invoice.paidDeposit')}</Text>
                   <Text style={S.summaryValue}>{idr(numDep)}</Text>
+                </View>
+              )}
+              {numRet > 0 && (
+                <View style={S.summaryRight}>
+                  <Text style={S.summaryLabel}>{t('invoice.settledByReturn', { numbers: (returnNumbers ?? []).join(', ') }).trim()}</Text>
+                  <Text style={S.summaryValue}>{idr(numRet)}</Text>
                 </View>
               )}
               {numAdj > 0 && (

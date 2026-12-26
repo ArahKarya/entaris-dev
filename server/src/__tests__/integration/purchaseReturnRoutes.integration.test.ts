@@ -37,6 +37,7 @@ vi.mock('../../services/notificationService', async (importOriginal) => ({
 }));
 
 import router from '../../routes/purchaseReturns';
+import purchaseRouter from '../../routes/purchase';
 import { prisma as appPrisma } from '../../lib/prisma';
 import { requirePerm } from '../../middleware/auth';
 import { systemAccounts } from '../../services/systemAccounts';
@@ -123,6 +124,23 @@ async function moduleGate(method: 'GET' | 'POST', role: string, userId: string):
 }
 
 d('purchase return routes (E5-R15, PR-7.12c)', () => {
+  it('the invoice detail lists its returns with the part that settled it (UI audit finding 6)', async () => {
+    await inWorld(async (tx, w) => {
+      const { pi, line } = await billed(tx, w);
+      const actor = await poster(tx);
+      const made = await callRoute(router, 'post', '/', { body: invoiceBody(pi.id, line.id, 100), ...actor });
+      expect(made.status).toBe(201);
+      const detail = await callRoute(purchaseRouter, 'get', '/:id', { params: { id: pi.id }, ...actor });
+      expect(detail.body.purchaseReturns).toHaveLength(1);
+      const [ret] = detail.body.purchaseReturns;
+      expect(ret).toMatchObject({ returnNumber: made.body.returnNumber, status: 'Submitted' });
+      expect(money(ret.apReducedAmount)).toBe(money(new Decimal(pi.grandTotal.toString()).minus(detail.body.outstanding.toString())));
+      const list = await callRoute(purchaseRouter, 'get', '/', { query: { search: pi.invoiceNumber }, ...actor });
+      expect(list.body.data).toHaveLength(1);
+      expect(money(list.body.data[0].returnedAmount)).toBe(money(ret.apReducedAmount));
+    });
+  });
+
   it('a bypass role: eligible, POST posts, list and detail with JV-<RB>; cancel needs doc.cancel and gives it all back', async () => {
     await inWorld(async (tx, w) => {
       const { pi, line } = await billed(tx, w);

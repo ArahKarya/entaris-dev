@@ -1,0 +1,81 @@
+/** The invoice of a Surat Jalan takes over PPN, discount and charges of its Sales Order (UI audit finding 5). */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import '@/i18n';
+
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('@/lib/api', () => ({ default: { get, post } }));
+
+import SalesInvoiceModal from './SalesInvoiceModal';
+
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+Element.prototype.scrollIntoView ??= () => undefined;
+
+const customer = { id: 'p-1', name: 'PT Contoh Demo', partyType: 'Customer', isWapu: false };
+const salesOrder = {
+  id: 'so-1', soNumber: 'PSN-1', customerRefNo: null, subtotal: 10_000_000, taxPct: 11, potongan: 1_000_000, biayaLain: 300_000,
+  grandTotal: 10_400_000, billedAmount: 0, billedPotongan: 0, billedBiayaLain: 0,
+};
+const note = (id: string, quantity: number) => ({
+  id, doNumber: `DO-${id}`, date: '2026-01-02T00:00:00.000Z', salesOrder,
+  items: [{ id: `l-${id}`, deliveryOrderId: id, inventoryItemId: 'inv', warehouseId: 'w', itemName: 'Beras', quantity, unit: 'Kg', description: null, salesOrderItem: { rate: '100000', discount: '0' } }],
+});
+
+function open(isWapu = false) {
+  const party = { ...customer, isWapu };
+  get.mockImplementation(async (url: string) => {
+    if (url === '/parties') return { data: { data: [party], total: 1 } };
+    if (url.startsWith('/parties/')) return { data: party };
+    if (url.startsWith('/delivery-orders/pending')) return { data: [note('a', 60), note('b', 40)] };
+    return { data: { data: [] } };
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <SalesInvoiceModal isOpen onClose={() => undefined} prefillFromDO={{ doId: 'a', partyId: 'p-1' }} />
+    </QueryClientProvider>,
+  );
+}
+
+const discount = () => screen.getByRole('spinbutton', { name: 'Nilai potongan' });
+const charges = () => screen.getByRole('spinbutton', { name: 'Nilai biaya lain' });
+const digits = (el: HTMLElement) => (el.textContent ?? '').replace(/\D/g, '');
+
+beforeEach(() => { get.mockReset(); post.mockReset(); post.mockResolvedValue({ data: { id: 'si-1' } }); });
+
+describe('SalesInvoiceModal from a Surat Jalan of a Sales Order', () => {
+  it('fills PPN and the part of the discount and charges, and shows the order total next to it', async () => {
+    open();
+    await waitFor(() => expect(discount()).toHaveValue(600_000));
+    expect(charges()).toHaveValue(180_000);
+    const sources = screen.getByTestId('source-totals');
+    expect(digits(within(sources).getByText('Total Sales Order PSN-1').parentElement!)).toContain('10400000');
+    expect(digits(within(sources).getByText('Bagian yang ditagih di sini').parentElement!)).toBe('6240000');
+    expect(within(sources).queryByRole('status')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /DO-b/ }));
+    expect(discount()).toHaveValue(1_000_000);
+    expect(charges()).toHaveValue(300_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]![1]).toMatchObject({ potongan: 1_000_000, biayaLain: 300_000, items: [{ taxPct: 11 }, { taxPct: 11 }] });
+  });
+
+  it('keeps an amount the user typed, and says how the total differs from the order', async () => {
+    open();
+    await waitFor(() => expect(discount()).toHaveValue(600_000));
+    fireEvent.change(discount(), { target: { value: '500000' } });
+    expect(within(screen.getByTestId('source-totals')).getByRole('status')).toHaveTextContent(/Lebih tinggi .*100\.000/);
+    fireEvent.click(screen.getByRole('checkbox', { name: /DO-b/ }));
+    expect(discount()).toHaveValue(500_000);
+    expect(charges()).toHaveValue(300_000);
+  });
+
+  it('bills a WAPU customer without PPN', async () => {
+    open(true);
+    await waitFor(() => expect(discount()).toHaveValue(600_000));
+    await waitFor(() => expect(digits(screen.getByText('Bagian yang ditagih di sini').parentElement!)).toBe('5580000'));
+    expect(within(screen.getByTestId('source-totals')).queryByRole('status')).not.toBeInTheDocument();
+  });
+});

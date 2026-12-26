@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field, LineCheckAlert } from '@/components/shared';
+import { DateInput, Field, LineCheckAlert, StockUnitField } from '@/components/shared';
 import { useLineCheck } from '@/hooks/useLineCheck';
 import { DEFAULT_LINE_QUANTITY, isBlankSalesLine } from '@/lib/blankSalesLine';
 import {
@@ -404,12 +404,20 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
                       </Field>
                       <Field label={t('quotationModal.items.unit')} className="col-span-4 md:col-span-2">
                         {() => (
-                          <OptionSelect
+                          <StockUnitField
                             aria-label={t('quotationModal.items.unitLabel', { n: idx + 1 })}
-                            value={it.unit}
+                            inventoryItemId={it.inventoryItemId}
+                            stockItems={inventoryItems}
+                            unit={it.unit}
                             onChange={(v) => updateItem(idx, 'unit', v)}
-                            options={UNITS.map((u) => ({ value: u, label: u }))}
-                          />
+                          >
+                            <OptionSelect
+                              aria-label={t('quotationModal.items.unitLabel', { n: idx + 1 })}
+                              value={it.unit}
+                              onChange={(v) => updateItem(idx, 'unit', v)}
+                              options={UNITS.map((u) => ({ value: u, label: u }))}
+                            />
+                          </StockUnitField>
                         )}
                       </Field>
                       <Field label={t('quotationModal.items.rate')} className="col-span-4 md:col-span-3">

@@ -14,6 +14,7 @@ import {
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import { resolveItems, computeTotals } from '../services/salesDocTotals';
+import { withStockUnits } from '../services/inventory/stockUnit';
 import {
   awaitingConversionWhere,
   buildQuotationWhere,
@@ -160,7 +161,7 @@ router.post('/', async (req: AuthRequest, res) => {
       // No GL or stock effect: the year only numbers the document, so the period lock does not apply.
       const fiscalYear = await getOpenFiscalYear(tx, date, { ignoreLock: true });
       const quotationNumber = await generateDocumentNumber(tx, 'QO', date, fiscalYear.id);
-      const items = resolveItems(body.items);
+      const items = resolveItems(await withStockUnits(tx, body.items));
       const totals = computeTotals(items, body.potongan ?? 0, body.biayaLain ?? 0);
 
       return tx.quotation.create({
@@ -209,7 +210,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
         throw new BusinessError(`Hanya penawaran berstatus Draft yang dapat diedit. Status saat ini: ${existing.status}.`);
       }
 
-      const items = resolveItems(body.items);
+      const items = resolveItems(await withStockUnits(tx, body.items));
       const totals = computeTotals(items, body.potongan ?? 0, body.biayaLain ?? 0);
 
       // Replace all items: delete then recreate

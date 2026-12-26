@@ -5,6 +5,7 @@
  */
 import i18n from '@/i18n';
 import { formatDate, toNumber } from '@/lib/format';
+import { invoiceAmountPaid } from '@/lib/invoiceAmountPaid';
 import { getStatusLabel } from '@/lib/status';
 import type { LandedBasis, LandedTargetRef } from './landed-targets';
 
@@ -50,6 +51,8 @@ export interface PurchaseInvoiceRow {
   status: string;
   grandTotal: Money;
   outstanding: Money;
+  /** Settled by active returns, not paid. */
+  returnedAmount?: Money;
   biayaLain?: Money | null;
   biayaLainAccountId?: string | null;
   notes?: string | null;
@@ -82,14 +85,14 @@ export function canEditFull(inv: Pick<PurchaseInvoiceRow, 'status' | 'outstandin
 type ExportHeader =
   | 'date' | 'documentNumber' | 'supplier' | 'phone' | 'dueDate' | 'productName' | 'description' | 'qty' | 'unit'
   | 'unitPrice' | 'discountPct' | 'vatPct' | 'pphPct' | 'itemDeduction' | 'itemSubtotal' | 'quality' | 'refraction'
-  | 'truckWeight' | 'receivedWeight' | 'vehicleNo' | 'invoiceTotal' | 'paid' | 'outstanding' | 'status' | 'notes';
+  | 'truckWeight' | 'receivedWeight' | 'vehicleNo' | 'invoiceTotal' | 'paid' | 'returned' | 'outstanding' | 'status' | 'notes';
 
 /** Export column title in the current UI language. */
 const h = (key: ExportHeader): string => i18n.t(`purchasing:invoiceExport.columns.${key}`);
 
 export function toPurchaseInvoiceExportRows(invoices: PurchaseInvoiceRow[], now = new Date()): Record<string, unknown>[] {
   return invoices.flatMap((inv) => {
-    const totalPaid = num(inv.grandTotal) - num(inv.outstanding);
+    const totalPaid = invoiceAmountPaid(inv);
     const status = getStatusLabel(inv.status, 'purchase_invoice');
     const statusLabel = isPurchaseInvoiceOverdue(inv, now)
       ? i18n.t('purchasing:invoiceExport.overdueStatus', { status })
@@ -118,6 +121,7 @@ export function toPurchaseInvoiceExportRows(invoices: PurchaseInvoiceRow[], now 
       [h('vehicleNo')]: it?.nomorMobil ?? '',
       [h('invoiceTotal')]: num(inv.grandTotal),
       [h('paid')]: totalPaid,
+      [h('returned')]: num(inv.returnedAmount),
       [h('outstanding')]: num(inv.outstanding),
       [h('status')]: statusLabel,
       [h('notes')]: inv.notes ?? '',

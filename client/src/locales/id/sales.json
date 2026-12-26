@@ -140,6 +140,8 @@
     "deposit": "Uang Muka",
     "cashBank": "Tunai/Bank",
     "revisionCredit": "Kredit Supplier (revisi harga)",
+    "salesReturn": "Retur penjualan",
+    "purchaseReturn": "Retur pembelian",
     "cancelledTag": "(Dibatalkan)",
     "cancelledOn": "dibatalkan {{date}}",
     "cancelAllocationAria": "Batalkan alokasi uang muka {{label}}",
@@ -302,6 +304,8 @@
       "itemSubtotal": "Subtotal Item",
       "invoiceTotal": "Total Invoice",
       "paid": "Sudah Dibayar",
+      "returned": "Retur",
+      "arAdjustment": "Penyesuaian Piutang",
       "outstanding": "Sisa Tagihan",
       "status": "Status",
       "notes": "Catatan",
@@ -521,6 +525,8 @@
       "warehouse": "Gudang sumber baris {{row}}",
       "loadingStock": "Memuat stok gudang…",
       "stockHere": "Stok di gudang ini: {{qty}} {{unit}}",
+      "orderUnit": "Sales Order memakai {{unit}}, stok dicatat dalam {{stockUnit}}. Buat Sales Order baru dalam {{stockUnit}}, lalu kirim dari sana.",
+      "orderUnitEdit": "Sales Order memakai {{unit}}, stok dicatat dalam {{stockUnit}}. Untuk mengubah barang, batalkan surat jalan ini, lalu buat Sales Order baru dalam {{stockUnit}}.",
       "qty": "Qty baris {{row}}",
       "unit": "Satuan baris {{row}}",
       "description": "Keterangan baris {{row}}",
@@ -935,7 +941,9 @@
     "cancel": "Batal",
     "saving": "Menyimpan…",
     "saveChanges": "Simpan Perubahan",
-    "saveDraft": "Simpan sebagai Draft"
+    "saveDraft": "Simpan sebagai Draft",
+    "mixedTax": "Penawaran ini memakai beberapa tarif PPN ({{rates}}), sedangkan Sales Order hanya punya satu tarif. PPN belum diisi: isi tarif yang benar, lalu sesuaikan PPN per baris di Invoice.",
+    "pphNotCarried": "PPh pada Penawaran ({{amount}}) tidak ikut ke Sales Order. Isi PPh per baris di Invoice."
   },
   "salesOrderDetailDrawer": {
     "title": "Detail Sales Order",
@@ -1826,6 +1834,7 @@
     "cashNoRight": "Refund kas butuh izin edit Pembayaran dan hak refund uang muka; yang bisa dilakukan di sini hanya offset."
   },
   "invoiceExtras": {
+    "returned": "Retur",
     "marginAnalysis": "Analisis margin",
     "totalQty": "Total Qty",
     "paidPercent": "Persentase terbayar",
@@ -2030,5 +2039,12 @@
         "confirm": "Hapus"
       }
     }
+  },
+  "sourceTotals": {
+    "quotation": "Total Penawaran {{number}}",
+    "order": "Total Sales Order {{number}}",
+    "part": "Bagian yang ditagih di sini",
+    "higher": "Lebih tinggi {{amount}} dari dokumen asal.",
+    "lower": "Lebih rendah {{amount}} dari dokumen asal."
   }
 }

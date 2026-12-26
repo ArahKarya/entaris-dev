@@ -22,6 +22,8 @@ export { withValidDates } from './valid-dates';
 export { Field, type FieldProps, type FieldControlProps } from './field';
 export { DocumentPicker } from './document-picker';
 export { LineCheckAlert } from './line-check-alert';
+export { StockUnitField, type StockUnitFieldProps } from './stock-unit-field';
+export { sourceUnitConflict } from './source-unit-conflict';
 export { ConfirmDialog, type ConfirmDialogProps, type ReasonOptions } from './confirm-dialog';
 export {
   BrandMark,

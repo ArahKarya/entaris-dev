@@ -398,6 +398,30 @@ describe('purchase invoice totals', () => {
   });
 });
 
+describe('payment status of an invoice (UI audit finding 6)', () => {
+  const invoicePdf = (props: object) => pdfTexts(
+    <InvoicePDF type="sales" invoiceNumber="SI-1" date={day} status="Paid" grandTotal={14_760_225} outstanding={0} party={{ name: 'CV Maju' }}
+      items={[{ itemName: 'Beras', quantity: 1, unit: 'Kg', rate: 14_760_225, amount: 14_760_225 }]} company={company}
+      taxSummary={{ subtotal: 14_760_225, ppn: 0, pph: 0, perLine: true }} {...props} />,
+  );
+
+  it('names the return next to the money received', async () => {
+    await i18n.changeLanguage('id');
+    await i18n.loadNamespaces('pdf');
+    const texts = invoicePdf({ paidFromCash: 4_000_000, paidFromDeposit: 5_000_000, paidFromReturns: 5_760_225, returnNumbers: ['RN-1', 'RN-2'] });
+    const valueOf = (label: string) => texts[texts.indexOf(label) + 1];
+    expect(valueOf('Bayar Tunai/Bank')).toBe(pdfRp(4_000_000));
+    expect(valueOf('Retur RN-1, RN-2')).toBe(pdfRp(5_760_225));
+  });
+
+  it('says nothing about payment on a cancelled invoice', () => {
+    const t = pdfT();
+    const texts = invoicePdf({ status: 'Cancelled' });
+    expect(texts).not.toContain(t('invoice.paymentStatus'));
+    expect(texts).not.toContain(t('invoice.paidInFull'));
+  });
+});
+
 describe('daily report amounts below zero', () => {
   it('keeps the sign the page shows: net cash flow, GL receivable and payable, stock values', async () => {
     await i18n.changeLanguage('id');

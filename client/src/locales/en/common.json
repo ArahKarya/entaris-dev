@@ -311,5 +311,10 @@
   "documentPicker": {
     "loadFailed": "The document list did not load.",
     "more": "Showing {{shown}} of {{total}} documents, newest first. Type a number or name to find others."
+  },
+  "stockUnit": {
+    "locked": "The unit follows the item's stock unit.",
+    "differs": "Stock is kept in {{unit}}. Adjust the quantity and price.",
+    "use": "Use {{unit}}"
   }
 }

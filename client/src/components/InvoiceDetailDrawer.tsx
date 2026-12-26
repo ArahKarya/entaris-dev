@@ -23,7 +23,7 @@ import ApplyDepositModal from './ApplyDepositModal';
 import ApplyCustomerDepositModal from './ApplyCustomerDepositModal';
 import DeliveryOrderFromInvoiceModal from './DeliveryOrderFromInvoiceModal';
 import { ThreeWayMatchPanel } from './purchase/ThreeWayMatchPanel';
-import { buildInvoicePdf, deriveInvoicePdfArgs } from './invoice-detail/buildInvoicePdf';
+import { buildInvoicePdf, deriveInvoicePdfArgs, invoiceReturns } from './invoice-detail/buildInvoicePdf';
 import { InvoiceStatusProgress } from './invoice-detail/InvoiceStatusProgress';
 import { InvoiceInfoGrid } from './invoice-detail/InvoiceInfoGrid';
 import { InvoiceItemsSection } from './invoice-detail/InvoiceItemsSection';
@@ -223,9 +223,9 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const outstanding = Number(invoice?.outstanding ?? 0);
   const grandTotal = Number(invoice?.grandTotal ?? 0);
   // Rincian pembayaran PDF + angka turunan: satu sumber dengan render server (deriveInvoicePdfArgs).
-  const { paymentBreakdown, paidFromDeposit, paidFromCash, paidFromAdjustment, partyDepositBalance } = deriveInvoicePdfArgs(type, invoice);
-  // Received money only: a closed remainder (receivable adjustment) is written off, not paid.
-  const paidAmount = grandTotal - outstanding - paidFromAdjustment;
+  const { paymentBreakdown, paidFromDeposit, paidFromCash, paidFromReturns, returnNumbers, paidFromAdjustment, partyDepositBalance } = deriveInvoicePdfArgs(type, invoice);
+  // Money only: a return or a closed remainder (receivable adjustment) settles without a payment.
+  const paidAmount = paidFromCash + paidFromDeposit;
   const paidPct = grandTotal > 0 ? Math.round((paidAmount / grandTotal) * 100) : 0;
 
   const items = invoice?.items ?? [];
@@ -272,6 +272,14 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
       isCancelled: a.isCancelled,
       raw: a,
     })),
+    ...invoiceReturns(type, invoice).map((r) => ({
+      kind: 'return' as const,
+      id: r.id,
+      label: r.number,
+      date: r.date,
+      amount: r.amount,
+      isCancelled: r.isCancelled,
+    })),
   ].sort((x, y) => new Date(x.date).getTime() - new Date(y.date).getTime());
 
   // Derive potongan/komisi from non-cash payment splits.
@@ -309,7 +317,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
       setIsMerging(true);
       const invoiceDoc = buildInvoicePdf({
         type, invoice, party, items, company, outstanding,
-        paidFromCash, paidFromDeposit, paidFromAdjustment, partyDepositBalance, paymentBreakdown,
+        paidFromCash, paidFromDeposit, paidFromReturns, returnNumbers, paidFromAdjustment, partyDepositBalance, paymentBreakdown,
       });
       const invoiceBlob = await pdf(invoiceDoc).toBlob();
       // Include invoice's own attachments + any payment attachments linked to this
@@ -394,6 +402,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   outstanding={outstanding}
                   paidFromCash={paidFromCash}
                   paidFromDeposit={paidFromDeposit}
+                  paidFromReturns={paidFromReturns}
                   paidFromAdjustment={paidFromAdjustment}
                 />
 
@@ -593,7 +602,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   <PDFDownloadLink
                     document={buildInvoicePdf({
                       type, invoice, party, items, company, outstanding,
-                      paidFromCash, paidFromDeposit, paidFromAdjustment, partyDepositBalance, paymentBreakdown,
+                      paidFromCash, paidFromDeposit, paidFromReturns, returnNumbers, paidFromAdjustment, partyDepositBalance, paymentBreakdown,
                     }) as React.ReactElement<any>}
                     fileName={`${invoice.invoiceNumber}.pdf`}
                     className={cn(buttonVariants({ variant: 'secondary', size: 'md' }), footBtn)}

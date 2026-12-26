@@ -5,6 +5,7 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { logger } from '../lib/logger';
 import { checkPurchaseOrderClosable, checkPurchaseOrderEditable } from './purchaseOrderRules';
 import { purchaseInvoicesOfPoWhere } from './purchaseInvoiceLinks';
+import { assertStockUnits } from './inventory/stockUnit';
 import { lockPurchaseOrder } from './purchasing/purchaseOrderLocks';
 import { recordRequestEvent } from './aira/eventOutbox';
 import { snapshotRequiredRoleInTx } from './approvalAuthority';
@@ -133,6 +134,7 @@ export async function submitPurchaseOrderInTx(
 
   await assertSupplier(tx, body.partyId);
   await assertWarehouse(tx, body.warehouseId);
+  await assertStockUnits(tx, body.items);
 
   const poNumber = await generateDocumentNumber(tx, 'PO', parsedDate, fiscalYear.id);
   const totals = computePurchaseOrderTotals(body.items, body.otherCosts ?? 0);
@@ -202,6 +204,7 @@ export async function submitPurchaseOrderDraftInTx(tx: Tx, poId: string, userId:
   await closeEarlierRequestsInTx(tx, poId, userId, session);
   await lockPurchaseOrder(tx, poId);
   const po = await readSubmittable(tx, poId);
+  await assertStockUnits(tx, await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: poId } }));
 
   const grandTotal = Number(po.grandTotal) || Number(po.totalEstimated);
   const rules = await tx.approvalRule.findMany({
@@ -348,6 +351,7 @@ export async function updatePurchaseOrderInTx(tx: Tx, poId: string, body: Submit
   const fiscalYear = await getOpenFiscalYear(tx, parsedDate, { ignoreLock: true });
   await assertSupplier(tx, body.partyId);
   await assertWarehouse(tx, body.warehouseId);
+  await assertStockUnits(tx, body.items);
 
   const totals = computePurchaseOrderTotals(body.items, body.otherCosts ?? 0);
   if (po.status === 'Submitted') {

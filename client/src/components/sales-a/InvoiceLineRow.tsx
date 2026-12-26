@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
+import { StockUnitField } from '@/components/shared';
 import { PickerSelect, type PickerOption } from './PickerSelect';
 import { OptionSelect } from './OptionSelect';
 import { WarehouseSelect } from './WarehouseSelect';
@@ -193,12 +194,19 @@ export function InvoiceLineRow({
         {fromDO ? (
           <span className="text-sm text-muted-foreground">{item.unit}</span>
         ) : (
-          <OptionSelect
+          <StockUnitField
             aria-label={t('invoiceLineRow.unitAria', { n })}
-            value={item.unit}
+            inventoryItemId={item.inventoryItemId}
+            unit={item.unit}
             onChange={(v) => updateItem(idx, 'unit', v)}
-            options={UNITS.map((u) => ({ value: u, label: u }))}
-          />
+          >
+            <OptionSelect
+              aria-label={t('invoiceLineRow.unitAria', { n })}
+              value={item.unit}
+              onChange={(v) => updateItem(idx, 'unit', v)}
+              options={UNITS.map((u) => ({ value: u, label: u }))}
+            />
+          </StockUnitField>
         )}
       </td>
       <td className="px-3 py-3">

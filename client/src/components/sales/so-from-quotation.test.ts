@@ -9,12 +9,13 @@ const quotation = {
   notes: 'Kirim minggu depan',
   potongan: '10000',
   biayaLain: '5000',
-  taxPct: '11',
+  taxPct: '0',
+  grandTotal: '1365860',
   salesInvoice: null,
   salesOrders: [],
   items: [
-    { inventoryItemId: 'inv-1', itemName: 'Beras', quantity: '100', unit: 'Kg', rate: '12000', discount: '2', description: null },
-    { inventoryItemId: null, itemName: 'Ongkos kirim', quantity: '1', unit: 'Jasa', rate: '50000' },
+    { inventoryItemId: 'inv-1', itemName: 'Beras', quantity: '100', unit: 'Kg', rate: '12000', discount: '2', taxPct: '11', pphPct: '0', description: null },
+    { inventoryItemId: null, itemName: 'Ongkos kirim', quantity: '1', unit: 'Jasa', rate: '50000', taxPct: '11' },
   ],
 };
 
@@ -39,10 +40,27 @@ describe('quotationToSalesOrderPrefill', () => {
       potongan: 10000,
       biayaLain: 5000,
       taxPct: 11,
+      source: { total: 1365860, pph: 0, mixedTaxRates: [] },
     });
     expect(p.items).toEqual([
       { inventoryItemId: 'inv-1', itemName: 'Beras', quantity: 100, unit: 'Kg', rate: 12000, discount: 2, description: '' },
       { inventoryItemId: '', itemName: 'Ongkos kirim', quantity: 1, unit: 'Jasa', rate: 50000, discount: 0, description: '' },
     ]);
+  });
+
+  it('takes the PPN of the lines, not the header rate (always 0 on a quotation)', () => {
+    expect(quotationToSalesOrderPrefill({ ...quotation, items: [{ ...quotation.items[0]!, taxPct: '12' }] }).taxPct).toBe(12);
+  });
+
+  it('leaves PPN empty and names the rates when the lines differ; a line without value does not count', () => {
+    const [goods, freight] = quotation.items;
+    const mixed = quotationToSalesOrderPrefill({ ...quotation, items: [goods!, { ...freight!, taxPct: '0' }] });
+    expect(mixed.taxPct).toBe(0);
+    expect(mixed.source.mixedTaxRates).toEqual([0, 11]);
+    expect(quotationToSalesOrderPrefill({ ...quotation, items: [goods!, { ...freight!, rate: '0', taxPct: '0' }] }).taxPct).toBe(11);
+  });
+
+  it('counts the PPh a Sales Order cannot hold', () => {
+    expect(quotationToSalesOrderPrefill({ ...quotation, items: [{ ...quotation.items[1]!, pphPct: '2' }] }).source.pph).toBe(1000);
   });
 });

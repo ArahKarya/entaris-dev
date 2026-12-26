@@ -122,6 +122,7 @@
     "paidCash": "Paid by cash/bank",
     "arAdjustment": "Receivable adjustment",
     "paidDeposit": "Paid from deposit",
+    "settledByReturn": "Returned {{numbers}}",
     "outstanding": "Amount Due",
     "paidInFull": "PAID",
     "depositBalanceCustomer": "Customer Deposit Balance",

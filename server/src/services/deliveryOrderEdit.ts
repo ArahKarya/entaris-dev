@@ -11,6 +11,7 @@ import { assertStockAvailable, lockInventoryRows, STOCK_INSUFFICIENT, type Stock
 import { postOutbound, reverseMovement, reviseOutbound, type ReverseResult, type RevisedOutbound } from './inventory/inventoryLedger';
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
 import { planDeliveryOrderEdit, type DeliveryOrderEditPlan, type EditNewLine, type EditOldLine, type EditPairedLine } from './deliveryOrderEditPlan';
+import { assertStockUnits } from './inventory/stockUnit';
 import { resolveCogsAccountId } from './cogsAccount';
 import type { SubmitDeliveryOrderInput } from './deliveryOrderSubmit';
 
@@ -44,6 +45,21 @@ async function assertCustomerChangeable(tx: Tx, doc: { id: string; partyId: stri
       DELIVERY_ORDER_CUSTOMER_LOCKED,
     );
   }
+}
+
+/**
+ * The Sales Order lines the note delivers must be in the stock unit: delivered qty and the Invoice
+ * read the note's quantity against the order's quantity and price, so 2.000 kg on an order line of
+ * 2 Ton would be billed 2.000 times the price per ton.
+ */
+async function assertOrderUnits(tx: Tx, soLinks: readonly (string | null)[]) {
+  const ids = soLinks.filter((id): id is string => !!id);
+  if (ids.length === 0) return;
+  const soItems = await tx.salesOrderItem.findMany({
+    where: { id: { in: ids } },
+    select: { inventoryItemId: true, unit: true, salesOrder: { select: { soNumber: true } } },
+  });
+  for (const line of soItems) await assertStockUnits(tx, [line], { soNumber: line.salesOrder.soNumber, noteExists: true });
 }
 
 /** Old lines whose movement is an active Out on a warehouse, for planDeliveryOrderEdit. */
@@ -135,6 +151,8 @@ export async function editDeliveryOrderInTx(
   // submit). Each line's Sales Order link is settled before any stock write.
   await assertCustomerChangeable(tx, oldDo, body.partyId);
   const soLinks = await resolveSoLinksInTx(tx, oldDo.salesOrderId, body.items, oldDo.items);
+  await assertOrderUnits(tx, soLinks);
+  await assertStockUnits(tx, body.items);
   const party = await tx.party.findUnique({ where: { id: body.partyId } });
   if (!party) throw new BusinessError('Data customer tidak ditemukan.');
   if (!party.isActive) throw new BusinessError('Customer sudah tidak aktif.');

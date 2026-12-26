@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field, LineCheckAlert } from '@/components/shared';
+import { DateInput, Field, LineCheckAlert, sourceUnitConflict, StockUnitField } from '@/components/shared';
 import { useLineCheck } from '@/hooks/useLineCheck';
 import { DEFAULT_LINE_QUANTITY, isBlankSalesLine } from '@/lib/blankSalesLine';
 import {
@@ -46,6 +46,8 @@ interface DOItem {
   // Diisi saat baris ditarik dari SO → submit lewat endpoint generate-do
   // (otomatis kurangi SO + update status). Kosong = baris manual/standalone.
   salesOrderItemId?: string;
+  /** Unit of that Sales Order line. */
+  salesOrderUnit?: string;
   // Diisi saat baris datang dari Surat Jalan Sementara yang dicentang (ditarik lagi saat centang dilepas).
   fromNoteId?: string;
 }
@@ -84,6 +86,7 @@ interface Props {
       unit: string;
       description: string | null;
       salesOrderItemId?: string | null;
+      salesOrderUnit?: string | null;
     }>;
   };
 }
@@ -110,6 +113,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
           unit: it.unit,
           description: it.description ?? '',
           salesOrderItemId: it.salesOrderItemId ?? undefined,
+          salesOrderUnit: it.salesOrderUnit ?? undefined,
         }))
       : [defaultItem()],
   );
@@ -255,6 +259,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
           unit: it.unit,
           description: it.description ?? '',
           salesOrderItemId: it.id,
+          salesOrderUnit: it.unit,
         };
       });
       setItems(rows.length > 0 ? rows : [defaultItem()]);
@@ -595,7 +600,12 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                     </tr>
                   </thead>
                   <tbody>
-                    {items.map((item, idx) => (
+                    {items.map((item, idx) => {
+                      const orderStockUnit = item.salesOrderItemId
+                        ? sourceUnitConflict(item.salesOrderUnit, item.inventoryItemId, inventoryItems)
+                        : '';
+                      const orderUnitId = `do-order-unit-${item.id}`;
+                      return (
                       <tr key={item.id} className="border-b border-border last:border-0">
                         <td className="px-4 py-3 text-center text-xs font-medium text-muted-foreground">{idx + 1}</td>
                         <td className="space-y-1.5 px-4 py-3">
@@ -629,11 +639,21 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                                 const short = avail < (Number(item.quantity) || 0);
                                 return (
                                   <p className={`text-[11px] ${short ? 'font-medium text-danger-text' : 'text-muted-foreground'}`}>
-                                    {t('deliveryOrderModal.rows.stockHere', { qty: fmt3(avail), unit: item.unit })}
+                                    {t('deliveryOrderModal.rows.stockHere', {
+                                      qty: fmt3(avail),
+                                      unit: inventoryItems?.find((i: { id: string }) => i.id === item.inventoryItemId)?.unit ?? item.unit,
+                                    })}
                                   </p>
                                 );
                               })()}
                             </div>
+                          )}
+                          {orderStockUnit && (
+                            <p id={orderUnitId} className="text-xs text-warning-text">
+                              {t(isEdit ? 'deliveryOrderModal.rows.orderUnitEdit' : 'deliveryOrderModal.rows.orderUnit', {
+                                unit: item.salesOrderUnit, stockUnit: orderStockUnit,
+                              })}
+                            </p>
                           )}
                         </td>
                         <td className="px-3 py-3">
@@ -646,12 +666,21 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                           />
                         </td>
                         <td className="px-3 py-3">
-                          <OptionSelect
+                          <StockUnitField
                             aria-label={t('deliveryOrderModal.rows.unit', { row: idx + 1 })}
-                            value={item.unit}
+                            inventoryItemId={item.inventoryItemId}
+                            stockItems={inventoryItems}
+                            unit={item.unit}
                             onChange={(v) => updateItem(idx, 'unit', v)}
-                            options={UNITS.map((u) => ({ value: u, label: u }))}
-                          />
+                            blockedBy={orderStockUnit ? orderUnitId : undefined}
+                          >
+                            <OptionSelect
+                              aria-label={t('deliveryOrderModal.rows.unit', { row: idx + 1 })}
+                              value={item.unit}
+                              onChange={(v) => updateItem(idx, 'unit', v)}
+                              options={UNITS.map((u) => ({ value: u, label: u }))}
+                            />
+                          </StockUnitField>
                         </td>
                         <td className="px-3 py-3">
                           <Input
@@ -677,7 +706,8 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                           )}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </TableRegion>

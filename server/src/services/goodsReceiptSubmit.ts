@@ -7,6 +7,7 @@ import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { lockInventoryRows, type LockedItem } from './inventory/stockLocks';
 import { postInbound } from './inventory/inventoryLedger';
+import { assertStockUnits, stockItems } from './inventory/stockUnit';
 import { UNIT_COST_DP } from './inventory/inventoryValueMath';
 import { poReceiptUnitCost, type PoReceiptLine } from './purchasing/poPricing';
 import { lockPurchaseOrder, lockPurchaseOrderLines } from './purchasing/purchaseOrderLocks';
@@ -221,11 +222,15 @@ export async function submitGoodsReceiptInTx(
     }
     for (const { id, ...poLine } of owned) poLines.set(id, poLine);
   }
+  const stock = await stockItems(tx, lines);
   for (const line of lines) {
     if (poNumber) assertReceiptLineOnPo(line, poNumber);
     const poLine = line.purchaseOrderItemId ? poLines.get(line.purchaseOrderItemId) : undefined;
-    if (poLine) assertReceiptLineMatchesPo(line, poLine);
+    if (poLine) {
+      assertReceiptLineMatchesPo(line, poLine, { poNumber: poNumber ?? '', stockUnit: stock.get(line.inventoryItemId)?.unit });
+    }
   }
+  await assertStockUnits(tx, lines);
   const overages = receiptOverages(lines, poLines);
   const overReceiptReason = opts.overReceipt?.reason.trim() || null;
   if (overages.length > 0 && !overReceiptReason) throw overReceiptError(overages[0], poNumber ?? '');

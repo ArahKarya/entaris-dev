@@ -43,6 +43,14 @@ describe('canEditFull', () => {
 });
 
 describe('toPurchaseInvoiceExportRows', () => {
+  it('counts neither a return nor a cancelled invoice as paid (UI audit finding 6)', () => {
+    const rows = toPurchaseInvoiceExportRows([
+      invoice({ status: 'PartiallyPaid', outstanding: '400000', returnedAmount: '600000' }),
+      invoice({ status: 'Cancelled', outstanding: '0' }),
+    ], NOW);
+    expect(rows.map((r) => [r['Sudah Dibayar'], r['Retur']])).toEqual([[500_000, 600_000], [0, 0]]);
+  });
+
   it('writes one row per item with Indonesian status labels', () => {
     const rows = toPurchaseInvoiceExportRows(
       [

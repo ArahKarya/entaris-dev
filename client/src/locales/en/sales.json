@@ -140,6 +140,8 @@
     "deposit": "Deposit",
     "cashBank": "Cash/bank",
     "revisionCredit": "Supplier credit (price revision)",
+    "salesReturn": "Sales return",
+    "purchaseReturn": "Purchase return",
     "cancelledTag": "(Cancelled)",
     "cancelledOn": "cancelled {{date}}",
     "cancelAllocationAria": "Cancel deposit allocation {{label}}",
@@ -302,6 +304,8 @@
       "itemSubtotal": "Item subtotal",
       "invoiceTotal": "Invoice total",
       "paid": "Paid",
+      "returned": "Returned",
+      "arAdjustment": "Receivable Adjustment",
       "outstanding": "Outstanding",
       "status": "Status",
       "notes": "Notes",
@@ -521,6 +525,8 @@
       "warehouse": "Source warehouse row {{row}}",
       "loadingStock": "Loading warehouse stock…",
       "stockHere": "Stock in this warehouse: {{qty}} {{unit}}",
+      "orderUnit": "The Sales Order uses {{unit}}, stock is kept in {{stockUnit}}. Create a new Sales Order in {{stockUnit}} and deliver from there.",
+      "orderUnitEdit": "The Sales Order uses {{unit}}, stock is kept in {{stockUnit}}. To change the goods, cancel this delivery order, then create a new Sales Order in {{stockUnit}}.",
       "qty": "Qty row {{row}}",
       "unit": "Unit row {{row}}",
       "description": "Description row {{row}}",
@@ -935,7 +941,9 @@
     "cancel": "Cancel",
     "saving": "Saving…",
     "saveChanges": "Save changes",
-    "saveDraft": "Save as draft"
+    "saveDraft": "Save as draft",
+    "mixedTax": "This quotation uses several VAT rates ({{rates}}), but a Sales Order has one rate. VAT is left empty: enter the right rate, then adjust VAT per line on the Invoice.",
+    "pphNotCarried": "The income tax (PPh) on the quotation ({{amount}}) is not carried to the Sales Order. Enter PPh per line on the Invoice."
   },
   "salesOrderDetailDrawer": {
     "title": "Sales order details",
@@ -1826,6 +1834,7 @@
     "cashNoRight": "A cash refund needs edit on Payments and the deposit refund right; only the offset is available here."
   },
   "invoiceExtras": {
+    "returned": "Returned",
     "marginAnalysis": "Margin analysis",
     "totalQty": "Total qty",
     "paidPercent": "Percentage paid",
@@ -2030,5 +2039,12 @@
         "confirm": "Delete"
       }
     }
+  },
+  "sourceTotals": {
+    "quotation": "Quotation {{number}} total",
+    "order": "Sales Order {{number}} total",
+    "part": "Part billed here",
+    "higher": "{{amount}} higher than the source document.",
+    "lower": "{{amount}} lower than the source document."
   }
 }

@@ -46,6 +46,7 @@ import { submitPaymentInTx } from '../../services/paymentSubmit';
 import { BusinessError } from '../../utils/errors';
 import { businessDayOf } from '../../utils/businessDate';
 import salesReturnsRouter from '../../routes/salesReturns';
+import salesRouter from '../../routes/sales';
 import customerDepositsRouter from '../../routes/customerDeposits';
 import paymentsRouter from '../../routes/payments';
 
@@ -180,6 +181,20 @@ async function ensureOpenToday(tx: Tx) {
 }
 
 d('sales return net values (E4-R5/E4-R6)', () => {
+  it('the invoice detail lists its returns with the part that settled it (UI audit finding 6)', async () => {
+    await inWorld(async (tx, w) => {
+      const { invoice, lines } = await billed(tx, w, [100], { rate: 10_000 });
+      await submitSalesReturnInTx(tx, returnBody(invoice.id, lines, [40]), w.poster.userId);
+      const { body } = await callRoute(salesRouter, 'get', '/:id', { params: { id: invoice.id } });
+      expect(body.salesReturns).toHaveLength(1);
+      expect(body.salesReturns[0]).toMatchObject({ status: 'Submitted', returnNumber: expect.any(String) });
+      expect(Number(body.salesReturns[0].arReducedAmount)).toBe(Number(body.grandTotal) - Number(body.outstanding));
+      const list = await callRoute(salesRouter, 'get', '/', { query: { search: invoice.invoiceNumber } });
+      expect(list.body.data).toHaveLength(1);
+      expect(list.body.data[0]).toMatchObject({ returnedAmount: Number(body.salesReturns[0].arReducedAmount).toFixed(2), adjustedAmount: '0.00' });
+    });
+  });
+
   it('E4-R5: potongan 1 jt, returned whole: DR Retur 9 jt, DR PPN 1,1 jt, CR AR 10,1 jt, no credit; preview and approval amount agree', async () => {
     await inWorld(async (tx, w) => {
       const { invoice, lines } = await billed(tx, w, [100], { rate: 100_000, taxPct: 11, potongan: 1 * JT });

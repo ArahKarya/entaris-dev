@@ -1679,7 +1679,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].warehouseId` | body | `uuid` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | ya |  |
+| `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].salesOrderItemId` | body | `uuid` | tidak |  |
 | `allowNegativeStock` | body | `boolean` | tidak | Izinkan stok minus (diantrikan approval bila tanpa capability). |
@@ -1736,6 +1736,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: pelanggan tidak aktif.
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 DO_SO_LINE_INVALID: baris membawa salesOrderItemId padahal SJ standalone tidak berasal dari Sales Order; buat SJ dari Sales Order lewat so_generate_do
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`do_pending`](#do_pending), [`si_create`](#si_create), [`tdn_linkable`](#tdn_linkable)
 
@@ -1955,7 +1956,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### do_pending
 
-**Ringkasan:** Daftar Surat Jalan Submitted milik satu pelanggan yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create.
+**Ringkasan:** Daftar Surat Jalan Submitted milik satu pelanggan yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create. Teruskan billingShare: taxPct ke tiap baris (0 untuk pelanggan WAPU), potongan dan biayaLain ke header invoice.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
@@ -1989,7 +1990,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Isi hasil:** Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount}, customer, salesOrder{soNumber,customerRefNo}).
+**Isi hasil:** Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount}, customer, salesOrder{id,soNumber,customerRefNo,subtotal,taxPct,potongan,biayaLain,grandTotal,billedAmount,billedPotongan,billedBiayaLain} atau null, billingShare{taxPct,potongan,biayaLain} = PPN SO serta bagian potongan dan biaya lain SO untuk nilai barang di SJ itu).
 
 **Error umum**
 
@@ -2024,7 +2025,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].warehouseId` | body | `uuid` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | ya |  |
+| `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].salesOrderItemId` | body | `uuid` | tidak |  |
 | `allowNegativeStock` | body | `boolean` | tidak | ADMIN ONLY bypass — wajib isi negativeStockReason. Enforced di route handler. |
@@ -2093,6 +2094,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 DO_SO_LINE_AMBIGUOUS: baris tanpa salesOrderItemId sementara Sales Order punya lebih dari satu baris barang itu; kirim salesOrderItemId baris itu
 - 400 DO_SO_LINE_INVALID: salesOrderItemId bukan baris Sales Order SJ ini, barangnya beda, atau SJ tidak berasal dari Sales Order
 - 403: tanpa capability doc.cancel
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya; atau Sales Order asal SJ ini memakai satuan lain (pesan menyebut nomor SO): jangan ubah quantity, batalkan SJ (do_cancel), buat Sales Order baru dengan satuan stok, lalu kirim dari sana.
 
 **Tool terkait:** [`do_patch`](#do_patch), [`do_cancel`](#do_cancel)
 
@@ -2783,7 +2785,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `validUntil` | body | `string` | ya | Tanggal berlaku-sampai (YYYY-MM-DD); proforma Sent yang lewat tanggal ini tampil sebagai Expired. |
 | `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |
-| `items` | body | `array<object>` | ya | Baris proforma: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. |
+| `items` | body | `array<object>` | ya | Baris proforma: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. Dari Sales Order: PPN ada di taxPct dokumen SO, isi ke tiap baris. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
@@ -2791,7 +2793,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].serviceItemId` | body | `uuid` | tidak |  |
 | `items[].accountId` | body | `uuid` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | tidak |  |
+| `items[].unit` | body | `string` | tidak | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak | persen diskon per baris |
 | `items[].taxPct` | body | `number` | tidak | PPN % per baris |
@@ -2857,6 +2859,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: validasi body (minimal satu item).
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400: requestedAmount melebihi total proforma, validUntil sebelum date, penawaran asal Rejected/Cancelled, atau Sales Order asal Cancelled
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`proforma_send`](#proforma_send), [`proforma_update`](#proforma_update)
 
@@ -3130,7 +3133,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].serviceItemId` | body | `uuid` | tidak |  |
 | `items[].accountId` | body | `uuid` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | tidak |  |
+| `items[].unit` | body | `string` | tidak | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak | persen diskon per baris |
 | `items[].taxPct` | body | `number` | tidak | PPN % per baris |
@@ -3190,6 +3193,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: proforma invoice tidak ditemukan.
 - 400: pelanggan proforma yang berasal dari penawaran atau Sales Order tidak bisa diganti.
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`proforma_get`](#proforma_get)
 
@@ -3362,7 +3366,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].serviceItemId` | body | `uuid` | tidak |  |
 | `items[].accountId` | body | `uuid` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | tidak |  |
+| `items[].unit` | body | `string` | tidak | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak | persen diskon per baris |
 | `items[].taxPct` | body | `number` | tidak | PPN % per baris |
@@ -3423,6 +3427,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: format tanggal tidak valid.
 - 400: validasi body (minimal satu item).
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`quot_send`](#quot_send), [`quot_update`](#quot_update)
 
@@ -3835,7 +3840,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].serviceItemId` | body | `uuid` | tidak |  |
 | `items[].accountId` | body | `uuid` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | tidak |  |
+| `items[].unit` | body | `string` | tidak | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak | persen diskon per baris |
 | `items[].taxPct` | body | `number` | tidak | PPN % per baris |
@@ -3892,6 +3897,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: hanya Draft yang dapat diedit.
 - 404: tidak ditemukan.
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`quot_get`](#quot_get)
 
@@ -4124,8 +4130,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `customerRefNo` | body | `string` | tidak | No. PO / Penawaran pelanggan |
 | `taxPct` | body | `number` | tidak | PPN % tingkat dokumen. |
-| `potongan` | body | `number` | tidak | Potongan nominal dokumen. |
-| `biayaLain` | body | `number` | tidak | Biaya tambahan (boleh negatif = potongan). |
+| `potongan` | body | `number` | tidak | Potongan nominal dokumen. Dari SJ ber-SO: billingShare.potongan di do_pending. Beberapa SJ dari satu SO dalam satu invoice: jumlah bagiannya; bila SO habis ditagih, sisanya (salesOrder.potongan - billedPotongan). |
+| `biayaLain` | body | `number` | tidak | Biaya tambahan (boleh negatif = potongan). Dari SJ ber-SO: billingShare.biayaLain di do_pending, dengan aturan yang sama seperti potongan. |
 | `labelPotongan` | body | `string` | tidak |  |
 | `labelBiaya` | body | `string` | tidak |  |
 | `terms` | body | `string` | tidak |  |
@@ -4195,7 +4201,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### si_get
 
-**Ringkasan:** Detail satu Invoice Penjualan: baris (item, WAC, batch sumber, DO asal), pelanggan, alokasi pembayaran (dengan split), aplikasi uang muka (termasuk yang dibatalkan), dan penyesuaian piutang (tutup sisa) beserta batas tutup sisa.
+**Ringkasan:** Detail satu Invoice Penjualan: baris (item, WAC, batch sumber, DO asal), pelanggan, alokasi pembayaran (dengan split), aplikasi uang muka (termasuk yang dibatalkan), retur, dan penyesuaian piutang (tutup sisa) beserta batas tutup sisa. Uang yang diterima dihitung dari alokasi pembayaran dan uang muka, bukan dari grandTotal - outstanding: retur, tutup sisa, dan pembatalan juga menurunkan outstanding.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `sales_invoice` / `view`)
@@ -4229,7 +4235,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Isi hasil:** SalesInvoice lengkap + taxSummary {subtotal (sebelum pajak), ppn, pph} + paymentAllocations + depositApplications + arAdjustments[] {id, adjustmentNumber, date, amount, status, reason, account} + closeRemainderLimit.
+**Isi hasil:** SalesInvoice lengkap + taxSummary {subtotal (sebelum pajak), ppn, pph} + paymentAllocations + depositApplications + arAdjustments[] {id, adjustmentNumber, date, amount, status, reason, account} + salesReturns[] {id, returnNumber, date, status, arReducedAmount (mengurangi piutang Invoice ini), creditCreatedAmount (menjadi saldo Customer)} + closeRemainderLimit.
 
 **Error umum**
 
@@ -4281,7 +4287,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Isi hasil:** { data: SalesInvoice[], total, page, limit } — invoiceNumber, pelanggan, tanggal, dueDate, grandTotal, outstanding, status.
+**Isi hasil:** { data: SalesInvoice[], total, page, limit } — invoiceNumber, pelanggan, tanggal, dueDate, grandTotal, outstanding, returnedAmount dan adjustedAmount (bagian yang selesai lewat retur atau tutup sisa, bukan dibayar), status.
 
 **Tool terkait:** [`si_get`](#si_get), [`si_summary`](#si_summary)
 
@@ -4459,15 +4465,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].inventoryItemId` | body | `string` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | ya |  |
+| `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak |  |
 | `items[].amount` | body | `number` | tidak | Diabaikan: server menghitung qty x harga x (1 - diskon%). |
 | `items[].description` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
-| `potongan` | body | `number` | tidak |  |
-| `biayaLain` | body | `number` | tidak |  |
-| `taxPct` | body | `number` | tidak | PPN % tingkat dokumen, dihitung dari jumlah baris sebelum potongan (sama dengan Invoice). |
+| `potongan` | body | `number` | tidak | Potongan nominal dokumen. Dari penawaran: bawa potongan penawaran. |
+| `biayaLain` | body | `number` | tidak | Biaya tambahan nominal dokumen. Dari penawaran: bawa biayaLain penawaran. |
+| `taxPct` | body | `number` | tidak | PPN % tingkat dokumen, dihitung dari jumlah baris sebelum potongan (sama dengan Invoice). PPN penawaran ada per baris (items[].taxPct): bila semua sama, pakai tarif itu; bila berbeda, tanyakan ke pengguna. |
 
 **Contoh pemanggilan**
 
@@ -4514,6 +4520,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: validasi body.
 - 400: tidak ada tahun fiskal aktif.
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`so_submit`](#so_submit), [`so_update`](#so_update)
 
@@ -4593,6 +4600,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 STOCK_INSUFFICIENT: stok gudang sumber tidak cukup (baris item yang sama dijumlah per gudang; pesan menyebut tersedia dan dibutuhkan)
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400: SO bukan Submitted/PartiallyDelivered.
+- 400 STOCK_UNIT_MISMATCH: SO lama memakai satuan lain dari satuan stok item. Buat SO baru dengan satuan stok, lalu kirim dari sana.
 
 **Tool terkait:** [`so_submit`](#so_submit), [`do_get`](#do_get), [`inv_items_list`](persediaan.md#inv_items_list)
 
@@ -4732,6 +4740,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Error umum**
 
 - 400: hanya SO Draft yang bisa di-submit.
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`so_generate_do`](#so_generate_do)
 
@@ -4804,7 +4813,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].inventoryItemId` | body | `string` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | ya |  |
+| `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak |  |
 | `items[].amount` | body | `number` | tidak | Diabaikan: server menghitung qty x harga x (1 - diskon%). |
@@ -4855,6 +4864,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 - 400: SO yang sudah Submitted tidak bisa diedit — batalkan dulu bila perlu.
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 ### sret_cancel
 
@@ -5323,7 +5333,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].inventoryItemId` | body | `string` | ya |  |
 | `items[].itemName` | body | `string` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | tidak |  |
+| `items[].unit` | body | `string` | tidak | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item. |
 | `items[].description` | body | `string` | tidak |  |
 
 **Contoh pemanggilan**
@@ -5364,6 +5374,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 - 400: minimal satu item / barang wajib dari master / qty > 0.
 - 400: pelanggan tidak aktif atau bukan Customer.
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`tdn_link`](#tdn_link), [`do_create`](#do_create)
 
@@ -5617,7 +5628,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].inventoryItemId` | body | `string` | ya |  |
 | `items[].itemName` | body | `string` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | tidak |  |
+| `items[].unit` | body | `string` | tidak | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item. |
 | `items[].description` | body | `string` | tidak |  |
 
 **Contoh pemanggilan**
@@ -5658,4 +5669,5 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Error umum**
 
 - 400: hanya SJS berstatus Terbuka yang bisa diubah.
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 

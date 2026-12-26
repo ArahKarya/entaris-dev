@@ -29,7 +29,7 @@ describe('deriveInvoicePdfArgs', () => {
       ],
     });
     expect(r.paidFromDeposit).toBe(200);
-    expect(r.paidFromCash).toBe(500); // (1000-300) - 200
+    expect(r.paidFromCash).toBe(500);
     expect(r.outstanding).toBe(300);
     expect(r.partyDepositBalance).toBe(250);
     expect(r.paymentBreakdown.map((p: { paymentNumber: string }) => p.paymentNumber)).toEqual(['PAY-1']);
@@ -63,6 +63,29 @@ describe('deriveInvoicePdfArgs', () => {
     expect(r.partyDepositBalance).toBe(40);
     expect(r.paidFromCash).toBe(0);
     expect(r.items).toEqual([]);
+  });
+
+  it('sales: a return that settled the invoice is not cash received (UI audit finding 6)', () => {
+    const r = deriveInvoicePdfArgs('sales', {
+      grandTotal: 14_760_225,
+      outstanding: 0,
+      customer: { name: 'CV A' },
+      paymentAllocations: [pay('PAY-1', 'Posted', 4_000_000)],
+      depositApplications: [{ appliedAmount: 5_000_000, isCancelled: false }],
+      salesReturns: [
+        { returnNumber: 'RN-1', status: 'Submitted', arReducedAmount: '5760225', creditCreatedAmount: '0' },
+        { returnNumber: 'RN-2', status: 'Cancelled', arReducedAmount: '900', creditCreatedAmount: '0' },
+        { returnNumber: 'RN-3', status: 'Submitted', arReducedAmount: '0', creditCreatedAmount: '100' },
+      ],
+    });
+    expect(r).toMatchObject({ paidFromCash: 4_000_000, paidFromDeposit: 5_000_000, paidFromReturns: 5_760_225, returnNumbers: ['RN-1'] });
+  });
+
+  it('purchase: a cancelled invoice without an active payment was not paid; a return counts apart', () => {
+    const cancelled = { grandTotal: 4_528_800, outstanding: 0, status: 'Cancelled', paymentAllocations: [pay('PAY-1', 'Cancelled', 4_528_800)] };
+    expect(deriveInvoicePdfArgs('purchase', cancelled).paidFromCash).toBe(0);
+    const returned = { grandTotal: 1000, outstanding: 400, purchaseReturns: [{ returnNumber: 'RB-1', status: 'Submitted', apReducedAmount: '600' }] };
+    expect(deriveInvoicePdfArgs('purchase', returned)).toMatchObject({ paidFromCash: 0, paidFromReturns: 600, returnNumbers: ['RB-1'] });
   });
 
   it('carries the isCash flags of the payment and split accounts to the PDF (E4-R13)', () => {

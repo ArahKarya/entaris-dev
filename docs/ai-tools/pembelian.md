@@ -35,7 +35,7 @@ STT (belum ditagih) atau PI -> Retur Pembelian (RB)
 
 **Penerimaan Barang (STT/BPB)**
 - Nomor `STT-...`. `gr_create` langsung berstatus `Submitted` (tidak ada draft): memposting stok masuk per gudang dan jurnal accrual.
-- STT terkait PO dicek terhadap baris PO: setiap baris harus terhubung ke baris PO (`purchaseOrderItemId`, atau otomatis bila barangnya tepat satu kali ada di PO; baris PO tanpa barang selalu dipilih eksplisit), selain itu `GR_PO_LINE_REQUIRED` dan barang di luar PO dicatat dengan STT terpisah tanpa PO; barang harus sama (baris PO tanpa barang menerima barang apa pun, tercatat di jejak audit), satuan harus sama (`GR_PO_UNIT_MISMATCH`; tidak ada konversi satuan, ubah PO ke satuan stok), dan qty per baris PO (baris STT ke baris PO yang sama dijumlah) tidak boleh membuat `qtyReceived` melebihi qty PO x (1 + toleransi `RECEIPT_OVER_TOLERANCE_PCT`, default 0%) (`GR_OVER_RECEIPT`, pesan menyebut sisa). Hanya pemegang `approval.bypass` (default Admin) yang boleh meloloskan dengan `overReceiptReason` minimal 10 karakter; role lain yang mengirim alasan ditolak 403 `GR_OVER_RECEIPT_FORBIDDEN`. Staf yang menerima lebih dari PO meminta PO diubah dulu; jangan mengulang `gr_create` dengan alasan atas nama staf.
+- STT terkait PO dicek terhadap baris PO: setiap baris harus terhubung ke baris PO (`purchaseOrderItemId`, atau otomatis bila barangnya tepat satu kali ada di PO; baris PO tanpa barang selalu dipilih eksplisit), selain itu `GR_PO_LINE_REQUIRED` dan barang di luar PO dicatat dengan STT terpisah tanpa PO; barang harus sama (baris PO tanpa barang menerima barang apa pun, tercatat di jejak audit), satuan harus sama (`GR_PO_UNIT_MISMATCH`; tidak ada konversi satuan; PO lama yang bukan dalam satuan stok tidak bisa diterima: ubah PO bila belum punya STT, bila sudah tutup PO lalu buat PO baru dengan satuan stok untuk sisanya), dan qty per baris PO (baris STT ke baris PO yang sama dijumlah) tidak boleh membuat `qtyReceived` melebihi qty PO x (1 + toleransi `RECEIPT_OVER_TOLERANCE_PCT`, default 0%) (`GR_OVER_RECEIPT`, pesan menyebut sisa). Hanya pemegang `approval.bypass` (default Admin) yang boleh meloloskan dengan `overReceiptReason` minimal 10 karakter; role lain yang mengirim alasan ditolak 403 `GR_OVER_RECEIPT_FORBIDDEN`. Staf yang menerima lebih dari PO meminta PO diubah dulu; jangan mengulang `gr_create` dengan alasan atas nama staf.
 - Harga di STT **tidak wajib**. Bila `lockedUnitCost` = 0/kosong, harga provisional = harga bersih baris PO tertaut (`estimatedRate x (1 - diskon/100)`, sebelum PPN; satuan dan item sudah dijamin sama dengan baris PO); STT tanpa PO memakai `averageCost` saat ini. Harga aktual baru muncul di PI.
 - Terkait PO: PO harus `Submitted`, belum ditutup, belum dibatalkan. `qtyReceived` item PO bertambah.
 - **Barang titipan pelanggan** (`isCustomerOwned=true`, jasa repros): nilai dan GL nol, tidak boleh terkait PO, dan tidak pernah ditagih PI. Ditolak (`GR_CUSTOMER_OWNED_OWN_STOCK`) ke item yang punya stok milik perusahaan, dan STT barang perusahaan ditolak dengan kode yang sama ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan.
@@ -286,7 +286,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].warehouseId` | body | `uuid` | ya |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | ya |  |
+| `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].lockedUnitCost` | body | `number` | tidak | Harga provisional per satuan (opsional). 0/kosong = harga bersih baris PO tertaut (estimatedRate x (1 - diskon/100), sebelum PPN; satuan dan item harus sama dengan baris PO, baris PO tanpa item berlaku untuk item apa pun), selain itu averageCost item. PI mengoreksi ke harga aktual. |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].purchaseOrderItemId` | body | `uuid` | tidak |  |
@@ -344,13 +344,14 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400: item atau gudang tidak ditemukan/tidak aktif
 - 400 GR_OVER_RECEIPT: qty STT melebihi sisa baris PO (pesan menyebut dipesan, sudah diterima, dan sisa); kurangi qty, minta PO diubah, atau pemegang approval.bypass mengirim overReceiptReason
 - 400 GR_PO_ITEM_MISMATCH: baris STT terhubung ke baris PO untuk barang lain
-- 400 GR_PO_UNIT_MISMATCH: satuan baris STT berbeda dengan satuan baris PO (tidak ada konversi satuan)
+- 400 GR_PO_UNIT_MISMATCH: satuan baris STT berbeda dengan satuan baris PO (tidak ada konversi satuan), atau baris PO lama itu sendiri bukan dalam satuan stok sehingga tidak bisa diterima dalam satuan apa pun: bila PO belum punya STT ubah PO (po_update) ke satuan stok, bila sudah tutup PO (po_close) lalu buat PO baru dengan satuan stok untuk sisanya
 - 400 GR_PO_LINE_REQUIRED: baris STT terkait PO tidak terhubung ke baris PO (barang di luar PO, atau baris PO tanpa barang yang tidak dipilih lewat purchaseOrderItemId); pilih baris PO atau catat dengan STT terpisah tanpa PO
 - 400: overReceiptReason kurang dari 10 karakter
 - 403 GR_OVER_RECEIPT_FORBIDDEN: overReceiptReason dikirim oleh role tanpa approval.bypass
 - 400 GR_CUSTOMER_OWNED_OWN_STOCK: STT titipan Customer ke item yang punya stok milik perusahaan, atau STT barang perusahaan ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`gr_pending`](#gr_pending), [`pi_create`](#pi_create), [`gr_cancel`](#gr_cancel), [`po_get`](#po_get)
 
@@ -751,7 +752,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_get
 
-**Ringkasan:** Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, ringkasan three-way match PO-STT-faktur, riwayat revisi harga, alokasi biaya perolehan ke baris STT (termasuk STT Supplier lain), dan baris aset tetap beserta aset yang sudah didaftarkan darinya.
+**Ringkasan:** Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, retur, ringkasan three-way match PO-STT-faktur, riwayat revisi harga, alokasi biaya perolehan ke baris STT (termasuk STT Supplier lain), dan baris aset tetap beserta aset yang sudah didaftarkan darinya. Uang yang dibayar dihitung dari alokasi pembayaran dan uang muka, bukan dari grandTotal - outstanding: retur dan pembatalan juga menurunkan outstanding.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `view`)
@@ -785,7 +786,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 }
 ```
 
-**Isi hasil:** PI + items(goodsReceiptItem; amount per baris sudah termasuk PPN, PPh dan potongan), taxSummary {subtotal (sebelum pajak), ppn, pph}, depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}), fixedAssets{accounts[{accountId,accountNumber,name,itemNames,booked,registered,left (yang masih bisa didaftarkan lewat fa_create LINK_PI)}],assets[{id,assetNumber,name,acquisitionCost,status}]}.
+**Isi hasil:** PI + items(goodsReceiptItem; amount per baris sudah termasuk PPN, PPh dan potongan), taxSummary {subtotal (sebelum pajak), ppn, pph}, depositApplications, paymentAllocations, purchaseReturns[] {id, returnNumber, date, status, apReducedAmount (mengurangi hutang Invoice ini), creditCreatedAmount (menjadi saldo Supplier)}, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}), fixedAssets{accounts[{accountId,accountNumber,name,itemNames,booked,registered,left (yang masih bisa didaftarkan lewat fa_create LINK_PI)}],assets[{id,assetNumber,name,acquisitionCost,status}]}.
 
 **Error umum**
 
@@ -833,11 +834,11 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 {
   "ok": true,
   "status": 200,
-  "data": "<{ data: PI[] (+ supplier, items), total, page, limit }.>"
+  "data": "<{ data: PI[] (+ supplier, items, returnedAmount = bagian yang selesai lewat retur, bukan d>"
 }
 ```
 
-**Isi hasil:** { data: PI[] (+ supplier, items), total, page, limit }.
+**Isi hasil:** { data: PI[] (+ supplier, items, returnedAmount = bagian yang selesai lewat retur, bukan dibayar), total, page, limit }.
 
 **Error umum**
 
@@ -1286,7 +1287,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | ya |  |
+| `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].estimatedRate` | body | `number` | tidak |  |
 | `items[].discount` | body | `number` | tidak |  |
 | `items[].taxPct` | body | `number` | tidak |  |
@@ -1335,6 +1336,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 - 400: pemasok tidak ditemukan/tidak aktif/bukan supplier
 - 400: format tanggal tidak valid
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`po_submit`](#po_submit), [`po_update`](#po_update), [`gr_create`](#gr_create)
 
@@ -1539,6 +1541,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 - 400: hanya PO berstatus Draf yang bisa diajukan
 - 400: PO sedang menunggu persetujuan
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`po_create`](#po_create), [`po_update`](#po_update)
 
@@ -1572,7 +1575,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
-| `items[].unit` | body | `string` | ya |  |
+| `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].estimatedRate` | body | `number` | tidak |  |
 | `items[].discount` | body | `number` | tidak |  |
 | `items[].taxPct` | body | `number` | tidak |  |
@@ -1622,6 +1625,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400: PO sedang menunggu persetujuan
 - 400: PO sudah dipakai STT/faktur
 - 400: kenaikan total melampaui batas persetujuan
+- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`po_get`](#po_get), [`po_submit`](#po_submit)
 

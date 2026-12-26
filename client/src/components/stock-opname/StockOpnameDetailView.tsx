@@ -59,6 +59,8 @@ function headerDescription(detail: OpnameDetail, t: TFunction<'inventory'>): str
 
 const qty = (v: Num) => formatNumber(v, { maxDecimals: 3 });
 const num = (v: Num) => toNumber(v) ?? 0;
+/** Card value: the short amount with the full one under it. */
+const amount = (v: number | undefined) => (v === undefined ? { value: '—' } : { value: formatRupiah(v, { compact: true }), valueTitle: formatRupiah(v) });
 
 interface Props {
   id: string;
@@ -171,12 +173,12 @@ export function StockOpnameDetailView({ id, breadcrumb, canCancel, onCancel }: P
       <section aria-label={t('stockOpnameDetailView.summary.label')} className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <StatCard label={t('stockOpnameDetailView.summary.date')} value={formatDate(detail.date)} />
         <StatCard label={t('stockOpnameDetailView.summary.itemsCounted')} value={formatNumber(detail.items.length)} />
-        <StatCard label={t('stockOpnameDetailView.summary.surplus')} value={summary ? formatRupiah(summary.surplusValue) : '—'} />
-        <StatCard label={t('stockOpnameDetailView.summary.deficit')} value={summary ? formatRupiah(summary.deficitValue) : '—'} />
+        <StatCard label={t('stockOpnameDetailView.summary.surplus')} {...amount(summary?.surplusValue)} />
+        <StatCard label={t('stockOpnameDetailView.summary.deficit')} {...amount(summary?.deficitValue)} />
         <StatCard
           className="col-span-2 lg:col-span-1"
           label={t('stockOpnameDetailView.summary.net')}
-          value={summary ? formatRupiah(summary.netValue) : '—'}
+          {...amount(summary?.netValue)}
           hint={
             revaluation !== 0
               ? t('stockOpnameDetailView.summary.netHintRevaluation', { value: formatRupiah(revaluation) })

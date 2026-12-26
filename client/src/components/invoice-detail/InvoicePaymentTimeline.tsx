@@ -1,17 +1,18 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- API payloads are untyped (same as the legacy drawer) */
 /**
  * Riwayat Pembayaran: combined cash/bank + deposit timeline sorted by date,
+ * returns that settled part of the invoice,
  * including cancelled entries (faded + struck through) for transparency.
  */
-import { CreditCard, Wallet, XCircle } from 'lucide-react';
+import { CreditCard, Undo2, Wallet, XCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDate, formatRupiah } from '@/lib/format';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 
 export interface PaymentTimelineEntry {
-  /** credit: a Supplier credit from a price revision on a purchase invoice (a negative amount). */
-  kind: 'cash' | 'deposit' | 'credit';
+  /** credit: a Supplier credit from a price revision on a purchase invoice (a negative amount); return: settled by a return. */
+  kind: 'cash' | 'deposit' | 'credit' | 'return';
   id: string;
   label?: string;
   date: string;
@@ -46,9 +47,10 @@ export function InvoicePaymentTimeline({
         {entries.map((entry) => {
           const isDeposit = entry.kind === 'deposit';
           const isCredit = entry.kind === 'credit';
+          const isReturn = entry.kind === 'return';
           const cancelled = entry.isCancelled;
-          const tone = isDeposit || isCredit ? depositTone : 'success';
-          const Icon = isDeposit || isCredit ? Wallet : CreditCard;
+          const tone = isDeposit || isCredit ? depositTone : isReturn ? 'warning' : 'success';
+          const Icon = isReturn ? Undo2 : isDeposit || isCredit ? Wallet : CreditCard;
           return (
             <li
               key={`${entry.kind}-${entry.id}`}
@@ -84,7 +86,9 @@ export function InvoicePaymentTimeline({
                     <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
                       {isCredit
                         ? t('invoicePaymentTimeline.revisionCredit')
-                        : isDeposit ? t('invoicePaymentTimeline.deposit') : t('invoicePaymentTimeline.cashBank')}
+                        : isReturn
+                          ? t(isSales ? 'invoicePaymentTimeline.salesReturn' : 'invoicePaymentTimeline.purchaseReturn')
+                          : isDeposit ? t('invoicePaymentTimeline.deposit') : t('invoicePaymentTimeline.cashBank')}
                     </span>
                     {cancelled && <span className="text-xs font-normal text-danger-text">{t('invoicePaymentTimeline.cancelledTag')}</span>}
                   </p>
