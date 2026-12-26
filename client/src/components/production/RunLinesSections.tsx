@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { LOCALE } from '@/lib/format';
 import { kgPerUnit } from '@/lib/massUnits';
+import type { LineCheck } from '@/hooks/useLineCheck';
 import type { LineItem, OutputLineItem } from './run-form-utils';
 
 interface ItemLike {
@@ -26,6 +27,7 @@ interface InputsSectionProps {
   onUpdate: (idx: number, field: keyof LineItem, value: string) => void;
   onPickBatch: (idx: number, batchId: string) => void;
   onSplit: (idx: number) => void;
+  check: LineCheck<LineItem, 'item' | 'qty'>;
   onAdd: () => void;
   onRemove: (idx: number) => void;
 }
@@ -43,7 +45,7 @@ function NotMassBadge() {
 }
 
 export function RunInputsSection({
-  inputs, itemOptions, warehouseId, getItemById, onUpdate, onPickBatch, onSplit, onAdd, onRemove,
+  inputs, itemOptions, warehouseId, getItemById, onUpdate, onPickBatch, onSplit, onAdd, onRemove, check,
 }: InputsSectionProps) {
   const { t } = useTranslation('production');
   return (
@@ -67,6 +69,7 @@ export function RunInputsSection({
                     value={row.itemId}
                     onChange={(v) => onUpdate(idx, 'itemId', v)}
                     placeholder={t('runLinesSections.selectItem')}
+                    error={check.errorOf(idx, 'item')}
                     hint={
                       item
                         ? t('runLinesSections.warehouseStock', { qty: Number(item.currentStock).toLocaleString(LOCALE, { maximumFractionDigits: 3 }), unit: item.unit ?? '' })
@@ -74,7 +77,7 @@ export function RunInputsSection({
                     }
                   />
                 </div>
-                <Field label={`Qty${item?.unit ? ` (${item.unit})` : ''}`}>
+                <Field label={`Qty${item?.unit ? ` (${item.unit})` : ''}`} error={check.errorOf(idx, 'qty')}>
                   <NumberInput
                     value={row.quantity}
                     onChange={(e) => onUpdate(idx, 'quantity', e.target.value)}
@@ -146,12 +149,13 @@ interface OutputsSectionProps {
   inputKg: number;
   autoHpp: number;
   onUpdate: (idx: number, field: string, value: string | boolean) => void;
+  check: LineCheck<OutputLineItem, 'item' | 'qty' | 'nrv'>;
   onAdd: () => void;
   onRemove: (idx: number) => void;
 }
 
 export function RunOutputsSection({
-  outputs, itemOptions, getItemById, inputKg, autoHpp, onUpdate, onAdd, onRemove,
+  outputs, itemOptions, getItemById, inputKg, autoHpp, onUpdate, onAdd, onRemove, check,
 }: OutputsSectionProps) {
   const { t } = useTranslation('production');
   return (
@@ -186,9 +190,10 @@ export function RunOutputsSection({
                     value={row.itemId}
                     onChange={(v) => onUpdate(idx, 'itemId', v)}
                     placeholder={t('runLinesSections.selectItem')}
+                    error={check.errorOf(idx, 'item')}
                   />
                 </div>
-                <Field label={`Qty${item?.unit ? ` (${item.unit})` : ''}`}>
+                <Field label={`Qty${item?.unit ? ` (${item.unit})` : ''}`} error={check.errorOf(idx, 'qty')}>
                   <NumberInput
                     value={row.quantity}
                     onChange={(e) => onUpdate(idx, 'quantity', e.target.value)}
@@ -226,7 +231,7 @@ export function RunOutputsSection({
 
               {/* HPP / unit price row + by-product toggle */}
               <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_1fr] sm:items-end">
-                <Field label={row.isByProduct ? t('runLinesSections.nrvPerKg') : t('runLinesSections.hppPerKg')}>
+                <Field label={row.isByProduct ? t('runLinesSections.nrvPerKg') : t('runLinesSections.hppPerKg')} error={check.errorOf(idx, 'nrv')}>
                   <NumberInput
                     value={row.unitPrice}
                     onChange={(e) => onUpdate(idx, 'unitPrice', e.target.value)}

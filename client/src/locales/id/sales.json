@@ -476,7 +476,8 @@
       "minItem": "Tambahkan minimal satu item dengan qty > 0.",
       "warehouse": "Pilih gudang sumber untuk setiap baris barang dari stok.",
       "reasonMin": "Alasan bypass stok minus wajib diisi (minimal 10 karakter).",
-      "noSoLines": "Tidak ada baris yang ditarik dari SO."
+      "noSoLines": "Tidak ada baris yang ditarik dari SO.",
+      "notFromSo": "Baris {{rows}} tidak berasal dari Sales Order ini, jadi tidak ikut tersimpan. Hapus barisnya, atau buat Surat Jalan terpisah tanpa SO."
     },
     "fields": {
       "fromSo": "Tarik dari Sales Order (opsional)",
@@ -830,7 +831,8 @@
       "invoicePlaceholder": "Pilih invoice",
       "date": "Tanggal Retur",
       "reason": "Alasan Retur (opsional)",
-      "reasonPlaceholder": "mis. barang rusak saat pengiriman, salah kirim, dll."
+      "reasonPlaceholder": "mis. barang rusak saat pengiriman, salah kirim, dll.",
+      "invoiceNone": "Belum ada Invoice yang bisa diretur."
     },
     "outstanding": "Outstanding invoice:",
     "total": "Total:",

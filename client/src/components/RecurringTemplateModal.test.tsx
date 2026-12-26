@@ -128,3 +128,15 @@ describe('RecurringTemplateModal: end date and preview', () => {
     expect(preview.getAllByRole('listitem')).toHaveLength(1);
   });
 });
+
+// Audit #3: a journal line without an account or an amount was left out of the template.
+it('stops on an incomplete journal line and says what it lacks', async () => {
+  const incomplete = template(10, '2455-01-10');
+  incomplete.templateData.items.push({ accountId: '', debit: '250000.00', credit: '0.00' }, { accountId: '', debit: '0.00', credit: '0.00' });
+  renderModal(incomplete);
+  fireEvent.click(screen.getByRole('button', { name: 'Simpan Perubahan' }));
+  expect(await screen.findByText('Baris 3: isi Akun.')).toBeInTheDocument();
+  expect(put).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Hapus baris 3' }));
+  expect((await saved()).templateData.items).toHaveLength(2);
+});

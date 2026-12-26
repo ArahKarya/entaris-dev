@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { NumberInput } from '@/components/ui/number-input';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { DateInput, Field, type ComboboxOption } from '@/components/shared';
+import { DateInput, Field, LineCheckAlert, type ComboboxOption } from '@/components/shared';
 import {
   FormError,
   PinnedBody,
@@ -27,6 +27,7 @@ import { BatchSelect } from '@/components/overlays/BatchSelect';
 import { fetchBatches, allocateFifo } from '@/lib/fifoAllocate';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { useLineCheck } from '@/hooks/useLineCheck';
 
 interface TransferItemRow {
   id: string;
@@ -112,6 +113,11 @@ export function StockTransferModal({ isOpen, onClose }: ModalProps) {
     }
   };
   const [error, setError] = useState('');
+  const lineCheck = useLineCheck(items, {
+    isBlank: (it) => !it.itemId && !(it.quantity > 0),
+    missing: (it) => [!it.itemId && 'item', !(it.quantity > 0) && 'qty'],
+    labels: { item: t('stockTransferModal.items.item'), qty: t('stockTransferModal.items.qty') },
+  });
 
   const queryClient = useQueryClient();
 
@@ -163,7 +169,8 @@ export function StockTransferModal({ isOpen, onClose }: ModalProps) {
     if (!fromWarehouseId) { setError(t('stockTransferModal.errors.fromRequired')); return; }
     if (!toWarehouseId) { setError(t('stockTransferModal.errors.toRequired')); return; }
     if (fromWarehouseId === toWarehouseId) { setError(t('stockTransferModal.errors.sameWarehouse')); return; }
-    const valid = items.filter((it) => it.itemId && it.quantity > 0);
+    if (lineCheck.refuses()) return;
+    const valid = lineCheck.filled;
     if (valid.length === 0) { setError(t('stockTransferModal.errors.noItems')); return; }
     mutation.mutate({
       date,
@@ -286,6 +293,7 @@ export function StockTransferModal({ isOpen, onClose }: ModalProps) {
                           setItems(next);
                         }}
                         placeholder={t('stockTransferModal.items.itemPlaceholder')}
+                        error={lineCheck.errorOf(idx, 'item')}
                       />
                       {/* Optional batch picker: locks unitCost to a specific inbound batch */}
                       {it.itemId && fromWarehouseId && (
@@ -323,7 +331,7 @@ export function StockTransferModal({ isOpen, onClose }: ModalProps) {
                         </div>
                       )}
                     </div>
-                    <Field label={it.unit ? t('stockTransferModal.items.qtyWithUnit', { unit: it.unit }) : t('stockTransferModal.items.qty')} id={`transfer-qty-${it.id}`}>
+                    <Field label={it.unit ? t('stockTransferModal.items.qtyWithUnit', { unit: it.unit }) : t('stockTransferModal.items.qty')} id={`transfer-qty-${it.id}`} error={lineCheck.errorOf(idx, 'qty')}>
                       <NumberInput
                         min={0}
                         value={it.quantity || ''}
@@ -358,6 +366,7 @@ export function StockTransferModal({ isOpen, onClose }: ModalProps) {
               <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder={t('stockTransferModal.fields.notesPlaceholder')} />
             </Field>
 
+            <LineCheckAlert messages={lineCheck.messages} />
             <FormError message={error} />
           </PinnedBody>
 

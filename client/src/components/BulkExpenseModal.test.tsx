@@ -152,4 +152,30 @@ describe('BulkExpenseModal', () => {
     expect(post.mock.calls[2][2]).toEqual({ idempotencyKey: failedKey });
     expect(post.mock.calls[2][1]).toEqual(post.mock.calls[0][1]);
   });
+
+  // Audit #3: an incomplete row was skipped and the screen still ended on "Selesai".
+  it('an incomplete row stops the save and is named; only blank rows are skipped', async () => {
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><BulkExpenseModal isOpen onClose={vi.fn()} /></QueryClientProvider>);
+    const cash = await screen.findByLabelText(tf('bulkExpenseModal.cashPlaceholder'));
+    await waitFor(() => expect(cash.querySelectorAll('option').length).toBeGreaterThan(1));
+    fireEvent.change(cash, { target: { value: 'cash' } });
+    fireEvent.click(screen.getByRole('button', { name: tf('bulkExpenseModal.addRow') }));
+    fireEvent.click(screen.getByRole('button', { name: tf('bulkExpenseModal.addRow') }));
+    const accounts = () => screen.getAllByLabelText(tf('bulkExpenseModal.row.accountPlaceholder'));
+    const text = (n: number) => screen.getByPlaceholderText(tf('bulkExpenseModal.row.descriptionPlaceholder', { n }));
+    const amount = (n: number) => screen.getAllByPlaceholderText('0')[n - 1];
+    fireEvent.change(accounts()[0], { target: { value: 'exp' } });
+    fireEvent.change(text(1), { target: { value: 'Solar' } });
+    fireEvent.change(amount(1), { target: { value: '100000' } });
+    fireEvent.change(text(2), { target: { value: 'Parkir' } });
+    fireEvent.change(amount(2), { target: { value: '5000' } });
+    const save = () => fireEvent.click(screen.getByRole('button', { name: /Simpan Semua/ }));
+    save();
+    expect(await screen.findByText(`Baris 2: isi ${tf('bulkExpenseModal.columns.debitAccount')}.`)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.change(accounts()[1], { target: { value: 'exp' } });
+    save();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('button', { name: tf('bulkExpenseModal.footer.finish') })).toBeInTheDocument();
+  });
 });

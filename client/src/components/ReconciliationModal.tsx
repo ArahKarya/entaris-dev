@@ -8,7 +8,8 @@ import { format } from 'date-fns';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { NumberInput } from '@/components/ui/number-input';
-import { Field, DateInput } from '@/components/shared';
+import { Field, DateInput, LineCheckAlert } from '@/components/shared';
+import { useLineCheck } from '@/hooks/useLineCheck';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
 import { useCashAccounts } from '@/hooks/useCashAccounts';
@@ -33,6 +34,12 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const [notes, setNotes] = useState('');
   const [statementItems, setStatementItems] = useState<StatementItem[]>([]);
 
+  const lineCheck = useLineCheck(statementItems, {
+    isBlank: (i) => i.statementAmount === '' && !i.statementDesc.trim() && !i.statementDate,
+    missing: (i) => [i.statementAmount === '' && 'amount'],
+    labels: { amount: t('reconciliationModal.items.amountPlaceholder') },
+  });
+
   // Only accounts mapped to Kas & Bank (E2-R19): the server refuses any other with CASH_ACCOUNT_NOT_MAPPED.
   const { data: accounts } = useCashAccounts(isOpen);
 
@@ -43,7 +50,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
       // If statement items provided, add them
       if (statementItems.length > 0) {
-        const validItems = statementItems.filter((i) => i.statementAmount !== '');
+        const validItems = lineCheck.filled;
         if (validItems.length > 0) {
           await api.post(`/reconciliation/${recon.id}/items`, {
             items: validItems.map((i) => ({
@@ -95,6 +102,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
       toast.error(t('reconciliationModal.required'));
       return;
     }
+    if (lineCheck.refuses()) return;
     createMutation.mutate({
       accountId,
       statementDate,
@@ -191,6 +199,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
             ))}
           </ul>
         )}
+        <LineCheckAlert messages={lineCheck.messages} />
       </section>
     </FormDialog>
   );

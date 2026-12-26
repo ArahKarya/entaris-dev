@@ -709,7 +709,8 @@
       "removeRow": "Remove row {{n}}",
       "split": "Split by batch",
       "splitHint": "Automatically split into rows per available batch (FIFO, oldest first)",
-      "title": "Items"
+      "title": "Items",
+      "item": "Item"
     },
     "saving": "Saving…",
     "shipping": {

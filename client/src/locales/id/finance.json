@@ -1407,7 +1407,8 @@
       "hintSupplier": "Wajib: pilih pembayaran ke Supplier yang dikembalikan, atau baris uang muka untuk refund DP. Refund mengembalikan sisa pembayaran yang belum teralokasi lebih dulu, lalu membuka kembali sisa tagihan Invoice.",
       "hintCustomer": "Wajib: pilih penerimaan dari Customer yang dikembalikan, atau baris uang muka untuk refund DP. Refund mengembalikan sisa penerimaan yang belum teralokasi lebih dulu, lalu membuka kembali sisa tagihan Invoice.",
       "choose": "Pilih pembayaran asal",
-      "depositOption": "UANG MUKA · {{number}} • {{date}} • sisa {{remaining}}"
+      "depositOption": "UANG MUKA · {{number}} • {{date}} • sisa {{remaining}}",
+      "none": "Belum ada pembayaran yang bisa dikembalikan untuk pihak ini."
     },
     "date": "Tanggal",
     "customer": "Customer",
@@ -2473,7 +2474,9 @@
       "credit": "Kredit",
       "creditRow": "Kredit baris {{n}}",
       "removeRow": "Hapus baris {{n}}",
-      "addRow": "Tambah Baris"
+      "addRow": "Tambah Baris",
+      "accountName": "Akun",
+      "amountName": "Debit atau Kredit"
     },
     "invoiceNote": "Untuk tipe invoice penjualan/pembelian, eksekusi otomatis akan segera didukung. Saat ini Anda dapat menggunakan tipe Jurnal Umum untuk transaksi berulang.",
     "cancel": "Batal",

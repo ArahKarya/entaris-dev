@@ -11,7 +11,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, LineCheckAlert } from '@/components/shared';
+import { useLineCheck } from '@/hooks/useLineCheck';
 import {
   FooterButton,
   FormDialogBody,
@@ -372,6 +373,12 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
   const hasMissingWarehouse = items.some(
     (i) => i.inventoryItemId && !i.warehouseId,
   );
+  // A Sales Order line left at 0 is not sent this time: nothing is missing from it.
+  const lineCheck = useLineCheck(items, {
+    isBlank: (i) => (i.salesOrderItemId ? !(Number(i.quantity) > 0) : !i.itemName.trim() && !i.inventoryItemId && !i.description?.trim()),
+    missing: (i) => [!i.itemName.trim() && 'item', !(Number(i.quantity) > 0) && 'qty'],
+    labels: { item: t('deliveryOrderModal.columns.itemName'), qty: t('deliveryOrderModal.columns.qty') },
+  });
   const validItems = items.filter((i) => i.itemName && Number(i.quantity) > 0);
   const canSubmit =
     !!partyId &&
@@ -384,6 +391,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
     setError('');
     if (!partyId) { setError(t('deliveryOrderModal.validation.customer')); return; }
     if (validItems.length === 0) { setError(t('deliveryOrderModal.validation.minItem')); return; }
+    if (lineCheck.refuses()) return;
     if (hasMissingWarehouse) { setError(t('deliveryOrderModal.validation.warehouse')); return; }
     if (allowNegativeStock && negativeStockReason.trim().length < 10) {
       setError(t('deliveryOrderModal.validation.reasonMin'));
@@ -394,6 +402,8 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
     if (!isEdit && salesOrderId) {
       const soItems = validItems.filter((i) => i.salesOrderItemId);
       if (soItems.length === 0) { setError(t('deliveryOrderModal.validation.noSoLines')); return; }
+      const extraRows = items.flatMap((i, index) => (validItems.includes(i) && !i.salesOrderItemId ? [index + 1] : []));
+      if (extraRows.length > 0) { setError(t('deliveryOrderModal.validation.notFromSo', { rows: extraRows.join(', ') })); return; }
       mutation.mutate({
         endpoint: `/sales-orders/${salesOrderId}/generate-do`,
         method: 'post',
@@ -751,6 +761,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
               </div>
             )}
 
+            <LineCheckAlert messages={lineCheck.messages} />
             <FormError>{error}</FormError>
           </FormDialogBody>
 

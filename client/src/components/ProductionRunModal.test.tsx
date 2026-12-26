@@ -268,3 +268,50 @@ describe('ProductionRunModal: HPP manual (E6-R7)', () => {
     });
   });
 });
+
+// Audit #3: lines without an item, quantity, machine, duration or description were left out of the draft.
+describe('ProductionRunModal: incomplete lines', () => {
+  const save = () => fireEvent.click(screen.getByRole('button', { name: /^simpan draft$/i }));
+  function renderWith(over: Record<string, unknown>) {
+    put.mockResolvedValue({ data: { draft: { id: 'd1', draftNumber: 'DPR-1' } } });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <ProductionRunModal isOpen onClose={vi.fn()} items={items as never} prefillPayload={{ ...payload, ...over }} draft={{ id: 'd1', draftNumber: 'DPR-1' }} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('says per section which line lacks what, and saves nothing', async () => {
+    renderWith({
+      inputs: [...payload.inputs, { itemId: 'i1', quantity: '' }],
+      outputs: [...payload.outputs, { itemId: '', quantity: 5, isByProduct: false }],
+      runMachines: [{ machineId: '', startAt: '2026-10-14T01:00:00.000Z', endAt: '2026-10-14T05:00:00.000Z' }],
+      downtimes: [{ machineId: '', category: 'Setup', durationMin: null, reason: 'Ganti saringan' }],
+      costs: [{ standardId: null, description: '', costSide: 'InputSide', basis: 'Fixed', rate: 5000 }],
+    });
+    await screen.findByRole('dialog');
+    save();
+    const alert = await screen.findByText(/Belum disimpan\. Lengkapi/);
+    const text = alert.parentElement!.textContent;
+    expect(text).toContain('Bahan Input');
+    expect(text).toMatch(/baris 2: isi Qty\./);
+    expect(text).toMatch(/baris 2: isi Item\./);
+    expect(text).toMatch(/Mesin.*baris 1: isi Mesin\./);
+    expect(text).toMatch(/Downtime.*baris 1: isi Durasi/);
+    expect(text).toMatch(/Biaya.*baris 1: isi /);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('skips blank lines, and names a by-product by its own line number', async () => {
+    renderWith({
+      inputs: [...payload.inputs, { itemId: '', quantity: '' }],
+      outputs: [{ itemId: '', quantity: '', isByProduct: false }, ...payload.outputs, { itemId: 'i1', quantity: 5, isByProduct: true }],
+    });
+    await screen.findByRole('dialog');
+    save();
+    expect(await screen.findByText(/#?3/, { selector: '[role=alert] li' })).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
+  });
+});

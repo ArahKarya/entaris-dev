@@ -300,5 +300,15 @@
     "title": "Something went wrong",
     "body": "Reload the page or try again.",
     "retry": "Try again"
+  },
+  "lineCheck": {
+    "title": "Not saved yet. Complete or remove these lines:",
+    "row": "Line {{n}}: fill in {{fields}}.",
+    "required": "Required",
+    "rowIn": "{{section}}, line {{n}}: fill in {{fields}}."
+  },
+  "documentPicker": {
+    "loadFailed": "The document list did not load.",
+    "more": "Showing {{shown}} of {{total}} documents, newest first. Type a number or name to find others."
   }
 }

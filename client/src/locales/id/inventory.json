@@ -709,7 +709,8 @@
       "removeRow": "Hapus baris {{n}}",
       "split": "Bagi Batch",
       "splitHint": "Pecah otomatis jadi beberapa baris sesuai batch tersedia (FIFO, tertua dulu)",
-      "title": "Item"
+      "title": "Item",
+      "item": "Item"
     },
     "saving": "Menyimpan…",
     "shipping": {

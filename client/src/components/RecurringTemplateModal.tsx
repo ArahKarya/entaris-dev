@@ -9,7 +9,8 @@ import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, LineCheckAlert } from '@/components/shared';
+import { useLineCheck } from '@/hooks/useLineCheck';
 import RecurringSchedulePreview from '@/components/RecurringSchedulePreview';
 import { todayLocal } from '@/lib/date';
 import { PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
@@ -124,6 +125,12 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
     },
   });
 
+  const lineCheck = useLineCheck(lines, {
+    isBlank: (l) => !l.accountId && !(l.debit > 0) && !(l.credit > 0) && !l.description?.trim(),
+    missing: (l) => [!l.accountId && 'account', !(l.debit > 0 || l.credit > 0) && 'amount'],
+    labels: { account: t('recurringTemplateModal.journal.accountName'), amount: t('recurringTemplateModal.journal.amountName') },
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setShowErrors(true);
@@ -137,7 +144,8 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
 
     if (templateType === 'journal') {
       if (!narration.trim()) { toast.error(t('recurringTemplateModal.errors.narration')); return; }
-      const validLines = lines.filter((l) => l.accountId && (l.debit > 0 || l.credit > 0));
+      if (lineCheck.refuses()) return;
+      const validLines = lineCheck.filled;
       if (validLines.length < 2) { toast.error(t('recurringTemplateModal.errors.minLines')); return; }
 
       const totalDebit = validLines.reduce((s, l) => s + l.debit, 0);
@@ -358,6 +366,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
                 <Button type="button" variant="ghost" size="sm" onClick={addLine}>
                   <Plus aria-hidden /> {t('recurringTemplateModal.journal.addRow')}
                 </Button>
+                <LineCheckAlert messages={lineCheck.messages} />
               </section>
             )}
 

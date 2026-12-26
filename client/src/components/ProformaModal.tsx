@@ -12,7 +12,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, LineCheckAlert } from '@/components/shared';
+import { useLineCheck } from '@/hooks/useLineCheck';
 import {
   FooterButton,
   FormDialogBody,
@@ -284,11 +285,17 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
   const pphAmount = items.reduce((s, it) => s + lineTotal(it) * (it.pphPct / 100), 0);
   const grandTotal = subtotal + taxAmount - pphAmount - potongan + biayaLain;
 
+  const lineCheck = useLineCheck(items, {
+    isBlank: (it) => !it.itemName.trim() && !(Number(it.rate) > 0) && !it.description.trim(),
+    missing: (it) => [!it.itemName.trim() && 'item'],
+    labels: { item: t('proformaModal.items.item') },
+  });
   const canSubmit = partyId && items.some((i) => i.itemName) && grandTotal >= 0 && !mutation.isPending;
 
   const handleSubmit = () => {
     setError('');
-    const validItems = items.filter((it) => it.itemName);
+    if (lineCheck.refuses()) return;
+    const validItems = lineCheck.filled;
     if (validItems.length === 0) { setError(t('proformaModal.errors.noItems')); return; }
     if (!partyId) { setError(t('proformaModal.errors.noCustomer')); return; }
     if (new Date(validUntil) < new Date(date)) { setError(t('proformaModal.errors.validUntilBeforeDate')); return; }
@@ -521,6 +528,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
               </div>
             </div>
 
+            <LineCheckAlert messages={lineCheck.messages} />
             <FormError>{error}</FormError>
           </FormDialogBody>
 

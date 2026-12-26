@@ -11,11 +11,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { DateInput, Field, type ComboboxOption } from '@/components/shared';
+import { DateInput, Field, LineCheckAlert, type ComboboxOption } from '@/components/shared';
 import { PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 import { WarehouseSelectField } from '@/components/overlays/WarehouseSelectField';
 import { RunInputsSection, RunOutputsSection } from './production/RunLinesSections';
 import { useRunFormLookups } from './production/useRunFormLookups';
+import { useRunLineChecks } from './production/useRunLineChecks';
 import { RunOeeSection } from './production/RunOeeSection';
 import {
   RunCostSection,
@@ -99,11 +100,13 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   const bypassStock = isAdmin && allowNegativeStock;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  // Counts the saves refused for an incomplete line, so that each one moves the focus to the reasons.
+  const [refusals, setRefusals] = useState(0);
   const errorsRef = useRef<HTMLDivElement>(null);
   // Bring validation errors into view and announce them (the body scrolls).
   useEffect(() => {
-    if (errors.length > 0) errorsRef.current?.focus();
-  }, [errors]);
+    if (errors.length > 0 || refusals > 0) errorsRef.current?.focus();
+  }, [errors, refusals]);
 
   // Reset form when opened (prefill if editing)
   useEffect(() => {
@@ -468,6 +471,8 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
 
 
   const { key: idempotencyKey } = useIdempotencyKey(isOpen);
+  const lineChecks = useRunLineChecks({ inputs, outputs, runMachines, downtimes, inputCostRows, outputCostRows, plannedStart, plannedEnd, canAdhoc });
+
   const handleSubmit = async (e: React.FormEvent, postAfterSave = false) => {
     e.preventDefault();
     setErrors([]);
@@ -475,17 +480,10 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
     const errs: string[] = [];
     if (!date) errs.push(t('productionRunModal.errors.dateRequired'));
     if (!warehouseId) errs.push(t('productionRunModal.errors.warehouseRequired'));
-    const validInputs = inputs.filter(i => i.itemId && i.quantity && parseFloat(i.quantity) > 0);
-    const validOutputs = outputs.filter(o => o.itemId && o.quantity && parseFloat(o.quantity) > 0);
+    const validInputs = lineChecks.inputCheck.filled;
+    const validOutputs = lineChecks.outputCheck.filled;
     if (validInputs.length === 0) errs.push(t('productionRunModal.errors.inputRequired'));
     if (validOutputs.length === 0) errs.push(t('productionRunModal.errors.outputRequired'));
-    // By-products require an explicit NRV. Main outputs may omit unitPrice; the
-    // server back-fills it from loaded HPP.
-    validOutputs.forEach((o, i) => {
-      if (o.isByProduct && (!o.unitPrice || parseFloat(o.unitPrice) < 0)) {
-        errs.push(t('productionRunModal.errors.byProductNrv', { n: i + 1 }));
-      }
-    });
     if (manualValuation && hppOverrideReason.trim().length < 10) {
       errs.push(t('productionRunModal.errors.hppReason'));
     }
@@ -500,7 +498,10 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
         errs.push(t('productionRunModal.errors.machineEndBeforeStart', { n: i + 1 }));
       }
     });
-    if (errs.length) { setErrors(errs); return; }
+    const refused = lineChecks.refuses();
+    if (refused.oee) setOeeOpen(true);
+    if (refused.any) setRefusals((n) => n + 1);
+    if (errs.length || refused.any) { setErrors(errs); return; }
 
     setIsSubmitting(true);
     try {
@@ -526,9 +527,9 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
 
       const fullPayload: any = {
         ...payload,
-        costs: costs
-          .filter(c => c.description.trim() && (parseFloat(c.rate) || 0) >= 0)
-          .map(c => ({
+        costs: [...lineChecks.inputCostCheck.filled, ...lineChecks.outputCostCheck.filled]
+          .sort((a, b) => a.idx - b.idx)
+          .map(({ c }) => ({
             standardId: c.standardId || null,
             description: c.description.trim(),
             costSide: c.costSide,
@@ -548,15 +549,13 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
         shiftLead: shiftLead.trim() || null,
         manpowerCount: manpowerCount.trim() ? parseInt(manpowerCount, 10) : null,
         // OEE quality is derived server-side from the input/output lines.
-        runMachines: runMachines
-          .filter(m => m.machineId)
+        runMachines: lineChecks.machineCheck.filled
           .map(m => ({
             machineId: m.machineId,
             startAt: m.startAt ? new Date(m.startAt).toISOString() : null,
             endAt: m.endAt ? new Date(m.endAt).toISOString() : null,
           })),
-        downtimes: downtimes
-          .filter(d => d.category && d.durationMin.trim() && parseFloat(d.durationMin) >= 0)
+        downtimes: lineChecks.downtimeCheck.filled
           .map(d => ({
             machineId: d.machineId || null,
             category: d.category,
@@ -663,18 +662,18 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
                 </div>
               </div>
             )}
-            {errors.length > 0 && (
-              <div
-                ref={errorsRef}
-                tabIndex={-1}
-                role="alert"
-                className="rounded-lg border border-danger/30 bg-danger-subtle px-4 py-3 text-sm text-danger-text focus-visible:outline-none"
-              >
-                <ul className="space-y-1">
-                  {errors.map((e, i) => (
-                    <li key={i}>{'\u2022'} {e}</li>
-                  ))}
-                </ul>
+            {(errors.length > 0 || lineChecks.messages.length > 0) && (
+              <div ref={errorsRef} tabIndex={-1} className="space-y-2 focus-visible:outline-none">
+                {errors.length > 0 && (
+                  <div role="alert" className="rounded-lg border border-danger/30 bg-danger-subtle px-4 py-3 text-sm text-danger-text">
+                    <ul className="space-y-1">
+                      {errors.map((e, i) => (
+                        <li key={i}>{'\u2022'} {e}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <LineCheckAlert messages={lineChecks.messages} />
               </div>
             )}
 
@@ -713,6 +712,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               onSplit={(idx) => void splitInputRow(idx)}
               onAdd={addInput}
               onRemove={removeInput}
+              check={lineChecks.inputCheck}
             />
 
             <RunOutputsSection
@@ -724,6 +724,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               onUpdate={updateOutput}
               onAdd={addOutput}
               onRemove={removeOutput}
+              check={lineChecks.outputCheck}
             />
 
             <RunOeeSection
@@ -753,6 +754,8 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               onAddDowntime={addDowntime}
               onRemoveDowntime={removeDowntime}
               onUpdateDowntime={updateDowntime}
+              machineCheck={lineChecks.machineCheck}
+              downtimeCheck={lineChecks.downtimeCheck}
               preview={oeePreview}
             />
 
@@ -773,6 +776,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               onPickStandard={applyStandardToCost}
               computeTotal={computeCostTotal}
               canAdhoc={canAdhoc}
+              check={lineChecks.inputCostCheck}
             />
             <RunCostSection
               title={t('productionRunModal.outputCostTitle')}
@@ -786,6 +790,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               onPickStandard={applyStandardToCost}
               computeTotal={computeCostTotal}
               canAdhoc={canAdhoc}
+              check={lineChecks.outputCostCheck}
             />
 
             {(totalMainOutputQty > 0 || costs.length > 0) && (

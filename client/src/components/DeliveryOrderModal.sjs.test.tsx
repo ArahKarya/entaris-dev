@@ -97,3 +97,49 @@ describe('DeliveryOrderModal — centang Surat Jalan Sementara', () => {
     if (plate) expect((plate as HTMLInputElement).value).toBe('B 1234 XY');
   });
 });
+
+// Audit #3: a line that would not be saved was left out without a word.
+describe('DeliveryOrderModal: lines that would be left out', () => {
+  const nameOf = (n: number) => screen.getByLabelText(new RegExp(`^Nama .*${n}$`));
+  const save = () => fireEvent.click(screen.getByRole('button', { name: /^Simpan/ }));
+  const addRow = () => fireEvent.click(screen.getByRole('button', { name: 'Tambah Baris' }));
+
+  it('a named line at 0 stops the save; a blank one is skipped', async () => {
+    renderModal();
+    await pickCustomer();
+    fireEvent.change(nameOf(1), { target: { value: 'Palet' } });
+    addRow();
+    addRow();
+    fireEvent.change(nameOf(2), { target: { value: 'Karung' } });
+    fireEvent.change(screen.getByLabelText(/^Qty.*2$/i), { target: { value: '0' } });
+    save();
+    expect(await screen.findByText('Baris 2: isi Qty.')).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('a line that is not from the Sales Order is refused, one of the order at 0 is not', async () => {
+    const order = { id: 'so-1', soNumber: 'SO-1', partyId: CUSTOMER.id, customer: CUSTOMER, status: 'Submitted', items: [
+      { id: 'soi-1', itemName: 'Jasa Angkut', quantity: 5, deliveredQty: 0, unit: 'Unit' },
+      { id: 'soi-2', itemName: 'Jasa Muat', quantity: 2, deliveredQty: 2, unit: 'Unit' },
+    ] };
+    const base = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string, ...rest: unknown[]) => {
+      if (url === '/sales-orders') return { data: { data: [order], total: 1 } };
+      return url === '/sales-orders/so-1' ? { data: order } : base(url, ...rest);
+    });
+    post.mockResolvedValue({ data: {} });
+    renderModal();
+    fireEvent.click(await screen.findByRole('combobox', { name: /Sales Order/ }));
+    fireEvent.click(await screen.findByText(/SO-1/));
+    await waitFor(() => expect(nameOf(2)).toHaveValue('Jasa Muat'));
+    addRow();
+    fireEvent.change(nameOf(3), { target: { value: 'Bonus' } });
+    save();
+    expect(await screen.findByText(/^Baris 3 tidak berasal dari Sales Order ini/)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Hapus.*3$/ }));
+    save();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1].items).toHaveLength(1);
+  });
+});
