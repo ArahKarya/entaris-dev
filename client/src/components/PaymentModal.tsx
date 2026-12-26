@@ -24,12 +24,11 @@ import { useRefundable } from '@/hooks/useRefundable';
 import { canRefundDepositCash } from './deposit-settle/access';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import {
-  allocationPayload, fifoAllocations, invalidAllocationIds, overpaymentMode, summarizeAllocation, ALLOCATION_TOLERANCE,
+  fifoAllocations, invalidAllocationIds, summarizeAllocation, ALLOCATION_TOLERANCE,
   type AllocationLines, type OpenInvoiceRow,
 } from '@/lib/paymentAllocation';
+import { depositRefundBody, paymentBody, type PaymentFormType as PaymentType } from '@/lib/paymentBody';
 import { AllocationPicker, OverpaymentChoice } from './payments/AllocationPicker';
-
-type PaymentType = 'Receive' | 'Pay' | 'VendorRefund' | 'CustomerRefund';
 
 // Allocation errors that mean the open Invoice list the form showed is out of date.
 const STALE_ALLOCATION_CODES = new Set([
@@ -237,13 +236,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       // depositBalance and posts the right JV); /payments would post the wrong journal.
       if (data.__depositRefund) {
         const path = data.__depositRefund.path;
-        return api.post(path, {
-          date: data.date,
-          cashAmount: data.amount,
-          offsetAmount: 0,
-          cashAccountId: data.accountId,
-          notes: data.notes,
-        }, { idempotencyKey });
+        return api.post(path, depositRefundBody(data), { idempotencyKey });
       }
       return api.post('/payments', data, { idempotencyKey });
     },
@@ -334,7 +327,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
 
     const primarySplitAccountId = () =>
       (splits.find((sp) => cashAccounts?.some((a: { id: string }) => a.id === sp.accountId)) ?? splits[0]).accountId;
-    const payload: any = {
+    mutation.mutate(paymentBody({
       date,
       partyId,
       amount: numAmount,
@@ -342,25 +335,14 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       // For split mode the server requires accountId to be one of the cash splits; use the first
       // split on a cash account as the "primary" cash reference.
       accountId: splitMode ? primarySplitAccountId() : accountId,
-      referenceNo: referenceNo || null,
-      notes: notes || null,
-    };
-    if (isAllocationFlow) {
-      // Always the full list (an empty one included), so the server allocates exactly what was shown.
-      payload.allocations = allocationPayload(openInvoices ?? [], allocationLines);
-      payload.overpayment = overpaymentMode(allocationSummary.remainder, depositChosen);
-    }
-    if (splitMode && !isRefund) {
-      payload.splits = splits.map((sp) => ({
-        accountId: sp.accountId,
-        amount: Number(sp.amount),
-        notes: sp.notes || null,
-      }));
-    }
-    if (isRefund) {
-      payload.refundSourcePaymentId = refundSourcePaymentId;
-    }
-    mutation.mutate(payload);
+      referenceNo,
+      notes,
+      openInvoices: openInvoices ?? [],
+      allocationLines,
+      depositChosen,
+      splits: splitMode ? splits : null,
+      refundSourcePaymentId,
+    }));
   };
 
   const updateSplit = (idx: number, patch: Partial<{ accountId: string; amount: number | ''; notes: string }>) => {

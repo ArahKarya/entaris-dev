@@ -1245,6 +1245,12 @@
     "cancel": "Cancel",
     "save": "Save balance"
   },
+  "requestLoadError": {
+    "title": "Could not load the request",
+    "refreshTitle": "The latest request data is not loaded yet",
+    "description": "The data could not be read from the server. Check your connection and try again.",
+    "retry": "Try again"
+  },
   "payDialog": {
     "missingExpenseAccount": "Expense account not set",
     "cashAccountPlaceholder": "Cash/bank account (choose above)",

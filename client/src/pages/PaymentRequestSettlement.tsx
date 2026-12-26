@@ -18,6 +18,8 @@ import { apiError } from '@/components/fixed-assets/errors';
 import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker';
 import { LinesEditor } from '@/components/payment-requests/LinesEditor';
 import { PlanVsActual } from '@/components/payment-requests/PlanVsActual';
+import { RequestLoadError } from '@/components/payment-requests/RequestLoadError';
+import { storeAnswer } from '@/components/payment-requests/requestAnswer';
 import { TravelLinesEditor } from '@/components/payment-requests/TravelLinesEditor';
 import { linesTotal, missingDateRow, newLine, type DraftLine } from '@/components/payment-requests/lines';
 import { PR_ENDPOINT, formatMoney, tripDays, type PaymentRequestDetail } from '@/components/payment-requests/payment-request';
@@ -63,7 +65,8 @@ export const PaymentRequestSettlementPage = () => {
     queryFn: async () => (await api.get<PaymentRequestDetail>(`${PR_ENDPOINT}/${id}`)).data,
     enabled: !!id,
   });
-  if (detailQuery.isLoading || !detailQuery.data) return <LoadingState label={t('paymentRequestSettlement.loading')} />;
+  if (detailQuery.isLoading) return <LoadingState label={t('paymentRequestSettlement.loading')} />;
+  if (!detailQuery.data) return <RequestLoadError error={detailQuery.error} onRetry={() => void detailQuery.refetch()} />;
   return <SettlementBody key={id} pr={detailQuery.data} />;
 };
 
@@ -115,11 +118,12 @@ function SettlementBody({ pr }: { pr: PaymentRequestDetail }) {
         await api.post(`${detailUrl}/attachments?scope=settlement`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
         setPending([]);
       }
-      if (submit) await api.post(`${detailUrl}/settlement/submit`);
-      return submit;
+      const sent = submit ? await api.post<PaymentRequestDetail>(`${detailUrl}/settlement/submit`) : null;
+      return { submit, answer: sent?.data };
     },
-    onSuccess: (submit) => {
+    onSuccess: async ({ submit, answer }) => {
       toast.success(submit ? t('paymentRequestSettlement.toast.submitted') : t('paymentRequestSettlement.toast.draftSaved'));
+      await storeAnswer(qc, pr.id, answer);
       qc.invalidateQueries({ queryKey: ['payment-requests'] });
       navigate(detailUrl);
     },

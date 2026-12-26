@@ -25,6 +25,8 @@ import { DuplicateBillNotice } from '@/components/payment-requests/DuplicateBill
 import { InvoicePaymentCard } from '@/components/payment-requests/InvoicePayment';
 import { PayDialog } from '@/components/payment-requests/PayDialog';
 import { JournalList } from '@/components/payment-requests/JournalList';
+import { RequestRefreshError } from '@/components/payment-requests/RequestLoadError';
+import { storeAnswer } from '@/components/payment-requests/requestAnswer';
 import { requestJournals } from '@/components/payment-requests/journals';
 import { SettlementCard } from '@/components/payment-requests/SettlementCard';
 import { SettlementPostDialog } from '@/components/payment-requests/SettlementPostDialog';
@@ -139,11 +141,12 @@ export const PaymentRequestDetailPage = () => {
       if (kind === 'submit') return api.post(`${base}/submit`);
       return api.post(`${base}/cancel-payment`, { reason });
     },
-    onSuccess: (res, { kind }) => {
+    onSuccess: async (res, { kind }) => {
       toast.success(t(`paymentRequestDetail.toast.${kind}`));
       if (kind === 'submit') (res.data?.warnings as string[] | undefined)?.forEach((w) => toast.warning(w));
       setApproveNote('');
       setDialog(null);
+      await storeAnswer(qc, pr!.id, res.data);
       refresh();
     },
     onError: (e) => {
@@ -503,8 +506,11 @@ export const PaymentRequestDetailPage = () => {
         </div>
       </div>
 
-      {hasActions && (
+      {(hasActions || detailQuery.isError) && (
         <div className="sticky bottom-0 z-10 -mx-3 flex flex-wrap items-center justify-end gap-2 border-t border-border bg-background/95 px-3 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
+          {detailQuery.isError && (
+            <RequestRefreshError error={detailQuery.error} onRetry={() => void detailQuery.refetch()} retrying={detailQuery.isFetching} />
+          )}
           {actionButtons}
         </div>
       )}

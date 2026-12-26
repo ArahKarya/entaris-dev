@@ -21,6 +21,8 @@ import { apiError } from '@/components/fixed-assets/errors';
 import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker';
 import { InvoicePaymentFields, PaysSwitch, type InvoiceTarget, type InvoiceTargetErrors } from '@/components/payment-requests/InvoicePayment';
 import { LinesEditor } from '@/components/payment-requests/LinesEditor';
+import { RequestLoadError } from '@/components/payment-requests/RequestLoadError';
+import { storeAnswer } from '@/components/payment-requests/requestAnswer';
 import { TravelLinesEditor } from '@/components/payment-requests/TravelLinesEditor';
 import { TravelSection } from '@/components/payment-requests/TravelSection';
 import { EMPTY_TRAVEL, validateTravelValue, type TravelErrors, type TravelValue } from '@/components/payment-requests/travel';
@@ -67,6 +69,10 @@ const EMPTY: FormState = {
   purpose: '',
   neededBy: '',
 };
+
+type BankAccount = Pick<FormState, 'bankName' | 'bankAccountNo' | 'bankAccountHolder'>;
+const NO_ACCOUNT: BankAccount = { bankName: '', bankAccountNo: '', bankAccountHolder: '' };
+const accountOf = ({ bankName, bankAccountNo, bankAccountHolder }: FormState): BankAccount => ({ bankName, bankAccountNo, bankAccountHolder });
 
 const isoDay = (d: string | null | undefined) => (d ? String(d).slice(0, 10) : '');
 
@@ -146,6 +152,12 @@ export const PaymentRequestForm = () => {
   const metaQuery = useQuery(metaQueryOptions);
   const detailQuery = useQuery(detailQueryOptions(id));
   if ((id && detailQuery.isLoading) || metaQuery.isLoading) return <LoadingState label={t('paymentRequestForm.loading')} />;
+  // The form body reads the same queries: mounted without their data it would start them again, and the
+  // loading state above would unmount it, without end.
+  const missing = [metaQuery, ...(id ? [detailQuery] : [])].filter((q) => !q.data);
+  if (missing.length > 0) {
+    return <RequestLoadError error={missing.find((q) => q.error)?.error} onRetry={() => missing.forEach((q) => void q.refetch())} />;
+  }
   return <PaymentRequestFormBody key={id ?? 'new'} id={id} initialDetail={detailQuery.data} initialMeta={metaQuery.data} />;
 };
 
@@ -176,8 +188,16 @@ function PaymentRequestFormBody({
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const metaQuery = useQuery(metaQueryOptions);
+  // The bank account belongs to the payee: the employee's own account never stays on a Supplier.
   const setPayeeKind = (payeeKind: PayeeKind) => {
-    setForm((f) => ({ ...f, payeeKind, partyId: '', payeeName: payeeKind === 'EMPLOYEE' ? metaQuery.data?.me?.fullName ?? f.payeeName : '' }));
+    const own = initialForm(undefined, metaQuery.data);
+    setForm((f) => ({
+      ...f,
+      ...(payeeKind === 'EMPLOYEE' ? accountOf(own) : NO_ACCOUNT),
+      payeeKind,
+      partyId: '',
+      payeeName: payeeKind === 'EMPLOYEE' ? own.payeeName || f.payeeName : '',
+    }));
     setInvoice((i) => ({ ...NO_INVOICE, enabled: i.enabled }));
   };
   const typesQuery = useQuery({
@@ -287,12 +307,13 @@ function PaymentRequestFormBody({
         await api.post(`${PR_ENDPOINT}/${savedId}/attachments`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
         setPending([]);
       }
-      const sent = submit ? await api.post<{ warnings?: string[] }>(`${PR_ENDPOINT}/${savedId}/submit`) : null;
-      return { savedId, submit, warnings: sent?.data?.warnings ?? [] };
+      const sent = submit ? await api.post<PaymentRequestDetail>(`${PR_ENDPOINT}/${savedId}/submit`) : null;
+      return { savedId, submit, answer: sent?.data };
     },
-    onSuccess: ({ savedId, submit, warnings }) => {
+    onSuccess: async ({ savedId, submit, answer }) => {
       toast.success(submit ? t('paymentRequestForm.toast.submitted') : t('paymentRequestForm.toast.draftSaved'));
-      warnings.forEach((w) => toast.warning(w));
+      answer?.warnings?.forEach((w) => toast.warning(w));
+      await storeAnswer(qc, savedId, answer);
       qc.invalidateQueries({ queryKey: ['payment-requests'] });
       navigate(`${PR_ENDPOINT}/${savedId}`);
     },
@@ -516,7 +537,8 @@ function PaymentRequestFormBody({
                 value={form.partyId}
                 onChange={(v) => {
                   const name = vendorPicker.options.find((o) => o.value === v)?.label ?? '';
-                  setForm((f) => ({ ...f, partyId: v, payeeName: name || f.payeeName }));
+                  // An account typed before the first Supplier is chosen is for that Supplier.
+                  setForm((f) => ({ ...f, ...(f.partyId && f.partyId !== v ? NO_ACCOUNT : {}), partyId: v, payeeName: name || f.payeeName }));
                   setInvoice((i) => ({ ...NO_INVOICE, enabled: i.enabled }));
                 }}
                 {...vendorPicker.pickerProps}

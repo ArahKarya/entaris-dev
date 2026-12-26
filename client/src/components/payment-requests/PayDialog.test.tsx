@@ -39,6 +39,11 @@ it('PayDialog of a purchase invoice debits the payable, not an expense', () => {
   expect(screen.queryByText('Akun biaya belum diisi')).not.toBeInTheDocument();
 });
 
+it('PayDialog names the owner of the bank account', () => {
+  open(advanceDetail({ ...invoicePayment, bankName: 'BCA', bankAccountNo: '1112223334', bankAccountHolder: 'Staff Keuangan' }));
+  expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/CV Angkut Jaya · BCA 1112223334 · a\.n\. Staff Keuangan · Rp/);
+});
+
 describe('PayDialog of a possible duplicate bill', () => {
   it('lists the open invoice and pays only with a reason', async () => {
     open(advanceDetail(duplicateVendorBill));

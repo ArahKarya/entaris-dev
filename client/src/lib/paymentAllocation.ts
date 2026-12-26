@@ -75,11 +75,24 @@ export function invalidAllocationIds(invoices: readonly OpenInvoiceRow[], lines:
   return bad;
 }
 
+/** What the payment settles: a receipt sales Invoices, a payment out purchase Invoices. */
+export type AllocationInvoiceType = 'SalesInvoice' | 'PurchaseInvoice';
+
+export interface AllocationBody {
+  invoiceType: AllocationInvoiceType;
+  invoiceId: string;
+  amount: number;
+}
+
 /** The `allocations` body: every line with an amount, in the order of the list. */
-export function allocationPayload(invoices: readonly OpenInvoiceRow[], lines: AllocationLines): Array<{ invoiceId: string; amount: number }> {
+export function allocationPayload(
+  invoices: readonly OpenInvoiceRow[],
+  lines: AllocationLines,
+  invoiceType: AllocationInvoiceType,
+): AllocationBody[] {
   return invoices
     .filter((inv) => (lines[inv.id] ?? 0) > 0)
-    .map((inv) => ({ invoiceId: inv.id, amount: lines[inv.id] }));
+    .map((inv) => ({ invoiceType, invoiceId: inv.id, amount: lines[inv.id] }));
 }
 
 /**
