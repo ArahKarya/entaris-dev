@@ -23,10 +23,8 @@ import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
 import { cap } from '@/lib/permissions';
-import { pdf } from '@react-pdf/renderer';
-import SalesOrderPDF from '../lib/pdf/SalesOrderPDF';
+import { renderPdfBlob } from '../lib/pdf/renderPdf';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
-import { mergeInvoicePdfWithAttachments } from '../lib/pdf/mergePdfWithAttachments';
 import type { AttachmentRef } from '../lib/pdf/mergePdfWithAttachments';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -90,7 +88,10 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
     if (!so) return;
     setIsDownloading(true);
     try {
-      const soBlob = await pdf(<SalesOrderPDF so={so} company={company} />).toBlob();
+      const soBlob = await renderPdfBlob(async () => {
+        const { default: SalesOrderPDF } = await import('../lib/pdf/SalesOrderPDF');
+        return <SalesOrderPDF so={so} company={company} />;
+      });
       if (attachments.length === 0) {
         const url = URL.createObjectURL(soBlob);
         const link = document.createElement('a');
@@ -106,6 +107,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
         mimeType: a.mimeType,
         fetchUrl: `/attachments/file/${a.id}`,
       }));
+      const { mergeInvoicePdfWithAttachments } = await import('../lib/pdf/mergePdfWithAttachments');
       const merged = await mergeInvoicePdfWithAttachments(soBlob, refs, {
         fetchBinary: async (url) => {
           const res = await api.get(url, { responseType: 'arraybuffer' });
@@ -289,7 +291,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
           </SheetHeader>
 
           <SheetBody>
-            {isLoading ? (
+            {isLoading || !soId ? (
               <LoadingState label={t('salesOrderDetailDrawer.loadingOrder')} />
             ) : !so ? (
               <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('salesOrderDetailDrawer.notFound') }} />

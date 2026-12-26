@@ -300,7 +300,8 @@
   },
   "pdfButton": {
     "download": "Unduh PDF",
-    "generating": "Membuat PDF…"
+    "generating": "Membuat PDF…",
+    "failed": "PDF gagal dibuat. Periksa koneksi, lalu coba lagi."
   },
   "errorBoundary": {
     "title": "Terjadi kesalahan tak terduga",

@@ -9,7 +9,6 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { LoadError, LoadingState, PageHeader, StatCard, StatusBadge } from '@/components/shared';
 import PDFDownloadButton from '@/components/PDFDownloadButton';
-import StockOpnamePDF from '@/lib/pdf/StockOpnamePDF';
 import { useCompanySettings } from '@/contexts/CompanySettingsContext';
 
 type Num = string | number;
@@ -124,31 +123,35 @@ export function StockOpnameDetailView({ id, breadcrumb, canCancel, onCancel }: P
         actions={
           <>
             <PDFDownloadButton
-              document={
-                <StockOpnamePDF
-                  opnameNumber={detail.opnameNumber}
-                  date={detail.date}
-                  status={detail.status}
-                  notes={detail.notes}
-                  createdBy={detail.createdBy?.fullName}
-                  revaluation={revaluation}
-                  items={itemsWithDiff.map((i) => ({
-                    code: i.item.code,
-                    name: i.item.name,
-                    unit: i.item.unit,
-                    systemStock: num(i.systemStock),
-                    actualStock: num(i.actualStock),
-                    difference: num(i.difference),
-                    unitCost: num(i.unitCost),
-                    totalValue: num(i.totalValue),
-                  }))}
-                  company={{
-                    name: companySettings?.companyName || t('stockOpnameDetailView.companyFallback'),
-                    address: companySettings?.address,
-                    logoUrl: companySettings?.logoUrl,
-                  }}
-                />
-              }
+              className="min-h-11 sm:min-h-9"
+              build={async () => {
+                const { default: StockOpnamePDF } = await import('@/lib/pdf/StockOpnamePDF');
+                return (
+                  <StockOpnamePDF
+                    opnameNumber={detail.opnameNumber}
+                    date={detail.date}
+                    status={detail.status}
+                    notes={detail.notes}
+                    createdBy={detail.createdBy?.fullName}
+                    revaluation={revaluation}
+                    items={itemsWithDiff.map((i) => ({
+                      code: i.item.code,
+                      name: i.item.name,
+                      unit: i.item.unit,
+                      systemStock: num(i.systemStock),
+                      actualStock: num(i.actualStock),
+                      difference: num(i.difference),
+                      unitCost: num(i.unitCost),
+                      totalValue: num(i.totalValue),
+                    }))}
+                    company={{
+                      name: companySettings?.companyName || t('stockOpnameDetailView.companyFallback'),
+                      address: companySettings?.address,
+                      logoUrl: companySettings?.logoUrl,
+                    }}
+                  />
+                );
+              }}
               fileName={`stok-opname-${detail.opnameNumber}.pdf`}
               label={t('stockOpnameDetailView.downloadPdf')}
             />

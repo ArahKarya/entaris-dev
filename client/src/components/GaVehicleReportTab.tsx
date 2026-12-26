@@ -6,7 +6,6 @@
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { pdf } from '@react-pdf/renderer';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { AlertTriangle, CircleDot, ClipboardCheck, Download, Fuel, Gauge, Printer, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,7 +13,7 @@ import { tEam } from '@/components/ga/eam-i18n';
 import api from '@/lib/api';
 import { formatDate, formatNumber, formatPercent, formatRupiah } from '@/lib/format';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
-import VehicleReportPDF from '@/lib/pdf/VehicleReportPDF';
+import { renderPdfBlob } from '@/lib/pdf/renderPdf';
 import { Button } from '@/components/ui/button';
 import { DataTable, StatCard, StatusBadge } from '@/components/shared';
 import { ChartTooltipBox, Panel, PanelState } from '@/components/inventory/dashboard-kit';
@@ -150,13 +149,16 @@ export default function GaVehicleReportTab({ assetId }: { assetId: string }) {
   );
 
   const renderPdf = async () =>
-    pdf(
-      <VehicleReportPDF
-        report={report!}
-        company={{ name: company.name, address: company.address, logoUrl: company.logoUrl }}
-        generatedAt={new Date()}
-      />,
-    ).toBlob();
+    renderPdfBlob(async () => {
+      const { default: VehicleReportPDF } = await import('@/lib/pdf/VehicleReportPDF');
+      return (
+        <VehicleReportPDF
+          report={report!}
+          company={{ name: company.name, address: company.address, logoUrl: company.logoUrl }}
+          generatedAt={new Date()}
+        />
+      );
+    });
 
   const handlePdf = async () => {
     if (!report) return;

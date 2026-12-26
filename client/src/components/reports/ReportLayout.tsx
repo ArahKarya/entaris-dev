@@ -142,10 +142,9 @@ const ReportLayout: React.FC<ReportLayoutProps> = ({
           </button>
           {pdfDocument && (
             <PDFDownloadButton
-              variant="button"
               fileName={pdfFileName || 'report.pdf'}
               label={t('reportLayout.exportPdf')}
-              document={pdfDocument}
+              build={() => pdfDocument}
             />
           )}
           {onExportExcel && (

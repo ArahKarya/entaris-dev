@@ -15,7 +15,8 @@ import ProductionRunPDF from '../lib/pdf/ProductionRunPDF';
 import { ProfitLossPDF, BalanceSheetPDF, TrialBalancePDF, CashFlowPDF, AgingPDF } from '../lib/pdf/ReportPDF';
 import { DailyReportPDF } from '../lib/pdf/DailyReportPDF';
 import { agingPdfProps } from '../lib/pdf/agingPdfProps';
-import { buildInvoicePdf, deriveInvoicePdfArgs } from '../components/invoice-detail/buildInvoicePdf';
+import { buildInvoicePdf } from '../components/invoice-detail/buildInvoicePdf';
+import { deriveInvoicePdfArgs } from '../components/invoice-detail/deriveInvoicePdfArgs';
 import { buildPdfProps } from '../components/production/run-pdf-props';
 import { PaymentRequestPDF, PaymentRequestSettlementPDF } from '../lib/pdf/PaymentRequestPDF';
 

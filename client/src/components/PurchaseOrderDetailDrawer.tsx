@@ -271,7 +271,7 @@ const PurchaseOrderDetailDrawer: React.FC<Props> = ({ poId, onClose, onCreateRec
           )
         }
       >
-        {isLoading ? (
+        {isLoading || !poId ? (
           <LoadingState label={t('poDetail.loading')} />
         ) : !doc ? (
           <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('poDetail.notFound') }} />

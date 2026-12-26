@@ -5,7 +5,6 @@ import { ArrowRightLeft, Banknote, Building2, TrendingUp, Wallet } from 'lucide-
 import api from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { exportToExcel } from '@/lib/exportExcel';
-import { CashFlowPDF } from '@/lib/pdf/ReportPDF';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
 import {
   ExportMenu,
@@ -122,22 +121,25 @@ const CashFlow: React.FC = () => {
           onExcel={handleExport}
           pdf={{
             fileName: `Arus-Kas-${startDate}-sd-${endDate}.pdf`,
-            render: () => (
-              <CashFlowPDF
-                company={company}
-                period={t('reportsShared.dateRange', { start: startDate, end: endDate })}
-                operating={data?.operating ?? 0}
-                investing={data?.investing ?? 0}
-                financing={data?.financing ?? 0}
-                netChange={netChange}
-                operatingItems={(data?.details?.operating ?? []).map((it) => ({ description: it.name, amount: it.amount }))}
-                investingItems={(data?.details?.investing ?? []).map((it) => ({ description: it.name, amount: it.amount }))}
-                financingItems={(data?.details?.financing ?? []).map((it) => ({ description: it.name, amount: it.amount }))}
-                openingBalance={openingCash}
-                closingBalance={closingCash}
-                difference={difference}
-              />
-            ),
+            render: async () => {
+              const { CashFlowPDF } = await import('@/lib/pdf/ReportPDF');
+              return (
+                <CashFlowPDF
+                  company={company}
+                  period={t('reportsShared.dateRange', { start: startDate, end: endDate })}
+                  operating={data?.operating ?? 0}
+                  investing={data?.investing ?? 0}
+                  financing={data?.financing ?? 0}
+                  netChange={netChange}
+                  operatingItems={(data?.details?.operating ?? []).map((it) => ({ description: it.name, amount: it.amount }))}
+                  investingItems={(data?.details?.investing ?? []).map((it) => ({ description: it.name, amount: it.amount }))}
+                  financingItems={(data?.details?.financing ?? []).map((it) => ({ description: it.name, amount: it.amount }))}
+                  openingBalance={openingCash}
+                  closingBalance={closingCash}
+                  difference={difference}
+                />
+              );
+            },
           }}
         />
       }

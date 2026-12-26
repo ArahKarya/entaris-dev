@@ -2,18 +2,17 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Trans, useTranslation } from 'react-i18next';
-import { PDFDownloadLink } from '@react-pdf/renderer';
-import { Truck, User, XCircle, FileDown, Pencil, Link2 } from 'lucide-react';
+import { Truck, User, XCircle, Pencil, Link2 } from 'lucide-react';
 import api from '../lib/api';
 import { formatDate, formatNumber } from '@/lib/format';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ConfirmDialog, Field, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { OverlayBody, OverlayFooter, OverlayHeader, ScrollRegion } from './sales/dialog-parts-b';
 import { dialogShellClass } from './sales/dialog-classes-b';
-import DeliveryOrderPDF from '../lib/pdf/DeliveryOrderPDF';
+import PDFDownloadButton from './PDFDownloadButton';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import TemporaryDeliveryNoteModal from './TemporaryDeliveryNoteModal';
 import { can, cap } from '../lib/permissions';
@@ -83,25 +82,28 @@ const TemporaryDeliveryNoteDrawer: React.FC<Props> = ({ noteId, onClose }) => {
   const isOpen = note?.status === 'Open';
   const open = !!noteId;
 
-  const pdfDoc = note ? (
-    <DeliveryOrderPDF
-      title={t('temporaryDeliveryNoteDrawer.pdf.title')}
-      doNumber={note.number}
-      date={note.date}
-      status={note.status}
-      customer={{
-        name: note.customerName ?? '—',
-        address: note.customerAddress ?? null,
-        phone: note.customerPhone ?? null,
-      }}
-      nomorMobil={note.nomorMobil}
-      driverName={note.driverName}
-      recipientName={note.recipientName}
-      notes={note.notes}
-      items={(note.items ?? []).map((it: any) => ({ code: null, name: it.itemName, qty: Number(it.quantity), unit: it.unit, description: it.description }))}
-      company={{ name: company.name, address: company.address, phone: company.phone, email: company.email, taxId: company.taxId, logoUrl: company.logoUrl }}
-    />
-  ) : null;
+  const buildPdf = async () => {
+    const { default: DeliveryOrderPDF } = await import('../lib/pdf/DeliveryOrderPDF');
+    return (
+      <DeliveryOrderPDF
+        title={t('temporaryDeliveryNoteDrawer.pdf.title')}
+        doNumber={note.number}
+        date={note.date}
+        status={note.status}
+        customer={{
+          name: note.customerName ?? '—',
+          address: note.customerAddress ?? null,
+          phone: note.customerPhone ?? null,
+        }}
+        nomorMobil={note.nomorMobil}
+        driverName={note.driverName}
+        recipientName={note.recipientName}
+        notes={note.notes}
+        items={(note.items ?? []).map((it: any) => ({ code: null, name: it.itemName, qty: Number(it.quantity), unit: it.unit, description: it.description }))}
+        company={{ name: company.name, address: company.address, phone: company.phone, email: company.email, taxId: company.taxId, logoUrl: company.logoUrl }}
+      />
+    );
+  };
 
   return (
     <>
@@ -117,7 +119,7 @@ const TemporaryDeliveryNoteDrawer: React.FC<Props> = ({ noteId, onClose }) => {
           </SheetHeader>
 
           <SheetBody className="p-0">
-            {isLoading ? (
+            {isLoading || !noteId ? (
               <LoadingState label={t('temporaryDeliveryNoteDrawer.loading')} />
             ) : !note ? (
               <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('temporaryDeliveryNoteDrawer.notFound') }} />
@@ -195,15 +197,14 @@ const TemporaryDeliveryNoteDrawer: React.FC<Props> = ({ noteId, onClose }) => {
               {isOpen && canEdit && (
                 <Button variant="outline" size="sm" onClick={() => setLinkOpen(true)}><Link2 aria-hidden /> {t('temporaryDeliveryNoteDrawer.linkToDo')}</Button>
               )}
-              {pdfDoc && (
-                <PDFDownloadLink document={pdfDoc} fileName={`${note.number}.pdf`}
-                  className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-                  {({ loading }: { loading: boolean }) => (
-                    <>
-                      <FileDown aria-hidden /> {loading ? t('temporaryDeliveryNoteDrawer.generating') : t('temporaryDeliveryNoteDrawer.printPdf')}
-                    </>
-                  )}
-                </PDFDownloadLink>
+              {note && (
+                <PDFDownloadButton
+                  build={buildPdf}
+                  fileName={`${note.number}.pdf`}
+                  size="sm"
+                  label={t('temporaryDeliveryNoteDrawer.printPdf')}
+                  busyLabel={t('temporaryDeliveryNoteDrawer.generating')}
+                />
               )}
             </SheetFooter>
           )}

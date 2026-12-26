@@ -51,6 +51,8 @@ export default defineConfig({
         // Page chunks are code-split; the largest vendor chunk (PDF engine) is ~2 MiB, so 3 MiB leaves margin
         // and a regression back to a monolithic bundle fails the build instead of silently skipping precache.
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        // Fetched when first needed: the PDF engine, and font files for scripts the app does not write in.
+        globIgnores: ['**/vendor-pdf-*.js', '**/*-{cyrillic,cyrillic-ext,greek,greek-ext,vietnamese}-*.woff2'],
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         navigateFallback: 'index.html',

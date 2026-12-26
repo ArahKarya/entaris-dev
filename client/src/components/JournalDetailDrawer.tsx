@@ -58,7 +58,7 @@ const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
         </SheetHeader>
 
         <SheetBody className="space-y-5" role="region" aria-label={t('journalDetailDrawer.bodyLabel')} tabIndex={0}>
-          {isLoading ? (
+          {isLoading || !journalEntryId ? (
             <LoadingState label={t('journalDetailDrawer.loading')} />
           ) : !journal ? (
             <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('journalDetailDrawer.notFound') }} />

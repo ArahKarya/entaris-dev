@@ -87,7 +87,7 @@ export function PurchaseReturnDetailDrawer({ returnId, onClose, onCancel }: Prop
         </Button>
       )}
     >
-      {isLoading ? (
+      {isLoading || !returnId ? (
         <LoadingState label={t('purchaseReturnDetail.loading')} />
       ) : !ret ? (
         <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('purchaseReturnDetail.notFound') }} />

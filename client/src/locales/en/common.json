@@ -300,7 +300,8 @@
   },
   "pdfButton": {
     "download": "Download PDF",
-    "generating": "Generating PDF…"
+    "generating": "Generating PDF…",
+    "failed": "The PDF could not be made. Check your connection, then try again."
   },
   "errorBoundary": {
     "title": "Something went wrong",

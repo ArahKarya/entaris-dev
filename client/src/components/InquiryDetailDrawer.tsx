@@ -100,7 +100,7 @@ const InquiryDetailDrawer: React.FC<Props> = ({ inquiryId, onClose, onEdit }) =>
           </SheetHeader>
 
           <SheetBody className="grid content-start gap-4">
-            {isLoading ? (
+            {isLoading || !inquiryId ? (
               <LoadingState label={t('inquiryDetailDrawer.loading')} />
             ) : !q ? (
               <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('inquiryDetailDrawer.notFound') }} />

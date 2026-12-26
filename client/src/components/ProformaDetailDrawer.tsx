@@ -1,19 +1,18 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, Send, FileCheck2, Download, Edit3, Trash2, Ban } from 'lucide-react';
+import { Send, FileCheck2, Edit3, Trash2, Ban } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { formatRupiah, formatDate } from '@/lib/format';
 import { can } from '@/lib/permissions';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import { TableRegion } from '@/components/sales-a/overlay-parts';
-import { PDFDownloadLink } from '@react-pdf/renderer';
-import ProformaInvoicePDF from '../lib/pdf/ProformaInvoicePDF';
+import PDFDownloadButton from './PDFDownloadButton';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -127,7 +126,7 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
           </SheetHeader>
 
           <SheetBody className="space-y-4">
-            {isLoading ? (
+            {isLoading || !proformaId ? (
               <LoadingState label={t('proformaDetailDrawer.loadingProforma')} />
             ) : !p ? (
               <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('proformaDetailDrawer.notFound') }} />
@@ -278,18 +277,15 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:flex-wrap [&>*:only-child]:col-span-2">
-                <PDFDownloadLink
-                  document={<ProformaInvoicePDF proforma={{ ...p, status: display ?? p.status, paid: pay?.paid ?? 0 }} company={company} />}
+                <PDFDownloadButton
+                  build={async () => {
+                    const { default: ProformaInvoicePDF } = await import('../lib/pdf/ProformaInvoicePDF');
+                    return <ProformaInvoicePDF proforma={{ ...p, status: display ?? p.status, paid: pay?.paid ?? 0 }} company={company} />;
+                  }}
                   fileName={`${p.proformaNumber}.pdf`}
-                  className={cn(buttonVariants({ variant: 'outline', size: 'md' }), footBtn)}
-                >
-                  {({ loading }) => (
-                    <>
-                      {loading ? <Loader2 className="animate-spin" aria-hidden /> : <Download aria-hidden />}
-                      PDF
-                    </>
-                  )}
-                </PDFDownloadLink>
+                  className={footBtn}
+                  label="PDF"
+                />
 
                 {canEdit && p.status === 'Draft' && (
                   <>

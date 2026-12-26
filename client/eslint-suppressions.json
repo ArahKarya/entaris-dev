@@ -120,7 +120,7 @@
   },
   "src/components/InvoiceDetailDrawer.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 13
+      "count": 12
     }
   },
   "src/components/JournalDetailDrawer.tsx": {

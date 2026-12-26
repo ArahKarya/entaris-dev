@@ -2,18 +2,23 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Trans, useTranslation } from 'react-i18next';
-import { PDFDownloadLink } from '@react-pdf/renderer';
 import {
-  User, Calendar, Package, Loader2, XCircle, FileDown, FileText, Truck, Undo2,
+  User,
+  Calendar,
+  Package,
+  XCircle,
+  FileText,
+  Truck,
+  Undo2,
 } from 'lucide-react';
 import api from '../lib/api';
 import { cn } from '@/lib/utils';
 import { formatDate, formatNumber } from '@/lib/format';
-import { buttonVariants, Button } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { DetailSheet } from './purchase-cash/DetailSheet';
 import { Callout } from './purchase-cash/ErrorAlert';
-import GoodsReceiptPDF from '../lib/pdf/GoodsReceiptPDF';
+import PDFDownloadButton from './PDFDownloadButton';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
@@ -80,37 +85,40 @@ const GoodsReceiptDetailDrawer: React.FC<Props> = ({ sttId, onClose }) => {
   const invoiceRef = doc?.invoice ?? null;
   const status: string = rawStatus === 'Submitted' && invoiceRef ? 'Invoiced' : rawStatus;
 
-  const pdfDoc = doc ? (
-    <GoodsReceiptPDF
-      sttNumber={doc.sttNumber}
-      date={doc.date}
-      supplier={{
-        name: supplier?.name ?? '—',
-        address: supplier?.address ?? null,
-        phone: supplier?.phone ?? null,
-      }}
-      poNumber={doc.purchaseOrder?.poNumber ?? null}
-      nomorMobil={doc.nomorMobil}
-      driverName={doc.driverName}
-      recipientName={doc.recipientName}
-      notes={doc.notes}
-      items={items.map((it: any) => ({
-        code: it.inventoryItem?.code ?? null,
-        name: it.itemName,
-        qty: Number(it.quantity),
-        unit: it.unit,
-        description: it.description,
-      }))}
-      company={{
-        name: company.name,
-        address: company.address,
-        phone: company.phone,
-        email: company.email,
-        taxId: company.taxId,
-        logoUrl: company.logoUrl,
-      }}
-    />
-  ) : null;
+  const buildPdf = async () => {
+    const { default: GoodsReceiptPDF } = await import('../lib/pdf/GoodsReceiptPDF');
+    return (
+      <GoodsReceiptPDF
+        sttNumber={doc.sttNumber}
+        date={doc.date}
+        supplier={{
+          name: supplier?.name ?? '—',
+          address: supplier?.address ?? null,
+          phone: supplier?.phone ?? null,
+        }}
+        poNumber={doc.purchaseOrder?.poNumber ?? null}
+        nomorMobil={doc.nomorMobil}
+        driverName={doc.driverName}
+        recipientName={doc.recipientName}
+        notes={doc.notes}
+        items={items.map((it: any) => ({
+          code: it.inventoryItem?.code ?? null,
+          name: it.itemName,
+          qty: Number(it.quantity),
+          unit: it.unit,
+          description: it.description,
+        }))}
+        company={{
+          name: company.name,
+          address: company.address,
+          phone: company.phone,
+          email: company.email,
+          taxId: company.taxId,
+          logoUrl: company.logoUrl,
+        }}
+      />
+    );
+  };
 
   // Only what is not billed yet goes back from the STT; the billed part is returned from its invoice.
   const returnable = rawStatus === 'Submitted' && doc && !doc.isCustomerOwned && !doc.isLegacyBackfill && doc.billingStatus !== 'Billed';
@@ -145,19 +153,14 @@ const GoodsReceiptDetailDrawer: React.FC<Props> = ({ sttId, onClose }) => {
         footer={
           doc && (
             <>
-              {pdfDoc && (
-                <PDFDownloadLink
-                  document={pdfDoc}
+              {doc && (
+                <PDFDownloadButton
+                  build={buildPdf}
                   fileName={pdfFileName}
-                  className={cn(buttonVariants({ variant: 'outline' }), 'h-11 sm:h-9')}
-                >
-                  {({ loading }) => (
-                    <>
-                      {loading ? <Loader2 className="animate-spin" aria-hidden /> : <FileDown aria-hidden />}
-                      {loading ? t('shared.generating') : t('shared.printPdf')}
-                    </>
-                  )}
-                </PDFDownloadLink>
+                  className="h-11 sm:h-9"
+                  label={t('shared.printPdf')}
+                  busyLabel={t('shared.generating')}
+                />
               )}
               {returnable && canReturn && (
                 <Button variant="outline" className="h-11 sm:h-9" onClick={() => setReturnOpen(true)}>
@@ -177,7 +180,7 @@ const GoodsReceiptDetailDrawer: React.FC<Props> = ({ sttId, onClose }) => {
           )
         }
       >
-        {isLoading ? (
+        {isLoading || !sttId ? (
           <LoadingState label={t('receiptDetail.loading')} />
         ) : !doc ? (
           <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('receiptDetail.notFound') }} />

@@ -3,14 +3,21 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
-import { PDFDownloadLink } from '@react-pdf/renderer';
 import {
-  Truck, User, Calendar, Package, Loader2, XCircle, FileDown, FileText, ExternalLink, AlertTriangle, Pencil,
+  Truck,
+  User,
+  Calendar,
+  Package,
+  XCircle,
+  FileText,
+  ExternalLink,
+  AlertTriangle,
+  Pencil,
 } from 'lucide-react';
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { formatDate, LOCALE } from '@/lib/format';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import {
@@ -18,7 +25,7 @@ import {
 } from '@/components/sales-a/overlay-parts';
 import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
-import DeliveryOrderPDF from '../lib/pdf/DeliveryOrderPDF';
+import PDFDownloadButton from './PDFDownloadButton';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import DeliveryOrderModal from './DeliveryOrderModal';
 import { can, cap } from '@/lib/permissions';
@@ -69,39 +76,42 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
   // "Invoiced" is derived — enum stays Submitted with invoiceId set.
   const status: string = rawStatus === 'Submitted' && invoiceRef ? 'Invoiced' : rawStatus;
 
-  const pdfDoc = doc ? (
-    <DeliveryOrderPDF
-      doNumber={doc.doNumber}
-      date={doc.date}
-      status={status}
-      customer={{
-        name: customer?.name ?? '—',
-        address: customer?.address ?? null,
-        phone: customer?.phone ?? null,
-      }}
-      poRef={doc.salesOrder?.customerRefNo ?? null}
-      soNumber={doc.salesOrder?.soNumber ?? null}
-      nomorMobil={doc.nomorMobil}
-      driverName={doc.driverName}
-      recipientName={doc.recipientName}
-      notes={doc.notes}
-      items={items.map((it: any) => ({
-        code: it.inventoryItem?.code ?? null,
-        name: it.itemName,
-        qty: Number(it.quantity),
-        unit: it.unit,
-        description: it.description,
-      }))}
-      company={{
-        name: company.name,
-        address: company.address,
-        phone: company.phone,
-        email: company.email,
-        taxId: company.taxId,
-        logoUrl: company.logoUrl,
-      }}
-    />
-  ) : null;
+  const buildPdf = async () => {
+    const { default: DeliveryOrderPDF } = await import('../lib/pdf/DeliveryOrderPDF');
+    return (
+      <DeliveryOrderPDF
+        doNumber={doc.doNumber}
+        date={doc.date}
+        status={status}
+        customer={{
+          name: customer?.name ?? '—',
+          address: customer?.address ?? null,
+          phone: customer?.phone ?? null,
+        }}
+        poRef={doc.salesOrder?.customerRefNo ?? null}
+        soNumber={doc.salesOrder?.soNumber ?? null}
+        nomorMobil={doc.nomorMobil}
+        driverName={doc.driverName}
+        recipientName={doc.recipientName}
+        notes={doc.notes}
+        items={items.map((it: any) => ({
+          code: it.inventoryItem?.code ?? null,
+          name: it.itemName,
+          qty: Number(it.quantity),
+          unit: it.unit,
+          description: it.description,
+        }))}
+        company={{
+          name: company.name,
+          address: company.address,
+          phone: company.phone,
+          email: company.email,
+          taxId: company.taxId,
+          logoUrl: company.logoUrl,
+        }}
+      />
+    );
+  };
 
   const pdfFileName = doc ? `${doc.doNumber}.pdf` : 'surat-jalan.pdf';
 
@@ -142,7 +152,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
           </SheetHeader>
 
           <SheetBody className="px-0 py-0">
-            {isLoading ? (
+            {isLoading || !doId ? (
               <LoadingState label={t('deliveryOrderDetailDrawer.loadingDoc')} />
             ) : !doc ? (
               <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('deliveryOrderDetailDrawer.notFound') }} />
@@ -290,19 +300,14 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:flex-wrap [&>*:only-child]:col-span-2">
-                {pdfDoc && (
-                  <PDFDownloadLink
-                    document={pdfDoc}
+                {doc && (
+                  <PDFDownloadButton
+                    build={buildPdf}
                     fileName={pdfFileName}
-                    className={cn(buttonVariants({ variant: 'outline', size: 'md' }), footBtn)}
-                  >
-                    {({ loading }) => (
-                      <>
-                        {loading ? <Loader2 className="animate-spin" aria-hidden /> : <FileDown aria-hidden />}
-                        {loading ? t('deliveryOrderDetailDrawer.generating') : t('deliveryOrderDetailDrawer.printPdf')}
-                      </>
-                    )}
-                  </PDFDownloadLink>
+                    className={footBtn}
+                    label={t('deliveryOrderDetailDrawer.printPdf')}
+                    busyLabel={t('deliveryOrderDetailDrawer.generating')}
+                  />
                 )}
 
                 {status === 'Submitted' && (
