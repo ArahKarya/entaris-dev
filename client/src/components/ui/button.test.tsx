@@ -82,4 +82,49 @@ describe('a refused save shows its reason (26)', () => {
     await act(() => new Promise((r) => setTimeout(r, 10)));
     expect(scrolled).toEqual([]);
   });
+
+  /** Like PaymentModal: the old message stays until the next answer, in the same element. */
+  function RefusedAgain({ answers, check }: { answers: string[]; check?: string }) {
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [run, setRun] = useState(0);
+    const save = () => {
+      if (check) return setError(check);
+      setBusy(true);
+      setTimeout(() => { setError(answers[run]); setRun(run + 1); setBusy(false); }, 20);
+    };
+    return (
+      <form onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <p role="alert">Peringatan tetap</p>
+        <input aria-label="Jumlah" />
+        {error && <p role="alert" data-testid="error">{error}</p>}
+        <Button type="submit" loading={busy}>Simpan</Button>
+      </form>
+    );
+  }
+
+  it.each([
+    ['the same reason', ['Periode ditutup', 'Periode ditutup']],
+    ['another reason', ['Periode ditutup', 'Saldo kurang']],
+  ])('shows a second refusal with %s', async (_name, answers) => {
+    render(<RefusedAgain answers={answers} />);
+    fireEvent.click(screen.getByRole('button'));
+    await waitFor(() => expect(scrolled).toEqual([screen.getByTestId('error')]));
+    fireEvent.input(screen.getByLabelText('Jumlah'), { target: { value: '5' } });
+    scrolled.length = 0;
+    fireEvent.click(screen.getByRole('button'));
+    expect(scrolled).toEqual([]);
+    await waitFor(() => expect(scrolled).toEqual([screen.getByTestId('error')]));
+    expect(screen.getByTestId('error')).toHaveTextContent(answers[1]);
+  });
+
+  it('shows the same refusal of the form itself again', async () => {
+    render(<RefusedAgain answers={[]} check="Akun sama" />);
+    for (let i = 0; i < 2; i++) {
+      scrolled.length = 0;
+      fireEvent.click(screen.getByRole('button'));
+      await waitFor(() => expect(scrolled).toEqual([screen.getByTestId('error')]));
+      fireEvent.input(screen.getByLabelText('Jumlah'), { target: { value: String(i) } });
+    }
+  });
 });
