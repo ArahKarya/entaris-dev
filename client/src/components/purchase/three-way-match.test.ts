@@ -71,10 +71,10 @@ describe('three-way match status mapping', () => {
 
 describe('po_overdue notification link', () => {
   it('opens the PO drawer via ?po=', () => {
-    expect(notificationLink({ type: 'po_overdue', metadata: { purchaseOrderId: 'abc' } }, 'Admin')).toBe(
+    expect(notificationLink({ type: 'po_overdue', metadata: { purchaseOrderId: 'abc' } })).toBe(
       '/purchase-orders?po=abc',
     );
-    expect(notificationLink({ type: 'po_overdue' }, 'Admin')).toBe('/purchase-orders');
+    expect(notificationLink({ type: 'po_overdue' })).toBe('/purchase-orders');
   });
 });
 

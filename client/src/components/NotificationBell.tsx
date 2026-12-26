@@ -22,7 +22,8 @@ import i18n from '@/i18n';
 import api from '../lib/api';
 import { cn } from '../lib/utils';
 import { LOCALE, formatDateTime } from '../lib/format';
-import { bellLink, currentUserRole } from '../lib/notificationNav';
+import { bellLink } from '../lib/notificationNav';
+import { inAppNotice } from '../lib/notificationText';
 
 interface Notification {
   id: string;
@@ -162,7 +163,7 @@ export const NotificationBell = () => {
 
   const openNotification = (notif: Notification) => {
     if (!notif.isRead) markReadMutation.mutate(notif.id);
-    const to = bellLink(notif, currentUserRole());
+    const to = bellLink(notif);
     if (to) {
       setIsOpen(false);
       navigate(to);

@@ -5,7 +5,7 @@
  * deep-links into a request (from notifications).
  */
 import { useMemo, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Plus, Trash2 } from 'lucide-react';
@@ -14,7 +14,9 @@ import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import api from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
+import { moduleApprovalLink } from '@/lib/notificationNav';
 import { can, cap } from '@/lib/permissions';
+import { canOpen } from '@/lib/routeAccess';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -67,14 +69,16 @@ const isRuleDocType = (value: string): value is RuleDocType =>
   (DOC_TYPES as readonly string[]).includes(value) || (UNUSED_DOC_TYPES as readonly string[]).includes(value);
 const isUnusedDocType = (value: string): boolean => (UNUSED_DOC_TYPES as readonly string[]).includes(value);
 
-/** Requests this inbox can reopen for resubmit; the other types resubmit from their own page. */
-const RESUBMIT_TYPES = ['PurchaseReturn'] as const;
+/** Reopened for resubmit here; the others on the approval tab of their own module, which has their form. */
+const RETURN_TYPE = 'PurchaseReturn';
+const MODULE_RESUBMIT_TYPES = ['PurchaseInvoice', 'ProductionRun'] as const;
 
 const docTypeLabel = (value: string): string => (isRuleDocType(value) ? i18n.t(`approvals:ruleDocTypes.${value}`) : value);
 
 export default function ApprovalsPage() {
   const { t } = useTranslation('approvals');
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // Rules endpoints are gated by the approval.manage_rules capability (server, E7-R2: Admin only by
   // default; deciding stays approval.decide); writes also need edit permission on the approvals module.
@@ -91,7 +95,12 @@ export default function ApprovalsPage() {
   const [viewPoId, setViewPoId] = useState<string | null>(null);
   const [returnPrefill, setReturnPrefill] = useState<PurchaseReturnPrefill | null>(null);
 
-  const resubmitReturn = (req: ApprovalRequest) => {
+  const resubmitTypes = [RETURN_TYPE, ...MODULE_RESUBMIT_TYPES.filter((type) => canOpen(moduleApprovalLink(type)))];
+  const resubmit = (req: ApprovalRequest) => {
+    if (req.documentType !== RETURN_TYPE) {
+      navigate(moduleApprovalLink(req.documentType, req.id));
+      return;
+    }
     const draft = returnResubmitDraft(req.payload);
     if (!draft) {
       toast.error(t('page.toast.resubmitUnreadable'));
@@ -219,8 +228,8 @@ export default function ApprovalsPage() {
         <ApprovalPanel
           focusRequestId={focusRequestId}
           onFocusHandled={clearFocus}
-          onResubmit={resubmitReturn}
-          resubmitTypes={RESUBMIT_TYPES}
+          onResubmit={resubmit}
+          resubmitTypes={resubmitTypes}
           onViewDocument={(req: ApprovalRequest) => {
             if (!req.documentId) return;
             if (req.documentType === 'PurchaseInvoice' || req.documentType === 'PurchaseInvoiceRevisePrice') setViewInvoiceId(req.documentId);

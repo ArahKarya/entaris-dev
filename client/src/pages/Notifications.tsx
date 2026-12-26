@@ -28,7 +28,8 @@ import api from '@/lib/api';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import type { StatusTone } from '@/lib/status';
 import { cn } from '@/lib/utils';
-import { AIRA_SUMMARY_TYPE, notificationLink, currentUserRole } from '@/lib/notificationNav';
+import { AIRA_SUMMARY_TYPE, notificationLink } from '@/lib/notificationNav';
+import { inAppNotice } from '@/lib/notificationText';
 import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
@@ -178,7 +179,7 @@ export const Notifications = () => {
 
   const openNotification = (n: NotificationRow) => {
     if (!n.isRead) markRead.mutate(n.id);
-    const to = notificationLink(n, currentUserRole());
+    const to = notificationLink(n);
     if (to) navigate(to);
   };
 
@@ -250,7 +251,7 @@ export const Notifications = () => {
         meta: { align: 'right', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
         cell: ({ row }) => {
           const n = row.original;
-          const hasLink = !!notificationLink(n, currentUserRole());
+          const hasLink = !!notificationLink(n);
           return (
             <RowActions
               label={t('notifications.rowActions', { title: n.title })}

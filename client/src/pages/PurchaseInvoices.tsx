@@ -96,6 +96,13 @@ export const PurchaseInvoices = () => {
   // "Edit lengkap" cancels the invoice first, which needs the cancel capability.
   const canRecreate = canCreate && cap('doc.cancel');
 
+  // From a notification or from /approvals: the request opens in the approval tab.
+  const clearRequest = () => setSearchParams((prev) => {
+    const params = new URLSearchParams(prev);
+    params.delete('request');
+    return params;
+  }, { replace: true });
+
   const changeTab = (next: string) => {
     setSearchParams((prev) => {
       const params = new URLSearchParams(prev);
@@ -416,6 +423,8 @@ export const PurchaseInvoices = () => {
       <TabsContent value="approval" className="mt-0">
         <ApprovalPanel
           documentType={['PurchaseInvoice', 'PurchaseInvoiceRevisePrice']}
+          focusRequestId={searchParams.get('request') ?? undefined}
+          onFocusHandled={clearRequest}
           onResubmit={handleResubmit}
           onViewDocument={(req) => {
             if (req.documentId) setSelectedId(req.documentId);

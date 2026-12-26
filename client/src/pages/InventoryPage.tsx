@@ -424,6 +424,8 @@ export function InventoryPage() {
               <ProductionApprovalView>
                 <ApprovalPanel
                   documentType={['ProductionRun', 'ProductionRunEdit']}
+                  focusRequestId={searchParams.get('request') ?? undefined}
+                  onFocusHandled={() => navigate({ request: null })}
                   onResubmit={(req: ApprovalRequest) => {
                     setEditProdRun(null);
                     setProdPrefillPayload(req.payload);
