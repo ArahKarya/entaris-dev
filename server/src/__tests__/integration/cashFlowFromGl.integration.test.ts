@@ -262,12 +262,20 @@ d('cash flow from the ledger (year 2412)', () => {
       await postReportJournal(tx, w, { at: `${Y}-05-15`, lines: [{ accountId: asset.id, debit: 50 * JT }, { accountId: capital.id, credit: 50 * JT }] });
       await postReportJournal(tx, w, { at: `${Y}-05-20`, lines: [{ accountId: expense.id, debit: 20 * JT }, { accountId: accum.id, credit: 20 * JT }] });
       const before = await cashFlow(...range);
-      await postReportJournal(tx, w, { at: `${Y}-11-12`, lines: [
+      const sale = await postReportJournal(tx, w, { at: `${Y}-11-12`, lines: [
         { accountId: bank.id, debit: 36 * JT }, { accountId: accum.id, debit: 20 * JT }, { accountId: asset.id, credit: 50 * JT }, { accountId: w.gain.id, credit: 6 * JT },
       ] });
       const after = await cashFlow(...range);
       expect(delta(before, after)).toMatchObject({ operating: rp(0), investing: rp(36 * JT), financing: rp(0), difference: rp(0) });
       expect(rows(after.details.investing, [w.gain.id])).toEqual([[w.gain.id, rp(6 * JT)]]);
+
+      // 98: linked as the asset's disposal, its three lines become one: the 36 jt received.
+      await tx.fixedAsset.updateMany({ where: { assetAccountId: asset.id }, data: { disposalJournalEntryId: sale.journal.id } });
+      const linked = await cashFlow(...range);
+      expect(delta(before, linked)).toEqual(delta(before, after));
+      expect(rows(linked.details.investing, [asset.id, accum.id, w.gain.id])).toEqual([]);
+      const saleOf = (r: typeof linked) => r.details.investing.find((x: { kind?: string }) => x.kind === 'assetSale')?.amount ?? 0;
+      expect(saleOf(linked) - saleOf(before)).toBe(36 * JT);
     });
   }, 60_000);
 

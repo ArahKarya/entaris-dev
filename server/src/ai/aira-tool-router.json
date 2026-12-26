@@ -2504,9 +2504,10 @@
             "payment_account",
             "disposal_proceeds",
             "asset_acquisition_counter",
-            "purchase_asset_line"
+            "purchase_asset_line",
+            "manual_journal"
           ],
-          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); manual_journal = akun baris jurnal manual (menurut hak pengguna; baris ke akun dengan partyRole tetap butuh partyId); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
         }
       ],
       "output": {
@@ -2556,9 +2557,10 @@
             "payment_account",
             "disposal_proceeds",
             "asset_acquisition_counter",
-            "purchase_asset_line"
+            "purchase_asset_line",
+            "manual_journal"
           ],
-          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); manual_journal = akun baris jurnal manual (menurut hak pengguna; baris ke akun dengan partyRole tetap butuh partyId); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
         }
       ],
       "output": {
@@ -3176,7 +3178,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "{summary, byCategory[], topAssets[], depreciationDue[]}.",
+      "outputSummary": "{summary, byCategory[], topAssets[], depreciationDue {thisMonthAmount, thisMonthEntries (sudah dan belum diposting), upcoming[] (belum diposting, mulai bulan ini), overdue {count, amount, entries[]} (bulan sebelumnya yang belum diposting)}}.",
       "handler": "GET /api/dashboard/fixed-assets",
       "permAction": "view",
       "enabled": true,
@@ -9079,7 +9081,7 @@
       "group": "Master & Sistem",
       "toolset": "master-data",
       "module": "parties",
-      "desc": "Dashboard mitra aktif non-dummy: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total hutang (sisi hutang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (hutang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.",
+      "desc": "Dashboard mitra. Total dan daftar teratas mencakup SEMUA mitra yang bersaldo, termasuk yang nonaktif dan mitra demo; hanya jumlah mitra (totalCustomers, totalSuppliers) yang menghitung mitra aktif saja. Isi: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total hutang (sisi hutang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (hutang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -9091,7 +9093,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.",
+      "outputSummary": "Ringkasan {summary: {totalCustomers, totalSuppliers (mitra aktif), totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.",
       "handler": "GET /api/parties/dashboard",
       "permAction": "view",
       "enabled": true,
@@ -11582,7 +11584,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{startDate, endDate, operating, investing, financing, netChange, openingCash, openingBalanceEntries, closingCash, difference, details:{operating[],investing[],financing[]} (tiap baris {accountId, accountNumber, name, amount} = jumlah per akun lawan, satu baris per akun per bagian; satu akun bisa tampil di investing dan operating bila sebagian kasnya dari jurnal aset tetap; positif = kas masuk), meta:{cashAccountIds, review[]}} dalam Rupiah. openingCash = saldo kas akhir hari sebelum startDate + kas jurnal OPENING di periode (openingBalanceEntries); closingCash = saldo kas akhir endDate = kas Neraca; difference = openingCash + netChange - closingCash, seharusnya 0 (jurnal tutup buku yang menyentuh kas bukan arus, kasnya hanya terlihat di difference). meta.review = akun lawan tanpa kategori arus kas yang dapat dipakai (kosong, NON_CASH, atau CASH tetapi tidak dipetakan sebagai kas), dimasukkan ke operasi.",
+      "outputSummary": "{startDate, endDate, operating, investing, financing, netChange, openingCash, openingBalanceEntries, closingCash, difference, details:{operating[],investing[],financing[]} (tiap baris {accountId, accountNumber, name, amount} = jumlah per akun lawan, satu baris per akun per bagian; satu akun bisa tampil di investing dan operating bila sebagian kasnya dari jurnal aset tetap; positif = kas masuk; pelepasan aset tetap terdaftar digabung jadi satu baris investing {accountId:null, kind:'assetSale', name:'Penjualan aset tetap'} = kas yang diterima), meta:{cashAccountIds, review[]}} dalam Rupiah. openingCash = saldo kas akhir hari sebelum startDate + kas jurnal OPENING di periode (openingBalanceEntries); closingCash = saldo kas akhir endDate = kas Neraca; difference = openingCash + netChange - closingCash, seharusnya 0 (jurnal tutup buku yang menyentuh kas bukan arus, kasnya hanya terlihat di difference). meta.review = akun lawan tanpa kategori arus kas yang dapat dipakai (kosong, NON_CASH, atau CASH tetapi tidak dipetakan sebagai kas), dimasukkan ke operasi.",
       "handler": "GET /api/reports/cash-flow",
       "permAction": "view",
       "enabled": true,
@@ -13691,7 +13693,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{ months[] { month, ppnKeluaran, ppnMasukan, pph, net }, totals }. pph null = belum dihitung, jangan disebut Rp 0.",
+      "outputSummary": "{ months[] { month, ppnKeluaran, ppnMasukan, pph, net }, totals, glCheck { output, input } }. pph null = belum dihitung, jangan disebut Rp 0. glCheck = PPN laporan dibanding mutasi akun PPN di Buku Besar pada rentang yang sama ({ accounts[], report, gl, difference = report - gl }; null bila rentang tidak dapat dibandingkan). Selisih input wajar: PPN pembelian saat ini dibukukan ke biaya atau persediaan, bukan ke akun PPN Masukan; selisih output biasanya retur penjualan atau jurnal manual.",
       "handler": "GET /api/tax/report",
       "permAction": "view",
       "enabled": true,

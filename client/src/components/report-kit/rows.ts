@@ -15,6 +15,8 @@ export interface ReportRow {
   level?: number;
   /** One value per table column (null/undefined renders an empty cell). */
   values?: ReadonlyArray<number | null | undefined>;
+  /** Per value, where its number leads (undefined = plain text). */
+  valueLinks?: ReadonlyArray<{ to: string; label: string } | undefined>;
   /** Makes the label a drill-down button. */
   onSelect?: () => void;
   /** Accessible name of the drill-down button (default "Lihat rincian <label>"). */

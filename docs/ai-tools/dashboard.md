@@ -733,9 +733,9 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 {
   "ok": true,
   "status": 200,
-  "data": "<{summary, byCategory[], topAssets[], depreciationDue[]}.>"
+  "data": "<{summary, byCategory[], topAssets[], depreciationDue {thisMonthAmount, thisMonthEntries (s>"
 }
 ```
 
-**Isi hasil:** {summary, byCategory[], topAssets[], depreciationDue[]}.
+**Isi hasil:** {summary, byCategory[], topAssets[], depreciationDue {thisMonthAmount, thisMonthEntries (sudah dan belum diposting), upcoming[] (belum diposting, mulai bulan ini), overdue {count, amount, entries[]} (bulan sebelumnya yang belum diposting)}}.
 

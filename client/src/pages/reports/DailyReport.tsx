@@ -62,7 +62,7 @@ const DailyReport = () => {
           }}
         />
       }
-      filters={<ReportFilters mode="asOf" value={date} onChange={setDate} />}
+      filters={<ReportFilters mode="asOf" daily value={date} onChange={setDate} />}
     >
       <ReportState isLoading={isLoading} isError={isError} onRetry={() => refetch()} rows={6}>
         {data && (

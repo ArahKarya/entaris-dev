@@ -148,7 +148,7 @@ export default function InventoryDashboardTab() {
       <section aria-label={t('inventoryTab.summaryLabel')} className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <StatCard
           className="col-span-2 lg:col-span-1"
-          label={t('kpiCards.inventoryValue')}
+          label={t('warehouseKpi.stockValue')}
           icon={Wallet}
           loading={!metricsQuery.data && !metricsQuery.isError}
           value={metricsQuery.data ? formatRupiah(metricsQuery.data.inventoryValue, { compact: true }) : '—'}

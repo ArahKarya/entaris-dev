@@ -442,7 +442,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   const mainOutputKg = mainOutputs.reduce((s, r) => s + rowKg(r), 0);
   const totalMainOutputQty = mainOutputs.reduce((s, r) => s + (parseFloat(r.quantity) || 0), 0);
   const yieldPct = inputKg > 0 && mainOutputKg > 0
-    ? ((mainOutputKg / inputKg) * 100).toFixed(1)
+    ? (mainOutputKg / inputKg) * 100
     : null;
 
   // Only when every input line counts in kg: otherwise the input side of the comparison is incomplete.

@@ -13,6 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { BadgeCheck, History, Pencil, Play, Trash2, Undo2 } from 'lucide-react';
 import api from '@/lib/api';
+import { todayLocal } from '@/lib/date';
 import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -22,7 +23,7 @@ import { LoadError, StatusBadge } from '@/components/shared';
 import { needsConfirmation, sourceLabel } from './acquisition';
 import { DisposalSection } from './DisposalSection';
 import type { DepreciationMonth } from './disposal';
-import { accountText } from './fixed-asset-utils';
+import { accountText, depreciationEntryState, type DepreciationEntryState } from './fixed-asset-utils';
 import { JournalLink } from './JournalLink';
 import { useArrearsMonths } from './useArrearsMonths';
 import { ACTIVE_STATUS, type DepreciationEntryRow, type DepreciationPostTarget, type FixedAssetRow } from './types';
@@ -53,6 +54,13 @@ interface FixedAssetDetailSheetProps {
 
 const num = (v: unknown) => toNumber(v as string | number | null) ?? 0;
 const account = (a?: { accountNumber: string; name: string } | null) => (a ? `${a.accountNumber} · ${a.name}` : '—');
+
+const SCHEDULE_STATE = {
+  posted: { label: 'posted', tone: 'success' },
+  overdue: { label: 'overdue', tone: 'danger' },
+  due: { label: 'pending', tone: 'warning' },
+  future: { label: 'future', tone: 'neutral' },
+} as const satisfies Record<DepreciationEntryState, { label: string; tone: string }>;
 
 function Detail({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
   return (
@@ -100,6 +108,7 @@ export function FixedAssetDetailSheet({
   const entries = detailQuery.data?.depreciationEntries ?? [];
   const postedCount = entries.filter((e) => e.isPosted).length;
   const isActive = asset?.status === ACTIVE_STATUS;
+  const today = todayLocal();
   // Entries come in period order; the server un-posts only the latest posted period.
   const lastPostedId = entries.findLast((e) => e.isPosted)?.id ?? null;
   const busy = !!postingEntryId || !!cancellingEntryId;
@@ -261,7 +270,10 @@ export function FixedAssetDetailSheet({
                         </tr>
                       </thead>
                       <tbody>
-                        {entries.map((e) => (
+                        {entries.map((e) => {
+                          // Nothing is overdue on an asset that is no longer depreciated.
+                          const state = isActive || e.isPosted ? depreciationEntryState(e, today) : 'due';
+                          return (
                           <tr key={e.id} className="border-t border-border">
                             <td className="num whitespace-nowrap px-2 sm:px-3 py-1.5 text-muted-foreground">
                               {formatDate(e.periodDate)}
@@ -272,12 +284,12 @@ export function FixedAssetDetailSheet({
                             <td className="px-2 sm:px-3 py-1.5">
                               <StatusBadge
                                 status={e.isPosted ? 'Posted' : 'Pending'}
-                                label={e.isPosted ? t('fixedAssetDetailSheet.schedule.posted') : t('fixedAssetDetailSheet.schedule.pending')}
-                                tone={e.isPosted ? 'success' : 'warning'}
+                                label={t(`fixedAssetDetailSheet.schedule.${SCHEDULE_STATE[state].label}`)}
+                                tone={SCHEDULE_STATE[state].tone}
                               />
                             </td>
                             <td className="px-2 sm:px-3 py-1 text-right">
-                              {!e.isPosted && isActive && onPostEntry && (
+                              {(state === 'due' || state === 'overdue') && isActive && onPostEntry && (
                                 <Button
                                   variant="ghost"
                                   size="sm"
@@ -306,7 +318,8 @@ export function FixedAssetDetailSheet({
                               )}
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

@@ -9,7 +9,7 @@ import { ComboboxField } from '@/components/overlays/ComboboxField';
 import { BatchSelect } from '@/components/overlays/BatchSelect';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
-import { LOCALE } from '@/lib/format';
+import { LOCALE, formatPercentPoints } from '@/lib/format';
 import { kgPerUnit } from '@/lib/massUnits';
 import type { LineCheck } from '@/hooks/useLineCheck';
 import type { LineItem, OutputLineItem } from './run-form-utils';
@@ -176,7 +176,7 @@ export function RunOutputsSection({
           const qty = parseFloat(row.quantity) || 0;
           const price = parseFloat(row.unitPrice) || 0;
           const perKg = item ? kgPerUnit(item.unit) : null;
-          const rPct = inputKg > 0 && qty > 0 && perKg != null && !row.isByProduct ? (((qty * perKg) / inputKg) * 100).toFixed(1) : null;
+          const rPct = inputKg > 0 && qty > 0 && perKg != null && !row.isByProduct ? ((qty * perKg) / inputKg) * 100 : null;
           const checkId = `run-byproduct-${idx}`;
           return (
             <li
@@ -225,7 +225,7 @@ export function RunOutputsSection({
 
               <div className="flex flex-wrap items-center gap-2">
                 {rPct !== null && (
-                  <span className="rounded-md bg-success-subtle px-2 py-1 text-xs font-semibold text-success-text">{rPct}%</span>
+                  <span className="rounded-md bg-success-subtle px-2 py-1 text-xs font-semibold text-success-text">{formatPercentPoints(rPct)}</span>
                 )}
                 {row.isByProduct && (
                   <span className="rounded-md bg-warning-subtle px-2 py-1 text-xs font-semibold text-warning-text">{t('runLinesSections.byProductBadge')}</span>

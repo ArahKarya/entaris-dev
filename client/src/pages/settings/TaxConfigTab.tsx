@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Plus, Pencil, Trash2, Receipt } from 'lucide-react';
+import { formatPercentPoints } from '@/lib/format';
 import api from '../../lib/api';
 import { can, cap } from '../../lib/permissions';
 import { cn } from '../../lib/utils';
@@ -176,7 +177,7 @@ export const TaxConfigTab: React.FC = () => {
                   return (
                     <tr key={config.id} className="border-t border-border">
                       <td className={cn('px-5 py-2.5 font-medium text-foreground', !config.isActive && 'text-muted-foreground')}>{config.name}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-foreground">{Number(config.rate).toFixed(2)}%</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-foreground">{formatPercentPoints(config.rate, 2)}</td>
                       <td className="px-3 py-2.5">
                         <Badge variant={knownType ? TYPE_VARIANT[knownType] : 'neutral'}>{knownType ? t(`tax.types.${knownType}.label`) : config.type}</Badge>
                       </td>

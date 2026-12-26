@@ -398,7 +398,7 @@ export const WarehouseStockDashboard = () => {
           }
         />
         <StatCard
-          label={t('kpiCards.inventoryValue')}
+          label={t('warehouseKpi.stockValue')}
           icon={Wallet}
           loading={!summary && !snapshotQuery.isError}
           value={summary ? formatRupiah(summary.value, { compact: true }) : '—'}

@@ -6,7 +6,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 2. **Buat** dengan `party_create` (hanya `name` dan `partyType` wajib). Mitra langsung aktif dengan saldo 0; tidak ada status draft dan tidak ada jurnal.
 3. **Ubah** dengan `party_update` (parsial). `isActive=false` menyembunyikan mitra dari pilihan transaksi baru tanpa menghapus riwayat.
 4. **Hapus** dengan `party_delete`: bila mitra sudah punya faktur penjualan, faktur pembelian, atau pembayaran, sistem TIDAK menghapus melainkan menonaktifkan (respons `deactivated: true`); hanya mitra tanpa transaksi yang benar-benar dihapus (`deleted: true`).
-5. **Pantau** dengan `party_summary` (KPI daftar yang difilter), `party_dashboard` (ringkasan mitra aktif non-dummy), dan `party_get` (satu mitra lengkap dengan saldo).
+5. **Pantau** dengan `party_summary` (KPI daftar yang difilter), `party_dashboard` (ringkasan: total dan daftar teratas dari semua mitra bersaldo, termasuk nonaktif dan demo; jumlah mitra hanya yang aktif), dan `party_get` (satu mitra lengkap dengan saldo).
 
 ### Peta tool
 

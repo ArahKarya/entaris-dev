@@ -667,6 +667,7 @@
     "month": "Bulan periode",
     "monthHint": "Bawaan: bulan sebelumnya (sudah selesai).",
     "monthError": "Format bulan harus YYYY-MM.",
+    "monthFuture": "Belum waktunya: bulan ini belum tiba. Pilih bulan berjalan atau sebelumnya.",
     "post": "Posting penyusutan",
     "summary": "Ringkasan pratinjau {{month}}",
     "stats": {
@@ -846,6 +847,8 @@
       "actions": "Aksi",
       "posted": "Diposting",
       "pending": "Belum",
+      "overdue": "Terlambat",
+      "future": "Belum waktunya",
       "postLabel": "Posting penyusutan {{date}}",
       "post": "Posting",
       "cancelPosting": "Batalkan posting",
@@ -1147,12 +1150,10 @@
   "journalDetailDrawer": {
     "loadingTitle": "Memuat…",
     "fallbackTitle": "Jurnal",
-    "active": "Aktif",
     "description": "Detail jurnal umum",
     "bodyLabel": "Isi detail jurnal",
     "loading": "Memuat jurnal…",
     "notFound": "Jurnal tidak ditemukan.",
-    "manualJournal": "Jurnal Manual",
     "date": "Tanggal",
     "createdBy": "Dibuat oleh",
     "lines": "Detail Akun",
@@ -1166,7 +1167,20 @@
     "attachments_other": "Lampiran ({{count}})",
     "noAttachments": "Belum ada lampiran.",
     "download": "Unduh {{name}}",
-    "reversedBy": "Dibalik oleh {{number}}; keduanya bernilai nol bersama."
+    "reversedBy": "Dibalik oleh {{number}}; keduanya bernilai nol bersama.",
+    "source": {
+      "MANUAL": "Jurnal manual",
+      "CASH_BOOK": "Jurnal Buku Kas",
+      "RECURRING": "Jurnal berulang",
+      "IMPORT": "Jurnal hasil impor",
+      "OPENING": "Jurnal saldo awal",
+      "FY_CLOSE": "Jurnal tutup buku",
+      "DEPRECIATION": "Jurnal penyusutan",
+      "DEPOSIT_REFUND": "Jurnal pengembalian uang muka",
+      "DEPOSIT_OFFSET": "Jurnal pemakaian uang muka",
+      "SYSTEM_DOC": "Jurnal otomatis dari dokumen",
+      "unknown": "Jurnal (asal tidak tercatat)"
+    }
   },
   "journalEntryModal": {
     "saveFailed": "Gagal menyimpan jurnal.",
@@ -1201,7 +1215,10 @@
     "totalCredit": "Total Kredit",
     "cancel": "Batal",
     "posting": "Memposting…",
-    "post": "Posting ke Buku Besar"
+    "post": "Posting ke Buku Besar",
+    "empty": "Isi debit dan kredit",
+    "controlAccount": "akun kontrol/pajak, lewat modulnya atau butuh hak khusus",
+    "partyAccount": "perlu Customer/Supplier, lewat modulnya"
   },
   "journalPreview": {
     "title": "Jurnal yang akan dibuat"

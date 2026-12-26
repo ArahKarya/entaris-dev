@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button';
 import { focusRing } from '@/components/ui/styles';
 import { formatDate, formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { JournalNumberButton } from './JournalNumberButton';
+import { ledgerBalanceText } from './ledgerBalance';
 import { useLedgerLinePages } from './ledgerPaging';
 
 export interface LedgerEntry {
@@ -16,6 +18,8 @@ export interface LedgerEntry {
   description: string;
   referenceType: string | null;
   referenceId?: string;
+  /** Number of the journal behind the line; null when the line has none, absent from an older server. */
+  entryNumber?: string | null;
   runningBalance: number;
 }
 
@@ -47,11 +51,6 @@ export interface LedgerBookResponse {
   nextAccountCursor: string | null;
 }
 
-/** Ledger convention kept from the original page: absolute value, "(CR)" suffix when negative. */
-function balanceText(value: number): string {
-  return `${formatRupiah(Math.abs(value), { symbol: false })}${value < 0 ? ' (CR)' : ''}`;
-}
-
 const TH = 'sticky top-0 z-10 border-b border-border bg-muted px-4 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground';
 
 interface Props {
@@ -63,6 +62,8 @@ interface Props {
   endDate: string;
   /** When the book response holding this account was fetched (dataUpdatedAt); keys the further pages. */
   snapshot: number;
+  /** Opens the journal of a line; the page holds the one drawer. */
+  onOpenJournal: (journalId: string) => void;
 }
 
 /**
@@ -70,7 +71,8 @@ interface Props {
  * book's first page of lines, then "load more" pages from ledger-detail while the account is
  * truncated. Totals and closing come from the server over the whole range.
  */
-function LedgerAccountCardBase({ account, expanded, onToggle, startDate, endDate, snapshot }: Props) {
+function LedgerAccountCardBase({ account, expanded, onToggle, startDate, endDate, snapshot, onOpenJournal }: Props) {
+  const balanceText = (value: number) => ledgerBalanceText(value, account.rootType, { symbol: false });
   const { t } = useTranslation('reports');
   const panelId = useId();
   const closingNegative = account.closingBalance < 0;
@@ -123,6 +125,7 @@ function LedgerAccountCardBase({ account, expanded, onToggle, startDate, endDate
             <thead>
               <tr>
                 <th scope="col" className={cn(TH, 'text-left')}>{t('reportsShared.date')}</th>
+                <th scope="col" className={cn(TH, 'text-left')}>{t('ledgerAccountCard.journalNumber')}</th>
                 <th scope="col" className={cn(TH, 'text-left')}>{t('reportsShared.description')}</th>
                 <th scope="col" className={cn(TH, 'text-right')}>{t('reportsShared.debit')}</th>
                 <th scope="col" className={cn(TH, 'text-right')}>{t('reportsShared.credit')}</th>
@@ -131,12 +134,13 @@ function LedgerAccountCardBase({ account, expanded, onToggle, startDate, endDate
             </thead>
             <tbody>
               <tr className="border-b border-border bg-info-subtle">
-                <th scope="row" colSpan={4} className="px-4 py-2 text-left text-xs font-medium italic text-info-text">{t('reportsShared.openingBalance')}</th>
+                <th scope="row" colSpan={5} className="px-4 py-2 text-left text-xs font-medium italic text-info-text">{t('reportsShared.openingBalance')}</th>
                 <td className="num px-4 py-2 text-right text-xs font-medium text-info-text">{balanceText(account.openingBalance)}</td>
               </tr>
               {entries.map((entry) => (
                 <tr key={entry.id} className="border-b border-border hover:bg-muted/50">
                   <td className="whitespace-nowrap px-4 py-2 text-xs text-muted-foreground">{formatDate(entry.date)}</td>
+                  <td className="px-4 py-2 text-xs"><JournalNumberButton entry={entry} onOpen={onOpenJournal} /></td>
                   <td className="min-w-48 px-4 py-2 text-xs">{entry.description || '—'}</td>
                   <td className="num px-4 py-2 text-right text-xs">
                     {entry.debit > 0 ? formatRupiah(entry.debit, { symbol: false }) : <span className="text-muted-foreground">—</span>}
@@ -151,13 +155,13 @@ function LedgerAccountCardBase({ account, expanded, onToggle, startDate, endDate
               ))}
               {entries.length === 0 && (
                 <tr className="border-b border-border">
-                  <td colSpan={5} className="px-4 py-4 text-center text-xs text-muted-foreground">{t('ledgerAccountCard.noEntries')}</td>
+                  <td colSpan={6} className="px-4 py-4 text-center text-xs text-muted-foreground">{t('ledgerAccountCard.noEntries')}</td>
                 </tr>
               )}
               {/* The sentence also prints: totals and closing below cover lines the printout does not hold. */}
               {hasMore && (
                 <tr className="border-b border-border bg-warning-subtle">
-                  <td colSpan={5} className="px-4 py-2 text-xs text-warning-text">
+                  <td colSpan={6} className="px-4 py-2 text-xs text-warning-text">
                     <span role="status" className="mr-3 inline-block py-1">
                       {more.isError ? t('ledgerAccountCard.moreFailed') : t('ledgerAccountCard.truncated', { count: entries.length })}
                     </span>
@@ -170,7 +174,7 @@ function LedgerAccountCardBase({ account, expanded, onToggle, startDate, endDate
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-border-strong bg-muted font-semibold">
-                <th scope="row" colSpan={2} className="px-4 py-2.5 text-left text-xs">{t('ledgerAccountCard.totalEntries')}</th>
+                <th scope="row" colSpan={3} className="px-4 py-2.5 text-left text-xs">{t('ledgerAccountCard.totalEntries')}</th>
                 <td className="num px-4 py-2.5 text-right text-xs">{formatRupiah(account.totalDebit, { symbol: false })}</td>
                 <td className="num px-4 py-2.5 text-right text-xs">{formatRupiah(account.totalCredit, { symbol: false })}</td>
                 <td className={cn('num whitespace-nowrap px-4 py-2.5 text-right text-xs font-bold', closingNegative && 'text-danger-text')}>

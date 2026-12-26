@@ -134,6 +134,9 @@ const STATUS: Record<CheckStatus, { icon: LucideIcon; className: string }> = {
   error: { icon: XCircle, className: 'text-danger-text' },
 };
 
+/** What needs attention first; the server order inside a status. */
+const STATUS_ORDER: Record<CheckStatus, number> = { error: 0, warning: 1, ok: 2 };
+
 const PREVIEW_ROWS = 50;
 
 function StatusLabel({ status, className }: { status: CheckStatus; className?: string }) {
@@ -148,8 +151,10 @@ function StatusLabel({ status, className }: { status: CheckStatus; className?: s
   );
 }
 
+/** Column heading of a detail field: `auth:healthCheck.column.<key>`, or the field name for a new one. */
 function formatColumnName(key: string): string {
-  return key.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\b\w/g, (c) => c.toUpperCase());
+  const fallback = key.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\b\w/g, (c) => c.toUpperCase());
+  return i18n.t(`healthCheck.column.${key as 'gl'}`, { ns: 'auth', defaultValue: fallback });
 }
 
 /** Causes of the ALE vs JournalItem check (server aleSyncCheck.ts): `auth:healthCheck.cause.<cause>`. */
@@ -184,6 +189,7 @@ function formatCellValue(val: unknown, key?: string): string {
   if (key === 'problem' && typeof val === 'string' && PROBLEMS.has(val)) {
     return i18n.t(`healthCheck.problem.${val as 'missing'}`, { ns: 'auth' });
   }
+  if (typeof val === 'boolean') return i18n.t(val ? 'healthCheck.yes' : 'healthCheck.no', { ns: 'auth' });
   if (typeof val === 'number') {
     return Number.isInteger(val) ? formatNumber(val) : formatNumber(val, { decimals: 2 });
   }
@@ -256,7 +262,7 @@ export default function HealthCheckPage() {
   });
 
   const data = healthQuery.data;
-  const checks = data?.checks ?? [];
+  const checks = [...(data?.checks ?? [])].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]);
   const counts = { ok: 0, warning: 0, error: 0 } as Record<CheckStatus, number>;
   for (const c of checks) counts[c.status] += 1;
   const issues = checks.reduce((sum, c) => sum + (c.status === 'ok' ? 0 : c.count), 0);
@@ -284,7 +290,12 @@ export default function HealthCheckPage() {
           icon={ListChecks}
           loading={loadingKpi}
           value={data ? t(`healthCheck.status.${data.status}`) : '—'}
-          hint={data ? t('healthCheck.passed', { ok: formatNumber(counts.ok), total: formatNumber(checks.length) }) : undefined}
+          hint={data
+            ? [
+                t('healthCheck.passed', { ok: formatNumber(counts.ok), total: formatNumber(checks.length) }),
+                ...(issues > 0 ? [t('healthCheck.findings', { count: issues, formatted: formatNumber(issues) })] : []),
+              ].join(' · ')
+            : undefined}
         />
         <StatCard label={t('healthCheck.status.ok')} icon={CheckCircle2} loading={loadingKpi} value={data ? formatNumber(counts.ok) : '—'} />
         <StatCard
@@ -298,7 +309,6 @@ export default function HealthCheckPage() {
           icon={XCircle}
           loading={loadingKpi}
           value={data ? formatNumber(counts.error) : '—'}
-          hint={data ? t('healthCheck.findings', { count: issues, formatted: formatNumber(issues) }) : undefined}
         />
       </section>
 

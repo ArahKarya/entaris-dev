@@ -144,8 +144,8 @@ describe('checkRequiredConstraints', () => {
       { table: 'sales_invoices', name: 'sales_invoices_grand_total_nonneg_check', problem: 'not-validated' },
       { table: 'quotations', name: 'quotations_grand_total_nonneg_check', problem: 'not-validated' },
     ]);
-    expect(r.message).toMatch(/^2 constraint database belum divalidasi: .*e11-sales-total-validate/);
-    expect(translateMessage(r.message, 'en')).toMatch(/^2 database constraints are not validated yet: .*e11-sales-total-validate/);
+    expect(r.message).toMatch(/^2 aturan wajib database belum diperiksa untuk dokumen lama: .*MIGRATION\.md/);
+    expect(translateMessage(r.message, 'en')).toMatch(/^2 required database rules are not checked for old documents yet: .*MIGRATION\.md/);
   });
 
   it('a missing constraint stays an error next to constraints that are not validated', async () => {

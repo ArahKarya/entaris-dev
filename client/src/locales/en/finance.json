@@ -667,6 +667,7 @@
     "month": "Period month",
     "monthHint": "Default: the previous (completed) month.",
     "monthError": "The month must use the YYYY-MM format.",
+    "monthFuture": "Not due yet: this month has not started. Pick the current month or an earlier one.",
     "post": "Post depreciation",
     "summary": "Preview summary for {{month}}",
     "stats": {
@@ -846,6 +847,8 @@
       "actions": "Actions",
       "posted": "Posted",
       "pending": "Pending",
+      "overdue": "Overdue",
+      "future": "Not due yet",
       "postLabel": "Post depreciation for {{date}}",
       "post": "Post",
       "cancelPosting": "Cancel posting",
@@ -1147,12 +1150,10 @@
   "journalDetailDrawer": {
     "loadingTitle": "Loading…",
     "fallbackTitle": "Journal",
-    "active": "Active",
     "description": "General Journal details",
     "bodyLabel": "Journal details",
     "loading": "Loading journal…",
     "notFound": "Journal not found.",
-    "manualJournal": "Manual journal",
     "date": "Date",
     "createdBy": "Created by",
     "lines": "Account lines",
@@ -1166,7 +1167,20 @@
     "attachments_other": "Attachments ({{count}})",
     "noAttachments": "No attachments yet.",
     "download": "Download {{name}}",
-    "reversedBy": "Reversed by {{number}}; together they net to zero."
+    "reversedBy": "Reversed by {{number}}; together they net to zero.",
+    "source": {
+      "MANUAL": "Manual journal",
+      "CASH_BOOK": "Cash book journal",
+      "RECURRING": "Recurring journal",
+      "IMPORT": "Imported journal",
+      "OPENING": "Opening balance journal",
+      "FY_CLOSE": "Year close journal",
+      "DEPRECIATION": "Depreciation journal",
+      "DEPOSIT_REFUND": "Deposit refund journal",
+      "DEPOSIT_OFFSET": "Deposit offset journal",
+      "SYSTEM_DOC": "Automatic journal from a document",
+      "unknown": "Journal (origin not recorded)"
+    }
   },
   "journalEntryModal": {
     "saveFailed": "Could not save the journal.",
@@ -1201,7 +1215,10 @@
     "totalCredit": "Total credit",
     "cancel": "Cancel",
     "posting": "Posting…",
-    "post": "Post to General Ledger"
+    "post": "Post to General Ledger",
+    "empty": "Fill in debit and credit",
+    "controlAccount": "control/tax account, use its module or needs a special right",
+    "partyAccount": "needs a Customer/Supplier, use its module"
   },
   "journalPreview": {
     "title": "Journal to be created"

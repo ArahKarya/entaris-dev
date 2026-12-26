@@ -173,9 +173,9 @@ router.get('/similar', async (req, res) => {
 // GET /api/parties/dashboard — MUST be before /:id routes
 router.get('/dashboard', async (_req, res) => {
   try {
-    // Totals and top lists per side (receivableOutstanding / payableOutstanding, E5-R3).
+    // Totals and top lists per side (receivableOutstanding / payableOutstanding, E5-R3), over every
+    // party as the aging and payment blocks below: demo and inactive parties hold balances too.
     const parties = await prisma.party.findMany({
-      where: { isActive: true, isDummy: false },
       select: { id: true, name: true, ...PARTY_SUMMARY_SELECT },
     });
     const { summary, topCustomers, topVendors } = summarizePartyDashboard(parties);

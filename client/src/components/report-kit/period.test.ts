@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DAILY_AS_OF_PRESETS,
   asOfForPreset,
   detectAsOfPreset,
   detectRangePreset,
@@ -30,6 +31,13 @@ describe('period presets', () => {
     expect(asOfForPreset('lastMonthEnd', TODAY)).toBe('2026-09-30');
     expect(asOfForPreset('lastQuarterEnd', TODAY)).toBe('2026-09-30');
     expect(asOfForPreset('lastYearEnd', TODAY)).toBe('2025-12-31');
+  });
+
+  it('108: yesterday is a choice of the daily set only, also on the first of a month', () => {
+    expect(asOfForPreset('yesterday', TODAY)).toBe('2026-10-04');
+    expect(detectAsOfPreset('2026-10-04', TODAY)).toBe('custom');
+    expect(detectAsOfPreset('2026-10-04', TODAY, DAILY_AS_OF_PRESETS)).toBe('yesterday');
+    expect(detectAsOfPreset('2026-09-30', new Date(2026, 9, 1), DAILY_AS_OF_PRESETS)).toBe('yesterday');
   });
 
   it('detects the active preset or custom', () => {

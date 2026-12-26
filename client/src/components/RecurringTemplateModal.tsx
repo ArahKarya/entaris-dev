@@ -77,7 +77,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
   const { data: accountsData } = useQuery({
     queryKey: ['coa-all'],
     queryFn: async () => {
-      const res = await api.get('/coa', { params: { limit: 200 } });
+      const res = await api.get('/coa/flat');
       return res.data.data ?? res.data;
     },
     enabled: isOpen && templateType === 'journal',

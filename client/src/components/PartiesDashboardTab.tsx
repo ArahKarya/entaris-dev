@@ -157,10 +157,10 @@ export default function PartiesDashboardTab() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
         <KPICard icon={<Users size={16} />} label={t('partiesTab.activeCustomers')} value={summary.totalCustomers.toString()} tone="primary" />
         <KPICard icon={<Store size={16} />} label={t('partiesTab.activeSuppliers')} value={summary.totalSuppliers.toString()} tone="info" />
-        <KPICard icon={<TrendingUp size={16} />} label={t('partiesTab.totalReceivables')} value={formatRupiah(summary.totalPiutang)} tone="danger" />
-        <KPICard icon={<TrendingDown size={16} />} label={t('partiesTab.totalPayables')} value={formatRupiah(summary.totalHutang)} tone="warning" />
-        <KPICard icon={<Wallet size={16} />} label={t('partiesTab.customerDeposit')} value={formatRupiah(summary.totalCustomerDeposit)} tone="success" />
-        <KPICard icon={<CreditCard size={16} />} label={t('partiesTab.supplierDeposit')} value={formatRupiah(summary.totalVendorDeposit)} tone="neutral" />
+        <KPICard icon={<TrendingUp size={16} />} label={t('partiesTab.totalReceivables')} amount={summary.totalPiutang} tone="danger" />
+        <KPICard icon={<TrendingDown size={16} />} label={t('partiesTab.totalPayables')} amount={summary.totalHutang} tone="warning" />
+        <KPICard icon={<Wallet size={16} />} label={t('partiesTab.customerDeposit')} amount={summary.totalCustomerDeposit} tone="success" />
+        <KPICard icon={<CreditCard size={16} />} label={t('partiesTab.supplierDeposit')} amount={summary.totalVendorDeposit} tone="neutral" />
       </div>
 
       {/* Aging Piutang & Hutang */}
@@ -249,13 +249,17 @@ const TONE_MAP: Record<Tone, { bg: string; text: string }> = {
   neutral: { bg: 'bg-neutral-subtle', text: 'text-neutral-text' },
 };
 
-function KPICard({ icon, label, value, tone }: { icon: React.ReactNode; label: string; value: string; tone: Tone }) {
+/** `amount` prints short, with the full amount on its own line: two cards share a phone's width. */
+function KPICard({ icon, label, value, amount, tone }: { icon: React.ReactNode; label: string; value?: string; amount?: number; tone: Tone }) {
   const c = TONE_MAP[tone];
+  const text = value ?? formatRupiah(amount, { compact: true });
+  const full = amount === undefined ? text : formatRupiah(amount);
   return (
     <div className={cn('rounded-lg p-4', c.bg)}>
       <div className={cn('mb-2', c.text)} aria-hidden>{icon}</div>
       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className={cn('num mt-0.5 truncate text-lg font-bold', c.text)} title={value}>{value}</p>
+      <p className={cn('num mt-0.5 truncate text-lg font-bold', c.text)} title={full}>{text}</p>
+      {full !== text && <p className="num text-xs text-muted-foreground [overflow-wrap:anywhere]">{full}</p>}
     </div>
   );
 }

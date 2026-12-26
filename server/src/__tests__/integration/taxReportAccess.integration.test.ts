@@ -114,9 +114,11 @@ d('tax report access', () => {
 
       const r = await report(viewer);
       expect(r.status, JSON.stringify(r.body)).toBe(200);
-      expect(r.body).toEqual({
+      expect(r.body).toMatchObject({
         months: [{ month: `${Y}-10`, ppnKeluaran: 11, ppnMasukan: 22, pph: null, net: -11 }],
         totals: { ppnKeluaran: 11, ppnMasukan: 22, pph: null, net: -11 },
+        // 96: these invoices have no journal, so the PPN accounts hold nothing for the month.
+        glCheck: { output: { report: 11, gl: 0, difference: 11 }, input: { report: 22, gl: 0, difference: 22 } },
       });
     });
   });
@@ -160,7 +162,7 @@ d('tax report access', () => {
 
       const r = await callRoute(taxRouter, 'get', '/report', { query: { startDate: `${Y}-11-01`, endDate: `${Y}-11-30` }, ...viewer });
       const row = { ppnKeluaran: 110_000, ppnMasukan: 528_000, pph: null, net: -418_000 };
-      expect(r.body).toEqual({ months: [{ month: `${Y}-11`, ...row }], totals: row });
+      expect(r.body).toMatchObject({ months: [{ month: `${Y}-11`, ...row }], totals: row });
 
       const pi = await callRoute(purchaseRouter, 'get', '/:id', { params: { id: purchase.id }, ...viewer });
       expect(pi.body.taxSummary).toEqual({ subtotal: 4_800_000, ppn: 528_000, pph: 96_000, perLine: true });

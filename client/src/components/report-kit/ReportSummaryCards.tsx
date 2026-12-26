@@ -53,7 +53,6 @@ export function ReportSummaryCards({ items, loading, failed, label }: ReportSumm
             hint={item.hint}
             loading={loading}
             failed={failed}
-            valueTitle={text}
             value={<span className={cn('break-words', toneClass(item))}>{text}</span>}
           />
         );

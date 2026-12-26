@@ -6,6 +6,7 @@ import { validateBody } from '../utils/validate';
 import { CreateTaxConfigSchema, UpdateTaxConfigSchema } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { invoiceTaxSummary } from '../services/invoiceTaxSummary';
+import { vatLedgerCheck } from '../services/reports/vatLedgerCheck';
 
 const router = Router();
 
@@ -139,7 +140,8 @@ router.get('/report', requirePerm('reports'), async (req, res) => {
       (s, vat) => ({ output: s.output.plus(vat.output), input: s.input.plus(vat.input) }), NO_VAT,
     ));
 
-    return res.json({ months, totals });
+    const glCheck = await vatLedgerCheck(prisma, { start: startDate, end: endDate }, { output: totals.ppnKeluaran, input: totals.ppnMasukan });
+    return res.json({ months, totals, glCheck });
   } catch (error) {
     return handleRouteError(res, error, 'GET /tax/report', 'Gagal mengambil laporan pajak.');
   }

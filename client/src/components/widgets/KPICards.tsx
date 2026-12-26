@@ -166,7 +166,7 @@ export default function KPICards({ period, canFinance, canMaintenance = false }:
       <StatCard label={t('kpiCards.receivables')} {...money(m?.accountsReceivable)} icon={Receipt} loading={loadingFin} hint={t('kpiCards.periodEndBalance')} href="/reports/aging-ar" />
       <StatCard label={t('kpiCards.payables')} {...money(m?.accountsPayable)} icon={ReceiptText} loading={loadingFin} hint={t('kpiCards.periodEndBalance')} href="/reports/aging-ap" />
       {stockTile}
-      <StatCard label={t('kpiCards.inventoryValue')} {...money(m?.inventoryValue)} icon={Package} loading={loadingFin} hint={t('kpiCards.periodEndBalance')} href="/inventory" />
+      <StatCard label={t('kpiCards.inventoryValue')} {...money(m?.inventoryValue)} icon={Package} loading={loadingFin} hint={<span className="whitespace-normal">{t('kpiCards.inventoryValueHint')}</span>} href="/inventory" />
       <StatCard label={t('kpiCards.supplierDeposit')} {...money(m?.vendorDeposit)} icon={HandCoins} loading={loadingFin} hint={t('kpiCards.periodEndBalance')} href="/vendor-deposits" />
       {maintenanceTile}
     </div>

@@ -215,7 +215,7 @@ function topBySide(rows: readonly PartyDashboardSource[], amount: (r: PartyDashb
 }
 
 /**
- * GET /parties/dashboard figures (active, non-dummy parties): totals and top lists per side, from
+ * GET /parties/dashboard figures over every party (the counts are of active ones): totals and top lists per side, from
  * receivableOutstanding / payableOutstanding, so a Both party with a 30 jt payable and a 20 jt
  * receivable adds 30 jt to totalHutang and 20 jt to totalPiutang instead of 50 jt to each.
  */
@@ -229,8 +229,8 @@ export function summarizePartyDashboard(rows: readonly PartyDashboardSource[]): 
   const suppliers = rows.filter((r) => isSupplierSide(r.partyType));
   return {
     summary: {
-      totalCustomers: customers.length,
-      totalSuppliers: suppliers.length,
+      totalCustomers: customers.filter((r) => r.isActive).length,
+      totalSuppliers: suppliers.filter((r) => r.isActive).length,
       totalPiutang: s.totalReceivable,
       totalHutang: s.totalPayable,
       totalCustomerDeposit: s.totalCustomerDeposit,

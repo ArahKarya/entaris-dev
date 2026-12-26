@@ -287,7 +287,7 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `rule` | query | enum: `purchase_line`, `sales_line`, `payment_split`, `payment_split_receive`, `cash_book`, `payment_account`, `disposal_proceeds`, `asset_acquisition_counter`, `purchase_asset_line` | tidak | Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400. |
+| `rule` | query | enum: `purchase_line`, `sales_line`, `payment_split`, `payment_split_receive`, `cash_book`, `payment_account`, `disposal_proceeds`, `asset_acquisition_counter`, `purchase_asset_line`, `manual_journal` | tidak | Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); manual_journal = akun baris jurnal manual (menurut hak pengguna; baris ke akun dengan partyRole tetap butuh partyId); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400. |
 
 **Contoh pemanggilan**
 
@@ -409,7 +409,7 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `rule` | query | enum: `purchase_line`, `sales_line`, `payment_split`, `payment_split_receive`, `cash_book`, `payment_account`, `disposal_proceeds`, `asset_acquisition_counter`, `purchase_asset_line` | tidak | Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400. |
+| `rule` | query | enum: `purchase_line`, `sales_line`, `payment_split`, `payment_split_receive`, `cash_book`, `payment_account`, `disposal_proceeds`, `asset_acquisition_counter`, `purchase_asset_line`, `manual_journal` | tidak | Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); manual_journal = akun baris jurnal manual (menurut hak pengguna; baris ke akun dengan partyRole tetap butuh partyId); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400. |
 
 **Contoh pemanggilan**
 
@@ -2667,11 +2667,11 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 {
   "ok": true,
   "status": 200,
-  "data": "<{ months[] { month, ppnKeluaran, ppnMasukan, pph, net }, totals }. pph null = belum dihitu>"
+  "data": "<{ months[] { month, ppnKeluaran, ppnMasukan, pph, net }, totals, glCheck { output, input }>"
 }
 ```
 
-**Isi hasil:** { months[] { month, ppnKeluaran, ppnMasukan, pph, net }, totals }. pph null = belum dihitung, jangan disebut Rp 0.
+**Isi hasil:** { months[] { month, ppnKeluaran, ppnMasukan, pph, net }, totals, glCheck { output, input } }. pph null = belum dihitung, jangan disebut Rp 0. glCheck = PPN laporan dibanding mutasi akun PPN di Buku Besar pada rentang yang sama ({ accounts[], report, gl, difference = report - gl }; null bila rentang tidak dapat dibandingkan). Selisih input wajar: PPN pembelian saat ini dibukukan ke biaya atau persediaan, bukan ke akun PPN Masukan; selisih output biasanya retur penjualan atau jurnal manual.
 
 **Error umum**
 

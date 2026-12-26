@@ -16,7 +16,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 2. **Buat** dengan `party_create` (hanya `name` dan `partyType` wajib). Mitra langsung aktif dengan saldo 0; tidak ada status draft dan tidak ada jurnal.
 3. **Ubah** dengan `party_update` (parsial). `isActive=false` menyembunyikan mitra dari pilihan transaksi baru tanpa menghapus riwayat.
 4. **Hapus** dengan `party_delete`: bila mitra sudah punya faktur penjualan, faktur pembelian, atau pembayaran, sistem TIDAK menghapus melainkan menonaktifkan (respons `deactivated: true`); hanya mitra tanpa transaksi yang benar-benar dihapus (`deleted: true`).
-5. **Pantau** dengan `party_summary` (KPI daftar yang difilter), `party_dashboard` (ringkasan mitra aktif non-dummy), dan `party_get` (satu mitra lengkap dengan saldo).
+5. **Pantau** dengan `party_summary` (KPI daftar yang difilter), `party_dashboard` (ringkasan: total dan daftar teratas dari semua mitra bersaldo, termasuk nonaktif dan demo; jumlah mitra hanya yang aktif), dan `party_get` (satu mitra lengkap dengan saldo).
 
 ### Peta tool
 
@@ -153,7 +153,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 ### party_dashboard
 
-**Ringkasan:** Dashboard mitra aktif non-dummy: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total hutang (sisi hutang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (hutang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.
+**Ringkasan:** Dashboard mitra. Total dan daftar teratas mencakup SEMUA mitra yang bersaldo, termasuk yang nonaktif dan mitra demo; hanya jumlah mitra (totalCustomers, totalSuppliers) yang menghitung mitra aktif saja. Isi: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total hutang (sisi hutang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (hutang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
@@ -178,11 +178,11 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 {
   "ok": true,
   "status": 200,
-  "data": "<Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCusto>"
+  "data": "<Ringkasan {summary: {totalCustomers, totalSuppliers (mitra aktif), totalPiutang, totalHuta>"
 }
 ```
 
-**Isi hasil:** Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.
+**Isi hasil:** Ringkasan {summary: {totalCustomers, totalSuppliers (mitra aktif), totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.
 
 ### party_delete
 

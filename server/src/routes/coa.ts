@@ -9,13 +9,14 @@ import { handleRouteError } from '../utils/errors';
 import { systemAccounts } from '../services/systemAccounts';
 import { logger } from '../lib/logger';
 import { compareAccountNumber } from '../utils/accountSort';
+import { placeLooseAccounts } from '../services/coa/accountPlacement';
 import { systemAccountRenumberError } from '../utils/systemAccountGuard';
 import { planCreate, planUpdate } from '../services/coa/accountRules';
 import { resolveReportAttributes, type AttributeAccount } from '../services/coa/reportAttributes';
 import { accountIdsWithLedger, loadStructureFacts, lockAccounts } from '../services/coa/accountStructure';
 import { loadPartyRoleMap } from '../services/ledger/partyRules';
 import {
-  cashBookRule, DISPOSAL_PROCEEDS_RULE, listPostableAccountIds, PAYMENT_ACCOUNT_RULE, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, PAYMENT_SPLIT_RULE, PURCHASE_ASSET_LINE_RULE, PURCHASE_LINE_RULE, SALES_LINE_RULE, type PostableRule,
+  cashBookRule, DISPOSAL_PROCEEDS_RULE, listPostableAccountIds, manualJournalRule, PAYMENT_ACCOUNT_RULE, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, PAYMENT_SPLIT_RULE, PURCHASE_ASSET_LINE_RULE, PURCHASE_LINE_RULE, SALES_LINE_RULE, type PostableRule,
 } from '../services/ledger/accountGuard';
 import { currentPnlYear, currentProfit, pnlPeriodBalances } from '../services/coa/pnlPeriodBalances';
 import { businessToday } from '../utils/businessDate';
@@ -72,9 +73,11 @@ router.get('/', async (req, res) => {
     const allAccounts = await withPeriodBalance(await withLocked(withReportAttributes(await prisma.account.findMany())));
     allAccounts.sort((a, b) => compareAccountNumber(a.accountNumber, b.accountNumber));
 
+    // Where a row stands in the tree; the row itself keeps its stored parentId for the edit form.
+    const placedUnder = new Map(placeLooseAccounts(allAccounts).map((acc) => [acc.id, acc.parentId]));
     const buildTree = (accounts: typeof allAccounts, parentId: string | null = null): any[] =>
       accounts
-        .filter((acc) => acc.parentId === parentId)
+        .filter((acc) => placedUnder.get(acc.id) === parentId)
         .map((acc) => ({ ...acc, children: buildTree(accounts, acc.id) }));
 
     return res.json(buildTree(allAccounts));
@@ -102,6 +105,8 @@ const LIST_RULES: Readonly<Record<string, PostableRule | ((canControl: boolean) 
   // The debit splits of a Receive (every Receive split): payment_split plus the withheld tax
   // account 1.5.4, for the PPh 23 a Customer withholds when paying (owner decision #11).
   payment_split_receive: PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
+  // The lines of a manual journal (POST /api/journals).
+  manual_journal: manualJournalRule,
   // Cash book counter accounts (E7-R7): tax accounts only for a journal.control holder.
   cash_book: cashBookRule,
   // The counter account of a new fixed asset's acquisition journal (E8-R4).

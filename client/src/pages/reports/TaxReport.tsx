@@ -6,6 +6,8 @@ import { format } from 'date-fns';
 import api from '@/lib/api';
 import { LOCALE } from '@/lib/format';
 import { exportToExcel } from '@/lib/exportExcel';
+import { can } from '@/lib/permissions';
+import { VatLedgerCheck, type VatLedgerCheckData } from '@/components/reports/VatLedgerCheck';
 import {
   ExportMenu,
   ReportFilters,
@@ -33,12 +35,24 @@ interface TaxReportData {
     ppnMasukan: number;
     net: number;
   };
+  glCheck?: VatLedgerCheckData | null;
 }
 
 /** "2026-10" -> "Okt 2026" / "Oct 2026" (follows the UI language). */
 const monthLabel = (m: string) => {
   const [year, month] = m.split('-').map(Number);
   return new Intl.DateTimeFormat(LOCALE, { month: 'short', year: 'numeric' }).format(new Date(year, month - 1, 1));
+};
+
+/** The part of the month inside the range, as list filters. */
+const monthQuery = (m: string, range: { startDate: string; endDate: string }) => {
+  const [year, month] = m.split('-').map(Number);
+  const first = `${m}-01`;
+  const last = format(new Date(year, month, 0), 'yyyy-MM-dd');
+  return new URLSearchParams({
+    startDate: first > range.startDate ? first : range.startDate,
+    endDate: last < range.endDate ? last : range.endDate,
+  }).toString();
 };
 
 const EMPTY_TOTALS = { ppnKeluaran: 0, ppnMasukan: 0, net: 0 };
@@ -87,6 +101,14 @@ const TaxReport: React.FC = () => {
     key: m.month,
     label: monthLabel(m.month),
     values: [m.ppnKeluaran, m.ppnMasukan, m.net],
+    valueLinks: [
+      m.ppnKeluaran !== 0 && can('sales_invoice', 'view')
+        ? { to: `/sales?${monthQuery(m.month, { startDate, endDate })}`, label: t('taxReport.openSales', { month: monthLabel(m.month) }) }
+        : undefined,
+      m.ppnMasukan !== 0 && can('purchase_invoice', 'view')
+        ? { to: `/purchase?${monthQuery(m.month, { startDate, endDate })}`, label: t('taxReport.openPurchases', { month: monthLabel(m.month) }) }
+        : undefined,
+    ],
   }));
 
   const period = periodLabel({ startDate, endDate });
@@ -112,14 +134,17 @@ const TaxReport: React.FC = () => {
       }
     >
       <ReportState isLoading={isLoading} isError={isError} isEmpty={months.length === 0} onRetry={() => refetch()}>
-        <ReportTable
-          caption={t('taxReport.caption', { period })}
-          columns={columns}
-          labelHeader={t('taxReport.month')}
-          zero="dash"
-          rows={rows}
-          footer={[{ key: 'total', kind: 'total', label: t('reportsShared.total'), values: [totals.ppnKeluaran, totals.ppnMasukan, totals.net] }]}
-        />
+        <div className="space-y-4">
+          <ReportTable
+            caption={t('taxReport.caption', { period })}
+            columns={columns}
+            labelHeader={t('taxReport.month')}
+            zero="dash"
+            rows={rows}
+            footer={[{ key: 'total', kind: 'total', label: t('reportsShared.total'), values: [totals.ppnKeluaran, totals.ppnMasukan, totals.net] }]}
+          />
+          <VatLedgerCheck check={report?.glCheck} />
+        </div>
       </ReportState>
     </ReportPage>
   );

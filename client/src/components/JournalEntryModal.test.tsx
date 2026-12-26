@@ -25,7 +25,9 @@ beforeAll(() => {
 beforeEach(() => {
   get.mockReset();
   post.mockReset();
-  get.mockResolvedValue({ data: coa });
+  get.mockImplementation(async (url: string) => ({
+    data: url === '/coa/flat' ? ['a1', 'a2', 'a3', 'a4'].map((id) => ({ id, partyRole: null })) : coa,
+  }));
 });
 
 function renderModal() {
@@ -122,4 +124,60 @@ describe('JournalEntryModal: cents (19)', () => {
     expect(status()).toContain('Seimbang');
     expect(postButton()).toBeEnabled();
   });
+});
+
+describe('JournalEntryModal: accounts and status before posting (100)', () => {
+  const option = async (search: string, label: string) => {
+    fireEvent.click((await screen.findAllByRole('combobox'))[0]);
+    fireEvent.change((await screen.findAllByRole('combobox')).find((el) => el.tagName === 'INPUT')!, { target: { value: search } });
+    return (await screen.findByText(label)).closest('[role="option"]')!;
+  };
+
+  it('marks a control account and an account that needs a party, and does not let them be chosen', async () => {
+    get.mockImplementation(async (url: string) => ({
+      data: url === '/coa/flat' ? [{ id: 'a2', partyRole: 'AR' }, { id: 'a3', partyRole: null }] : coa,
+    }));
+    renderModal();
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/coa/flat', { params: { rule: 'manual_journal' } }));
+    const control = await option('petty', '1.1.1 - Petty Cash');
+    await waitFor(() => expect(control).toHaveAttribute('aria-disabled', 'true'));
+    expect(control).toHaveTextContent('akun kontrol');
+    fireEvent.change(screen.getAllByRole('combobox').find((el) => el.tagName === 'INPUT')!, { target: { value: 'mandiri' } });
+    const party = (await screen.findByText('1.1.3 - Bank Mandiri')).closest('[role="option"]')!;
+    expect(party).toHaveAttribute('aria-disabled', 'true');
+    expect(party).toHaveTextContent('perlu Customer/Supplier');
+  });
+
+  it('an empty form is neither balanced nor off by Rp 0', async () => {
+    renderModal();
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('Isi debit dan kredit');
+    expect(status).not.toHaveTextContent('Selisih');
+  });
+
+  it('writes the refusal without the right code and with a readable date', async () => {
+    post.mockRejectedValue({ response: { data: { error: 'Periode s.d. 2026-01-31 sudah dikunci. Butuh hak Jurnal ke akun kontrol (journal.control).' } } });
+    renderModal();
+    fireEvent.change(await screen.findByPlaceholderText('Keterangan transaksi'), { target: { value: 'Uji' } });
+    fireEvent.change(screen.getByLabelText('Debit baris 1'), { target: { value: '1000' } });
+    fireEvent.change(screen.getByLabelText('Kredit baris 2'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Posting ke Buku Besar' }));
+    expect(await screen.findByText('Periode s.d. 31 Jan 2026 sudah dikunci. Butuh hak Jurnal ke akun kontrol.')).toBeInTheDocument();
+  });
+});
+
+it('leaves inactive accounts out and names a missing right as a possible reason (100)', async () => {
+  get.mockImplementation(async (url: string) => ({
+    data: url === '/coa/flat' ? [{ id: 'a3', partyRole: null }]
+      : [...coa, { id: 'a9', accountNumber: '6.99', name: 'Beban Sewa Lama', isGroup: false, isActive: false }],
+  }));
+  renderModal();
+  fireEvent.click((await screen.findAllByRole('combobox'))[0]);
+  const search = (await screen.findAllByRole('combobox')).find((el) => el.tagName === 'INPUT')!;
+  fireEvent.change(search, { target: { value: 'sewa' } });
+  expect(await screen.findByText('6.20 - Beban Sewa Kendaraan')).toBeInTheDocument();
+  expect(screen.queryByText('6.99 - Beban Sewa Lama')).toBeNull();
+  fireEvent.change(search, { target: { value: 'petty' } });
+  const control = (await screen.findByText('1.1.1 - Petty Cash')).closest('[role="option"]')!;
+  await waitFor(() => expect(control).toHaveTextContent('akun kontrol/pajak, lewat modulnya atau butuh hak khusus'));
 });

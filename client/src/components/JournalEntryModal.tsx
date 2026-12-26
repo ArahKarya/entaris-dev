@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { Plus, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { exactRupiah, toCents } from '@/lib/format';
+import { exactRupiah, formatDate, toCents } from '@/lib/format';
 import { toastJournalWarnings } from '@/lib/journalWarnings';
 import { RupiahField } from './purchase-cash/RupiahField';
 import { Button } from '@/components/ui/button';
@@ -20,7 +20,18 @@ interface Account {
   accountNumber: string;
   name: string;
   isGroup: boolean;
+  isActive?: boolean;
 }
+
+/** GET /coa/flat?rule=manual_journal. */
+interface PostableAccount {
+  id: string;
+  partyRole: string | null;
+}
+
+/** The server's text without its right code, dates as the rest of the screen writes them. */
+const readableMessage = (text?: string): string | undefined =>
+  text?.replace(/ \([a-z_]+\.[a-z_]+\)/g, '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, (day) => formatDate(day));
 
 interface JournalItem {
   id: string;
@@ -59,6 +70,14 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
     }
   });
 
+  // The accounts posting accepts from this user, from the posting rule itself; a line on a party account
+  // also needs a Customer or Supplier, which this form cannot give.
+  const { data: postable } = useQuery({
+    queryKey: ['accounts-list', 'manual_journal'],
+    queryFn: async () => (await api.get<PostableAccount[]>('/coa/flat', { params: { rule: 'manual_journal' } })).data,
+    enabled: isOpen,
+  });
+
   const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
     mutationFn: (data: any) => api.post('/journals', data, { idempotencyKey }),
@@ -76,17 +95,23 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
       setError('');
       onClose();
     },
-    onError: (err: any) => setError(err.response?.data?.error || t('journalEntryModal.saveFailed'))
+    onError: (err: any) => setError(readableMessage(err.response?.data?.error) || t('journalEntryModal.saveFailed'))
   });
 
   const totalDebit = items.reduce((sum, item) => sum + (Number(item.debit) || 0), 0);
   const totalCredit = items.reduce((sum, item) => sum + (Number(item.credit) || 0), 0);
   const isBalanced = toCents(totalDebit) === toCents(totalCredit) && totalDebit > 0;
 
-  const accountOptions: PickerOption[] = useMemo(
-    () => (accounts ?? []).map((acc: Account) => ({ value: acc.id, label: `${acc.accountNumber} - ${acc.name}` })),
-    [accounts],
-  );
+  const isEmpty = totalDebit === 0 && totalCredit === 0;
+
+  const accountOptions: PickerOption[] = useMemo(() => {
+    const allowed = postable && new Map(postable.map((a) => [a.id, a]));
+    return (accounts ?? []).filter((acc: Account) => acc.isActive !== false).map((acc: Account): PickerOption => {
+      const option = { value: acc.id, label: `${acc.accountNumber} - ${acc.name}` };
+      if (!allowed || (allowed.has(acc.id) && !allowed.get(acc.id)?.partyRole)) return option;
+      return { ...option, disabled: true, hint: t(allowed.has(acc.id) ? 'journalEntryModal.partyAccount' : 'journalEntryModal.controlAccount') };
+    });
+  }, [accounts, postable, t]);
 
   const addItem = () => setItems([...items, { id: crypto.randomUUID(), accountId: '', partyId: null, debit: 0, credit: 0, description: '' }]);
   const removeItem = (index: number) => setItems(items.filter((_, i) => i !== index));
@@ -99,6 +124,9 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
   const pending = mutation.isPending;
   const canPost = isBalanced && !!narration;
   const th = 'px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
+  // On a phone every line is a small block: account and description over debit and credit.
+  const cell = 'px-3 py-2 max-sm:min-w-0 max-sm:p-0';
+  const phoneLabel = 'mb-1 block text-xs text-muted-foreground sm:hidden';
   const moneyInput =
     'h-9 w-full rounded-md border border-input bg-card px-2 text-right font-mono text-base tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm';
 
@@ -136,8 +164,8 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
 
             {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable at phone width */}
             <div className="overflow-x-auto rounded-lg border border-border" role="region" aria-label={t('journalEntryModal.linesTable')} tabIndex={0}>
-              <table className="w-full min-w-[640px] text-sm">
-                <thead>
+              <table className="w-full text-sm max-sm:block sm:min-w-[640px]">
+                <thead className="max-sm:hidden">
                   <tr className="border-b border-border bg-muted/50">
                     <th scope="col" className={`${th} min-w-[220px] text-left`}>{t('journalEntryModal.columns.account')}</th>
                     <th scope="col" className={`${th} min-w-[140px] text-left`}>{t('journalEntryModal.columns.description')}</th>
@@ -146,10 +174,10 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
                     <th scope="col" className="w-12"><span className="sr-only">{t('journalEntryModal.columns.actions')}</span></th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
+                <tbody className="divide-y divide-border max-sm:block">
                   {items.map((item, index) => (
-                    <tr key={item.id}>
-                      <td className="px-3 py-2">
+                    <tr key={item.id} className="max-sm:grid max-sm:grid-cols-2 max-sm:gap-2 max-sm:p-3">
+                      <td className={`${cell} max-sm:col-span-2`}>
                         <OptionPicker
                           value={item.accountId}
                           onChange={(v) => updateItem(index, 'accountId', v)}
@@ -159,7 +187,7 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
                           aria-label={t('journalEntryModal.row.account', { n: index + 1 })}
                         />
                       </td>
-                      <td className="px-3 py-2">
+                      <td className={`${cell} max-sm:col-span-2`}>
                         <Input
                           value={item.description}
                           onChange={(e) => updateItem(index, 'description', e.target.value)}
@@ -167,7 +195,8 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
                           aria-label={t('journalEntryModal.row.description', { n: index + 1 })}
                         />
                       </td>
-                      <td className="px-3 py-2">
+                      <td className={cell}>
+                        <span className={phoneLabel} aria-hidden>{t('journalEntryModal.columns.debit')}</span>
                         <RupiahField
                           value={item.debit}
                           onChange={(v) => updateItem(index, 'debit', v)}
@@ -175,7 +204,8 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
                           aria-label={t('journalEntryModal.row.debit', { n: index + 1 })}
                         />
                       </td>
-                      <td className="px-3 py-2">
+                      <td className={cell}>
+                        <span className={phoneLabel} aria-hidden>{t('journalEntryModal.columns.credit')}</span>
                         <RupiahField
                           value={item.credit}
                           onChange={(v) => updateItem(index, 'credit', v)}
@@ -183,7 +213,7 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
                           aria-label={t('journalEntryModal.row.credit', { n: index + 1 })}
                         />
                       </td>
-                      <td className="px-2 py-2 text-center">
+                      <td className="px-2 py-2 text-center max-sm:col-span-2 max-sm:p-0 max-sm:text-right">
                         <Button
                           type="button"
                           variant="ghost"
@@ -204,7 +234,9 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
             <div className="mt-3 flex flex-col justify-between gap-3 rounded-lg border border-border bg-muted/50 p-3 sm:flex-row sm:items-center">
               <div role="status">
                 <p className="mb-0.5 text-xs font-medium text-muted-foreground">{t('journalEntryModal.status')}</p>
-                {isBalanced ? (
+                {isEmpty ? (
+                  <span className="text-sm font-semibold text-muted-foreground">{t('journalEntryModal.empty')}</span>
+                ) : isBalanced ? (
                   <span className="flex items-center gap-1.5 text-sm font-semibold text-success-text">
                     <CheckCircle2 className="size-4" aria-hidden /> {t('journalEntryModal.balanced')}
                   </span>

@@ -2,7 +2,7 @@
  * Pure period helpers for report filters. Dates are local calendar days as
  * "yyyy-MM-dd" strings (the format the report APIs already take).
  */
-import { endOfMonth, endOfQuarter, endOfYear, format, startOfMonth, startOfQuarter, startOfYear, subMonths, subQuarters, subYears } from 'date-fns';
+import { endOfMonth, endOfQuarter, endOfYear, format, startOfMonth, startOfQuarter, startOfYear, subDays, subMonths, subQuarters, subYears } from 'date-fns';
 import i18n from '@/i18n';
 import { formatDate, formatDateRange } from '@/lib/format';
 
@@ -12,7 +12,7 @@ export interface DateRange {
 }
 
 export type RangePreset = 'month' | 'lastMonth' | 'quarter' | 'year';
-export type AsOfPreset = 'today' | 'lastMonthEnd' | 'lastQuarterEnd' | 'lastYearEnd';
+export type AsOfPreset = 'today' | 'yesterday' | 'lastMonthEnd' | 'lastQuarterEnd' | 'lastYearEnd';
 
 /** Preset chips; `labelKey` is a `reports` namespace key, translated at render time. */
 export const RANGE_PRESETS = [
@@ -27,6 +27,13 @@ export const AS_OF_PRESETS = [
   { id: 'lastMonthEnd', labelKey: 'kit.presets.lastMonthEnd' },
   { id: 'lastQuarterEnd', labelKey: 'kit.presets.lastQuarterEnd' },
   { id: 'lastYearEnd', labelKey: 'kit.presets.lastYearEnd' },
+] as const satisfies ReadonlyArray<{ id: AsOfPreset; labelKey: string }>;
+
+/** For a report read day by day: the same choices with yesterday beside today. */
+export const DAILY_AS_OF_PRESETS = [
+  AS_OF_PRESETS[0],
+  { id: 'yesterday', labelKey: 'kit.presets.yesterday' },
+  ...AS_OF_PRESETS.slice(1),
 ] as const satisfies ReadonlyArray<{ id: AsOfPreset; labelKey: string }>;
 
 export function toIso(d: Date): string {
@@ -67,6 +74,8 @@ export function asOfForPreset(preset: AsOfPreset, today: Date = new Date()): str
   switch (preset) {
     case 'today':
       return toIso(today);
+    case 'yesterday':
+      return toIso(subDays(today, 1));
     case 'lastMonthEnd':
       return toIso(endOfMonth(subMonths(today, 1)));
     case 'lastQuarterEnd':
@@ -85,8 +94,12 @@ export function detectRangePreset(range: DateRange, today: Date = new Date()): R
   return hit ? hit.id : 'custom';
 }
 
-export function detectAsOfPreset(date: string, today: Date = new Date()): AsOfPreset | 'custom' {
-  const hit = AS_OF_PRESETS.find((p) => asOfForPreset(p.id, today) === date);
+export function detectAsOfPreset(
+  date: string,
+  today: Date = new Date(),
+  presets: ReadonlyArray<{ id: AsOfPreset }> = AS_OF_PRESETS,
+): AsOfPreset | 'custom' {
+  const hit = presets.find((p) => asOfForPreset(p.id, today) === date);
   return hit ? hit.id : 'custom';
 }
 

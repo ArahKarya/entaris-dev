@@ -58,7 +58,7 @@ interface OrphanRow {
 /** Active ledger rows whose journal, stock movement or stock opname no longer exists. */
 export async function checkOrphanAle(scope: { referenceIds?: readonly string[] } = {}): Promise<CheckResult> {
   if (scope.referenceIds && scope.referenceIds.length === 0) {
-    return { name: 'Orphan ALE Entries', status: 'ok', message: 'Tidak ada ALE orphan', count: 0, details: [], fixable: false };
+    return { name: 'Orphan ALE Entries', status: 'ok', message: 'Semua baris buku besar punya dokumennya', count: 0, details: [], fixable: false };
   }
   const ids = scope.referenceIds ? Prisma.sql`AND ale.reference_id IN (${Prisma.join([...scope.referenceIds])})` : Prisma.empty;
   const orphans = await prisma.$queryRaw<OrphanRow[]>`
@@ -94,8 +94,8 @@ export async function checkOrphanAle(scope: { referenceIds?: readonly string[] }
     name: 'Orphan ALE Entries',
     status: total > 0 ? 'warning' : 'ok',
     message: total > 0
-      ? `${total} entri ALE merujuk ke record yang tidak ada`
-      : 'Tidak ada ALE orphan',
+      ? `${total} baris buku besar merujuk ke dokumen yang tidak ada`
+      : 'Semua baris buku besar punya dokumennya',
     count: total,
     details: orphans.map((o) => ({
       ale_id: o.ale_id,

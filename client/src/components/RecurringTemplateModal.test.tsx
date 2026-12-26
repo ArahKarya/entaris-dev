@@ -152,3 +152,15 @@ describe('RecurringTemplateModal: cents of the journal lines (19)', () => {
     expect(put).not.toHaveBeenCalled();
   });
 });
+
+// GET /coa answers the account tree, where a detail account sits under its group (47).
+it('names the account of a stored line that sits under a group', async () => {
+  const child = { id: 'a-1', accountNumber: '5.12', name: 'Biaya Konversi', isGroup: false, isActive: true };
+  get.mockImplementation(async (url: string) => ({
+    data: url === '/coa' ? [{ id: 'g-5', accountNumber: '5', name: 'Beban Pokok', isGroup: true, isActive: true, children: [child] }]
+      : url === '/coa/flat' ? [{ id: 'g-5', accountNumber: '5', name: 'Beban Pokok', isGroup: true, isActive: true }, child]
+      : { dueDays: [], ends: false },
+  }));
+  renderEdit(10, '2455-01-10');
+  await waitFor(() => expect(screen.getByRole('combobox', { name: /akun baris 1/i })).toHaveTextContent('5.12 - Biaya Konversi'));
+});

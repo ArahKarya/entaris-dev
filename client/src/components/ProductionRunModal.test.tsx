@@ -238,7 +238,7 @@ describe('ProductionRunModal: basis kg dan rendemen (E6-R5)', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    const yieldStatus = await screen.findByText((_, el) => el?.getAttribute('role') === 'status' && /65\.0%/.test(el.textContent ?? ''));
+    const yieldStatus = await screen.findByText((_, el) => el?.getAttribute('role') === 'status' && /65,0%/.test(el.textContent ?? ''));
     expect(yieldStatus.textContent).toMatch(/6[.,]500 \/ 10[.,]000 kg/);
     expect(screen.getAllByText(/bukan satuan massa|not a mass unit/i)).toHaveLength(1);
   });

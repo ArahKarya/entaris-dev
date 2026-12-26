@@ -6,6 +6,7 @@ import { DateInput } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import {
   AS_OF_PRESETS,
+  DAILY_AS_OF_PRESETS,
   RANGE_PRESETS,
   asOfForPreset,
   detectAsOfPreset,
@@ -26,6 +27,8 @@ export type ReportFiltersProps = Props & {
   className?: string;
   /** Range mode only: adds a "Semua histori" chip that clears both dates (empty = no date filter). Pair with useReportRange({ startDate: '', endDate: '' }). */
   allowAll?: boolean;
+  /** As-of mode only: adds "Kemarin" beside "Hari ini", for a report read day by day. */
+  daily?: boolean;
 };
 
 const CHIP = 'max-sm:h-11';
@@ -36,14 +39,15 @@ const CHIP = 'max-sm:h-11';
  */
 export function ReportFilters(props: ReportFiltersProps) {
   const { t } = useTranslation('reports');
-  const { children, className, allowAll } = props;
+  const { children, className, allowAll, daily } = props;
+  const asOfPresets = daily ? DAILY_AS_OF_PRESETS : AS_OF_PRESETS;
   const isRange = props.mode === 'range';
   const current = isRange ? props.value : null;
   const currentKey = isRange ? `${current!.startDate}|${current!.endDate}` : (props.value as string);
 
   const today = new Date();
   const isAll = !!allowAll && isRange && !current!.startDate && !current!.endDate;
-  const active: string = isAll ? 'all' : isRange ? detectRangePreset(props.value as DateRange, today) : detectAsOfPreset(props.value as string, today);
+  const active: string = isAll ? 'all' : isRange ? detectRangePreset(props.value as DateRange, today) : detectAsOfPreset(props.value as string, today, asOfPresets);
   const [customOpen, setCustomOpen] = useState(false);
   const [draft, setDraft] = useState<DateRange>(() =>
     isRange ? (props.value as DateRange) : { startDate: props.value as string, endDate: props.value as string },
@@ -61,7 +65,7 @@ export function ReportFilters(props: ReportFiltersProps) {
   const choose = (id: string) => {
     setCustomOpen(false);
     if (props.mode === 'range') props.onChange(rangeForPreset(id as (typeof RANGE_PRESETS)[number]['id']));
-    else props.onChange(asOfForPreset(id as (typeof AS_OF_PRESETS)[number]['id']));
+    else props.onChange(asOfForPreset(id as (typeof DAILY_AS_OF_PRESETS)[number]['id']));
   };
 
   const apply = () => {
@@ -70,7 +74,7 @@ export function ReportFilters(props: ReportFiltersProps) {
     else props.onChange(draft.startDate);
   };
 
-  const presets = isRange ? RANGE_PRESETS : AS_OF_PRESETS;
+  const presets = isRange ? RANGE_PRESETS : asOfPresets;
 
   return (
     <section aria-label={t('kit.filters.label')} className={cn('no-print flex flex-col gap-3', className)} data-no-print>

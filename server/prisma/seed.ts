@@ -267,6 +267,8 @@ async function main() {
   ];
 
   const numberToId: Record<string, string> = {};
+  // Groups this run creates, i.e. a new installation (or reset-data).
+  const existingNumbers = new Set((await prisma.account.findMany({ select: { accountNumber: true } })).map((a) => a.accountNumber));
 
   for (const item of coa) {
     const parentId = item.parentNumber ? numberToId[item.parentNumber] : null;
@@ -300,7 +302,9 @@ async function main() {
   // production conversion and EAM vehicle tax postings fail on a fresh install or
   // after reset-data, which re-seeds without replaying the loose SQL migrations
   // that added 5.12 and 6.41). Created only when the number is still free, so an
-  // existing tenant account is never renamed.
+  // existing tenant account is never renamed. On a new installation the loose SQL has run before this
+  // seed and made 5.12 and 6.41 without a parent, because 5 and 6 did not exist yet: they get it here.
+  // On a chart that already had the group nothing is changed.
   const systemRoleAccounts = [
     { accountNumber: '5.12', name: 'Biaya Konversi Dibebankan ke Persediaan', parentNumber: '5' },
     { accountNumber: '6.38', name: 'Selisih Persediaan', parentNumber: '6' },
@@ -308,6 +312,12 @@ async function main() {
     { accountNumber: '6.41', name: 'Beban Pajak & Perizinan Kendaraan', parentNumber: '6' },
   ];
   for (const item of systemRoleAccounts) {
+    if (!existingNumbers.has(item.parentNumber)) {
+      await prisma.account.updateMany({
+        where: { accountNumber: item.accountNumber, parentId: null },
+        data: { parentId: numberToId[item.parentNumber] },
+      });
+    }
     const account =
       (await prisma.account.findUnique({ where: { accountNumber: item.accountNumber } })) ??
       (await prisma.account.create({
