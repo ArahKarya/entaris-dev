@@ -4,6 +4,7 @@ import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { updateBalancesForItems, recalcPartyOutstanding } from '../utils/accountBalance';
 import { assertPartySideLocked } from './ledger/partySides';
+import { assertDateOrder } from '../utils/dateOrder';
 import { BusinessError } from '../utils/errors';
 import { isCalendarDate } from '../utils/calendarDay';
 import { mappedAccount } from './systemAccounts';
@@ -183,6 +184,7 @@ async function createExpensePurchaseInvoice(
     userId: string;
   },
 ) {
+  assertDateOrder('invoiceDue', opts.date, opts.dueDate);
   const party = await tx.party.findUnique({ where: { id: opts.partyId } });
   if (!party) throw new BusinessError('Data supplier tidak ditemukan.');
   if (!party.isActive) throw new BusinessError('Supplier sudah tidak aktif.');

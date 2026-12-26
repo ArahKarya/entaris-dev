@@ -667,7 +667,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].isLandedCost` | body | `boolean` | tidak | Baris tanpa barang dan tanpa STT yang merupakan biaya perolehan (mis. ongkos angkut): tidak memakai accountId. Tanpa landedTargets disebar ke baris STT Invoice yang sama menurut DPP (butuh baris STT); dengan landedTargets disebar ke baris STT pilihan dari Supplier mana pun. Tidak boleh pada baris berbarang/STT. |
 | `items[].landedTargets` | body | `array<object>` | tidak | Hanya untuk baris isLandedCost: baris STT tujuan [{ goodsReceiptItemId }] dari Supplier mana pun (cari dengan gr_landed_targets), maks 200, tanpa duplikat. STT harus Submitted, bukan titipan Customer, bukan legacy, diterima pada atau sebelum tanggal Invoice, dan bukan baris STT yang ditagih Invoice ini. Invoice boleh tanpa baris STT sendiri (voucher transporter). |
 | `items[].landedBasis` | body | enum: `DPP`, `QTY` | tidak | Dasar pembagian landedTargets: DPP (bawaan, qty x biaya STT) atau QTY (qty fisik STT). Hanya bersama landedTargets. |
-| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (opsional). |
+| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (opsional); sebelum tanggal Invoice ditolak DATE_ORDER_INVALID. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `terms` | body | `string` | tidak | Termin/syarat pembayaran (opsional). |
 | `taxPct` | body | `number` | tidak | PPN % tingkat header. |
@@ -1108,7 +1108,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID invoice pembelian (UUID). |
 | `notes` | body | `string` | tidak | Catatan faktur. |
-| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo baru. |
+| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo baru; sebelum tanggal Invoice ditolak DATE_ORDER_INVALID. |
 | `terms` | body | `string` | tidak | Termin/syarat pembayaran. |
 
 **Bisa dikosongkan** (argumen `kosongkan`, mis. `["notes"]`): `notes`, `dueDate`, `terms`
@@ -1260,7 +1260,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### po_create
 
-**Ringkasan:** Membuat Purchase Order baru (dokumen perencanaan). saveAs=draft menyimpan PO Draft; saveAs=submit (default) langsung mengajukan: PO menjadi Submitted, atau tetap Draft + permintaan persetujuan bila grand total mencapai batas ApprovalRule PurchaseOrder yang aktif. Nomor PO dibuat otomatis. partyId kosong = PO Umum.
+**Ringkasan:** Membuat Purchase Order baru (dokumen perencanaan). saveAs=draft menyimpan PO Draft; saveAs=submit (default) langsung mengajukan: PO menjadi Submitted, atau tetap Draft + permintaan persetujuan bila grand total mencapai batas ApprovalRule PurchaseOrder yang aktif. Nomor PO dibuat otomatis. partyId kosong = PO Umum. expectedDeliveryDate sebelum tanggal PO ditolak.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung, kecuali persetujuan dokumennya (baris berikut)
 - **Persetujuan dokumen, juga di level Langsung:** bila grand total mencapai ambang aturan approval yang aktif, juga bagi pemegang `approval.bypass`. PO tetap Draft dengan `approvalStatus` Pending sampai disetujui.
@@ -1548,7 +1548,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### po_update
 
-**Ringkasan:** Mengubah PO (header dan seluruh item diganti) selama belum ada STT/faktur aktif yang merujuknya dan tidak sedang menunggu persetujuan. Nomor PO dan status tetap. Pada PO Submitted, kenaikan grand total yang melampaui batas ApprovalRule ditolak (harus lewat persetujuan).
+**Ringkasan:** Mengubah PO (header dan seluruh item diganti) selama belum ada STT/faktur aktif yang merujuknya dan tidak sedang menunggu persetujuan. Nomor PO dan status tetap. Pada PO Submitted, kenaikan grand total yang melampaui batas ApprovalRule ditolak (harus lewat persetujuan). expectedDeliveryDate sebelum tanggal PO ditolak.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)

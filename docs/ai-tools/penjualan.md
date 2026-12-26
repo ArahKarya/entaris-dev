@@ -4126,7 +4126,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].description` | body | `string` | tidak |  |
 | `items[].deliveryOrderItemId` | body | `uuid` | tidak | From-DO line: skip stock-out (DO already did); COGS is the value of the DO movement. |
 | `items[].sourceMovementId` | body | `uuid` | tidak | the sales line for Phase 6 "loaded margin" reports. |
-| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (YYYY-MM-DD). |
+| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (YYYY-MM-DD); sebelum tanggal Invoice ditolak DATE_ORDER_INVALID. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `customerRefNo` | body | `string` | tidak | No. PO / Penawaran pelanggan |
 | `taxPct` | body | `number` | tidak | PPN % tingkat dokumen. |
@@ -4352,7 +4352,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID invoice. |
 | `notes` | body | `string` | tidak | Catatan. |
-| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (YYYY-MM-DD). |
+| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (YYYY-MM-DD); sebelum tanggal Invoice ditolak DATE_ORDER_INVALID. |
 | `terms` | body | `string` | tidak | Syarat pembayaran. |
 
 **Bisa dikosongkan** (argumen `kosongkan`, mis. `["notes"]`): `notes`, `dueDate`, `terms`
@@ -4457,7 +4457,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `expectedDelivery` | body | `string` | tidak | Tanggal rencana kirim. |
+| `expectedDelivery` | body | `string` | tidak | Tanggal rencana kirim; sebelum tanggal Sales Order ditolak. |
 | `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |
 | `customerRefNo` | body | `string` | tidak | No. PO / referensi pelanggan. |
 | `quotationId` | body | `string` | tidak | ID penawaran asal (opsional). |
@@ -4791,7 +4791,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### so_update
 
-**Ringkasan:** Mengubah Sales Order (penuh; baris diganti seluruhnya). Hanya SO berstatus Draft yang boleh diubah.
+**Ringkasan:** Mengubah Sales Order (penuh; baris diganti seluruhnya). Hanya SO berstatus Draft yang boleh diubah. expectedDelivery sebelum tanggal Sales Order ditolak.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)

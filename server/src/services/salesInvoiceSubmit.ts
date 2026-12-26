@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
+import { assertDateOrder } from '../utils/dateOrder';
 import { BusinessError } from '../utils/errors';
 import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBalance';
 import { assertPartySideLocked } from './ledger/partySides';
@@ -75,6 +76,7 @@ export async function submitSalesInvoiceInTx(
 ) {
   const parsedDate = new Date(body.date);
   if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
+  assertDateOrder('invoiceDue', body.date, body.dueDate);
   const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
 
   const party = await tx.party.findUnique({ where: { id: body.partyId } });

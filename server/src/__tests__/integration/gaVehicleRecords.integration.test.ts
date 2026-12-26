@@ -206,3 +206,30 @@ d('GET /ga/assets/:id', () => {
     });
   });
 });
+
+d('the period of an insurance policy (S14 #28)', () => {
+  const POLICY = { type: 'ALL_RISK', provider: 'Asuransi uji', startDate: '2026-01-01', endDate: '2027-01-01' };
+  const REFUSED = { status: 400, body: { code: 'DATE_ORDER_INVALID', error: 'Tanggal berakhir asuransi tidak boleh sebelum tanggal mulai.' } };
+
+  it('refuses an end before the start, on adding and on editing one of the two', async () => {
+    await inWorld(async (w) => {
+      expect(await send(w, 'post', 'insurances', { ...POLICY, endDate: '2025-01-01' })).toMatchObject(REFUSED);
+      const added = await send(w, 'post', 'insurances', POLICY);
+      expect(added.status, JSON.stringify(added.body)).toBe(201);
+      const iid = (added.body as { id: string }).id;
+      expect(await send(w, 'patch', 'insurances/:iid', { endDate: '2025-06-01' }, { iid })).toMatchObject(REFUSED);
+      expect((await send(w, 'patch', 'insurances/:iid', { endDate: '2026-06-01' }, { iid })).status).toBe(200);
+    });
+  });
+
+  it('leaves a policy stored the wrong way round editable', async () => {
+    await inWorld(async (w) => {
+      const old = await w.tx.gaVehicleInsurance.create({
+        data: { assetId: w.id, type: 'ALL_RISK', provider: 'Lama', startDate: new Date('2027-01-01'), endDate: new Date('2026-01-01'), createdById: w.user.userId },
+      });
+      const iid = old.id;
+      expect((await send(w, 'patch', 'insurances/:iid', { startDate: '2027-01-01', endDate: '2026-01-01', notes: 'x' }, { iid })).status).toBe(200);
+      expect(await send(w, 'patch', 'insurances/:iid', { startDate: '2028-01-01' }, { iid })).toMatchObject(REFUSED);
+    });
+  });
+});

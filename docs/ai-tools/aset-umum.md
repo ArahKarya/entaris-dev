@@ -1701,7 +1701,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `premium` | body | `number` | tidak | Premi (Rp). |
 | `coverageValue` | body | `number` | tidak | Nilai pertanggungan (Rp). |
 | `startDate` | body | `date` | ya | Tanggal awal (YYYY-MM-DD). |
-| `endDate` | body | `date` | ya | Tanggal akhir (YYYY-MM-DD). |
+| `endDate` | body | `date` | ya | Tanggal akhir (YYYY-MM-DD); sebelum tanggal awal ditolak DATE_ORDER_INVALID. |
 | `status` | body | `enum` | tidak | ACTIVE, EXPIRED, CANCELLED. |
 | `documentId` | body | `string` | tidak | ID dokumen polis (opsional). |
 | `notes` | body | `string` | tidak | Catatan bebas. |
@@ -3886,7 +3886,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `premium` | body | `number` | tidak |  |
 | `coverageValue` | body | `number` | tidak |  |
 | `startDate` | body | `date` | tidak | Tanggal awal (YYYY-MM-DD). |
-| `endDate` | body | `date` | tidak | Tanggal akhir (YYYY-MM-DD). |
+| `endDate` | body | `date` | tidak | Tanggal akhir (YYYY-MM-DD); sebelum tanggal awal ditolak DATE_ORDER_INVALID. |
 | `status` | body | enum: `ACTIVE`, `EXPIRED`, `CANCELLED` | tidak | Filter status dokumen. |
 | `documentId` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |

@@ -2503,10 +2503,11 @@
             "cash_book",
             "payment_account",
             "disposal_proceeds",
+            "stock_offset",
             "asset_acquisition_counter",
             "purchase_asset_line"
           ],
-          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap; stock_offset = akun lawan gerakan stok manual. Nilai lain ditolak 400."
         }
       ],
       "output": {
@@ -2555,10 +2556,11 @@
             "cash_book",
             "payment_account",
             "disposal_proceeds",
+            "stock_offset",
             "asset_acquisition_counter",
             "purchase_asset_line"
           ],
-          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap; stock_offset = akun lawan gerakan stok manual. Nilai lain ditolak 400."
         }
       ],
       "output": {
@@ -15685,7 +15687,7 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Tanggal akhir (YYYY-MM-DD)."
+          "description": "Tanggal akhir (YYYY-MM-DD); sebelum tanggal awal ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "status",
@@ -22784,7 +22786,7 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal akhir (YYYY-MM-DD)."
+          "description": "Tanggal akhir (YYYY-MM-DD); sebelum tanggal awal ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "status",
@@ -24250,7 +24252,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "UUID akun lawan jurnal. Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan."
+          "description": "UUID akun lawan jurnal (dari coa_flat rule=stock_offset). Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan."
         },
         {
           "name": "referenceType",
@@ -26644,7 +26646,7 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Jatuh tempo faktur."
+          "description": "Jatuh tempo faktur; sebelum tanggal Invoice ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "notes",
@@ -27311,7 +27313,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_order",
-      "desc": "Membuat Purchase Order baru (dokumen perencanaan). saveAs=draft menyimpan PO Draft; saveAs=submit (default) langsung mengajukan: PO menjadi Submitted, atau tetap Draft + permintaan persetujuan bila grand total mencapai batas ApprovalRule PurchaseOrder yang aktif. Nomor PO dibuat otomatis. partyId kosong = PO Umum.",
+      "desc": "Membuat Purchase Order baru (dokumen perencanaan). saveAs=draft menyimpan PO Draft; saveAs=submit (default) langsung mengajukan: PO menjadi Submitted, atau tetap Draft + permintaan persetujuan bila grand total mencapai batas ApprovalRule PurchaseOrder yang aktif. Nomor PO dibuat otomatis. partyId kosong = PO Umum. expectedDeliveryDate sebelum tanggal PO ditolak.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -27885,7 +27887,7 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Tanggal jatuh tempo (opsional)."
+          "description": "Tanggal jatuh tempo (opsional); sebelum tanggal Invoice ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "notes",
@@ -29143,7 +29145,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Tanggal rencana kirim."
+          "description": "Tanggal rencana kirim; sebelum tanggal Sales Order ditolak."
         },
         {
           "name": "partyId",
@@ -29875,7 +29877,7 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Tanggal jatuh tempo (YYYY-MM-DD)."
+          "description": "Tanggal jatuh tempo (YYYY-MM-DD); sebelum tanggal Invoice ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "notes",
@@ -34309,7 +34311,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "UUID akun lawan jurnal. Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan."
+          "description": "UUID akun lawan jurnal (dari coa_flat rule=stock_offset). Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan."
         },
         {
           "name": "referenceType",
@@ -36271,7 +36273,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_order",
-      "desc": "Mengubah PO (header dan seluruh item diganti) selama belum ada STT/faktur aktif yang merujuknya dan tidak sedang menunggu persetujuan. Nomor PO dan status tetap. Pada PO Submitted, kenaikan grand total yang melampaui batas ApprovalRule ditolak (harus lewat persetujuan).",
+      "desc": "Mengubah PO (header dan seluruh item diganti) selama belum ada STT/faktur aktif yang merujuknya dan tidak sedang menunggu persetujuan. Nomor PO dan status tetap. Pada PO Submitted, kenaikan grand total yang melampaui batas ApprovalRule ditolak (harus lewat persetujuan). expectedDeliveryDate sebelum tanggal PO ditolak.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -36501,7 +36503,7 @@
           "type": "date",
           "required": false,
           "nullable": true,
-          "description": "Tanggal jatuh tempo baru."
+          "description": "Tanggal jatuh tempo baru; sebelum tanggal Invoice ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "terms",
@@ -38215,7 +38217,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "sales_order",
-      "desc": "Mengubah Sales Order (penuh; baris diganti seluruhnya). Hanya SO berstatus Draft yang boleh diubah.",
+      "desc": "Mengubah Sales Order (penuh; baris diganti seluruhnya). Hanya SO berstatus Draft yang boleh diubah. expectedDelivery sebelum tanggal Sales Order ditolak.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -38419,7 +38421,7 @@
           "type": "date",
           "required": false,
           "nullable": true,
-          "description": "Tanggal jatuh tempo (YYYY-MM-DD)."
+          "description": "Tanggal jatuh tempo (YYYY-MM-DD); sebelum tanggal Invoice ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "terms",

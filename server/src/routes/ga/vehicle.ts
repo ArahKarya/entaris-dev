@@ -35,6 +35,7 @@ import { deleteVehicleTaxInTx, updateVehicleTaxInTx } from '../../services/gaVeh
 import { approveServiceRequestInTx, cancelServiceRequestInTx, rejectServiceRequestInTx } from '../../services/gaVehicleServiceRequest';
 import { approveTaxRequestInTx, cancelTaxRequestInTx, rejectTaxRequestInTx } from '../../services/gaVehicleTaxRequest';
 import { parseListPaging } from '../../utils/listQuery';
+import { assertDateOrder, sameDay } from '../../utils/dateOrder';
 import { handleGaError, validateGaBody } from './inputMessages';
 import { handleRouteError } from '../../utils/errors';
 
@@ -836,6 +837,7 @@ router.post('/assets/:id/insurances', async (req: AuthRequest, res) => {
   const input = validateGaBody(VehicleInsuranceSchema, req.body, res);
   if (!input) return;
   try {
+    assertDateOrder('insurancePeriod', input.startDate, input.endDate);
     const created = await prisma.gaVehicleInsurance.create({
       data: {
         assetId: String(req.params.id),
@@ -862,6 +864,12 @@ router.patch('/assets/:id/insurances/:iid', async (req, res) => {
   const input = validateGaBody(VehicleInsuranceUpdateSchema, req.body, res);
   if (!input) return;
   try {
+    const policy = await prisma.gaVehicleInsurance.findUnique({ where: { id: String(req.params.iid) }, select: { startDate: true, endDate: true } });
+    const start = input.startDate || policy?.startDate;
+    const end = input.endDate || policy?.endDate;
+    // A stored wrong order stays editable: only changed dates are judged.
+    const isUnchanged = !!policy && [start, end].every((day, i) => sameDay(day, [policy.startDate, policy.endDate][i]));
+    if (!isUnchanged) assertDateOrder('insurancePeriod', start, end);
     const data: Prisma.GaVehicleInsuranceUpdateInput = {};
     if (input.type) data.type = input.type;
     if (input.provider) data.provider = input.provider;
