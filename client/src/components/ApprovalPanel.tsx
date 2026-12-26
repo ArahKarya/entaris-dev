@@ -193,6 +193,12 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     qc.invalidateQueries({ queryKey: ['production-runs'] });
     qc.invalidateQueries({ queryKey: ['inventory-items'] });
     qc.invalidateQueries({ queryKey: ['stock-movements'] });
+    // Approving a sales return, a Surat Jalan or a closed remainder changes these pages too.
+    qc.invalidateQueries({ queryKey: ['sales-returns'] });
+    qc.invalidateQueries({ queryKey: ['sales-invoices'] });
+    qc.invalidateQueries({ queryKey: ['sales-invoice-detail'] });
+    qc.invalidateQueries({ queryKey: ['delivery-orders'] });
+    qc.invalidateQueries({ queryKey: ['delivery-orders-pending'] });
   };
 
   // After a one-press decision the next request moves up: its buttons wait after the list is read again.

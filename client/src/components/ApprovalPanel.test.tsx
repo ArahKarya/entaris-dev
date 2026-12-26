@@ -111,6 +111,21 @@ describe('ApprovalPanel decision buttons', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/own/withdraw', {}));
   });
 
+  it('58: a decision makes the sales return and Invoice pages read their lists again', async () => {
+    stubUser(decider);
+    get.mockImplementation(async (url: string) => ({ data: url === '/approvals/requests' ? [{ ...pending('ret', 'u-staff'), documentType: 'SalesReturn' }] : [] }));
+    post.mockReset();
+    post.mockResolvedValue({ data: {} });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    const keys = [['sales-returns', 'waiting'], ['sales-returns', 'list', {}], ['sales-invoices', 'list', {}], ['sales-invoice-detail', 'si-1'], ['delivery-orders', 'list', {}], ['delivery-orders-pending', 'p-1']];
+    keys.forEach((key) => qc.setQueryData(key, {}));
+    render(<QueryClientProvider client={qc}><ApprovalPanel /></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: /Setuju/ }));
+    await confirmApprove();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(keys.filter((key) => !qc.getQueryState(key)?.isInvalidated)).toEqual([]));
+  });
+
   it('taking back an AIRA request that already ran shows what the server says about it', async () => {
     stubUser(decider);
     renderPanel([{ ...pending('own', 'u-acc'), documentType: 'ai_tool:pay_record' }]);
