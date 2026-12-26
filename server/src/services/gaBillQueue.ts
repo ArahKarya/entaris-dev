@@ -262,6 +262,7 @@ export interface EamPayInput {
   creditAccountId?: string | null;
   partyId?: string | null;
   amount?: number | null;
+  confirmFinalAmount?: boolean;
   date?: string | null;
   dueDate?: string | null;
   notes?: string | null;

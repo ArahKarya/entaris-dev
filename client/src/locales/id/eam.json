@@ -1969,7 +1969,12 @@
       "pickCash": "(pilih kas/bank)",
       "payables": "Hutang Usaha (akun terpetakan)",
       "postJournal": "Posting Jurnal",
-      "createInvoice": "Buat Invoice"
+      "createInvoice": "Buat Invoice",
+      "billDueDate": "Jatuh tempo pajak: {{date}}",
+      "amountDiffers": "Nominal {{amount}} berbeda dari nilai tagihan {{billed}}, selisih {{difference}}. Tagihan akan selesai dengan nominal ini.",
+      "amountDiffersInstalments": "Untuk bayar bertahap, pilih Invoice Pembelian dengan nilai penuh, lalu catat tiap pembayarannya di menu Transaksi Kas & Bank.",
+      "confirmFinalAmount": "Ya, {{amount}} adalah nilai akhir tagihan ini",
+      "confirmFinalRequired": "Centang dulu bahwa nominal ini memang nilai akhirnya, atau isi nilai tagihannya."
     }
   },
   "shared": {

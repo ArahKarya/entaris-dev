@@ -7,7 +7,8 @@
  *   are refused and nothing is written;
  * - credit of a journal: an account mapped to CASH, by id (PAYMENT_ACCOUNT_RULE), a default included;
  * - the default expense account (6.41, 6.7) passes the same check;
- * - the payment date is required and a real calendar day (14.9).
+ * - the payment date is required and a real calendar day (14.9);
+ * - an amount other than the bill's needs a confirmation that it is the final one (14.116).
  * Every fixture lives in a rollback transaction. Fixture year 2541.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -23,6 +24,7 @@ import eamRouter from '../../routes/paymentRequestEam';
 import {
   ACCOUNT_CONTROL, ACCOUNT_GROUP, ACCOUNT_INACTIVE, ACCOUNT_NOT_FOUND, ACCOUNT_ROLE_REQUIRED, ACCOUNT_ROOT_TYPE,
 } from '../../services/ledger/accountGuard';
+import { GA_BILL_AMOUNT_DIFFERS } from '../../services/gaBillGuard';
 import { systemAccounts } from '../../services/systemAccounts';
 import { ACCOUNT_MAPPING_MISSING, type SystemAccountRole } from '../../types/systemAccounts';
 import { translateMessage } from '../../i18n/translateMessage';
@@ -274,6 +276,49 @@ d('EAM bill payment date (14.9)', () => {
   it('still posts a service journal without a date: it is always on the date of the service log', async () => {
     await inWorld(async (_tx, w) => {
       const res = await pay(w, 'SERVICE_LOG', 'JOURNAL', { creditAccountId: w.accounts.cash.id, date: undefined });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+    });
+  }, 60_000);
+});
+
+d('EAM bill paid with another amount than the bill (14.116)', () => {
+  const REFUSAL = 'Nominal Rp 400.000 berbeda dari nilai tagihan Rp 1.000.000. Tagihan akan selesai dengan nominal itu dan selisih Rp 600.000 tidak ditagih lagi. '
+    + 'Konfirmasi dulu bahwa ini memang nilai akhirnya. Untuk bayar bertahap, pakai metode Invoice Pembelian dengan nilai penuh, lalu catat tiap pembayarannya di menu Transaksi Kas & Bank.';
+
+  it('refuses it on every path without the confirmation, writes nothing, and says why in both languages', async () => {
+    await inWorld(async (tx, w) => {
+      const before = await written(tx);
+      for (const [kind, method] of PATHS) {
+        for (const extra of [{}, { confirmFinalAmount: false }]) {
+          const res = await pay(w, kind, method, { creditAccountId: method === 'JOURNAL' ? w.accounts.cash.id : null, amount: 400_000, ...extra });
+          expect([res.status, res.body.code, res.body.error], `${kind} ${method}`).toEqual([409, GA_BILL_AMOUNT_DIFFERS, REFUSAL]);
+        }
+        const more = await pay(w, kind, method, { creditAccountId: method === 'JOURNAL' ? w.accounts.cash.id : null, amount: AMOUNT + 0.5 });
+        expect(more.body.code).toBe(GA_BILL_AMOUNT_DIFFERS);
+        expect(more.body.error).toContain('selisih lebih Rp 0,5');
+        expect(translateMessage(more.body.error, 'en')).toMatch(/^The amount of Rp /);
+      }
+      expect(translateMessage(REFUSAL, 'en')).toBe('The amount of Rp 400.000 differs from the bill of Rp 1.000.000. The bill will be settled with that amount and the difference of Rp 600.000 is no longer billed. '
+        + 'Confirm first that this is really the final amount. For payments in parts, use the purchase Invoice method with the full amount, then record each payment in Payments.');
+      expect(await written(tx)).toEqual(before);
+    });
+  }, 120_000);
+
+  it.each(PATHS)('%s by %s posts the confirmed amount, and the bill amount without a confirmation', async (kind, method) => {
+    for (const [amount, extra] of [[400_000, { amount: 400_000, confirmFinalAmount: true }], [AMOUNT, { amount: AMOUNT }]] as const) {
+      await inWorld(async (tx, w) => {
+        const res = await pay(w, kind, method, { creditAccountId: method === 'JOURNAL' ? w.accounts.cash.id : null, ...extra });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        const items = await tx.journalItem.findMany({ where: { journalEntryId: res.body.data.journalEntryId } });
+        expect(items.reduce((sum, i) => sum + Number(i.debit), 0)).toBe(amount);
+      });
+    }
+  }, 120_000);
+
+  it('a bill without an amount takes the one that is typed', async () => {
+    await inWorld(async (tx, w) => {
+      await tx.gaVehicleTax.update({ where: { id: w.bills.VEHICLE_TAX }, data: { amount: null } });
+      const res = await pay(w, 'VEHICLE_TAX', 'JOURNAL', { creditAccountId: w.accounts.cash.id, amount: 400_000 });
       expect(res.status, JSON.stringify(res.body)).toBe(200);
     });
   }, 60_000);

@@ -742,6 +742,10 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Minimal satu split pembayaran harus akun Kas & Bank.": "At least one payment split must be a Cash & Bank account.",
   "Akun pembayaran harus salah satu split akun Kas & Bank.": "The payment account must be one of the Cash & Bank splits.",
   // GA vehicle (E7-R6): GA_VEHICLE_RULE
+  // EAM bills: billAmountOf in services/gaBillGuard.ts
+  "Nominal {0} berbeda dari nilai tagihan {1}. Tagihan akan selesai dengan nominal itu dan {2}. Konfirmasi dulu bahwa ini memang nilai akhirnya. Untuk bayar bertahap, pakai metode Invoice Pembelian dengan nilai penuh, lalu catat tiap pembayarannya di menu Transaksi Kas & Bank.": "The amount of {0} differs from the bill of {1}. The bill will be settled with that amount and {2}. Confirm first that this is really the final amount. For payments in parts, use the purchase Invoice method with the full amount, then record each payment in Payments.",
+  "selisih {0} tidak ditagih lagi": "the difference of {0} is no longer billed",
+  "selisih lebih {0} ikut dibebankan": "the extra {0} is booked as expense too",
   // EAM bills: BILL_EXPENSE_RULE in services/gaFinance.ts
   "Akun beban": "Expense account",
   "Akun beban kendaraan": "Vehicle expense account",

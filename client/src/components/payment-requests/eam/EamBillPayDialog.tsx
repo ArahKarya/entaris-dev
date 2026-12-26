@@ -7,7 +7,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
-import { formatRupiah } from '@/lib/format';
+import { formatDate, formatRupiah, toCents } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -21,6 +21,7 @@ import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { JournalPreview } from '@/components/fixed-assets/JournalPreview';
 import { apiError } from '@/components/fixed-assets/errors';
 import { PR_ENDPOINT } from '../payment-request';
+import { FinalAmountConfirm } from './FinalAmountConfirm';
 import { KIND_META, type GaBill } from './eam-bills';
 import { useTranslation } from 'react-i18next';
 import { todayLocal } from '@/lib/date';
@@ -46,6 +47,9 @@ const METHODS: readonly Method[] = ['JOURNAL', 'PURCHASE_INVOICE'];
 
 const toIsoDay = (d: string | null) => (d ? String(d).split('T')[0] : todayLocal());
 
+/** A service bill is of the day of the service; the date of a tax is its due date, not the day it is paid. */
+const defaultPaymentDate = (bill: GaBill): string => (bill.kind === 'SERVICE_LOG' ? toIsoDay(bill.date) : todayLocal());
+
 export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogProps) {
   const { t } = useTranslation('eam');
   const open = bill !== null;
@@ -54,6 +58,8 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
   const [creditAccountId, setCreditAccountId] = useState('');
   const [partyId, setPartyId] = useState('');
   const [amount, setAmount] = useState<number | ''>('');
+  /** The amount that was confirmed as final; typing another one asks again. */
+  const [confirmedAmount, setConfirmedAmount] = useState<number | null>(null);
   const [date, setDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [notes, setNotes] = useState('');
@@ -66,7 +72,8 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
       setCreditAccountId('');
       setPartyId('');
       setAmount(bill.amount || '');
-      setDate(toIsoDay(bill.date));
+      setConfirmedAmount(null);
+      setDate(defaultPaymentDate(bill));
       setDueDate('');
       setNotes('');
       setError('');
@@ -131,6 +138,10 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expenseAccounts, cashAccounts]);
 
+  const billed = Number(bill?.amount) || 0;
+  const amountDiffers = billed > 0 && amount !== '' && toCents(Number(amount)) !== toCents(billed);
+  const amountConfirmed = amountDiffers && confirmedAmount === amount;
+
   const { key: idempotencyKey } = useIdempotencyKey(bill ? `${bill.kind}:${bill.id}` : null);
   const mutation = useMutation({
     mutationFn: () =>
@@ -140,6 +151,7 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
         creditAccountId: method === 'JOURNAL' ? creditAccountId || null : null,
         partyId: method === 'PURCHASE_INVOICE' ? partyId || null : null,
         amount: amount === '' ? null : Number(amount),
+        ...(amountConfirmed && { confirmFinalAmount: true }),
         date: date || null,
         dueDate: method === 'PURCHASE_INVOICE' ? dueDate || null : null,
         notes: notes || null,
@@ -157,6 +169,7 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
     if (method === 'JOURNAL' && !creditAccountId) return setError(t('eamBills.pay.cashRequired'));
     if (method === 'PURCHASE_INVOICE' && !partyId) return setError(t('eamBills.pay.supplierRequired'));
     if (!amount || Number(amount) <= 0) return setError(t('eamBills.pay.amountRequired'));
+    if (amountDiffers && !amountConfirmed) return setError(t('eamBills.pay.confirmFinalRequired'));
     if (!date) return setError(t('eamBills.pay.dateRequired'));
     mutation.mutate();
   };
@@ -187,6 +200,9 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
                   {t('eamBills.pay.requestedAmount')} <span className="num font-medium text-foreground">{formatRupiah(bill.amount)}</span>
                   {bill.notes ? ` · ${bill.notes}` : ''}
                 </p>
+                {bill.kind === 'VEHICLE_TAX' && bill.date && (
+                  <p className="mt-1 text-xs text-muted-foreground">{t('eamBills.pay.billDueDate', { date: formatDate(bill.date) })}</p>
+                )}
                 {bill.items && bill.items.length > 0 && (
                   <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
                     {bill.items.map((i, idx) => (
@@ -246,6 +262,18 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
                 </Field>
               </div>
               {vehicleJournal && <p className="-mt-2 text-xs text-muted-foreground">{t('eamBills.pay.vehicleJournalFixed')}</p>}
+
+              {amountDiffers && (
+                <FinalAmountConfirm
+                  amount={Number(amount)}
+                  billed={billed}
+                  checked={amountConfirmed}
+                  onChange={(checked) => {
+                    setConfirmedAmount(checked ? Number(amount) : null);
+                    setError('');
+                  }}
+                />
+              )}
 
               <AccountPicker
                 label={t('eamBills.pay.expenseAccount')}

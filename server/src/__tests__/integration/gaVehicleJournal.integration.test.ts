@@ -275,7 +275,7 @@ d('GA vehicle service journal (E7-R6)', () => {
       const w = await world(tx);
       const supplier = await tx.party.create({ data: { name: `IT-${YEAR} Bengkel ${tag()}`, partyType: 'Supplier', isActive: true } });
       const log = await serviceLog(tx, w, 500_000);
-      const { status, body } = await billQueuePay(w.finance, log.id, { method: 'PURCHASE_INVOICE', date: DAY, accountId: w.expense.id, partyId: supplier.id, amount: 5_000_000 });
+      const { status, body } = await billQueuePay(w.finance, log.id, { method: 'PURCHASE_INVOICE', date: DAY, accountId: w.expense.id, partyId: supplier.id, amount: 5_000_000, confirmFinalAmount: true });
       expect(status, JSON.stringify(body)).toBe(200);
       const invoice = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: body.data.purchaseInvoiceId } });
       expect(postedFacts('eambill_pay', {}, status, JSON.parse(JSON.stringify(body))).amount).toBe(invoice.grandTotal.toFixed(2));

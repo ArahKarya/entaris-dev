@@ -11,7 +11,7 @@ import { lockAccounts } from './coa/accountStructure';
 import { PAYMENT_ACCOUNT_RULE, PURCHASE_LINE_RULE, assertPostableAccount, type PostableRule } from './ledger/accountGuard';
 import { voidJournalInTx } from '../utils/journalCancel';
 import type { CancelTrail } from '../utils/cancelClaim';
-import { assertTaxNotPaidManually, isBillLinked } from './gaBillGuard';
+import { assertTaxNotPaidManually, billAmountOf, isBillLinked } from './gaBillGuard';
 import { lockServiceLog } from './gaVehicleServiceJournal';
 import { cancelPurchaseInvoiceInTx } from './invoiceCancellation';
 
@@ -44,6 +44,8 @@ export interface PayGaBillArgs {
   partyId?: string | null;
   /** Override nominal (default ambil dari dokumen GA). */
   amount?: number | null;
+  /** The amount differs from the bill on purpose: it is what the bill finally cost (billAmountOf). */
+  confirmFinalAmount?: boolean;
   /** Payment date, required (billDayOf): a missing one was once posted on the document's own date. */
   date?: string | null;
   dueDate?: string | null;
@@ -369,7 +371,7 @@ export async function payVehicleTaxInTx(tx: Tx, args: PayGaBillArgs) {
   }
   assertTaxNotPaidManually(tax); // its expense is in the GL already
 
-  const amount = Number(args.amount ?? tax.amount ?? 0);
+  const amount = billAmountOf(args.amount, tax.amount?.toString() ?? 0, args.confirmFinalAmount);
   if (!(amount > 0)) throw new BusinessError('Nominal pajak harus lebih besar dari 0.');
 
   const date = paymentDateOf(args);
@@ -472,7 +474,7 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
   }
   if (!args.partyId) throw new BusinessError('Supplier/bengkel wajib dipilih untuk jalur Invoice Pembelian.');
 
-  const amount = Number(args.amount ?? log.biaya ?? 0);
+  const amount = billAmountOf(args.amount, log.biaya?.toString() ?? 0, args.confirmFinalAmount);
   if (!(amount > 0)) throw new BusinessError('Biaya service harus lebih besar dari 0.');
 
   const date = paymentDateOf(args);
@@ -554,7 +556,7 @@ export async function payMaterialRequestInTx(tx: Tx, args: PayGaBillArgs) {
     (s, it) => s.plus(new Decimal(it.unitPrice.toString()).times(it.quantity.toString())),
     new Decimal(0),
   );
-  const amount = Number(args.amount ?? itemsTotal.toNumber());
+  const amount = billAmountOf(args.amount, itemsTotal, args.confirmFinalAmount);
   if (!(amount > 0)) {
     throw new BusinessError('Total nilai MR harus lebih besar dari 0. Lengkapi harga satuan di item MR dulu.');
   }
