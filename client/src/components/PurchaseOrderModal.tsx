@@ -239,9 +239,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
   const validate = (): Errors => {
     const e: Errors = {};
     if (!date) e.date = t('poForm.errors.date');
-    // An old PO that was saved this way can still be changed on its other fields.
-    const datesUntouched = isEdit && date === dayPart(source?.date) && expectedDeliveryDate === dayPart(source?.expectedDeliveryDate);
-    if (isBefore(expectedDeliveryDate, date) && !datesUntouched) e.expectedDelivery = t('poForm.errors.deliveryBeforeDate');
+    if (isBefore(expectedDeliveryDate, date)) e.expectedDelivery = t('poForm.errors.deliveryBeforeDate');
     if (!isUmum && !partyId) e.partyId = t('poForm.errors.supplier');
     if (termSel === 'custom' && !(paymentTermDays != null && Number.isInteger(paymentTermDays) && paymentTermDays >= 0 && paymentTermDays <= 365)) {
       e.term = t('poForm.errors.term');
