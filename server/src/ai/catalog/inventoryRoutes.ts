@@ -29,7 +29,7 @@ export interface RouteRecord {
   guards: Guard[];
   /** pemeriksaan izin di dalam body handler (can/hasCap/needsApproval/...) */
   inline: string[];
-  /** skema Zod untuk req.body (validateBody / .parse / .safeParse) */
+  /** skema Zod untuk req.body (validateBody, validateGaBody / .parse / .safeParse) */
   bodySchemas: string[];
   /** skema Zod untuk req.query */
   querySchemas: string[];
@@ -160,7 +160,7 @@ function handlerFacts(handlers: ts.Expression[], info: FileInfo) {
   for (const h of handlers) {
     const text = h.getText(info.sf);
     for (const m of text.matchAll(INLINE_RE)) inline.add(`${m[1]}(${m[2].replace(/\s+/g, ' ').trim()})`);
-    for (const m of text.matchAll(/validateBody\(\s*(\w+)(?:\.partial\(\))?\s*,/g)) bodySchemas.add(m[1]);
+    for (const m of text.matchAll(/validate(?:Ga)?Body\(\s*(\w+)(?:\.partial\(\))?\s*,/g)) bodySchemas.add(m[1]);
     for (const m of text.matchAll(/\b(\w+)\.(?:safe)?[pP]arse\(\s*req\.body/g)) bodySchemas.add(m[1]);
     for (const m of text.matchAll(/\b(\w+)\.(?:safe)?[pP]arse\(\s*req\.query/g)) querySchemas.add(m[1]);
     for (const m of text.matchAll(/req\.params\.(\w+)/g)) paramKeys.add(m[1]);

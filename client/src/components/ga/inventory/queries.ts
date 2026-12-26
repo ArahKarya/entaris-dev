@@ -32,6 +32,20 @@ export function useGaItemOptions(enabled: boolean) {
   });
 }
 
+export interface GaItemStock {
+  quantity: number;
+  location: { id: string; code: string; name: string } | null;
+}
+
+/** System stock of one item per location (movement and opname forms). */
+export function useGaItemStocks(itemId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [GA_INVENTORY_KEY, 'item-stocks', itemId],
+    queryFn: async () => (await api.get<{ stocks: GaItemStock[] }>(`${ITEMS_ENDPOINT}/${itemId}`)).data.stocks,
+    enabled: enabled && !!itemId,
+  });
+}
+
 /** Refreshes every GA inventory list, KPI and dashboard after a write. */
 export function useInvalidateGaInventory() {
   const queryClient = useQueryClient();

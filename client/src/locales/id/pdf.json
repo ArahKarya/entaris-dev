@@ -613,7 +613,8 @@
     "statusUpper": "STATUS",
     "noChecklist": "Checklist tidak tersedia untuk inspeksi ini.",
     "noNotes": "Tidak ada catatan tambahan.",
-    "photos": "Foto Bukti ({{count}})"
+    "photos": "Foto Bukti ({{count}})",
+    "checked": "{{filled}}/{{total}} diperiksa"
   },
   "vehicle": {
     "docTitle": "Report Kendaraan {{code}}",
@@ -720,7 +721,8 @@
     "remainingKm": ", sisa {{km}} km",
     "oilDue": ". Sudah jatuh tempo.",
     "noOilLog": "belum ada log.",
-    "activeTires": "Ban Terpasang ({{count}})"
+    "activeTires": "Ban Terpasang ({{count}})",
+    "noDocData": "Belum ada data dokumen"
   },
   "export": {
     "failed": "Gagal mengekspor data. Coba lagi."

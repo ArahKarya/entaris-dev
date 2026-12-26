@@ -182,7 +182,9 @@
       "cost": "Biaya (Rp)",
       "range": "Rentang diuji",
       "rangePlaceholder": "Mis. 0–3000 kg",
-      "deviation": "Deviasi"
+      "deviation": "Deviasi",
+      "editTitle": "Edit log kalibrasi",
+      "updated": "Log kalibrasi diperbarui."
     },
     "rentalForm": {
       "partyRequired": "Nama pihak wajib diisi.",
@@ -204,7 +206,9 @@
       "amount": "Nilai sewa (Rp)",
       "period": "Periode bayar",
       "start": "Tanggal mulai",
-      "end": "Tanggal akhir"
+      "end": "Tanggal akhir",
+      "editTitle": "Edit kontrak sewa",
+      "updated": "Kontrak sewa diperbarui."
     },
     "eamPicker": {
       "noAccess": "Butuh akses modul Aset EAM untuk memilih.",
@@ -245,7 +249,55 @@
       "emptyDescription": "Daftarkan aset fisik perusahaan (kendaraan, gedung, peralatan, perangkat IT) beserta foto dan QR-nya.",
       "addFirst": "Tambah aset pertama",
       "deleteTitle": "Hapus aset?",
-      "deleteDescription": "Hapus aset {{code}} · {{name}}? Foto dan QR-nya ikut terhapus. Tindakan ini tidak dapat dibatalkan."
+      "deleteDescription": "Hapus aset {{code}} · {{name}}? QR dan seluruh riwayatnya ikut terhapus. Tindakan ini tidak dapat dibatalkan."
+    },
+    "linked": {
+      "vehicleServiceLogs_one": "{{n}} log servis",
+      "vehicleServiceLogs_other": "{{n}} log servis",
+      "vehicleServiceRequests_one": "{{n}} pengajuan servis",
+      "vehicleServiceRequests_other": "{{n}} pengajuan servis",
+      "vehicleTaxes_one": "{{n}} data pajak/STNK/KIR",
+      "vehicleTaxes_other": "{{n}} data pajak/STNK/KIR",
+      "vehicleTaxRequests_one": "{{n}} pengajuan pajak",
+      "vehicleTaxRequests_other": "{{n}} pengajuan pajak",
+      "vehicleInsurances_one": "{{n}} data asuransi",
+      "vehicleInsurances_other": "{{n}} data asuransi",
+      "vehicleFuelLogs_one": "{{n}} log BBM",
+      "vehicleFuelLogs_other": "{{n}} log BBM",
+      "vehicleInspections_one": "{{n}} inspeksi",
+      "vehicleInspections_other": "{{n}} inspeksi",
+      "vehicleIncidents_one": "{{n}} insiden",
+      "vehicleIncidents_other": "{{n}} insiden",
+      "vehicleTires_one": "{{n}} data ban",
+      "vehicleTires_other": "{{n}} data ban",
+      "vehicleOilLogs_one": "{{n}} log oli",
+      "vehicleOilLogs_other": "{{n}} log oli",
+      "buildingRentals_one": "{{n}} kontrak sewa",
+      "buildingRentals_other": "{{n}} kontrak sewa",
+      "calibrationLogs_one": "{{n}} log kalibrasi",
+      "calibrationLogs_other": "{{n}} log kalibrasi",
+      "workOrders_one": "{{n}} work order",
+      "workOrders_other": "{{n}} work order",
+      "maintenanceSchedules_one": "{{n}} jadwal pemeliharaan",
+      "maintenanceSchedules_other": "{{n}} jadwal pemeliharaan",
+      "photos_one": "{{n}} foto",
+      "photos_other": "{{n}} foto",
+      "documents_one": "{{n}} dokumen",
+      "documents_other": "{{n}} dokumen",
+      "materialRequests_one": "{{n}} permintaan barang",
+      "materialRequests_other": "{{n}} permintaan barang",
+      "loading": "Memeriksa catatan yang terkait…",
+      "unknown": "Jumlah catatan terkait tidak bisa dimuat. Seluruh riwayat aset ini ikut terhapus.",
+      "deletedTitle": "Ikut terhapus:",
+      "kept": "Tetap ada, tetapi tidak lagi terkait aset: {{list}}.",
+      "retireHint": "Bila aset hanya berhenti dipakai, ubah statusnya menjadi Dihentikan lewat Edit. Riwayatnya tetap tersimpan.",
+      "fixedAsset": "aset tetap {{code}}"
+    },
+    "addLink": {
+      "vehicle": "Tambah Kendaraan",
+      "building": "Tambah Gedung",
+      "equipment": "Tambah Peralatan",
+      "hint": "Membuka formulir aset baru di Daftar Aset. Pilih kategori yang sesuai."
     }
   },
   "master": {
@@ -397,7 +449,7 @@
     },
     "upload": {
       "noId": "Dokumen dibuat tetapi ID tidak diterima.",
-      "uploadFailed": "Dokumen dibuat tetapi file gagal diunggah. Buka dokumen dan unggah ulang filenya.",
+      "uploadFailed": "Dokumen sudah dibuat, tetapi filenya gagal diunggah. Klik Unggah untuk mengulang; dokumennya tidak dibuat dua kali.",
       "saved": "Dokumen dan file diunggah.",
       "saveFailed": "Gagal menyimpan dokumen.",
       "tooLarge": "Ukuran file melebihi 20 MB.",
@@ -716,7 +768,10 @@
       "notUsed": "Tidak dipakai tipe ini",
       "locationPlaceholder": "Pilih lokasi…",
       "sectionRemarks": "Keterangan",
-      "reference": "No. referensi"
+      "reference": "No. referensi",
+      "available": "Stok sistem: {{qty}} {{uom}}",
+      "overStock": "Stok di lokasi ini hanya {{qty}} {{uom}}.",
+      "sameLocation": "Pilih lokasi tujuan yang berbeda dari lokasi asal."
     },
     "movements": {
       "type": "Tipe",
@@ -788,7 +843,7 @@
       "dueFilter": {
         "attention": "Perlu tindakan",
         "overdue": "Lewat jatuh tempo",
-        "dueSoon": "Segera jatuh tempo (30 hari)"
+        "dueSoon": "Segera jatuh tempo (30 hari, inspeksi 7 hari)"
       },
       "columns": {
         "vehicle": "Kendaraan",
@@ -892,7 +947,11 @@
       "removePhoto": "Batalkan foto {{name}}",
       "photoAfterSave": "Foto diunggah setelah inspeksi disimpan.",
       "photoPick": "Foto bukti {{name}} (opsional, maks 5 MB)",
-      "overall": "Hasil keseluruhan:"
+      "overall": "Hasil keseluruhan:",
+      "incompleteTitle": "Inspeksi belum lengkap",
+      "incompleteText": "Baru {{filled}} dari {{total}} titik yang diperiksa. Titik lainnya tersimpan sebagai belum diperiksa. Simpan sekarang?",
+      "saveIncomplete": "Simpan apa adanya",
+      "continueChecking": "Lanjut memeriksa"
     },
     "field": {
       "date": "Tanggal",
@@ -1008,7 +1067,12 @@
       "premium": "Premi (Rp)",
       "coverage": "Nilai pertanggungan (Rp)",
       "startDate": "Tanggal mulai",
-      "endDate": "Tanggal berakhir"
+      "endDate": "Tanggal berakhir",
+      "uploadFailedKept": "Datanya sudah tersimpan, tetapi dokumennya gagal diunggah: {{reason}} Klik Simpan untuk mengulang unggahan."
+    },
+    "taxDuplicate": {
+      "title": "Pajak yang sama sudah ada",
+      "confirm": "Ya, ini tagihan lain"
     }
   },
   "fleetReport": {
@@ -1059,7 +1123,8 @@
       "remainingKm": "(sisa {{km}} km)",
       "mountedTires": "Ban Terpasang ({{count}})",
       "noTires": "Belum ada data ban terpasang",
-      "mountedOn": "pasang {{date}}"
+      "mountedOn": "pasang {{date}}",
+      "noDocData": "Belum ada data dokumen"
     },
     "category": {
       "service": "Servis & perawatan",
@@ -1166,7 +1231,8 @@
       "emptyTitle": "Belum ada kendaraan",
       "emptyDescription": "Kendaraan dengan data kendaraan terisi akan muncul di sini.",
       "footerTotal_one": "Total {{n}} kendaraan",
-      "footerTotal_other": "Total {{n}} kendaraan"
+      "footerTotal_other": "Total {{n}} kendaraan",
+      "noDocData": "Belum ada data dokumen"
     },
     "cost": {
       "service": "Servis",
@@ -1563,7 +1629,13 @@
       "city": "Kota / kabupaten",
       "province": "Provinsi",
       "postalCode": "Kode pos"
-    }
+    },
+    "editRental": "Edit kontrak",
+    "deleteRental": "Hapus kontrak",
+    "deleteTitle": "Hapus kontrak sewa?",
+    "deleteDescription": "Hapus kontrak sewa dengan {{name}}? Pakai ini untuk kontrak yang salah dicatat; kontrak yang selesai cukup diakhiri. Tindakan ini tidak dapat dibatalkan.",
+    "rentalDeleted": "Kontrak sewa dihapus.",
+    "rentalDeleteFailed": "Gagal menghapus kontrak sewa."
   },
   "equipment": {
     "lab": "Lembaga",
@@ -1605,7 +1677,12 @@
       "interval": "Interval kalibrasi (bulan)",
       "lastCalibrated": "Terakhir dikalibrasi",
       "lastCalibratedHint": "Jatuh tempo = tanggal ini + interval. Bila ada log kalibrasi yang sama atau lebih baru, tanggal dan masa berlaku log itu yang dipakai."
-    }
+    },
+    "logActionsFor": "Aksi untuk kalibrasi {{date}}",
+    "deleteTitle": "Hapus log kalibrasi?",
+    "deleteDescription": "Hapus log kalibrasi {{date}} (sertifikat {{cert}})? Status dan jatuh tempo kalibrasi mengikuti log terbaru yang tersisa. Tindakan ini tidak dapat dibatalkan.",
+    "logDeleted": "Log kalibrasi dihapus.",
+    "logDeleteFailed": "Gagal menghapus log kalibrasi."
   },
   "gaDashboard": {
     "viewAll": "Lihat semua",
@@ -1829,7 +1906,7 @@
         "SERVICE": "Servis",
         "TAX": "Pajak / STNK / KIR"
       },
-      "approvedWo": "Pengajuan disetujui; work order dibuat.",
+      "approvedWo": "Pengajuan disetujui. Work order {{code}} dibuat.",
       "approved": "Pengajuan disetujui.",
       "approveFailed": "Gagal menyetujui pengajuan.",
       "rejected": "Pengajuan ditolak.",
@@ -1871,7 +1948,9 @@
       "reject": "Tolak",
       "rejectReason": "Alasan penolakan",
       "cancelTitle": "Batalkan pengajuan?",
-      "back": "Kembali"
+      "back": "Kembali",
+      "openWo": "Buka work order {{code}}",
+      "openWoShort": "Buka work order"
     }
   },
   "eamBills": {
@@ -2199,7 +2278,7 @@
       "itemLabel": "pengisian",
       "empty": "Belum ada log BBM",
       "deleteTitle": "Hapus Log BBM",
-      "deleteConfirm": "Hapus log BBM \"{{name}}\"?"
+      "deleteConfirm": "Hapus log BBM \"{{name}}\"? Bila odometer kendaraan berasal dari catatan ini, nilainya kembali ke catatan tertinggi yang tersisa."
     },
     "incidents": {
       "event": "Kejadian",
@@ -2276,7 +2355,9 @@
       "emptyTitle": "Belum ada data inspeksi",
       "emptyDescription": "Inspeksi berkala menjaga kendaraan tetap laik jalan.",
       "deleteTitle": "Hapus Data Inspeksi",
-      "deleteConfirm": "Hapus data inspeksi \"{{name}}\"?"
+      "deleteConfirm": "Hapus data inspeksi \"{{name}}\"? Bila odometer kendaraan berasal dari catatan ini, nilainya kembali ke catatan tertinggi yang tersisa.",
+      "checked": "{{filled}}/{{total}} diperiksa",
+      "checkedLegacy": "{{filled}} titik diperiksa"
     },
     "overview": {
       "driverUpdated": "Driver kendaraan diperbarui.",
@@ -2365,9 +2446,11 @@
       "requestsItem": "pengajuan",
       "requestsEmpty": "Belum ada pengajuan servis",
       "deleteTitle": "Hapus Service Log",
-      "deleteConfirm": "Hapus service log \"{{name}}\"?",
+      "deleteConfirm": "Hapus service log \"{{name}}\"? Bila odometer kendaraan berasal dari catatan ini, nilainya kembali ke catatan tertinggi yang tersisa.",
       "rejectTitle": "Tolak Pengajuan Servis",
-      "rejectReason": "Alasan penolakan"
+      "rejectReason": "Alasan penolakan",
+      "approvedWo": "Pengajuan disetujui. Work order {{code}} dibuat.",
+      "openWo": "Buka work order"
     },
     "tax": {
       "viewDocument": "Lihat dokumen",
@@ -2451,7 +2534,7 @@
       "deleteTireTitle": "Hapus Data Ban",
       "deleteTireConfirm": "Hapus data ban \"{{name}}\"?",
       "deleteOilTitle": "Hapus Log Oli",
-      "deleteOilConfirm": "Hapus log ganti oli \"{{name}}\"?",
+      "deleteOilConfirm": "Hapus log ganti oli \"{{name}}\"? Bila odometer kendaraan berasal dari catatan ini, nilainya kembali ke catatan tertinggi yang tersisa.",
       "slot": {
         "frontLeft": "Depan kiri",
         "frontRight": "Depan kanan",

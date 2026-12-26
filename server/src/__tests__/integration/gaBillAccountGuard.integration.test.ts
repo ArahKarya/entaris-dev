@@ -299,7 +299,7 @@ d('EAM bill paid with another amount than the bill (14.116)', () => {
         expect(translateMessage(more.body.error, 'en')).toMatch(/^The amount of Rp /);
       }
       expect(translateMessage(REFUSAL, 'en')).toBe('The amount of Rp 400.000 differs from the bill of Rp 1.000.000. The bill will be settled with that amount and the difference of Rp 600.000 is no longer billed. '
-        + 'Confirm first that this is really the final amount. For payments in parts, use the purchase Invoice method with the full amount, then record each payment in Payments.');
+        + 'Confirm first that this is really the final amount. For payments in parts, use the purchase Invoice method with the full amount, then record each payment in Cash & bank transactions.');
       expect(await written(tx)).toEqual(before);
     });
   }, 120_000);

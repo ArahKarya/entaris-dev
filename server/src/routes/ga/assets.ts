@@ -11,8 +11,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { parseCategoryKind, resolveCategoryIds } from '../../services/gaCategoryKind';
 import { AuthRequest } from '../../middleware/auth';
-import { validateBody } from '../../utils/validate';
-import { handleRouteError } from '../../utils/errors';
+import { BusinessError } from '../../utils/errors';
+import { handleGaError, validateGaBody } from './inputMessages';
 import { parseSort } from '../../utils/listQuery';
 import { buildAssetUpdateData } from '../../services/gaAssetUpdate';
 import { deleteGaAssetsInTx } from '../../services/gaBillGuard';
@@ -238,7 +238,7 @@ router.get('/', async (req: AuthRequest, res) => {
     }
     return res.json(data);
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/assets', 'Gagal mengambil data aset.');
+    return handleGaError(res, error, 'GET /ga/assets', 'Gagal mengambil data aset.');
   }
 });
 
@@ -256,9 +256,17 @@ router.get('/_next-code', async (req: AuthRequest, res) => {
     const code = await prisma.$transaction((tx) => nextAssetCodeInTx(tx, prefix));
     return res.json({ code });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/assets/_next-code', 'Gagal generate kode.');
+    return handleGaError(res, error, 'GET /ga/assets/_next-code', 'Gagal generate kode.');
   }
 });
+
+/** What a delete takes along or, for documents and material requests, leaves without an asset (14.66). */
+const LINKED_RECORDS = {
+  photos: true, documents: true, materialRequests: true, workOrders: true, maintenanceSchedules: true,
+  vehicleServiceLogs: true, vehicleServiceRequests: true, vehicleTaxes: true, vehicleTaxRequests: true, vehicleInsurances: true,
+  vehicleFuelLogs: true, vehicleInspections: true, vehicleIncidents: true, vehicleTires: true, vehicleOilLogs: true,
+  buildingRentals: true, calibrationLogs: true,
+} as const;
 
 // Detail
 router.get('/:id', async (req, res) => {
@@ -272,6 +280,7 @@ router.get('/:id', async (req, res) => {
         qr: true,
         photos: { orderBy: { orderIdx: 'asc' } },
         fixedAsset: true, // profil keuangan/penyusutan (EAM)
+        _count: { select: LINKED_RECORDS },
       },
     });
     if (!asset) return res.status(404).json({ error: 'Aset tidak ditemukan.' });
@@ -284,12 +293,12 @@ router.get('/:id', async (req, res) => {
         : null,
     });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/assets/:id', 'Gagal mengambil detail aset.');
+    return handleGaError(res, error, 'GET /ga/assets/:id', 'Gagal mengambil detail aset.');
   }
 });
 
 router.post('/', async (req: AuthRequest, res) => {
-  const input = validateBody(AssetSchema, req.body, res);
+  const input = validateGaBody(AssetSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -300,7 +309,7 @@ router.post('/', async (req: AuthRequest, res) => {
       if (!code) {
         const prefix = await resolveAssetCodePrefix(tx, input.categoryId, input.branchId);
         if (!prefix) {
-          throw new Error('Kategori atau cabang tidak ditemukan untuk auto-generate kode.');
+          throw new BusinessError('Kategori atau cabang tidak ditemukan untuk auto-generate kode.');
         }
         code = await nextAssetCodeInTx(tx, prefix);
       }
@@ -331,12 +340,12 @@ router.post('/', async (req: AuthRequest, res) => {
 
     return res.status(201).json({ id: asset.id, code: asset.code });
   } catch (error) {
-    return handleRouteError(res, error, 'POST /ga/assets', 'Gagal membuat aset.');
+    return handleGaError(res, error, 'POST /ga/assets', 'Gagal membuat aset.');
   }
 });
 
 router.put('/:id', async (req, res) => {
-  const input = validateBody(AssetUpdateSchema, req.body, res);
+  const input = validateGaBody(AssetUpdateSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -347,7 +356,7 @@ router.put('/:id', async (req, res) => {
     });
     return res.json({ id: updated.id });
   } catch (error) {
-    return handleRouteError(res, error, 'PUT /ga/assets/:id', 'Gagal update aset.');
+    return handleGaError(res, error, 'PUT /ga/assets/:id', 'Gagal update aset.');
   }
 });
 
@@ -372,7 +381,7 @@ router.patch('/bulk/update', async (req: AuthRequest, res) => {
     }
     updateData[key] = data[key] ?? null;
   }
-  const values = validateBody(BulkValuesSchema, updateData, res);
+  const values = validateGaBody(BulkValuesSchema, updateData, res);
   if (!values) return;
 
   try {
@@ -382,7 +391,7 @@ router.patch('/bulk/update', async (req: AuthRequest, res) => {
     });
     return res.json({ updated: result.count });
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/assets/bulk/update', 'Gagal bulk update aset.');
+    return handleGaError(res, error, 'PATCH /ga/assets/bulk/update', 'Gagal bulk update aset.');
   }
 });
 
@@ -408,7 +417,7 @@ router.post('/bulk/delete', async (req: AuthRequest, res) => {
     );
     return res.json({ deleted: ids.length });
   } catch (error) {
-    return handleRouteError(res, error, 'POST /ga/assets/bulk/delete', 'Gagal bulk delete aset.');
+    return handleGaError(res, error, 'POST /ga/assets/bulk/delete', 'Gagal bulk delete aset.');
   }
 });
 
@@ -440,7 +449,7 @@ router.patch('/:id/condition', async (req: AuthRequest, res) => {
     });
     return res.json({ id: updated.id, condition: updated.condition });
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /ga/assets/:id/condition', 'Gagal update kondisi.');
+    return handleGaError(res, error, 'PATCH /ga/assets/:id/condition', 'Gagal update kondisi.');
   }
 });
 
@@ -470,7 +479,7 @@ router.post('/:id/photos', upload.single('photo'), async (req, res) => {
 
     return res.status(201).json(photo);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /ga/assets/:id/photos', 'Gagal upload foto.');
+    return handleGaError(res, error, 'POST /ga/assets/:id/photos', 'Gagal upload foto.');
   }
 });
 
@@ -484,7 +493,7 @@ router.delete('/:id/photos/:photoId', async (req, res) => {
     }
     return res.status(204).end();
   } catch (error) {
-    return handleRouteError(res, error, 'DELETE /ga/assets/:id/photos/:photoId', 'Gagal menghapus foto.');
+    return handleGaError(res, error, 'DELETE /ga/assets/:id/photos/:photoId', 'Gagal menghapus foto.');
   }
 });
 

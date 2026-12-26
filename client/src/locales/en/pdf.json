@@ -613,7 +613,8 @@
     "statusUpper": "STATUS",
     "noChecklist": "No checklist available for this inspection.",
     "noNotes": "No additional notes.",
-    "photos": "Photo Evidence ({{count}})"
+    "photos": "Photo Evidence ({{count}})",
+    "checked": "{{filled}}/{{total}} checked"
   },
   "vehicle": {
     "docTitle": "Vehicle Report {{code}}",
@@ -720,7 +721,8 @@
     "remainingKm": ", {{km}} km remaining",
     "oilDue": ". Already due.",
     "noOilLog": "no log yet.",
-    "activeTires": "Installed Tires ({{count}})"
+    "activeTires": "Installed Tires ({{count}})",
+    "noDocData": "No document data yet"
   },
   "export": {
     "failed": "Could not export the data. Try again."
