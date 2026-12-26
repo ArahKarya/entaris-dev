@@ -93,14 +93,17 @@
     "listLabel": "Pending COGS per item"
   },
   "depreciationDue": {
-    "title": "Upcoming Depreciation",
-    "description": "Schedules not yet posted",
+    "title": "Asset Depreciation",
+    "description": "This month's expense, and schedules not yet posted",
     "fixedAssets": "Fixed assets",
-    "thisMonth": "This month",
+    "thisMonth": "Expense this month (posted and not yet posted)",
     "entries_one": "{{count}} entry",
     "entries_other": "{{count}} entries",
     "allPosted": "All schedules are posted",
-    "listLabel": "Upcoming depreciation schedule"
+    "listLabel": "Depreciation schedules not yet posted",
+    "overdue": "Overdue",
+    "overdueNotice_one": "{{count}} schedule from an earlier month is not posted, total {{amount}}.",
+    "overdueNotice_other": "{{count}} schedules from earlier months are not posted, total {{amount}}."
   },
   "expenseBreakdown": {
     "title": "Expenses per Account",
@@ -156,16 +159,17 @@
     "noneOverdue": "nothing overdue",
     "overdueHint_one": "overdue, {{count}} due this week",
     "overdueHint_other": "overdue, {{count}} due this week",
-    "revenue": "Revenue",
-    "revenueHint": "revenue for the period",
+    "revenue": "Total Income",
+    "revenueHint": "sales and other income",
     "netProfit": "Net Profit",
     "selectedPeriodHint": "in the selected period",
     "cashBank": "Cash & Bank",
     "periodEndBalance": "balance at period end, today at the latest",
     "receivables": "Trade Receivables",
     "payables": "Trade Payables",
-    "inventoryValue": "Inventory Value",
-    "supplierDeposit": "Supplier Deposits"
+    "inventoryValue": "Inventory (Ledger)",
+    "supplierDeposit": "Supplier Deposits",
+    "inventoryValueHint": "period-end balance, goods delivered but not invoiced included"
   },
   "monthlyProfit": {
     "title": "Monthly Profit Trend",
@@ -365,7 +369,8 @@
     "needRestock": "Needs restock",
     "movementsThisMonth": "Movements This Month",
     "inactiveWithStock_one": "includes {{count}} inactive item with stock",
-    "inactiveWithStock_other": "includes {{count}} inactive items with stock"
+    "inactiveWithStock_other": "includes {{count}} inactive items with stock",
+    "stockValue": "Warehouse Stock Value"
   },
   "yieldTrend": {
     "title": "Production Yield",
@@ -483,8 +488,8 @@
       "description": "Fixed asset book value per category (pie chart)"
     },
     "depreciationDue": {
-      "name": "Upcoming Depreciation",
-      "description": "This month's depreciation schedule + 5 upcoming entries"
+      "name": "Asset Depreciation",
+      "description": "Depreciation expense this month, overdue schedules, and the next 5"
     },
     "topAssets": {
       "name": "Top 10 Assets",

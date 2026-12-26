@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -58,7 +58,22 @@ function renderSheet(props: { status?: string; patch?: Partial<FixedAssetRow>; o
 const cancelButtons = () => screen.queryAllByRole('button', { name: /batalkan posting|cancel the depreciation posting/i });
 const postButtons = () => screen.queryAllByRole('button', { name: /^(posting penyusutan|post depreciation)/i });
 
-beforeEach(() => get.mockReset());
+beforeEach(() => {
+  get.mockReset();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2097-03-10T03:00:00Z'));
+});
+afterEach(() => vi.useRealTimers());
+
+describe('FixedAssetDetailSheet: posting per bulan (101)', () => {
+  it('offers posting only for months that have come and names the overdue ones', async () => {
+    renderSheet({ patch: { depreciationEntries: [entry('e1', '01', true), entry('e2', '02', false), entry('e3', '03', false), entry('e4', '04', false)] } });
+    expect(await screen.findByText('Terlambat')).toBeInTheDocument();
+    expect(screen.getByText('Belum')).toBeInTheDocument();
+    expect(screen.getByText('Belum waktunya')).toBeInTheDocument();
+    expect(postButtons()).toHaveLength(2);
+  });
+});
 
 describe('FixedAssetDetailSheet: batal posting penyusutan', () => {
   it('offers "Batalkan posting" only on the latest posted period and passes its target', async () => {

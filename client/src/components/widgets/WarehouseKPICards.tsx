@@ -41,7 +41,7 @@ export default function WarehouseKPICards() {
       />
       <StatCard label={t('warehouseKpi.movementsThisMonth')} value={formatNumber(m?.movementsThisMonth)} icon={ArrowLeftRight} loading={isLoading} />
       <StatCard
-        label={t('kpiCards.inventoryValue')}
+        label={t('warehouseKpi.stockValue')}
         value={formatRupiah(m?.inventoryValue, { compact: true })}
         valueTitle={formatRupiah(m?.inventoryValue)}
         icon={Banknote}

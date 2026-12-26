@@ -93,14 +93,17 @@
     "listLabel": "Rincian COGS pending per item"
   },
   "depreciationDue": {
-    "title": "Penyusutan Mendatang",
-    "description": "Jadwal yang belum diposting",
+    "title": "Penyusutan Aset",
+    "description": "Beban bulan ini, dan jadwal yang belum diposting",
     "fixedAssets": "Aset tetap",
-    "thisMonth": "Bulan ini",
+    "thisMonth": "Beban bulan ini (sudah dan belum diposting)",
     "entries_one": "{{count}} entri",
     "entries_other": "{{count}} entri",
     "allPosted": "Semua jadwal sudah diposting",
-    "listLabel": "Jadwal penyusutan mendatang"
+    "listLabel": "Jadwal penyusutan yang belum diposting",
+    "overdue": "Terlambat",
+    "overdueNotice_one": "{{count}} jadwal bulan lalu belum diposting, total {{amount}}.",
+    "overdueNotice_other": "{{count}} jadwal bulan lalu belum diposting, total {{amount}}."
   },
   "expenseBreakdown": {
     "title": "Beban per Akun",
@@ -156,16 +159,17 @@
     "noneOverdue": "tidak ada yang terlambat",
     "overdueHint_one": "terlambat, {{count}} jatuh tempo minggu ini",
     "overdueHint_other": "terlambat, {{count}} jatuh tempo minggu ini",
-    "revenue": "Omzet",
-    "revenueHint": "pendapatan periode",
+    "revenue": "Total Pendapatan",
+    "revenueHint": "omzet dan pendapatan lain-lain",
     "netProfit": "Laba Bersih",
     "selectedPeriodHint": "pada periode terpilih",
     "cashBank": "Kas & Bank",
     "periodEndBalance": "saldo akhir periode, paling lambat hari ini",
     "receivables": "Piutang Usaha",
     "payables": "Hutang Usaha",
-    "inventoryValue": "Nilai Persediaan",
-    "supplierDeposit": "Deposit Supplier"
+    "inventoryValue": "Persediaan (Buku Besar)",
+    "supplierDeposit": "Deposit Supplier",
+    "inventoryValueHint": "saldo akhir periode, termasuk barang terkirim yang belum ditagih"
   },
   "monthlyProfit": {
     "title": "Tren Laba Bulanan",
@@ -365,7 +369,8 @@
     "needRestock": "Perlu restock",
     "movementsThisMonth": "Gerakan Bulan Ini",
     "inactiveWithStock_one": "termasuk {{count}} item nonaktif bersaldo",
-    "inactiveWithStock_other": "termasuk {{count}} item nonaktif bersaldo"
+    "inactiveWithStock_other": "termasuk {{count}} item nonaktif bersaldo",
+    "stockValue": "Nilai Stok Gudang"
   },
   "yieldTrend": {
     "title": "Yield Produksi",
@@ -483,8 +488,8 @@
       "description": "Distribusi nilai buku aset tetap per kategori (pie chart)"
     },
     "depreciationDue": {
-      "name": "Penyusutan Mendatang",
-      "description": "Jadwal depresiasi bulan ini + 5 entry upcoming"
+      "name": "Penyusutan Aset",
+      "description": "Beban penyusutan bulan ini, jadwal terlambat, dan 5 jadwal berikutnya"
     },
     "topAssets": {
       "name": "Top 10 Aset",

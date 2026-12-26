@@ -106,6 +106,18 @@ describe('GET /parties/dashboard', () => {
     expect(select).toMatchObject({ receivableOutstanding: true, payableOutstanding: true });
   });
 
+  it('41: reads every party, demo and inactive ones too, as the aging does; counts only active ones', async () => {
+    prismaMock.party.findMany.mockResolvedValue([
+      party('c', 'Customer', '10000000', '0'),
+      { ...party('old', 'Customer', '5000000', '0'), isActive: false },
+      { ...party('s', 'Supplier', '0', '7000000'), isDummy: true },
+    ]);
+    const body = await (await fetch(`${base}/parties/dashboard`)).json();
+    expect(prismaMock.party.findMany.mock.calls[0]?.[0]?.where).toBeUndefined();
+    expect(body.summary).toMatchObject({ totalCustomers: 1, totalSuppliers: 1, totalPiutang: 15_000_000, totalHutang: 7_000_000 });
+    expect(body.topVendors.map((t: { id: string }) => t.id)).toEqual(['s']);
+  });
+
   it('serves the aging blocks from the reconstruction: buckets, adjustments, GL difference and total = GL', async () => {
     prismaMock.party.findMany.mockResolvedValue([]);
     const body = await (await fetch(`${base}/parties/dashboard`)).json();

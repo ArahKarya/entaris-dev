@@ -41,6 +41,17 @@ export const IMPORT_REQUIRED_COLUMNS = [
 export const IMPORT_TEMPLATE_HEADER =
   'name,category,description,acquisition_date,acquisition_cost,useful_life_months,salvage_value,asset_account_id,depreciation_account_id,accumulated_dep_account_id,depreciation_method,opening_accumulated,remaining_months,closed_months';
 
+export type DepreciationEntryState = 'posted' | 'overdue' | 'due' | 'future';
+
+/** Where a schedule month stands on `today` (YYYY-MM-DD): a month can be posted from its first day on. */
+export function depreciationEntryState(entry: { isPosted: boolean; periodDate: string }, today: string): DepreciationEntryState {
+  if (entry.isPosted) return 'posted';
+  const month = entry.periodDate.slice(0, 7);
+  const current = today.slice(0, 7);
+  if (month === current) return 'due';
+  return month < current ? 'overdue' : 'future';
+}
+
 const BOM = '\uFEFF';
 
 export function escapeCsv(value: unknown): string {

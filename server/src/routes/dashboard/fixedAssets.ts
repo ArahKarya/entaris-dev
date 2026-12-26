@@ -33,7 +33,9 @@ router.get('/', async (_req, res) => {
     const totalBookValue = assets.reduce((s, a) => s + Number(a.bookValue), 0);
 
     // Depreciation entries (this month + YTD)
-    const [thisMonthAgg, ytdAgg, upcomingEntries] = await Promise.all([
+    const withAsset = { fixedAsset: { select: { assetNumber: true, name: true, category: true } } };
+    const overdueWhere = { periodDate: { lt: monthStart }, ...toPost };
+    const [thisMonthAgg, ytdAgg, upcomingEntries, overdueAgg, overdueEntries] = await Promise.all([
       prisma.depreciationEntry.aggregate({
         where: { periodDate: { gte: monthStart, lt: monthEnd }, OR: [posted, toPost] },
         _sum: { amount: true },
@@ -48,11 +50,20 @@ router.get('/', async (_req, res) => {
         where: { periodDate: { gte: monthStart }, ...toPost },
         orderBy: { periodDate: 'asc' },
         take: 5,
-        include: {
-          fixedAsset: { select: { assetNumber: true, name: true, category: true } },
-        },
+        include: withAsset,
       }),
+      // Months before this one that were never posted; they also block the year close.
+      prisma.depreciationEntry.aggregate({ where: overdueWhere, _sum: { amount: true }, _count: { _all: true } }),
+      prisma.depreciationEntry.findMany({ where: overdueWhere, orderBy: { periodDate: 'asc' }, take: 5, include: withAsset }),
     ]);
+    const toRow = (e: (typeof upcomingEntries)[number]) => ({
+      id: e.id,
+      assetNumber: e.fixedAsset.assetNumber,
+      assetName: e.fixedAsset.name,
+      category: e.fixedAsset.category,
+      amount: Number(e.amount),
+      dueDate: e.periodDate,
+    });
 
     const summary = {
       count: assets.length,
@@ -104,14 +115,8 @@ router.get('/', async (_req, res) => {
     const depreciationDue = {
       thisMonthAmount: summary.depreciationThisMonth,
       thisMonthEntries: summary.depreciationThisMonthEntries,
-      upcoming: upcomingEntries.map((e) => ({
-        id: e.id,
-        assetNumber: e.fixedAsset.assetNumber,
-        assetName: e.fixedAsset.name,
-        category: e.fixedAsset.category,
-        amount: Number(e.amount),
-        dueDate: e.periodDate,
-      })),
+      upcoming: upcomingEntries.map(toRow),
+      overdue: { count: overdueAgg._count._all, amount: Number(overdueAgg._sum.amount ?? 0), entries: overdueEntries.map(toRow) },
     };
 
     return res.json({ summary, byCategory, topAssets, depreciationDue });
