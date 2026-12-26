@@ -68,7 +68,7 @@ const emptyForm = (): UserFormValues => ({
   email: "",
   fullName: "",
   password: "",
-  role: "Accountant",
+  role: "",
 });
 
 function apiError(err: unknown, fallback: string): string {

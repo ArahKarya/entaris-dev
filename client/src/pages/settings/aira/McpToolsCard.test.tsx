@@ -39,6 +39,8 @@ describe('McpToolsCard', { timeout: 30_000 }, () => {
     show(tool({}));
     await screen.findByText('coa_create', {}, WAIT);
     expect(lastParams()).toEqual({ page: 1, limit: 25 });
+    // Every filter names itself first, also where the text is cut off (105).
+    for (const name of ['Toolset', 'Risiko', 'Kelas', 'Status']) expect(screen.getByRole('combobox', { name })).toHaveTextContent(new RegExp(`^${name}: semua$`));
     fireEvent.click(screen.getByRole('button', { name: 'Halaman berikutnya' }));
     await waitFor(() => expect(lastParams()).toEqual({ page: 2, limit: 25 }), WAIT);
     await pick('Status', 'Langsung untuk semua');

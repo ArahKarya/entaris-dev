@@ -128,9 +128,9 @@ export function McpToolsCard() {
   return (
     <SettingsCard title={t('mcp.tools.title')} description={t('mcp.tools.description')} contentClassName="space-y-3">
       <p className="text-xs text-muted-foreground">{t('mcp.tools.classHint')}</p>
-      <div role="search" aria-label={t('mcp.tools.searchLabel')} className="grid grid-cols-2 gap-2 lg:grid-cols-6">
+      <div role="search" aria-label={t('mcp.tools.searchLabel')} className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <Input
-          type="search" className="col-span-2" value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={100}
+          type="search" className="col-span-2 lg:col-span-4" value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={100}
           aria-label={t('mcp.tools.searchLabel')} placeholder={t('mcp.tools.searchLabel')} autoComplete="off"
         />
         {FILTER_KEYS.map((key) => (
