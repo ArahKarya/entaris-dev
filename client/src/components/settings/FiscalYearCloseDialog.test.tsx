@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import i18n from '@/i18n';
 
 const { get, post, toastError, toastSuccess } = vi.hoisted(() => ({
@@ -12,7 +13,9 @@ const { get, post, toastError, toastSuccess } = vi.hoisted(() => ({
 vi.mock('@/lib/api', () => ({ default: { get, post } }));
 vi.mock('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }));
 
-import { FiscalYearCloseDialog, type CloseChecklist, type CloseCheckResult } from './FiscalYearCloseDialog';
+import { FiscalYearCloseDialog, type CloseChecklist } from './FiscalYearCloseDialog';
+import type { CloseCheckResult } from './CloseCheckRow';
+import { closeCheckLink } from './closeCheckLink';
 
 const YEAR = { id: 'fy-1', name: '2096' };
 
@@ -52,7 +55,7 @@ function renderDialog(onOpenChange = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <FiscalYearCloseDialog year={YEAR} onOpenChange={onOpenChange} />
+      <MemoryRouter><FiscalYearCloseDialog year={YEAR} onOpenChange={onOpenChange} /></MemoryRouter>
     </QueryClientProvider>,
   );
   return { onOpenChange };
@@ -67,7 +70,29 @@ beforeEach(() => {
   toastSuccess.mockReset();
 });
 
+describe('closeCheckLink', () => {
+  const link = (kind: string, key: string, label: string) => closeCheckLink({ kind, key, label });
+  it('opens the document, or its list searched on the number', () => {
+    expect(link('DeliveryOrder', 'do1', 'DO-202612-0015')).toBe('/delivery-orders?q=DO-202612-0015');
+    expect(link('DepreciationEntry', 'd1', 'FA-0001 Mesin giling')).toBe('/fixed-assets?q=FA-0001');
+    expect(link('PaymentRequest', 'PaymentRequest:pr-1', 'PP-1 Budi')).toBe('/payment-requests/pr-1');
+    expect(link('ProductionRunDraft', 'ProductionRunDraft:x', 'DPR-1')).toBe('/inventory?tab=production&view=draft');
+    expect(link('SystemAccountRole', 'AR', 'Piutang')).toBeNull();
+  });
+});
+
 describe('FiscalYearCloseDialog', () => {
+  it('links the items and says the year still runs (finding 97)', async () => {
+    get.mockResolvedValue({ data: blocked });
+    const { onOpenChange } = renderDialog();
+    const warn = await screen.findByTestId('close-check-do-uninvoiced');
+    expect(screen.getByTestId('year-still-running')).toHaveTextContent('2096');
+    const item = within(warn).getByRole('link', { name: 'DO-2096-0' });
+    expect(item).toHaveAttribute('href', '/delivery-orders?q=DO-2096-0');
+    fireEvent.click(item);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   it('lists blocking checks and warnings and keeps the close disabled', async () => {
     get.mockResolvedValue({ data: blocked });
     renderDialog();

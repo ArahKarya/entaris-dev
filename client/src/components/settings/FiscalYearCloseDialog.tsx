@@ -6,12 +6,11 @@
  * the fresh checklist, which replaces the one shown.
  */
 import { useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Lock, XCircle } from 'lucide-react';
+import { CheckCircle2, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
-import { formatRupiah } from '@/lib/format';
+import { todayLocal } from '@/lib/date';
 import { showDay } from '@/lib/periodLock';
 import { cn } from '@/lib/utils';
 import { LoadingState } from '@/components/shared';
@@ -19,24 +18,8 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
-
-export interface CloseCheckItem {
-  key: string;
-  kind: string;
-  label: string;
-  date?: string;
-  amount?: string;
-  baselined?: boolean;
-}
-
-export interface CloseCheckResult {
-  id: string;
-  severity: 'block' | 'warn';
-  status: 'ok' | 'fail';
-  count: number;
-  baselinedCount: number;
-  items: CloseCheckItem[];
-}
+import { CheckRow, type CloseCheckResult } from './CloseCheckRow';
+import { checkTitle } from './closeCheckTitle';
 
 export interface CloseChecklist {
   fiscalYear: { id: string; name: string; startDay: string; endDay: string; isClosed: boolean };
@@ -45,9 +28,6 @@ export interface CloseChecklist {
   warnings: number;
   checks: CloseCheckResult[];
 }
-
-/** Items listed per failing check; the rest is summed up as "+N lainnya". */
-const SHOWN_ITEMS = 5;
 
 const checklistKey = (yearId: string) => ['fiscal-year-close-checklist', yearId];
 
@@ -126,9 +106,14 @@ export function FiscalYearCloseDialog({ year, onOpenChange }: FiscalYearCloseDia
                   : t('fiscal.checklist.ready')
                 : t('fiscal.checklist.blocked', { count: checklist.blocking })}
             </p>
+            {checklist.fiscalYear.endDay >= todayLocal() && (
+              <p className="rounded-md border border-warning-text/30 bg-warning-subtle p-3 text-sm text-foreground" data-testid="year-still-running">
+                {t('fiscal.checklist.yearRunning', { date: showDay(checklist.fiscalYear.endDay, '') })}
+              </p>
+            )}
             <ul className="space-y-2">
               {failing.map((check) => (
-                <CheckRow key={check.id} check={check} />
+                <CheckRow key={check.id} check={check} onNavigate={() => onOpenChange(false)} />
               ))}
             </ul>
             {passing.length > 0 && (
@@ -164,65 +149,5 @@ export function FiscalYearCloseDialog({ year, onOpenChange }: FiscalYearCloseDia
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** Label of a check; one registered later by another module falls back to its id. */
-function checkTitle(t: TFunction<'settings'>, id: string): string {
-  return t(`fiscal.checklist.checks.${id}.title`, { defaultValue: id });
-}
-
-/**
- * Item labels are document numbers, except a system-account role, whose server label is an
- * Indonesian name: that one is shown in the user's language, with the server label as fallback.
- */
-function itemLabel(t: TFunction<'settings'>, item: CloseCheckItem): string {
-  if (item.kind !== 'SystemAccountRole') return item.label;
-  return t(`fiscal.checklist.roles.${item.key}`, { defaultValue: item.label });
-}
-
-function CheckRow({ check }: { check: CloseCheckResult }) {
-  const { t } = useTranslation('settings');
-  const blocks = check.severity === 'block';
-  const Icon = blocks ? XCircle : AlertTriangle;
-  const counted = check.items.filter((i) => !i.baselined);
-  const shown = counted.slice(0, SHOWN_ITEMS);
-  const more = check.count - shown.length;
-
-  return (
-    <li
-      className={cn('rounded-md border p-3', blocks ? 'border-danger-text/30 bg-danger-subtle' : 'border-warning-text/30 bg-warning-subtle')}
-      data-testid={`close-check-${check.id}`}
-    >
-      <div className="flex items-start gap-2">
-        <Icon className={cn('mt-0.5 size-4 shrink-0', blocks ? 'text-danger-text' : 'text-warning-text')} aria-hidden />
-        <div className="min-w-0 flex-1 space-y-1">
-          <p className="text-sm font-medium text-foreground">
-            {checkTitle(t, check.id)}{' '}
-            <span className={cn('text-xs font-normal', blocks ? 'text-danger-text' : 'text-warning-text')}>
-              ({blocks ? t('fiscal.checklist.blocking') : t('fiscal.checklist.warning')}, {check.count})
-            </span>
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {t(`fiscal.checklist.checks.${check.id}.hint`, { defaultValue: '' })}
-          </p>
-          {shown.length > 0 && (
-            <ul className="space-y-0.5 text-xs">
-              {shown.map((item) => (
-                <li key={item.key} className="flex flex-wrap gap-x-2">
-                  <span className="font-medium text-foreground break-all">{itemLabel(t, item)}</span>
-                  {item.date && <span className="num text-muted-foreground">{showDay(item.date, '')}</span>}
-                  {item.amount && <span className="num text-muted-foreground">{formatRupiah(item.amount)}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-          {more > 0 && <p className="text-xs text-muted-foreground">{t('fiscal.checklist.more', { count: more })}</p>}
-          {check.baselinedCount > 0 && (
-            <p className="text-xs text-muted-foreground">{t('fiscal.checklist.baselined', { count: check.baselinedCount })}</p>
-          )}
-        </div>
-      </div>
-    </li>
   );
 }

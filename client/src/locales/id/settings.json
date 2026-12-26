@@ -612,12 +612,25 @@
         "expense-cutoff": {
           "title": "Belanja karyawan dibebankan di luar tahun ini",
           "hint": "Tanggal belanja reimbursement atau pertanggungjawaban ini ada di tahun ini, tetapi jumlah ini dibebankan di tahun lain atau belum dibebankan. Selesaikan atau bayar sebelum tutup buku, atau catat dengan jurnal akrual."
+        },
+        "stt-unbilled": {
+          "title": "Penerimaan barang belum ditagih",
+          "hint": "Barang sudah diterima tetapi invoice Supplier belum dicatat."
+        },
+        "cash-unreconciled": {
+          "title": "Kas/bank belum direkonsiliasi",
+          "hint": "Ada mutasi sesudah rekonsiliasi terakhir. Selesaikan di menu Rekonsiliasi Bank."
+        },
+        "negative-stock": {
+          "title": "Stok minus",
+          "hint": "Stok barang di bawah nol pada akhir bulan. Periksa penerimaan atau produksi yang belum dicatat."
         }
       },
       "roles": {
         "CURRENT_PROFIT": "Laba Tahun Berjalan",
         "RETAINED_EARNINGS": "Laba Ditahan"
-      }
+      },
+      "yearRunning": "Tahun buku ini masih berjalan sampai {{date}}. Sesudah ditutup, transaksi sampai tanggal itu tidak bisa dicatat lagi."
     },
     "reopenConfirm": {
       "title": "Buka kembali tahun buku {{name}}?",
@@ -668,6 +681,15 @@
         "saved": "Periode dikunci s.d. {{date}}.",
         "cleared": "Kunci periode dibuka.",
         "saveError": "Gagal menyimpan kunci periode."
+      },
+      "confirm": {
+        "title": "Kunci pembukuan s.d. {{date}}?",
+        "description": "Berlaku untuk semua pengguna: dokumen bertanggal sampai hari itu tidak bisa lagi diposting, diubah, atau dibatalkan.",
+        "action": "Kunci Periode",
+        "loading": "Memeriksa yang masih terbuka…",
+        "loadFailed": "Daftar yang masih terbuka tidak bisa dimuat. Periksa dulu draft dan penyusutan sebelum mengunci.",
+        "clean": "Tidak ada yang masih terbuka di bulan yang dikunci.",
+        "open": "Masih terbuka di bulan yang dikunci:"
       }
     }
   },
