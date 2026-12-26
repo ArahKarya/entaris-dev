@@ -24,6 +24,9 @@ import { DOCUMENT_PICKER_LIMIT, useDocumentPicker } from '@/hooks/useDocumentPic
 import { returnSourceLabel, type ReturnSource } from '@/lib/returnSource';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
+/** On a phone each line is a card and a cell carries its own label. */
+const phoneCell = 'max-sm:block max-sm:p-0 max-sm:text-left max-sm:before:mb-1 max-sm:before:block max-sm:before:text-xs max-sm:before:text-muted-foreground max-sm:before:content-[attr(data-label)]';
+
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -177,8 +180,8 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
 
           {invoiceId && (
             <TableRegion label={t('salesReturnModal.table.label')}>
-              <table className="w-full min-w-[620px] text-sm">
-                <thead className="bg-muted/50 text-left">
+              <table className="w-full text-sm max-sm:block">
+                <thead className="bg-muted/50 text-left max-sm:hidden">
                   <tr>
                     <th scope="col" className="px-3 py-2">{t('salesReturnModal.table.item')}</th>
                     <th scope="col" className="px-3 py-2 text-right">{t('salesReturnModal.table.sold')}</th>
@@ -187,7 +190,7 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
                     <th scope="col" className="px-3 py-2 text-center">{t('salesReturnModal.table.restock')}</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="max-sm:block">
                   {eligibleLoading && (
                     <tr><td colSpan={5} className="px-3 py-4 text-center text-muted-foreground">{t('salesReturnModal.loading')}</td></tr>
                   )}
@@ -198,8 +201,8 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
                     const disabled = ln.remaining <= 0;
                     const errId = `ret-err-${ln.salesInvoiceItemId}`;
                     return (
-                      <tr key={ln.salesInvoiceItemId} className="border-t border-border">
-                        <td className="px-3 py-2">
+                      <tr key={ln.salesInvoiceItemId} className="grid-cols-2 gap-3 border-t border-border max-sm:grid max-sm:p-3">
+                        <td className="px-3 py-2 max-sm:col-span-full max-sm:p-0">
                           <div className="font-medium">{ln.itemName}</div>
                           <div className="text-xs text-muted-foreground">
                             {formatRupiah(ln.rate)}/{ln.unit}
@@ -208,15 +211,15 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
                             {ln.warehouseName ? ` · ${ln.warehouseName}` : ''}
                           </div>
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{ln.quantity} {ln.unit}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{ln.remaining} {ln.unit}</td>
-                        <td className="px-3 py-2 text-right">
+                        <td data-label={t('salesReturnModal.table.sold')} className={`px-3 py-2 text-right tabular-nums ${phoneCell}`}>{ln.quantity} {ln.unit}</td>
+                        <td data-label={t('salesReturnModal.table.remaining')} className={`px-3 py-2 text-right tabular-nums ${phoneCell}`}>{ln.remaining} {ln.unit}</td>
+                        <td data-label={t('salesReturnModal.table.returnQty')} className={`px-3 py-2 text-right ${phoneCell}`}>
                           <NumberInput
                             min={0} max={ln.remaining} step="any" disabled={disabled}
                             aria-label={t('salesReturnModal.table.returnQtyFor', { name: ln.itemName })}
                             aria-invalid={invalid || undefined}
                             aria-describedby={invalid ? errId : undefined}
-                            className={`${numberInputClass} ml-auto w-28 ${invalid ? 'border-danger' : ''}`}
+                            className={`${numberInputClass} ml-auto w-28 max-sm:ml-0 max-sm:w-full ${invalid ? 'border-danger' : ''}`}
                             value={st?.qty ?? ''}
                             onChange={(e) => setLine(ln.salesInvoiceItemId, { qty: e.target.value })}
                           />
@@ -226,7 +229,7 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
                             </p>
                           )}
                         </td>
-                        <td className="px-3 py-2 text-center">
+                        <td data-label={t('salesReturnModal.table.restock')} className={`px-3 py-2 text-center ${phoneCell}`}>
                           {ln.isInventory ? (
                             <Checkbox
                               aria-label={t('salesReturnModal.table.restockFor', { name: ln.itemName })}

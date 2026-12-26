@@ -73,5 +73,7 @@ describe('SalesReturnsPage', () => {
     expect(row('Menjadi kredit Customer')).toHaveTextContent(/399\.000/);
     expect(drawer).toHaveTextContent('JV-RN-1');
     expect(within(drawer).getByRole('button', { name: /Nota Kredit PDF/ })).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Batalkan retur' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Batalkan retur RN-1?' })).toBeInTheDocument();
   });
 });

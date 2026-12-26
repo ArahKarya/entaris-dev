@@ -273,7 +273,7 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
                 )}
 
                 {canConvert && (
-                  <Button className={footBtn} onClick={() => confirmFree(p.items ?? [], () => setConfirmAction('convert'))} loading={convertMut.isPending}>
+                  <Button className={cn(footBtn, 'max-sm:col-span-2')} onClick={() => confirmFree(p.items ?? [], () => setConfirmAction('convert'))} loading={convertMut.isPending}>
                     {!convertMut.isPending && <FileCheck2 aria-hidden />}
                     {t('proformaDetailDrawer.actions.convertToInvoice')}
                   </Button>

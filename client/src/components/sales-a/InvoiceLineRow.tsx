@@ -17,6 +17,7 @@ import { WarehouseSelect } from './WarehouseSelect';
 import { BatchSelect } from '../overlays/BatchSelect';
 import { numberInputClass } from './overlay-classes';
 import { UNITS } from './invoice-units';
+import { cardsBelowXl as cards } from './line-cards';
 
 export interface InvoiceItem {
   id: string;
@@ -77,9 +78,9 @@ export function InvoiceLineRow({
   const n = idx + 1;
   const fromDO = !!item.deliveryOrderItemId;
   return (
-    <tr className={cn('border-b border-border last:border-0', fromDO && 'bg-primary-subtle/30')}>
-      <td className="px-4 py-3 text-center text-xs font-medium text-muted-foreground">{n}</td>
-      <td className="min-w-[240px] px-4 py-3">
+    <tr className={cn('border-b border-border last:border-0', cards.row, fromDO && 'bg-primary-subtle/30')}>
+      <td className={cn('px-2 py-3 text-center text-xs font-medium text-muted-foreground', cards.number)}>{n}</td>
+      <td data-label={t('salesInvoiceModal.columns.itemName')} className={cn('px-2 py-3', cards.cell, cards.item)}>
         {fromDO ? (
           <div className="space-y-1.5">
             <span className="inline-flex items-center gap-1 rounded-md bg-primary-subtle px-2 py-0.5 font-mono text-[11px] font-medium text-primary-subtle-foreground">
@@ -183,7 +184,7 @@ export function InvoiceLineRow({
           </div>
         )}
       </td>
-      <td className="px-3 py-3">
+      <td data-label={t('salesInvoiceModal.columns.qty')} className={cn('px-2 py-3', cards.cell)}>
         <NumberInput
           step="0.001"
           aria-label={t('invoiceLineRow.qtyAria', { n })}
@@ -194,7 +195,7 @@ export function InvoiceLineRow({
           className={cn(numberInputClass, fromDO && 'cursor-not-allowed bg-muted text-muted-foreground')}
         />
       </td>
-      <td className="px-3 py-3">
+      <td data-label={t('salesInvoiceModal.columns.unit')} className={cn('px-2 py-3', cards.cell)}>
         {fromDO ? (
           <span className="text-sm text-muted-foreground">{item.unit}</span>
         ) : (
@@ -213,7 +214,7 @@ export function InvoiceLineRow({
           </StockUnitField>
         )}
       </td>
-      <td className="px-3 py-3">
+      <td data-label={t('salesInvoiceModal.columns.unitPrice')} className={cn('px-2 py-3', cards.cell)}>
         <NumberInput
           step="0.01"
           aria-label={t('invoiceLineRow.rateAria', { n })}
@@ -224,7 +225,7 @@ export function InvoiceLineRow({
           className={cn(numberInputClass, rateMissing && 'border-danger')}
         />
       </td>
-      <td className="px-3 py-3">
+      <td data-label={t('salesInvoiceModal.columns.discountPct')} className={cn('px-2 py-3', cards.cell)}>
         <NumberInput
           step="0.01"
           aria-label={t('invoiceLineRow.discountAria', { n })}
@@ -236,7 +237,7 @@ export function InvoiceLineRow({
           className={numberInputClass}
         />
       </td>
-      <td className="px-3 py-3">
+      <td data-label={t('salesInvoiceModal.columns.vatPct')} className={cn('px-2 py-3', cards.cell)}>
         <NumberInput
           step="0.01"
           aria-label={t('invoiceLineRow.vatAria', { n })}
@@ -248,7 +249,7 @@ export function InvoiceLineRow({
           className={numberInputClass}
         />
       </td>
-      <td className="px-3 py-3">
+      <td data-label={t('salesInvoiceModal.columns.pphPct')} className={cn('px-2 py-3', cards.cell)}>
         <NumberInput
           step="0.01"
           aria-label={t('invoiceLineRow.pphAria', { n })}
@@ -260,10 +261,10 @@ export function InvoiceLineRow({
           className={numberInputClass}
         />
       </td>
-      <td className="px-4 py-3 text-right">
+      <td data-label={t('salesInvoiceModal.columns.amount')} className={cn('px-2 py-3 text-right', cards.total)}>
         <span className="text-sm font-medium tabular-nums text-foreground">{formatRupiah(lineAmount)}</span>
       </td>
-      <td className="px-2 py-3 text-center">
+      <td className={cn('px-1 py-3 text-center', cards.remove)}>
         {/* A Surat Jalan is billed whole: its lines leave only by unselecting the note in the picker. */}
         {canRemove && !fromDO && (
           <Button

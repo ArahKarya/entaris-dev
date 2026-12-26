@@ -300,7 +300,7 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
                 )}
 
                 {canConvert && (
-                  <Button className={footBtn} onClick={() => confirmFree(q.items ?? [], () => convertMut.mutate())} loading={convertMut.isPending}>
+                  <Button className={cn(footBtn, 'max-sm:col-span-2')} onClick={() => confirmFree(q.items ?? [], () => convertMut.mutate())} loading={convertMut.isPending}>
                     {!convertMut.isPending && <FileCheck2 aria-hidden />}
                     {t('quotationDetailDrawer.actions.convertToInvoice')}
                   </Button>

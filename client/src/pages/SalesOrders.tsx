@@ -222,7 +222,7 @@ export const SalesOrders = () => {
       {
         id: 'actions',
         header: () => <span className="sr-only">{t('salesOrdersPage.columns.actions')}</span>,
-        meta: { align: 'right', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
+        meta: { align: 'right', hideBelow: 'sm', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
         cell: ({ row }) => (
           <RowActions
             label={t('salesOrdersPage.rowActions', { number: row.original.soNumber })}

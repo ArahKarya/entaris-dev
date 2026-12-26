@@ -1,10 +1,12 @@
 /** Detail of a posted sales return: lines, how the value was settled, its journal, and the credit note PDF. */
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { Ban } from 'lucide-react';
 import api from '@/lib/api';
 import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
 import { salesReturnFigures, type SalesReturnDetail } from '@/lib/salesReturn';
+import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { DocumentLink, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { TableRegion } from '@/components/sales-a/overlay-parts';
@@ -15,6 +17,8 @@ interface Props {
   onClose: () => void;
   /** Left out for a role that may not open Invoices. */
   onOpenInvoice?: (invoiceId: string) => void;
+  /** Left out for a user who may not cancel a return. */
+  onCancel?: (target: { id: string; returnNumber: string }) => void;
 }
 
 const heading = 'mb-2 text-sm font-semibold text-foreground';
@@ -103,7 +107,7 @@ function Journal({ journal }: { journal: NonNullable<SalesReturnDetail['journal'
   );
 }
 
-export function SalesReturnDetailDrawer({ returnId, onClose, onOpenInvoice }: Props) {
+export function SalesReturnDetailDrawer({ returnId, onClose, onOpenInvoice, onCancel }: Props) {
   const { t } = useTranslation('sales');
   const company = useCompanyPDF();
   const { data: doc, isLoading, error, refetch } = useQuery({
@@ -154,6 +158,11 @@ export function SalesReturnDetailDrawer({ returnId, onClose, onOpenInvoice }: Pr
         </SheetBody>
         {doc && (
           <SheetFooter>
+            {onCancel && doc.status === 'Submitted' && (
+              <Button variant="ghost" className="text-danger-text max-sm:h-11" onClick={() => onCancel({ id: doc.id, returnNumber: doc.returnNumber })}>
+                <Ban aria-hidden /> {t('salesReturnsPage.cancelAction')}
+              </Button>
+            )}
             <PDFDownloadButton
               build={async () => {
                 const { default: SalesReturnPDF } = await import('@/lib/pdf/SalesReturnPDF');

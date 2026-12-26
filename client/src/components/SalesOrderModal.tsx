@@ -26,6 +26,7 @@ import {
 import { formDialogClass, formShellClass, numberInputClass } from '@/components/sales-a/overlay-classes';
 import { toast } from 'sonner';
 import { todayLocal } from '@/lib/date';
+import { cardsBelowLg as cards } from './sales-a/line-cards';
 
 interface SOItem {
   id: string;
@@ -281,22 +282,22 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
 
             <div className="overflow-hidden rounded-lg border border-border">
               <TableRegion label={t('salesOrderModal.table.label')} className="rounded-none border-0">
-                <table className="min-w-[760px] w-full text-sm">
-                  <thead className="bg-muted/50">
+                <table className={cards.table}>
+                  <thead className={`bg-muted/50 ${cards.head}`}>
                     <tr>
-                      <th scope="col" className="px-3 py-2 text-left text-xs font-medium">{t('salesOrderModal.table.item')}</th>
-                      <th scope="col" className="w-24 px-3 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.qty')}</th>
-                      <th scope="col" className="w-24 px-3 py-2 text-left text-xs font-medium">{t('salesOrderModal.table.unit')}</th>
-                      <th scope="col" className="w-32 px-3 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.rate')}</th>
-                      <th scope="col" className="w-20 px-3 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.discount')}</th>
+                      <th scope="col" className="min-w-[220px] px-3 py-2 text-left text-xs font-medium">{t('salesOrderModal.table.item')}</th>
+                      <th scope="col" className="w-32 min-w-[130px] px-2 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.qty')}</th>
+                      <th scope="col" className="w-28 min-w-[104px] px-2 py-2 text-left text-xs font-medium">{t('salesOrderModal.table.unit')}</th>
+                      <th scope="col" className="w-36 min-w-[150px] px-2 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.rate')}</th>
+                      <th scope="col" className="w-24 min-w-[92px] px-2 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.discount')}</th>
                       <th scope="col" className="w-32 px-3 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.subtotal')}</th>
                       <th scope="col" className="w-12 px-1 py-2"><span className="sr-only">{t('salesOrderModal.table.actions')}</span></th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className={cards.body}>
                     {items.map((it, idx) => (
-                      <tr key={it.id} className="border-t border-border">
-                        <td className="px-3 py-2">
+                      <tr key={it.id} className={`border-t border-border first:border-t-0 ${cards.row}`}>
+                        <td data-label={t('salesOrderModal.table.item')} className={`px-3 py-2 ${cards.cell} ${cards.item} max-lg:pr-12`}>
                           <PickerSelect
                             aria-label={t('salesOrderModal.table.itemRow', { row: idx + 1 })}
                             value={it.inventoryItemId}
@@ -305,7 +306,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                             placeholder={t('salesOrderModal.table.itemPlaceholder')}
                           />
                         </td>
-                        <td className="px-3 py-2">
+                        <td data-label={t('salesOrderModal.table.qty')} className={`px-2 py-2 ${cards.cell}`}>
                           <NumberInput
                             aria-label={t('salesOrderModal.table.qtyRow', { row: idx + 1 })}
                             value={it.quantity}
@@ -315,7 +316,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                             step="0.001"
                           />
                         </td>
-                        <td className="px-3 py-2">
+                        <td data-label={t('salesOrderModal.table.unit')} className={`px-2 py-2 ${cards.cell}`}>
                           <StockUnitField
                             aria-label={t('salesOrderModal.table.unitRow', { row: idx + 1 })}
                             inventoryItemId={it.inventoryItemId}
@@ -331,7 +332,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                             />
                           </StockUnitField>
                         </td>
-                        <td className="px-3 py-2">
+                        <td data-label={t('salesOrderModal.table.rate')} className={`px-2 py-2 ${cards.cell}`}>
                           <NumberInput
                             step="0.01"
                             aria-label={t('salesOrderModal.table.rateRow', { row: idx + 1 })}
@@ -341,7 +342,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                             min={0}
                           />
                         </td>
-                        <td className="px-3 py-2">
+                        <td data-label={t('salesOrderModal.table.discount')} className={`px-2 py-2 ${cards.cell}`}>
                           <NumberInput
                             step="0.01"
                             aria-label={t('salesOrderModal.table.discountRow', { row: idx + 1 })}
@@ -352,10 +353,10 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                             max={100}
                           />
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums">
+                        <td data-label={t('salesOrderModal.table.subtotal')} className={`px-3 py-2 text-right tabular-nums ${cards.total}`}>
                           {formatRupiah(computeAmount(it.quantity, it.rate, it.discount))}
                         </td>
-                        <td className="px-1 text-center">
+                        <td className={`px-1 text-center ${cards.remove}`}>
                           {items.length > 1 && (
                             <Button
                               variant="ghost"

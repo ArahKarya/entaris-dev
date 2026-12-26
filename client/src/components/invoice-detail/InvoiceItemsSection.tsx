@@ -107,24 +107,24 @@ export function InvoiceItemsSection({ invoice, items, isSales, hasPerItemPph, on
         <Package size={10} aria-hidden /> {t('invoiceItemsSection.title', { count: items.length })}
       </h3>
       <TableRegion label={t('invoiceItemsSection.tableLabel')}>
-        <table className="w-full min-w-[560px] text-sm">
+        <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-muted/50 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th scope="col" className="w-8 px-4 py-2.5 text-left">#</th>
+              <th scope="col" className="w-8 px-4 py-2.5 text-left max-sm:hidden">#</th>
               <th scope="col" className="px-4 py-2.5 text-left">{t('invoiceItemsSection.columns.name')}</th>
               <th scope="col" className="w-16 px-3 py-2.5 text-right">{t('invoiceItemsSection.columns.qty')}</th>
-              <th scope="col" className="w-16 px-3 py-2.5 text-center">{t('invoiceItemsSection.columns.unit')}</th>
-              <th scope="col" className="w-28 px-3 py-2.5 text-right">{t('invoiceItemsSection.columns.rate')}</th>
-              <th scope="col" className="w-16 px-3 py-2.5 text-right">{t('invoiceItemsSection.columns.discount')}</th>
-              <th scope="col" className="w-16 px-3 py-2.5 text-right">{t('invoiceItemsSection.columns.vat')}</th>
-              {hasPerItemPph && <th scope="col" className="w-16 px-3 py-2.5 text-right">{t('invoiceItemsSection.columns.pph')}</th>}
+              <th scope="col" className="w-16 px-3 py-2.5 text-center max-sm:hidden">{t('invoiceItemsSection.columns.unit')}</th>
+              <th scope="col" className="w-28 px-3 py-2.5 text-right max-sm:hidden">{t('invoiceItemsSection.columns.rate')}</th>
+              <th scope="col" className="w-16 px-3 py-2.5 text-right max-sm:hidden">{t('invoiceItemsSection.columns.discount')}</th>
+              <th scope="col" className="w-16 px-3 py-2.5 text-right max-sm:hidden">{t('invoiceItemsSection.columns.vat')}</th>
+              {hasPerItemPph && <th scope="col" className="w-16 px-3 py-2.5 text-right max-sm:hidden">{t('invoiceItemsSection.columns.pph')}</th>}
               <th scope="col" className="w-28 px-4 py-2.5 text-right">{t('invoiceItemsSection.columns.amount')}</th>
             </tr>
           </thead>
           <tbody>
             {items.map((item: any, idx: number) => (
               <tr key={item.id || idx} className={cn('border-b border-border last:border-0', idx % 2 === 1 && 'bg-muted/30')}>
-                <td className="px-4 py-2.5 text-center text-xs text-muted-foreground">{idx + 1}</td>
+                <td className="px-4 py-2.5 text-center text-xs text-muted-foreground max-sm:hidden">{idx + 1}</td>
                 <td className="px-4 py-2.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <p className="text-sm font-medium text-foreground">{item.itemName}</p>
@@ -143,6 +143,14 @@ export function InvoiceItemsSection({ invoice, items, isSales, hasPerItemPph, on
                       </span>
                     )}
                   </div>
+                  <p className="text-xs tabular-nums text-muted-foreground sm:hidden">
+                    {[
+                      `@ ${formatRupiah(Number(item.rate))}`,
+                      Number(item.discount) > 0 && `${t('invoiceItemsSection.columns.discount')} ${Number(item.discount)}%`,
+                      Number(item.taxPct) > 0 && `${t('invoiceItemsSection.columns.vat')} ${Number(item.taxPct)}%`,
+                      hasPerItemPph && Number(item.pphPct) > 0 && `${t('invoiceItemsSection.columns.pph')} ${Number(item.pphPct)}%`,
+                    ].filter(Boolean).join(' · ')}
+                  </p>
                   {item.description && <p className="text-xs text-muted-foreground">{item.description}</p>}
                   {!isSales && (item.kualitas || item.timbanganTruk || item.refaksi || item.nomorMobil) && (
                     <div className="mt-0.5 space-x-2 text-xs text-muted-foreground">
@@ -153,19 +161,20 @@ export function InvoiceItemsSection({ invoice, items, isSales, hasPerItemPph, on
                     </div>
                   )}
                 </td>
-                <td className="px-3 py-2.5 text-right text-xs tabular-nums text-foreground">
+                <td className="px-3 py-2.5 whitespace-nowrap text-right text-xs tabular-nums text-foreground">
                   {formatNumber(Number(item.quantity), { maxDecimals: 3 })}
+                  <span className="sm:hidden"> {item.unit}</span>
                 </td>
-                <td className="px-3 py-2.5 text-center text-xs text-muted-foreground">{item.unit}</td>
-                <td className="px-3 py-2.5 text-right text-xs tabular-nums text-foreground">{formatRupiah(Number(item.rate))}</td>
-                <td className="px-3 py-2.5 text-right text-xs tabular-nums">
+                <td className="px-3 py-2.5 text-center text-xs text-muted-foreground max-sm:hidden">{item.unit}</td>
+                <td className="px-3 py-2.5 text-right text-xs tabular-nums text-foreground max-sm:hidden">{formatRupiah(Number(item.rate))}</td>
+                <td className="px-3 py-2.5 text-right text-xs tabular-nums max-sm:hidden">
                   {Number(item.discount) > 0 ? <span className="text-warning-text">{Number(item.discount)}%</span> : dash}
                 </td>
-                <td className="px-3 py-2.5 text-right text-xs tabular-nums">
+                <td className="px-3 py-2.5 text-right text-xs tabular-nums max-sm:hidden">
                   {Number(item.taxPct) > 0 ? <span className="text-info-text">{Number(item.taxPct)}%</span> : dash}
                 </td>
                 {hasPerItemPph && (
-                  <td className="px-3 py-2.5 text-right text-xs tabular-nums">
+                  <td className="px-3 py-2.5 text-right text-xs tabular-nums max-sm:hidden">
                     {Number(item.pphPct) > 0 ? <span className="text-warning-text">{Number(item.pphPct)}%</span> : dash}
                   </td>
                 )}

@@ -32,6 +32,7 @@ import { cap } from '@/lib/permissions';
 import { addNoteRows, fillIfEmpty, removeNoteRows, rowsFromNote, type SjsLinkable } from '@/lib/sjsPrefill';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { cardsBelowLg as cards } from './sales-a/line-cards';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
 
@@ -588,27 +589,27 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
               </div>
 
               <TableRegion label={t('deliveryOrderModal.items.tableLabel')}>
-                <table className="w-full min-w-[760px] text-sm">
-                  <thead>
+                <table className={cards.table}>
+                  <thead className={cards.head}>
                     <tr className="border-b border-border bg-muted/50 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       <th scope="col" className="w-8 px-4 py-3 text-left">#</th>
                       <th scope="col" className="min-w-[260px] px-4 py-3 text-left">{t('deliveryOrderModal.columns.itemName')}</th>
-                      <th scope="col" className="w-28 min-w-[96px] px-3 py-3 text-right">{t('deliveryOrderModal.columns.qty')}</th>
-                      <th scope="col" className="w-28 px-3 py-3 text-left">{t('deliveryOrderModal.columns.unit')}</th>
+                      <th scope="col" className="w-32 min-w-[130px] px-3 py-3 text-right">{t('deliveryOrderModal.columns.qty')}</th>
+                      <th scope="col" className="w-28 min-w-[104px] px-3 py-3 text-left">{t('deliveryOrderModal.columns.unit')}</th>
                       <th scope="col" className="min-w-[160px] px-3 py-3 text-left">{t('deliveryOrderModal.columns.description')}</th>
                       <th scope="col" className="w-12 px-2 py-3"><span className="sr-only">{t('deliveryOrderModal.columns.actions')}</span></th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className={cards.body}>
                     {items.map((item, idx) => {
                       const orderStockUnit = item.salesOrderItemId
                         ? sourceUnitConflict(item.salesOrderUnit, item.inventoryItemId, inventoryItems)
                         : '';
                       const orderUnitId = `do-order-unit-${item.id}`;
                       return (
-                      <tr key={item.id} className="border-b border-border last:border-0">
-                        <td className="px-4 py-3 text-center text-xs font-medium text-muted-foreground">{idx + 1}</td>
-                        <td className="space-y-1.5 px-4 py-3">
+                      <tr key={item.id} className={`border-b border-border last:border-0 ${cards.row}`}>
+                        <td className={`px-4 py-3 text-center text-xs font-medium text-muted-foreground ${cards.number}`}>{idx + 1}</td>
+                        <td data-label={t('deliveryOrderModal.columns.itemName')} className={`space-y-1.5 px-4 py-3 ${cards.cell} ${cards.item}`}>
                           <PickerSelect
                             aria-label={t('deliveryOrderModal.rows.item', { row: idx + 1 })}
                             options={inventoryOptions}
@@ -656,7 +657,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                             </p>
                           )}
                         </td>
-                        <td className="px-3 py-3">
+                        <td data-label={t('deliveryOrderModal.columns.qty')} className={`px-3 py-3 ${cards.cell}`}>
                           <NumberInput
                             step="0.001"
                             aria-label={t('deliveryOrderModal.rows.qty', { row: idx + 1 })}
@@ -666,7 +667,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                             className={numberInputClass}
                           />
                         </td>
-                        <td className="px-3 py-3">
+                        <td data-label={t('deliveryOrderModal.columns.unit')} className={`px-3 py-3 ${cards.cell}`}>
                           <StockUnitField
                             aria-label={t('deliveryOrderModal.rows.unit', { row: idx + 1 })}
                             inventoryItemId={item.inventoryItemId}
@@ -683,7 +684,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                             />
                           </StockUnitField>
                         </td>
-                        <td className="px-3 py-3">
+                        <td data-label={t('deliveryOrderModal.columns.description')} className={`px-3 py-3 ${cards.cell} max-sm:col-span-full`}>
                           <Input
                             aria-label={t('deliveryOrderModal.rows.description', { row: idx + 1 })}
                             value={item.description}
@@ -693,7 +694,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                             autoComplete="off"
                           />
                         </td>
-                        <td className="px-2 py-3 text-center">
+                        <td className={`px-2 py-3 text-center ${cards.remove}`}>
                           {items.length > 1 && (
                             <Button
                               variant="ghost"

@@ -222,7 +222,7 @@ export default function SalesReturnsPage() {
       {
         id: 'actions',
         header: () => <span className="sr-only">{t('salesReturnsPage.columns.actions')}</span>,
-        meta: { align: 'right', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
+        meta: { align: 'right', hideBelow: 'sm', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
         cell: ({ row }) => {
           const r = row.original;
           return (
@@ -343,6 +343,7 @@ export default function SalesReturnsPage() {
       <SalesReturnDetailDrawer
         returnId={detailId}
         onClose={() => setDetailId(null)}
+        onCancel={canCancel ? (target) => { setDetailId(null); setCancelTarget(target); } : undefined}
         onOpenInvoice={canOpenInvoice ? (id) => { setDetailId(null); setInvoiceId(id); } : undefined}
       />
       <InvoiceDetailDrawer type="sales" invoiceId={invoiceId} onClose={() => setInvoiceId(null)} />

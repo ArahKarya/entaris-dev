@@ -164,7 +164,7 @@ export function DeliveryOrdersList({ onCreate }: DeliveryOrdersListProps) {
       {
         id: 'actions',
         header: () => <span className="sr-only">{t('deliveryOrdersOfficialPage.columns.actions')}</span>,
-        meta: { align: 'right', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
+        meta: { align: 'right', hideBelow: 'sm', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
         cell: ({ row }) => {
           const d = row.original;
           return (

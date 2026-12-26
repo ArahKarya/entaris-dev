@@ -62,7 +62,7 @@ export function SalesOrderLines({ so }: { so: any }) {
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums">
                   <span className="whitespace-nowrap">{qtyText(Number(it.quantity))} {it.unit}</span>
-                  <span className="block text-xs text-muted-foreground sm:hidden">
+                  <span className="block whitespace-nowrap text-xs text-muted-foreground sm:hidden">
                     {t('salesOrderDetailDrawer.items.deliveredShort', { qty: qtyText(delivered) })}
                     <span className="block">{t('salesOrderDetailDrawer.items.remainingShort')} <Remaining remaining={remaining} /></span>
                   </span>

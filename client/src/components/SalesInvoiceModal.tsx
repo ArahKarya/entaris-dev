@@ -32,6 +32,7 @@ import { useFreeItemsConfirm } from '@/components/sales-a/useFreeItemsConfirm';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { cardsBelowXl as cards } from './sales-a/line-cards';
 
 
 const MAX_ATTACHMENTS = 5;
@@ -421,7 +422,7 @@ const SalesInvoiceModal: React.FC<{
     <>
     {freeItemsDialog}
     <Dialog open={isOpen} onOpenChange={(open) => !open && !mutation.isPending && onClose()}>
-      <DialogContent className={`${formDialogClass} sm:max-w-5xl`}>
+      <DialogContent className={`${formDialogClass} sm:max-w-5xl xl:max-w-6xl`}>
         <form
           noValidate
           onSubmit={(e) => { e.preventDefault(); if (canSubmit) handleSave(); }}
@@ -546,22 +547,22 @@ const SalesInvoiceModal: React.FC<{
               </div>
 
               <TableRegion label={t('salesInvoiceModal.itemsTableLabel')}>
-                <table className="w-full min-w-[1040px] text-sm">
-                  <thead>
+                <table className={cards.table}>
+                  <thead className={cards.head}>
                     <tr className="border-b border-border bg-muted/50 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      <th scope="col" className="w-8 px-4 py-3 text-left">#</th>
-                      <th scope="col" className="min-w-[240px] px-4 py-3 text-left">{t('salesInvoiceModal.columns.itemName')}</th>
-                      <th scope="col" className="w-28 min-w-[112px] px-3 py-3 text-right">{t('salesInvoiceModal.columns.qty')}</th>
-                      <th scope="col" className="w-32 min-w-[112px] px-3 py-3 text-left">{t('salesInvoiceModal.columns.unit')}</th>
-                      <th scope="col" className="w-36 min-w-[130px] px-3 py-3 text-right">{t('salesInvoiceModal.columns.unitPrice')}</th>
-                      <th scope="col" className="w-28 min-w-[96px] px-3 py-3 text-right">{t('salesInvoiceModal.columns.discountPct')}</th>
-                      <th scope="col" className="w-28 min-w-[96px] px-3 py-3 text-right">{t('salesInvoiceModal.columns.vatPct')}</th>
-                      <th scope="col" className="w-28 min-w-[96px] px-3 py-3 text-right">{t('salesInvoiceModal.columns.pphPct')}</th>
-                      <th scope="col" className="w-36 min-w-[130px] px-4 py-3 text-right">{t('salesInvoiceModal.columns.amount')}</th>
+                      <th scope="col" className="w-8 px-2 py-3 text-left">#</th>
+                      <th scope="col" className="min-w-[224px] px-2 py-3 text-left">{t('salesInvoiceModal.columns.itemName')}</th>
+                      <th scope="col" className="w-32 min-w-[130px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.qty')}</th>
+                      <th scope="col" className="w-28 min-w-[104px] px-2 py-3 text-left">{t('salesInvoiceModal.columns.unit')}</th>
+                      <th scope="col" className="w-36 min-w-[150px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.unitPrice')}</th>
+                      <th scope="col" className="w-24 min-w-[92px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.discountPct')}</th>
+                      <th scope="col" className="w-24 min-w-[92px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.vatPct')}</th>
+                      <th scope="col" className="w-24 min-w-[92px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.pphPct')}</th>
+                      <th scope="col" className="w-32 min-w-[120px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.amount')}</th>
                       <th scope="col" className="w-12 px-2 py-3"><span className="sr-only">{t('salesInvoiceModal.columns.actions')}</span></th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className={cards.body}>
                     {items.map((item, idx) => (
                       <InvoiceLineRow
                         key={item.id}
