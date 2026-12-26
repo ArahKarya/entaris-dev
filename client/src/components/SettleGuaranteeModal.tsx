@@ -4,7 +4,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '../lib/api';
-import { formatDate } from '@/lib/format';
+import { exactRupiah, formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { NumberInput } from '@/components/ui/number-input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { DateInput, Field } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { NONE_VALUE, dialogShellClass } from './sales/dialog-classes-b';
-import { exactRupiah, settlementFigures } from './project-guarantee-utils';
+import { settlementFigures } from './project-guarantee-utils';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';

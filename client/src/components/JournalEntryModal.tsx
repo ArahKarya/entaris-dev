@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { Plus, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { formatRupiah } from '@/lib/format';
+import { exactRupiah, toCents } from '@/lib/format';
 import { toastJournalWarnings } from '@/lib/journalWarnings';
 import { RupiahField } from './purchase-cash/RupiahField';
 import { Button } from '@/components/ui/button';
@@ -81,7 +81,7 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
 
   const totalDebit = items.reduce((sum, item) => sum + (Number(item.debit) || 0), 0);
   const totalCredit = items.reduce((sum, item) => sum + (Number(item.credit) || 0), 0);
-  const isBalanced = Math.abs(totalDebit - totalCredit) < 0.01 && totalDebit > 0;
+  const isBalanced = toCents(totalDebit) === toCents(totalCredit) && totalDebit > 0;
 
   const accountOptions: PickerOption[] = useMemo(
     () => (accounts ?? []).map((acc: Account) => ({ value: acc.id, label: `${acc.accountNumber} - ${acc.name}` })),
@@ -210,18 +210,18 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
                   </span>
                 ) : (
                   <span className="flex items-center gap-1.5 text-sm font-semibold text-danger-text">
-                    <AlertCircle className="size-4" aria-hidden /> {t('journalEntryModal.difference', { amount: formatRupiah(Math.abs(totalDebit - totalCredit)) })}
+                    <AlertCircle className="size-4" aria-hidden /> {t('journalEntryModal.difference', { amount: exactRupiah(Math.abs(totalDebit - totalCredit)) })}
                   </span>
                 )}
               </div>
               <div className="flex gap-6">
                 <div className="text-right">
                   <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{t('journalEntryModal.totalDebit')}</p>
-                  <p className="font-mono text-sm font-semibold tabular-nums text-foreground">{formatRupiah(totalDebit)}</p>
+                  <p className="font-mono text-sm font-semibold tabular-nums text-foreground">{exactRupiah(totalDebit)}</p>
                 </div>
                 <div className="text-right">
                   <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{t('journalEntryModal.totalCredit')}</p>
-                  <p className="font-mono text-sm font-semibold tabular-nums text-foreground">{formatRupiah(totalCredit)}</p>
+                  <p className="font-mono text-sm font-semibold tabular-nums text-foreground">{exactRupiah(totalCredit)}</p>
                 </div>
               </div>
             </div>

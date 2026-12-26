@@ -3,7 +3,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 import { Wallet, CheckCircle2, Paperclip } from 'lucide-react';
-import { formatRupiah } from '@/lib/format';
+import { exactRupiah, formatRupiah } from '@/lib/format';
 import { todayLocal } from '@/lib/date';
 import AttachmentUpload from './AttachmentUpload';
 import { RupiahField } from './purchase-cash/RupiahField';
@@ -264,7 +264,7 @@ const CustomerDepositModal: React.FC<CustomerDepositModalProps> = ({ isOpen, onC
                   <Trans
                     t={t}
                     i18nKey="customerDepositModal.summary"
-                    values={{ amount: formatRupiah(numAmount) }}
+                    values={{ amount: exactRupiah(numAmount) }}
                     components={{ amount: <span className="text-base font-bold tabular-nums" /> }}
                   />
                 </p>

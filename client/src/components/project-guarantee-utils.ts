@@ -1,7 +1,7 @@
 /** Project guarantee rules shared by the list, the settlement form and the export. Pure functions. */
 import i18n from '@/i18n';
 import { toLocalIsoDate } from '@/lib/date';
-import { formatDate, formatRupiah, toNumber, type RupiahOptions } from '@/lib/format';
+import { formatDate, toCents, toNumber } from '@/lib/format';
 import { getStatusLabel } from '@/lib/status';
 import type { ProjectGuaranteeRow } from './ProjectGuaranteeDetailSheet';
 
@@ -22,13 +22,6 @@ export function guaranteeTypeLabel(value: string): string {
   return key ? i18n.t(`finance:projectGuarantees.guaranteeType.${key}`) : value;
 }
 
-/** Rupiah with the cents when there are any, so a remainder of Rp 0,01 does not read as Rp 0. */
-export function exactRupiah(value: string | number | null | undefined, options: RupiahOptions = {}): string {
-  const n = toNumber(value) ?? 0;
-  return formatRupiah(n, { ...options, decimals: toCents(n) % 100 === 0 ? 0 : 2 });
-}
-
-const toCents = (n: number) => Math.round(n * 100);
 const atMostTwoDecimals = (n: number) => Number(n.toFixed(2)) === n;
 
 /** Calendar day of a stored document date: UTC midnight, or local midnight on old rows. */

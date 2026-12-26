@@ -13,7 +13,7 @@ import api from '@/lib/api';
 import { exportToExcel } from '@/lib/exportExcel';
 import { todayLocal } from '@/lib/date';
 import { can, cap } from '@/lib/permissions';
-import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
+import { exactRupiah, formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
 import { useListState } from '@/hooks/useListState';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -44,7 +44,7 @@ import {
 import { DueDate } from '@/components/ProjectGuaranteeDueDate';
 import { ProjectGuaranteeAsOfPanel, type GuaranteeAsOfSummary } from '@/components/ProjectGuaranteeAsOfPanel';
 import {
-  GUARANTEE_TYPES, earliestSettlementDay, exactRupiah, guaranteeTypeLabel, toGuaranteeExportRows,
+  GUARANTEE_TYPES, earliestSettlementDay, guaranteeTypeLabel, toGuaranteeExportRows,
 } from '@/components/project-guarantee-utils';
 
 /** The as-of fields are there only when the summary was asked for a day. */

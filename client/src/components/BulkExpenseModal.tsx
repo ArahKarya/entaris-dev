@@ -4,7 +4,7 @@ import { Loader2, AlertCircle, CheckCircle2, Plus, Trash2, Paperclip, RotateCw }
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '../lib/api';
-import { formatRupiah } from '@/lib/format';
+import { exactRupiah } from '@/lib/format';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Field, DateInput } from '@/components/shared';
@@ -303,7 +303,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
         </div>
         <div>
           <span className="text-muted-foreground">{t('bulkExpenseModal.footer.total')} </span>
-          <span className="num font-bold text-foreground">{formatRupiah(total)}</span>
+          <span className="num font-bold text-foreground">{exactRupiah(total)}</span>
         </div>
         {hasSubmitted && (
           <>

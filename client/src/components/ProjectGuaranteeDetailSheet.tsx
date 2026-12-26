@@ -5,12 +5,12 @@
 import type { ReactNode } from 'react';
 import { Undo2, XCircle } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
-import { formatDate, toNumber } from '@/lib/format';
+import { exactRupiah, formatDate, toNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { StatusBadge } from '@/components/shared';
 import { DueDate, type GuaranteeDueState } from './ProjectGuaranteeDueDate';
-import { accountLabel, exactRupiah } from './project-guarantee-utils';
+import { accountLabel } from './project-guarantee-utils';
 
 type Money = string | number;
 

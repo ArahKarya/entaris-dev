@@ -4,7 +4,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { ShieldCheck } from 'lucide-react';
 import { cap } from '@/lib/permissions';
-import { formatDate, formatRupiah } from '@/lib/format';
+import { exactRupiah, formatDate } from '@/lib/format';
 import { RupiahField } from './purchase-cash/RupiahField';
 import { ComboboxField } from './overlays/ComboboxField';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -236,7 +236,7 @@ const ProjectGuaranteeModal: React.FC<ProjectGuaranteeModalProps> = ({ isOpen, o
                   <Trans
                     t={t}
                     i18nKey={registerOnly ? 'projectGuaranteeModal.registerOnly.summary' : 'projectGuaranteeModal.summary'}
-                    values={{ amount: formatRupiah(numAmount) }}
+                    values={{ amount: exactRupiah(numAmount) }}
                     components={{ b: <span className="text-base font-bold tabular-nums" /> }}
                   />
                 </p>
