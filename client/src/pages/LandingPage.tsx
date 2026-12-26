@@ -80,9 +80,10 @@ function FlowDiagram() {
       <figcaption className="text-sm font-medium text-white/80">{t('landing.diagram.caption')}</figcaption>
       <div className="mt-4 grid gap-2 sm:grid-cols-3">
         {sources.map(({ icon: I, label }) => (
-          <div key={label} className={node}>
+          // Next to the hero text (768 px) a column is too narrow for icon and word side by side.
+          <div key={label} className={`${node} md:flex-col md:items-start md:gap-1.5 md:px-2 md:text-[13px] lg:flex-row lg:items-center lg:gap-2.5 lg:px-3 lg:text-sm`}>
             <I className="size-4 shrink-0 text-brand-blue-light" strokeWidth={1.75} aria-hidden />
-            <span>{label}</span>
+            <span className="min-w-0">{label}</span>
           </div>
         ))}
       </div>
