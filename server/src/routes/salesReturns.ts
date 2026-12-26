@@ -14,6 +14,8 @@ import { viaAiraNote } from '../services/approvalOrigin';
 import { notifyApprovers } from '../services/approvalNotice';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
+import { hasCap } from '../services/permissionService';
+import { listWaitingSalesReturns, SALES_RETURN_WAITING } from '../services/salesReturnWaiting';
 import { salesReturnSources } from '../services/returnSources';
 import {
   buildSalesReturnWhere,
@@ -29,10 +31,17 @@ const router = Router();
 // startDate/endDate (YYYY-MM-DD), search (return / customer / invoice number),
 // sort (date | returnNumber | customer | totalReturn, "-" = desc; default -date)
 // → { data, total, page, limit }
-router.get('/', async (req, res) => {
+// status=PendingApproval: returns still waiting for a decision (services/salesReturnWaiting.ts), without a number.
+router.get('/', async (req: AuthRequest, res) => {
   try {
     const query = req.query as Record<string, unknown>;
     const { page, limit: take, skip } = parseListPaging(query, { defaultLimit: 50, maxLimit: 200 });
+    if (query.status === SALES_RETURN_WAITING) {
+      const viewer = { userId: req.user!.userId, ownOnly: !(await hasCap(req.user!.role, 'approval.view_all')) };
+      const waiting = await listWaitingSalesReturns(prisma, query, viewer, { skip, limit: take });
+      if ('error' in waiting) return res.status(400).json({ error: waiting.error });
+      return res.json({ ...waiting, page, limit: take });
+    }
     const filter = buildSalesReturnWhere(query);
     if (!filter.ok) return res.status(400).json({ error: filter.error });
     const { where } = filter;
@@ -142,8 +151,8 @@ router.get('/:id', async (req, res) => {
       where: { id: req.params.id as string },
       include: {
         customer: true,
-        salesInvoice: { select: { id: true, invoiceNumber: true, grandTotal: true, outstanding: true } },
-        items: true,
+        salesInvoice: { select: { id: true, invoiceNumber: true, date: true, grandTotal: true, outstanding: true } },
+        items: { orderBy: { id: 'asc' } },
       },
     });
     if (!ret) return res.status(404).json({ error: 'Retur tidak ditemukan.' });

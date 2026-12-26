@@ -179,7 +179,7 @@ export const CreatePurchaseReturnSchema = z.object({
 // Quotation
 // Non-binding offer document. No GL impact until converted to a Sales Invoice.
 // Items mirror InvoiceItemSchema (product/service, qty, rate, discount, tax/pph).
-export const CreateQuotationSchema = z.object({
+const QuotationFields = z.object({
   date: z.string().min(1, 'Tanggal wajib diisi.'),
   validUntil: z.string().min(1, 'Tanggal berlaku-sampai wajib diisi.'),
   partyId: z.string().min(1, 'Customer wajib dipilih.'),
@@ -190,12 +190,19 @@ export const CreateQuotationSchema = z.object({
   labelPotongan: z.string().nullable().optional(),
   labelBiaya: z.string().nullable().optional(),
   terms: z.string().nullable().optional(),
-}).refine(
-  (data) => new Date(data.validUntil) >= new Date(data.date),
-  { message: 'Tanggal berlaku-sampai harus sama dengan atau setelah tanggal penawaran.', path: ['validUntil'] },
-);
+});
+const QUOTATION_VALID_UNTIL = { message: 'Tanggal berlaku-sampai harus sama dengan atau setelah tanggal penawaran.', path: ['validUntil'] };
+const validUntilAfterDate = (data: { validUntil: string; date: string }) => new Date(data.validUntil) >= new Date(data.date);
 
-export const UpdateQuotationSchema = CreateQuotationSchema;
+/** `inquiryId`: made from an inquiry; the Customer may then be left out (services/quotationInquiry.ts). */
+export const CreateQuotationSchema = QuotationFields.extend({
+  partyId: z.string().nullable().optional(),
+  inquiryId: z.string().min(1).nullable().optional(),
+})
+  .refine((data) => !!data.partyId || !!data.inquiryId, { message: 'Customer wajib dipilih.', path: ['partyId'] })
+  .refine(validUntilAfterDate, QUOTATION_VALID_UNTIL);
+
+export const UpdateQuotationSchema = QuotationFields.refine(validUntilAfterDate, QUOTATION_VALID_UNTIL);
 
 // Proforma Invoice — tagihan awal (mis. DP) dari Quotation / Sales Order. Tanpa efek stok/GL/piutang.
 export const CreateProformaSchema = z.object({

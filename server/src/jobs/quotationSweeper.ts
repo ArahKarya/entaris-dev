@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import { validUntilFloor } from '../services/quotationValidity';
 
 const EXPIRY_NOTIFICATION_DAYS = 3;
 
@@ -27,13 +28,13 @@ async function warnNegativeQuotations(where: Prisma.QuotationWhereInput, step: s
 }
 
 /**
- * Mark `Sent` quotations whose `validUntil` has passed as `Expired`.
+ * Mark `Sent` quotations whose last valid day has passed as `Expired`.
  * Atomic UPDATE so it's safe against the accept endpoint racing with the
- * sweeper — accept also re-validates `validUntil >= now` inside its own
+ * sweeper — accept also re-checks the last valid day inside its own
  * transaction.
  */
 export async function expireOverdueQuotations(): Promise<number> {
-  const overdue: Prisma.QuotationWhereInput = { status: 'Sent', validUntil: { lt: new Date() } };
+  const overdue: Prisma.QuotationWhereInput = { status: 'Sent', validUntil: { lt: validUntilFloor() } };
   const result = await prisma.quotation.updateMany({
     where: { ...overdue, ...NON_NEGATIVE_TOTAL },
     data: { status: 'Expired', expiredAt: new Date() },
@@ -52,7 +53,7 @@ export async function notifyExpiringQuotations(): Promise<number> {
 
   const expiring: Prisma.QuotationWhereInput = {
     status: 'Sent',
-    validUntil: { gte: new Date(), lte: horizon },
+    validUntil: { gte: validUntilFloor(), lte: horizon },
     expiryNotifiedAt: null,
   };
   await warnNegativeQuotations(expiring, 'notify');

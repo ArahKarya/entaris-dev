@@ -2100,7 +2100,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### doc_pdf_get
 
-**Ringkasan:** Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.
+**Ringkasan:** Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, sales_return (nota retur penjualan), purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.
 
 - **Risk:** `read`, dijalankan langsung (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `attachments` / `view`)
@@ -2112,7 +2112,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `docType` | body | enum: `quotation`, `proforma_invoice`, `sales_order`, `purchase_order`, `delivery_order`, `goods_receipt`, `stock_transfer`, `stock_opname`, `production_run`, `sales_invoice`, `purchase_invoice`, `payment_request`, `payment_request_settlement`, `report_profit_loss`, `report_balance_sheet`, `report_trial_balance`, `report_cash_flow`, `report_aging`, `report_daily` | ya | Jenis dokumen/laporan: quotation, proforma_invoice, sales_order, purchase_order, delivery_order, goods_receipt, stock_transfer, stock_opname, production_run, sales_invoice, purchase_invoice, payment_request, payment_request_settlement, report_profit_loss, report_balance_sheet, report_trial_balance, report_cash_flow, report_aging, report_daily. |
+| `docType` | body | enum: `quotation`, `proforma_invoice`, `sales_order`, `sales_return`, `purchase_order`, `delivery_order`, `goods_receipt`, `stock_transfer`, `stock_opname`, `production_run`, `sales_invoice`, `purchase_invoice`, `payment_request`, `payment_request_settlement`, `report_profit_loss`, `report_balance_sheet`, `report_trial_balance`, `report_cash_flow`, `report_aging`, `report_daily` | ya | Jenis dokumen/laporan: quotation, proforma_invoice, sales_order, sales_return, purchase_order, delivery_order, goods_receipt, stock_transfer, stock_opname, production_run, sales_invoice, purchase_invoice, payment_request, payment_request_settlement, report_profit_loss, report_balance_sheet, report_trial_balance, report_cash_flow, report_aging, report_daily. |
 | `docId` | body | `string` | ya | Dokumen transaksi: ID (UUID). Laporan: periode 'YYYY-MM-DD..YYYY-MM-DD' (laba rugi, neraca saldo, arus kas), tanggal 'YYYY-MM-DD' (neraca, laporan harian), atau 'Customer'/'Supplier' (aging hari ini), 'Customer@YYYY-MM-DD'/'Supplier@YYYY-MM-DD' (aging per tanggal). |
 
 **Contoh pemanggilan**
@@ -2143,7 +2143,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### inq_convert_payload
 
-**Ringkasan:** Menyiapkan data awal pembuatan penawaran dari inquiry. PERHATIAN: walau metode GET, endpoint ini MEMUTASI data — bila inquiry berupa prospek tanpa partyId, otomatis dibuat master Pelanggan baru (Party Customer) dan inquiry ditautkan ke pelanggan itu.
+**Ringkasan:** Menyiapkan data awal pembuatan penawaran dari inquiry. PERHATIAN: walau metode GET, endpoint ini MEMUTASI data — bila inquiry berupa prospek tanpa partyId, otomatis dibuat master Pelanggan baru (Party Customer) dan inquiry ditautkan ke pelanggan itu. Dengan createCustomer=false tidak ada yang dibuat atau diubah: partyId bisa null, lalu isi inquiryId di quot_create.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2157,6 +2157,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID inquiry. |
+| `createCustomer` | query | enum: `true`, `false` | tidak | 'false' = hanya membaca, tanpa membuat pelanggan. Bawaan: pelanggan dibuat bila prospek belum terdaftar. |
 
 **Contoh pemanggilan**
 
@@ -3060,7 +3061,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### proforma_send
 
-**Ringkasan:** Menandai proforma invoice terkirim ke pelanggan (Draft -> Sent). Setelah itu tidak bisa diedit.
+**Ringkasan:** Menandai proforma invoice terkirim ke pelanggan (Draft -> Sent). Setelah itu tidak bisa diedit. Aplikasi tidak mengirim apa pun: PDF-nya dikirim sendiri (doc_pdf_get).
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
@@ -3343,7 +3344,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### quot_create
 
-**Ringkasan:** Membuat penawaran harga (nomor QO otomatis, status Draft, non-binding). Memuat baris barang/jasa, potongan, biaya lain, syarat; total dihitung server.
+**Ringkasan:** Membuat penawaran harga (nomor QO otomatis, status Draft, non-binding). Memuat baris barang/jasa, potongan, biaya lain, syarat; total dihitung server. Dari inquiry: isi inquiryId; inquiry langsung ditautkan dan berstatus Dikonversi, dan prospek yang belum terdaftar dibuat jadi pelanggan saat penawaran disimpan.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
@@ -3356,8 +3357,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `validUntil` | body | `string` | ya | Tanggal berlaku-sampai (YYYY-MM-DD); penawaran Sent yang lewat tanggal ini otomatis Expired oleh job harian. |
-| `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |
+| `validUntil` | body | `string` | ya | Tanggal berlaku-sampai (YYYY-MM-DD), hari itu masih berlaku; penawaran Sent otomatis Expired sejak hari berikutnya. |
+| `partyId` | body | `string` | tidak | ID pelanggan (Party). Wajib, kecuali inquiryId diisi: kosong = pelanggan inquiry itu, atau pelanggan baru dari data prospeknya. |
+| `inquiryId` | body | `string` | tidak | ID inquiry yang dijadikan penawaran. Jangan panggil inq_link lagi sesudahnya. |
 | `items` | body | `array<object>` | ya | Baris penawaran: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
@@ -3389,7 +3391,6 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "args": {
     "date": "2026-01-31",
     "validUntil": "<validUntil>",
-    "partyId": "<id>",
     "items": [
       {
         "itemName": "<itemName>",
@@ -3413,14 +3414,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** Quotation yang dibuat (id, quotationNumber, status Draft, items, subtotal, grandTotal).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya dokumen Quotation berstatus Draft.
+**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya dokumen Quotation berstatus Draft; dengan inquiryId juga tautan inquiry dan, bila perlu, master Pelanggan baru.
 
 **Teks konfirmasi:** Buat penawaran untuk pelanggan {partyId}, berlaku sampai {validUntil}?
 
 **Prasyarat**
 
 - Tahun fiskal terbuka pada tanggal penawaran.
-- Pelanggan terdaftar.
+- Pelanggan terdaftar, atau inquiryId diisi.
 
 **Error umum**
 
@@ -3428,6 +3429,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: validasi body (minimal satu item).
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
+- 400 INQUIRY_NOT_CONVERTIBLE: inquiry sudah dikonversi, Hilang atau Ditutup; muat ulang inquiry itu.
 
 **Tool terkait:** [`quot_send`](#quot_send), [`quot_update`](#quot_update)
 
@@ -3680,7 +3682,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### quot_send
 
-**Ringkasan:** Menandai penawaran Draft sebagai Sent (terkirim ke pelanggan). Harus memuat minimal satu item dan validUntil belum lewat.
+**Ringkasan:** Menandai penawaran Draft sebagai Sent (terkirim ke pelanggan). Harus memuat minimal satu item dan validUntil belum lewat. Aplikasi tidak mengirim apa pun: PDF-nya dikirim sendiri (doc_pdf_get).
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
@@ -3724,7 +3726,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Error umum**
 
 - 400: hanya Draft yang bisa dikirim.
-- 400: validUntil sudah lewat.
+- 400: validUntil sudah lewat (hari terakhirnya sendiri masih boleh).
 - 400: minimal satu item.
 
 ### quot_stats
@@ -4640,7 +4642,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Isi hasil:** SalesOrder lengkap + depositSummary {received, applied, depositRemaining, grandTotal, remaining, pct}.
+**Isi hasil:** SalesOrder lengkap + depositSummary {received, applied, depositRemaining, grandTotal, remaining, pct} (termasuk uang muka lewat Proforma Invoice dari penawaran yang sama; baris itu membawa proformaInvoice) + sharedProformaDeposits {deposits, otherOrders} bila penawaran itu punya beberapa Sales Order aktif: uang mukanya belum dihitung ke salah satunya.
 
 **Error umum**
 
@@ -5148,7 +5150,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### sret_list
 
-**Ringkasan:** Daftar Retur Penjualan dengan paging. Filter: status, pelanggan, invoice asal, rentang tanggal, pencarian nomor retur/pelanggan/invoice.
+**Ringkasan:** Daftar Retur Penjualan dengan paging. Filter: status, pelanggan, invoice asal, rentang tanggal, pencarian nomor retur/pelanggan/invoice. status=PendingApproval: retur yang masih menunggu persetujuan (belum ada nomor, belum ada efek); id-nya ID pengajuan untuk appr_request_get, dan tanpa approval.view_all hanya pengajuan sendiri.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
@@ -5161,7 +5163,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `page` | query | `number` | tidak | Nomor halaman. |
 | `limit` | query | `number` | tidak | Baris per halaman (maks 200). |
-| `status` | query | enum: `Draft`, `Submitted`, `Cancelled` | tidak | Status retur. |
+| `status` | query | enum: `Draft`, `Submitted`, `Cancelled`, `PendingApproval` | tidak | Status retur; PendingApproval = pengajuan retur yang belum diputuskan. |
 | `partyId` | query | `uuid` | tidak | ID pelanggan. |
 | `salesInvoiceId` | query | `uuid` | tidak | ID invoice asal retur. |
 | `startDate` | query | `date` | tidak | Tanggal awal. |
@@ -5191,9 +5193,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Isi hasil:** { data: SalesReturn[], total, page, limit } — returnNumber, invoice asal, total retur, status.
+**Isi hasil:** { data: SalesReturn[], total, page, limit } — returnNumber, invoice asal, total retur, status. PendingApproval: returnNumber null, ditambah requestStatus, requestedAt, requestedBy, viaAira.
 
-**Tool terkait:** [`sret_get`](#sret_get), [`sret_eligible`](#sret_eligible)
+**Tool terkait:** [`sret_get`](#sret_get), [`sret_eligible`](#sret_eligible), [`appr_request_get`](persetujuan.md#appr_request_get)
 
 ### sret_preview
 

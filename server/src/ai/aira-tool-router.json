@@ -7006,7 +7006,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "quotation",
-      "desc": "Menyiapkan data awal pembuatan penawaran dari inquiry. PERHATIAN: walau metode GET, endpoint ini MEMUTASI data — bila inquiry berupa prospek tanpa partyId, otomatis dibuat master Pelanggan baru (Party Customer) dan inquiry ditautkan ke pelanggan itu.",
+      "desc": "Menyiapkan data awal pembuatan penawaran dari inquiry. PERHATIAN: walau metode GET, endpoint ini MEMUTASI data — bila inquiry berupa prospek tanpa partyId, otomatis dibuat master Pelanggan baru (Party Customer) dan inquiry ditautkan ke pelanggan itu. Dengan createCustomer=false tidak ada yang dibuat atau diubah: partyId bisa null, lalu isi inquiryId di quot_create.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -7014,7 +7014,8 @@
         "Viewer"
       ],
       "input": {
-        "id": "string"
+        "id": "string",
+        "createCustomer": "enum"
       },
       "params": [
         {
@@ -7023,6 +7024,17 @@
           "type": "string",
           "required": true,
           "description": "ID inquiry."
+        },
+        {
+          "name": "createCustomer",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "true",
+            "false"
+          ],
+          "description": "'false' = hanya membaca, tanpa membuat pelanggan. Bawaan: pelanggan dibuat bila prospek belum terdaftar."
         }
       ],
       "output": {
@@ -12345,7 +12357,7 @@
       "output": {
         "salesOrder": "object"
       },
-      "outputSummary": "SalesOrder lengkap + depositSummary {received, applied, depositRemaining, grandTotal, remaining, pct}.",
+      "outputSummary": "SalesOrder lengkap + depositSummary {received, applied, depositRemaining, grandTotal, remaining, pct} (termasuk uang muka lewat Proforma Invoice dari penawaran yang sama; baris itu membawa proformaInvoice) + sharedProformaDeposits {deposits, otherOrders} bila penawaran itu punya beberapa Sales Order aktif: uang mukanya belum dihitung ke salah satunya.",
       "handler": "GET /api/sales-orders/:id",
       "permAction": "view",
       "enabled": true,
@@ -12437,7 +12449,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "sales_return",
-      "desc": "Daftar Retur Penjualan dengan paging. Filter: status, pelanggan, invoice asal, rentang tanggal, pencarian nomor retur/pelanggan/invoice.",
+      "desc": "Daftar Retur Penjualan dengan paging. Filter: status, pelanggan, invoice asal, rentang tanggal, pencarian nomor retur/pelanggan/invoice. status=PendingApproval: retur yang masih menunggu persetujuan (belum ada nomor, belum ada efek); id-nya ID pengajuan untuk appr_request_get, dan tanpa approval.view_all hanya pengajuan sendiri.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -12478,9 +12490,10 @@
           "enum": [
             "Draft",
             "Submitted",
-            "Cancelled"
+            "Cancelled",
+            "PendingApproval"
           ],
-          "description": "Status retur."
+          "description": "Status retur; PendingApproval = pengajuan retur yang belum diputuskan."
         },
         {
           "name": "partyId",
@@ -12528,7 +12541,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: SalesReturn[], total, page, limit } — returnNumber, invoice asal, total retur, status.",
+      "outputSummary": "{ data: SalesReturn[], total, page, limit } — returnNumber, invoice asal, total retur, status. PendingApproval: returnNumber null, ditambah requestStatus, requestedAt, requestedBy, viaAira.",
       "handler": "GET /api/sales-returns",
       "permAction": "view",
       "enabled": true,
@@ -12536,7 +12549,8 @@
       "phase": 1,
       "related": [
         "sret_get",
-        "sret_eligible"
+        "sret_eligible",
+        "appr_request_get"
       ]
     },
     {
@@ -16740,7 +16754,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "quotation",
-      "desc": "Menandai penawaran Draft sebagai Sent (terkirim ke pelanggan). Harus memuat minimal satu item dan validUntil belum lewat.",
+      "desc": "Menandai penawaran Draft sebagai Sent (terkirim ke pelanggan). Harus memuat minimal satu item dan validUntil belum lewat. Aplikasi tidak mengirim apa pun: PDF-nya dikirim sendiri (doc_pdf_get).",
       "risk": "write",
       "roles": [
         "Admin",
@@ -16772,7 +16786,7 @@
       "confirm_template": "Tandai penawaran {id} sebagai terkirim ke pelanggan?",
       "errors": [
         "400: hanya Draft yang bisa dikirim.",
-        "400: validUntil sudah lewat.",
+        "400: validUntil sudah lewat (hari terakhirnya sendiri masih boleh).",
         "400: minimal satu item."
       ]
     },
@@ -18015,7 +18029,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "attachments",
-      "desc": "Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.",
+      "desc": "Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, sales_return (nota retur penjualan), purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -18037,6 +18051,7 @@
             "quotation",
             "proforma_invoice",
             "sales_order",
+            "sales_return",
             "purchase_order",
             "delivery_order",
             "goods_receipt",
@@ -18054,7 +18069,7 @@
             "report_aging",
             "report_daily"
           ],
-          "description": "Jenis dokumen/laporan: quotation, proforma_invoice, sales_order, purchase_order, delivery_order, goods_receipt, stock_transfer, stock_opname, production_run, sales_invoice, purchase_invoice, payment_request, payment_request_settlement, report_profit_loss, report_balance_sheet, report_trial_balance, report_cash_flow, report_aging, report_daily."
+          "description": "Jenis dokumen/laporan: quotation, proforma_invoice, sales_order, sales_return, purchase_order, delivery_order, goods_receipt, stock_transfer, stock_opname, production_run, sales_invoice, purchase_invoice, payment_request, payment_request_settlement, report_profit_loss, report_balance_sheet, report_trial_balance, report_cash_flow, report_aging, report_daily."
         },
         {
           "name": "docId",
@@ -28419,7 +28434,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "quotation",
-      "desc": "Membuat penawaran harga (nomor QO otomatis, status Draft, non-binding). Memuat baris barang/jasa, potongan, biaya lain, syarat; total dihitung server.",
+      "desc": "Membuat penawaran harga (nomor QO otomatis, status Draft, non-binding). Memuat baris barang/jasa, potongan, biaya lain, syarat; total dihitung server. Dari inquiry: isi inquiryId; inquiry langsung ditautkan dan berstatus Dikonversi, dan prospek yang belum terdaftar dibuat jadi pelanggan saat penawaran disimpan.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -28429,6 +28444,7 @@
         "date": "date",
         "validUntil": "string",
         "partyId": "string",
+        "inquiryId": "string",
         "items": "array<object>",
         "notes": "string",
         "potongan": "number",
@@ -28450,14 +28466,21 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Tanggal berlaku-sampai (YYYY-MM-DD); penawaran Sent yang lewat tanggal ini otomatis Expired oleh job harian."
+          "description": "Tanggal berlaku-sampai (YYYY-MM-DD), hari itu masih berlaku; penawaran Sent otomatis Expired sejak hari berikutnya."
         },
         {
           "name": "partyId",
           "in": "body",
           "type": "string",
-          "required": true,
-          "description": "ID pelanggan/vendor (Party)."
+          "required": false,
+          "description": "ID pelanggan (Party). Wajib, kecuali inquiryId diisi: kosong = pelanggan inquiry itu, atau pelanggan baru dari data prospeknya."
+        },
+        {
+          "name": "inquiryId",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "ID inquiry yang dijadikan penawaran. Jangan panggil inq_link lagi sesudahnya."
         },
         {
           "name": "items",
@@ -28620,17 +28643,18 @@
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Tidak ada efek GL/stok/WAC. Hanya dokumen Quotation berstatus Draft.",
+      "postingEffect": "Tidak ada efek GL/stok/WAC. Hanya dokumen Quotation berstatus Draft; dengan inquiryId juga tautan inquiry dan, bila perlu, master Pelanggan baru.",
       "confirm_template": "Buat penawaran untuk pelanggan {partyId}, berlaku sampai {validUntil}?",
       "prerequisites": [
         "Tahun fiskal terbuka pada tanggal penawaran.",
-        "Pelanggan terdaftar."
+        "Pelanggan terdaftar, atau inquiryId diisi."
       ],
       "errors": [
         "400: format tanggal tidak valid.",
         "400: validasi body (minimal satu item).",
         "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
-        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
+        "400 INQUIRY_NOT_CONVERTIBLE: inquiry sudah dikonversi, Hilang atau Ditutup; muat ulang inquiry itu."
       ],
       "related": [
         "quot_send",
@@ -37752,7 +37776,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "proforma_invoice",
-      "desc": "Menandai proforma invoice terkirim ke pelanggan (Draft -> Sent). Setelah itu tidak bisa diedit.",
+      "desc": "Menandai proforma invoice terkirim ke pelanggan (Draft -> Sent). Setelah itu tidak bisa diedit. Aplikasi tidak mengirim apa pun: PDF-nya dikirim sendiri (doc_pdf_get).",
       "risk": "write",
       "roles": [
         "Admin",

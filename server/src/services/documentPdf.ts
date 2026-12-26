@@ -15,6 +15,7 @@ export type PdfKind =
   | 'quotation'
   | 'proforma_invoice'
   | 'sales_order'
+  | 'sales_return'
   | 'purchase_order'
   | 'delivery_order'
   | 'goods_receipt'
@@ -79,6 +80,7 @@ export const PDF_DOCS: Record<PdfKind, { path: (id: string) => string | null; la
   quotation: { path: (id) => `/api/quotations/${id}`, label: 'Penawaran' },
   proforma_invoice: { path: (id) => `/api/proforma-invoices/${id}`, label: 'Proforma Invoice' },
   sales_order: { path: (id) => `/api/sales-orders/${id}`, label: 'Sales Order' },
+  sales_return: { path: (id) => `/api/sales-returns/${id}`, label: 'Nota Retur Penjualan' },
   purchase_order: { path: (id) => `/api/purchase-orders/${id}`, label: 'Purchase Order' },
   delivery_order: { path: (id) => `/api/delivery-orders/${id}`, label: 'Surat Jalan' },
   goods_receipt: { path: (id) => `/api/goods-receipts/${id}`, label: 'STT' },

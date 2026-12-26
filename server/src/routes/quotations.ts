@@ -14,6 +14,8 @@ import {
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import { resolveItems, computeTotals } from '../services/salesDocTotals';
+import { isPastValidUntil } from '../services/quotationValidity';
+import { linkInquiryToQuotation, resolveInquiryCustomer } from '../services/quotationInquiry';
 import { withStockUnits } from '../services/inventory/stockUnit';
 import {
   awaitingConversionWhere,
@@ -146,7 +148,8 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// POST / — create draft
+// POST / — create draft. With inquiryId the inquiry is linked in the same transaction, and a prospect
+// without a Customer is added as one (services/quotationInquiry.ts).
 router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateQuotationSchema, req.body, res);
   if (!body) return;
@@ -163,13 +166,15 @@ router.post('/', async (req: AuthRequest, res) => {
       const quotationNumber = await generateDocumentNumber(tx, 'QO', date, fiscalYear.id);
       const items = resolveItems(await withStockUnits(tx, body.items));
       const totals = computeTotals(items, body.potongan ?? 0, body.biayaLain ?? 0);
+      const inquiry = body.inquiryId ? await resolveInquiryCustomer(tx, body.inquiryId, body.partyId) : null;
 
-      return tx.quotation.create({
+      const quotation = await tx.quotation.create({
         data: {
           quotationNumber,
           date,
           validUntil,
-          partyId: body.partyId,
+          // The schema requires a Customer or an inquiry.
+          partyId: inquiry?.partyId ?? body.partyId!,
           status: 'Draft',
           subtotal: totals.subtotal,
           taxPct: 0,
@@ -186,6 +191,8 @@ router.post('/', async (req: AuthRequest, res) => {
         },
         include: { items: true, customer: true },
       });
+      if (inquiry) await linkInquiryToQuotation(tx, inquiry, quotation.id);
+      return quotation;
     });
 
     return res.status(201).json(result);
@@ -265,7 +272,7 @@ router.patch('/:id/send', async (req, res) => {
       if (!q) throw new BusinessError('Penawaran tidak ditemukan.');
       if (q.status !== 'Draft') throw new BusinessError(`Hanya Draft yang bisa dikirim. Status saat ini: ${q.status}.`);
       if (q.items.length === 0) throw new BusinessError('Penawaran harus memiliki minimal satu item.');
-      if (q.validUntil < new Date()) throw new BusinessError('Tanggal berlaku-sampai sudah lewat. Edit dulu sebelum mengirim.');
+      if (isPastValidUntil(q.validUntil)) throw new BusinessError('Tanggal berlaku-sampai sudah lewat. Edit dulu sebelum mengirim.');
       return tx.quotation.update({
         where: { id: q.id },
         data: { status: 'Sent', sentAt: new Date() },
@@ -284,7 +291,7 @@ router.patch('/:id/accept', async (req, res) => {
       const q = await tx.quotation.findUnique({ where: { id: req.params.id as string } });
       if (!q) throw new BusinessError('Penawaran tidak ditemukan.');
       if (q.status !== 'Sent') throw new BusinessError(`Hanya status Sent yang bisa di-Accept. Status saat ini: ${q.status}.`);
-      if (q.validUntil < new Date()) throw new BusinessError('Penawaran sudah kadaluarsa. Buat penawaran baru.');
+      if (isPastValidUntil(q.validUntil)) throw new BusinessError('Penawaran sudah kadaluarsa. Buat penawaran baru.');
       return tx.quotation.update({
         where: { id: q.id },
         data: { status: 'Accepted', acceptedAt: new Date() },
