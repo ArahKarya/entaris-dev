@@ -96,8 +96,8 @@ export const REQUIRED_CONSTRAINTS: readonly RequiredConstraint[] = SALES_DOC_TOT
 function constraintMessage(missing: readonly RequiredConstraint[], notValidated: number): string {
   if (missing.length === 0) {
     return notValidated === 0
-      ? 'Semua constraint database ada'
-      : `${notValidated} constraint database belum divalidasi: dokumen baru sudah dicek, dokumen lama bertotal negatif mungkin masih ada. Operator menjalankan skrip e11-sales-total-validate setelah akuntan menyetujui (MIGRATION.md, bagian Constraint total dokumen penjualan).`;
+      ? 'Semua aturan wajib database aktif'
+      : `${notValidated} aturan wajib database belum diperiksa untuk dokumen lama: dokumen baru sudah dicek, dokumen lama bertotal negatif mungkin masih ada. Setelah akuntan menyetujui, minta operator sistem memeriksanya (MIGRATION.md, bagian Constraint total dokumen penjualan).`;
   }
   const purposes = [...new Set(missing.map((c) => c.purpose))].join(', ');
   return notValidated === 0

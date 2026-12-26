@@ -84,8 +84,8 @@ export async function checkUnbalancedJournals(): Promise<CheckResult> {
     name: 'Unbalanced Journal Entries',
     status: total > 0 ? 'error' : 'ok',
     message: total > 0
-      ? `${total} jurnal tidak balance (debit ≠ kredit)`
-      : 'Semua jurnal balance',
+      ? `${total} jurnal tidak seimbang (debit ≠ kredit)`
+      : 'Semua jurnal seimbang',
     count: total,
     details: unbalanced.map((r) => ({
       journal_id: r.journal_id,
@@ -143,7 +143,7 @@ export async function checkStockMovementMismatch(): Promise<CheckResult> {
     name: 'Stock vs Movement Mismatch',
     status: mismatches.length > 0 ? 'warning' : 'ok',
     message: mismatches.length > 0
-      ? `${mismatches.length} produk memiliki stok tidak sesuai dengan movement`
+      ? `${mismatches.length} produk memiliki stok tidak sesuai dengan mutasinya`
       : 'Semua stok produk sesuai',
     count: mismatches.length,
     details: mismatches,
@@ -185,7 +185,7 @@ export async function checkWarehouseStockDrift(): Promise<CheckResult> {
     name: 'Drift Stok per Gudang',
     status: drifts.length > 0 ? 'warning' : 'ok',
     message: drifts.length > 0
-      ? `${drifts.length} item: total inventory_items ≠ SUM(inventory_stocks per gudang)`
+      ? `${drifts.length} item: total stok tidak sama dengan jumlah stok semua gudang`
       : 'Total stok per item konsisten dengan saldo per gudang',
     count: drifts.length,
     details: drifts,
