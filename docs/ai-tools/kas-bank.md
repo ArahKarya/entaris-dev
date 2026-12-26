@@ -76,7 +76,7 @@ Yang dilakukan server (deterministik, bukan LLM):
 - Akun usulan engine (atau pola terpelajari) yang merupakan akun kontrol atau akun di kelompok Persediaan dibuang: baris ditandai perlu ditinjau dengan alasan "akun kontrol, pakai modul Pembayaran". Akun aset tetap (1.6.x), akumulasi penyusutan (1.7.x), uang jaminan proyek (1.8), uang muka karyawan (1.5.6, di luar baris kasbon), dan hutang reimburse karyawan juga dibuang; alasannya menyebut modul yang benar.
 - **Pola terpelajari** dipakai bila engine tak memberi akun atau keyakinannya rendah; akun berkeyakinan tinggi dari engine tidak pernah ditimpa diam-diam (hanya dicatat di `reason`). Satu koreksi manusia = keyakinan 0,65 (tetap perlu ditinjau); dua kali 0,75; tiga kali atau lebih 0,85.
 - **Duplikat**: tanggal + nominal + arah + keterangan sama dengan baris di draft/posting lain pada akun kas yang sama (atau baris sebelumnya di draft yang sama) -> `kemungkinan duplikat` + perlu ditinjau.
-- **Sudah di buku besar** (E7-R8): baris yang cocok dengan entri buku besar aktif di akun kas yang sama, pada hari bisnis yang sama, dengan nominal dan arah sama persis (kas masuk = debit kas, kas keluar = kredit kas) mendapat `duplicateRef` = nomor JV (mis. `JV-PAY-...`) atau nomor Payment, alasan `mungkin sudah tercatat di buku besar (...)`, dan perlu ditinjau. Jurnal dari Buku Kas sendiri tidak dihitung. Posting menolak baris itu `CASH_BOOK_LEDGER_DUPLICATE` sampai pengguna menegaskan bahwa itu transaksi lain (`kas_draft_konfirmasi_duplikat` dengan `duplicateRef` yang ditunjukkan ke pengguna; bila kecocokan sudah berubah ditolak `CASH_BOOK_LEDGER_REF_CHANGED` dengan nomor terkini, tanyakan lagi ke pengguna); bila transaksinya memang sudah tercatat, lewati barisnya (`skip=true`). Kecocokan dihitung ulang saat posting, dan konfirmasi hilang bila tanggal, nominal, arah, atau akun kas berubah.
+- **Sudah di buku besar** (E7-R8): baris yang cocok dengan entri buku besar aktif di akun kas yang sama, pada hari bisnis yang sama, dengan nominal dan arah sama persis (kas masuk = debit kas, kas keluar = kredit kas) mendapat `duplicateRef` = nomor JV (mis. `JV-PAY-...`) atau nomor Payment, alasan `mungkin sudah tercatat di buku besar (...)`, dan perlu ditinjau. Jurnal dari Buku Kas sendiri hanya dihitung bila keterangannya juga sama dan berasal dari draft lain; `duplicateRef`-nya `JV-.../DKB-...` (jurnal dan draft asalnya), kirim utuh saat mengonfirmasi. Posting menolak baris itu `CASH_BOOK_LEDGER_DUPLICATE` sampai pengguna menegaskan bahwa itu transaksi lain (`kas_draft_konfirmasi_duplikat` dengan `duplicateRef` yang ditunjukkan ke pengguna; bila kecocokan sudah berubah ditolak `CASH_BOOK_LEDGER_REF_CHANGED` dengan nomor terkini, tanyakan lagi ke pengguna); bila transaksinya memang sudah tercatat, lewati barisnya (`skip=true`). Kecocokan dihitung ulang saat posting, dan konfirmasi hilang bila tanggal, nominal, arah, keterangan, atau akun kas berubah.
 - Baris tak valid (nominal <= 0, masuk dan keluar sekaligus, tanggal salah, keterangan kosong, lebih dari 300 baris) membuat **seluruh panggilan ditolak** dengan `rowErrors` berindeks baris; perbaiki dan kirim ulang.
 
 ### Aturan posting
@@ -556,11 +556,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "status": 200,
-  "data": "<Draft + rows[] (termasuk duplicateRef, duplicateAckAt, duplicateAckByName, employeeId, emp>"
+  "data": "<Draft + rows[] (termasuk duplicateOf = nomor draft lain yang memuat baris yang sama, dupli>"
 }
 ```
 
-**Isi hasil:** Draft + rows[] (termasuk duplicateRef, duplicateAckAt, duplicateAckByName, employeeId, employeeName, suggestedEmployee{id, fullName} = usulan dari nama di keterangan untuk kasbon tanpa karyawan, paymentRequestId, paymentRequestNumber) + totals + needsReviewCount + duplicateCount + ledgerDuplicateCount (baris cocok buku besar yang belum dikonfirmasi) + balance{checked, ok, difference, warning} + attachments[]{id, rowId, fileName, mimeType, fileSize} (baris yang sudah diposting: lampiran jurnalnya).
+**Isi hasil:** Draft + rows[] (termasuk duplicateOf = nomor draft lain yang memuat baris yang sama, duplicateRef, duplicateAckAt, duplicateAckByName, employeeId, employeeName, suggestedEmployee{id, fullName} = usulan dari nama di keterangan untuk kasbon tanpa karyawan, paymentRequestId, paymentRequestNumber) + totals + needsReviewCount + duplicateCount + ledgerDuplicateCount (baris cocok buku besar yang belum dikonfirmasi) + balance{checked, ok, difference, warning} + attachments[]{id, rowId, fileName, mimeType, fileSize} (baris yang sudah diposting: lampiran jurnalnya).
 
 **Error umum**
 
@@ -570,7 +570,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### kas_draft_konfirmasi_duplikat
 
-**Ringkasan:** Menegaskan bahwa satu baris Draft Buku Kas yang cocok dengan entri buku besar (duplicateRef: jurnal JV atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama) adalah transaksi lain, sehingga baris itu boleh diposting. Kecocokan dihitung ulang dulu dan harus sama dengan duplicateRef yang dikirim (nomor yang dilihat pengguna); konfirmasi hanya berlaku untuk nomor itu dan hilang bila tanggal, nominal, arah, atau akun kas berubah. Tanyakan pengguna dulu: bila transaksi itu memang sudah tercatat (mis. pembayaran yang sama), lewati barisnya (kas_draft_ubah_baris skip=true), jangan dikonfirmasi.
+**Ringkasan:** Menegaskan bahwa satu baris Draft Buku Kas yang cocok dengan entri buku besar (duplicateRef: jurnal JV atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama; atau JV-…/DKB-… = baris Buku Kas dengan keterangan sama yang sudah diposting dari draft lain) adalah transaksi lain, sehingga baris itu boleh diposting. Kecocokan dihitung ulang dulu dan harus sama dengan duplicateRef yang dikirim (nomor yang dilihat pengguna); konfirmasi hanya berlaku untuk nomor itu dan hilang bila tanggal, nominal, arah, keterangan, atau akun kas berubah. Tanyakan pengguna dulu: bila transaksi itu memang sudah tercatat (mis. pembayaran yang sama), lewati barisnya (kas_draft_ubah_baris skip=true), jangan dikonfirmasi.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -585,7 +585,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 |---|---|---|---|---|
 | `id` | path | `string` | ya | UUID draft buku kas. |
 | `rowId` | path | `string` | ya | UUID baris draft (rows[].id dari kas_draft_get). |
-| `duplicateRef` | body | `string` | ya | Nomor JV/Payment yang ditunjukkan ke pengguna (rows[].duplicateRef dari kas_draft_get). Bila kecocokan saat ini berbeda, konfirmasi ditolak 409 CASH_BOOK_LEDGER_REF_CHANGED. |
+| `duplicateRef` | body | `string` | ya | Nomor JV/Payment (atau JV-…/DKB-…) yang ditunjukkan ke pengguna, persis seperti rows[].duplicateRef dari kas_draft_get. Bila kecocokan saat ini berbeda, konfirmasi ditolak 409 CASH_BOOK_LEDGER_REF_CHANGED. |
 
 **Contoh pemanggilan**
 
@@ -730,7 +730,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - Setiap baris non-skip punya akun lawan valid (detail, aktif, bukan akun kas).
 - Setiap baris uang_muka/terima_kasbon punya karyawan (employeeId), dan terima_kasbon tidak melebihi sisa kasbon Buku Kas karyawan itu pada tanggal barisnya.
 - Tidak ada baris ke akun kontrol (piutang, hutang, uang muka Customer/Supplier, hutang belum ditagih, persediaan) atau ke kelompok akun Persediaan; baris ke akun PPN hanya untuk pemegang journal.control (Admin).
-- Baris yang cocok dengan entri buku besar (duplicateRef: jurnal atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama) sudah dikonfirmasi lewat kas_draft_konfirmasi_duplikat.
+- Baris yang cocok dengan entri buku besar (duplicateRef: jurnal atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama; atau baris Buku Kas yang sama persis yang sudah diposting dari draft lain) sudah dikonfirmasi lewat kas_draft_konfirmasi_duplikat.
 - Tahun buku terbuka untuk tanggal tiap baris.
 
 **Error umum**
@@ -739,7 +739,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400 ACCOUNT_CONTROL (per baris): akun lawan adalah akun kontrol, akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan, atau berada di kelompok akun Persediaan (selalu ditolak), atau akun PPN dan pemosting tidak punya journal.control. Tanpa partial: tidak ada yang diposting, kode ada di failed[].code (dan di code bila semua baris gagal karena ini). Mode partial: baris itu gagal dengan failed[].code = ACCOUNT_CONTROL di respons 200, baris lain tetap diposting
 - 400 ACCOUNT_MAPPING_MISSING (per baris): baris uang_muka/terima_kasbon sementara peran Uang Muka Karyawan belum dipetakan di Akun Sistem; akunnya selalu akun peran itu saat posting, bukan yang tersimpan di draft
 - 400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE (per baris): akun lawan tidak ada, akun grup, atau tidak aktif; kode di failed[].code seperti ACCOUNT_CONTROL
-- 400 CASH_BOOK_LEDGER_DUPLICATE (per baris): baris mungkin sudah tercatat di buku besar (failed[].duplicateRef = nomor JV/Payment) dan belum dikonfirmasi untuk kecocokan itu; dicek ulang saat posting, jadi Payment yang dicatat sesudah draft dibuat juga tertangkap. Mode partial: baris itu gagal di respons 200, baris lain tetap diposting
+- 400 CASH_BOOK_LEDGER_DUPLICATE (per baris): baris mungkin sudah tercatat di buku besar (failed[].duplicateRef = nomor JV/Payment, atau JV-…/DKB-… bila baris yang sama sudah diposting dari Draft Buku Kas lain) dan belum dikonfirmasi untuk kecocokan itu; dicek ulang saat posting, jadi Payment yang dicatat sesudah draft dibuat juga tertangkap. Mode partial: baris itu gagal di respons 200, baris lain tetap diposting
 - 400: draft sudah diposting
 - 400: tahun buku ditutup untuk tanggal baris
 - 400 PERIOD_LOCKED: tanggal baris pada atau sebelum tanggal kunci periode bulanan (mode partial: baris itu gagal, baris lain tetap diposting)

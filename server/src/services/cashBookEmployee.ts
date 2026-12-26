@@ -32,8 +32,8 @@ export const CASH_BOOK_USE_SETTLEMENT = 'CASH_BOOK_USE_SETTLEMENT';
 /** A return above the employee's remaining cash book advance. */
 export const CASH_BOOK_ADVANCE_EXCEEDED = 'CASH_BOOK_ADVANCE_EXCEEDED';
 
-export const EMPLOYEE_REQUIRED_MESSAGE = 'Karyawan wajib dipilih untuk baris kasbon (uang_muka atau terima_kasbon).';
-export const EMPLOYEE_ONLY_ON_ADVANCE = 'Karyawan dan pengajuan hanya untuk baris kasbon (uang_muka atau terima_kasbon).';
+export const EMPLOYEE_REQUIRED_MESSAGE = 'Karyawan wajib dipilih untuk baris jenis "Uang muka karyawan" atau "Terima kasbon".';
+export const EMPLOYEE_ONLY_ON_ADVANCE = 'Karyawan dan pengajuan hanya untuk baris jenis "Uang muka karyawan" atau "Terima kasbon".';
 /** Row reason while no employee is chosen (dropped once one is). */
 export const NO_EMPLOYEE_REASON = 'karyawan belum dipilih';
 

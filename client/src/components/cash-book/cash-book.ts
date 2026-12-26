@@ -92,7 +92,10 @@ export interface DraftRow {
   needsReview: boolean;
   reason: string | null;
   isDuplicate: boolean;
-  /** JV / Payment numbers of a matching ledger entry (E7-R8); posting needs a confirmation for them. */
+  /** Number of the other draft that holds the same row, if any. */
+  duplicateOf?: string | null;
+  /** JV / Payment numbers of a matching ledger entry (E7-R8), JV-…/DKB-… for the same row posted from
+   *  another draft; posting needs a confirmation for them. */
   duplicateRef: string | null;
   duplicateAckAt: string | null;
   duplicateAckByName: string | null;

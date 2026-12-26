@@ -144,7 +144,8 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
   const ledgerMatches = await loadLedgerMatches(
     tx,
     draft.cashAccountId,
-    todo.map((r) => ({ key: r.id, day: dayString(r.rowDate), amount: r.amount.toString(), direction: r.direction as Direction })),
+    todo.map((r) => ({ key: r.id, day: dayString(r.rowDate), amount: r.amount.toString(), direction: r.direction as Direction, description: r.description })),
+    draft.id,
   );
 
   const failed: PostFailure[] = [];

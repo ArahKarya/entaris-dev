@@ -278,8 +278,10 @@
       "review_other": "{{count, number}} baris masih ditandai Ragu / perlu ditinjau.",
       "duplicate_one": "{{count, number}} baris ditandai kemungkinan duplikat.",
       "duplicate_other": "{{count, number}} baris ditandai kemungkinan duplikat.",
-      "ledgerDuplicate_one": "{{count, number}} baris mungkin sudah tercatat di buku besar dan belum dikonfirmasi; baris itu ditolak saat posting.",
-      "ledgerDuplicate_other": "{{count, number}} baris mungkin sudah tercatat di buku besar dan belum dikonfirmasi; baris itu ditolak saat posting."
+      "ledgerDuplicate_one": "{{count, number}} baris mungkin sudah tercatat ({{refs}}) dan ditolak saat posting. Lewati baris itu, atau tekan \"Bukan duplikat\" pada barisnya bila memang transaksi lain.",
+      "ledgerDuplicate_other": "{{count, number}} baris mungkin sudah tercatat ({{refs}}) dan ditolak saat posting. Lewati baris itu, atau tekan \"Bukan duplikat\" pada barisnya bila memang transaksi lain.",
+      "duplicateOf_one": "{{count, number}} baris sama dengan baris di {{numbers}}.",
+      "duplicateOf_other": "{{count, number}} baris sama dengan baris di {{numbers}}."
     },
     "title": "Draft {{number}}",
     "subtitle": "{{title}} · halaman {{date}} · kas {{cash}}",
@@ -317,7 +319,9 @@
       "toPost_one": "{{count, number}} akan diposting",
       "toPost_other": "{{count, number}} akan diposting",
       "duplicates_one": "{{count, number}} duplikat?",
-      "duplicates_other": "{{count, number}} duplikat?"
+      "duplicates_other": "{{count, number}} duplikat?",
+      "posted_one": "{{count, number}} sudah diposting",
+      "posted_other": "{{count, number}} sudah diposting"
     },
     "onlyReview": "Hanya yang perlu ditinjau",
     "bulk": {
@@ -452,7 +456,8 @@
     "moreErrors_one": "… dan {{count}} kesalahan lain.",
     "moreErrors_other": "… dan {{count}} kesalahan lain.",
     "submitCount_one": "Buat Draft ({{count}} baris)",
-    "submitCount_other": "Buat Draft ({{count}} baris)"
+    "submitCount_other": "Buat Draft ({{count}} baris)",
+    "pastePlaceholder": "Tanggal\tKeterangan\tMasuk\tKeluar\n05/10/2026\tBeli ATK\t\t125.000"
   },
   "cashBookParse": {
     "noInput": "Belum ada data. Tempel baris dari Excel atau pilih berkas CSV.",
@@ -461,7 +466,10 @@
     "row": {
       "noDescription": "Keterangan kosong",
       "noAmount": "Isi nominal masuk atau keluar",
-      "bothAmounts": "Isi salah satu saja: masuk atau keluar"
+      "bothAmounts": "Isi salah satu saja: masuk atau keluar",
+      "badDate": "Tanggal \"{{date}}\" tidak valid. Pakai 05/10/2026 atau 2026-10-05.",
+      "badAmount": "Nominal \"{{amount}}\" bukan angka",
+      "negativeAmount": "Nominal \"{{amount}}\" negatif. Tulis tanpa minus di kolom masuk atau keluar."
     },
     "noRows": "Tidak ada baris data setelah baris judul.",
     "tooMany_one": "Maksimal {{max}} baris per draft (ada {{count}}). Pecah menjadi beberapa draft.",
@@ -2659,7 +2667,8 @@
       "draft": "Ikut ke jurnalnya saat baris ini diposting.",
       "none": "Belum ada lampiran.",
       "close": "Tutup"
-    }
+    },
+    "duplicateOf": "Duplikat? Sama dengan {{number}}"
   },
   "settleGuaranteeModal": {
     "saved": "Settlement uang jaminan disimpan.",

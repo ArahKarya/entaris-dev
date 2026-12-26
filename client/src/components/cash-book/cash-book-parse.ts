@@ -1,11 +1,12 @@
 /**
  * Parse pasted rows (copied from Excel = tab separated) or a CSV file into
  * cash book rows with the columns tanggal, keterangan, masuk, keluar
- * (synonyms: debit = masuk, kredit = keluar). Amount/date strings are passed
+ * (synonyms: debit = masuk, kredit/credit = keluar; Indonesian and English names). Amount/date strings are passed
  * through as typed; the server normalises them ("1.250.000,50", "05/10/2026").
  */
 import i18n from '@/i18n';
 import { CB_ROW_LIMIT } from './cash-book';
+import { amountProblem, isReadableDate } from './cash-book-input';
 
 export interface ParsedRow {
   /** 1-based line number in the source text (header included). */
@@ -28,8 +29,8 @@ export interface ParseResult {
 const HEADER_SYNONYMS = {
   date: ['tanggal', 'tgl', 'date'],
   description: ['keterangan', 'uraian', 'deskripsi', 'description', 'ket'],
-  masuk: ['masuk', 'debit', 'kas masuk', 'penerimaan'],
-  keluar: ['keluar', 'kredit', 'kas keluar', 'pengeluaran'],
+  masuk: ['masuk', 'debit', 'kas masuk', 'penerimaan', 'in', 'cash in', 'money in', 'received', 'receipts'],
+  keluar: ['keluar', 'kredit', 'kas keluar', 'pengeluaran', 'out', 'cash out', 'money out', 'credit', 'paid', 'payments'],
 } as const;
 
 type Field = keyof typeof HEADER_SYNONYMS;
@@ -92,6 +93,17 @@ function mapHeader(cells: string[]): Partial<Record<Field, number>> | null {
 /** "" / "-" / "0" / "0,00" all mean "no amount". */
 export const isBlankAmount = (s: string): boolean => /^[\s\-–.,0]*$/.test(s);
 
+/** What stops this row, in the order of the columns; the server refuses the same. */
+function rowProblem({ date, description, masuk, keluar }: Pick<ParsedRow, Field>): string | null {
+  if (date && !isReadableDate(date)) return i18n.t('finance:cashBookParse.row.badDate', { date });
+  if (!description) return i18n.t('finance:cashBookParse.row.noDescription');
+  if (isBlankAmount(masuk) && isBlankAmount(keluar)) return i18n.t('finance:cashBookParse.row.noAmount');
+  if (!isBlankAmount(masuk) && !isBlankAmount(keluar)) return i18n.t('finance:cashBookParse.row.bothAmounts');
+  const amount = isBlankAmount(masuk) ? keluar : masuk;
+  const problem = amountProblem(amount);
+  return problem && i18n.t(`finance:cashBookParse.row.${problem === 'negative' ? 'negativeAmount' : 'badAmount'}`, { amount });
+}
+
 export function parseCashBookText(text: string): ParseResult {
   const input = text.trim();
   if (!input) return { rows: [], problems: [i18n.t('finance:cashBookParse.noInput')], hasHeader: false };
@@ -112,11 +124,9 @@ export function parseCashBookText(text: string): ParseResult {
     const description = cell(r, cols.description);
     const masuk = cell(r, cols.masuk);
     const keluar = cell(r, cols.keluar);
-    let error: string | null = null;
-    if (!description) error = i18n.t('finance:cashBookParse.row.noDescription');
-    else if (isBlankAmount(masuk) && isBlankAmount(keluar)) error = i18n.t('finance:cashBookParse.row.noAmount');
-    else if (!isBlankAmount(masuk) && !isBlankAmount(keluar)) error = i18n.t('finance:cashBookParse.row.bothAmounts');
-    return { line, date: cell(r, cols.date), description, masuk: isBlankAmount(masuk) ? '' : masuk, keluar: isBlankAmount(keluar) ? '' : keluar, error };
+    const date = cell(r, cols.date);
+    const error = rowProblem({ date, description, masuk, keluar });
+    return { line, date, description, masuk: isBlankAmount(masuk) ? '' : masuk, keluar: isBlankAmount(keluar) ? '' : keluar, error };
   });
   if (rows.length === 0) problems.push(i18n.t('finance:cashBookParse.noRows'));
   if (rows.length > CB_ROW_LIMIT) problems.push(i18n.t('finance:cashBookParse.tooMany', { max: CB_ROW_LIMIT, count: rows.length }));
@@ -131,6 +141,14 @@ export function toCreateRows(rows: readonly ParsedRow[]): Array<Record<string, s
     ...(r.masuk ? { masuk: r.masuk } : {}),
     ...(r.keluar ? { keluar: r.keluar } : {}),
   }));
+}
+
+/** A row error of the server ("Baris 1: …") with the row number the preview shows; its rows start after the header. */
+export function withPreviewLine(message: string, rows: readonly Pick<ParsedRow, 'line'>[]): string {
+  return message.replace(/^((?:Baris|Row|Line) )(\d+)(?=:)/, (all, word: string, n: string) => {
+    const row = rows[Number(n) - 1];
+    return row ? `${word}${row.line}` : all;
+  });
 }
 
 export const hasBlockingProblems = (res: ParseResult): boolean => res.problems.length > 0 || res.rows.length === 0 || res.rows.some((r) => r.error);

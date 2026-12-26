@@ -14,7 +14,7 @@ import { ComboboxFilter, DateInput, type ComboboxOption } from '@/components/sha
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { formatNumber } from '@/lib/format';
+import { formatDate, formatNumber } from '@/lib/format';
 import type { UnreadableNumber } from '@/components/ui/number-input';
 import type { UnreadableRows } from '@/hooks/useUnreadableRows';
 import { cn } from '@/lib/utils';
@@ -161,7 +161,7 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
           {canEdit ? (
             <DateInput aria-label={t('reviewTable.row.date', { n })} className="w-36" value={row.rowDate} onChange={(day) => day && onEdit(row.id, { date: day })} onInvalid={(text) => onInvalidDate(row.id, text)} />
           ) : (
-            <span className="num whitespace-nowrap">{row.rowDate}</span>
+            <span className="num whitespace-nowrap">{formatDate(row.rowDate)}</span>
           )}
         </td>
         <td className="min-w-48 px-2 py-2">
@@ -174,7 +174,7 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
             {row.isDuplicate && (
               <span className="inline-flex items-center gap-1 rounded-sm bg-warning-subtle px-1.5 py-0.5 font-medium text-warning-text">
                 <Copy className="size-3" aria-hidden />
-                {t('reviewTable.duplicate')}
+                {row.duplicateOf ? t('reviewTable.duplicateOf', { number: row.duplicateOf }) : t('reviewTable.duplicate')}
               </span>
             )}
             <LedgerDuplicate row={row} canEdit={canEdit} ledgerAck={ledgerAck} />

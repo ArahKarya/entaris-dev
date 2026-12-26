@@ -51,6 +51,9 @@ export const DRAFT_STATUSES = ['Draft', 'PartiallyPosted', 'Posted', 'Discarded'
 export type DraftStatus = (typeof DRAFT_STATUSES)[number];
 export { EDITABLE_STATUSES };
 export const DUPLICATE_REASON = 'kemungkinan duplikat';
+/** The other draft a row reason names as having the same row, else null. */
+export const duplicateDraftIn = (reason: string | null): string | null =>
+  reason?.match(/kemungkinan duplikat \(sudah ada di ([^)]+)\)/)?.[1] ?? null;
 export const NOT_EDITABLE = 'Draft hanya bisa diubah selama berstatus Draft atau Sebagian Diposting.';
 
 /** One or more rows failed validation. `rowErrors` lists every problem (row-indexed). */
@@ -253,7 +256,8 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
   const ledgerMatches = await loadLedgerMatches(
     tx,
     ctx.cashAccountId,
-    normalized.map(({ n }) => ({ key: String(n.idx), day: n.date, amount: n.amount, direction: n.direction })),
+    normalized.map(({ n }) => ({ key: String(n.idx), day: n.date, amount: n.amount, direction: n.direction, description: n.description })),
+    ctx.draftId,
   );
   const employeeRefs = await loadEmployeeRefs(tx, normalized.map((x) => x.src.employeeId), normalized.map((x) => x.src.paymentRequestId));
   const seenInBatch = new Map<string, number>();
@@ -654,8 +658,8 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
     throw new RowErrorsError(errors, shared);
   }
   for (const u of updates) await tx.cashBookDraftRow.update({ where: { id: u.id }, data: u.data });
-  // Day, amount and side decide a ledger match; a confirmation holds only while the match stays the same.
-  if (patches.some((p) => p.amount !== undefined || p.date !== undefined || p.direction !== undefined)) {
+  // Day, amount, side and (for a posted cash book row) description decide a ledger match; a confirmation holds only while the match stays the same.
+  if (patches.some((p) => p.amount !== undefined || p.date !== undefined || p.direction !== undefined || p.description !== undefined)) {
     await refreshDraftLedgerDuplicates(tx, id);
   }
   await tx.cashBookDraft.update({ where: { id }, data: { lastError: null } });
@@ -742,6 +746,7 @@ export async function getCashBookDraftDetail(db: Tx | typeof import('../lib/pris
     needsReview: r.needsReview,
     reason: r.reason,
     isDuplicate: !!r.reason && r.reason.includes(DUPLICATE_REASON),
+    duplicateOf: duplicateDraftIn(r.reason),
     duplicateRef: r.duplicateRef,
     duplicateAckAt: r.duplicateAckAt,
     duplicateAckByName: r.duplicateAckBy ? ackNames.get(r.duplicateAckBy) ?? null : null,

@@ -15,7 +15,7 @@ import {
   type CounterAccount,
   type DraftRow,
 } from './cash-book';
-import { hasBlockingProblems, isBlankAmount, parseCashBookText, toCreateRows, tokenize } from './cash-book-parse';
+import { hasBlockingProblems, isBlankAmount, parseCashBookText, toCreateRows, tokenize, withPreviewLine } from './cash-book-parse';
 
 const row = (over: Partial<DraftRow> = {}): DraftRow => ({
   id: 'r1', idx: 1, rowDate: '2026-10-05', description: 'Beli ATK', amount: 100, direction: 'keluar', txnType: 'pengeluaran',
@@ -137,6 +137,28 @@ describe('parseCashBookText', () => {
     expect(parseCashBookText('Tanggal,Keterangan,Masuk,Keluar').problems.join()).toMatch(/Tidak ada baris data/);
     const big = Array.from({ length: 301 }, (_, i) => `2026-10-01,r${i},,1`).join('\n');
     expect(parseCashBookText(big).problems.join()).toMatch(/Maksimal 300/);
+  });
+  it('marks a wrong date, text and a minus in the preview row (62)', () => {
+    const r = parseCashBookText('Tanggal\tKeterangan\tMasuk\tKeluar\n32/13/2026\tA\t\t125.000\n24/12/2026\tB\t\tabc\n24/12/2026\tC\t\t-5000\n24-12-2026\tD\t(500)\t\n24/12/2026\tE\tRp 1.250.000,50\t\n2026-02-31\tF\t\t5');
+    expect(r.rows.map((x) => [x.line, x.error])).toEqual([
+      [2, 'Tanggal "32/13/2026" tidak valid. Pakai 05/10/2026 atau 2026-10-05.'],
+      [3, 'Nominal "abc" bukan angka'],
+      [4, 'Nominal "-5000" negatif. Tulis tanpa minus di kolom masuk atau keluar.'],
+      [5, 'Nominal "(500)" negatif. Tulis tanpa minus di kolom masuk atau keluar.'],
+      [6, null],
+      [7, 'Tanggal "2026-02-31" tidak valid. Pakai 05/10/2026 atau 2026-10-05.'],
+    ]);
+  });
+  it('gives a server error the row number of the preview (62)', () => {
+    const { rows } = parseCashBookText('Tanggal,Keterangan,Masuk,Keluar\n2026-10-01,A,,1\n2026-10-01,B,,1');
+    expect(withPreviewLine('Baris 2: keterangan maksimal 500 karakter.', rows)).toBe('Baris 3: keterangan maksimal 500 karakter.');
+    expect(withPreviewLine('Row 1: too long', rows)).toBe('Row 2: too long');
+    expect(withPreviewLine('Akun kas tidak valid.', rows)).toBe('Akun kas tidak valid.');
+  });
+  it('knows the English column names, credit included (62)', () => {
+    const bank = parseCashBookText('Date\tDescription\tDebit\tCredit\n24/12/2026\tParking\t\t5000');
+    expect(bank.rows).toEqual([{ line: 2, date: '24/12/2026', description: 'Parking', masuk: '', keluar: '5000', error: null }]);
+    expect(parseCashBookText('date,description,in,out\n24/12/2026,Deposit,7000,')).toMatchObject({ hasHeader: true, rows: [{ masuk: '7000', error: null }] });
   });
   it('tokenizes newlines inside quotes', () => {
     expect(tokenize('a,"b\nc",d', ',')).toEqual([['a', 'b\nc', 'd']]);

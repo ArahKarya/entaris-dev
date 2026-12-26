@@ -4,10 +4,12 @@
  * account on the same business day with the same amount on the same side: kas masuk = debit of the
  * cash account, kas keluar = credit. Day and amount must be exact; a tolerance is a later step.
  *
- * Journals posted from the cash book itself are left out through cash_book_draft_rows.journal_entry_id
- * (journal_entries.source_type is NULL on most older journals, so it cannot tell them apart); rows of
- * other drafts are the in-draft duplicate check's job (cashBookDraft.ts). A match is named by its JV
- * number, or by its Payment number for the older Payment entries that have no journal.
+ * Journals posted from the cash book itself (found through cash_book_draft_rows.journal_entry_id;
+ * journal_entries.source_type is NULL on most older journals, so it cannot tell them apart) match only
+ * when the description is the same too: a petty cash page often has several rows of one amount on a day.
+ * The same row posted from another draft is thus asked about again at posting; rows of the draft itself
+ * are not. A match is named by its JV number (JV-…/DKB-… for a cash book row, with the draft it was posted from), or
+ * by its Payment number for the older Payment entries that have no journal.
  *
  * Posting refuses a matched row until a user confirms it is a different transaction
  * (duplicate_ack_by/at), and the confirmation only holds for the ref it was given on. The confirmation
@@ -17,7 +19,7 @@ import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { businessDayOf, businessDayRange } from '../utils/businessDate';
-import { mergeReasons, type Direction } from '../utils/cashBookRules';
+import { duplicateKey, mergeReasons, type Direction } from '../utils/cashBookRules';
 
 type Tx = Prisma.TransactionClient;
 
@@ -50,6 +52,7 @@ export interface LedgerMatchInput {
   day: string;
   amount: Decimal.Value;
   direction: Direction;
+  description: string;
 }
 
 interface Candidate {
@@ -57,12 +60,14 @@ interface Candidate {
   debit: string;
   credit: string;
   ref: string;
+  /** Set for a posted cash book row: it matches only a row with the same description. */
+  cashBookKey: string | null;
 }
 
 const amountKey = (v: Decimal.Value): string => new Decimal(v).toFixed(2);
 
 /** Active ledger entries of the cash account in the days and amounts asked, named by their JV / Payment number. */
-async function loadCandidates(tx: Tx, cashAccountId: string, rows: readonly LedgerMatchInput[]): Promise<Candidate[]> {
+async function loadCandidates(tx: Tx, cashAccountId: string, rows: readonly LedgerMatchInput[], draftId: string | undefined): Promise<Candidate[]> {
   const days = [...new Set(rows.map((r) => r.day))].sort();
   const amounts = [...new Set(rows.map((r) => amountKey(r.amount)))];
   const entries = await tx.accountingLedgerEntry.findMany({
@@ -81,7 +86,7 @@ async function loadCandidates(tx: Tx, cashAccountId: string, rows: readonly Ledg
   const paymentIds = [...new Set(entries.filter((e) => e.referenceType === 'Payment').map((e) => e.referenceId))];
   const [fromCashBook, journals, payments] = await Promise.all([
     journalIds.length
-      ? tx.cashBookDraftRow.findMany({ where: { journalEntryId: { in: journalIds } }, select: { journalEntryId: true } })
+      ? tx.cashBookDraftRow.findMany({ where: { journalEntryId: { in: journalIds } }, select: { journalEntryId: true, draftId: true, description: true, direction: true, draft: { select: { draftNumber: true } } } })
       : [],
     journalIds.length
       ? tx.journalEntry.findMany({ where: { id: { in: journalIds }, status: { not: 'Cancelled' } }, select: { id: true, entryNumber: true } })
@@ -90,7 +95,7 @@ async function loadCandidates(tx: Tx, cashAccountId: string, rows: readonly Ledg
       ? tx.payment.findMany({ where: { id: { in: paymentIds }, status: { not: 'Cancelled' } }, select: { id: true, paymentNumber: true } })
       : [],
   ]);
-  const cashBookJournals = new Set(fromCashBook.map((r) => r.journalEntryId));
+  const cashBookRows = new Map(fromCashBook.map((r) => [r.journalEntryId, r]));
   const names = new Map<string, string>([
     ...journals.map((j): [string, string] => [`JournalEntry:${j.id}`, j.entryNumber]),
     ...payments.map((p): [string, string] => [`Payment:${p.id}`, p.paymentNumber]),
@@ -98,11 +103,20 @@ async function loadCandidates(tx: Tx, cashAccountId: string, rows: readonly Ledg
 
   const out: Candidate[] = [];
   for (const e of entries) {
-    if (e.referenceType === 'JournalEntry' && cashBookJournals.has(e.referenceId)) continue;
+    const cashBookRow = e.referenceType === 'JournalEntry' ? cashBookRows.get(e.referenceId) : undefined;
+    if (cashBookRow && cashBookRow.draftId === draftId) continue;
     // A journal or Payment that is cancelled (or a reference this lookup cannot name) is not a match.
-    const ref = names.get(`${e.referenceType}:${e.referenceId}`);
-    if (!ref) continue;
-    out.push({ day: businessDayOf(e.date), debit: amountKey(e.debit.toString()), credit: amountKey(e.credit.toString()), ref });
+    const name = names.get(`${e.referenceType}:${e.referenceId}`);
+    if (!name) continue;
+    const day = businessDayOf(e.date);
+    const debit = amountKey(e.debit.toString());
+    const credit = amountKey(e.credit.toString());
+    const direction = cashBookRow?.direction as Direction;
+    out.push({
+      day, debit, credit,
+      ref: cashBookRow ? `${name}/${cashBookRow.draft.draftNumber}` : name,
+      cashBookKey: cashBookRow ? duplicateKey(day, direction === 'masuk' ? debit : credit, direction, cashBookRow.description) : null,
+    });
   }
   return out;
 }
@@ -122,15 +136,19 @@ export async function loadLedgerMatches(
   tx: Tx,
   cashAccountId: string,
   rows: readonly LedgerMatchInput[],
+  /** The draft the rows belong to: its own posted rows are no match. */
+  draftId?: string,
 ): Promise<Map<string, string>> {
   const result = new Map<string, string>();
   if (rows.length === 0) return result;
-  const candidates = await loadCandidates(tx, cashAccountId, rows);
+  const candidates = await loadCandidates(tx, cashAccountId, rows, draftId);
   if (candidates.length === 0) return result;
   for (const r of rows) {
     const amount = amountKey(r.amount);
+    const key = duplicateKey(r.day, r.amount, r.direction, r.description);
     const refs = candidates
       .filter((c) => c.day === r.day && (r.direction === 'masuk' ? c.debit === amount : c.credit === amount))
+      .filter((c) => c.cashBookKey === null || c.cashBookKey === key)
       .map((c) => c.ref);
     if (refs.length > 0) result.set(r.key, formatLedgerRefs(refs));
   }
@@ -162,7 +180,7 @@ export async function refreshDraftLedgerDuplicates(tx: Tx, draftId: string): Pro
       cashAccountId: true,
       rows: {
         where: { journalEntryId: null },
-        select: { id: true, rowDate: true, amount: true, direction: true, reason: true, duplicateRef: true },
+        select: { id: true, rowDate: true, amount: true, direction: true, description: true, reason: true, duplicateRef: true },
       },
     },
   });
@@ -170,7 +188,8 @@ export async function refreshDraftLedgerDuplicates(tx: Tx, draftId: string): Pro
   const matches = await loadLedgerMatches(
     tx,
     draft.cashAccountId,
-    draft.rows.map((r) => ({ key: r.id, day: r.rowDate.toISOString().slice(0, 10), amount: r.amount.toString(), direction: r.direction as Direction })),
+    draft.rows.map((r) => ({ key: r.id, day: r.rowDate.toISOString().slice(0, 10), amount: r.amount.toString(), direction: r.direction as Direction, description: r.description })),
+    draftId,
   );
   let changed = 0;
   for (const r of draft.rows) {

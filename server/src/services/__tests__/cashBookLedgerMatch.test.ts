@@ -16,7 +16,9 @@ function fakeTx(entries: ReturnType<typeof ale>[], opts: { cashBookJournals?: st
   return {
     accountingLedgerEntry: { findMany: vi.fn(async () => entries) },
     cashBookDraftRow: {
-      findMany: vi.fn(async ({ where }: any) => (opts.cashBookJournals ?? []).filter((j) => where.journalEntryId.in.includes(j)).map((journalEntryId) => ({ journalEntryId }))),
+      findMany: vi.fn(async ({ where }: any) => (opts.cashBookJournals ?? []).filter((j) => where.journalEntryId.in.includes(j)).map((journalEntryId) => ({
+        journalEntryId, draftId: 'd-1', direction: 'masuk', description: 'Setoran  toko', draft: { draftNumber: 'DKB-1' },
+      }))),
     },
     journalEntry: {
       findMany: vi.fn(async ({ where }: any) => where.id.in
@@ -35,11 +37,11 @@ describe('loadLedgerMatches', () => {
       ale('2026-10-10T16:30:00.000Z', 0, 2_000_000, 'JournalEntry', 'PAY-2'),
     ]);
     const out = await loadLedgerMatches(tx, 'cash', [
-      { key: 'a', day: '2026-10-10', amount: '15000000', direction: 'masuk' },
-      { key: 'b', day: '2026-10-11', amount: '15000000', direction: 'masuk' },
-      { key: 'c', day: '2026-10-10', amount: '15000000', direction: 'keluar' },
-      { key: 'd', day: '2026-10-10', amount: '2000000.00', direction: 'keluar' },
-      { key: 'e', day: '2026-10-10', amount: '15000000.01', direction: 'masuk' },
+      { key: 'a', day: '2026-10-10', amount: '15000000', direction: 'masuk', description: 'Setoran' },
+      { key: 'b', day: '2026-10-11', amount: '15000000', direction: 'masuk', description: 'Setoran' },
+      { key: 'c', day: '2026-10-10', amount: '15000000', direction: 'keluar', description: 'Setoran' },
+      { key: 'd', day: '2026-10-10', amount: '2000000.00', direction: 'keluar', description: 'Setoran' },
+      { key: 'e', day: '2026-10-10', amount: '15000000.01', direction: 'masuk', description: 'Setoran' },
     ]);
     expect([...out]).toEqual([['a', 'JV-PAY-1'], ['d', 'JV-PAY-2']]);
     const where = tx.accountingLedgerEntry.findMany.mock.calls[0][0].where;
@@ -48,15 +50,22 @@ describe('loadLedgerMatches', () => {
     expect(where.date).toEqual({ gte: new Date('2026-10-09T17:00:00.000Z'), lt: new Date('2026-10-11T17:00:00.000Z') });
   });
 
-  it('leaves out cash book journals, cancelled journals and unnamed references; names an older Payment entry by its number', async () => {
+  it('leaves out other cash book rows, cancelled journals and unnamed references; names an older Payment entry by its number', async () => {
     const tx = fakeTx([
       ale('2026-10-10T00:00:00.000Z', 500, 0, 'JournalEntry', 'cb'),
       ale('2026-10-10T00:00:00.000Z', 500, 0, 'JournalEntry', 'gone'),
       ale('2026-10-10T00:00:00.000Z', 500, 0, 'GoodsReceipt', 'gr'),
       ale('2026-10-10T00:00:00.000Z', 500, 0, 'Payment', 'PAY-OLD'),
     ], { cashBookJournals: ['cb'], cancelledJournals: ['gone'] });
-    const out = await loadLedgerMatches(tx, 'cash', [{ key: 'x', day: '2026-10-10', amount: 500, direction: 'masuk' }]);
+    const out = await loadLedgerMatches(tx, 'cash', [{ key: 'x', day: '2026-10-10', amount: 500, direction: 'masuk', description: 'Setoran' }]);
     expect(out.get('x')).toBe('PAY-OLD');
+  });
+
+  it('a posted cash book row matches the same description from another draft only', async () => {
+    const tx = fakeTx([ale('2026-10-10T00:00:00.000Z', 500, 0, 'JournalEntry', 'cb')], { cashBookJournals: ['cb'] });
+    const same = [{ key: 'x', day: '2026-10-10', amount: 500, direction: 'masuk' as const, description: 'setoran TOKO.' }];
+    expect([...await loadLedgerMatches(tx, 'cash', same, 'd-2')]).toEqual([['x', 'JV-cb/DKB-1']]);
+    expect((await loadLedgerMatches(tx, 'cash', same, 'd-1')).size).toBe(0);
   });
 
   it('reads nothing for no rows', async () => {

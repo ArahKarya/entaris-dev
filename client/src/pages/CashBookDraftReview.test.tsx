@@ -204,3 +204,34 @@ describe('CashBookDraftReview: a row date that is not a date (9)', { timeout: 20
     expect(screen.queryByLabelText('Tanggal baris 1')).not.toBeInTheDocument();
   });
 });
+
+describe('CashBookDraftReview: small things (81) and the same row again (61)', { timeout: 20_000 }, () => {
+  it('a posted draft locks the cash account and counts the posted rows', async () => {
+    renderPage(draft('Posted', [row({ journalEntryId: 'j-1', journalNumber: 'JV-1' })]));
+    expect(await screen.findByLabelText('Akun kas / bank')).toBeDisabled();
+    expect(screen.queryByRole('combobox', { name: /Akun kas/ })).not.toBeInTheDocument();
+    expect(screen.getByText('1 sudah diposting')).toBeInTheDocument();
+    expect(screen.queryByText(/akan diposting/)).not.toBeInTheDocument();
+    expect(screen.getByText('10 Des 2026')).toBeInTheDocument();
+  });
+
+  it('shows the cents of a balance difference', async () => {
+    renderPage({ ...draft('Draft', [row({ amount: 50_000.5 })]), openingBalance: 100_000, closingBalance: 50_000 });
+    const note = (await screen.findByText(/Saldo akhir tidak cocok/)).closest('p')!;
+    expect(note).toHaveTextContent(/Rp\s?49\.999,50/);
+    expect(note).toHaveTextContent(/selisih Rp\s?0,50/);
+  });
+
+  it('names the earlier entry of a repeated row, on the row and before posting', async () => {
+    renderPage(draft('Draft', [
+      row({ id: 'r1', idx: 1, isDuplicate: true, duplicateOf: 'DKB-7' }),
+      row({ id: 'r2', idx: 2, isDuplicate: true, duplicateOf: 'DKB-8', duplicateRef: 'JV-5/DKB-8' }),
+    ]));
+    expect(await screen.findByText('Duplikat? Sama dengan DKB-7')).toBeInTheDocument();
+    expect(screen.getByText('Sudah di buku besar? JV-5/DKB-8')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Posting/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('1 baris sama dengan baris di DKB-7.');
+    expect(dialog).toHaveTextContent('mungkin sudah tercatat (JV-5/DKB-8) dan ditolak saat posting');
+  });
+});

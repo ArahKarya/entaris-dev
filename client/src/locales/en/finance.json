@@ -278,8 +278,10 @@
       "review_other": "{{count, number}} rows are still marked Unsure / need review.",
       "duplicate_one": "{{count, number}} row is marked as a possible duplicate.",
       "duplicate_other": "{{count, number}} rows are marked as possible duplicates.",
-      "ledgerDuplicate_one": "{{count, number}} row may already be in the general ledger and is not confirmed; it is refused on posting.",
-      "ledgerDuplicate_other": "{{count, number}} rows may already be in the general ledger and are not confirmed; they are refused on posting."
+      "ledgerDuplicate_one": "{{count, number}} row may already be recorded ({{refs}}) and is refused on posting. Skip it, or press \"Not a duplicate\" on the row if it is another transaction.",
+      "ledgerDuplicate_other": "{{count, number}} rows may already be recorded ({{refs}}) and are refused on posting. Skip them, or press \"Not a duplicate\" on each row that is another transaction.",
+      "duplicateOf_one": "{{count, number}} row is the same as a row in {{numbers}}.",
+      "duplicateOf_other": "{{count, number}} rows are the same as a row in {{numbers}}."
     },
     "title": "Draft {{number}}",
     "subtitle": "{{title}} · page {{date}} · cash {{cash}}",
@@ -317,7 +319,9 @@
       "toPost_one": "{{count, number}} to be posted",
       "toPost_other": "{{count, number}} to be posted",
       "duplicates_one": "{{count, number}} duplicate?",
-      "duplicates_other": "{{count, number}} duplicates?"
+      "duplicates_other": "{{count, number}} duplicates?",
+      "posted_one": "{{count, number}} posted",
+      "posted_other": "{{count, number}} posted"
     },
     "onlyReview": "Only rows that need review",
     "bulk": {
@@ -427,7 +431,7 @@
     "opening": "Opening balance",
     "closing": "Closing balance",
     "paste": "Paste rows or CSV content",
-    "pasteHint": "From Excel: select the cells (with the header row Tanggal, Keterangan, Masuk, Keluar), copy, then paste here.",
+    "pasteHint": "From Excel: select the cells (with the header row Date, Description, In, Out), copy, then paste here. Dates are day/month/year.",
     "chooseFile": "Choose CSV file",
     "preview": "Row preview",
     "previewTable": "Pasted row preview",
@@ -452,7 +456,8 @@
     "moreErrors_one": "… and {{count}} more error.",
     "moreErrors_other": "… and {{count}} more errors.",
     "submitCount_one": "Create draft ({{count}} row)",
-    "submitCount_other": "Create draft ({{count}} rows)"
+    "submitCount_other": "Create draft ({{count}} rows)",
+    "pastePlaceholder": "Date\tDescription\tIn\tOut\n05/10/2026\tStationery\t\t125,000"
   },
   "cashBookParse": {
     "noInput": "No data yet. Paste rows from Excel or choose a CSV file.",
@@ -461,7 +466,10 @@
     "row": {
       "noDescription": "Description is empty",
       "noAmount": "Enter an in or out amount",
-      "bothAmounts": "Enter only one: in or out"
+      "bothAmounts": "Enter only one: in or out",
+      "badDate": "Date \"{{date}}\" is not valid. Use 05/10/2026 (day/month/year) or 2026-10-05.",
+      "badAmount": "Amount \"{{amount}}\" is not a number",
+      "negativeAmount": "Amount \"{{amount}}\" is negative. Write it without a minus in the in or out column."
     },
     "noRows": "No data rows after the header row.",
     "tooMany_one": "Up to {{max}} rows per draft ({{count}} found). Split it into several drafts.",
@@ -2659,7 +2667,8 @@
       "draft": "They move to the journal when this row is posted.",
       "none": "No attachments yet.",
       "close": "Close"
-    }
+    },
+    "duplicateOf": "Duplicate? Same as {{number}}"
   },
   "settleGuaranteeModal": {
     "saved": "Guarantee settlement saved.",
