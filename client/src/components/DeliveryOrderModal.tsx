@@ -349,6 +349,12 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
     && JSON.stringify(items.filter((i) => i.itemName && Number(i.quantity) > 0).map(lineSignature))
       === JSON.stringify(editDO.items.map(lineSignature));
 
+  /** Stock a line may use; an edit gives back what this delivery order itself took out of the warehouse. */
+  const lineAvailable = (itemId: string, warehouseId: string): number | null => {
+    const stock = lineStock(itemId, warehouseId);
+    return stock == null ? null : stock + (originalQty.get(`${itemId}|${warehouseId}`) ?? 0);
+  };
+
   // Deteksi kekurangan stok PER (item + gudang) — bukan total semua gudang.
   const stockShortages = (() => {
     const qtyByKey = new Map<string, { itemId: string; warehouseId: string; needed: number }>();
@@ -362,10 +368,8 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
     qtyByKey.forEach(({ itemId, warehouseId, needed }) => {
       const inv = inventoryItems?.find((i: any) => i.id === itemId);
       if (!inv) return;
-      const stock = lineStock(itemId, warehouseId);
-      if (stock == null) return; // stok gudang belum termuat — jangan blok
-      // Saat edit, qty SJ ini sendiri sudah keluar dari gudang dan kembali bila baris diubah.
-      const available = stock + (originalQty.get(`${itemId}|${warehouseId}`) ?? 0);
+      const available = lineAvailable(itemId, warehouseId);
+      if (available == null) return; // stok gudang belum termuat, jangan blok
       if (available < needed) {
         const wh = warehouses?.find((w: any) => w.id === warehouseId);
         out.push({ id: itemId, name: inv.name, unit: inv.unit || '', warehouse: wh?.name ?? wh?.code ?? '', available, needed });
@@ -634,7 +638,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                                 label={t('deliveryOrderModal.rows.warehouse', { row: idx + 1 })}
                               />
                               {item.warehouseId && (() => {
-                                const avail = lineStock(item.inventoryItemId, item.warehouseId);
+                                const avail = lineAvailable(item.inventoryItemId, item.warehouseId);
                                 if (avail == null) return <p className="text-[11px] text-muted-foreground">{t('deliveryOrderModal.rows.loadingStock')}</p>;
                                 const short = avail < (Number(item.quantity) || 0);
                                 return (
@@ -809,7 +813,9 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                     ? t('deliveryOrderModal.validation.warehouse')
                     : !partyId
                       ? t('deliveryOrderModal.footer.needCustomer')
-                      : t('deliveryOrderModal.footer.needItem')}
+                      : validItems.length > 0 && hasShortage
+                        ? t('deliveryOrderModal.footer.shortage')
+                        : t('deliveryOrderModal.footer.needItem')}
               </p>
               <FooterButton type="submit" loading={mutation.isPending} disabled={!canSubmit && !mutation.isPending}>
                 {mutation.isPending ? t('deliveryOrderModal.saving') : t('deliveryOrderModal.submit')}

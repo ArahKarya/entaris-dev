@@ -89,3 +89,22 @@ describe('SalesInvoiceModal from a Surat Jalan of a Sales Order', () => {
     expect(within(screen.getByTestId('source-totals')).queryByRole('status')).not.toBeInTheDocument();
   });
 });
+
+describe('due date (28)', () => {
+  const setDate = (label: string, value: string) => {
+    const field = screen.getByLabelText(label);
+    fireEvent.change(field, { target: { value } });
+    fireEvent.blur(field);
+  };
+  it('is not before the Invoice date, and the term follows a date typed by hand', async () => {
+    post.mockClear();
+    open();
+    await waitFor(() => expect(discount()).toHaveValue('600.000'));
+    setDate('Tanggal Invoice', '10/02/2020');
+    setDate('Jatuh Tempo', '09/02/2020');
+    expect(screen.getAllByText('Jatuh tempo tidak boleh sebelum tanggal Invoice.').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Simpan Invoice' })).toBeDisabled();
+    setDate('Jatuh Tempo', '20/02/2020');
+    expect(screen.getByRole('combobox', { name: 'Termin Pembayaran' })).toHaveTextContent('Net 10');
+  });
+});

@@ -441,7 +441,9 @@
       "dateRequired": "Tanggal wajib diisi.",
       "offsetRequired": "Akun lawan wajib dipilih untuk stok masuk.",
       "quantityMin": "Kuantitas minimal 0,001.",
-      "unitCostRequired": "Stok masuk wajib memakai harga satuan lebih dari 0."
+      "unitCostRequired": "Stok masuk wajib memakai harga satuan lebih dari 0.",
+      "itemRequired": "Pilih item.",
+      "warehouseRequired": "Pilih gudang."
     },
     "fields": {
       "date": "Tanggal",

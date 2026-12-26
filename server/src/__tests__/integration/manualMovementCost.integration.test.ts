@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import { invalidatePermissionCache } from '../../services/permissionService';
+import coaRouter from '../../routes/coa';
 import movementsRouter from '../../routes/inventory/movements';
 import { INVENTORY_VARIANCE_UNSAFE } from '../../services/inventory/varianceAccount';
 import { MANUAL_IN_ZERO_COST, OFFSET_REQUIRED } from '../../services/inventory/manualMovement';
@@ -229,6 +230,12 @@ d('manual Stock In needs a cost and an offset', () => {
       expectRefused(await inbound(sibling.id), STOCK_OFFSET_INVENTORY);
       expectRefused(await inbound(s.inventoryAccountId), ACCOUNT_CONTROL);
       expect(Number((await tx.inventoryItem.findUniqueOrThrow({ where: { id: s.gkp.id } })).currentStock)).toBe(10_000);
+
+      // The form offers what the posting accepts (77).
+      const picker = await callRoute(coaRouter, 'get', '/flat', { query: { rule: 'stock_offset' }, ...s.actor });
+      const offered = new Set(picker.body.map((a: { id: string }) => a.id));
+      expect([s.offsetId, openingEquity.id, group.id, inactive.id, mappedInventory.id, sibling.id].map((id) => offered.has(id)))
+        .toEqual([true, false, false, false, false, false]);
 
       const ok = expectCreated(await inbound(s.offsetId));
       expect(await ledgerOf(tx, ok.journalEntryId!)).toEqual([[s.inventoryAccountId, 700_000, 0], [s.offsetId, 0, 700_000]]);

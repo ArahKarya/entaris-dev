@@ -63,7 +63,7 @@ export function WarehouseSelectField({
     <Field label={label ?? t('warehouseSelectField.label')} hint={hint} required={required} error={error}>
       {(control) => (
         <Select
-          value={value || NONE}
+          value={value || (autoDefault ? '' : NONE)}
           onValueChange={(v) => onChange(v === NONE ? '' : v)}
           disabled={disabled}
         >

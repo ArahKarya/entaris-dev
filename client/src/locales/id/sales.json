@@ -283,7 +283,8 @@
       "incomplete": "Lengkapi customer dan minimal 1 item untuk melanjutkan"
     },
     "saving": "Menyimpan…",
-    "save": "Simpan Invoice"
+    "save": "Simpan Invoice",
+    "dueBeforeInvoice": "Jatuh tempo tidak boleh sebelum tanggal Invoice."
   },
   "salesInvoicesPage": {
     "export": {
@@ -556,7 +557,8 @@
     "footer": {
       "ready": "Siap disimpan. Stok akan dikeluarkan dari gudang.",
       "needCustomer": "Pilih customer dan tambahkan minimal 1 item.",
-      "needItem": "Lengkapi minimal 1 item dengan qty > 0."
+      "needItem": "Lengkapi minimal 1 item dengan qty > 0.",
+      "shortage": "Stok tidak cukup. Lihat rincian kekurangan di atas."
     }
   },
   "deliveryOrdersOfficialPage": {

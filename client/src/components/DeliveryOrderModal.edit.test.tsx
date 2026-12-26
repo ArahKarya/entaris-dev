@@ -91,6 +91,14 @@ describe('DeliveryOrderModal — edit', () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
+  it('counts its own quantity as available, and names a shortage next to the button (77)', async () => {
+    renderEdit();
+    expect(await screen.findByText(/Stok di gudang ini: 130 Kg/)).toBeInTheDocument();
+    fireEvent.change(await screen.findByDisplayValue('100'), { target: { value: '99999' } });
+    expect(await screen.findByText('Stok tidak cukup. Lihat rincian kekurangan di atas.')).toBeInTheDocument();
+    expect(screen.queryByText(/Lengkapi minimal 1 item/)).toBeNull();
+  });
+
   it('sends no Sales Order line link for a standalone note', async () => {
     renderEdit();
     fireEvent.change(await screen.findByDisplayValue('100'), { target: { value: '120' } });
