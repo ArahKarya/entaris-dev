@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { approvalCostLines, piLineTotal, piTotals, prodCostSummary, resolvePiTotals } from './approval-utils';
+import i18n from '@/i18n';
+import { approvalCostLines, pendingDocumentNote, piLineTotal, piTotals, prodCostSummary, resolvePiTotals } from './approval-utils';
 
 describe('piLineTotal', () => {
   it('uses timbanganDiterima when it is above zero, else quantity', () => {
@@ -96,5 +97,22 @@ describe('approvalCostLines', () => {
       { description: 'Lama', costSide: 'InputSide', basis: 'InputQty', rate: 150, fromStandard: false },
       { description: 'Sewa genset', costSide: 'InputSide', basis: 'Fixed', rate: 250_000, fromStandard: false },
     ]);
+  });
+});
+
+describe('pendingDocumentNote', () => {
+  it.each([
+    ['PO-2026-001', 'PO-2026-001', 'PO-2026-001'],
+    ['Invoice Pembelian (menunggu approval)', null, null],
+    ['(menunggu approval) Retur Penjualan', null, null],
+    ['Retur Pembelian PI-202612-0006 (menunggu approval)', 'Dari PI-202612-0006', 'From PI-202612-0006'],
+    ['Surat Jalan (menunggu approval, stok minus)', 'Stok minus', 'Negative stock'],
+    [null, null, null],
+  ])('%s: keeps a number, and puts the stored Indonesian text in the interface language', async (stored, id, en) => {
+    await i18n.changeLanguage('id');
+    expect(pendingDocumentNote(stored)).toBe(id);
+    await i18n.changeLanguage('en');
+    expect(pendingDocumentNote(stored)).toBe(en);
+    await i18n.changeLanguage('id');
   });
 });

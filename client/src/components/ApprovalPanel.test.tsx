@@ -27,9 +27,12 @@ const request = (id: string, documentType: string): ApprovalRequest => ({
   createdAt: '2026-11-20T01:00:00.000Z',
 });
 
+/** The confirm button of the question opens inactive (second tap of a double tap). */
+const confirmReady = (confirm: HTMLElement) => waitFor(() => expect(confirm).toBeEnabled(), { timeout: 3000 });
+
 async function confirmApprove() {
   const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Setuju' });
-  await waitFor(() => expect(confirm).toBeEnabled());
+  await confirmReady(confirm);
   fireEvent.click(confirm);
 }
 
@@ -178,7 +181,7 @@ describe('ApprovalPanel decision buttons', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: /Setuju/ }))[0]);
     const dialog = await screen.findByRole('alertdialog');
     const confirm = within(dialog).getByRole('button', { name: 'Setuju' });
-    await waitFor(() => expect(confirm).toBeEnabled());
+    await confirmReady(confirm);
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await waitFor(() => expect(confirm).toBeDisabled());
@@ -190,11 +193,29 @@ describe('ApprovalPanel decision buttons', () => {
     expect(post.mock.calls.map(([url]) => url)).toEqual(['/approvals/requests/first/approve']);
   });
 
+  // On a phone the dialog can open with its button right over the pressed one.
+  it('a second tap on the spot of the list button does not approve, each time the question opens', async () => {
+    stubUser(decider);
+    renderPanel([pending('po-1', 'u-staff')]);
+    for (let round = 0; round < 2; round += 1) {
+      fireEvent.click(await screen.findByRole('button', { name: /Setuju/ }));
+      const dialog = await screen.findByRole('alertdialog');
+      await within(dialog).findByText('Pihak tidak diketahui');
+      const confirm = within(dialog).getByRole('button', { name: 'Setuju' });
+      await new Promise((r) => setTimeout(r, 700));
+      fireEvent.click(confirm);
+      expect(post).not.toHaveBeenCalled();
+      await confirmReady(confirm);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Batal' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    }
+  });
+
   it('says plainly that an amount or a party is not known, and when there is no amount', async () => {
     stubUser(decider);
     renderPanel([
       { ...pending('unknown', 'u-staff'), documentType: 'ai_tool:pay_record', amount: null, amountState: 'tidak_diketahui', payload: { confirm: 'Catat pembayaran' } },
-      { ...pending('sj', 'u-staff'), documentType: 'DeliveryOrder', amount: 0 },
+      { ...pending('sj', 'u-staff'), documentType: 'DeliveryOrder', amount: 0, documentNumber: 'Surat Jalan (menunggu approval, stok minus)' },
     ]);
     const [unknown, note] = await screen.findAllByRole('button', { name: /Setuju/ });
     fireEvent.click(unknown);
@@ -208,6 +229,8 @@ describe('ApprovalPanel decision buttons', () => {
     dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Tanpa nilai rupiah')).toBeInTheDocument();
     expect(within(dialog).queryByText(/Rp/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Stok minus')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/menunggu approval/)).not.toBeInTheDocument();
   });
 
   it('keeps the question open with a refusal, and reads the list again', async () => {

@@ -124,6 +124,8 @@
       "title": "Approve this request?",
       "description": "Once approved, its document is processed right away.",
       "kind": "Type",
+      "fromDocument": "From {{number}}",
+      "negativeStock": "Negative stock",
       "party": "Party",
       "partyLoading": "Loading party…",
       "partyUnknown": "Party not known",

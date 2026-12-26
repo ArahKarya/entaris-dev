@@ -48,6 +48,20 @@ export const isForwardedRequest = (r: { documentType: string; status: string; pa
 /** Label tampilan tipe pengajuan (mengenali ai_tool:*). */
 export const approvalTypeLabel = (t: string) => (isAiToolApproval(t) ? i18n.t('approvals:docTypes.aiTool') : docTypeLabel(t));
 
+/** A button that lands under a finger already tapping stays inactive this long. */
+export const SETTLE_MS = 1000;
+
+/**
+ * What stands for the document in a waiting request: its number, or what the server's stored text (always
+ * Indonesian) says beyond the request type, in the interface language. Null when it says nothing more.
+ */
+export function pendingDocumentNote(documentNumber: string | null): string | null {
+  if (!documentNumber?.includes('(menunggu approval')) return documentNumber;
+  const source = /^Retur Pembelian (.+) \(menunggu approval\)$/.exec(documentNumber)?.[1];
+  if (source) return i18n.t('approvals:panel.approveDialog.fromDocument', { number: source });
+  return documentNumber.includes('stok minus') ? i18n.t('approvals:panel.approveDialog.negativeStock') : null;
+}
+
 export type RequestValue = { kind: 'known'; text: string } | { kind: 'none' } | { kind: 'unknown' };
 
 /** What an approver is told a request is worth: never a dash or Rp 0 for a value that is not known. */

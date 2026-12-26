@@ -124,6 +124,8 @@
       "title": "Setujui pengajuan ini?",
       "description": "Setelah disetujui, dokumennya langsung diproses.",
       "kind": "Jenis",
+      "fromDocument": "Dari {{number}}",
+      "negativeStock": "Stok minus",
       "party": "Pihak",
       "partyLoading": "Memuat pihak…",
       "partyUnknown": "Pihak tidak diketahui",

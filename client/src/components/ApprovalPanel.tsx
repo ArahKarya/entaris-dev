@@ -11,7 +11,7 @@ import { ApproveConfirmDialog } from './approvals/ApproveConfirmDialog';
 import { AiRequestValue } from './approvals/AiRequestValue';
 import type { AmountState } from './approvals/ai-request-summary';
 import {
-  fmtDate, fmtNum, approvalTypeLabel, approvalLabels, comesBackAfterRevision, isAiToolApproval, isEditApprovalType, isForwardedRequest,
+  SETTLE_MS, fmtDate, fmtNum, approvalTypeLabel, approvalLabels, comesBackAfterRevision, isAiToolApproval, isEditApprovalType, isForwardedRequest,
 } from './approvals/approval-utils';
 import { decisionAccess, decisionViewer, mayOnlyReject, SELF_DECISION_REASON_MIN, type DecisionAccess } from './approvals/decision-access';
 import { OwnConfirmNote } from './approvals/OwnConfirmNote';
@@ -57,8 +57,6 @@ export interface ApprovalRequest {
 const STATUS_TABS = ['Pending', 'Approved', 'Rejected', 'NeedsRevision', 'NeedsCheck', 'Withdrawn', 'Expired'] as const;
 type StatusKey = typeof STATUS_TABS[number];
 const REASON_ACTION = { approve: 'approve', reject: 'reject', revision: 'requestEdit', recorded: 'alreadyRecorded', notRecorded: 'notRecorded' } as const;
-/** After a one-press decision the next request moves up: its buttons wait this long after the list is read again. */
-const SETTLE_MS = 1000;
 const CHECK_OUTCOME = { recorded: 'sudah_tercatat', notRecorded: 'belum_tercatat' } as const;
 
 interface Props {
@@ -176,6 +174,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     qc.invalidateQueries({ queryKey: ['stock-movements'] });
   };
 
+  // After a one-press decision the next request moves up: its buttons wait after the list is read again.
   const [settling, setSettling] = useState(false);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(settleTimer.current), []);
