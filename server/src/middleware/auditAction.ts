@@ -12,6 +12,8 @@ const BY_STEP: Readonly<Record<string, string>> = {
 };
 /** Steps whose word means something else on another resource. */
 const BY_REQUEST_STEP: Readonly<Record<string, string>> = { confirm: 'RUN_REQUEST' };
+/** Every action a step is stored under; the audit tools of AIRA name them. */
+export const AUDITED_STEP_ACTIONS: readonly string[] = [...Object.values(BY_STEP), ...Object.values(BY_REQUEST_STEP)];
 /** PUT and PATCH carry decisions too, but their other steps stay UPDATE, as readers of old rows expect. */
 const DECISIONS: ReadonlySet<string> = new Set(['approve', 'reject', 'resubmit']);
 const ID = /^([0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}|c[a-z0-9]{20,32})$/i;

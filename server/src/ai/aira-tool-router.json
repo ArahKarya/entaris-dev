@@ -2240,7 +2240,7 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Filter aksi, mis. CREATE | UPDATE | DELETE"
+          "description": "Filter satu aksi: CREATE | UPDATE | DELETE, atau langkah pada dokumen: APPROVE | REJECT | RETURN | REQUEST_REVISION | RESUBMIT | WITHDRAW | RESOLVE_CHECK | RUN_REQUEST | SUBMIT | CANCEL | PAY | CANCEL_PAYMENT | POST. Catatan lama menyimpan langkah itu sebagai CREATE, jadi untuk masa lalu cari juga dengan CREATE. Nilai yang ada di data: audit_facets."
         },
         {
           "name": "entityType",
@@ -2254,7 +2254,7 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Cari berdasarkan ID entitas"
+          "description": "Cari berdasarkan ID entitas atau nomor dokumen (sebagian nomor boleh)"
         },
         {
           "name": "startDate",
@@ -2372,7 +2372,7 @@
       "group": "Master & Sistem",
       "toolset": "sistem",
       "module": "audit",
-      "desc": "Jumlah catatan audit per aksi (CREATE/UPDATE/DELETE) dengan filter yang sama seperti audit_list.",
+      "desc": "Jumlah catatan audit per aksi (CREATE/UPDATE/DELETE dan langkah seperti APPROVE, REJECT, CANCEL, PAY) dengan filter yang sama seperti audit_list.",
       "risk": "read",
       "roles": [
         "Admin"
@@ -2398,7 +2398,7 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Filter aksi, mis. CREATE | UPDATE | DELETE"
+          "description": "Filter satu aksi: CREATE | UPDATE | DELETE, atau langkah pada dokumen: APPROVE | REJECT | RETURN | REQUEST_REVISION | RESUBMIT | WITHDRAW | RESOLVE_CHECK | RUN_REQUEST | SUBMIT | CANCEL | PAY | CANCEL_PAYMENT | POST. Catatan lama menyimpan langkah itu sebagai CREATE, jadi untuk masa lalu cari juga dengan CREATE. Nilai yang ada di data: audit_facets."
         },
         {
           "name": "entityType",
@@ -2412,7 +2412,7 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Cari berdasarkan ID entitas"
+          "description": "Cari berdasarkan ID entitas atau nomor dokumen (sebagian nomor boleh)"
         },
         {
           "name": "startDate",
