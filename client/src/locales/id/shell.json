@@ -254,6 +254,14 @@
       "wo_overdue": "WO Terlambat",
       "wo_assigned": "WO Ditugaskan",
       "wo_completed": "WO Selesai",
+      "payment_request_pending": "Pengajuan Pembayaran Menunggu",
+      "payment_request_approved": "Pengajuan Pembayaran Disetujui",
+      "payment_request_rejected": "Pengajuan Pembayaran Ditolak",
+      "payment_request_revision": "Pengajuan Pembayaran Perlu Revisi",
+      "payment_request_paid": "Pengajuan Pembayaran Dibayar",
+      "payment_request_cancelled": "Pengajuan Pembayaran Dibatalkan",
+      "payment_request_settlement_due": "Uang Muka Belum Dipertanggungjawabkan",
+      "crm_followup_digest": "Tindak Lanjut Pelanggan",
       "mr_pending": "Permintaan Material",
       "mr_approved": "Permintaan Disetujui",
       "mr_rejected": "Permintaan Ditolak",
@@ -276,7 +284,7 @@
     "totalActivity": "Jumlah Aktivitas",
     "loginCount_one": "{{formatted}} kali masuk",
     "loginCount_other": "{{formatted}} kali masuk",
-    "searchEntityId": "Cari ID entitas",
+    "searchEntityId": "Cari nomor dokumen atau ID",
     "allActions": "Semua aksi",
     "allUsers": "Semua pengguna",
     "allEntities": "Semua entitas",
@@ -304,7 +312,8 @@
       "ipAddress": "Alamat IP",
       "oldValues": "Nilai Lama",
       "newValues": "Nilai Baru",
-      "fileName": "jejak-audit"
+      "fileName": "jejak-audit",
+      "documentNumber": "Nomor dokumen"
     },
     "repairs": {
       "tabs": {

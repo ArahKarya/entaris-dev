@@ -17,6 +17,7 @@ import {
   type RunValueSubmission,
 } from './productionRunLines';
 import { UpdateProductionRunSchema } from '../utils/schemas';
+import { detailRows, readEditDetails, RUN_DETAIL_SELECT, type DetailSource, type EditDetails } from './productionEditDetails';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { snapshotRequiredRoleInTx } from './approvalAuthority';
 import { requestOriginInTx, viaAiraNote, type RequestSession } from './approvalOrigin';
@@ -39,6 +40,8 @@ export const BEFORE_KEY = '_before';
 
 export type ComparisonValue = number | string | null;
 export interface ComparisonRow {
+  /** Names the label on the screen, which has it in both languages; `label` otherwise. */
+  key?: string;
   label: string;
   before: ComparisonValue;
   after: ComparisonValue;
@@ -46,7 +49,7 @@ export interface ComparisonRow {
   changed: boolean;
   note?: string;
 }
-export interface ComparisonSection { title: string; rows: ComparisonRow[] }
+export interface ComparisonSection { key?: string; title: string; rows: ComparisonRow[] }
 export interface ApprovalComparison {
   title: string;
   targetNumber: string | null;
@@ -67,6 +70,8 @@ export interface ProductionBefore {
   outputs: BeforeLine[];
   computedHpp: number | null;
   itemNames: Record<string, string>;
+  /** Absent on a request from before these were compared. */
+  details?: EditDetails;
 }
 
 interface RunLike {
@@ -202,6 +207,7 @@ export function buildProductionEditComparison(before: ProductionBefore, rawBody:
       note: 'Dihitung ulang oleh sistem saat disetujui.',
     },
   ];
+  const details = detailRows(before.details);
   return {
     title: 'Edit Data Produksi',
     targetNumber: before.runNumber,
@@ -210,6 +216,7 @@ export function buildProductionEditComparison(before: ProductionBefore, rawBody:
     amountLabel: 'Total input (baru)',
     sections: [
       { title: 'Ringkasan', rows: summary },
+      ...(details.length > 0 ? [{ key: 'runDetails', title: 'Keterangan produksi', rows: details }] : []),
       { title: 'Bahan baku (input)', rows: diffRows(before.inputs, afterInputs, names, false) },
       { title: 'Hasil (output)', rows: diffRows(before.outputs, afterOutputs, names, true) },
     ],
@@ -432,7 +439,7 @@ async function prepareProductionEdit(db: Db, runId: string, rawBody: Body, userI
     where: { id: runId },
     select: {
       runNumber: true, date: true, fiscalYearId: true, isCancelled: true, computedHpp: true,
-      hppOverridden: true, hppOverrideReason: true,
+      hppOverridden: true, hppOverrideReason: true, ...RUN_DETAIL_SELECT,
       items: {
         select: {
           itemId: true, lineType: true, quantity: true, unitPrice: true, isByProduct: true, priceIsManual: true,
@@ -454,7 +461,7 @@ async function prepareProductionEdit(db: Db, runId: string, rawBody: Body, userI
 
   const ids = Array.from(new Set([...(body.inputs ?? []), ...(body.outputs ?? [])].map((l) => String(l.itemId))));
   const inv = ids.length ? await db.inventoryItem.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, unit: true } }) : [];
-  const before = buildProductionBefore(run as RunLike, Object.fromEntries(inv.map((i) => [i.id, i.name])));
+  const snapshot = buildProductionBefore(run as RunLike, Object.fromEntries(inv.map((i) => [i.id, i.name])));
   // The approval amount is the input in kg (E6-R5): lines in another unit are left out.
   const unitOf = new Map(inv.map((i) => [i.id, i.unit]));
   // Standards and the sender's production.cost_adhoc right (E6-R6); the approval checks the
@@ -474,9 +481,19 @@ async function prepareProductionEdit(db: Db, runId: string, rawBody: Body, userI
     date: run.date, lines: run.items, costs: run.runCosts, hppOverridden: run.hppOverridden,
     computedHpp: run.computedHpp, hppOverrideReason: run.hppOverrideReason,
   }, rawBody, { userId, costs: resolved.costs });
+  const manual = parsedHppOverride(rawBody);
+  const before: ProductionBefore = {
+    ...snapshot,
+    details: await readEditDetails(db as Prisma.TransactionClient, {
+      ...run, warehouseId: await resolveWarehouseId(db as Prisma.TransactionClient, run.items.find((l) => l.warehouseId)?.warehouseId), processIds: (run.runProcesses ?? []).map((p) => p.processId), costs: run.runCosts,
+      hppOverride: run.hppOverridden ? run.computedHpp : null,
+    }, { ...(rawBody as DetailSource), warehouseId: await resolveWarehouseId(db as Prisma.TransactionClient, rawBody.warehouseId as string | null | undefined), costs: resolved.costs, hppOverride: manual }),
+  };
   const amount = round(sumKg((body.inputs ?? []).map((i) => ({ unit: unitOf.get(String(i.itemId)), quantity: num(i.quantity) }))).toNumber());
   return { number: run.runNumber, before, amount, summary: `${amount.toLocaleString('id-ID')} kg input baru` };
 }
+
+const parsedHppOverride = (body: Body): number | null => (body.hppOverride == null || body.hppOverride === '' ? null : num(body.hppOverride));
 
 type StoredRunValuation = Pick<RunValueSnapshot, 'date' | 'lines' | 'costs' | 'hppOverridden' | 'computedHpp'> & {
   hppOverrideReason: string | null;

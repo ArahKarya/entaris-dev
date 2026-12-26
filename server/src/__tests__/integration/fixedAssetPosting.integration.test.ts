@@ -101,7 +101,7 @@ async function inWorld(today: string, fn: (tx: Tx, w: World) => Promise<void>) {
       await mapRegisterRole(tx, 'RETAINED_EARNINGS', retained);
       await fn(tx, {
         ...base, retained, next: await createFiscalYear(tx, { year: NEXT }),
-        actor: await createCapUser(tx, ['doc.cancel', 'journal.control']),
+        actor: await createCapUser(tx, [], { superAdmin: true }),
       });
       throw new RollbackSentinel();
     }, { timeout: 180_000 });

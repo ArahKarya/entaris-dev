@@ -28,11 +28,11 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 
 ### Jejak Audit
 
-- Middleware `auditTrail` mencatat otomatis mutasi (`POST`, `PUT`, `PATCH`, `DELETE`) dari user yang login yang BERHASIL (status 2xx) dan dijawab dengan JSON; baris audit ditulis sebelum respons dikirim. Percobaan yang ditolak (4xx) atau gagal (5xx) tidak tercatat. Bila penulisan baris audit gagal, transaksinya tetap berhasil dan kegagalan dicatat di log server dengan request id. Reset data dan restore backup hanya dicatat di log server (beserta nama cadangan pengamannya), bukan di jejak audit. Baris audit tidak bisa diubah atau dihapus (trigger database). Satu baris berisi: `userId` (+ nama/email), `action` (`CREATE` untuk POST, `UPDATE` untuk PUT/PATCH, `DELETE`), `entityType` (segmen pertama URL, mis. `sales`, `purchase`, `payments`, `payment-requests`), `entityId` (id dari respons, atau dari snapshot sebelum perubahan, atau `N/A`), `oldValues` (snapshot sebelum perubahan untuk dokumen/master terdaftar), `newValues` (isi respons), `ipAddress`, `userAgent`, `createdAt`.
+- Middleware `auditTrail` mencatat otomatis mutasi (`POST`, `PUT`, `PATCH`, `DELETE`) dari user yang login yang BERHASIL (status 2xx) dan dijawab dengan JSON; baris audit ditulis sebelum respons dikirim. Percobaan yang ditolak (4xx) atau gagal (5xx) tidak tercatat. Bila penulisan baris audit gagal, transaksinya tetap berhasil dan kegagalan dicatat di log server dengan request id. Reset data dan restore backup hanya dicatat di log server (beserta nama cadangan pengamannya), bukan di jejak audit. Baris audit tidak bisa diubah atau dihapus (trigger database). Satu baris berisi: `userId` (+ nama/email), `action` (`CREATE` untuk POST, `UPDATE` untuk PUT/PATCH, `DELETE`; langkah pada dokumen memakai namanya sendiri: `APPROVE`, `REJECT`, `RETURN`, `REQUEST_REVISION`, `RESUBMIT`, `WITHDRAW`, `RESOLVE_CHECK`, `RUN_REQUEST`, `SUBMIT`, `CANCEL`, `PAY`, `CANCEL_PAYMENT`, `POST`, sedangkan catatan lama menyimpannya sebagai `CREATE`), `entityType` (segmen pertama URL, mis. `sales`, `purchase`, `payments`, `payment-requests`), `entityId` (id dari respons, atau dari snapshot sebelum perubahan, atau `N/A`), `oldValues` (snapshot sebelum perubahan untuk dokumen/master terdaftar), `newValues` (isi respons), `ipAddress`, `userAgent`, `createdAt`.
 - Nilai rahasia (password, token, service token, bot token, dsb.) di-redact menjadi `[REDACTED]` sebelum disimpan, begitu juga tiket di tautan unduh dan unggah berkas.
-- `audit_list` memfilter `userId`, `action`, `entityType`, `search` (ID entitas), `startDate`/`endDate`; paging default 50, maks. 200; urut terbaru. `audit_facets` memberi pilihan nilai filter; `audit_summary` menghitung per aksi dengan filter yang sama.
+- `audit_list` memfilter `userId`, `action`, `entityType`, `search` (ID entitas atau nomor dokumen), `startDate`/`endDate`; paging default 50, maks. 200; urut terbaru. `audit_facets` memberi pilihan nilai filter; `audit_summary` menghitung per aksi dengan filter yang sama.
 - Pembacaan (GET) tidak dicatat. Aksi AIRA lewat tool juga tercatat sebagai mutasi biasa pada user yang diwakili.
-- Karena `entityType` berasal dari URL, penelusuran dokumen tertentu paling mudah dengan `search=<id dokumen>`.
+- Karena `entityType` berasal dari URL, penelusuran dokumen tertentu paling mudah dengan `search=<nomor atau id dokumen>`.
 
 ### Notifikasi
 
@@ -552,9 +552,9 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 |---|---|---|---|---|
 | `sort` | query | `string` | tidak | Urutan: createdAt \| action \| entityType (awalan - atau :desc untuk menurun) |
 | `userId` | query | `string` | tidak | Filter pelaku (ID user) |
-| `action` | query | `string` | tidak | Filter aksi, mis. CREATE \| UPDATE \| DELETE |
+| `action` | query | `string` | tidak | Filter satu aksi: CREATE \| UPDATE \| DELETE, atau langkah pada dokumen: APPROVE \| REJECT \| RETURN \| REQUEST_REVISION \| RESUBMIT \| WITHDRAW \| RESOLVE_CHECK \| RUN_REQUEST \| SUBMIT \| CANCEL \| PAY \| CANCEL_PAYMENT \| POST. Catatan lama menyimpan langkah itu sebagai CREATE, jadi untuk masa lalu cari juga dengan CREATE. Nilai yang ada di data: audit_facets. |
 | `entityType` | query | `string` | tidak | Filter jenis entitas (segmen pertama URL, mis. sales, purchase, payments) |
-| `search` | query | `string` | tidak | Cari berdasarkan ID entitas |
+| `search` | query | `string` | tidak | Cari berdasarkan ID entitas atau nomor dokumen (sebagian nomor boleh) |
 | `startDate` | query | `date` | tidak | Tanggal awal periode (inklusif) (format YYYY-MM-DD) |
 | `endDate` | query | `date` | tidak | Tanggal akhir periode (inklusif, hari bisnis WIB) (format YYYY-MM-DD) |
 | `page` | query | `number` | tidak | Halaman |
@@ -592,7 +592,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 ### audit_summary
 
-**Ringkasan:** Jumlah catatan audit per aksi (CREATE/UPDATE/DELETE) dengan filter yang sama seperti audit_list.
+**Ringkasan:** Jumlah catatan audit per aksi (CREATE/UPDATE/DELETE dan langkah seperti APPROVE, REJECT, CANCEL, PAY) dengan filter yang sama seperti audit_list.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `audit` / `view`)
@@ -604,9 +604,9 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `userId` | query | `string` | tidak | Filter pelaku (ID user) |
-| `action` | query | `string` | tidak | Filter aksi, mis. CREATE \| UPDATE \| DELETE |
+| `action` | query | `string` | tidak | Filter satu aksi: CREATE \| UPDATE \| DELETE, atau langkah pada dokumen: APPROVE \| REJECT \| RETURN \| REQUEST_REVISION \| RESUBMIT \| WITHDRAW \| RESOLVE_CHECK \| RUN_REQUEST \| SUBMIT \| CANCEL \| PAY \| CANCEL_PAYMENT \| POST. Catatan lama menyimpan langkah itu sebagai CREATE, jadi untuk masa lalu cari juga dengan CREATE. Nilai yang ada di data: audit_facets. |
 | `entityType` | query | `string` | tidak | Filter jenis entitas (segmen pertama URL, mis. sales, purchase, payments) |
-| `search` | query | `string` | tidak | Cari berdasarkan ID entitas |
+| `search` | query | `string` | tidak | Cari berdasarkan ID entitas atau nomor dokumen (sebagian nomor boleh) |
 | `startDate` | query | `date` | tidak | Tanggal awal periode (inklusif) (format YYYY-MM-DD) |
 | `endDate` | query | `date` | tidak | Tanggal akhir periode (inklusif, hari bisnis WIB) (format YYYY-MM-DD) |
 

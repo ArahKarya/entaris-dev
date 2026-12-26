@@ -17,7 +17,8 @@ export interface PaymentAttachmentRef extends InvoiceAttachment {
 interface InvoiceAttachmentsSectionProps {
   attachments: InvoiceAttachment[];
   paymentAttachments: PaymentAttachmentRef[];
-  cancelled: boolean;
+  /** No adding or deleting: a cancelled invoice, or a user without the edit right. */
+  readOnly: boolean;
   onUpload: (files: File[]) => void;
   onDelete: (id: string) => void;
 }
@@ -35,7 +36,7 @@ function FileIcon({ mimeType }: { mimeType: string }) {
 export function InvoiceAttachmentsSection({
   attachments,
   paymentAttachments,
-  cancelled,
+  readOnly,
   onUpload,
   onDelete,
 }: InvoiceAttachmentsSectionProps) {
@@ -46,7 +47,7 @@ export function InvoiceAttachmentsSection({
         <h3 className={sectionTitle}>
           <Paperclip size={10} aria-hidden /> {t('invoiceAttachmentsSection.title', { count: attachments.length })}
         </h3>
-        {!cancelled && (
+        {!readOnly && (
           <label className="relative flex cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-primary hover:bg-accent focus-within:ring-2 focus-within:ring-ring max-sm:min-h-11">
             + {t('invoiceAttachmentsSection.addFile')}
             <input
@@ -79,7 +80,7 @@ export function InvoiceAttachmentsSection({
                 {a.fileName}
               </a>
               <span className="text-muted-foreground">{(a.fileSize / 1024).toFixed(0)} KB</span>
-              {!cancelled && (
+              {!readOnly && (
                 <Button
                   variant="ghost"
                   size="icon-sm"

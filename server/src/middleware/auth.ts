@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyToken } from '../utils/auth';
 import { prisma } from '../lib/prisma';
-import { can, hasCap } from '../services/permissionService';
+import { can, hasCap, isSuperAdminRole } from '../services/permissionService';
 import type { PermAction } from '../constants/modules';
 
 export interface AuthRequest extends Request {
@@ -68,6 +68,8 @@ export const roleMiddleware = (allowedRoles: string[]) => {
   };
 };
 
+export const IMPORT_SUPER_ADMIN_ONLY = 'IMPORT_SUPER_ADMIN_ONLY';
+
 const DENY = (res: Response) => res.status(403).json({ error: 'Akses ditolak: Tidak memiliki izin.' });
 
 /**
@@ -128,6 +130,16 @@ export const requireCap = (capability: string) => {
       return DENY(res);
     }
   };
+};
+
+/** Only a super-admin role imports data (owner decision, UI/UX 30): files, their templates and AIRA's fa_import alike. */
+export const requireImportRight = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    if (req.user && (await isSuperAdminRole(req.user.role))) return next();
+    return res.status(403).json({ error: 'Hanya super-admin yang dapat mengimpor data.', code: IMPORT_SUPER_ADMIN_ONLY });
+  } catch {
+    return DENY(res);
+  }
 };
 
 /**

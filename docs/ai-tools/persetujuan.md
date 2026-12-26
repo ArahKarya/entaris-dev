@@ -724,7 +724,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 |---|---|---|---|---|
 | `documentType` | body | `string` | ya | Tipe dokumen yang diatur: PurchaseOrder, PaymentRequest, PurchaseInvoice, ProductionRun, SalesReturn, DeliveryOrder, PurchaseReturn, ProductionRunEdit, PurchaseInvoiceRevisePrice, SalesInvoiceCloseRemainder, atau AiraRequest (semua permintaan AIRA yang menunggu, ai_tool:*). |
 | `minAmount` | body | `number` | ya | Ambang nominal minimum aturan berlaku (>= 0). |
-| `requiredRole` | body | `string` | ya | Key peran yang wajib memutus (harus peran yang ada, mis. Admin). |
+| `requiredRole` | body | `string` | ya | Key peran yang wajib memutus (harus peran yang ada, mis. Admin, dan berhak memutus pengajuan (approval.decide); peran lain ditolak. Untuk PaymentRequest cukup peran yang ada). |
 
 **Contoh pemanggilan**
 
@@ -825,7 +825,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 | `id` | path | `string` | ya | ID dokumen/rekaman (UUID). |
 | `documentType` | body | `string` | tidak | Tipe dokumen (daftar sama dengan appr_rule_create). |
 | `minAmount` | body | `number` | tidak | Ambang nominal (>= 0). |
-| `requiredRole` | body | `string` | tidak | Key peran penyetuju (harus peran yang ada). |
+| `requiredRole` | body | `string` | tidak | Key peran penyetuju (harus peran yang ada dan berhak memutus pengajuan (approval.decide); untuk PaymentRequest cukup peran yang ada). |
 | `isActive` | body | `boolean` | tidak | Aktif/nonaktif aturan. |
 
 **Contoh pemanggilan**

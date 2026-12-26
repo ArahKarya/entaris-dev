@@ -49,7 +49,8 @@ Toolset ini tidak memakai antrian `ApprovalRequest`. Pengamanannya berlapis:
 - Izin modul: `coa`, `journal`, `fixed_assets`, `settings` (edit). Default hanya Admin untuk `coa` dan `settings`; Accountant bisa `journal` dan `fixed_assets`.
 - Capability `doc.cancel` (default Admin dan Akuntan) untuk `coa_delete`, `fy_close_checklist`, `fy_month_check` (ditambah izin lihat Jurnal), `fy_close`, `fy_reopen`, `tax_delete_config`.
 - Capability `period.lock` (default hanya Admin) untuk `period_lock_set`.
-- Capability `journal.control` (default hanya Admin) untuk `fa_depreciation_arrears`, `fa_confirm_legacy`, dan untuk `closedMonths=ARREARS` di `fa_create` dan `fa_import`; `doc.cancel` untuk `fa_cancel_registration`.
+- Capability `journal.control` (default hanya Admin) untuk `fa_depreciation_arrears`, `fa_confirm_legacy`, dan untuk `closedMonths=ARREARS` di `fa_create`; `doc.cancel` untuk `fa_cancel_registration`.
+- `fa_import` hanya untuk super-admin (impor data, keputusan pemilik); peran lain memakai `fa_create` per aset.
 - `sysacct_update` memeriksa role Admin secara eksplisit.
 - `sysacct_update` mengganti seluruh pemetaan setiap peran yang dikirim (peran Kas & Bank juga): ambil daftar CASH terbaru dari `sysacct_get` tepat sebelumnya dan kirim lengkap. Untuk akun bank baru, pakai `coa_create` dengan `mapAsCash: true` (Admin): pemetaan ditambahkan tanpa melepas akun kas lain.
 Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Standar; di level Langsung dijalankan langsung sebatas hak di atas.
@@ -1419,11 +1420,11 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 
 ### fa_import
 
-**Ringkasan:** Mendaftarkan banyak aset tetap sekaligus dari JSON (body JSON biasa, bukan unggah berkas), paling banyak 500 aset, dengan aturan yang sama dengan fa_create: nomor FA-YYYYMM-NNNN berurutan, jadwal penyusutan, pemeriksaan peran akun, dan jurnal menurut acquisitionSource. acquisitionSource berlaku untuk seluruh daftar, begitu juga akun lawan (NEW_JOURNAL), satu jurnal pembelian (LINK_JOURNAL), satu Invoice Pembelian (LINK_PI), dan alreadyInGl (OPENING); akumulasi awal, sisa umur, dan closedMonths diisi per aset. Satu transaksi: satu aset salah membatalkan semuanya, dan galat menyebut urutan serta nama asetnya. Aset yang sudah dimiliki sebelum cut-over memakai OPENING, dengan alreadyInGl=true bila saldo awalnya sudah ada di buku besar: jumlah harga dan jumlah akumulasi seluruh aset per akun harus tercakup saldo yang belum terdaftar. Jangan menebak acquisitionSource, closedMonths, atau confirmNotInGl; tanyakan ke pengguna.
+**Ringkasan:** Hanya super-admin yang dapat mengimpor data; peran lain mendaftarkan aset satu per satu dengan fa_create. Mendaftarkan banyak aset tetap sekaligus dari JSON (body JSON biasa, bukan unggah berkas), paling banyak 500 aset, dengan aturan yang sama dengan fa_create: nomor FA-YYYYMM-NNNN berurutan, jadwal penyusutan, pemeriksaan peran akun, dan jurnal menurut acquisitionSource. acquisitionSource berlaku untuk seluruh daftar, begitu juga akun lawan (NEW_JOURNAL), satu jurnal pembelian (LINK_JOURNAL), satu Invoice Pembelian (LINK_PI), dan alreadyInGl (OPENING); akumulasi awal, sisa umur, dan closedMonths diisi per aset. Satu transaksi: satu aset salah membatalkan semuanya, dan galat menyebut urutan serta nama asetnya. Aset yang sudah dimiliki sebelum cut-over memakai OPENING, dengan alreadyInGl=true bila saldo awalnya sudah ada di buku besar: jumlah harga dan jumlah akumulasi seluruh aset per akun harus tercakup saldo yang belum terdaftar. Jangan menebak acquisitionSource, closedMonths, atau confirmNotInGl; tanyakan ke pengguna.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
-- **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`)
+- **Roles & izin:** Admin (modul `fixed_assets` / `edit`, hanya super-admin)
 - **Handler:** `POST /api/fixed-assets/import` (src/routes/fixedAssets.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1519,7 +1520,7 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 - 400: tanggal akuisisi tidak valid
 - 409 CLOSED_MONTHS_UNDECIDED: sebagian bulan penyusutan ada di tahun tertutup atau sebelum cut-over (pesan menyebut bulan dan nilainya); tanyakan ke pengguna apakah sudah dibebankan, lalu ulangi dengan closedMonths
 - 409 OPENING_MAY_DUPLICATE: akun aset sudah memuat saldo belum terdaftar sebesar harga satu aset atau lebih; kemungkinan saldo awalnya sudah diimpor. Pesan menyebut semua asetnya per akun (paling banyak 20 nama, sisanya jumlah). Tunjukkan semuanya ke pengguna; aset yang sudah ada di buku besar diimpor terpisah dengan alreadyInGl=true, dan confirmNotInGl=true hanya bila tidak satu pun sudah ada
-- 403: ada aset dengan closedMonths=ARREARS tanpa capability journal.control
+- 403 IMPORT_SUPER_ADMIN_ONLY: pemanggil bukan super-admin; pakai fa_create untuk satu aset
 
 **Tool terkait:** [`fa_create`](#fa_create), [`coa_flat`](#coa_flat), [`je_list`](#je_list), [`fa_list`](#fa_list)
 

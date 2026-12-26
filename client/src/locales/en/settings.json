@@ -714,7 +714,7 @@
       "title": "Quick setup",
       "step1": "Open <b>@BotFather</b> in Telegram → <code>/newbot</code> → follow the steps → get the <b>Bot Token</b>.",
       "step2": "Create a group and add the bot to it (make it an admin so it can post).",
-      "step3": "Send one message in the group, then get the group <b>Chat ID</b> (e.g. via <b>@userinfobot</b> / <b>@getidsbot</b>, or open <url>{{url}}</url> and take the <code>chat.id</code> starting with <code>-100…</code>).",
+      "step3": "Send one message in the group, then get the group <b>Chat ID</b> (e.g. via <b>@userinfobot</b> / <b>@getidsbot</b>, or open <url/> and take the <code>chat.id</code> starting with <code>-100…</code>).",
       "step4": "Enter the Token & Chat ID above → <b>Save</b> → <b>Test Connection</b>."
     },
     "fixToken": "Fix the token format before saving."

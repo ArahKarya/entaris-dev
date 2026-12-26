@@ -7,6 +7,7 @@ import { runCapBackfill } from '../rbacSeed';
 import { logger } from '../../lib/logger';
 import {
   BACKFILL_CAPS,
+  BACKFILL_MODULES,
   BUILTIN_ROLES,
   CAPABILITY_KEYS,
   DEFAULT_CAPS,
@@ -26,6 +27,7 @@ function makeClient(opts: Options = {}) {
   const tx = {
     $executeRaw: vi.fn(async () => marked.shift() ?? 0),
     role: { findUnique: vi.fn(async () => (opts.role === undefined ? { id: 'r-acc', isSuperAdmin: false } : opts.role)) },
+    rolePermission: { createMany: vi.fn(async (args: { data: unknown[] }) => ({ count: args.data.length })) },
     roleCapability: {
       createMany: vi.fn(async (args: { data: unknown[] }) => {
         if (opts.createManyError) throw opts.createManyError;
@@ -142,6 +144,19 @@ describe('BACKFILL_CAPS', () => {
     expect(tx.roleCapability.createMany).toHaveBeenCalledWith({
       data: [{ roleId: 'r-acc', capability: 'deposit.refund' }],
       skipDuplicates: true,
+    });
+  });
+
+  it('grants the count draft right to StaffProduksi once: one role holds it, so a removed right leaves no row to tell (32)', async () => {
+    const entry = BACKFILL_CAPS.find((e) => e.modules?.stock_opname_draft);
+    expect(entry).toMatchObject({ role: 'StaffProduksi', modules: { stock_opname_draft: 'edit' } });
+    expect(BACKFILL_MODULES).not.toContain('stock_opname_draft');
+    const { client, tx } = makeClient({ marked: [1, 0] });
+    expect(await runCapBackfill(client, [entry!])).toBe(1);
+    expect(await runCapBackfill(client, [entry!])).toBe(0);
+    expect(tx.rolePermission.createMany).toHaveBeenCalledTimes(1);
+    expect(tx.rolePermission.createMany).toHaveBeenCalledWith({
+      data: [{ roleId: 'r-acc', module: 'stock_opname_draft', canView: true, canEdit: true }], skipDuplicates: true,
     });
   });
 

@@ -28,7 +28,8 @@ import api from '@/lib/api';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import type { StatusTone } from '@/lib/status';
 import { cn } from '@/lib/utils';
-import { AIRA_SUMMARY_TYPE, notificationLink, currentUserRole } from '@/lib/notificationNav';
+import { AIRA_SUMMARY_TYPE, notificationLink } from '@/lib/notificationNav';
+import { inAppNotice } from '@/lib/notificationText';
 import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
@@ -97,6 +98,14 @@ const TYPE_META: Record<string, { key: TypeKey; tone: StatusTone; icon: LucideIc
   wo_overdue: { key: 'wo_overdue', tone: 'danger', icon: Wrench },
   wo_assigned: { key: 'wo_assigned', tone: 'info', icon: Wrench },
   wo_completed: { key: 'wo_completed', tone: 'success', icon: Wrench },
+  payment_request_pending: { key: 'payment_request_pending', tone: 'warning', icon: ClipboardCheck },
+  payment_request_approved: { key: 'payment_request_approved', tone: 'success', icon: CheckCheck },
+  payment_request_rejected: { key: 'payment_request_rejected', tone: 'danger', icon: Ban },
+  payment_request_revision: { key: 'payment_request_revision', tone: 'warning', icon: FileWarning },
+  payment_request_paid: { key: 'payment_request_paid', tone: 'success', icon: CreditCard },
+  payment_request_cancelled: { key: 'payment_request_cancelled', tone: 'neutral', icon: Ban },
+  payment_request_settlement_due: { key: 'payment_request_settlement_due', tone: 'warning', icon: CalendarClock },
+  crm_followup_digest: { key: 'crm_followup_digest', tone: 'info', icon: CalendarClock },
   mr_pending: { key: 'mr_pending', tone: 'warning', icon: ClipboardCheck },
   mr_approved: { key: 'mr_approved', tone: 'success', icon: CheckCheck },
   mr_rejected: { key: 'mr_rejected', tone: 'danger', icon: Ban },
@@ -178,7 +187,7 @@ export const Notifications = () => {
 
   const openNotification = (n: NotificationRow) => {
     if (!n.isRead) markRead.mutate(n.id);
-    const to = notificationLink(n, currentUserRole());
+    const to = notificationLink(n);
     if (to) navigate(to);
   };
 
@@ -250,7 +259,7 @@ export const Notifications = () => {
         meta: { align: 'right', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
         cell: ({ row }) => {
           const n = row.original;
-          const hasLink = !!notificationLink(n, currentUserRole());
+          const hasLink = !!notificationLink(n);
           return (
             <RowActions
               label={t('notifications.rowActions', { title: n.title })}
@@ -267,6 +276,7 @@ export const Notifications = () => {
     [t],
   );
 
+  const rows = useMemo(() => listQuery.data?.data.map(inAppNotice), [listQuery.data]);
   const unreadCount = listQuery.data?.unreadCount;
   const typeOptions = typesQuery.data ?? [];
 
@@ -338,7 +348,7 @@ export const Notifications = () => {
           label={t('notifications.tableLabel')}
           itemLabel={t('notifications.itemLabel')}
           columns={columns}
-          data={listQuery.data?.data}
+          data={rows}
           getRowId={(row) => row.id}
           loading={listQuery.isLoading}
           fetching={listQuery.isFetching && listQuery.isPlaceholderData}

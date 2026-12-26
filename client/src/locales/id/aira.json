@@ -31,6 +31,8 @@
   },
   "engineBanner": {
     "disabled": "Layanan AIRA sedang dinonaktifkan oleh administrator.",
+    "noAccess": "Akun Anda belum punya akses AIRA, jadi pesan tidak akan dijawab. Minta Admin menyalakannya di Manajemen Pengguna.",
+    "openUsers": "Buka Manajemen Pengguna",
     "notConfigured": "Engine AIRA belum dikonfigurasi di server.",
     "keyRejected": "Kunci engine AIRA ditolak.",
     "offline": "Engine AIRA sedang offline.",
@@ -255,7 +257,7 @@
       "classHint": "Di level Standar, tool kelas Bebas langsung jalan dan kelas lain menunggu persetujuan. Level Langsung menjalankan semuanya, kecuali yang disetel \"Selalu perlu persetujuan\".",
       "searchLabel": "Cari nama atau keterangan tool",
       "filters": { "toolset": "Toolset", "risk": "Risiko", "toolClass": "Kelas", "status": "Status" },
-      "all": { "toolset": "Semua toolset", "risk": "Semua risiko", "toolClass": "Semua kelas", "status": "Semua status" },
+      "all": { "toolset": "Toolset: semua", "risk": "Risiko: semua", "toolClass": "Kelas: semua", "status": "Status: semua" },
       "risk": { "read": "Baca", "write": "Tulis", "critical": "Kritis" },
       "toolClass": { "bebas": "Bebas", "biasa": "Biasa", "uang": "Uang", "kendali": "Kendali" },
       "status": { "off": "Mati", "auto": "Langsung untuk semua", "must_approve": "Selalu perlu persetujuan", "locked": "Dikunci pengaman" },

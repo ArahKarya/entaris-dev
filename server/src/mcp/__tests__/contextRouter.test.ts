@@ -17,7 +17,7 @@ const m = vi.hoisted(() => {
   };
 });
 vi.mock('../../lib/prisma', () => ({ prisma: m }));
-vi.mock('../../services/permissionService', () => ({ can: vi.fn().mockResolvedValue(true), hasCap: vi.fn().mockResolvedValue(true) }));
+vi.mock('../../services/permissionService', () => ({ can: vi.fn().mockResolvedValue(true), hasCap: vi.fn().mockResolvedValue(true), isSuperAdminRole: async () => true }));
 
 import router, { extractEmbeddedAssertion } from '../router';
 import { resolveActor } from '../context';

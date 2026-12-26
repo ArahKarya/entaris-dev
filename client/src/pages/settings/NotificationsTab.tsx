@@ -38,6 +38,9 @@ function isDirty(form: TelegramForm, data: TelegramConfig | undefined): boolean 
   return TOGGLE_KEYS.some((k) => form[k] !== base[k]);
 }
 
+/** Goes in as a component: `<token>` in a value would be read as markup. */
+const GetUpdatesUrl = () => <code className="break-all">{'https://api.telegram.org/bot<token>/getUpdates'}</code>;
+
 interface ToggleRowProps {
   id: string;
   label: string;
@@ -196,7 +199,7 @@ export const NotificationsTab: React.FC = () => {
           <ol className="ml-4 list-decimal space-y-1 text-xs text-muted-foreground">
             <li><Trans t={t} i18nKey="notifications.setup.step1" components={{ b: <b />, code: <code /> }} /></li>
             <li>{t('notifications.setup.step2')}</li>
-            <li><Trans t={t} i18nKey="notifications.setup.step3" values={{ url: 'https://api.telegram.org/bot<token>/getUpdates' }} components={{ b: <b />, code: <code />, url: <code className="break-all" /> }} /></li>
+            <li><Trans t={t} i18nKey="notifications.setup.step3" components={{ b: <b />, code: <code />, url: <GetUpdatesUrl /> }} /></li>
             <li><Trans t={t} i18nKey="notifications.setup.step4" components={{ b: <b /> }} /></li>
           </ol>
         </div>

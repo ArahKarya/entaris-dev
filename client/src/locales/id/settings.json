@@ -714,7 +714,7 @@
       "title": "Cara setup singkat",
       "step1": "Buka <b>@BotFather</b> di Telegram → <code>/newbot</code> → ikuti langkah → dapat <b>Bot Token</b>.",
       "step2": "Buat grup, tambahkan bot tadi ke grup (jadikan admin agar bisa kirim).",
-      "step3": "Kirim 1 pesan di grup, lalu dapatkan <b>Chat ID</b> grup (mis. via <b>@userinfobot</b> / <b>@getidsbot</b>, atau buka <url>{{url}}</url> dan ambil <code>chat.id</code> yang diawali <code>-100…</code>).",
+      "step3": "Kirim 1 pesan di grup, lalu dapatkan <b>Chat ID</b> grup (mis. via <b>@userinfobot</b> / <b>@getidsbot</b>, atau buka <url/> dan ambil <code>chat.id</code> yang diawali <code>-100…</code>).",
       "step4": "Isi Token & Chat ID di atas → <b>Simpan</b> → <b>Tes Koneksi</b>."
     },
     "fixToken": "Perbaiki format token sebelum menyimpan."

@@ -112,6 +112,8 @@ export interface RouteEntry {
   icon: RouteIcon;
   /** RBAC module checked with can(module, 'view'). Omit = everyone. */
   module?: string;
+  /** Another module that opens a part of the page. */
+  orModule?: string;
   /** Extra search terms (old labels, English names, abbreviations). */
   keywords?: string[];
   /** Path of the parent entry (breadcrumbs; active nav item for hidden pages). */
@@ -205,7 +207,7 @@ export const ROUTES: readonly RouteEntry[] = [
   // Persediaan & Produksi
   r({ path: '/inventory', labelKey: 'nav.inventory', section: 'inventory', icon: Warehouse, module: 'inventory', keywords: ['stok', 'inventory', 'persediaan', 'produksi', 'barang', 'gudang'] }),
   r({ path: '/warehouse-stock', labelKey: 'nav.warehouseStock', section: 'inventory', icon: LayoutDashboard, module: 'inventory', keywords: ['dashboard gudang', 'stok gudang', 'warehouse stock'] }),
-  r({ path: '/stock-opname', labelKey: 'nav.stockOpname', section: 'inventory', icon: ClipboardCheck, module: 'stock_opname', keywords: ['opname', 'hitung fisik', 'stock opname'] }),
+  r({ path: '/stock-opname', labelKey: 'nav.stockOpname', section: 'inventory', icon: ClipboardCheck, module: 'stock_opname', orModule: 'stock_opname_draft', keywords: ['opname', 'hitung fisik', 'stock opname'] }),
   r({ path: '/stock-transfers', labelKey: 'nav.stockTransfers', section: 'inventory', icon: ArrowLeftRight, module: 'stock_transfer', keywords: ['mutasi', 'pindah gudang', 'stock transfer'] }),
   r({ path: '/warehouses', labelKey: 'nav.warehouses', section: 'inventory', icon: Building2, module: 'warehouse', keywords: ['gudang', 'warehouse', 'lokasi'] }),
 
@@ -362,14 +364,16 @@ export function documentTitleFor(pathname: string, companyName?: string | null):
 
 export type CanView = (module: string) => boolean;
 
-const allowed = (entry: RouteEntry, canView: CanView) => !entry.module || canView(entry.module);
+/** Whether a user with these view rights may open the route. */
+export const routeAllowed = (entry: RouteEntry, canView: CanView): boolean =>
+  !entry.module || canView(entry.module) || (!!entry.orModule && canView(entry.orModule));
 
 /**
  * Sidebar model filtered by permission. First block is the unlabeled 'main'
  * section; sections with no visible item are dropped.
  */
 export function navSections(canView: CanView): NavSection[] {
-  const visible = ROUTES.filter((e) => isNavVisible(e) && allowed(e, canView));
+  const visible = ROUTES.filter((e) => isNavVisible(e) && routeAllowed(e, canView));
   const main: NavSection = { id: 'main', items: visible.filter((e) => e.section === null) };
   const sections: NavSection[] = NAV_SECTIONS.map((s) => ({
     id: s.id,
@@ -385,7 +389,7 @@ export function navSections(canView: CanView): NavSection[] {
 
 /** Every page the user may open (including nav-hidden ones), for search. */
 export function accessibleRoutes(canView: CanView): RouteEntry[] {
-  return ROUTES.filter((e) => allowed(e, canView));
+  return ROUTES.filter((e) => routeAllowed(e, canView));
 }
 
 const fold = (s: string) => s.toLocaleLowerCase(LOCALE).normalize('NFD').replace(/[̀-ͯ]/g, '');

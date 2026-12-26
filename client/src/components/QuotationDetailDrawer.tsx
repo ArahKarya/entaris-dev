@@ -5,7 +5,7 @@ import { Send, CheckCircle2, XCircle, FileCheck2, Edit3, Trash2, Ban, ClipboardL
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
-import { can } from '@/lib/permissions';
+import { can, cap } from '@/lib/permissions';
 import { formatRupiah, formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -133,9 +133,10 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
   if (!isOpen) return null;
 
   // An SO already made from it means billing goes through the SO, not a direct invoice.
-  const canConvert = q && q.status === 'Accepted' && !q.salesInvoice && !(q.salesOrders ?? []).length;
-  const canCreateSo = canCreateSalesOrderFromQuotation(q);
-  const canCancel = q && ['Sent', 'Accepted', 'Rejected', 'Expired'].includes(q.status) && !q.convertedAt;
+  const canEdit = can('quotation', 'edit');
+  const canConvert = canEdit && can('sales_invoice', 'edit') && q && q.status === 'Accepted' && !q.salesInvoice && !(q.salesOrders ?? []).length;
+  const canCreateSo = can('sales_order', 'edit') && canCreateSalesOrderFromQuotation(q);
+  const canCancel = canEdit && cap('doc.cancel') && q && ['Sent', 'Accepted', 'Rejected', 'Expired'].includes(q.status) && !q.convertedAt;
   const footBtn = 'max-sm:h-11';
 
   return (
@@ -262,7 +263,7 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
           {q && (
             <SheetFooter className="flex-wrap sm:justify-between">
               <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                {q.status === 'Draft' && (
+                {canEdit && q.status === 'Draft' && (
                   <Button variant="ghost" className={cn('text-danger-text', footBtn)} onClick={() => setConfirmAction('delete')}>
                     <Trash2 aria-hidden /> {t('quotationDetailDrawer.actions.delete')}
                   </Button>
@@ -284,7 +285,7 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
                   label="PDF"
                 />
 
-                {q.status === 'Draft' && (
+                {canEdit && q.status === 'Draft' && (
                   <>
                     <Button variant="outline" className={footBtn} onClick={() => onEdit?.(q)}>
                       <Edit3 aria-hidden /> {t('quotationDetailDrawer.actions.edit')}
@@ -295,7 +296,7 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
                   </>
                 )}
 
-                {q.status === 'Sent' && (
+                {canEdit && q.status === 'Sent' && (
                   <>
                     <Button variant="danger" className={footBtn} onClick={() => setRejectOpen(true)} disabled={rejectMut.isPending}>
                       <XCircle aria-hidden /> {t('quotationDetailDrawer.actions.reject')}

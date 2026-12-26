@@ -292,8 +292,10 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const isOverdue = invoice?.dueDate && new Date(invoice.dueDate) < new Date() && outstanding > 0;
   // Invoice and deposit-application cancels need the doc.cancel capability (server: requireCap).
   const canCancelDocs = cap('doc.cancel');
-  const canCancel = canCancelDocs && invoice && invoice.status !== 'Cancelled' && (invoice.status !== 'Paid' || grandTotal === 0); // invoice Rp 0 (sumbangan) auto-Paid tapi tetap boleh dibatalkan
-  const canEdit = invoice && invoice.status !== 'Cancelled';
+  const canEditModule = can(isSales ? 'sales_invoice' : 'purchase_invoice', 'edit');
+  const canUseDeposit = can(isSales ? 'customer_deposit' : 'vendor_deposit', 'edit');
+  const canCancel = canEditModule && canCancelDocs && invoice && invoice.status !== 'Cancelled' && (invoice.status !== 'Paid' || grandTotal === 0); // invoice Rp 0 (sumbangan) auto-Paid tapi tetap boleh dibatalkan
+  const canEdit = canEditModule && invoice && invoice.status !== 'Cancelled';
 
   const savedNotes: string = invoice?.notes ?? '';
   const savedDueDate = invoice?.dueDate ? new Date(invoice.dueDate).toISOString().split('T')[0] : '';
@@ -432,7 +434,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   items={items}
                   isSales={isSales}
                   hasPerItemPph={hasPerItemPph}
-                  onCreateDO={() => setCreateDOOpen(true)}
+                  onCreateDO={can('delivery_order', 'edit') ? () => setCreateDOOpen(true) : undefined}
                 />
 
                 {/* Fixed asset lines and their assets (purchase only; `fixedAssets` on GET /:id, E8-R4) */}
@@ -467,7 +469,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   <InvoiceAttachmentsSection
                     attachments={attachments}
                     paymentAttachments={paymentAttachments}
-                    cancelled={invoice.status === 'Cancelled'}
+                    readOnly={invoice.status === 'Cancelled' || !canEditModule}
                     onUpload={(files) => uploadAttachmentMutation.mutate(files)}
                     onDelete={(id) => deleteAttachmentMutation.mutate(id)}
                   />
@@ -494,7 +496,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   entries={paymentTimeline}
                   isSales={isSales}
                   invoiceCancelled={invoice.status === 'Cancelled'}
-                  onCancelDepositApp={canCancelDocs ? setCancelDepositAppId : undefined}
+                  onCancelDepositApp={canCancelDocs && canUseDeposit ? setCancelDepositAppId : undefined}
                 />
 
                 {isSales && (
@@ -504,7 +506,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                     limit={Number(invoice.closeRemainderLimit ?? 0)}
                     invoiceCancelled={invoice.status === 'Cancelled'}
                     onClose={can('sales_invoice', 'edit') ? (amount) => arAdjustments.close.mutateAsync(amount) : undefined}
-                    onCancel={canCancelDocs ? (id) => arAdjustments.cancel.mutateAsync(id) : undefined}
+                    onCancel={canCancelDocs && canEditModule ? (id) => arAdjustments.cancel.mutateAsync(id) : undefined}
                     closing={arAdjustments.close.isPending}
                     cancelling={arAdjustments.cancel.isPending}
                     pendingApproval={!!pendingClose}
@@ -512,7 +514,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                 )}
 
                 {/* Apply Deposit Banner (has outstanding) */}
-                {outstanding > 0.01 && invoice.status !== 'Cancelled' && (
+                {outstanding > 0.01 && invoice.status !== 'Cancelled' && (canUseDeposit || partyDepositBalance > 0) && (
                   <div className="space-y-2 border-b border-border px-6 py-3">
                     {partyDepositBalance > 0 && (
                       <div className="flex items-center justify-between rounded-lg border border-warning/30 bg-warning-subtle px-3 py-2 text-xs">
@@ -520,16 +522,18 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                         <span className="font-semibold tabular-nums text-warning-text">{formatRupiah(partyDepositBalance)}</span>
                       </div>
                     )}
-                    <Button
-                      variant="outline"
-                      className={cn('w-full', footBtn)}
-                      onClick={() => (isSales ? setIsApplyCustomerDepositOpen(true) : setIsApplyDepositOpen(true))}
-                      disabled={partyDepositBalance <= 0}
-                      title={partyDepositBalance <= 0 ? (isSales ? t('invoiceDetailDrawer.noDepositBalance.customer') : t('invoiceDetailDrawer.noDepositBalance.supplier')) : undefined}
-                    >
-                      <Wallet aria-hidden /> {t('invoiceDetailDrawer.useDeposit')}
-                      {partyDepositBalance <= 0 && <span className="text-xs opacity-70">{t('invoiceDetailDrawer.zeroBalance')}</span>}
-                    </Button>
+                    {canUseDeposit && (
+                      <Button
+                        variant="outline"
+                        className={cn('w-full', footBtn)}
+                        onClick={() => (isSales ? setIsApplyCustomerDepositOpen(true) : setIsApplyDepositOpen(true))}
+                        disabled={partyDepositBalance <= 0}
+                        title={partyDepositBalance <= 0 ? (isSales ? t('invoiceDetailDrawer.noDepositBalance.customer') : t('invoiceDetailDrawer.noDepositBalance.supplier')) : undefined}
+                      >
+                        <Wallet aria-hidden /> {t('invoiceDetailDrawer.useDeposit')}
+                        {partyDepositBalance <= 0 && <span className="text-xs opacity-70">{t('invoiceDetailDrawer.zeroBalance')}</span>}
+                      </Button>
+                    )}
                   </div>
                 )}
 
@@ -591,7 +595,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                     {t('invoiceDetailDrawer.editFull')}
                   </Button>
                 )}
-                {!isSales && invoice.status !== 'Cancelled' && invoice.status !== 'Draft' && (
+                {!isSales && canEdit && invoice.status !== 'Draft' && (
                   <Button variant="outline" className={footBtn} onClick={revise.openRevise} disabled={!!pendingRevise} title={pendingRevise ? t('invoiceDetailDrawer.awaitingApproval') : t('invoiceDetailDrawer.revisePriceTitle')}>
                     {t('invoiceDetailDrawer.revisePrice')}
                   </Button>

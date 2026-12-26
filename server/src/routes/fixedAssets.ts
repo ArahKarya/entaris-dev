@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { AuthRequest, requireCap, requirePermAndCapWhen } from '../middleware/auth';
+import { AuthRequest, requireCap, requireImportRight, requirePermAndCapWhen } from '../middleware/auth';
 import { logger } from '../lib/logger';
 import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
@@ -426,17 +426,11 @@ router.put('/:id', async (req: AuthRequest, res) => {
   }
 });
 
-/** ARREARS on any row needs the right of POST /:id/depreciation/arrears. */
-const importArrearsGate = requirePermAndCapWhen(
-  (req) => Array.isArray(req.body?.assets) && req.body.assets.some((row: { closedMonths?: unknown } | null) => row?.closedMonths === 'ARREARS'),
-  'fixed_assets',
-  'journal.control',
-);
-
 // POST /import: register the assets of a file, all or none, each under the rules of POST /. The
 // acquisition source holds for the whole file; with alreadyInGl the ledger must hold the sum of the file per
-// account. Errors name the row. See services/assets/fixedAssetImport.ts.
-router.post('/import', importArrearsGate, async (req: AuthRequest, res) => {
+// account. Errors name the row. Only a super-admin imports, who also holds journal.control for ARREARS rows.
+// See services/assets/fixedAssetImport.ts.
+router.post('/import', requireImportRight, async (req: AuthRequest, res) => {
   const body = validateBody(ImportFixedAssetsSchema, req.body, res, (issue) => importIssueMessage(issue, req.body));
   if (!body) return;
   try {

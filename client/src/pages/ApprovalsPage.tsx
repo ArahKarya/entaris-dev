@@ -5,16 +5,18 @@
  * deep-links into a request (from notifications).
  */
 import { useMemo, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import api from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
+import { moduleApprovalLink } from '@/lib/notificationNav';
 import { can, cap } from '@/lib/permissions';
+import { canOpen } from '@/lib/routeAccess';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -28,6 +30,7 @@ import {
 } from '@/components/ui/dialog';
 import { NumberInput } from '@/components/ui/number-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ConfirmDialog, DataTable, Field, PageHeader, RowActions, StatusBadge } from '@/components/shared';
 import ApprovalPanel, { type ApprovalRequest } from '@/components/ApprovalPanel';
@@ -68,14 +71,16 @@ const isRuleDocType = (value: string): value is RuleDocType =>
   (DOC_TYPES as readonly string[]).includes(value) || (UNUSED_DOC_TYPES as readonly string[]).includes(value);
 const isUnusedDocType = (value: string): boolean => (UNUSED_DOC_TYPES as readonly string[]).includes(value);
 
-/** Requests this inbox can reopen for resubmit; the other types resubmit from their own page. */
-const RESUBMIT_TYPES = ['PurchaseReturn'] as const;
+/** Reopened for resubmit here; the others on the approval tab of their own module, which has their form. */
+const RETURN_TYPE = 'PurchaseReturn';
+const MODULE_RESUBMIT_TYPES = ['PurchaseInvoice', 'ProductionRun'] as const;
 
 const docTypeLabel = (value: string): string => (isRuleDocType(value) ? i18n.t(`approvals:ruleDocTypes.${value}`) : value);
 
 export default function ApprovalsPage() {
   const { t } = useTranslation('approvals');
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // Rules endpoints are gated by the approval.manage_rules capability (server, E7-R2: Admin only by
   // default; deciding stays approval.decide); writes also need edit permission on the approvals module.
@@ -85,6 +90,7 @@ export default function ApprovalsPage() {
   const focusRequestId = searchParams.get('request') ?? undefined;
 
   const [showRuleForm, setShowRuleForm] = useState(false);
+  const [editRule, setEditRule] = useState<ApprovalRule | null>(null);
   const [deleteRule, setDeleteRule] = useState<ApprovalRule | null>(null);
   const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
   const [viewSalesInvoiceId, setViewSalesInvoiceId] = useState<string | null>(null);
@@ -92,7 +98,12 @@ export default function ApprovalsPage() {
   const [viewPoId, setViewPoId] = useState<string | null>(null);
   const [returnPrefill, setReturnPrefill] = useState<PurchaseReturnPrefill | null>(null);
 
-  const resubmitReturn = (req: ApprovalRequest) => {
+  const resubmitTypes = [RETURN_TYPE, ...MODULE_RESUBMIT_TYPES.filter((type) => canOpen(moduleApprovalLink(type)))];
+  const resubmit = (req: ApprovalRequest) => {
+    if (req.documentType !== RETURN_TYPE) {
+      navigate(moduleApprovalLink(req.documentType, req.id));
+      return;
+    }
     const draft = returnResubmitDraft(req.payload);
     if (!draft) {
       toast.error(t('page.toast.resubmitUnreadable'));
@@ -179,6 +190,7 @@ export default function ApprovalsPage() {
           <RowActions
             label={t('page.rowActionsLabel', { type: docTypeLabel(row.original.documentType) })}
             actions={[
+              { label: t('page.editRule'), icon: Pencil, hidden: !canManageRules, onSelect: () => setEditRule(row.original) },
               {
                 label: t('page.deleteRule'),
                 icon: Trash2,
@@ -220,8 +232,8 @@ export default function ApprovalsPage() {
         <ApprovalPanel
           focusRequestId={focusRequestId}
           onFocusHandled={clearFocus}
-          onResubmit={resubmitReturn}
-          resubmitTypes={RESUBMIT_TYPES}
+          onResubmit={resubmit}
+          resubmitTypes={resubmitTypes}
           onViewDocument={(req: ApprovalRequest) => {
             if (!req.documentId) return;
             if (req.documentType === 'PurchaseInvoice' || req.documentType === 'PurchaseInvoiceRevisePrice') setViewInvoiceId(req.documentId);
@@ -259,13 +271,16 @@ export default function ApprovalsPage() {
       )}
 
       <RuleFormDialog open={showRuleForm} onClose={() => setShowRuleForm(false)} />
+      {editRule && <RuleFormDialog key={editRule.id} open rule={editRule} onClose={() => setEditRule(null)} />}
 
       <ConfirmDialog
         open={deleteRule !== null}
         onOpenChange={(open) => !open && setDeleteRule(null)}
         tone="danger"
         title={t('page.deleteDialog.title')}
-        description={t('page.deleteDialog.description')}
+        description={deleteRule ? t('page.deleteDialog.description', {
+          type: docTypeLabel(deleteRule.documentType), amount: formatRupiah(deleteRule.minAmount), role: deleteRule.requiredRole,
+        }) : undefined}
         confirmLabel={t('page.deleteDialog.confirm')}
         onConfirm={() => {
           if (deleteRule) deleteRuleMut.mutate(deleteRule.id);
@@ -287,22 +302,31 @@ export default function ApprovalsPage() {
 interface RoleOption {
   key: string;
   name: string;
+  /** Whether the role may decide requests (approval.decide). */
+  canDecide?: boolean;
 }
+
+/** Decided on the payment request itself by whoever has the role of the rule; approval.decide is not needed there. */
+const DECIDED_BY_ROLE = 'PaymentRequest';
 
 interface RuleFormDialogProps {
   open: boolean;
+  /** The rule to change; without it the form adds one. */
+  rule?: ApprovalRule;
   onClose: () => void;
 }
 
-function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
+function RuleFormDialog({ open, rule, onClose }: RuleFormDialogProps) {
   const { t } = useTranslation('approvals');
   const qc = useQueryClient();
-  const [documentType, setDocumentType] = useState<string>(DOC_TYPES[0]);
-  const [minAmount, setMinAmount] = useState('');
-  const [requiredRole, setRequiredRole] = useState('');
+  const [documentType, setDocumentType] = useState<string>(rule?.documentType ?? DOC_TYPES[0]);
+  const [minAmount, setMinAmount] = useState(rule ? String(Number(rule.minAmount)) : '');
+  const [requiredRole, setRequiredRole] = useState(rule?.requiredRole ?? '');
+  const [isActive, setIsActive] = useState(rule?.isActive ?? true);
   const [touched, setTouched] = useState(false);
   // The active roles, custom ones (e.g. Direktur) included: /roles/assignable is open to
-  // approval.manage_rules. The server refuses a key that is not an existing role.
+  // approval.manage_rules. Only those that can decide are
+  // offered; the server refuses any other.
   const rolesQuery = useQuery({
     queryKey: ['roles', 'assignable'],
     queryFn: async () => (await api.get('/roles/assignable')).data as RoleOption[],
@@ -310,11 +334,18 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
     retry: false,
     staleTime: 5 * 60_000,
   });
-  const roleOptions = rolesQuery.data ?? [];
+  const roleOptions = (rolesQuery.data ?? []).filter((role) => documentType === DECIDED_BY_ROLE || role.canDecide !== false);
+  /** A chosen role that is no option: the type was changed, or an older rule names it. It has to be chosen again. */
+  const roleKnown = !rolesQuery.data || roleOptions.some((role) => role.key === requiredRole);
+  const role = roleKnown ? requiredRole : '';
+  /** Only switching the rule off, which the server always allows. */
+  const switchesOff = !!rule && !isActive;
 
   const amountError =
     touched && (minAmount.trim() === '' || Number(minAmount) < 0) ? t('page.form.minAmountError') : undefined;
-  const roleError = touched && !requiredRole ? t('page.form.requiredRoleError') : undefined;
+  const roleError = switchesOff ? undefined
+    : requiredRole && !roleKnown ? t('page.form.roleCannotDecide', { role: requiredRole })
+      : touched && !role ? t('page.form.requiredRoleError') : undefined;
 
   const reset = () => {
     setDocumentType(DOC_TYPES[0]);
@@ -323,10 +354,10 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
     setTouched(false);
   };
 
-  const createRuleMut = useMutation({
-    mutationFn: async (data: Record<string, unknown>) => (await api.post('/approvals/rules', data)).data,
+  const saveRuleMut = useMutation({
+    mutationFn: async (data: Record<string, unknown>) => (await (rule ? api.put(`/approvals/rules/${rule.id}`, data) : api.post('/approvals/rules', data))).data,
     onSuccess: () => {
-      toast.success(t('page.toast.ruleCreated'));
+      toast.success(rule ? t('page.toast.ruleUpdated') : t('page.toast.ruleCreated'));
       qc.invalidateQueries({ queryKey: ['approval-rules'] });
       reset();
       onClose();
@@ -338,15 +369,21 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setTouched(true);
-    if (minAmount.trim() === '' || Number(minAmount) < 0 || !requiredRole) return;
-    createRuleMut.mutate({ documentType, minAmount: Number(minAmount), requiredRole });
+    if (minAmount.trim() === '' || Number(minAmount) < 0 || (!role && !switchesOff)) return;
+    if (!rule) return saveRuleMut.mutate({ documentType, minAmount: Number(minAmount), requiredRole: role });
+    // Only what changed: an older rule can hold a type or role that is no longer accepted.
+    const next = { documentType, minAmount: Number(minAmount), isActive, ...(role ? { requiredRole: role } : {}) };
+    const old = { ...rule, minAmount: Number(rule.minAmount) };
+    const changed = Object.fromEntries(Object.entries(next).filter(([key, value]) => value !== old[key as keyof typeof next]));
+    if (Object.keys(changed).length === 0) return onClose();
+    saveRuleMut.mutate(changed);
   };
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next && !createRuleMut.isPending) {
+        if (!next && !saveRuleMut.isPending) {
           reset();
           onClose();
         }
@@ -355,7 +392,7 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
       <DialogContent size="sm">
         <form onSubmit={handleSubmit} className="grid gap-4" noValidate>
           <DialogHeader>
-            <DialogTitle>{t('page.form.title')}</DialogTitle>
+            <DialogTitle>{rule ? t('page.form.editTitle') : t('page.form.title')}</DialogTitle>
             <DialogDescription>
               {t('page.form.description')}
             </DialogDescription>
@@ -369,9 +406,9 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {DOC_TYPES.map((d) => (
+                    {(rule && isUnusedDocType(rule.documentType) ? [...DOC_TYPES, rule.documentType] : DOC_TYPES).map((d) => (
                       <SelectItem key={d} value={d}>
-                        {t(`ruleDocTypes.${d}`)}
+                        {docTypeLabel(d)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -396,7 +433,7 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
               hint={t('page.form.requiredRoleHint')}
             >
               {(control) => (
-                <Select value={requiredRole} onValueChange={setRequiredRole} disabled={rolesQuery.isLoading || rolesQuery.isError}>
+                <Select value={role} onValueChange={setRequiredRole} disabled={rolesQuery.isLoading || rolesQuery.isError}>
                   <SelectTrigger {...control}>
                     <SelectValue placeholder={rolesQuery.isLoading ? t('page.form.rolesLoading') : t('page.form.requiredRolePlaceholder')} />
                   </SelectTrigger>
@@ -410,15 +447,21 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
                 </Select>
               )}
             </Field>
+            {rule && (
+              <div className="flex items-center justify-between gap-4">
+                <label htmlFor="rule-active" className="text-sm font-medium text-foreground">{t('page.form.active')}</label>
+                <Switch id="rule-active" checked={isActive} onCheckedChange={setIsActive} />
+              </div>
+            )}
           </div>
 
           <DialogFooter>
             <DialogClose asChild>
-              <Button type="button" variant="outline" disabled={createRuleMut.isPending}>
+              <Button type="button" variant="outline" disabled={saveRuleMut.isPending}>
                 {t('actions.cancel')}
               </Button>
             </DialogClose>
-            <Button type="submit" loading={createRuleMut.isPending}>
+            <Button type="submit" loading={saveRuleMut.isPending}>
               {t('actions.save')}
             </Button>
           </DialogFooter>

@@ -8,6 +8,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, AlertTriangle, Paperclip, Save, Send } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
+import { currentUserId } from '@/lib/crm';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -340,10 +341,12 @@ function PaymentRequestFormBody({
   };
 
   if (isEdit && detailQuery.data && !detailQuery.data.actions.edit) {
+    const { requesterId, requester } = detailQuery.data;
+    const foreign = requesterId !== currentUserId();
     return (
       <div className="space-y-4">
         <PageHeader title={t('paymentRequestForm.editTitle')} description={detailQuery.data.number} />
-        <p className="text-sm text-muted-foreground">{t('paymentRequestForm.notEditable')}</p>
+        <p className="text-sm text-muted-foreground">{foreign ? t('paymentRequestForm.notRequester', { name: requester.fullName }) : t('paymentRequestForm.notEditable')}</p>
         <Button variant="outline" onClick={() => navigate(`${PR_ENDPOINT}/${requestId}`)}>{t('paymentRequestForm.backToDetail')}</Button>
       </div>
     );

@@ -1,50 +1,84 @@
 /**
- * The party an approver confirms, for a request whose payload does not name one (partyId is resolved by
- * approvalContextLookups.ts): requests about an existing document, and a purchase return, which names
- * only the invoice or STT it comes from.
+ * What tells one request from another before it is opened: the party, for a request whose payload does not
+ * name one (partyId is resolved by approvalContextLookups.ts), and the date of the document it is about.
+ * That is a request about an existing document, or a purchase return, which names only the invoice or STT
+ * it comes from.
  */
 import type { ApprovalRequest, Prisma } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
+import { businessDayOf } from '../utils/businessDate';
 import { mayViewRequestDocument, type DocumentReader } from './approvalRequestDocument';
 
 type Db = Prisma.TransactionClient | typeof prisma;
-type NameReader = (db: Db, id: string) => Promise<string | null>;
+interface DocumentFacts { party: string | null; date: Date | null }
+type FactsReader = (db: Db, id: string) => Promise<DocumentFacts | null>;
 
-const SUPPLIER = { supplier: { select: { name: true } } } as const;
-const CUSTOMER = { customer: { select: { name: true } } } as const;
+const SUPPLIER = { date: true, supplier: { select: { name: true } } } as const;
+const CUSTOMER = { date: true, customer: { select: { name: true } } } as const;
+const ofSupplier = (d: { date: Date; supplier: { name: string } | null } | null): DocumentFacts | null => d && { party: d.supplier?.name ?? null, date: d.date };
+const ofCustomer = (d: { date: Date; customer: { name: string } | null } | null): DocumentFacts | null => d && { party: d.customer?.name ?? null, date: d.date };
 
-const invoiceSupplier: NameReader = async (db, id) =>
-  (await db.purchaseInvoice.findUnique({ where: { id }, select: SUPPLIER }))?.supplier.name ?? null;
-const receiptSupplier: NameReader = async (db, id) =>
-  (await db.goodsReceipt.findUnique({ where: { id }, select: SUPPLIER }))?.supplier.name ?? null;
+const invoice: FactsReader = async (db, id) => ofSupplier(await db.purchaseInvoice.findUnique({ where: { id }, select: SUPPLIER }));
+const receipt: FactsReader = async (db, id) => ofSupplier(await db.goodsReceipt.findUnique({ where: { id }, select: SUPPLIER }));
+const productionRun: FactsReader = async (db, id) => {
+  const run = await db.productionRun.findUnique({ where: { id }, select: { date: true } });
+  return run && { party: null, date: run.date };
+};
 
-const DOCUMENT_PARTY: Readonly<Record<string, NameReader>> = {
-  PurchaseOrder: async (db, id) => (await db.purchaseOrder.findUnique({ where: { id }, select: SUPPLIER }))?.supplier?.name ?? null,
-  PurchaseInvoice: invoiceSupplier,
-  PurchaseInvoiceRevisePrice: invoiceSupplier,
-  PurchaseReturn: async (db, id) => (await db.purchaseReturn.findUnique({ where: { id }, select: SUPPLIER }))?.supplier.name ?? null,
-  SalesReturn: async (db, id) => (await db.salesReturn.findUnique({ where: { id }, select: CUSTOMER }))?.customer.name ?? null,
-  SalesInvoiceCloseRemainder: async (db, id) => (await db.salesInvoice.findUnique({ where: { id }, select: CUSTOMER }))?.customer.name ?? null,
-  DeliveryOrder: async (db, id) => (await db.deliveryOrder.findUnique({ where: { id }, select: CUSTOMER }))?.customer.name ?? null,
+const DOCUMENT_FACTS: Readonly<Record<string, FactsReader>> = {
+  PurchaseOrder: async (db, id) => ofSupplier(await db.purchaseOrder.findUnique({ where: { id }, select: SUPPLIER })),
+  PurchaseInvoice: invoice,
+  PurchaseInvoiceRevisePrice: invoice,
+  PurchaseReturn: async (db, id) => ofSupplier(await db.purchaseReturn.findUnique({ where: { id }, select: SUPPLIER })),
+  ProductionRun: productionRun,
+  ProductionRunEdit: productionRun,
+  SalesReturn: async (db, id) => ofCustomer(await db.salesReturn.findUnique({ where: { id }, select: CUSTOMER })),
+  SalesInvoiceCloseRemainder: async (db, id) => ofCustomer(await db.salesInvoice.findUnique({ where: { id }, select: CUSTOMER })),
+  DeliveryOrder: async (db, id) => ofCustomer(await db.deliveryOrder.findUnique({ where: { id }, select: CUSTOMER })),
+  // It has no document date, only days it is to be paid or travelled on.
   PaymentRequest: async (db, id) => {
     const found = await db.paymentRequest.findUnique({ where: { id }, select: { payeeName: true, party: { select: { name: true } } } });
-    return found?.party?.name ?? found?.payeeName ?? null;
+    return found && { party: found.party?.name ?? found.payeeName ?? null, date: null };
   },
 };
 
-function returnSourceParty(db: Db, payload: unknown): Promise<string | null> | null {
+async function returnSourceParty(db: Db, payload: unknown): Promise<string | null> {
   const { purchaseInvoiceId, goodsReceiptId } = (payload ?? {}) as { purchaseInvoiceId?: unknown; goodsReceiptId?: unknown };
-  if (typeof purchaseInvoiceId === 'string' && purchaseInvoiceId) return invoiceSupplier(db, purchaseInvoiceId);
-  return typeof goodsReceiptId === 'string' && goodsReceiptId ? receiptSupplier(db, goodsReceiptId) : null;
+  if (typeof purchaseInvoiceId === 'string' && purchaseInvoiceId) return (await invoice(db, purchaseInvoiceId))?.party ?? null;
+  return typeof goodsReceiptId === 'string' && goodsReceiptId ? (await receipt(db, goodsReceiptId))?.party ?? null : null;
 }
 
-/** null: no party, not known, or a requester who may not open the document (as with its figures). */
-export async function requestPartyName(
-  db: Db, request: Pick<ApprovalRequest, 'documentType' | 'documentId' | 'payload' | 'requestedBy'>, reader: DocumentReader,
-): Promise<string | null> {
+type PartyRow = Pick<ApprovalRequest, 'documentType' | 'documentId' | 'payload' | 'requestedBy'>;
+
+/** null: no document, one that is not known, or a requester who may not open it (as with its figures). */
+async function documentFacts(db: Db, request: PartyRow, reader: DocumentReader): Promise<DocumentFacts | null> {
   const { documentType, documentId } = request;
-  if (!documentId) return documentType === 'PurchaseReturn' ? returnSourceParty(db, request.payload) : null;
-  if (!Object.hasOwn(DOCUMENT_PARTY, documentType)) return null;
+  if (!documentId || !Object.hasOwn(DOCUMENT_FACTS, documentType)) return null;
   if (request.requestedBy === reader.userId && !(await mayViewRequestDocument(db, documentType, documentId, reader))) return null;
-  return DOCUMENT_PARTY[documentType](db, documentId);
+  return DOCUMENT_FACTS[documentType](db, documentId);
+}
+
+const partyWithoutDocument = async (db: Db, request: PartyRow): Promise<string | null> =>
+  !request.documentId && request.documentType === 'PurchaseReturn' ? returnSourceParty(db, request.payload) : null;
+
+/** Party and document date (YYYY-MM-DD) of each row of the list, so that requests of the same type can be told apart before one is opened. */
+export async function withPartyAndDate<T extends PartyRow>(db: Db, rows: readonly T[], reader: DocumentReader): Promise<(T & { partyName?: string; documentDate?: string })[]> {
+  const partyIdOf = (row: PartyRow): string | null => {
+    const id = (row.payload as { partyId?: unknown } | null)?.partyId;
+    return typeof id === 'string' && id ? id : null;
+  };
+  const ids = [...new Set(rows.map(partyIdOf).filter((id): id is string => id !== null))];
+  const parties = ids.length === 0 ? [] : await db.party.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  const names = new Map(parties.map((p) => [p.id, p.name]));
+  return Promise.all(rows.map(async (row) => {
+    const id = partyIdOf(row);
+    const facts = await documentFacts(db, row, reader);
+    const partyName = id ? names.get(id) : facts?.party ?? await partyWithoutDocument(db, row);
+    return { ...row, ...(partyName ? { partyName } : {}), ...(facts?.date ? { documentDate: businessDayOf(facts.date) } : {}) };
+  }));
+}
+
+/** The party of one request, see withPartyAndDate. */
+export async function requestPartyName(db: Db, request: PartyRow, reader: DocumentReader): Promise<string | null> {
+  return (await documentFacts(db, request, reader))?.party ?? partyWithoutDocument(db, request);
 }

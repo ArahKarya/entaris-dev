@@ -5,6 +5,7 @@ import { AiraIcon } from '@/components/shell/AiraIcon';
 import { ScrollRegion } from '../dashboard-kit/ScrollRegion';
 import AttachmentPreview from '../AttachmentPreview';
 import { AiRequestContent } from './AiRequestContent';
+import { LineComparisonView, type LineComparison } from './LineComparisonView';
 import { sourcePath, type AiRequestSummary, type AmountState } from './ai-request-summary';
 
 interface AiToolPayload {
@@ -32,6 +33,10 @@ interface Props {
   attachmentsOf?: string;
   /** The requester runs it themselves instead of having it approved. */
   ownRun?: boolean;
+  /** Per argument what the record holds now ('' = empty); absent for a call that changes no record. */
+  present?: Record<string, string>;
+  /** The lines of the document now and as requested. */
+  lineComparison?: LineComparison;
 }
 
 function Notices({ payload: p, status }: { payload: AiToolPayload; status: string }) {
@@ -74,7 +79,7 @@ function TechnicalDetails({ payload: p, open }: { payload: AiToolPayload; open: 
   );
 }
 
-export function AiToolApprovalSummary({ payload, status, amountState, attachmentsOf, ownRun = false }: Props) {
+export function AiToolApprovalSummary({ payload, status, amountState, attachmentsOf, ownRun = false, present, lineComparison }: Props) {
   const { t } = useTranslation('approvals');
   const p = (payload ?? {}) as AiToolPayload;
   const { summary } = p;
@@ -92,7 +97,8 @@ export function AiToolApprovalSummary({ payload, status, amountState, attachment
         </div>
       </div>
       <Notices payload={p} status={status} />
-      {summary && <AiRequestContent summary={summary} amountState={state} />}
+      {summary && <AiRequestContent summary={summary} amountState={state} present={present} />}
+      {lineComparison && <LineComparisonView comparison={lineComparison} />}
       {source && (
         <p className="text-xs">
           <Link className="font-medium text-foreground underline underline-offset-4" to={source.to}>{t(`aiTool.source.${source.key}`)}</Link>

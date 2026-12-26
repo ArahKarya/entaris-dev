@@ -254,6 +254,14 @@
       "wo_overdue": "Late WO",
       "wo_assigned": "WO assigned",
       "wo_completed": "WO completed",
+      "payment_request_pending": "Payment Request Waiting",
+      "payment_request_approved": "Payment Request Approved",
+      "payment_request_rejected": "Payment Request Rejected",
+      "payment_request_revision": "Payment Request Needs Revision",
+      "payment_request_paid": "Payment Request Paid",
+      "payment_request_cancelled": "Payment Request Cancelled",
+      "payment_request_settlement_due": "Advance Not Settled",
+      "crm_followup_digest": "Customer Follow-ups",
       "mr_pending": "Material request",
       "mr_approved": "Request approved",
       "mr_rejected": "Request rejected",
@@ -276,7 +284,7 @@
     "totalActivity": "Total activity",
     "loginCount_one": "{{formatted}} sign-in",
     "loginCount_other": "{{formatted}} sign-ins",
-    "searchEntityId": "Search entity ID",
+    "searchEntityId": "Search document number or ID",
     "allActions": "All actions",
     "allUsers": "All users",
     "allEntities": "All entities",
@@ -304,7 +312,8 @@
       "ipAddress": "IP address",
       "oldValues": "Old values",
       "newValues": "New values",
-      "fileName": "audit-trail"
+      "fileName": "audit-trail",
+      "documentNumber": "Document number"
     },
     "repairs": {
       "tabs": {

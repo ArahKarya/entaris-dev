@@ -5,7 +5,7 @@ const { notifyApprovers, notifyUsers, editRun, reviseInv, db } = vi.hoisted(() =
   notifyUsers: vi.fn().mockResolvedValue(1),
   editRun: vi.fn(),
   reviseInv: vi.fn(),
-  db: { approvalRequest: {}, productionRun: {}, purchaseInvoice: {}, purchaseLandedCostAllocation: {}, inventoryItem: {}, user: {}, transactionAttachment: {}, fiscalYear: {}, $transaction: undefined, $queryRaw: undefined } as any,
+  db: { approvalRequest: {}, productionRun: {}, purchaseInvoice: {}, purchaseLandedCostAllocation: {}, inventoryItem: {}, user: {}, warehouse: { findFirst: async () => null, findMany: async () => [] }, transactionAttachment: {}, fiscalYear: {}, $transaction: undefined, $queryRaw: undefined } as any,
 }));
 vi.mock('../notificationService', () => ({ notifyUsers: (...a: any[]) => notifyUsers(...a) }));
 vi.mock('../approvalNotice', async (orig) => ({ ...(await orig<typeof import('../approvalNotice')>()), notifyApprovers: (...a: any[]) => notifyApprovers(...a) }));
@@ -225,7 +225,7 @@ describe('queueEditApproval', () => {
   /** A karung-only edit citing standard 'Giling' (active, every warehouse) with `basis`, sent as `sentBasis`. */
   const sackEdit = (basis: string, sentBasis: string) => {
     db.inventoryItem.findMany = vi.fn().mockResolvedValue([{ id: 'krg', name: 'Karung', unit: 'Pcs' }, { id: 'brs', name: 'Beras', unit: 'Kg' }]);
-    db.warehouse = { findFirst: vi.fn().mockResolvedValue({ id: 'wh-1' }) };
+    db.warehouse = { findFirst: vi.fn().mockResolvedValue({ id: 'wh-1' }), findMany: vi.fn().mockResolvedValue([{ id: 'wh-1', name: 'Utama' }]) };
     db.productionCostStandard = {
       findMany: vi.fn().mockResolvedValue([{
         id: '22222222-2222-4222-8222-222222222222', name: 'Giling', isActive: true, costSide: 'InputSide', basis, defaultRate: 300,

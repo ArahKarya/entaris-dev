@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { canOpen } from '@/lib/routeAccess';
 import { CheckCircle2, PackageX } from 'lucide-react';
 import api from '../../lib/api';
 import { formatNumber } from '@/lib/format';
@@ -53,7 +54,7 @@ export default function StockAlert() {
         ))}
       </ul>
 </ScrollRegion>
-      {data && data.length >= 20 && (
+      {data && data.length >= 20 && canOpen('/inventory') && (
         <Link to="/inventory" className="mt-2 inline-block text-xs text-primary hover:underline">{t('stockAlert.top20')}</Link>
       )}
     </WidgetCard>

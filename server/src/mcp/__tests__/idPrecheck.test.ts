@@ -36,7 +36,7 @@ vi.mock('../../lib/prisma', () => ({
     payment: m.finder('payment'),
   },
 }));
-vi.mock('../../services/permissionService', () => ({ can: m.can, hasCap: m.hasCap }));
+vi.mock('../../services/permissionService', () => ({ can: m.can, hasCap: m.hasCap, isSuperAdminRole: async () => true }));
 vi.mock('../execute', async () => ({ ...(await vi.importActual<typeof import('../execute')>('../execute')), callHandler: m.callHandler }));
 vi.mock('../queue', async () => ({ ...(await vi.importActual<typeof import('../queue')>('../queue')), queueToolCall: m.queueToolCall }));
 vi.mock('../callLog', async () => ({

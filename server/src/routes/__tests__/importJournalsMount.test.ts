@@ -1,6 +1,6 @@
 /**
- * E7-R9: importing journals needs the journal right as well as the settings gate of /api/import,
- * so a role with settings:edit but no journal access cannot post journals through the importer.
+ * Only a super-admin role imports (UI/UX 30): the gate sits where /api/import is mounted, so it holds for
+ * every file type and for the templates. The journal importer keeps its own journal gate (E7-R9).
  * Read from the static route inventory (the route harness never runs index.ts mounts).
  */
 import { describe, it, expect } from 'vitest';
@@ -13,9 +13,9 @@ describe('POST /api/import/journals guards', () => {
     expect(route).toBeDefined();
   });
 
-  it('needs the settings right and the journal right', () => {
+  it('is for a super-admin, and needs the journal right', () => {
     const guards = route!.guards.map((g) => `${g.scope}:${g.kind}(${g.args.join(',')})`);
-    expect(guards).toContain('mount:requireWrite(settings)');
+    expect(guards).toContain('mount:requireImportRight()');
     expect(guards).toContain('route:requirePerm(journal)');
   });
 });

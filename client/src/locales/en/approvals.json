@@ -52,7 +52,9 @@
     "viewDocument": "View document",
     "close": "Close",
     "cancel": "Cancel",
-    "save": "Save"
+    "save": "Save",
+    "openPurchaseOrder": "Open PO",
+    "openProductionDraft": "Open production drafts"
   },
   "reason": {
     "rejected": "Rejection reason:",
@@ -134,7 +136,8 @@
       "amountUnknownHint": "Read its contents in Detail before you approve.",
       "requester": "Requested by",
       "warnings": "Warnings"
-    }
+    },
+    "documentDate": "dated {{date}}"
   },
   "detail": {
     "title": "{{type}} request details",
@@ -476,6 +479,22 @@
       "terms": "Payment terms",
       "type": "Type",
       "unit": "Unit"
+    },
+    "now": "Now:",
+    "becomes": "Becomes:",
+    "empty": "(empty)",
+    "compare": {
+      "now": "Lines now",
+      "next": "Lines if approved",
+      "none": "No lines.",
+      "differs": "Differs",
+      "discount": "Discount {{value}}%",
+      "vat": "VAT {{value}}%",
+      "pph": "Withholding tax {{value}}%",
+      "more_one": "{{count}} more line is not shown here. Open the document or Technical details.",
+      "more_other": "{{count}} more lines are not shown here. Open the document or Technical details.",
+      "note": "The lines if approved were written by the agent and replace all present lines. Accounts and links of lines are not compared here: see Technical details.",
+      "notCompared": "Not compared with the present content: {{fields}}. Open the document before you decide."
     }
   },
   "ownConfirm": {
@@ -518,7 +537,26 @@
       "current": "Current",
       "proposed": "Proposed"
     },
-    "changed": "Changed"
+    "changed": "Changed",
+    "appliedAfterOthers": "The changes are applied only after your request is approved.",
+    "sections": {
+      "runDetails": "Production details"
+    },
+    "rows": {
+      "warehouse": "Warehouse",
+      "notes": "Notes",
+      "referenceNumber": "Reference number",
+      "shift": "Shift",
+      "shiftLead": "Shift lead",
+      "manpower": "Manpower",
+      "window": "Shift hours",
+      "break": "Break",
+      "machines": "Machines",
+      "downtimes": "Downtime",
+      "processes": "Processes",
+      "costs": "Conversion costs",
+      "hppOverride": "Manual unit cost (per kg)"
+    }
   },
   "pendingNotice": {
     "badge": "Awaiting approval",
@@ -572,6 +610,7 @@
     "toast": {
       "ruleDeleted": "Rule deleted.",
       "resubmitUnreadable": "This request cannot be reopened. Create a new purchase return.",
+      "ruleUpdated": "Rule updated.",
       "ruleCreated": "Rule created.",
       "ruleCreateFailed": "Could not create the rule"
     },
@@ -586,6 +625,7 @@
       "unusedType": "Unused: this type never creates a request."
     },
     "rowActionsLabel": "Actions for the {{type}} rule",
+    "editRule": "Edit rule",
     "deleteRule": "Delete rule",
     "tableLabel": "Approval rules",
     "itemLabel": "rules",
@@ -594,7 +634,7 @@
     "emptyAction": "Add rule",
     "deleteDialog": {
       "title": "Delete approval rule",
-      "description": "Delete this rule? This cannot be undone.",
+      "description": "Delete the rule for {{type}} from {{amount}} by role {{role}}? This cannot be undone.",
       "confirm": "Yes, delete"
     },
     "form": {
@@ -608,6 +648,9 @@
       "requiredRole": "Required role",
       "requiredRoleHint": "The role chosen when a request is made stays in force, even if the rule changes later.",
       "requiredRolePlaceholder": "Choose a role",
+      "editTitle": "Edit Approval Rule",
+      "active": "Rule active",
+      "roleCannotDecide": "Role {{role}} may not decide requests. Choose another role.",
       "requiredRoleError": "Choose the approver role.",
       "rolesLoading": "Loading roles…",
       "rolesLoadError": "The role list could not be loaded. Try opening this form again."

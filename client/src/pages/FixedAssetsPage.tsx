@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatDate, formatRupiah } from '@/lib/format';
-import { can, cap } from '@/lib/permissions';
+import { can, canImport, cap } from '@/lib/permissions';
 import { LIST_PARAM, useListState } from '@/hooks/useListState';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -184,7 +184,7 @@ export default function FixedAssetsPage() {
                 <Download aria-hidden />
                 <span className="sr-only sm:not-sr-only">{t('fixedAssetsPage.exportCsv')}</span>
               </Button>
-              {canEdit && (
+              {canImport() && (
                 <Button variant="outline" onClick={() => setImportOpen(true)}>
                   <Upload aria-hidden />
                   <span className="sr-only sm:not-sr-only">{t('fixedAssetsPage.importCsv')}</span>

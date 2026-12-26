@@ -98,6 +98,17 @@ d('runCapBackfill', () => {
     expect(await capsOfRole()).toEqual(['approval.view_all']);
   });
 
+  it('keeps a module right an admin removed after the backfill ran, also when no role holds it any more', async () => {
+    const module = `it_module_${RUN}`;
+    const e: CapBackfill = { ...entry([]), modules: { [module]: 'edit' } };
+    const rights = () => prisma.rolePermission.findMany({ where: { module }, select: { roleId: true, canView: true, canEdit: true } });
+    expect(await runCapBackfill(prisma, [e])).toBe(1);
+    expect(await rights()).toEqual([{ roleId, canView: true, canEdit: true }]);
+    await prisma.rolePermission.deleteMany({ where: { module } });
+    expect(await runCapBackfill(prisma, [e])).toBe(0);
+    expect(await rights()).toEqual([]);
+  });
+
   it('two parallel boots apply the entry once', async () => {
     const e = entry();
     const [a, b] = await Promise.all([runCapBackfill(newClient(), [e]), runCapBackfill(newClient(), [e])]);

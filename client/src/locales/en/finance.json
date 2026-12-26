@@ -1715,6 +1715,7 @@
     "editTitleNumber": "Edit {{number}}",
     "createTitle": "New request",
     "notEditable": "This request can no longer be edited (only while Draft or Needs revision).",
+    "notRequester": "{{name}} filed this request. Only the requester can change it.",
     "backToDetail": "Back to details",
     "flow": {
       "supervisor": "Once submitted, the request waits for approval from your supervisor ({{name}}), then Finance.",
@@ -1943,6 +1944,8 @@
     },
     "summary": {
       "label": "Request summary for the current filter",
+      "scope": "Counted from the {{tab}} tab with its filters.",
+      "settlementApproval": "Settlements waiting",
       "inApproval": "In approval",
       "ready": "Ready to pay",
       "paid": "Paid",

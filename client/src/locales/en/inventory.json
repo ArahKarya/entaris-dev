@@ -999,6 +999,7 @@
     "balance": "Balance {{qty}} {{unit}}"
   },
   "opnameDraft": {
+    "draftOnly": "Your count is saved as a draft. Posting it to stock is done by someone with the Stock Count right.",
     "title": "Count draft {{number}}",
     "description": "Counts that are not posted yet: stock and journals have not changed. Save at any time and continue later.",
     "listInfo": "Unfinished counts. Stock and journals change only when a draft is posted.",

@@ -13,7 +13,7 @@ import { PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN } fr
 import { negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { purchaseInvoiceTotalsView } from '../services/purchaseInvoiceCalc';
 import { salesReturnApprovalView } from '../services/salesReturnApprovalView';
-import { requestPartyName } from '../services/approvalRequestParty';
+import { requestPartyName, withPartyAndDate } from '../services/approvalRequestParty';
 import { CreatePurchaseInvoiceBaseSchema } from '../utils/schemas';
 import { APPROVAL_BUSY } from '../services/approvalClaim';
 import { STALE_STATUS } from '../utils/cancelClaim';
@@ -29,6 +29,8 @@ import { WITHDRAWN, withdrawOwnRequestInTx } from '../services/approvalWithdraw'
 import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from '../services/approvalRequestDocument';
 import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
 import { OUTCOME_UNCERTAIN } from '../mcp/constants';
+import { lineComparison } from '../mcp/lineComparison';
+import { presentValues } from '../mcp/presentValues';
 import { AIRA_REQUEST_HELD, readOriginStates } from '../mcp/originState';
 import { AIRA_CONFIRM_EXPIRED, AIRA_CONFIRM_NOT_ALLOWED } from '../mcp/ownConfirm';
 import { REQUEST_CONTENT_CHANGED } from '../mcp/requestSummary';
@@ -40,11 +42,15 @@ const router = Router();
 // Approval rules: managing them is its own capability, approval.manage_rules (E7-R2, owner decision
 // #26: Admin only by default, no backfill). Deciding stays approval.decide.
 
-/** 400 when `requiredRole` is not the key of an existing role; null when it is. */
-async function unknownRoleError(requiredRole: string | undefined): Promise<string | null> {
-  if (requiredRole === undefined) return null;
+/** Decided on the payment request itself by whoever has the role of the rule: no approval.decide needed there. */
+const DECIDED_BY_ROLE = 'PaymentRequest';
+
+/** Why this role cannot decide what the rule covers: nobody could decide such a request. Null when it can. */
+async function approverRoleError(requiredRole: string, documentType: string): Promise<string | null> {
   const role = await prisma.role.findUnique({ where: { key: requiredRole }, select: { key: true } });
-  return role ? null : `Peran ${requiredRole} tidak ditemukan.`;
+  if (!role) return `Peran ${requiredRole} tidak ditemukan.`;
+  if (documentType === DECIDED_BY_ROLE || (await hasCap(requiredRole, 'approval.decide'))) return null;
+  return `Peran ${requiredRole} tidak berhak memutus pengajuan, jadi tidak ada yang bisa memutusnya. Pilih peran dengan hak "Putuskan pengajuan orang lain", atau beri peran itu hak tersebut dulu.`;
 }
 
 // GET /rules — list all approval rules
@@ -65,7 +71,7 @@ router.post('/rules', humanOnlyWhen('kendali_oleh_orang'), requireCap('approval.
   try {
     const parsed = CreateApprovalRuleSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
-    const roleError = await unknownRoleError(parsed.data.requiredRole);
+    const roleError = await approverRoleError(parsed.data.requiredRole, parsed.data.documentType);
     if (roleError) return res.status(400).json({ error: roleError });
     const rule = await prisma.approvalRule.create({ data: parsed.data });
     res.status(201).json(rule);
@@ -80,10 +86,14 @@ router.put('/rules/:id', humanOnlyWhen('kendali_oleh_orang'), requireCap('approv
   try {
     const parsed = UpdateApprovalRuleSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
-    const roleError = await unknownRoleError(parsed.data.requiredRole);
-    if (roleError) return res.status(400).json({ error: roleError });
-    const existing = await prisma.approvalRule.findUnique({ where: { id: req.params.id as string }, select: { id: true } });
+    const existing = await prisma.approvalRule.findUnique({ where: { id: req.params.id as string }, select: { id: true, requiredRole: true, documentType: true } });
     if (!existing) return res.status(404).json({ error: 'Aturan approval tidak ditemukan.' });
+    const { requiredRole = existing.requiredRole, documentType = existing.documentType, isActive } = parsed.data;
+    // An older rule with such a role can always be switched off, or get another amount.
+    if (parsed.data.requiredRole !== undefined || parsed.data.documentType !== undefined || isActive) {
+      const roleError = await approverRoleError(requiredRole, documentType);
+      if (roleError) return res.status(400).json({ error: roleError });
+    }
     const rule = await prisma.approvalRule.update({ where: { id: existing.id }, data: parsed.data });
     res.json(rule);
   } catch (error) {
@@ -117,7 +127,9 @@ router.get('/requests', async (req: AuthRequest, res) => {
 
     const [found, total] = await Promise.all([listApprovalRequests(prisma, where, paging), paged ? prisma.approvalRequest.count({ where }) : 0]);
     const [requests, stateOf, sameAs] = await Promise.all([withDocumentFigures(prisma, found, req.user!), readOriginStates(found), readSameRequests(prisma, found)]);
-    const data = requests.map((r) => ({ ...r, ...stateOf(r.id), ...sameAs(r.id) }));
+    // An answer of AIRA has a size limit that a hundred rows only just fit, so only the screen gets party and date.
+    const named = req.user!.via === 'mcp' ? requests : await withPartyAndDate(prisma, requests, req.user!);
+    const data = named.map((r) => ({ ...r, ...stateOf(r.id), ...sameAs(r.id) }));
     res.json(paged ? { data, total, page: paging.page, limit: paging.limit } : data);
   } catch (error) {
     logger.error(error, 'GET /approvals/requests error');
@@ -261,9 +273,11 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
     }
     const salesReturn = await salesReturnApprovalView(prisma, request, req.user!);
     const partyName = lookups.party?.name ?? await requestPartyName(prisma, request, req.user!);
+    const waitingCall = request.status === 'Pending' && request.documentType.startsWith('ai_tool:') ? payload : null;
+    const [present, lines] = await Promise.all([presentValues(waitingCall, req.user!), lineComparison(waitingCall, req.user!)]);
     res.json({
       sttLines, stts, requestAttachments: requestAtt, supplier, priceHistory,
-      party: lookups.party, partyName, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch, salesReturn,
+      party: lookups.party, partyName, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch, salesReturn, present, lineComparison: lines,
       comparison: buildApprovalComparison(request),
     });
   } catch (error) {

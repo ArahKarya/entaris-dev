@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText, Download, Trash2, Loader2, Eye } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { canEditAttachments } from '@/lib/attachmentRights';
 import api from '../lib/api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from '@/components/ui/button';
@@ -129,7 +130,7 @@ const AttachmentPreview: React.FC<AttachmentPreviewProps> = ({
                 >
                   <Download size={14} aria-hidden />
                 </a>
-                {canDelete && (
+                {canDelete && canEditAttachments(referenceType) && (
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); setDeleteId(att.id); }}

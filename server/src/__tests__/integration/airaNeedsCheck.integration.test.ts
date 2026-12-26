@@ -164,7 +164,7 @@ interface Fixture { requester: { userId: string; role: string }; decider: { user
 
 /** A requester with AIRA, a decider with approvals edit + approval.decide who sees every request, and `count` assets to import that the ledger holds already. */
 async function fixture(tx: Tx, count: number): Promise<Fixture> {
-  const requester = await createCapUser(tx, [], { perms: { fixed_assets: 'edit' } });
+  const requester = await createCapUser(tx, [], { superAdmin: true });
   await tx.user.update({ where: { id: requester.userId }, data: { airaEnabled: true } });
   const decider = await createCapUser(tx, ['approval.decide', 'approval.view_all'], { perms: { approvals: 'edit' } });
   const w = await createReportWorld(tx, Y);

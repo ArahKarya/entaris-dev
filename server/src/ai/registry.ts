@@ -71,6 +71,9 @@ export function validateTool(
   if (t.module && !ctx.validModules.has(t.module)) {
     errors.push(`${at}: module '${t.module}' TIDAK terdaftar`);
   }
+  if (t.orModule && !ctx.validModules.has(t.orModule)) {
+    errors.push(`${at}: orModule '${t.orModule}' TIDAK terdaftar`);
+  }
   if (t.requiresCapability && !ctx.validCaps.has(t.requiresCapability)) {
     errors.push(`${at}: capability '${t.requiresCapability}' TIDAK terdaftar`);
   }

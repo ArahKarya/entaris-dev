@@ -52,7 +52,9 @@
     "viewDocument": "Lihat Dokumen",
     "close": "Tutup",
     "cancel": "Batal",
-    "save": "Simpan"
+    "save": "Simpan",
+    "openPurchaseOrder": "Buka PO",
+    "openProductionDraft": "Buka draf produksi"
   },
   "reason": {
     "rejected": "Alasan tolak:",
@@ -134,7 +136,8 @@
       "amountUnknownHint": "Baca isinya lewat Detail sebelum menyetujui.",
       "requester": "Diajukan oleh",
       "warnings": "Peringatan"
-    }
+    },
+    "documentDate": "tanggal {{date}}"
   },
   "detail": {
     "title": "Detail Pengajuan {{type}}",
@@ -476,6 +479,22 @@
       "terms": "Syarat pembayaran",
       "type": "Jenis",
       "unit": "Satuan"
+    },
+    "now": "Sekarang:",
+    "becomes": "Menjadi:",
+    "empty": "(kosong)",
+    "compare": {
+      "now": "Baris sekarang",
+      "next": "Baris bila disetujui",
+      "none": "Tidak ada baris.",
+      "differs": "Berbeda",
+      "discount": "Diskon {{value}}%",
+      "vat": "PPN {{value}}%",
+      "pph": "PPh {{value}}%",
+      "more_one": "{{count}} baris lain tidak ditampilkan di sini. Buka dokumennya atau Detail teknis.",
+      "more_other": "{{count}} baris lain tidak ditampilkan di sini. Buka dokumennya atau Detail teknis.",
+      "note": "Baris bila disetujui ditulis oleh agen dan menggantikan semua baris sekarang. Akun dan tautan baris tidak dibandingkan di sini: lihat Detail teknis.",
+      "notCompared": "Isi ini tidak dibandingkan dengan isinya sekarang: {{fields}}. Buka dokumennya sebelum memutus."
     }
   },
   "ownConfirm": {
@@ -518,7 +537,26 @@
       "current": "Saat ini",
       "proposed": "Usulan"
     },
-    "changed": "Berubah"
+    "changed": "Berubah",
+    "appliedAfterOthers": "Perubahan baru diterapkan setelah pengajuan Anda disetujui.",
+    "sections": {
+      "runDetails": "Keterangan produksi"
+    },
+    "rows": {
+      "warehouse": "Gudang",
+      "notes": "Catatan",
+      "referenceNumber": "Nomor referensi",
+      "shift": "Shift",
+      "shiftLead": "Kepala shift",
+      "manpower": "Jumlah tenaga kerja",
+      "window": "Jam kerja shift",
+      "break": "Istirahat",
+      "machines": "Mesin",
+      "downtimes": "Downtime",
+      "processes": "Proses",
+      "costs": "Biaya konversi",
+      "hppOverride": "HPP manual (per kg)"
+    }
   },
   "pendingNotice": {
     "badge": "Menunggu persetujuan",
@@ -572,6 +610,7 @@
     "toast": {
       "ruleDeleted": "Aturan dihapus.",
       "resubmitUnreadable": "Data pengajuan tidak bisa dibuka ulang. Buat Retur Pembelian baru.",
+      "ruleUpdated": "Aturan diperbarui.",
       "ruleCreated": "Aturan dibuat.",
       "ruleCreateFailed": "Gagal membuat aturan"
     },
@@ -586,6 +625,7 @@
       "unusedType": "Tidak dipakai: tipe ini tidak pernah membuat pengajuan."
     },
     "rowActionsLabel": "Aksi untuk aturan {{type}}",
+    "editRule": "Ubah aturan",
     "deleteRule": "Hapus aturan",
     "tableLabel": "Daftar aturan persetujuan",
     "itemLabel": "aturan",
@@ -594,7 +634,7 @@
     "emptyAction": "Tambah aturan",
     "deleteDialog": {
       "title": "Hapus Aturan Approval",
-      "description": "Hapus aturan ini? Tindakan ini tidak bisa dibatalkan.",
+      "description": "Hapus aturan {{type}} mulai {{amount}} oleh peran {{role}}? Tindakan ini tidak bisa dibatalkan.",
       "confirm": "Ya, Hapus"
     },
     "form": {
@@ -608,6 +648,9 @@
       "requiredRole": "Role yang Dibutuhkan",
       "requiredRoleHint": "Role yang dipilih saat pengajuan dibuat tetap berlaku, walau aturan diubah kemudian.",
       "requiredRolePlaceholder": "Pilih role",
+      "editTitle": "Ubah Aturan Approval",
+      "active": "Aturan aktif",
+      "roleCannotDecide": "Peran {{role}} tidak berhak memutus pengajuan. Pilih peran lain.",
       "requiredRoleError": "Pilih role penyetuju.",
       "rolesLoading": "Memuat role…",
       "rolesLoadError": "Daftar role tidak bisa dimuat. Coba buka ulang form ini."

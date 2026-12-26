@@ -26,6 +26,9 @@ export function isSuperAdmin(): boolean {
   return !!getStoredUser()?.isSuperAdmin;
 }
 
+/** Only a super-admin imports data; the server refuses everyone else (requireImportRight). */
+export const canImport = isSuperAdmin;
+
 /** Boleh akses modul (view/edit)? Super-admin selalu true. */
 export function can(module: string, action: PermAction = 'view'): boolean {
   const u = getStoredUser();

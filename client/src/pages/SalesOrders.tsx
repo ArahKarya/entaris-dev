@@ -15,6 +15,7 @@ import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
 import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
+import { can } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import {
   DataTable,
@@ -71,6 +72,7 @@ const withUnit = (label: string) => (
 
 export const SalesOrders = () => {
   const { t } = useTranslation('sales');
+  const canCreate = can('sales_order', 'edit');
   // Built per render so status labels follow language changes.
   const statusFilter = statusOptions(STATUS_VALUES, 'sales_order');
   const list = useListState({ filters: FILTER_KEYS, defaultSort: { id: 'date', desc: true } });
@@ -240,10 +242,12 @@ export const SalesOrders = () => {
         title={t('salesOrdersPage.title')}
         description={t('salesOrdersPage.description')}
         actions={
-          <Button onClick={openCreate}>
-            <Plus aria-hidden />
-            {t('salesOrdersPage.create')}
-          </Button>
+          canCreate && (
+            <Button onClick={openCreate}>
+              <Plus aria-hidden />
+              {t('salesOrdersPage.create')}
+            </Button>
+          )
         }
       />
 
@@ -310,12 +314,12 @@ export const SalesOrders = () => {
           empty={{
             title: t('salesOrdersPage.empty.title'),
             description: t('salesOrdersPage.empty.description'),
-            action: (
+            action: canCreate ? (
               <Button size="sm" onClick={openCreate}>
                 <Plus aria-hidden />
                 {t('salesOrdersPage.empty.action')}
               </Button>
-            ),
+            ) : undefined,
           }}
         />
       </div>

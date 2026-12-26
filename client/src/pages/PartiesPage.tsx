@@ -15,7 +15,8 @@ import i18n from '@/i18n';
 import { formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { outstandingLines, type PartySide } from '@/lib/partySides';
 import type { StatusTone } from '@/lib/status';
-import { can, cap } from '@/lib/permissions';
+import { can, canImport, cap } from '@/lib/permissions';
+import { canOpen } from '@/lib/routeAccess';
 import { LIST_PARAM, useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
@@ -353,13 +354,13 @@ export const PartiesPage = () => {
                 {
                   label: t('partiesPage.actions.viewSalesInvoices'),
                   icon: FileText,
-                  hidden: !isCustomerSide(p),
+                  hidden: !isCustomerSide(p) || !can('sales_invoice'),
                   onSelect: () => navigate(`/sales?partyId=${encodeURIComponent(p.id)}`),
                 },
                 {
                   label: t('partiesPage.actions.viewPurchaseInvoices'),
                   icon: ShoppingCart,
-                  hidden: !isSupplierSide(p),
+                  hidden: !isSupplierSide(p) || !can('purchase_invoice'),
                   onSelect: () => navigate(`/purchase?partyId=${encodeURIComponent(p.id)}`),
                 },
                 { label: t('partiesPage.actions.delete'), icon: Trash2, tone: 'danger', hidden: !canDelete, onSelect: () => setDeleteTarget(p) },
@@ -391,7 +392,7 @@ export const PartiesPage = () => {
                 <span className="sr-only sm:not-sr-only">{t('partiesPage.exportExcel')}</span>
               </Button>
             )}
-            {canEdit && (
+            {canImport() && (
               <Button variant="outline" onClick={() => setImportOpen(true)}>
                 <Upload aria-hidden />
                 <span className="sr-only sm:not-sr-only">{t('partiesPage.import')}</span>
@@ -494,7 +495,10 @@ export const PartiesPage = () => {
               fetching={partiesQuery.isFetching && partiesQuery.isPlaceholderData}
               error={partiesQuery.error}
               onRetry={() => partiesQuery.refetch()}
-              onRowClick={(row) => (canEdit ? openEdit(row) : navigate(invoicesLink(row)))}
+              onRowClick={(row) => {
+                if (canEdit) openEdit(row);
+                else if (canOpen(invoicesLink(row))) navigate(invoicesLink(row));
+              }}
               rowClassName={(row) => (row.isActive ? undefined : 'opacity-60')}
               density={density}
               onDensityChange={setDensity}

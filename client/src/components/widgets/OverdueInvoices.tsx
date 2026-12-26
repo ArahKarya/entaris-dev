@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { PermRowLink } from '@/components/shared/perm-link';
 import { CheckCircle2, FileWarning } from 'lucide-react';
 import api from '../../lib/api';
 import { formatRupiah } from '@/lib/format';
@@ -39,9 +39,9 @@ export default function OverdueInvoices() {
 <ul className="divide-y divide-border">
         {(data ?? []).map((inv, i) => (
           <li key={`${inv.type}-${inv.invoiceNumber}-${i}`}>
-            <Link
+            <PermRowLink
               to={inv.type === 'sales' ? '/sales' : '/purchase'}
-              className="flex min-h-11 items-center gap-3 rounded-sm py-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-11 items-center gap-3 rounded-sm py-2"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
@@ -54,7 +54,7 @@ export default function OverdueInvoices() {
                 <p className="num text-xs font-semibold text-danger-text">{formatRupiah(inv.amount)}</p>
                 <p className="num text-xs text-warning-text">{t('widgetsShared.days', { count: inv.daysOverdue })}</p>
               </div>
-            </Link>
+            </PermRowLink>
           </li>
         ))}
       </ul>

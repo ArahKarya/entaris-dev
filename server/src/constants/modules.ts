@@ -29,6 +29,8 @@ export const MODULES: ModuleDef[] = [
   { key: 'inventory', label: 'Stok & Gudang', group: 'Stok & Produksi' },
   { key: 'stock_transfer', label: 'Transfer Stok', group: 'Stok & Produksi' },
   { key: 'stock_opname', label: 'Stok Opname', group: 'Stok & Produksi' },
+  // Fills in count drafts only; posting stays with stock_opname (owner decision UI/UX 32, routes/stockOpnameGate.ts).
+  { key: 'stock_opname_draft', label: 'Draf Stok Opname (tanpa posting)', group: 'Stok & Produksi' },
   { key: 'production', label: 'Produksi', group: 'Stok & Produksi' },
   { key: 'warehouse', label: 'Daftar Gudang', group: 'Stok & Produksi' },
   { key: 'payment', label: 'Transaksi Bank/Kas', group: 'Bank & Kas' },
@@ -128,7 +130,7 @@ export const DEFAULT_MATRIX: Record<string, Record<string, PermAction>> = {
   StaffProduksi: {
     sales_order: 'edit', delivery_order: 'edit', sales_return: 'edit',
     purchase_order: 'edit', goods_receipt: 'edit', purchase_invoice: 'edit', purchase_return: 'edit', vendor_deposit: 'view',
-    inventory: 'edit', stock_transfer: 'edit', production: 'edit', warehouse: 'view',
+    inventory: 'edit', stock_transfer: 'edit', stock_opname_draft: 'edit', production: 'edit', warehouse: 'view',
     approvals: 'edit', parties: 'edit',
   },
   Viewer: {
@@ -145,6 +147,8 @@ export const DEFAULT_MATRIX: Record<string, Record<string, PermAction>> = {
  * purchase_return follows purchase_invoice (owner decision #19); on an existing database the loose SQL
  * 20261130900000_purchase_return_permissions.sql copies it to every role first, so this only fills a
  * database whose roles had no purchase_invoice rows.
+ * A module that only one built-in role holds goes into BACKFILL_CAPS (`modules`) instead: with that one right
+ * revoked no row is left here to tell it was ever given.
  */
 export const BACKFILL_MODULES: string[] = ['project_guarantee', 'payment_request', 'crm', 'purchase_return'];
 
@@ -155,12 +159,14 @@ export const DEFAULT_CAPS: Record<string, string[]> = {
   Viewer: [],
 };
 
-/** One-time grant of capabilities to an existing built-in role (see BACKFILL_CAPS). */
+/** One-time grant of capabilities and module rights to an existing built-in role (see BACKFILL_CAPS). */
 export interface CapBackfill {
   /** Marker key in data_fix_markers. Never edit or reuse a key; add a new entry instead. */
   key: string;
   role: string;
   caps: readonly string[];
+  /** Module rights; also add them to DEFAULT_MATRIX. */
+  modules?: Readonly<Record<string, 'view' | 'edit'>>;
 }
 
 /**
@@ -175,4 +181,6 @@ export const BACKFILL_CAPS: readonly CapBackfill[] = [
   { key: 'e1-accountant-doc-cancel', role: 'Accountant', caps: ['doc.cancel'] },
   // The cash refund of a deposit now needs deposit.refund (plan step 8 PR-8.D3a, owner decision #18).
   { key: 'e8-accountant-deposit-refund', role: 'Accountant', caps: ['deposit.refund'] },
+  // Production staff fill in stock count drafts (UI/UX 32, owner decision).
+  { key: 's14-staffproduksi-opname-draft', role: 'StaffProduksi', caps: [], modules: { stock_opname_draft: 'edit' } },
 ];

@@ -999,6 +999,7 @@
     "balance": "Saldo {{qty}} {{unit}}"
   },
   "opnameDraft": {
+    "draftOnly": "Hitungan Anda disimpan sebagai draf. Memposting ke stok dilakukan oleh pemegang hak Stok Opname.",
     "title": "Draf Opname {{number}}",
     "description": "Hitungan yang belum diposting: stok dan jurnal belum berubah. Simpan kapan saja, lalu lanjutkan nanti.",
     "listInfo": "Hitungan yang belum selesai. Stok dan jurnal baru berubah sesudah draf diposting.",

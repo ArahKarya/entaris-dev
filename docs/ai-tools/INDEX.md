@@ -116,7 +116,7 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`fa_dispose_cancel`](akuntansi.md#fa_dispose_cancel) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/fixed-assets/:id/dispose/cancel` |
 | [`fa_dispose_preview`](akuntansi.md#fa_dispose_preview) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets/:id/dispose/preview` |
 | [`fa_get`](akuntansi.md#fa_get) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets/:id` |
-| [`fa_import`](akuntansi.md#fa_import) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/fixed-assets/import` |
+| [`fa_import`](akuntansi.md#fa_import) | akuntansi | critical | tidak | Admin | `POST /api/fixed-assets/import` |
 | [`fa_list`](akuntansi.md#fa_list) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets` |
 | [`fa_summary_by_category`](akuntansi.md#fa_summary_by_category) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets/summary/by-category` |
 | [`fa_update`](akuntansi.md#fa_update) | akuntansi | write | tidak | Admin, Accountant | `PUT /api/fixed-assets/:id` |
@@ -338,16 +338,16 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`notif_unread_count`](sistem.md#notif_unread_count) | sistem | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/notifications/unread-count` |
 | [`opn_cancel`](persediaan.md#opn_cancel) | persediaan | critical | tidak | Admin, Accountant | `PUT /api/stock-opname/:id/cancel` |
 | [`opn_create`](persediaan.md#opn_create) | persediaan | critical | tidak | Admin, Accountant | `POST /api/stock-opname` |
-| [`opn_draft_create`](persediaan.md#opn_draft_create) | persediaan | write | ya | Admin, Accountant | `POST /api/stock-opname/drafts` |
-| [`opn_draft_discard`](persediaan.md#opn_draft_discard) | persediaan | write | ya | Admin, Accountant | `DELETE /api/stock-opname/drafts/:id` |
-| [`opn_draft_get`](persediaan.md#opn_draft_get) | persediaan | read | - | Admin, Accountant | `GET /api/stock-opname/drafts/:id` |
-| [`opn_draft_list`](persediaan.md#opn_draft_list) | persediaan | read | - | Admin, Accountant | `GET /api/stock-opname/drafts` |
+| [`opn_draft_create`](persediaan.md#opn_draft_create) | persediaan | write | ya | Admin, Accountant, StaffProduksi | `POST /api/stock-opname/drafts` |
+| [`opn_draft_discard`](persediaan.md#opn_draft_discard) | persediaan | write | ya | Admin, Accountant, StaffProduksi | `DELETE /api/stock-opname/drafts/:id` |
+| [`opn_draft_get`](persediaan.md#opn_draft_get) | persediaan | read | - | Admin, Accountant, StaffProduksi | `GET /api/stock-opname/drafts/:id` |
+| [`opn_draft_list`](persediaan.md#opn_draft_list) | persediaan | read | - | Admin, Accountant, StaffProduksi | `GET /api/stock-opname/drafts` |
 | [`opn_draft_post`](persediaan.md#opn_draft_post) | persediaan | critical | tidak | Admin, Accountant | `POST /api/stock-opname/drafts/:id/post` |
-| [`opn_draft_recheck`](persediaan.md#opn_draft_recheck) | persediaan | write | ya | Admin, Accountant | `POST /api/stock-opname/drafts/:id/recheck` |
-| [`opn_draft_update`](persediaan.md#opn_draft_update) | persediaan | write | ya | Admin, Accountant | `PATCH /api/stock-opname/drafts/:id` |
+| [`opn_draft_recheck`](persediaan.md#opn_draft_recheck) | persediaan | write | ya | Admin, Accountant, StaffProduksi | `POST /api/stock-opname/drafts/:id/recheck` |
+| [`opn_draft_update`](persediaan.md#opn_draft_update) | persediaan | write | ya | Admin, Accountant, StaffProduksi | `PATCH /api/stock-opname/drafts/:id` |
 | [`opn_get`](persediaan.md#opn_get) | persediaan | read | - | Admin, Accountant | `GET /api/stock-opname/:id` |
 | [`opn_list`](persediaan.md#opn_list) | persediaan | read | - | Admin, Accountant | `GET /api/stock-opname` |
-| [`opn_system_stock`](persediaan.md#opn_system_stock) | persediaan | read | - | Admin, Accountant | `GET /api/stock-opname/system-stock` |
+| [`opn_system_stock`](persediaan.md#opn_system_stock) | persediaan | read | - | Admin, Accountant, StaffProduksi | `GET /api/stock-opname/system-stock` |
 | [`party_create`](master-data.md#party_create) | master-data | write | tidak | Admin, Accountant, StaffProduksi | `POST /api/parties` |
 | [`party_dashboard`](master-data.md#party_dashboard) | master-data | read | - | Admin, Accountant, StaffProduksi | `GET /api/parties/dashboard` |
 | [`party_delete`](master-data.md#party_delete) | master-data | critical | tidak | Admin, Accountant | `DELETE /api/parties/:id` |

@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
-const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-vi.mock('@/lib/api', () => ({ default: { get, post, put: vi.fn(), delete: vi.fn() } }));
+const { get, post, put, remove } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), remove: vi.fn() }));
+vi.mock('@/lib/api', () => ({ default: { get, post, put, delete: remove } }));
 
 import { AppRouter } from '@/app/UnsavedChangesGate';
 import ApprovalsPage from './ApprovalsPage';
@@ -140,4 +140,154 @@ describe('ApprovalsPage rules tab', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Buang perubahan' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   }, 20_000);
+});
+
+describe('a request sent back for revision (42)', () => {
+  const sentBack = (id: string, documentType: string) => ({
+    id, documentType, documentId: null, documentNumber: null, status: 'NeedsRevision', amount: 1000, payload: {}, notes: 'perbaiki', requestedBy: 'u1',
+    requester: { fullName: 'Staf', role: 'Accountant' }, decidedAt: null, createdAt: '2026-11-20T01:00:00.000Z',
+  });
+  const Where = () => { const { pathname, search } = useLocation(); return <output>{pathname + search}</output>; };
+  const show = (permissions: object) => {
+    stubUser({ id: 'u1', role: 'Staf', permissions: { ...approvals, ...permissions }, caps: [] });
+    get.mockImplementation(async (url: string) => ({ data: url === '/approvals/requests' ? [sentBack('pi', 'PurchaseInvoice'), sentBack('run', 'ProductionRun'), sentBack('ret', 'PurchaseReturn')] : [] }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/approvals']}><ApprovalsPage /><Where /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  it('goes to the approval tab of its module, opened on the request', async () => {
+    show({ purchase_invoice: { view: true }, inventory: { view: true } });
+    const buttons = await screen.findAllByRole('button', { name: 'Edit & Ajukan Ulang' });
+    expect(buttons).toHaveLength(3);
+    fireEvent.click(buttons[0]);
+    expect(screen.getByText('/purchase?tab=approval&request=pi')).toBeInTheDocument();
+  });
+
+  it('is offered only for modules the requester may open', async () => {
+    show({});
+    expect(await screen.findAllByRole('button', { name: 'Edit & Ajukan Ulang' })).toHaveLength(1);
+  });
+});
+
+describe('a sent-back request without a form of its own (42)', () => {
+  const Where = () => { const { pathname, search } = useLocation(); return <output>{pathname + search}</output>; };
+  const request = (over: object) => ({
+    id: 'r1', documentType: 'PurchaseOrder', documentId: 'po-1', documentNumber: 'PO-1', status: 'NeedsRevision', amount: 1000, payload: null, notes: 'perbaiki',
+    requestedBy: 'u1', requester: { fullName: 'Staf', role: 'Staf' }, decidedAt: null, createdAt: '2026-11-20T01:00:00.000Z', ...over,
+  });
+  const draftRun = { documentType: 'ProductionRun', documentId: null, documentNumber: 'Data Produksi DPR-202611-0001', status: 'Rejected', payload: {} };
+  const show = (over: object, permissions: object, path = '/approvals') => {
+    stubUser({ id: 'u1', role: 'Staf', permissions: { ...approvals, ...permissions }, caps: [] });
+    get.mockImplementation(async (url: string) => {
+      if (url.startsWith('/purchase-orders/')) return new Promise(() => {}); // the summary of the order stays loading
+      return { data: url === '/approvals/requests' ? [request(over)] : url === '/approvals/requests/r1' ? request(over) : [] };
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[path]}><ApprovalsPage /><Where /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+  const PO = { purchase_order: { view: true } };
+  const PRODUCTION = { inventory: { view: true }, production: { view: true } };
+
+  it.each(['NeedsRevision', 'Rejected'])('a %s Purchase Order leads to the order, from the list and from the notification', async (status) => {
+    show({ status }, PO, '/approvals?request=r1');
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('link', { name: 'Buka PO' }));
+    expect(screen.getByText('/purchase-orders?po=po-1')).toBeInTheDocument();
+    cleanup();
+    show({ status }, PO);
+    expect(await screen.findByRole('link', { name: 'Buka PO' })).toHaveAttribute('href', '/purchase-orders?po=po-1');
+  });
+
+  it('a production run whose draft came back leads to the drafts', async () => {
+    show(draftRun, PRODUCTION, '/approvals?request=r1');
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('link', { name: 'Buka draf produksi' }));
+    expect(screen.getByText('/inventory?tab=production&view=draft')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['somebody else', { requestedBy: 'u2' }, PO],
+    ['a requester who may not open orders', {}, {}],
+    ['a waiting order', { status: 'Pending' }, PO],
+    ['a run that had no draft', { ...draftRun, documentNumber: '(menunggu approval) Data Produksi' }, PRODUCTION],
+    ['a requester without production', draftRun, { inventory: { view: true } }],
+  ])('is not offered to %s', async (_who, over, permissions) => {
+    show(over, permissions);
+    expect(await screen.findByRole('button', { name: /^Detail pengajuan/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Buka/ })).toBeNull();
+  });
+});
+
+describe('ApprovalsPage: an approver who cannot approve, and changing a rule (104)', { timeout: 30_000 }, () => {
+  const WAIT = { timeout: 10_000 };
+  const answerWith = (rule: object) => get.mockImplementation(async (url: string) => {
+    if (url === '/approvals/rules') return { data: [{ id: 'r1', documentType: 'PurchaseOrder', minAmount: '50000000', requiredRole: 'Direktur', isActive: true, ...rule }] };
+    if (url === '/roles/assignable') return { data: [{ key: 'Admin', name: 'Admin', canDecide: true }, { key: 'Direktur', name: 'Direktur', canDecide: true }, { key: 'Viewer', name: 'Viewer', canDecide: false }] };
+    return { data: [] };
+  });
+  const openMenu = async (item: string) => {
+    fireEvent.keyDown(await screen.findByRole('button', { name: /Purchase Order/ }, WAIT), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: item }, WAIT));
+  };
+  const options = async (dialog: HTMLElement) => {
+    const roles = within(dialog).getByRole('combobox', { name: /Role yang Dibutuhkan/ });
+    await vi.waitFor(() => expect(roles).toBeEnabled(), WAIT);
+    fireEvent.click(roles);
+    return (await screen.findAllByRole('option', {}, WAIT)).map((option) => option.textContent);
+  };
+  beforeEach(() => {
+    stubUser({ id: 'u1', role: 'RuleKeeper', permissions: approvals, caps: ['approval.manage_rules'] });
+    put.mockReset().mockResolvedValue({ data: {} });
+    remove.mockReset().mockResolvedValue({ data: {} });
+  });
+
+  it('offers only roles that can decide', async () => {
+    answerWith({});
+    renderPage();
+    await openMenu('Ubah aturan');
+    expect(await options(await screen.findByRole('dialog'))).toEqual(['Admin', 'Direktur']);
+  });
+
+  it('offers every role for payment requests, which the role itself decides', async () => {
+    answerWith({ documentType: 'PaymentRequest' });
+    renderPage();
+    fireEvent.keyDown(await screen.findByRole('button', { name: /Pengajuan Pembayaran/ }, WAIT), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Ubah aturan' }, WAIT));
+    expect(await options(await screen.findByRole('dialog'))).toEqual(['Admin', 'Direktur', 'Viewer']);
+  });
+
+  it('sends only what changed', async () => {
+    answerWith({});
+    renderPage();
+    await openMenu('Ubah aturan');
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByPlaceholderText('Mis: 10000000'), { target: { value: '75000000' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+    await vi.waitFor(() => expect(put).toHaveBeenCalledWith('/approvals/rules/r1', { minAmount: 75_000_000 }), WAIT);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('says that the role of an older rule cannot decide; the rule can still be switched off', async () => {
+    answerWith({ requiredRole: 'Viewer' });
+    renderPage();
+    await openMenu('Ubah aturan');
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Peran Viewer tidak berhak memutus pengajuan. Pilih peran lain.', {}, WAIT)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Aturan aktif' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+    await vi.waitFor(() => expect(put).toHaveBeenCalledWith('/approvals/rules/r1', { isActive: false }), WAIT);
+  });
+
+  it('names the rule before deleting it', async () => {
+    answerWith({});
+    renderPage();
+    await openMenu('Hapus aturan');
+    expect(await screen.findByText(/^Hapus aturan Purchase Order mulai Rp\s?50\.000\.000 oleh peran Direktur\?/, {}, WAIT)).toBeInTheDocument();
+  });
 });

@@ -77,7 +77,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
         const { asset, accum, expense } = await createAssetAccounts(tx);
         await fn(tx, {
           ...base,
-          actor: await createCapUser(tx, ['doc.cancel']),
+          actor: await createCapUser(tx, [], { superAdmin: true }),
           assetAccountId: asset.id,
           accumAccountId: accum.id,
           expenseAccountId: expense.id,

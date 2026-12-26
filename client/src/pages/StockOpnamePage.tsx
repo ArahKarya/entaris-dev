@@ -89,14 +89,17 @@ export function StockOpnamePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [cancelTarget, setCancelTarget] = useState<{ id: string; opnameNumber: string } | null>(null);
   const canEdit = can('stock_opname', 'edit');
+  // A role that only fills in drafts sees neither the posted counts nor a way to post.
+  const canViewCounts = can('stock_opname', 'view');
+  const canDraft = canEdit || can('stock_opname_draft', 'edit');
   const canCancel = canEdit && cap('doc.cancel');
 
   const detailParam = searchParams.get(DETAIL_PARAM);
-  const creating = detailParam === NEW_VALUE && canEdit;
-  const selectedId = detailParam && detailParam !== NEW_VALUE ? detailParam : null;
+  const creating = detailParam === NEW_VALUE && canDraft;
+  const selectedId = canViewCounts && detailParam && detailParam !== NEW_VALUE ? detailParam : null;
 
   const draftId = searchParams.get(DRAFT_PARAM);
-  const tab = searchParams.get(TAB_PARAM) === DRAFTS_TAB ? DRAFTS_TAB : 'counts';
+  const tab = !canViewCounts || searchParams.get(TAB_PARAM) === DRAFTS_TAB ? DRAFTS_TAB : 'counts';
   const listing = !creating && !selectedId && !draftId;
 
   const setParam = (key: string, value: string | null) =>
@@ -296,6 +299,7 @@ export function StockOpnamePage() {
     return (
       <StockOpnameCountForm
         breadcrumb={breadcrumb}
+        canPost={canEdit}
         onBack={() => setDetail(null)}
         onSuccess={() => {
           setDetail(null);
@@ -315,7 +319,9 @@ export function StockOpnamePage() {
         key={draftId}
         id={draftId}
         breadcrumb={breadcrumb}
-        canEdit={canEdit}
+        canEdit={canDraft}
+        canPost={canEdit}
+        canViewCounts={canViewCounts}
         onBack={() => setParam(DRAFT_PARAM, null)}
         onChanged={invalidateAfterChange}
         onPosted={(opnameId) => {
@@ -344,7 +350,7 @@ export function StockOpnamePage() {
         title={t('stockOpnamePage.title')}
         description={t('stockOpnamePage.description')}
         actions={
-          canEdit && (
+          canDraft && (
             <Button onClick={openCreate}>
               <Plus aria-hidden />
               {t('stockOpnamePage.create')}
@@ -353,14 +359,14 @@ export function StockOpnamePage() {
         }
       >
         <TabsList variant="underline" aria-label={t('stockOpnamePage.tabs.label')}>
-          <TabsTrigger value="counts">{t('stockOpnamePage.tabs.counts')}</TabsTrigger>
+          {canViewCounts && <TabsTrigger value="counts">{t('stockOpnamePage.tabs.counts')}</TabsTrigger>}
           <TabsTrigger value={DRAFTS_TAB}>{t('stockOpnamePage.tabs.drafts')}</TabsTrigger>
         </TabsList>
       </PageHeader>
 
       <TabsContent value={DRAFTS_TAB} className="mt-0">
         <OpnameDraftList
-          canEdit={canEdit}
+          canEdit={canDraft}
           warehouses={{ options: warehouseOptions, loading: warehousesQuery.isLoading }}
           onOpen={openDraft}
           onChanged={() => void queryClient.invalidateQueries({ queryKey: ['stock-opname'] })}

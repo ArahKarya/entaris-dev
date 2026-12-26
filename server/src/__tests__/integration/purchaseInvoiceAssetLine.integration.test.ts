@@ -199,8 +199,9 @@ d('a fixed asset line on a Purchase Invoice (E8-R4)', () => {
       const row = (name: string, cost: number) => ({
         name, category: 'IT-A5', acquisitionDate: day('03-05'), acquisitionCost: cost, depreciationMethod: 'none', assetAccountId: w.registers.fixedAsset.id,
       });
+      const importer = await createCapUser(tx, [], { superAdmin: true });
       const importFile = (assets: object[]) => callRoute(fixedAssetsRouter, 'post', '/import', {
-        ...w.actor, body: { acquisitionSource: 'LINK_PI', acquisitionPurchaseInvoiceId: invoice.id, assets },
+        ...importer, body: { acquisitionSource: 'LINK_PI', acquisitionPurchaseInvoiceId: invoice.id, assets },
       });
       expect(await importFile([row('A', 60 * JT), row('B', 61 * JT)])).toMatchObject(refused(ACQUISITION_EXCEEDS_INVOICE));
       expect(await tx.fixedAsset.count({ where: { acquisitionPurchaseInvoiceId: invoice.id } })).toBe(0);

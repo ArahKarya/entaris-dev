@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { canOpen } from '@/lib/routeAccess';
+import { PermRowLink } from '@/components/shared/perm-link';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, BellRing, CheckCircle2, FileWarning, PackageX, ShieldCheck, Truck, Wrench, type LucideIcon } from 'lucide-react';
 import api from '../../lib/api';
@@ -195,9 +196,9 @@ export default function AttentionList({ canFinance, canApprovals, canMaintenance
       <ul className="divide-y divide-border">
         {rows.map(({ key, icon: Icon, tone, title, detail, href }) => (
           <li key={key}>
-            <Link
+            <PermRowLink
               to={href}
-              className="flex min-h-11 items-center gap-3 rounded-sm py-2.5 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-11 items-center gap-3 rounded-sm py-2.5"
             >
               <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-md', TONE[tone])}>
                 <Icon className="size-4" aria-hidden />
@@ -206,8 +207,8 @@ export default function AttentionList({ canFinance, canApprovals, canMaintenance
                 <span className="block text-sm font-medium text-foreground">{title}</span>
                 <span className="block truncate text-xs text-muted-foreground">{detail}</span>
               </span>
-              <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            </Link>
+              {canOpen(href) && <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
+            </PermRowLink>
           </li>
         ))}
       </ul>

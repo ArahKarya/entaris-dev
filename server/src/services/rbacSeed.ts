@@ -48,16 +48,21 @@ export async function runCapBackfill(client: CapBackfillClient, entries: readonl
         const marked = await tx.$executeRaw`INSERT INTO "data_fix_markers" ("key") VALUES (${entry.key}) ON CONFLICT ("key") DO NOTHING`;
         if (marked === 0) return null;
         const role = await tx.role.findUnique({ where: { key: entry.role } });
-        if (!role || role.isSuperAdmin || entry.caps.length === 0) return { roleFound: !!role, inserted: 0 };
-        const res = await tx.roleCapability.createMany({
+        if (!role || role.isSuperAdmin) return { roleFound: !!role, inserted: 0 };
+        const modules = Object.entries(entry.modules ?? {});
+        const caps = entry.caps.length === 0 ? 0 : (await tx.roleCapability.createMany({
           data: entry.caps.map((capability) => ({ roleId: role.id, capability })),
           skipDuplicates: true,
-        });
-        return { roleFound: true, inserted: res.count };
+        })).count;
+        const rights = modules.length === 0 ? 0 : (await tx.rolePermission.createMany({
+          data: modules.map(([module, action]) => ({ roleId: role.id, module, canView: true, canEdit: action === 'edit' })),
+          skipDuplicates: true,
+        })).count;
+        return { roleFound: true, inserted: caps + rights };
       });
       if (!result) continue;
       applied += 1;
-      logger.info({ key: entry.key, role: entry.role, caps: entry.caps, ...result }, 'RBAC: one-time capability backfill applied');
+      logger.info({ key: entry.key, role: entry.role, caps: entry.caps, modules: entry.modules, ...result }, 'RBAC: one-time backfill applied');
     } catch (err) {
       logger.error({ err, key: entry.key }, 'RBAC: capability backfill failed; retried on next boot');
     }

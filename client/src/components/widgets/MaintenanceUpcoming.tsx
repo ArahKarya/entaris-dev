@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { PermRowLink } from '@/components/shared/perm-link';
 import { CheckCircle2, Wrench } from 'lucide-react';
 import { formatDate } from '@/lib/format';
 import { tEam } from '@/components/ga/eam-i18n';
@@ -51,9 +51,9 @@ export default function MaintenanceUpcoming() {
           {rows.map((r) => {
             return (
               <li key={r.key}>
-                <Link
+                <PermRowLink
                   to={r.href}
-                  className="flex min-h-11 items-center gap-3 rounded-sm py-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex min-h-11 items-center gap-3 rounded-sm py-2"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-foreground">{r.assetName ?? r.title}</p>
@@ -68,7 +68,7 @@ export default function MaintenanceUpcoming() {
                       {formatDate(r.dueAt)} · {daysText(r.daysLeft)}
                     </p>
                   </div>
-                </Link>
+                </PermRowLink>
               </li>
             );
           })}

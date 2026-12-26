@@ -19,6 +19,7 @@
     "inventory",
     "stock_transfer",
     "stock_opname",
+    "stock_opname_draft",
     "production",
     "warehouse",
     "payment",
@@ -2239,7 +2240,7 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Filter aksi, mis. CREATE | UPDATE | DELETE"
+          "description": "Filter satu aksi: CREATE | UPDATE | DELETE, atau langkah pada dokumen: APPROVE | REJECT | RETURN | REQUEST_REVISION | RESUBMIT | WITHDRAW | RESOLVE_CHECK | RUN_REQUEST | SUBMIT | CANCEL | PAY | CANCEL_PAYMENT | POST. Catatan lama menyimpan langkah itu sebagai CREATE, jadi untuk masa lalu cari juga dengan CREATE. Nilai yang ada di data: audit_facets."
         },
         {
           "name": "entityType",
@@ -2253,7 +2254,7 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Cari berdasarkan ID entitas"
+          "description": "Cari berdasarkan ID entitas atau nomor dokumen (sebagian nomor boleh)"
         },
         {
           "name": "startDate",
@@ -2371,7 +2372,7 @@
       "group": "Master & Sistem",
       "toolset": "sistem",
       "module": "audit",
-      "desc": "Jumlah catatan audit per aksi (CREATE/UPDATE/DELETE) dengan filter yang sama seperti audit_list.",
+      "desc": "Jumlah catatan audit per aksi (CREATE/UPDATE/DELETE dan langkah seperti APPROVE, REJECT, CANCEL, PAY) dengan filter yang sama seperti audit_list.",
       "risk": "read",
       "roles": [
         "Admin"
@@ -2397,7 +2398,7 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Filter aksi, mis. CREATE | UPDATE | DELETE"
+          "description": "Filter satu aksi: CREATE | UPDATE | DELETE, atau langkah pada dokumen: APPROVE | REJECT | RETURN | REQUEST_REVISION | RESUBMIT | WITHDRAW | RESOLVE_CHECK | RUN_REQUEST | SUBMIT | CANCEL | PAY | CANCEL_PAYMENT | POST. Catatan lama menyimpan langkah itu sebagai CREATE, jadi untuk masa lalu cari juga dengan CREATE. Nilai yang ada di data: audit_facets."
         },
         {
           "name": "entityType",
@@ -2411,7 +2412,7 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Cari berdasarkan ID entitas"
+          "description": "Cari berdasarkan ID entitas atau nomor dokumen (sebagian nomor boleh)"
         },
         {
           "name": "startDate",
@@ -13278,11 +13279,13 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
+      "orModule": "stock_opname_draft",
       "desc": "Stok sistem per tanggal untuk form Stok Opname: stok tiap item aktif di satu gudang per akhir tanggal tertentu (WIB), ditambah item nonaktif yang masih bersaldo pada tanggal itu. Nilainya dikirim balik sebagai expectedSystemStock di opn_create.",
       "risk": "read",
       "roles": [
         "Admin",
-        "Accountant"
+        "Accountant",
+        "StaffProduksi"
       ],
       "input": {
         "warehouseId": "uuid",
@@ -13327,11 +13330,13 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
+      "orModule": "stock_opname_draft",
       "desc": "Daftar draf Stok Opname (nomor DSO-...): hitungan yang belum diposting, tanpa barisnya. Paling banyak satu draf terbuka per gudang. Draf yang dibuang hanya tampil dengan status=Discarded.",
       "risk": "read",
       "roles": [
         "Admin",
-        "Accountant"
+        "Accountant",
+        "StaffProduksi"
       ],
       "input": {
         "status": "enum",
@@ -13396,11 +13401,13 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
+      "orModule": "stock_opname_draft",
       "desc": "Isi satu draf Stok Opname. Stok sistem per tanggal opname dihitung ulang tiap kali dibaca: baris yang stoknya berubah sejak dihitung ditandai `berubah`, dengan nilai lama (expectedSystemStock) dan baru (systemStock). Hitungan fisiknya tidak diubah. `diubahOleh` di tiap baris menyebut siapa yang terakhir menambah atau mengubahnya: orang lain juga bisa mengubah draf ini. `riwayat` menyebut perubahan baris dan tanggal, dengan versi sebelum perubahan itu.",
       "risk": "read",
       "roles": [
         "Admin",
-        "Accountant"
+        "Accountant",
+        "StaffProduksi"
       ],
       "input": {
         "id": "uuid",
@@ -17690,7 +17697,7 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Key peran yang wajib memutus (harus peran yang ada, mis. Admin)."
+          "description": "Key peran yang wajib memutus (harus peran yang ada, mis. Admin, dan berhak memutus pengajuan (approval.decide); peran lain ditolak. Untuk PaymentRequest cukup peran yang ada)."
         }
       ],
       "output": {
@@ -20340,11 +20347,10 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Mendaftarkan banyak aset tetap sekaligus dari JSON (body JSON biasa, bukan unggah berkas), paling banyak 500 aset, dengan aturan yang sama dengan fa_create: nomor FA-YYYYMM-NNNN berurutan, jadwal penyusutan, pemeriksaan peran akun, dan jurnal menurut acquisitionSource. acquisitionSource berlaku untuk seluruh daftar, begitu juga akun lawan (NEW_JOURNAL), satu jurnal pembelian (LINK_JOURNAL), satu Invoice Pembelian (LINK_PI), dan alreadyInGl (OPENING); akumulasi awal, sisa umur, dan closedMonths diisi per aset. Satu transaksi: satu aset salah membatalkan semuanya, dan galat menyebut urutan serta nama asetnya. Aset yang sudah dimiliki sebelum cut-over memakai OPENING, dengan alreadyInGl=true bila saldo awalnya sudah ada di buku besar: jumlah harga dan jumlah akumulasi seluruh aset per akun harus tercakup saldo yang belum terdaftar. Jangan menebak acquisitionSource, closedMonths, atau confirmNotInGl; tanyakan ke pengguna.",
+      "desc": "Hanya super-admin yang dapat mengimpor data; peran lain mendaftarkan aset satu per satu dengan fa_create. Mendaftarkan banyak aset tetap sekaligus dari JSON (body JSON biasa, bukan unggah berkas), paling banyak 500 aset, dengan aturan yang sama dengan fa_create: nomor FA-YYYYMM-NNNN berurutan, jadwal penyusutan, pemeriksaan peran akun, dan jurnal menurut acquisitionSource. acquisitionSource berlaku untuk seluruh daftar, begitu juga akun lawan (NEW_JOURNAL), satu jurnal pembelian (LINK_JOURNAL), satu Invoice Pembelian (LINK_PI), dan alreadyInGl (OPENING); akumulasi awal, sisa umur, dan closedMonths diisi per aset. Satu transaksi: satu aset salah membatalkan semuanya, dan galat menyebut urutan serta nama asetnya. Aset yang sudah dimiliki sebelum cut-over memakai OPENING, dengan alreadyInGl=true bila saldo awalnya sudah ada di buku besar: jumlah harga dan jumlah akumulasi seluruh aset per akun harus tercakup saldo yang belum terdaftar. Jangan menebak acquisitionSource, closedMonths, atau confirmNotInGl; tanyakan ke pengguna.",
       "risk": "critical",
       "roles": [
-        "Admin",
-        "Accountant"
+        "Admin"
       ],
       "input": {
         "acquisitionSource": "enum",
@@ -20524,6 +20530,7 @@
       "outputSummary": "{ success, count, scheduleEntries, created[]: { id, assetNumber, name, journalEntryId } } menurut urutan masukan; journalEntryId null bila alreadyInGl.",
       "handler": "POST /api/fixed-assets/import",
       "permAction": "edit",
+      "requiresSuperAdmin": true,
       "enabled": true,
       "level": 1,
       "phase": 6,
@@ -20558,7 +20565,7 @@
         "400: tanggal akuisisi tidak valid",
         "409 CLOSED_MONTHS_UNDECIDED: sebagian bulan penyusutan ada di tahun tertutup atau sebelum cut-over (pesan menyebut bulan dan nilainya); tanyakan ke pengguna apakah sudah dibebankan, lalu ulangi dengan closedMonths",
         "409 OPENING_MAY_DUPLICATE: akun aset sudah memuat saldo belum terdaftar sebesar harga satu aset atau lebih; kemungkinan saldo awalnya sudah diimpor. Pesan menyebut semua asetnya per akun (paling banyak 20 nama, sisanya jumlah). Tunjukkan semuanya ke pengguna; aset yang sudah ada di buku besar diimpor terpisah dengan alreadyInGl=true, dan confirmNotInGl=true hanya bila tidak satu pun sudah ada",
-        "403: ada aset dengan closedMonths=ARREARS tanpa capability journal.control"
+        "403 IMPORT_SUPER_ADMIN_ONLY: pemanggil bukan super-admin; pakai fa_create untuk satu aset"
       ],
       "related": [
         "fa_create",
@@ -30387,11 +30394,13 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
+      "orModule": "stock_opname_draft",
       "desc": "Menyimpan hitungan Stok Opname satu gudang sebagai DRAF (nomor DSO-...) supaya bisa dilanjutkan bertahap. Tidak ada efek stok, jurnal, atau nomor SO. Satu gudang paling banyak punya satu draf terbuka.",
       "risk": "write",
       "roles": [
         "Admin",
-        "Accountant"
+        "Accountant",
+        "StaffProduksi"
       ],
       "input": {
         "date": "date",
@@ -30489,11 +30498,13 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
+      "orModule": "stock_opname_draft",
       "desc": "Mengubah draf Stok Opname: menambah atau mengganti baris, menghapus baris, mengganti tanggal atau catatan, membuka lagi draf yang dibuang, atau mengembalikan baris yang terlanjur diganti atau dihapus (kembalikanVersi). Hanya baris yang dikirim yang berubah; baris lain tetap. Tiap perubahan menaikkan versi.",
       "risk": "write",
       "roles": [
         "Admin",
-        "Accountant"
+        "Accountant",
+        "StaffProduksi"
       ],
       "input": {
         "id": "uuid",
@@ -30629,11 +30640,13 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
+      "orModule": "stock_opname_draft",
       "desc": "Memastikan hitungan fisik baris draf Stok Opname yang `berubah` masih benar walau stok sistemnya bergerak: mulai sekarang baris itu dibandingkan dengan stok sistem yang baru, `actualStock` tidak berubah. Hanya sesudah user memastikannya. Bila barangnya dihitung ulang, pakai opn_draft_update. Menaikkan versi.",
       "risk": "write",
       "roles": [
         "Admin",
-        "Accountant"
+        "Accountant",
+        "StaffProduksi"
       ],
       "input": {
         "id": "uuid",
@@ -30783,11 +30796,13 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
+      "orModule": "stock_opname_draft",
       "desc": "Membuang draf Stok Opname yang tidak jadi dipakai (status Discarded). Hitungannya tetap tersimpan dan bisa dibuka lagi lewat opn_draft_update dengan bukaLagi=true. Tidak berefek ke stok/GL.",
       "risk": "write",
       "roles": [
         "Admin",
-        "Accountant"
+        "Accountant",
+        "StaffProduksi"
       ],
       "input": {
         "id": "uuid",
@@ -31993,7 +32008,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Key peran penyetuju (harus peran yang ada)."
+          "description": "Key peran penyetuju (harus peran yang ada dan berhak memutus pengajuan (approval.decide); untuk PaymentRequest cukup peran yang ada)."
         },
         {
           "name": "isActive",

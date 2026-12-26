@@ -10,16 +10,18 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import { EMPTY_VALUE } from '@/lib/format';
-import { formatComparisonValue, type ApprovalComparison } from './comparison';
+import { formatComparisonValue, rowLabel, sectionTitle, type ApprovalComparison } from './comparison';
 
 interface Props {
   comparison: ApprovalComparison | null | undefined;
   loading: boolean;
   amountText: string;
+  /** The viewer is the one who asked, not the one who decides. */
+  ownRequest?: boolean;
   onViewTarget?: () => void;
 }
 
-export function EditComparisonView({ comparison, loading, amountText, onViewTarget }: Props) {
+export function EditComparisonView({ comparison, loading, amountText, ownRequest = false, onViewTarget }: Props) {
   const { t } = useTranslation('approvals');
   if (loading) return <p className="text-sm text-muted-foreground" role="status">{t('comparison.loading')}</p>;
   if (!comparison) {
@@ -50,11 +52,11 @@ export function EditComparisonView({ comparison, loading, amountText, onViewTarg
         )}
       </div>
       <p className="text-xs text-muted-foreground" role="status">
-        {changedCount > 0 ? t('comparison.changedCount', { count: changedCount }) : t('comparison.noChanges')} {t('comparison.appliedAfterApproval')}
+        {changedCount > 0 ? t('comparison.changedCount', { count: changedCount }) : t('comparison.noChanges')} {t(ownRequest ? 'comparison.appliedAfterOthers' : 'comparison.appliedAfterApproval')}
       </p>
       {comparison.sections.map((sec) => (
-        <section key={sec.title} aria-label={sec.title}>
-          <h3 className="mb-1.5 text-xs font-semibold text-foreground">{sec.title}</h3>
+        <section key={sec.title} aria-label={sectionTitle(sec)}>
+          <h3 className="mb-1.5 text-xs font-semibold text-foreground">{sectionTitle(sec)}</h3>
           <div className="overflow-x-auto rounded-lg border border-border">
             <Table className="table-fixed">
               <TableHeader>
@@ -68,7 +70,7 @@ export function EditComparisonView({ comparison, loading, amountText, onViewTarg
                 {sec.rows.map((r, i) => (
                   <TableRow key={`${r.label}-${i}`} className={cn(r.changed && 'bg-warning-subtle')}>
                     <TableCell className="whitespace-normal break-words px-2 text-sm sm:px-3">
-                      {r.label}
+                      {rowLabel(r)}
                       {r.changed && (
                         <span className="ml-2 inline-flex items-center gap-1 rounded-sm border border-warning/40 px-1.5 text-[11px] font-medium text-warning-text">
                           <ArrowRight className="size-3" aria-hidden /> {t('comparison.changed')}
@@ -76,8 +78,8 @@ export function EditComparisonView({ comparison, loading, amountText, onViewTarg
                       )}
                       {r.note && <span className="mt-0.5 block text-xs text-muted-foreground">{r.note}</span>}
                     </TableCell>
-                    <TableCell className="num px-2 text-right text-sm sm:px-3">{formatComparisonValue(r.before, r.kind)}</TableCell>
-                    <TableCell className={cn('num break-words px-2 text-right text-sm sm:px-3', r.changed && 'font-semibold')}>
+                    <TableCell className={cn('num px-2 text-right text-sm sm:px-3', r.kind === 'text' && 'whitespace-normal break-words')}>{formatComparisonValue(r.before, r.kind)}</TableCell>
+                    <TableCell className={cn('num break-words px-2 text-right text-sm sm:px-3', r.kind === 'text' && 'whitespace-normal', r.changed && 'font-semibold')}>
                       {formatComparisonValue(r.after, r.kind)}
                     </TableCell>
                   </TableRow>

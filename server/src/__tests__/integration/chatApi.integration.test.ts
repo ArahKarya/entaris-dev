@@ -175,7 +175,12 @@ d('panel chat: sesi, kepemilikan, pencarian', () => {
   it('health: online with latency for everyone; engine URL only for admins', async () => {
     const admin = await h.createUser('Admin');
     const asStaff = (await (await h.api(a, 'GET', '/api/ai/chat/health')).json()) as Record<string, unknown>;
-    expect(asStaff).toMatchObject({ configured: true, online: true, acceptsPdf: false });
+    expect(asStaff).toMatchObject({ configured: true, online: true, acceptsPdf: false, airaAccess: true });
+    // The panel says it on opening, before a message is typed and refused (102).
+    const { prisma } = await import('../../lib/prisma');
+    await prisma.user.update({ where: { id: a.id }, data: { airaEnabled: false } });
+    expect(await (await h.api(a, 'GET', '/api/ai/chat/health')).json()).toMatchObject({ online: true, airaAccess: false });
+    await prisma.user.update({ where: { id: a.id }, data: { airaEnabled: true } });
     expect(asStaff.url).toBeUndefined();
     const asAdmin = (await (await h.api(admin, 'GET', '/api/ai/chat/health')).json()) as Record<string, unknown>;
     expect(asAdmin.url).toBe(h.agent.url);

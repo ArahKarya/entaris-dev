@@ -57,7 +57,8 @@ function deliveryOrderDisplayStatus(row: Pick<DeliveryOrderRow, 'status' | 'invo
 
 export interface DeliveryOrdersListProps {
   /** Opens the create modal (owned by the page header). */
-  onCreate: () => void;
+  /** Absent for a user without the edit right. */
+  onCreate?: () => void;
 }
 
 export function DeliveryOrdersList({ onCreate }: DeliveryOrdersListProps) {
@@ -216,12 +217,12 @@ export function DeliveryOrdersList({ onCreate }: DeliveryOrdersListProps) {
         empty={{
           title: t('deliveryOrdersOfficialPage.empty.title'),
           description: t('deliveryOrdersOfficialPage.empty.description'),
-          action: (
+          action: onCreate ? (
             <Button size="sm" onClick={onCreate}>
               <Plus aria-hidden />
               {t('deliveryOrdersOfficialPage.empty.action')}
             </Button>
-          ),
+          ) : undefined,
         }}
       />
 

@@ -14,7 +14,8 @@ interface InvoiceItemsSectionProps {
   items: any[];
   isSales: boolean;
   hasPerItemPph: boolean;
-  onCreateDO: () => void;
+  /** Absent for a user who may not make a delivery order. */
+  onCreateDO?: () => void;
 }
 
 const sectionTitle = 'mb-3 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
@@ -58,9 +59,11 @@ function LinkedDocsBanner({ items, isSales, invoice, onCreateDO }: Omit<InvoiceI
       <div className="mb-3 flex items-center gap-2 rounded-lg border border-border bg-muted/40 p-2.5 text-xs">
         <Truck size={13} className="shrink-0 text-muted-foreground" aria-hidden />
         <span className="flex-1 text-muted-foreground">{t('invoiceItemsSection.noDeliveryOrder')}</span>
-        <Button size="sm" className="max-sm:h-11" onClick={onCreateDO}>
-          <Truck aria-hidden /> {t('invoiceItemsSection.createDeliveryOrder')}
-        </Button>
+        {onCreateDO && (
+          <Button size="sm" className="max-sm:h-11" onClick={onCreateDO}>
+            <Truck aria-hidden /> {t('invoiceItemsSection.createDeliveryOrder')}
+          </Button>
+        )}
       </div>
     );
   }

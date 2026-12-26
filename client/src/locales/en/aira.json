@@ -31,6 +31,8 @@
   },
   "engineBanner": {
     "disabled": "The AIRA service has been switched off by an administrator.",
+    "noAccess": "Your account has no AIRA access yet, so messages will not be answered. Ask an Admin to turn it on in User Management.",
+    "openUsers": "Open User Management",
     "notConfigured": "The AIRA engine is not configured on the server.",
     "keyRejected": "The AIRA engine key was rejected.",
     "offline": "The AIRA engine is offline.",
@@ -255,7 +257,7 @@
       "classHint": "On the Standard level, tools of the Free class run at once and the other classes wait for approval. The Direct level runs everything except what is set to \"Always needs approval\".",
       "searchLabel": "Search tool name or description",
       "filters": { "toolset": "Toolset", "risk": "Risk", "toolClass": "Class", "status": "Status" },
-      "all": { "toolset": "All toolsets", "risk": "All risks", "toolClass": "All classes", "status": "All statuses" },
+      "all": { "toolset": "Toolset: all", "risk": "Risk: all", "toolClass": "Class: all", "status": "Status: all" },
       "risk": { "read": "Read", "write": "Write", "critical": "Critical" },
       "toolClass": { "bebas": "Free", "biasa": "Plain", "uang": "Money", "kendali": "Control" },
       "status": { "off": "Off", "auto": "At once for everybody", "must_approve": "Always needs approval", "locked": "Locked by a guard" },

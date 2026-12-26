@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatDate, formatRupiah, toNumber } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
-import { can, cap } from '@/lib/permissions';
+import { can, canImport, cap } from '@/lib/permissions';
 import { isMenuCancellable } from '@/lib/journalSource';
 import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
@@ -343,10 +343,12 @@ export const GeneralLedger = () => {
         actions={
           canEdit ? (
             <>
-              <Button variant="outline" onClick={() => setIsImportOpen(true)}>
-                <Upload aria-hidden />
-                <span className="sr-only sm:not-sr-only">{t('generalLedger.import')}</span>
-              </Button>
+              {canImport() && (
+                <Button variant="outline" onClick={() => setIsImportOpen(true)}>
+                  <Upload aria-hidden />
+                  <span className="sr-only sm:not-sr-only">{t('generalLedger.import')}</span>
+                </Button>
+              )}
               <Button onClick={() => setIsModalOpen(true)}>
                 <Plus aria-hidden />
                 {t('generalLedger.create')}

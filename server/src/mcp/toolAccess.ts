@@ -6,7 +6,7 @@ import { prisma } from '../lib/prisma';
 import { effectiveTools, listTools } from '../ai/registry';
 import type { EffectiveTool } from '../ai/types';
 import { readAiraSwitches, type AiraSwitchKey } from '../services/airaSwitches';
-import { can, hasCap } from '../services/permissionService';
+import { can, hasCap, isSuperAdminRole } from '../services/permissionService';
 import { unknownArgs, type IgnoredArg } from './args';
 import { hasUncertainCall } from './callLog';
 import { needsApproval } from '../services/approvalGate';
@@ -51,7 +51,9 @@ const levelOf = ({ airaTier, groupFloor, maxTier, toolsets }: ActorForAccess) =>
 
 export async function roleMayCall(role: string, tool: EffectiveTool): Promise<boolean> {
   const open = OPEN_MODULES.has(tool.module) || OPEN_REFERENCE.has(tool.name);
-  if (!open && !(await can(role, tool.module, tool.permAction))) return false;
+  const granted = open || (await can(role, tool.module, tool.permAction)) || (!!tool.orModule && (await can(role, tool.orModule, tool.permAction)));
+  if (!granted) return false;
+  if (tool.requiresSuperAdmin && !(await isSuperAdminRole(role))) return false;
   if (tool.requiresCapability && !(await hasCap(role, tool.requiresCapability))) return false;
   return true;
 }

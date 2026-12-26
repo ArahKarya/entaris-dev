@@ -47,13 +47,15 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 interface Props {
   breadcrumb: React.ReactNode;
+  /** Without it the count can only be saved as a draft. */
+  canPost: boolean;
   onBack: () => void;
   onSuccess: () => void;
   /** Opens a saved draft. */
   onDraft: (id: string) => void;
 }
 
-export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }: Props) {
+export function StockOpnameCountForm({ breadcrumb, canPost, onBack, onSuccess, onDraft }: Props) {
   const { t } = useTranslation('inventory');
   const [date, setDate] = useState(todayLocal());
   const [warehouseId, setWarehouseId] = useState('');
@@ -272,16 +274,19 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
       )}
 
       {/* Submit */}
+      {!canPost && <p className="text-sm text-muted-foreground">{t('opnameDraft.draftOnly')}</p>}
       <div className="flex flex-wrap justify-end gap-2 pt-2">
         <Button variant="outline" onClick={onBack}>
           {t('stockOpnameCountForm.actions.cancel')}
         </Button>
-        <Button variant="outline" data-saves onClick={handleSaveDraft} loading={busy === 'draft'} disabled={busy !== null || !warehouseId || !validDate}>
+        <Button variant={canPost ? 'outline' : 'primary'} data-saves onClick={handleSaveDraft} loading={busy === 'draft'} disabled={busy !== null || !warehouseId || !validDate}>
           {t('opnameDraft.actions.save')}
         </Button>
-        <Button onClick={handleSubmit} loading={submitting} disabled={busy !== null || !warehouseId || !validDate}>
-          {submitting ? t('stockOpnameCountForm.actions.saving') : t('stockOpnameCountForm.actions.submit')}
-        </Button>
+        {canPost && (
+          <Button onClick={handleSubmit} loading={submitting} disabled={busy !== null || !warehouseId || !validDate}>
+            {submitting ? t('stockOpnameCountForm.actions.saving') : t('stockOpnameCountForm.actions.submit')}
+          </Button>
+        )}
       </div>
       <OpnamePostDialog open={confirming} onOpenChange={setConfirming} rows={rows} counts={actualStocks} onConfirm={handlePost} />
     </div>

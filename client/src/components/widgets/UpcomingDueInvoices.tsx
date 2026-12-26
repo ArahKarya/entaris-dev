@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { PermRowLink } from '@/components/shared/perm-link';
 import { CalendarClock, CheckCircle2 } from 'lucide-react';
 import api from '../../lib/api';
 import { formatDate, formatRupiah } from '@/lib/format';
@@ -41,9 +41,9 @@ export default function UpcomingDueInvoices() {
         <ul className="divide-y divide-border">
           {(data ?? []).map((inv) => (
             <li key={`${inv.type}-${inv.invoiceNumber}`}>
-              <Link
+              <PermRowLink
                 to={inv.type === 'sales' ? '/sales' : '/purchase'}
-                className="flex min-h-11 items-center gap-3 rounded-sm py-2 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-11 items-center gap-3 rounded-sm py-2"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
@@ -58,7 +58,7 @@ export default function UpcomingDueInvoices() {
                     {formatDate(inv.dueDate)} · {inv.daysLeft === 0 ? t('widgetsShared.today') : t('upcomingDue.daysLeft', { count: inv.daysLeft })}
                   </p>
                 </div>
-              </Link>
+              </PermRowLink>
             </li>
           ))}
         </ul>

@@ -11,7 +11,7 @@ import { Plus, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { refreshItemLists } from '@/lib/inventoryItemLists';
-import { can, cap, getStoredUser } from '@/lib/permissions';
+import { can, canImport, cap, getStoredUser } from '@/lib/permissions';
 import { LIST_PARAM } from '@/hooks/useListState';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -305,10 +305,12 @@ export function InventoryPage() {
   if (tab === 'items' && canEditInventory) {
     actions = (
       <>
-        <Button variant="outline" onClick={() => setIsImportOpen(true)}>
-          <Upload aria-hidden />
-          <span className="sr-only sm:not-sr-only">{t('inventoryPage.actions.import')}</span>
-        </Button>
+        {canImport() && (
+          <Button variant="outline" onClick={() => setIsImportOpen(true)}>
+            <Upload aria-hidden />
+            <span className="sr-only sm:not-sr-only">{t('inventoryPage.actions.import')}</span>
+          </Button>
+        )}
         <Button onClick={openItemCreate}>
           <Plus aria-hidden />
           {t('inventoryPage.actions.addItem')}
@@ -423,6 +425,8 @@ export function InventoryPage() {
               <ProductionApprovalView>
                 <ApprovalPanel
                   documentType={['ProductionRun', 'ProductionRunEdit']}
+                  focusRequestId={searchParams.get('request') ?? undefined}
+                  onFocusHandled={() => navigate({ request: null })}
                   onResubmit={(req: ApprovalRequest) => {
                     setEditProdRun(null);
                     setProdPrefillPayload(req.payload);
