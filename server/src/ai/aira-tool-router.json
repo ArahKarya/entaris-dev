@@ -9080,7 +9080,7 @@
       "group": "Master & Sistem",
       "toolset": "master-data",
       "module": "parties",
-      "desc": "Dashboard mitra aktif non-dummy: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total hutang (sisi hutang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (hutang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.",
+      "desc": "Dashboard mitra. Total dan daftar teratas mencakup SEMUA mitra yang bersaldo, termasuk yang nonaktif dan mitra demo; hanya jumlah mitra (totalCustomers, totalSuppliers) yang menghitung mitra aktif saja. Isi: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total hutang (sisi hutang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (hutang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.",
       "risk": "read",
       "roles": [
         "Admin",

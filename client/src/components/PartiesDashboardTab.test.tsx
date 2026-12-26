@@ -55,3 +55,11 @@ describe('PartiesDashboardTab aging', () => {
     expect(within(panel).getByText(/tidak ada saldo terbuka|no open balance/i)).toBeInTheDocument();
   });
 });
+
+it('prints a total short, with the full amount readable below it (41)', async () => {
+  get.mockResolvedValue({ data: { ...body, summary: { ...body.summary, totalPiutang: 1_606_602_242 } } });
+  renderTab();
+  const card = (await screen.findByText(/^total piutang$/i)).parentElement!;
+  expect(within(card).getByText(/^Rp\s?1,61\s?M$/)).toBeInTheDocument();
+  expect(within(card).getByText(/^Rp\s?1\.606\.602\.242$/)).not.toHaveClass('truncate');
+});

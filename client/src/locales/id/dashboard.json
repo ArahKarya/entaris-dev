@@ -102,8 +102,8 @@
     "allPosted": "Semua jadwal sudah diposting",
     "listLabel": "Jadwal penyusutan yang belum diposting",
     "overdue": "Terlambat",
-    "overdueNotice_one": "{{count}} jadwal bulan lalu belum diposting, total {{amount}}.",
-    "overdueNotice_other": "{{count}} jadwal bulan lalu belum diposting, total {{amount}}."
+    "overdueNotice_one": "{{count}} jadwal dari bulan-bulan sebelumnya belum diposting, total {{amount}}.",
+    "overdueNotice_other": "{{count}} jadwal dari bulan-bulan sebelumnya belum diposting, total {{amount}}."
   },
   "expenseBreakdown": {
     "title": "Beban per Akun",

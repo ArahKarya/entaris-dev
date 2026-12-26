@@ -25,7 +25,7 @@ describe('DepreciationDue', () => {
       thisMonthAmount: 6_964_583, thisMonthEntries: 6, upcoming: [entry('4', '2026-12-01')],
       overdue: { count: 1, amount: 200_000, entries: [entry('4b', '2026-11-01')] },
     });
-    expect(await screen.findByText(/1 jadwal bulan lalu belum diposting/)).toBeInTheDocument();
+    expect(await screen.findByText(/1 jadwal dari bulan-bulan sebelumnya belum diposting/)).toBeInTheDocument();
     expect(screen.getAllByText('Terlambat')).toHaveLength(1);
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringContaining('FA-4b'), expect.stringContaining('FA-4')]);
     expect(screen.getByText('Beban bulan ini (sudah dan belum diposting)')).toBeInTheDocument();
