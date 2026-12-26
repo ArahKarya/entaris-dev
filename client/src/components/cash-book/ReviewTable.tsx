@@ -15,6 +15,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatNumber } from '@/lib/format';
+import type { UnreadableNumber } from '@/components/ui/number-input';
+import type { UnreadableRows } from '@/hooks/useUnreadableRows';
 import { cn } from '@/lib/utils';
 import { MoneyInput } from '@/components/payment-requests/MoneyInput';
 import { AdvanceEmployeeCell } from './AdvanceEmployeeCell';
@@ -57,6 +59,9 @@ interface TableProps {
   onSelect: (id: string, checked: boolean) => void;
   onSelectAll: (checked: boolean) => void;
   onEdit: (id: string, change: RowEdit) => void;
+  /** Amounts that cannot be read, kept by the page (useUnreadableRows). */
+  unreadable: UnreadableRows;
+  onUnreadable: (id: string, number: UnreadableNumber | null) => void;
   ledgerAck: LedgerAckProps;
   advances: AdvanceProps;
   attachments: AttachmentProps;
@@ -72,6 +77,8 @@ interface RowProps {
   onSelect: (id: string, checked: boolean) => void;
   onToggle: (id: string) => void;
   onEdit: (id: string, change: RowEdit) => void;
+  unreadable: UnreadableNumber | undefined;
+  onUnreadable: (id: string, number: UnreadableNumber | null) => void;
   ledgerAck: LedgerAckProps;
   inDraft: number;
   onAssign: AdvanceProps['onAssign'];
@@ -117,7 +124,7 @@ function LedgerDuplicate({ row, canEdit, ledgerAck }: { row: DraftRow; canEdit: 
   );
 }
 
-const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady, selected, expanded, onSelect, onToggle, onEdit, ledgerAck, inDraft, onAssign, files, onOpenFiles }: RowProps) {
+const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady, selected, expanded, onSelect, onToggle, onEdit, unreadable, onUnreadable, ledgerAck, inDraft, onAssign, files, onOpenFiles }: RowProps) {
   const { t } = useTranslation('finance');
   const locked = !!row.journalEntryId;
   const canEdit = editable && !locked;
@@ -135,7 +142,7 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
     row.direction !== side ? (
       <span className="text-muted-foreground" aria-label={t('reviewTable.empty')}>—</span>
     ) : canEdit ? (
-      <MoneyInput aria-label={t('reviewTable.row.amount', { side: t(`reviewTable.side.${side}`), n })} className="min-w-24" value={row.amount} onChange={(v) => v !== null && v > 0 && onEdit(row.id, { amount: v })} />
+      <MoneyInput aria-label={t('reviewTable.row.amount', { side: t(`reviewTable.side.${side}`), n })} className="min-w-24" value={row.amount} onChange={(v) => v !== null && v > 0 && onEdit(row.id, { amount: v })} unreadable={unreadable} onUnreadable={(number) => onUnreadable(row.id, number)} />
     ) : (
       <span className="num font-medium text-foreground">{formatNumber(row.amount, { maxDecimals: 2 })}</span>
     );
@@ -272,7 +279,7 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
   );
 });
 
-export function ReviewTable({ rows, editable, options, optionsReady, selected, allSelected, onSelect, onSelectAll, onEdit, ledgerAck, advances, attachments }: TableProps) {
+export function ReviewTable({ rows, editable, options, optionsReady, selected, allSelected, onSelect, onSelectAll, onEdit, unreadable, onUnreadable, ledgerAck, advances, attachments }: TableProps) {
   const { t } = useTranslation('finance');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const toggle = useCallback((id: string) => {
@@ -319,6 +326,8 @@ export function ReviewTable({ rows, editable, options, optionsReady, selected, a
               onSelect={onSelect}
               onToggle={toggle}
               onEdit={onEdit}
+              unreadable={unreadable[row.id]}
+              onUnreadable={onUnreadable}
               ledgerAck={ledgerAck}
               inDraft={advances.inDraft.get(row.id) ?? 0}
               onAssign={advances.onAssign}

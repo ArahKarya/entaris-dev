@@ -1,7 +1,7 @@
-import { FormNumberInput } from '@/components/ui/number-input';
+import { FormNumberInput, type NumberInputProps } from '@/components/ui/number-input';
 import { cn } from '@/lib/utils';
 
-interface MoneyInputProps {
+interface MoneyInputProps extends Pick<NumberInputProps, 'unreadable' | 'onUnreadable'> {
   id?: string;
   value: number | null;
   onChange: (value: number | null) => void;

@@ -30,6 +30,18 @@ export interface NumberInputProps
   step?: number | string;
   /** False for a year. */
   grouping?: boolean;
+  /**
+   * Called when the text becomes unreadable (or changes while it is), and with null once it is readable. For a field
+   * that can leave the screen while the form stays; see useUnreadableRows.
+   */
+  onUnreadable?(number: UnreadableNumber | null): void;
+  /** What onUnreadable gave before this field left the screen; read when the field is mounted. */
+  unreadable?: UnreadableNumber;
+}
+
+export interface UnreadableNumber {
+  text: string;
+  reading: NumberReading;
 }
 
 interface Draft {
@@ -53,6 +65,12 @@ const comparable = (value: string): string => (value === '' ? '0' : plainNumber(
 
 const isUnreadable = (reading: NumberReading): boolean => reading.status === 'partial' || reading.status === 'error';
 
+/** The decimal keypad of iOS has one mark: that of the phone's region, whatever the language of the app. */
+function isIos(): boolean {
+  const { userAgent, platform, maxTouchPoints } = navigator;
+  return /iPhone|iPad|iPod/.test(userAgent) || (platform === 'MacIntel' && maxTouchPoints > 1);
+}
+
 function howChanged(event: Event): 'typed' | 'backspace' | 'delete' | 'whole' {
   const { inputType, data } = event as InputEvent;
   if (inputType === 'deleteContentBackward') return 'backspace';
@@ -63,11 +81,9 @@ function howChanged(event: Event): 'typed' | 'backspace' | 'delete' | 'whole' {
 }
 
 /** Text field that shows `value` in the marks of the interface language and reads them back. */
-function useNumberText({ value, onChange, min, step, grouping = true }: NumberInputProps) {
+function useNumberText({ value, onChange, min, step, grouping = true, onUnreadable, unreadable: restored }: NumberInputProps) {
   // Subscribes to the language: the marks follow it.
   useTranslation('common');
-  const [draft, setDraft] = React.useState<Draft | null>(null);
-  const [left, setLeft] = React.useState(false);
   const rules: NumberRules = {
     marks: marksFor(),
     maxDecimals: decimalsOf(step),
@@ -76,6 +92,8 @@ function useNumberText({ value, onChange, min, step, grouping = true }: NumberIn
   };
 
   const current = comparable(plainNumber(value));
+  const [draft, setDraft] = React.useState<Draft | null>(() => (restored ? { ...restored, sent: comparable(''), seen: current } : null));
+  const [left, setLeft] = React.useState(restored !== undefined);
   if (draft && current === draft.sent) {
     if (draft.seen !== draft.sent) setDraft({ ...draft, seen: draft.sent });
   } else if (draft && current !== draft.seen) {
@@ -84,6 +102,17 @@ function useNumberText({ value, onChange, min, step, grouping = true }: NumberIn
 
   const text = draft ? draft.text : numberToText(value, rules);
   const reading = draft ? draft.reading : EMPTY;
+
+  const report = React.useRef(onUnreadable);
+  const reported = React.useRef(restored !== undefined);
+  React.useEffect(() => {
+    report.current = onUnreadable;
+  });
+  React.useEffect(() => {
+    const now = isUnreadable(reading);
+    if (now || reported.current) report.current?.(now ? { text, reading } : null);
+    reported.current = now;
+  }, [text, reading]);
 
   const change = (el: HTMLInputElement, event: Event) => {
     const caret = el.selectionStart ?? el.value.length;
@@ -110,14 +139,16 @@ function useNumberText({ value, onChange, min, step, grouping = true }: NumberIn
  * value and stops the save buttons of the form or dialog around it (useSaveGuard).
  */
 export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>((props, forwardedRef) => {
-  const { className, value, onChange, onBlur, onKeyDown, min, max, step, grouping, inputMode = 'decimal', ...rest } = props;
+  const { className, value, onChange, onBlur, onKeyDown, min, max, step, grouping, inputMode = 'decimal', onUnreadable, unreadable: restored, ...rest } = props;
   const { t } = useTranslation('common');
   const errorId = React.useId();
   const ref = React.useRef<HTMLInputElement>(null);
   const caret = React.useRef<number | null>(null);
   React.useImperativeHandle(forwardedRef, () => ref.current as HTMLInputElement);
 
-  const { text, unreadable, problem, maxDecimals, change, leave } = useNumberText({ value, onChange, min, step, grouping });
+  const { text, unreadable, problem, maxDecimals, change, leave } = useNumberText({
+    value, onChange, min, step, grouping, onUnreadable, unreadable: restored,
+  });
   useSaveGuard(ref, unreadable, leave);
 
   // The marks move while typing; put the caret back beside the same digit.
@@ -134,7 +165,8 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
         {...rest}
         ref={ref}
         type="text"
-        inputMode={inputMode}
+        inputMode={inputMode === 'decimal' && maxDecimals !== 0 && isIos() ? 'text' : inputMode}
+        data-unreadable={unreadable || undefined}
         value={text}
         aria-invalid={problem ? true : rest['aria-invalid']}
         aria-describedby={[rest['aria-describedby'], problem ? errorId : ''].filter(Boolean).join(' ') || undefined}

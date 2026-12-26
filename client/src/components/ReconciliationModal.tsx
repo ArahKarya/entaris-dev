@@ -12,6 +12,7 @@ import { Field, DateInput } from '@/components/shared';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
 import { useCashAccounts } from '@/hooks/useCashAccounts';
+import { useRowKeys } from '@/hooks/useRowKeys';
 
 interface StatementItem {
   statementAmount: string;
@@ -32,6 +33,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const [statementBalance, setStatementBalance] = useState('');
   const [notes, setNotes] = useState('');
   const [statementItems, setStatementItems] = useState<StatementItem[]>([]);
+  const itemKeys = useRowKeys(statementItems.length);
 
   // Only accounts mapped to Kas & Bank (E2-R19): the server refuses any other with CASH_ACCOUNT_NOT_MAPPED.
   const { data: accounts } = useCashAccounts(isOpen);
@@ -81,6 +83,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
   };
 
   const handleRemoveItem = (index: number) => {
+    itemKeys.splice(index, 1);
     setStatementItems(statementItems.filter((_, i) => i !== index));
   };
 
@@ -158,7 +161,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
         {statementItems.length > 0 && (
           <ul className="space-y-3">
             {statementItems.map((item, idx) => (
-              <li key={idx} className="grid grid-cols-1 gap-2 rounded-lg border border-border p-3 sm:grid-cols-[9rem_1fr_9rem_auto] sm:items-center sm:border-0 sm:p-0">
+              <li key={itemKeys.keyOf(idx)} className="grid grid-cols-1 gap-2 rounded-lg border border-border p-3 sm:grid-cols-[9rem_1fr_9rem_auto] sm:items-center sm:border-0 sm:p-0">
                 <Field label={t('reconciliationModal.items.date', { n: idx + 1 })} hideLabel>
                   <DateInput value={item.statementDate} onChange={(v) => handleItemChange(idx, 'statementDate', v)} />
                 </Field>

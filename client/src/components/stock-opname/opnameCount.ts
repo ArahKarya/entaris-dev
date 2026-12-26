@@ -31,6 +31,11 @@ export function parseCount(value: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Names of the items whose count cannot be read, or null when there are none. Saving would drop those counts. */
+export function unreadableItems(rows: SystemStockRow[], unreadable: Readonly<Record<string, unknown>>): string | null {
+  return rows.filter((r) => r.itemId in unreadable).map((r) => r.name).join(', ') || null;
+}
+
 /** Only the lines the user filled in, each with the system stock the form showed (expectedSystemStock). */
 export function buildSubmitLines(rows: SystemStockRow[], counts: Record<string, string>) {
   return rows.flatMap((row) => {

@@ -38,7 +38,7 @@ function renderRows(rows: DraftRow[], advances: Partial<AdvanceProps> = {}, edit
   wrap(
     <ReviewTable
       rows={rows} editable={editable} options={[]} optionsReady selected={new Set()} allSelected={false}
-      onSelect={vi.fn()} onSelectAll={vi.fn()} onEdit={onEdit} ledgerAck={{ onAck: null, busyId: null }}
+      onSelect={vi.fn()} onSelectAll={vi.fn()} onEdit={onEdit} unreadable={{}} onUnreadable={vi.fn()} ledgerAck={{ onAck: null, busyId: null }}
       attachments={{ counts: new Map(), onOpen: vi.fn() }}
       advances={{ inDraft: new Map(), onAssign: null, ...advances }}
     />,

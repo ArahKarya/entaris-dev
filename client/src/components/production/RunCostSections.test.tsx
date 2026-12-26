@@ -20,6 +20,7 @@ function renderSection(standards: CostStandard[], rows: CostLine[]) {
       usedStandardIds={new Set(rows.map((c) => c.standardId).filter(Boolean))}
       onAdd={vi.fn()}
       onRemove={vi.fn()}
+      rowKey={(idx) => idx}
       onUpdate={vi.fn()}
       onPickStandard={vi.fn()}
       computeTotal={() => 0}

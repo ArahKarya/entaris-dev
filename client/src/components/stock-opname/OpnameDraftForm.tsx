@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
+import { useUnreadableRows } from '@/hooks/useUnreadableRows';
 import api from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
@@ -17,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { EmptyState, Field, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
 import { OpnameCountSheet } from './OpnameCountSheet';
 import { ViaAiraLabel } from './ViaAiraLabel';
-import { qty, type SystemStockRow } from './opnameCount';
+import { qty, unreadableItems, type SystemStockRow } from './opnameCount';
 import {
   askRecount, draftPatch, dayOf, keepUnsavedCount, mergeDraft, needsChoice, openDraft, standingCount, typeCount, type DraftState, type OpnameDraft,
 } from './opnameDraftCount';
@@ -67,6 +68,7 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
   const [state, setState] = useState<DraftState>(() => openDraft(initial));
   const [busy, setBusy] = useState<Busy>(null);
   const [onlyChanged, setOnlyChanged] = useState(false);
+  const { unreadable, report } = useUnreadableRows();
   const { draft, lines, entries, date, notes, conflicts } = state;
   const editable = draft.status === 'Draft' && canEdit;
   const validDate = ISO_DATE.test(date);
@@ -118,6 +120,11 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
 
   /** Saves what changed; the version that holds it, or null when it was refused. */
   const save = async (): Promise<number | null> => {
+    const names = unreadableItems(rows, unreadable);
+    if (names) {
+      toast.error(t('stockOpnameCountForm.toast.unreadable', { names }));
+      return null;
+    }
     const patch = draftPatch(state);
     if (!patch) return draft.versi;
     try {
@@ -289,6 +296,8 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
           rows={rows}
           counts={counts}
           onChange={(itemId, value) => setState((prev) => typeCount(prev, itemId, value, stockOf.get(itemId)!))}
+          unreadable={unreadable}
+          onUnreadable={report}
           isMarked={(itemId) => undecided.has(itemId) || conflicts.includes(itemId)}
           note={note}
           readOnly={!editable}

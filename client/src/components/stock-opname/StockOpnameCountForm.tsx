@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { EmptyState, Field, LoadingState, PageHeader } from '@/components/shared';
 import { WarehouseSelectField } from '@/components/overlays/WarehouseSelectField';
+import { useUnreadableRows } from '@/hooks/useUnreadableRows';
 import { todayLocal } from '@/lib/date';
 import { OpnameCountSheet } from './OpnameCountSheet';
 import {
@@ -21,6 +22,7 @@ import {
   buildSubmitLines,
   findStaleLines,
   qty,
+  unreadableItems,
   type StaleLine,
   type SystemStockRow,
 } from './opnameCount';
@@ -53,6 +55,7 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
   const [warehouseId, setWarehouseId] = useState('');
   const [notes, setNotes] = useState('');
   const [actualStocks, setActualStocks] = useState<Record<string, string>>({});
+  const { unreadable, report, clear: clearUnreadable } = useUnreadableRows();
   // Lines whose system stock moved since the user saw it (reload before submit, or a 409).
   const [staleLines, setStaleLines] = useState<Record<string, StaleLine>>({});
   const [busy, setBusy] = useState<'submit' | 'draft' | null>(null);
@@ -98,7 +101,9 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
 
   /** Whether there is anything to send; says what is missing. */
   const isReady = (): boolean => {
+    const names = unreadableItems(rows, unreadable);
     if (!warehouseId) toast.error(t('stockOpnameCountForm.toast.warehouseRequired'));
+    else if (names) toast.error(t('stockOpnameCountForm.toast.unreadable', { names }));
     else if (buildSubmitLines(rows, actualStocks).length === 0) toast.error(t('stockOpnameCountForm.toast.noItems'));
     else return true;
     return false;
@@ -163,6 +168,7 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
   const resetCounts = () => {
     setActualStocks({});
     setStaleLines({});
+    clearUnreadable();
   };
 
   return (
@@ -233,9 +239,12 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
         />
       ) : (
         <OpnameCountSheet
+          key={warehouseId}
           rows={rows}
           counts={actualStocks}
           onChange={handleActualChange}
+          unreadable={unreadable}
+          onUnreadable={report}
           isMarked={(itemId) => itemId in staleLines}
           note={({ itemId }) => staleLines[itemId] && (
             <p role="alert" className="text-xs text-warning-text">

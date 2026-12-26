@@ -221,3 +221,48 @@ describe('stock count drafts', () => {
     expect((await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([]);
   });
 });
+
+describe('stock count drafts: a count that cannot be read (2)', () => {
+  const stillThere = async () => {
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(posts()).toHaveLength(0);
+    expect(stored!.lines).toContainEqual(expect.objectContaining({ itemId: 'gkp', actualStock: 9990 }));
+  };
+
+  it('a saved count is not deleted when the search hides the item', async () => {
+    openDraft();
+    await type('Gabah Kering Panen', '1.190.5');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Beras' } });
+    await type('Beras', '490');
+    press('Simpan Draf');
+    press('Posting');
+    await stillThere();
+    expect(await cell('Gabah Kering Panen')).toHaveValue('1.190.5');
+  });
+
+  it('keeps the row next to the changed items', async () => {
+    stock = { gkp: 10000, brs: 480 };
+    openDraft({ lines: [{ itemId: 'gkp', actualStock: 9990, expectedSystemStock: 10000 }, { itemId: 'brs', actualStock: 490, expectedSystemStock: 500 }] });
+    await type('Gabah Kering Panen', '1.190.5');
+    press('Tampilkan baris itu saja');
+    expect(await cell('Gabah Kering Panen')).toHaveValue('1.190.5');
+  });
+
+  it.each([['id', /Gabah Kering Panen tidak terbaca/], ['en', /Gabah Kering Panen cannot be read/]])(
+    '"the count still holds" on another item does not save it either, after the date changed (%s)',
+    async (language, message) => {
+      await i18n.changeLanguage(language);
+      stock = { gkp: 10000, brs: 480 };
+      openDraft({ lines: [{ itemId: 'gkp', actualStock: 9990, expectedSystemStock: 10000 }, { itemId: 'brs', actualStock: 490, expectedSystemStock: 500 }] });
+      const keep = language === 'id' ? 'Hitungan Beras tetap benar' : 'Count of Beras is still right';
+      await screen.findByRole('button', { name: keep });
+      fireEvent.change(document.querySelector('input[type="date"]')!, { target: { value: '2626-03-30' } });
+      await screen.findByRole('button', { name: keep });
+      fireEvent.change(screen.getByLabelText(/Gabah Kering Panen/, { selector: 'input' }), { target: { value: language === 'id' ? '1.190.5' : '1,190,5' } });
+      press(keep);
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(message)));
+      await stillThere();
+    },
+  );
+});

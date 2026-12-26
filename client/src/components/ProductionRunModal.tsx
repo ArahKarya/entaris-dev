@@ -37,6 +37,7 @@ import {
 import { todayLocal } from '@/lib/date';
 import { toKg } from '@/lib/massUnits';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { useRowKeys } from '@/hooks/useRowKeys';
 import { subKey } from '@/lib/idempotency';
 
 interface Props {
@@ -89,6 +90,10 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   const [manpowerCount, setManpowerCount] = useState('');
   const [runMachines, setRunMachines] = useState<MachineLine[]>([]);
   const [downtimes, setDowntimes] = useState<DowntimeLine[]>([]);
+  const inputKeys = useRowKeys(inputs.length);
+  const outputKeys = useRowKeys(outputs.length);
+  const costKeys = useRowKeys(costs.length);
+  const downtimeKeys = useRowKeys(downtimes.length);
   const isAdmin = cap('inventory.negative_stock');
   // Cost lines without a master standard (E6-R6); the server checks it again on post and approve.
   const canAdhoc = cap('production.cost_adhoc');
@@ -350,6 +355,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
       } else {
         toast.success(t('productionRunModal.batchSplit', { count: allocations.length }));
       }
+      inputKeys.splice(idx, 1, newRows.length);
       setInputs(prev => [...prev.slice(0, idx), ...newRows, ...prev.slice(idx + 1)]);
     } catch {
       toast.error(t('productionRunModal.batchLoadFailed'));
@@ -357,9 +363,15 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   };
 
   const addInput = () => setInputs(prev => [...prev, { itemId: '', quantity: '', sourceMovementId: '' }]);
-  const removeInput = (idx: number) => setInputs(prev => prev.filter((_, i) => i !== idx));
+  const removeInput = (idx: number) => {
+    inputKeys.splice(idx, 1);
+    setInputs(prev => prev.filter((_, i) => i !== idx));
+  };
   const addOutput = () => setOutputs(prev => [...prev, { itemId: '', quantity: '', unitPrice: '', isByProduct: false }]);
-  const removeOutput = (idx: number) => setOutputs(prev => prev.filter((_, i) => i !== idx));
+  const removeOutput = (idx: number) => {
+    outputKeys.splice(idx, 1);
+    setOutputs(prev => prev.filter((_, i) => i !== idx));
+  };
 
   // New machine rows default to the shift window; staff edit only when a machine ran a different span.
   const addMachine = () => setRunMachines(prev => [
@@ -371,7 +383,10 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
     setRunMachines(prev => prev.map((row, i) => i === idx ? { ...row, ...patch } : row));
 
   const addDowntime = () => setDowntimes(prev => [...prev, { machineId: '', category: 'Breakdown', durationMin: '', reason: '' }]);
-  const removeDowntime = (idx: number) => setDowntimes(prev => prev.filter((_, i) => i !== idx));
+  const removeDowntime = (idx: number) => {
+    downtimeKeys.splice(idx, 1);
+    setDowntimes(prev => prev.filter((_, i) => i !== idx));
+  };
   const updateDowntime = (idx: number, patch: Partial<DowntimeLine>) =>
     setDowntimes(prev => prev.map((row, i) => i === idx ? { ...row, ...patch } : row));
 
@@ -388,7 +403,10 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
       },
     ]);
   };
-  const removeCost = (idx: number) => setCosts(prev => prev.filter((_, i) => i !== idx));
+  const removeCost = (idx: number) => {
+    costKeys.splice(idx, 1);
+    setCosts(prev => prev.filter((_, i) => i !== idx));
+  };
   const updateCost = (idx: number, patch: Partial<CostLine>) => {
     setCosts(prev => prev.map((row, i) => i === idx ? { ...row, ...patch } : row));
   };
@@ -713,6 +731,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               onSplit={(idx) => void splitInputRow(idx)}
               onAdd={addInput}
               onRemove={removeInput}
+              rowKey={inputKeys.keyOf}
             />
 
             <RunOutputsSection
@@ -724,6 +743,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               onUpdate={updateOutput}
               onAdd={addOutput}
               onRemove={removeOutput}
+              rowKey={outputKeys.keyOf}
             />
 
             <RunOeeSection
@@ -752,6 +772,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               downtimes={downtimes}
               onAddDowntime={addDowntime}
               onRemoveDowntime={removeDowntime}
+              downtimeKey={downtimeKeys.keyOf}
               onUpdateDowntime={updateDowntime}
               preview={oeePreview}
             />
@@ -769,6 +790,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               usedStandardIds={new Set(inputCostRows.map((r) => r.c.standardId).filter(Boolean))}
               onAdd={() => addCost('InputSide')}
               onRemove={removeCost}
+              rowKey={costKeys.keyOf}
               onUpdate={updateCost}
               onPickStandard={applyStandardToCost}
               computeTotal={computeCostTotal}
@@ -782,6 +804,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               usedStandardIds={new Set(outputCostRows.map((r) => r.c.standardId).filter(Boolean))}
               onAdd={() => addCost('OutputSide')}
               onRemove={removeCost}
+              rowKey={costKeys.keyOf}
               onUpdate={updateCost}
               onPickStandard={applyStandardToCost}
               computeTotal={computeCostTotal}

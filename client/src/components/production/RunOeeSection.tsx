@@ -1,4 +1,5 @@
 /** Collapsible "Data Produksi & OEE" section of the production run dialog (all optional). */
+import { useRef } from 'react';
 import { Plus, Trash2, ChevronDown, ChevronRight, Gauge } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,6 +39,8 @@ interface RunOeeSectionProps {
   downtimes: DowntimeLine[];
   onAddDowntime: () => void;
   onRemoveDowntime: (idx: number) => void;
+  /** React key of a downtime line (useRowKeys). */
+  downtimeKey: (idx: number) => number;
   onUpdateDowntime: (idx: number, patch: Partial<DowntimeLine>) => void;
   preview: OeePreview | null;
 }
@@ -69,12 +72,19 @@ const pct1 = (v: number | null) => (v != null ? `${v.toFixed(1)}%` : '—');
 export function RunOeeSection(p: RunOeeSectionProps) {
   const { t } = useTranslation('production');
   const { preview } = p;
+  const panel = useRef<HTMLDivElement>(null);
+  /** Closing the panel removes its fields, so it stays open over a number that cannot be read. */
+  const toggle = () => {
+    const unreadable = panel.current?.querySelector<HTMLInputElement>('[data-unreadable]');
+    if (unreadable) unreadable.focus();
+    else p.onToggle();
+  };
   return (
     <section className="overflow-hidden rounded-lg border border-border">
       <h3>
         <button
           type="button"
-          onClick={p.onToggle}
+          onClick={toggle}
           aria-expanded={p.open}
           aria-controls="run-oee-panel"
           className="flex min-h-11 w-full items-center justify-between bg-info-subtle/60 px-4 py-2.5 text-left transition-colors hover:bg-info-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
@@ -87,7 +97,7 @@ export function RunOeeSection(p: RunOeeSectionProps) {
         </button>
       </h3>
       {p.open && (
-        <div id="run-oee-panel" className="space-y-4 p-4">
+        <div ref={panel} id="run-oee-panel" className="space-y-4 p-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('runOeeSection.shiftStart')}>
               <Input type="datetime-local" value={p.plannedStart} onChange={(e) => p.onPlannedStart(e.target.value)} />
@@ -208,7 +218,7 @@ export function RunOeeSection(p: RunOeeSectionProps) {
             ) : (
               <ul className="space-y-2">
                 {p.downtimes.map((d, idx) => (
-                  <li key={idx} className={`${rowClass} grid gap-2 sm:grid-cols-2`}>
+                  <li key={p.downtimeKey(idx)} className={`${rowClass} grid gap-2 sm:grid-cols-2`}>
                     <Select value={d.machineId || NONE} onValueChange={(v) => p.onUpdateDowntime(idx, { machineId: v === NONE ? '' : v })}>
                       <SelectTrigger aria-label={t('runOeeSection.downtimeMachineAria', { n: idx + 1 })}>
                         <SelectValue />
@@ -235,8 +245,8 @@ export function RunOeeSection(p: RunOeeSectionProps) {
                         ))}
                       </SelectContent>
                     </Select>
-                    <div className="flex items-center gap-2">
-                      <NumberInput min="0" step="0.01" value={d.durationMin} onChange={(e) => p.onUpdateDowntime(idx, { durationMin: e.target.value })} placeholder={t('runOeeSection.duration')} aria-label={t('runOeeSection.durationAria', { n: idx + 1 })} className="h-10 text-right tabular-nums" />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <NumberInput min="0" step="0.01" value={d.durationMin} onChange={(e) => p.onUpdateDowntime(idx, { durationMin: e.target.value })} placeholder={t('runOeeSection.duration')} aria-label={t('runOeeSection.durationAria', { n: idx + 1 })} className="h-10 w-0 min-w-24 flex-1 text-right tabular-nums" />
                       <span className="text-xs text-muted-foreground">{t('runOeeSection.minutes')}</span>
                     </div>
                     <div className="flex items-center gap-2">

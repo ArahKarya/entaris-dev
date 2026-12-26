@@ -259,3 +259,36 @@ describe('saving while a number cannot be read', () => {
     expect(save).toHaveBeenCalledOnce();
   });
 });
+
+describe('keypad of the phone', () => {
+  const on = (userAgent: string, platform = '', maxTouchPoints = 0) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: maxTouchPoints });
+  };
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(navigator, 'maxTouchPoints');
+  });
+  const mode = (step?: string) => {
+    const { unmount } = render(<NumberInput aria-label="Jumlah" value="" step={step} inputMode="decimal" />);
+    const found = field().inputMode;
+    unmount();
+    return found;
+  };
+
+  // The decimal keypad of iOS has only the mark of the phone's region.
+  it.each([['iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 'iPhone', 5], ['iPad', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'MacIntel', 5]])(
+    'on an %s a field with decimals gets the keyboard with both marks', (_name, agent, platform, touch) => {
+      on(agent, platform, touch);
+      expect(mode('0.01')).toBe('text');
+      expect(mode()).toBe('text');
+      expect(mode('1')).toBe('decimal');
+    });
+
+  it.each([['Android', 'Mozilla/5.0 (Linux; Android 15)', 'Linux armv8l', 5], ['Mac', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'MacIntel', 0]])(
+    'on %s the number keypad stays', (_name, agent, platform, touch) => {
+      on(agent, platform, touch);
+      expect(mode('0.01')).toBe('decimal');
+    });
+});

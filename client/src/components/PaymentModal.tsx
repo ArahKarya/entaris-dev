@@ -23,6 +23,7 @@ import { RefundLimit } from './payments/RefundLimit';
 import { useRefundable } from '@/hooks/useRefundable';
 import { canRefundDepositCash } from './deposit-settle/access';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { useRowKeys } from '@/hooks/useRowKeys';
 import {
   allocationPayload, fifoAllocations, invalidAllocationIds, overpaymentMode, summarizeAllocation, ALLOCATION_TOLERANCE,
   type AllocationLines, type OpenInvoiceRow,
@@ -58,6 +59,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   const [splits, setSplits] = useState<Array<{ accountId: string; amount: number | ''; notes: string }>>([
     { accountId: '', amount: '', notes: '' },
   ]);
+  const splitKeys = useRowKeys(splits.length);
   const [referenceNo, setReferenceNo] = useState('');
   const [notes, setNotes] = useState('');
   const [refundSourcePaymentId, setRefundSourcePaymentId] = useState<string>('');
@@ -374,7 +376,9 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
     ]);
   };
   const removeSplit = (idx: number) => {
-    setSplits((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev));
+    if (splits.length <= 1) return;
+    splitKeys.splice(idx, 1);
+    setSplits((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const isReceive = paymentType === 'Receive';
@@ -633,7 +637,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
             const n = idx + 1;
             return (
               <div
-                key={idx}
+                key={splitKeys.keyOf(idx)}
                 role="group"
                 aria-label={t('paymentModal.split.row', { n })}
                 className="grid grid-cols-1 items-start gap-2 rounded-md border border-border p-2 sm:grid-cols-12 sm:border-0 sm:p-0"

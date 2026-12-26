@@ -23,6 +23,8 @@ interface CostSectionProps {
   usedStandardIds: Set<string>;
   onAdd: () => void;
   onRemove: (idx: number) => void;
+  /** React key of a line (useRowKeys). */
+  rowKey: (idx: number) => number;
   onUpdate: (idx: number, patch: Partial<CostLine>) => void;
   onPickStandard: (idx: number, standardId: string) => void;
   computeTotal: (c: CostLine) => number;
@@ -31,7 +33,7 @@ interface CostSectionProps {
 }
 
 export function RunCostSection({
-  title, hint, rows, standards, usedStandardIds, onAdd, onRemove, onUpdate, onPickStandard, computeTotal, canAdhoc,
+  title, hint, rows, standards, usedStandardIds, onAdd, onRemove, rowKey, onUpdate, onPickStandard, computeTotal, canAdhoc,
 }: CostSectionProps) {
   const { t } = useTranslation('production');
   const sectionTotal = rows.reduce((s, { c }) => s + computeTotal(c), 0);
@@ -59,7 +61,7 @@ export function RunCostSection({
             // one is ad hoc and editable only with production.cost_adhoc (a stored one can be removed).
             const locked = !!c.standardId || !canAdhoc;
             return (
-              <div key={idx} className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
+              <div key={rowKey(idx)} className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
                   <div className="col-span-2 min-w-0 sm:col-span-1">
                     <Select value={c.standardId || (canAdhoc ? NONE : '')} onValueChange={(v) => onPickStandard(idx, v === NONE ? '' : v)}>
