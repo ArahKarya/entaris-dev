@@ -3,6 +3,7 @@
 import { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { assertBillNotPosted, isBillLinked, sameAmount, sameDay } from './gaBillGuard';
+import { removeVehicleOdometerReading } from './gaVehicleOdometer';
 import { lockServiceLog } from './gaVehicleServiceJournal';
 
 type Tx = Prisma.TransactionClient;
@@ -42,10 +43,12 @@ export async function updateServiceLogInTx(tx: Tx, id: string, input: ServiceLog
     deskripsi: input.deskripsi,
     biaya: input.biaya,
   };
-  return tx.gaVehicleServiceLog.update({
+  const updated = await tx.gaVehicleServiceLog.update({
     where: { id },
     data: { ...postedValues, odometer: input.odometer, jenisService: input.jenisService, bengkel: input.bengkel },
   });
+  if (updated.odometer !== log.odometer) await removeVehicleOdometerReading(tx, log.assetId, log.odometer);
+  return updated;
 }
 
 export async function deleteServiceLogInTx(tx: Tx, id: string): Promise<void> {
@@ -53,4 +56,5 @@ export async function deleteServiceLogInTx(tx: Tx, id: string): Promise<void> {
   await assertBillNotPosted(tx, log, (number) =>
     `Service log ini sudah diposting (${number}). Batalkan dulu tagihannya lewat Pengajuan Pembayaran → Tagihan EAM sebelum menghapus.`);
   await tx.gaVehicleServiceLog.delete({ where: { id } });
+  await removeVehicleOdometerReading(tx, log.assetId, log.odometer);
 }

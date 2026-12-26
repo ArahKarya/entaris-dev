@@ -6,6 +6,7 @@ import {
   classifyServiceCost,
   daysUntil,
   dueStateOf,
+  inspectionDueState,
   filterServiceLogs,
   numOrNull,
   taxCost,
@@ -23,6 +24,11 @@ describe('dueStateOf / daysUntil', () => {
     expect(dueStateOf('2026-10-04', true, TODAY)).toBe('dueSoon');
     expect(dueStateOf('2026-11-03', true, TODAY)).toBe('dueSoon');
     expect(dueStateOf('2026-11-04', true, TODAY)).toBe('ok');
+  });
+  it('calls an inspection due soon only in its last 7 days (14.70)', () => {
+    expect(inspectionDueState('2026-10-12', TODAY)).toBe('ok');
+    expect(inspectionDueState('2026-10-11', TODAY)).toBe('dueSoon');
+    expect(inspectionDueState('2026-10-03', TODAY)).toBe('overdue');
   });
   it('has no state for inactive records or missing dates', () => {
     expect(dueStateOf('2026-01-01', false, TODAY)).toBeNull();

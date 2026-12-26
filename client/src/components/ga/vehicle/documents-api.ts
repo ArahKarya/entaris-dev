@@ -9,14 +9,28 @@ import { tEam } from '../eam-i18n';
 /**
  * Upload a supporting scan (STNK/KIR/polis) for a tax or insurance record:
  * (1) create a GaDocument of the given type, (2) upload the file as version 1.
- * Returns the document id; the caller PATCHes it onto the record.
+ * Returns the document id; the caller PATCHes it onto the record. `created` keeps the id of a document whose
+ * file did not arrive, so that a retry uploads to it instead of creating a second one (14.67).
  */
 export async function uploadSupportingDocument(opts: {
   file: File;
   title: string;
   typeCode: string;
   assetId: string;
+  created: { current: string | null };
 }): Promise<string> {
+  const documentId = opts.created.current ?? (await createSupportingDocument(opts));
+  opts.created.current = documentId;
+
+  const fd = new FormData();
+  fd.append('file', opts.file);
+  await api.post(`/ga/documents/${documentId}/versions`, fd, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return documentId;
+}
+
+async function createSupportingDocument(opts: { title: string; typeCode: string; assetId: string }): Promise<string> {
   const typesRes = await api.get<Array<{ id: string; code: string }>>('/ga/master/document-types');
   const docType = typesRes.data.find((t) => t.code === opts.typeCode);
   if (!docType) throw new Error(tEam('vehicle.docsApi.typeNotFound', { code: opts.typeCode }));
@@ -27,14 +41,7 @@ export async function uploadSupportingDocument(opts: {
     assetId: opts.assetId,
     status: 'ACTIVE',
   });
-  const documentId = createRes.data.id as string;
-
-  const fd = new FormData();
-  fd.append('file', opts.file);
-  await api.post(`/ga/documents/${documentId}/versions`, fd, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
-  return documentId;
+  return createRes.data.id as string;
 }
 
 /**

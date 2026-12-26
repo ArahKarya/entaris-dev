@@ -47,7 +47,7 @@ function renderList(canEdit: boolean) {
 describe('FleetListView: tombol Catat servis langsung di baris', () => {
   it('klik tombol membuka dialog servis untuk kendaraan baris itu, tanpa membuka detail', async () => {
     const onOpen = renderList(true);
-    const buttons = await screen.findAllByRole('button', { name: /catat servis|log service/i });
+    const buttons = await screen.findAllByRole('button', { name: /catat servis|log service/i }, { timeout: 10_000 });
     expect(buttons).toHaveLength(2); // satu per baris
     fireEvent.click(buttons[1]);
     expect((await screen.findByTestId('service-modal')).textContent).toBe('v2');

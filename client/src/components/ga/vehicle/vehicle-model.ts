@@ -71,6 +71,8 @@ export const vehicleTitle = (v: { noPlat?: string | null; code: string }): strin
 // Due state for per-record tables
 
 export const DUE_SOON_DAYS = 30;
+/** Inspections come round every few weeks, so only the last week is "soon" (same as the server list). */
+export const INSPECTION_SOON_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function startOfDay(d: Date): Date {
@@ -83,13 +85,19 @@ function startOfDay(d: Date): Date {
  * Inactive records (paid off, cancelled) have no due state.
  */
 export function dueStateOf(date: string | Date | null | undefined, active = true, today: Date = new Date()): DueState | null {
-  if (!active) return null;
+  return active ? dueStateWithin(date, DUE_SOON_DAYS, today) : null;
+}
+
+export const inspectionDueState = (date: string | Date | null | undefined, today: Date = new Date()): DueState | null =>
+  dueStateWithin(date, INSPECTION_SOON_DAYS, today);
+
+function dueStateWithin(date: string | Date | null | undefined, soonDays: number, today: Date): DueState | null {
   const raw = typeof date === 'string' ? date.slice(0, 10) : date;
   const d = parseDate(raw ?? null);
   if (!d) return null;
   const days = Math.round((startOfDay(d).getTime() - startOfDay(today).getTime()) / DAY_MS);
   if (days < 0) return 'overdue';
-  if (days <= DUE_SOON_DAYS) return 'dueSoon';
+  if (days <= soonDays) return 'dueSoon';
   return 'ok';
 }
 

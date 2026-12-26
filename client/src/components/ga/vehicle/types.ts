@@ -66,6 +66,8 @@ export interface ServiceRequest {
   odometer?: number | null;
   rejectedReason?: string | null;
   createdAt?: string;
+  /** Created by the approval. */
+  workOrder?: { id: string; code: string; status: string } | null;
 }
 
 export interface TaxRecord {

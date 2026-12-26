@@ -31,7 +31,7 @@ export function FuelSection({ assetId, canEdit }: VehicleContext) {
     mutationFn: (id: string) => api.delete(`/ga/vehicle/assets/${assetId}/fuel-logs/${id}`),
     onSuccess: () => {
       toast.success(t('vehicleSections.fuel.deleted'));
-      invalidate(['fuel']);
+      invalidate(['fuel', 'vehicle']);
     },
     onError: (e) => toast.error(apiError(e, t('vehicleSections.fuel.deleteFailed'))),
   });

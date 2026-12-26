@@ -115,6 +115,7 @@ export default function VehicleReportPDF({ report, company, generatedAt }: Props
   const lastInspectionText = describeLastInspection(t, condition.lastInspection);
   const lastOilText = describeLastOil(t, condition.lastOil);
 
+  const noDocData = compliance.taxes.length === 0 && compliance.insurances.length === 0;
   return (
     <Document title={t('vehicle.docTitle', { code: asset.code })}>
       <Page size="A4" style={S.page}>
@@ -146,11 +147,11 @@ export default function VehicleReportPDF({ report, company, generatedAt }: Props
           </View>
           <View style={S.summaryBox}>
             <Text style={S.summaryLabel}>{t('vehicle.complianceIssues')}</Text>
-            <Text style={[S.summaryValue, { color: compliance.issueCount > 0 ? C.red : C.green }]}>
-              {compliance.issueCount}
+            <Text style={[S.summaryValue, compliance.issueCount > 0 ? { color: C.red } : noDocData ? {} : { color: C.green }]}>
+              {compliance.issueCount === 0 && noDocData ? '—' : compliance.issueCount}
             </Text>
             <Text style={S.summarySub}>
-              {compliance.issueCount > 0 ? t('vehicle.needsFollowUp') : t('vehicle.allDocsOk')}
+              {compliance.issueCount > 0 ? t('vehicle.needsFollowUp') : noDocData ? t('vehicle.noDocData') : t('vehicle.allDocsOk')}
             </Text>
           </View>
         </View>

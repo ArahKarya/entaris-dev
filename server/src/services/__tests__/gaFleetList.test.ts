@@ -96,6 +96,14 @@ describe('buildFleetRows', () => {
     expect(b!.due.inspection).toEqual({ dueDate: d('2026-10-10').toISOString(), state: 'dueSoon' });
   });
 
+  it('an inspection is due soon only in its last 7 days (14.70)', () => {
+    const state = (due: string) =>
+      buildFleetRows(sources({ assets: [asset({ id: 'x' })], inspections: [{ assetId: 'x', nextDueDate: d(due) }] }), bounds)[0]!.due.inspection.state;
+    expect(state('2026-10-11')).toBe('dueSoon');
+    expect(state('2026-10-12')).toBe('ok');
+    expect(state('2026-10-03')).toBe('overdue');
+  });
+
   it('flags the worst state and its date as attention / nextDueDate', () => {
     expect(a!.attention).toBe('overdue');
     expect(a!.nextDueDate).toBe(d('2026-09-20').toISOString());

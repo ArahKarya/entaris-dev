@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { ComboboxField } from '@/components/overlays/ComboboxField';
+import { ConfirmDialog } from '@/components/shared';
 import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import {
@@ -144,12 +145,15 @@ export function InspectionModal({ assetId, onClose, onSaved }: Props) {
     setPhotos((prev) => ({ ...prev, [category]: { file: f, preview: URL.createObjectURL(f) } }));
   };
 
+  const [askIncomplete, setAskIncomplete] = useState(false);
+  const submit = () => (filledCount < allItems.length ? setAskIncomplete(true) : mut.mutate());
+
   const result = INSPECTION_RESULT_META[overallResult]!;
 
   return (
     <ModalShell title={t('fleet.inspectionModal.title')} icon={ClipboardCheck} onClose={onClose} wide>
       <ModalForm
-        onSubmit={() => mut.mutate()}
+        onSubmit={submit}
         onCancel={onClose}
         submitting={mut.isPending}
         submitDisabled={!tanggal || filledCount === 0}
@@ -300,6 +304,15 @@ export function InspectionModal({ assetId, onClose, onSaved }: Props) {
         </div>
         <TextAreaField label={t('fleet.field.notes')} value={notes} onChange={setNotes} />
       </ModalForm>
+      <ConfirmDialog
+        open={askIncomplete}
+        onOpenChange={setAskIncomplete}
+        title={t('fleet.inspectionModal.incompleteTitle')}
+        description={t('fleet.inspectionModal.incompleteText', { filled: filledCount, total: allItems.length })}
+        confirmLabel={t('fleet.inspectionModal.saveIncomplete')}
+        cancelLabel={t('fleet.inspectionModal.continueChecking')}
+        onConfirm={() => mut.mutate()}
+      />
     </ModalShell>
   );
 }

@@ -160,6 +160,11 @@ export default function InspectionDetailPDF({
     });
   }
 
+  const pointCount = knownKeys.size;
+  const filledCount = Object.keys(checklist).length;
+  // Old checklists have other points, so a total would be wrong there.
+  const isPartial = legacyKeys.length === 0 && filledCount < pointCount;
+
   const catLabel = (key: string) => categories.find((c) => c.key === key)?.label ?? key;
   const photosByCategory = photos.reduce<Record<string, InspectionPdfPhoto[]>>((acc, p) => {
     (acc[p.category] ||= []).push(p);
@@ -230,7 +235,10 @@ export default function InspectionDetailPDF({
         </View>
 
         {/* Checklist per kategori */}
-        <Text style={S.sectionTitle}>{t('inspection.checklist')}</Text>
+        <Text style={S.sectionTitle}>
+          {t('inspection.checklist')}
+          {isPartial ? ` (${t('inspection.checked', { filled: filledCount, total: pointCount })})` : ''}
+        </Text>
         <View style={S.tableHeader}>
           <Text style={[S.tableHeaderText, S.colItem]}>{t('inspection.checkItem')}</Text>
           <Text style={[S.tableHeaderText, S.colStatus]}>{t('inspection.statusUpper')}</Text>

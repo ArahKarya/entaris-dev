@@ -83,6 +83,8 @@ export interface UnifiedRow {
   nominal: number | null;
   createdAt: string;
   tindakLanjut: string | null;
+  /** Work order the approval of a service request created. */
+  workOrder: { id: string; code: string } | null;
 }
 
 export function apiErrorMessage(err: unknown, fallback: string): string {

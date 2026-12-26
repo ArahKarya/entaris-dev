@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { assertBillNotPosted, assertTaxNotPaidManually, isBillLinked, sameAmount, sameDay } from './gaBillGuard';
 import { lockVehicleTax } from './gaFinance';
+import { assertTaxNotRepeated } from './gaVehicleTaxDuplicate';
 
 type Tx = Prisma.TransactionClient;
 type TaxRow = Prisma.GaVehicleTaxGetPayload<object>;
@@ -17,6 +18,7 @@ export interface VehicleTaxEdit {
   status?: TaxRow['status'];
   documentId?: string | null;
   notes?: string | null;
+  confirmDuplicate?: boolean;
 }
 
 async function lockedTax(tx: Tx, id: string): Promise<TaxRow | null> {
@@ -61,6 +63,11 @@ export async function updateVehicleTaxInTx(tx: Tx, id: string, input: VehicleTax
     assertTaxNotPaidManually(tax);
   }
   assertStatusChangeAllowed(tax, input.status);
+  const type = input.type ?? tax.type;
+  const periodYear = input.periodYear ?? tax.periodYear;
+  if (type !== tax.type || periodYear !== tax.periodYear) {
+    await assertTaxNotRepeated(tx, { assetId: tax.assetId, type, periodYear, confirmed: input.confirmDuplicate, exceptTaxId: id });
+  }
 
   const postedValues: Prisma.GaVehicleTaxUpdateInput = settled ? {} : {
     type: input.type,

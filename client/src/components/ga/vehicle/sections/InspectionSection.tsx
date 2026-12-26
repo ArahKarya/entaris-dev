@@ -22,7 +22,7 @@ import { InspectionModal } from '../modals/InspectionModal';
 import type { Inspection, VehicleContext } from '../types';
 import { FLUSH_TABLE } from '../ui-classes';
 import { fetchInspectionCategories, useInspectionCategories, useInvalidateVehicle, vehicleKeys } from '../vehicle-queries';
-import { apiError, daysUntil, dueStateOf } from '../vehicle-model';
+import { apiError, daysUntil, inspectionDueState } from '../vehicle-model';
 import { DetailItem, DueDateCell, DueMarker, ToneBadge, UnitHeader } from '../vehicle-ui';
 import { useTranslation } from 'react-i18next';
 
@@ -33,6 +33,21 @@ interface InspectionSectionProps extends VehicleContext {
 function ResultBadge({ result }: { result: string }) {
   const m = INSPECTION_RESULT_META[result];
   return m ? <ToneBadge label={m.label} tone={m.tone} /> : <span>{result}</span>;
+}
+
+/** How many of the checklist points were checked (14.70); old checklists have other points, so no total. */
+function CheckedCount({ checklist }: { checklist: Inspection['checklist'] }) {
+  const { t } = useTranslation('eam');
+  const points = useInspectionCategories().flatMap((c) => c.items.map((i) => i.key));
+  const keys = Object.keys(checklist ?? {});
+  if (keys.some((k) => !points.includes(k))) {
+    return <span className="num text-xs text-muted-foreground">{t('vehicleSections.inspections.checkedLegacy', { filled: keys.length })}</span>;
+  }
+  return (
+    <span className={cn('num whitespace-nowrap text-xs', keys.length < points.length ? 'font-medium text-warning-text' : 'text-muted-foreground')}>
+      {t('vehicleSections.inspections.checked', { filled: keys.length, total: points.length })}
+    </span>
+  );
 }
 
 function InspectionDetailDialog({
@@ -91,6 +106,7 @@ function InspectionDetailDialog({
               <DialogDescription asChild>
                 <div className="flex items-center gap-2">
                   {t('vehicleSections.inspections.resultLabel')} <ResultBadge result={inspection.overallResult} />
+                  <CheckedCount checklist={inspection.checklist} />
                 </div>
               </DialogDescription>
             </DialogHeader>
@@ -101,7 +117,7 @@ function InspectionDetailDialog({
                 <span className="num">{inspection.odometer != null ? `${formatNumber(inspection.odometer)} km` : '—'}</span>
               </DetailItem>
               <DetailItem label={t('vehicleSections.inspections.nextInspection')}>
-                <DueDateCell date={inspection.nextDueDate} state={dueStateOf(inspection.nextDueDate)} />
+                <DueDateCell date={inspection.nextDueDate} state={inspectionDueState(inspection.nextDueDate)} />
               </DetailItem>
             </dl>
             <div className="space-y-3">
@@ -178,7 +194,7 @@ export function InspectionSection({ assetId, canEdit, pdfAsset }: InspectionSect
     mutationFn: (id: string) => api.delete(`/ga/vehicle/assets/${assetId}/inspections/${id}`),
     onSuccess: () => {
       toast.success(t('vehicleSections.inspections.deleted'));
-      invalidate(['inspections']);
+      invalidate(['inspections', 'vehicle']);
     },
     onError: (e) => toast.error(apiError(e, t('vehicleSections.inspections.deleteFailed'))),
   });
@@ -221,7 +237,7 @@ export function InspectionSection({ assetId, canEdit, pdfAsset }: InspectionSect
 
   // Next inspection = nextDueDate of the latest inspection (list is newest first).
   const next = inspections[0]?.nextDueDate ?? null;
-  const nextState = dueStateOf(next);
+  const nextState = inspectionDueState(next);
   const nextDays = daysUntil(next);
 
   const columns = useMemo<ColumnDef<Inspection>[]>(
@@ -239,7 +255,12 @@ export function InspectionSection({ assetId, canEdit, pdfAsset }: InspectionSect
       {
         id: 'result',
         header: t('vehicleSections.inspections.result'),
-        cell: ({ row }) => <ResultBadge result={row.original.overallResult} />,
+        cell: ({ row }) => (
+          <span className="inline-flex flex-col items-start gap-0.5">
+            <ResultBadge result={row.original.overallResult} />
+            <CheckedCount checklist={row.original.checklist} />
+          </span>
+        ),
       },
       {
         id: 'odometer',
@@ -251,7 +272,7 @@ export function InspectionSection({ assetId, canEdit, pdfAsset }: InspectionSect
         id: 'next',
         header: t('vehicleSections.inspections.next'),
         meta: { hideBelow: 'sm' },
-        cell: ({ row }) => <DueDateCell date={row.original.nextDueDate} state={dueStateOf(row.original.nextDueDate)} />,
+        cell: ({ row }) => <DueDateCell date={row.original.nextDueDate} state={inspectionDueState(row.original.nextDueDate)} />,
       },
       {
         id: 'photos',
@@ -352,7 +373,7 @@ export function InspectionSection({ assetId, canEdit, pdfAsset }: InspectionSect
           onClose={() => setShowModal(false)}
           onSaved={() => {
             setShowModal(false);
-            invalidate(['inspections']);
+            invalidate(['inspections', 'vehicle']);
           }}
         />
       )}

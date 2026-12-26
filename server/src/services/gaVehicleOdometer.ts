@@ -23,3 +23,31 @@ export async function bumpVehicleOdometer(
     data: { odometerTerakhir: reading },
   });
 }
+
+/**
+ * Takes a deleted (or corrected) reading back out of the last odometer (14.71). Only when the stored value is
+ * that reading: it then becomes the highest reading that is left, or the odometer at purchase. A value that
+ * came from elsewhere, such as one typed on the vehicle, stays.
+ */
+export async function removeVehicleOdometerReading(
+  tx: Prisma.TransactionClient,
+  assetId: string,
+  removed: number | null | undefined,
+): Promise<void> {
+  if (removed == null) return;
+  await tx.$queryRaw`SELECT id FROM ga_vehicle_data WHERE asset_id = ${assetId} FOR UPDATE`;
+  const data = await tx.gaVehicleData.findUnique({ where: { assetId }, select: { odometerTerakhir: true, odometerSaatBeli: true } });
+  if (!data || data.odometerTerakhir !== removed) return;
+  const highest = { where: { assetId }, _max: { odometer: true } } as const;
+  const [service, fuel, oil, inspection] = [
+    await tx.gaVehicleServiceLog.aggregate(highest),
+    await tx.gaVehicleFuelLog.aggregate(highest),
+    await tx.gaVehicleOilLog.aggregate(highest),
+    await tx.gaVehicleInspection.aggregate(highest),
+  ];
+  const readings = [service, fuel, oil, inspection].map((r) => r._max.odometer).concat(data.odometerSaatBeli)
+    .filter((r): r is number => r != null);
+  const left = readings.length ? Math.max(...readings) : null;
+  if (left !== null && left >= removed) return;
+  await tx.gaVehicleData.update({ where: { assetId }, data: { odometerTerakhir: left } });
+}

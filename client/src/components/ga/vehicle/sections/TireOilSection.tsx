@@ -84,7 +84,7 @@ export function TireOilSection({ assetId, canEdit, odometer }: TireOilSectionPro
     mutationFn: (id: string) => api.delete(`/ga/vehicle/assets/${assetId}/oil-logs/${id}`),
     onSuccess: () => {
       toast.success(t('vehicleSections.tireOil.oilDeleted'));
-      invalidate(['oil'], { fleet: false });
+      invalidate(['oil', 'vehicle']);
     },
     onError: (e) => toast.error(apiError(e, t('vehicleSections.tireOil.oilDeleteFailed'))),
   });
