@@ -53,6 +53,29 @@ const subtotal = (lines: PlLine[], key: string) => lines.find((l) => l.type === 
 const numbers = (nodes: PlNode[]): string[] => nodes.flatMap((n) => [n.accountNumber ?? n.id, ...numbers(n.children)]);
 
 describe('assembleProfitLoss', () => {
+  it('47: a group subtotal holds the accounts listed with it when their parent is missing', () => {
+    const chart = [...CHART, acc('5.12', 'EXPENSE', null, 'COGS'), acc('6.41', 'EXPENSE', null, 'OPERATING_EXPENSE')];
+    const moves = mv({ '5.11': [188, 0], '5.12': [0, 15], '6.1': [41, 0], '6.41': [2, 0], '6.17': [3, 0] });
+    const r = assembleProfitLoss(chart, moves, RANGE);
+    for (const [key, total] of [['COGS', 173], ['OPERATING_EXPENSE', 43]] as const) {
+      const s = section(r.statement, key)!;
+      expect(s.total).toBe(total);
+      expect(s.accounts.map((a) => a.balance)).toEqual([total]);
+    }
+    // Income tax keeps its own section; the trees AIRA reads add up the same way.
+    expect(section(r.statement, 'INCOME_TAX')!.total).toBe(3);
+    expect(r.expense.filter((a) => a.accountNumber !== '8').map((a) => a.balance)).toEqual([173, 46]);
+    expect(r.totalExpense).toBe(219);
+  });
+
+  it.each([null, '6', '8.2'])('47: the rows add up to the section total with 5.12 under %s', (parent) => {
+    const r = assembleProfitLoss([...CHART, acc('5.12', 'EXPENSE', parent, 'COGS')], mv({ '5.11': [188, 0], '5.12': [0, 15], '6.1': [41, 0] }), RANGE);
+    for (const l of r.statement) {
+      if (l.type === 'section') expect(l.accounts.reduce((sum, a) => sum + a.balance, 0)).toBe(l.total);
+    }
+    expect(section(r.statement, 'COGS')!.accounts.map((a) => a.balance)).toEqual([173]);
+  });
+
   it('acceptance E2-R22: sales 1 bn, COGS 800 m, operating 100 m, income tax 25 m', () => {
     const r = assembleProfitLoss(CHART, mv({
       '4.1': [0, 1000 * JT],

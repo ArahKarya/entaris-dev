@@ -14,6 +14,7 @@
 import { Prisma, type RootType } from '@prisma/client';
 import { accountMovements, type DayRange, type Movement } from '../ledger/ledgerQueries';
 import { resolveReportAttributes, type AttributeAccount, type ReportGroup } from '../coa/reportAttributes';
+import { placeLooseAccounts } from '../coa/accountPlacement';
 import { compareAccountNumber } from '../../utils/accountSort';
 
 type Db = Parameters<typeof accountMovements>[0];
@@ -164,8 +165,9 @@ const toPublic = (n: Draft): PlNode => ({ ...n, balance: n.balance.toNumber(), c
 const sumOf = (nodes: readonly Draft[]) => nodes.reduce((s, n) => s.add(n.balance), ZERO);
 
 /**
- * Account tree of the accounts `inTree` accepts (sorted input): a root is an accepted account whose
- * parent is not accepted, children are accepted children only. A group's balance is its own postings
+ * Account tree of the accounts `inTree` accepts (sorted input): children are accepted children only,
+ * an account whose parent is missing or not accepted stands under the accepted group its number
+ * belongs to (placeLooseAccounts), else it is a root. A group's balance is its own postings
  * plus its children; with `groupDirect` the own postings also show as a 'groupDirect' row (statement
  * sections), without it they fold into the group as the old route did (legacy trees). Zero accounts
  * are dropped, groups kept (the old P/L tree did the same).
@@ -176,7 +178,7 @@ function buildTree(
   own: (a: PlAccount) => Decimal,
   groupDirect: boolean,
 ): Draft[] {
-  const members = accounts.filter(inTree);
+  const members = placeLooseAccounts(accounts.filter(inTree));
   const ids = new Set(members.map((a) => a.id));
   const childrenOf = new Map<string, PlAccount[]>();
   for (const a of members) {

@@ -9,6 +9,7 @@ import { handleRouteError } from '../utils/errors';
 import { systemAccounts } from '../services/systemAccounts';
 import { logger } from '../lib/logger';
 import { compareAccountNumber } from '../utils/accountSort';
+import { placeLooseAccounts } from '../services/coa/accountPlacement';
 import { systemAccountRenumberError } from '../utils/systemAccountGuard';
 import { planCreate, planUpdate } from '../services/coa/accountRules';
 import { resolveReportAttributes, type AttributeAccount } from '../services/coa/reportAttributes';
@@ -72,9 +73,11 @@ router.get('/', async (req, res) => {
     const allAccounts = await withPeriodBalance(await withLocked(withReportAttributes(await prisma.account.findMany())));
     allAccounts.sort((a, b) => compareAccountNumber(a.accountNumber, b.accountNumber));
 
+    // Where a row stands in the tree; the row itself keeps its stored parentId for the edit form.
+    const placedUnder = new Map(placeLooseAccounts(allAccounts).map((acc) => [acc.id, acc.parentId]));
     const buildTree = (accounts: typeof allAccounts, parentId: string | null = null): any[] =>
       accounts
-        .filter((acc) => acc.parentId === parentId)
+        .filter((acc) => placedUnder.get(acc.id) === parentId)
         .map((acc) => ({ ...acc, children: buildTree(accounts, acc.id) }));
 
     return res.json(buildTree(allAccounts));

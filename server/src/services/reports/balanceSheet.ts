@@ -21,6 +21,7 @@ import { Prisma, type RootType } from '@prisma/client';
 import { systemAccounts } from '../systemAccounts';
 import { accountBalancesAsOf, accountMovements, type Movement } from '../ledger/ledgerQueries';
 import { resolveReportAttributes, type ReportGroup } from '../coa/reportAttributes';
+import { placeLooseAccounts } from '../coa/accountPlacement';
 import { compareAccountNumber } from '../../utils/accountSort';
 import { startOfBusinessDay } from '../../utils/businessDate';
 import { fiscalYearOn, fiscalYearRange } from '../../utils/periodGuard';
@@ -415,7 +416,8 @@ export async function computeBalanceSheet(db: Tx, { day }: { day: string }): Pro
     accountMovements(db, thisYear, { accountIds: cpOnly }),
   ]);
 
-  const accounts = chart.filter((a) => BS_ROOTS.has(a.rootType)).sort((a, b) => compareAccountNumber(a.accountNumber, b.accountNumber));
+  // Placed over the whole chart: only an account without any parent moves, so no section total changes.
+  const accounts = placeLooseAccounts(chart).filter((a) => BS_ROOTS.has(a.rootType)).sort((a, b) => compareAccountNumber(a.accountNumber, b.accountNumber));
   const own = new Map<string, Decimal>();
   for (const a of accounts) {
     const b = balances.get(a.id);
