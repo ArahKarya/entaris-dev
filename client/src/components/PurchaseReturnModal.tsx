@@ -33,6 +33,8 @@ import {
 } from '@/components/purchase/purchase-return-lines';
 import { DOCUMENT_PICKER_LIMIT, useDocumentPicker } from '@/hooks/useDocumentPicker';
 import { returnSourceLabel, type ReturnSource } from '@/lib/returnSource';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 export interface PurchaseReturnPrefill {
@@ -63,6 +65,7 @@ const fetchSources = async (kind: ReturnSourceKind, search: string) =>
 export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
   const { t } = useTranslation('purchasing');
   const queryClient = useQueryClient();
+  const questions = useSaveQuestions();
   const [kind, setKind] = useState<ReturnSourceKind>('invoice');
   const [sourceId, setSourceId] = useState('');
   const [date, setDate] = useState(todayLocal());
@@ -267,13 +270,14 @@ export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
             <FooterButton variant="ghost" disabled={mutation.isPending}>{t('purchaseReturnForm.cancel')}</FooterButton>
           </DialogClose>
           <FooterButton
-            onClick={withValidDates(() => mutation.mutate())}
+            onClick={withValidDates(() => questions.ask(unusualDates([{ label: t('purchaseReturnForm.fields.date'), value: date, kind: 'event' }]), () => mutation.mutate()))}
             loading={mutation.isPending}
             disabled={!hasQty || overLimit || dateTooEarly || !!sourceBlocked}
           >
             {mutation.isPending ? t('purchaseReturnForm.saving') : t('purchaseReturnForm.save')}
           </FooterButton>
         </FormDialogFooter>
+        {questions.dialog}
       </DialogContent>
     </Dialog>
   );

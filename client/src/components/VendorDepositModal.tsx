@@ -17,6 +17,8 @@ import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import { todayLocal } from '@/lib/date';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface VendorDepositModalProps {
@@ -39,6 +41,7 @@ const VendorDepositModal: React.FC<VendorDepositModalProps> = ({ isOpen, onClose
   const [isOpeningBalance, setIsOpeningBalance] = useState(false);
 
   const queryClient = useQueryClient();
+  const questions = useSaveQuestions();
   // An opening deposit is dated on the cut-over date; the date field follows it while ticked.
   const cutover = useOpeningCutover(isOpen && isOpeningBalance);
   const entryDate = isOpeningBalance && cutover ? cutover : date;
@@ -100,7 +103,7 @@ const VendorDepositModal: React.FC<VendorDepositModalProps> = ({ isOpen, onClose
   const canSubmit = partyId && numAmount > 0 && (isOpeningBalance || accountId) && !mutation.isPending;
 
   const handleSubmit = () => {
-    mutation.mutate({
+    questions.ask(unusualDates([{ label: t('depositForm.date'), value: entryDate, kind: isOpeningBalance ? 'past' : 'event' }]), () => mutation.mutate({
       date: entryDate,
       partyId,
       amount: numAmount,
@@ -109,7 +112,7 @@ const VendorDepositModal: React.FC<VendorDepositModalProps> = ({ isOpen, onClose
       referenceNo: referenceNo || null,
       notes: notes || null,
       isOpeningBalance,
-    });
+    }));
   };
 
   return (
@@ -248,6 +251,7 @@ const VendorDepositModal: React.FC<VendorDepositModalProps> = ({ isOpen, onClose
           <AttachmentUpload referenceType="payment" referenceId={savedId} />
         </div>
       )}
+      {questions.dialog}
     </FormDialog>
   );
 };
