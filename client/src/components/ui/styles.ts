@@ -30,12 +30,14 @@ export const closeButtonClass =
 /**
  * Last column of a table in <TableScroll stickyEnd>: from sm up it stays in view while the rest scrolls. The row gives the
  * background, so it has to be opaque. The cell lies over the row's focus outline, so it draws that again.
+ * On paper it is an ordinary cell: the whole table shows there, and a sticky one would cover amounts.
  */
 export const stickyEndCell = [
   'sm:sticky sm:right-0',
   'sm:before:pointer-events-none sm:before:absolute sm:before:inset-y-0 sm:before:-left-4 sm:before:w-4',
   'sm:group-data-[more=end]/scroll:before:bg-gradient-to-l sm:group-data-[more=both]/scroll:before:bg-gradient-to-l',
   'before:from-black/15 before:to-transparent dark:before:from-black/60',
+  'print:static print:before:hidden',
 ].join(' ');
 
 export const stickyEndBodyCell = [

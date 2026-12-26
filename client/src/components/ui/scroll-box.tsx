@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { useScrollEdges } from '@/hooks/useScrollEdges';
 import { cn } from '@/lib/utils';
 
-const EDGE = 'pointer-events-none absolute inset-y-0 rounded-[inherit] z-[calc(var(--z-sticky)+1)] w-4 from-black/15 to-transparent dark:from-black/60';
+// Not on paper: the print styles open the scroll area, so nothing is hidden there.
+const EDGE = 'print:hidden pointer-events-none absolute inset-y-0 rounded-[inherit] z-[calc(var(--z-sticky)+1)] w-4 from-black/15 to-transparent dark:from-black/60';
 
 interface TableScrollProps extends React.HTMLAttributes<HTMLDivElement> {
   /** Accessible name of the scroll area. */

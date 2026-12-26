@@ -62,6 +62,28 @@ describe('wide DataTable', () => {
   });
 });
 
+describe('printing', () => {
+  it('leaves out the shadows and the sticky column: on paper the whole table shows', () => {
+    layout(WIDE);
+    render(
+      <>
+        <DataTable label="Pengguna" columns={columns} data={ROWS} />
+        <ReportDataTable caption="Modal" columns={[{ key: 'a', header: 'A', render: () => '1' }]} rows={ROWS} getRowKey={(r) => r.id} />
+      </>,
+    );
+    for (const name of ['Pengguna', 'Modal']) {
+      const region = screen.getByRole('region', { name });
+      region.scrollLeft = 100;
+      fireEvent.scroll(region);
+      const shadows = region.parentElement!.querySelectorAll(':scope > span[aria-hidden]');
+      expect(shadows).toHaveLength(2);
+      for (const shadow of shadows) expect(shadow).toHaveClass('print:hidden');
+    }
+    for (const cell of [cellOf(screen.getByRole('button', { name: 'Menu' })), screen.getByRole('columnheader', { name: 'Aksi' })])
+      expect(cell).toHaveClass('print:static', 'print:before:hidden');
+  });
+});
+
 describe('DataTable on a phone', () => {
   it('lets the text column shrink, so amounts and the row menu stay in view (37)', () => {
     const [name, actions] = columns;
