@@ -219,7 +219,8 @@ export function StockOpnamePage() {
       {
         id: 'totalVariance',
         header: () => withUnit(t('stockOpnamePage.columns.netValue')),
-        meta: { align: 'right' },
+        // The heading wraps on a phone, so the row menu stays on screen.
+        meta: { align: 'right', headerClassName: 'whitespace-normal sm:whitespace-nowrap' },
         cell: ({ row }) => (
           <div className="flex flex-col items-end gap-1">
             <span className="font-medium text-foreground">

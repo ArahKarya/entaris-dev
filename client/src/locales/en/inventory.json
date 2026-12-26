@@ -991,8 +991,10 @@
       "qty": "Quantity",
       "value": "Value",
       "balanceQty": "Balance ({{unit}})",
-      "balanceValue": "Value balance"
-    }
+      "balanceValue": "Value balance",
+      "phone": "Amount and balance"
+    },
+    "balance": "Balance {{qty}} {{unit}}"
   },
   "opnameDraft": {
     "title": "Count draft {{number}}",

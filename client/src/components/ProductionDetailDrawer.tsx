@@ -487,7 +487,7 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                       <thead>
                         <tr className="bg-muted border-b border-border text-muted-foreground">
                           <th className="text-left px-2 py-1.5 font-medium">{t('productionDetailDrawer.costs.description')}</th>
-                          <th className="text-center px-2 py-1.5 font-medium">{t('productionDetailDrawer.costs.side')}</th>
+                          <th className="hidden text-center px-2 py-1.5 font-medium sm:table-cell">{t('productionDetailDrawer.costs.side')}</th>
                           <th className="text-right px-2 py-1.5 font-medium">{t('productionDetailDrawer.costs.rate')}</th>
                           <th className="text-right px-2 py-1.5 font-medium">{t('productionDetailDrawer.costs.total')}</th>
                         </tr>
@@ -502,8 +502,12 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                                   ({c.costAccount.accountNumber})
                                 </span>
                               )}
+                              {/* Phones: the side stacked here because its column is hidden. */}
+                              <span className="block text-xs text-muted-foreground sm:hidden">
+                                {c.costSide === 'InputSide' ? t('productionDetailDrawer.costs.sideInput') : t('productionDetailDrawer.costs.sideOutput')}
+                              </span>
                             </td>
-                            <td className="px-2 py-1.5 text-center">
+                            <td className="hidden px-2 py-1.5 text-center sm:table-cell">
                               <span className={cn(
                                 'text-xs px-1 rounded',
                                 c.costSide === 'InputSide' ? 'bg-info-subtle text-info-text' : 'bg-success-subtle text-success-text',
@@ -706,22 +710,22 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                     <table className="w-full text-xs">
                       <thead>
                         <tr className="bg-muted border-b border-border">
-                          <th className="text-left px-3 py-2 text-muted-foreground font-medium">{t('productionDetailDrawer.journal.account')}</th>
-                          <th className="text-right px-3 py-2 text-muted-foreground font-medium">{t('productionDetailDrawer.journal.debit')}</th>
-                          <th className="text-right px-3 py-2 text-muted-foreground font-medium">{t('productionDetailDrawer.journal.credit')}</th>
+                          <th className="text-left px-1.5 py-2 sm:px-3 text-muted-foreground font-medium">{t('productionDetailDrawer.journal.account')}</th>
+                          <th className="text-right px-1.5 py-2 sm:px-3 text-muted-foreground font-medium">{t('productionDetailDrawer.journal.debit')}</th>
+                          <th className="text-right px-1.5 py-2 sm:px-3 text-muted-foreground font-medium">{t('productionDetailDrawer.journal.credit')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {journal.items?.map((ji: any) => (
                           <tr key={ji.id} className="border-b border-border">
-                            <td className="px-3 py-2">
+                            <td className="px-1.5 py-2 sm:px-3">
                               <span className="font-mono text-muted-foreground">{ji.account?.accountNumber}</span>
                               <span className="ml-1.5 text-foreground">{ji.account?.name}</span>
                             </td>
-                            <td className="text-right px-3 py-2 font-mono tabular-nums text-foreground">
+                            <td className="text-right px-1.5 py-2 sm:px-3 font-mono tabular-nums text-foreground">
                               {Number(ji.debit) > 0 ? formatRupiah(Number(ji.debit)) : ''}
                             </td>
-                            <td className="text-right px-3 py-2 font-mono tabular-nums text-foreground">
+                            <td className="text-right px-1.5 py-2 sm:px-3 font-mono tabular-nums text-foreground">
                               {Number(ji.credit) > 0 ? formatRupiah(Number(ji.credit)) : ''}
                             </td>
                           </tr>

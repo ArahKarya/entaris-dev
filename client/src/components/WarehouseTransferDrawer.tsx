@@ -111,7 +111,7 @@ const WarehouseTransferDrawer: React.FC<Props> = ({ transferId, onClose }) => {
           <SheetHeader>
             <div className="flex flex-wrap items-center gap-2">
               <SheetTitle>{isLoading ? t('warehouseTransferDrawer.loadingShort') : (doc?.transferNumber ?? t('warehouseTransferDrawer.titleFallback'))}</SheetTitle>
-              {doc && <StatusBadge status={status} />}
+              {doc && <StatusBadge status={status} docType="stock_transfer" />}
             </div>
             <SheetDescription>{t('warehouseTransferDrawer.description')}</SheetDescription>
           </SheetHeader>
@@ -178,25 +178,31 @@ const WarehouseTransferDrawer: React.FC<Props> = ({ transferId, onClose }) => {
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="border-b border-border bg-muted/50">
-                          <th scope="col" className={`${th} w-8 text-left`}>#</th>
-                          <th scope="col" className={`${th} text-left`}>{t('warehouseTransferDrawer.items.code')}</th>
+                          <th scope="col" className={`${th} hidden w-8 text-left sm:table-cell`}>#</th>
+                          <th scope="col" className={`${th} hidden text-left sm:table-cell`}>{t('warehouseTransferDrawer.items.code')}</th>
                           <th scope="col" className={`${th} text-left`}>{t('warehouseTransferDrawer.items.name')}</th>
                           <th scope="col" className={`${th} text-right`}>{t('warehouseTransferDrawer.items.qty')}</th>
-                          <th scope="col" className={`${th} text-center`}>{t('warehouseTransferDrawer.items.unit')}</th>
-                          <th scope="col" className={`${th} text-left`}>{t('warehouseTransferDrawer.items.description')}</th>
+                          <th scope="col" className={`${th} hidden text-center sm:table-cell`}>{t('warehouseTransferDrawer.items.unit')}</th>
+                          <th scope="col" className={`${th} hidden text-left sm:table-cell`}>{t('warehouseTransferDrawer.items.description')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {items.map((it: any, idx: number) => (
                           <tr key={it.id ?? idx} className="border-b border-border last:border-0">
-                            <td className="px-3 py-2.5 text-xs text-muted-foreground">{idx + 1}</td>
-                            <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">{it.item?.code ?? '—'}</td>
-                            <td className="px-3 py-2.5 font-medium text-foreground">{it.item?.name ?? '—'}</td>
-                            <td className="px-3 py-2.5 text-right font-mono text-xs font-medium tabular-nums text-foreground">
-                              {formatNumber(it.quantity, { maxDecimals: 3 })}
+                            <td className="hidden px-3 py-2.5 text-xs text-muted-foreground sm:table-cell">{idx + 1}</td>
+                            <td className="hidden px-3 py-2.5 font-mono text-xs text-muted-foreground sm:table-cell">{it.item?.code ?? '—'}</td>
+                            <td className="break-words px-3 py-2.5 font-medium text-foreground">
+                              {it.item?.name ?? '—'}
+                              {/* Phones: code and description stacked here because their columns are hidden. */}
+                              <span className="block font-mono text-xs font-normal text-muted-foreground sm:hidden">{it.item?.code}</span>
+                              {it.description && <span className="block text-xs font-normal text-muted-foreground sm:hidden">{it.description}</span>}
                             </td>
-                            <td className="px-3 py-2.5 text-center text-xs text-muted-foreground">{it.item?.unit ?? ''}</td>
-                            <td className="px-3 py-2.5 text-xs text-muted-foreground">{it.description || '—'}</td>
+                            <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono text-xs font-medium tabular-nums text-foreground">
+                              {formatNumber(it.quantity, { maxDecimals: 3 })}
+                              <span className="font-sans font-normal text-muted-foreground sm:hidden"> {it.item?.unit ?? ''}</span>
+                            </td>
+                            <td className="hidden px-3 py-2.5 text-center text-xs text-muted-foreground sm:table-cell">{it.item?.unit ?? ''}</td>
+                            <td className="hidden px-3 py-2.5 text-xs text-muted-foreground sm:table-cell">{it.description || '—'}</td>
                           </tr>
                         ))}
                       </tbody>

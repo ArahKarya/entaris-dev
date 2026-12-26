@@ -991,8 +991,10 @@
       "qty": "Kuantitas",
       "value": "Nilai",
       "balanceQty": "Saldo ({{unit}})",
-      "balanceValue": "Saldo nilai"
-    }
+      "balanceValue": "Saldo nilai",
+      "phone": "Jumlah dan saldo"
+    },
+    "balance": "Saldo {{qty}} {{unit}}"
   },
   "opnameDraft": {
     "title": "Draf Opname {{number}}",
