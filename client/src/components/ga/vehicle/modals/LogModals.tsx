@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { labelMap } from '../../eam-i18n';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import {
   INCIDENT_SEVERITIES,
   INCIDENT_STATUSES,
@@ -29,6 +30,7 @@ const SEVERITY_LABELS = labelMap(INCIDENT_SEVERITIES, 'vehicle.incidentSeverity'
 
 export function FuelModal({ assetId, onClose, onSaved }: BaseProps) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const [f, setF] = useState({ tanggal: '', odometer: '', liters: '', pricePerLiter: '', totalCost: '', spbu: '', driverName: '', notes: '' });
   const set = (k: keyof typeof f) => (v: string) => setF((prev) => ({ ...prev, [k]: v }));
   // totalCost follows liters × price until the user types it by hand.
@@ -48,7 +50,7 @@ export function FuelModal({ assetId, onClose, onSaved }: BaseProps) {
         spbu: f.spbu || null,
         driverName: f.driverName || null,
         notes: f.notes || null,
-      }),
+      }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('fleet.logModals.fuelAdded'));
       onSaved();
@@ -60,7 +62,6 @@ export function FuelModal({ assetId, onClose, onSaved }: BaseProps) {
     <ModalShell title={t('fleet.logModals.fuelTitle')} icon={Fuel} onClose={onClose}>
       <ModalForm
         onSubmit={() => mut.mutate()}
-        onCancel={onClose}
         submitting={mut.isPending}
         submitDisabled={!f.tanggal || !f.liters || !totalCost}
       >
@@ -116,6 +117,7 @@ export function IncidentModal({ assetId, incidentId, onClose, onSaved }: BasePro
 
 function IncidentForm({ assetId, incidentId, existing, onClose, onSaved }: BaseProps & { incidentId?: string; existing: Incident | null }) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const isEdit = !!incidentId;
   const [f, setF] = useState(() => ({
     tanggal: existing?.tanggal?.slice(0, 10) ?? '',
@@ -145,7 +147,7 @@ function IncidentForm({ assetId, incidentId, existing, onClose, onSaved }: BaseP
     mutationFn: () =>
       isEdit
         ? api.patch(`/ga/vehicle/assets/${assetId}/incidents/${incidentId}`, payload())
-        : api.post(`/ga/vehicle/assets/${assetId}/incidents`, payload()),
+        : api.post(`/ga/vehicle/assets/${assetId}/incidents`, payload(), { idempotencyKey }),
     onSuccess: () => {
       toast.success(isEdit ? t('fleet.logModals.incidentUpdated') : t('fleet.logModals.incidentReported'));
       onSaved();
@@ -155,7 +157,7 @@ function IncidentForm({ assetId, incidentId, existing, onClose, onSaved }: BaseP
 
   return (
     <ModalShell title={isEdit ? t('fleet.logModals.incidentDetail') : t('fleet.logModals.incidentReportTitle')} icon={TriangleAlert} onClose={onClose} wide>
-      <ModalForm onSubmit={() => mut.mutate()} onCancel={onClose} submitting={mut.isPending} submitDisabled={!f.tanggal || !f.description}>
+      <ModalForm onSubmit={() => mut.mutate()} submitting={mut.isPending} submitDisabled={!f.tanggal || !f.description}>
         <FieldRow>
           <TextField label={t('fleet.field.date')} type="date" value={f.tanggal} onChange={set('tanggal')} required />
           <TextField label={t('fleet.logModals.location')} value={f.location} onChange={set('location')} />
@@ -178,6 +180,7 @@ function IncidentForm({ assetId, incidentId, existing, onClose, onSaved }: BaseP
 
 export function TireModal({ assetId, editRecord, onClose, onSaved }: BaseProps & { editRecord?: Tire | null }) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const isEdit = !!editRecord;
   const [f, setF] = useState(() =>
     editRecord
@@ -210,7 +213,7 @@ export function TireModal({ assetId, editRecord, onClose, onSaved }: BaseProps &
       };
       return isEdit
         ? api.patch(`/ga/vehicle/assets/${assetId}/tires/${editRecord!.id}`, body)
-        : api.post(`/ga/vehicle/assets/${assetId}/tires`, body);
+        : api.post(`/ga/vehicle/assets/${assetId}/tires`, body, { idempotencyKey });
     },
     onSuccess: () => {
       toast.success(isEdit ? t('fleet.logModals.tireUpdated') : t('fleet.logModals.tireInstalled'));
@@ -223,7 +226,6 @@ export function TireModal({ assetId, editRecord, onClose, onSaved }: BaseProps &
     <ModalShell title={isEdit ? t('fleet.logModals.tireEditTitle') : t('fleet.logModals.tireNewTitle')} icon={CircleDot} onClose={onClose}>
       <ModalForm
         onSubmit={() => mut.mutate()}
-        onCancel={onClose}
         submitting={mut.isPending}
         submitDisabled={!f.serialNumber || !f.brand || !f.installedAt}
       >
@@ -249,6 +251,7 @@ export function TireModal({ assetId, editRecord, onClose, onSaved }: BaseProps &
 
 export function OilModal({ assetId, onClose, onSaved }: BaseProps) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const [f, setF] = useState({ tanggal: '', odometer: '', nextOdometerDue: '', brand: '', volume: '', notes: '' });
   const set = (k: keyof typeof f) => (v: string) => setF((prev) => ({ ...prev, [k]: v }));
   // Next change defaults to +5.000 km (standard interval) until edited by hand.
@@ -265,7 +268,7 @@ export function OilModal({ assetId, onClose, onSaved }: BaseProps) {
         brand: f.brand,
         volume: Number(f.volume),
         notes: f.notes || null,
-      }),
+      }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('fleet.logModals.oilSaved'));
       onSaved();
@@ -277,7 +280,6 @@ export function OilModal({ assetId, onClose, onSaved }: BaseProps) {
     <ModalShell title={t('fleet.logModals.oilTitle')} icon={Droplets} onClose={onClose}>
       <ModalForm
         onSubmit={() => mut.mutate()}
-        onCancel={onClose}
         submitting={mut.isPending}
         submitDisabled={!f.tanggal || !f.odometer || !nextOdometerDue || !f.brand || !f.volume}
       >

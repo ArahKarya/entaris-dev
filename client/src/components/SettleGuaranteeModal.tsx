@@ -10,7 +10,7 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DateInput, Field } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { NONE_VALUE, dialogShellClass } from './sales/dialog-classes-b';
@@ -219,7 +219,9 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
           </OverlayBody>
 
           <OverlayFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('settleGuaranteeModal.cancel')}</Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={mutation.isPending}>{t('settleGuaranteeModal.cancel')}</Button>
+            </DialogClose>
             <Button type="submit" disabled={!canSubmit} loading={mutation.isPending}>
               {!mutation.isPending && <CheckCircle2 aria-hidden />}
               {mutation.isPending ? t('settleGuaranteeModal.processing') : t('settleGuaranteeModal.submit')}

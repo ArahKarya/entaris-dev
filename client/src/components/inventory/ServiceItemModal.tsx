@@ -7,10 +7,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Field } from '@/components/shared';
 import { PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
@@ -44,6 +45,7 @@ const initialForm = (svc: ServiceItemRow | null) =>
 
 export function ServiceItemModal({ editService, onClose }: ServiceItemModalProps) {
   const { t } = useTranslation('inventory');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const queryClient = useQueryClient();
   const [serviceForm, setServiceForm] = useState(() => initialForm(editService));
   const [serviceSaving, setServiceSaving] = useState(false);
@@ -74,7 +76,7 @@ export function ServiceItemModal({ editService, onClose }: ServiceItemModalProps
         await api.patch(`/service-items/${editService.id}`, payload);
         toast.success(t('serviceItemModal.toast.updated'));
       } else {
-        await api.post('/service-items', payload);
+        await api.post('/service-items', payload, { idempotencyKey });
         toast.success(t('serviceItemModal.toast.created'));
       }
       queryClient.invalidateQueries({ queryKey: ['service-items'] });
@@ -156,9 +158,11 @@ export function ServiceItemModal({ editService, onClose }: ServiceItemModalProps
             </Field>
           </PinnedBody>
           <PinnedFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={serviceSaving}>
-              {t('serviceItemModal.actions.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={serviceSaving}>
+                {t('serviceItemModal.actions.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" loading={serviceSaving}>
               {serviceSaving ? t('serviceItemModal.actions.saving') : editService ? t('serviceItemModal.actions.saveChanges') : t('serviceItemModal.actions.create')}
             </Button>

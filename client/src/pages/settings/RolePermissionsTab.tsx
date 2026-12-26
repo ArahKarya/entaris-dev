@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2, ShieldCheck, Lock, KeyRound } from 'lucide-react';
 import api from '../../lib/api';
+import { discardChangesThen } from '@/lib/unsavedChanges';
 import { cn } from '../../lib/utils';
 import { ConfirmDialog, EmptyState, Field, LoadingState } from '@/components/shared';
 import { Button } from '@/components/ui/button';
@@ -130,7 +131,8 @@ export const RolePermissionsTab: React.FC = () => {
   const submitCreate = () => {
     setNewNameTouched(true);
     if (newName.trim().length < MIN_NAME) return;
-    createMut.mutate();
+    // The new role opens after it is made.
+    discardChangesThen(dirty, () => createMut.mutate());
   };
 
   if (isLoading) return <LoadingState label={t('roles.loading')} />;
@@ -171,7 +173,7 @@ export const RolePermissionsTab: React.FC = () => {
                 {/* eslint-disable-next-line jsx-a11y/control-has-associated-label -- accessible name comes from the button's text children */}
                 <button
                   type="button"
-                  onClick={() => loadDraft(r)}
+                  onClick={() => discardChangesThen(dirty, () => loadDraft(r))}
                   aria-current={isActive ? 'true' : undefined}
                   className={cn(
                     'flex w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors',

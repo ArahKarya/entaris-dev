@@ -90,7 +90,7 @@ it('pays an open invoice of the Supplier: no lines or bill number, the amount st
   expect(await screen.findByText('Detail')).toBeInTheDocument();
   expect(post).toHaveBeenCalledWith(LIST, expect.objectContaining({
     partyId: 'p-1', purchaseInvoiceId: 'pi-1', invoiceAmount: 2_000_000, vendorInvoiceNo: null, lines: [],
-  }));
+  }), { idempotencyKey: expect.any(String) });
 }, SLOW);
 
 it('a draft reopens on its invoice and can go back to expense lines', async () => {

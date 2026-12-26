@@ -6,7 +6,7 @@
  */
 import { Trans, useTranslation } from 'react-i18next';
 import { LOCALE } from '@/lib/format';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/shared';
@@ -100,7 +100,9 @@ export function InvoiceRevisePriceDialog({ invoice, items, state }: InvoiceRevis
           </FormDialogBody>
 
           <FormDialogFooter>
-            <FooterButton variant="ghost" onClick={close} disabled={pending}>{t('invoiceRevisePriceDialog.cancel')}</FooterButton>
+            <DialogClose asChild>
+              <FooterButton variant="ghost" disabled={pending}>{t('invoiceRevisePriceDialog.cancel')}</FooterButton>
+            </DialogClose>
             <FooterButton type="submit" loading={pending} disabled={changedCount === 0 || !!preview.error}>
               {pending ? t('invoiceRevisePriceDialog.saving') : t('invoiceRevisePriceDialog.save')}
             </FooterButton>

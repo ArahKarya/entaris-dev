@@ -153,6 +153,25 @@ describe('BulkExpenseModal', () => {
     expect(post.mock.calls[2][1]).toEqual(post.mock.calls[0][1]);
   });
 
+  // Audit #60: a refused date could not be corrected; only closing the form (and typing all again) helped.
+  it('the date and cash account can be corrected while no row is saved, and are fixed once one is', async () => {
+    post.mockRejectedValueOnce({ response: { data: { error: 'Periode sudah ditutup' } } });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><BulkExpenseModal isOpen onClose={vi.fn()} /></QueryClientProvider>);
+    const cash = await screen.findByLabelText(tf('bulkExpenseModal.cashPlaceholder'));
+    await waitFor(() => expect(cash.querySelectorAll('option').length).toBeGreaterThan(1));
+    fireEvent.change(cash, { target: { value: 'cash' } });
+    fireEvent.change(screen.getByLabelText(tf('bulkExpenseModal.row.accountPlaceholder')), { target: { value: 'exp' } });
+    fireEvent.change(screen.getByPlaceholderText(tf('bulkExpenseModal.row.descriptionPlaceholder', { n: 1 })), { target: { value: 'Solar' } });
+    fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: '100000' } });
+    fireEvent.click(screen.getByRole('button', { name: tf('bulkExpenseModal.footer.saveAll', { count: 1 }) }));
+    await screen.findByText('Periode sudah ditutup');
+    await waitFor(() => expect(cash).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: tf('bulkExpenseModal.row.retry', { n: 1 }) }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText('Periode sudah ditutup')).not.toBeInTheDocument());
+    expect(cash).toBeDisabled();
+  });
+
   // Audit #3: an incomplete row was skipped and the screen still ended on "Selesai".
   it('an incomplete row stops the save and is named; only blank rows are skipped', async () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><BulkExpenseModal isOpen onClose={vi.fn()} /></QueryClientProvider>);

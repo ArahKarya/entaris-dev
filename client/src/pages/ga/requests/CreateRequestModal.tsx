@@ -3,10 +3,11 @@ import { Wrench, ReceiptText } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { cn } from '@/lib/utils';
 import { ComboboxField } from '@/components/overlays/ComboboxField';
 import { RupiahField } from '@/components/purchase-cash/RupiahField';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { OverlayBody, OverlayFooter, OverlayHeader } from '@/components/sales/dialog-parts-b';
 import { dialogShellClass } from '@/components/sales/dialog-classes-b';
@@ -64,6 +65,7 @@ export function CreateRequestModal({ mode, onClose }: { mode: Mode; onClose: () 
     label: a.vehicleData?.noPlat ? `${a.vehicleData.noPlat} · ${a.name} (${a.code})` : `${a.code} · ${a.name}`,
   }));
 
+  const { key: idempotencyKey } = useIdempotencyKey();
   const mutation = useMutation({
     mutationFn: async () => {
       if (isService) {
@@ -72,7 +74,7 @@ export function CreateRequestModal({ mode, onClose }: { mode: Mode; onClose: () 
           odometer: odometer ? Number(odometer) : null,
           deskripsi,
           urgensi,
-        });
+        }, { idempotencyKey });
       }
       return api.post(`/ga/vehicle/assets/${assetId}/tax-requests`, {
         type: taxType,
@@ -81,7 +83,7 @@ export function CreateRequestModal({ mode, onClose }: { mode: Mode; onClose: () 
         dueDate,
         deskripsi: deskripsi || null,
         urgensi,
-      });
+      }, { idempotencyKey });
     },
     onSuccess: () => {
       toast.success(isService ? t('gaRequests.create.serviceSent') : t('gaRequests.create.taxSent'));
@@ -238,9 +240,11 @@ export function CreateRequestModal({ mode, onClose }: { mode: Mode; onClose: () 
           </fieldset>
           </OverlayBody>
           <OverlayFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
-              {t('shared.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={pending}>
+                {t('shared.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" disabled={!valid} loading={pending}>
               {t('gaRequests.create.submit')}
             </Button>

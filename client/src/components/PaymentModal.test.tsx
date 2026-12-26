@@ -151,6 +151,8 @@ describe('PaymentModal Idempotency-Key', () => {
     fireEvent.click(saveButton());
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(saveButton()).toHaveProperty('disabled', false));
+    // A new press, not the second half of a double click.
+    fireEvent.click(document.body);
     fireEvent.click(saveButton());
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
 

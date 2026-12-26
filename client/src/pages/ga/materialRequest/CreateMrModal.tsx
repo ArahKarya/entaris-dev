@@ -3,6 +3,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { tEam } from '@/components/ga/eam-i18n';
 import { ComboboxField } from '@/components/overlays/ComboboxField';
 import { Button } from '@/components/ui/button';
@@ -89,6 +90,7 @@ export function CreateMrModal({
     });
   };
 
+  const { key: idempotencyKey } = useIdempotencyKey();
   const mutation = useMutation({
     mutationFn: () => {
       const payload = {
@@ -104,9 +106,9 @@ export function CreateMrModal({
         })),
       };
       if (woContext) {
-        return api.post(`/ga/material-requests/from-work-order/${woContext.workOrderId}`, payload);
+        return api.post(`/ga/material-requests/from-work-order/${woContext.workOrderId}`, payload, { idempotencyKey });
       }
-      return api.post('/ga/material-requests', { ...payload, assetId: assetId || null });
+      return api.post('/ga/material-requests', { ...payload, assetId: assetId || null }, { idempotencyKey });
     },
     onSuccess: () => {
       toast.success(t('materialRequest.create.created'));

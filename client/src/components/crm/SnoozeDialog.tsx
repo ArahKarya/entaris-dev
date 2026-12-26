@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DateInput, Field } from '@/components/shared';
 import { OverlayBody, OverlayFooter, OverlayHeader } from '@/components/sales/dialog-parts-b';
 import { dialogShellClass } from '@/components/sales/dialog-classes-b';
@@ -20,14 +20,14 @@ export function SnoozeDialog({ open, onOpenChange, onConfirm, pending }: SnoozeD
   return (
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <DialogContent size="sm" className={dialogShellClass}>
-        <SnoozeForm onOpenChange={onOpenChange} onConfirm={onConfirm} pending={pending} />
+        <SnoozeForm onConfirm={onConfirm} pending={pending} />
       </DialogContent>
     </Dialog>
   );
 }
 
 /** Mounted only while open: starts at tomorrow each time. */
-function SnoozeForm({ onOpenChange, onConfirm, pending }: Omit<SnoozeDialogProps, 'open'>) {
+function SnoozeForm({ onConfirm, pending }: Pick<SnoozeDialogProps, 'onConfirm' | 'pending'>) {
   const { t } = useTranslation('crm');
   const [date, setDate] = useState(() => addDaysIso(localToday(), 1));
 
@@ -55,9 +55,11 @@ function SnoozeForm({ onOpenChange, onConfirm, pending }: Omit<SnoozeDialogProps
         </Field>
       </OverlayBody>
       <OverlayFooter>
-        <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>
-          {t('snooze.cancel')}
-        </Button>
+        <DialogClose asChild>
+          <Button type="button" variant="ghost" disabled={pending}>
+            {t('snooze.cancel')}
+          </Button>
+        </DialogClose>
         <Button type="submit" loading={pending} disabled={!date}>
           {t('snooze.save')}
         </Button>

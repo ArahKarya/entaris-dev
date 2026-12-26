@@ -11,7 +11,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -386,9 +386,11 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
           <ServerQuestionBox question={question} />
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={createMut.isPending}>
-              {t('fixedAssetFormDialog.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={createMut.isPending}>
+                {t('fixedAssetFormDialog.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" loading={createMut.isPending} disabled={!question.answered}>
               {t('fixedAssetFormDialog.save')}
             </Button>

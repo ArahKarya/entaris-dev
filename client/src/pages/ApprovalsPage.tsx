@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -412,17 +413,11 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
           </div>
 
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                reset();
-                onClose();
-              }}
-              disabled={createRuleMut.isPending}
-            >
-              {t('actions.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={createRuleMut.isPending}>
+                {t('actions.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" loading={createRuleMut.isPending}>
               {t('actions.save')}
             </Button>

@@ -10,6 +10,7 @@ import { ClipboardCheck, Plus, QrCode, Save, ScanLine } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { can } from '@/lib/permissions';
+import { useUnsavedChanges } from '@/lib/unsavedChanges';
 import { formatDate, formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -339,6 +340,7 @@ function EquipmentDataSection({ assetId, canEdit, query }: EquipmentDataSectionP
   const queryClient = useQueryClient();
   const [form, setForm] = useState<EquipForm>(() => toForm(query.data ?? null));
   const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty, { inQuery: true });
   // Fresh server data goes into the form (render-phase sync), without the fields the user has typed: a new
   // calibration log also loads the equipment again.
   const [syncedData, setSyncedData] = useState(query.data);

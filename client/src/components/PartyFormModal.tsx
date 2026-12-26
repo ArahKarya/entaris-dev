@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { AlertTriangle, Building2, Phone, Mail, MapPin, CreditCard } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { Button } from '@/components/ui/button';
@@ -9,7 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { dialogShellClass } from './sales/dialog-classes-b';
@@ -60,6 +61,7 @@ interface PartyFormModalProps {
 
 const PartyFormModal: React.FC<PartyFormModalProps> = ({ isOpen, onClose, editParty }) => {
   const { t } = useTranslation('sales');
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const [form, setForm] = useState<PartyFormData>(defaultForm());
   const [error, setError] = useState('');
   const queryClient = useQueryClient();
@@ -97,7 +99,7 @@ const PartyFormModal: React.FC<PartyFormModalProps> = ({ isOpen, onClose, editPa
 
   const mutation = useMutation({
     mutationFn: (data: any) =>
-      isEdit ? api.put(`/parties/${editParty.id}`, data) : api.post('/parties', data),
+      isEdit ? api.put(`/parties/${editParty.id}`, data) : api.post('/parties', data, { idempotencyKey }),
     onSuccess: () => {
       invalidateAll();
       setForm(defaultForm());
@@ -288,7 +290,9 @@ const PartyFormModal: React.FC<PartyFormModalProps> = ({ isOpen, onClose, editPa
               {typeLabel}{form.name ? ` · ${form.name}` : ''}
             </p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <Button type="button" variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('partyFormModal.cancel')}</Button>
+              <DialogClose asChild>
+                <Button type="button" variant="ghost" disabled={mutation.isPending}>{t('partyFormModal.cancel')}</Button>
+              </DialogClose>
               <Button type="submit" disabled={!form.name.trim()} loading={mutation.isPending}>
                 {mutation.isPending ? t('partyFormModal.saving') : isEdit ? t('partyFormModal.saveChanges') : t('partyFormModal.saveCreate')}
 

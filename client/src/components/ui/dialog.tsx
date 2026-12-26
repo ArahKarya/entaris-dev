@@ -5,6 +5,8 @@ import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { OverlayChildren } from './overlay-children';
+import { useOverlayContent } from './overlay-content';
+import { OverlayRoot } from './overlay-root';
 import { closeButtonClass, overlayClass } from './styles';
 
 function CloseLabel() {
@@ -12,7 +14,7 @@ function CloseLabel() {
   return <span className="sr-only">{t('actions.close')}</span>;
 }
 
-export const Dialog = DialogPrimitive.Root;
+export const Dialog = OverlayRoot;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogPortal = DialogPrimitive.Portal;
 export const DialogClose = DialogPrimitive.Close;
@@ -53,20 +55,23 @@ export interface DialogContentProps
 }
 
 export const DialogContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Content>, DialogContentProps>(
-  ({ className, children, size, hideClose = false, ...props }, ref) => (
-    <DialogPortal>
-      <DialogOverlay />
-      <DialogPrimitive.Content ref={ref} className={cn(dialogContentVariants({ size }), className)} {...props}>
-        <OverlayChildren>{children}</OverlayChildren>
-        {!hideClose && (
-          <DialogPrimitive.Close data-overlay-close className={closeButtonClass}>
-            <X className="size-4" aria-hidden />
-            <CloseLabel />
-          </DialogPrimitive.Close>
-        )}
-      </DialogPrimitive.Content>
-    </DialogPortal>
-  ),
+  ({ className, children, size, hideClose = false, ...props }, ref) => {
+    const contentProps = useOverlayContent(props, ref);
+    return (
+      <DialogPortal>
+        <DialogOverlay />
+        <DialogPrimitive.Content className={cn(dialogContentVariants({ size }), className)} {...contentProps}>
+          <OverlayChildren>{children}</OverlayChildren>
+          {!hideClose && (
+            <DialogPrimitive.Close data-overlay-close className={closeButtonClass}>
+              <X className="size-4" aria-hidden />
+              <CloseLabel />
+            </DialogPrimitive.Close>
+          )}
+        </DialogPrimitive.Content>
+      </DialogPortal>
+    );
+  },
 );
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 

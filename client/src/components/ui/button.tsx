@@ -2,6 +2,8 @@ import * as React from 'react';
 import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Loader2 } from 'lucide-react';
+import { isSecondPress, releasePress } from '@/lib/doublePress';
+import { revealProblemsOf } from '@/lib/formProblems';
 import { cn } from '@/lib/utils';
 import { focusRing } from './styles';
 
@@ -50,23 +52,34 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
-  /** Shows a spinner, disables the button and sets aria-busy. */
+  /**
+   * Shows a spinner, disables the button and sets aria-busy. A button that has it, submits a form or is marked
+   * `data-saves` ignores the second click of a double click.
+   */
   loading?: boolean;
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   (
-    { className, variant, size, asChild = false, loading = false, disabled, type, children, ...props },
+    { className, variant, size, asChild = false, loading, disabled, type, onClick, children, ...props },
     ref,
   ) => {
     const classes = cn(buttonVariants({ variant, size }), className);
+    const pressed = React.useRef<HTMLButtonElement | null>(null);
+    React.useEffect(() => {
+      if (!loading) return;
+      // The run is over: a new press is a new attempt.
+      return () => releasePress(pressed.current);
+    }, [loading]);
     if (asChild) {
       return (
-        <Slot ref={ref} className={classes} {...props}>
+        <Slot ref={ref} className={classes} onClick={onClick} {...props}>
           {children}
         </Slot>
       );
     }
+    const runs = loading !== undefined || type === 'submit' || 'data-saves' in props;
+    const saves = type === 'submit' || 'data-saves' in props || (runs && ['primary', 'default', 'danger'].includes(variant ?? 'primary'));
     return (
       <button
         ref={ref}
@@ -75,6 +88,15 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         className={classes}
         disabled={disabled || loading}
         aria-busy={loading || undefined}
+        onClick={(event) => {
+          pressed.current = event.currentTarget;
+          if (runs && isSecondPress(event.currentTarget, event.timeStamp)) {
+            event.preventDefault();
+            return;
+          }
+          if (saves) revealProblemsOf(event.currentTarget);
+          onClick?.(event);
+        }}
         {...props}
       >
         {loading && <Loader2 className="animate-spin" aria-hidden />}

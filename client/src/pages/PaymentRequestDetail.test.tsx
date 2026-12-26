@@ -109,6 +109,8 @@ describe('the read after an action fails', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Coba lagi' })).toBeEnabled());
 
     readAnswers();
+    // A new press, not the second half of a double click.
+    fireEvent.click(document.body);
     fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
     expect(await screen.findByRole('button', { name: 'Bayar' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Batalkan Pengajuan' })).toBeInTheDocument();

@@ -42,3 +42,21 @@ describe('PartyFormModal (edit)', () => {
     expect(put.mock.calls[0][1]).toMatchObject({ taxId: '99.888' });
   });
 });
+
+describe('PartyFormModal (new)', () => {
+  it('a double click saves one party, with an idempotency key (audit 27)', async () => {
+    post.mockReset().mockResolvedValue({ data: PARTY });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PartyFormModal isOpen onClose={vi.fn()} editParty={null} />
+      </QueryClientProvider>,
+    );
+    fireEvent.change(document.querySelector('input:not([type="checkbox"])')!, { target: { value: 'PT Baru' } });
+    const save = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][2]).toEqual({ idempotencyKey: expect.any(String) });
+  });
+});

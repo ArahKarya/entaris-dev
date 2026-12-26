@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Package, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/shared';
@@ -39,6 +40,7 @@ interface GaItemFormSheetProps {
 
 export function GaItemFormSheet({ open, item, onClose }: GaItemFormSheetProps) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey(open);
   const { data: categories = [] } = useGaCategories();
   const invalidate = useInvalidateGaInventory();
   const [form, setForm] = useState<FormState>(() => ({
@@ -114,7 +116,7 @@ export function GaItemFormSheet({ open, item, onClose }: GaItemFormSheetProps) {
       minStock: Number(form.minStock) || 0,
     };
     try {
-      const res = item ? await api.put(`/ga/inventory/items/${item.id}`, body) : await api.post('/ga/inventory/items', body);
+      const res = item ? await api.put(`/ga/inventory/items/${item.id}`, body) : await api.post('/ga/inventory/items', body, { idempotencyKey });
       const itemId = item?.id ?? (res.data as { id?: string })?.id;
       try {
         if (itemId && imageFile) {

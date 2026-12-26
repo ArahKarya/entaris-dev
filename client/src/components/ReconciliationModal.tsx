@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Plus, Trash2 } from 'lucide-react';
 import api from '../lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { format } from 'date-fns';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,7 @@ interface Props {
 
 const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const { t } = useTranslation('finance');
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const queryClient = useQueryClient();
   const [accountId, setAccountId] = useState('');
   const [statementDate, setStatementDate] = useState(format(new Date(), 'yyyy-MM-dd'));
@@ -47,7 +49,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
   const createMutation = useMutation({
     mutationFn: async (data: any) => {
-      const res = await api.post('/reconciliation', data);
+      const res = await api.post('/reconciliation', data, { idempotencyKey });
       const recon = res.data;
 
       // If statement items provided, add them

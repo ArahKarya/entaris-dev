@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { NumberInput } from '@/components/ui/number-input';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DateInput, Field, LineCheckAlert, type ComboboxOption } from '@/components/shared';
 import {
   FormError,
@@ -372,9 +372,11 @@ export function StockTransferModal({ isOpen, onClose }: ModalProps) {
           </PinnedBody>
 
           <PinnedFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
-              {t('stockTransferModal.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={pending}>
+                {t('stockTransferModal.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" loading={pending}>
               {pending ? t('stockTransferModal.saving') : t('stockTransferModal.submit')}
             </Button>

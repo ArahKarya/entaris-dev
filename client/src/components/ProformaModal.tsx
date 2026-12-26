@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Plus, Trash2 } from 'lucide-react';
 import { formatRupiah } from '@/lib/format';
 import { PickerSelect, type PickerOption } from '@/components/sales-a/PickerSelect';
@@ -10,7 +11,7 @@ import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
@@ -77,6 +78,7 @@ interface Props {
 
 const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated }) => {
   const { t } = useTranslation('sales');
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const isEdit = Boolean(editTarget?.id);
   const today = todayLocal();
   const defaultValidUntil = todayLocal(30);
@@ -210,7 +212,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
     mutationFn: async (data: Record<string, unknown>) => {
       const url = isEdit ? `/proforma-invoices/${editTarget?.id}` : '/proforma-invoices';
       const method = isEdit ? 'put' : 'post';
-      const res = await api[method](url, data);
+      const res = await api[method](url, data, { idempotencyKey });
       return res.data;
     },
     onSuccess: async (data) => {
@@ -556,7 +558,9 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
           </FormDialogBody>
 
           <FormDialogFooter>
-            <FooterButton variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('proformaModal.actions.cancel')}</FooterButton>
+            <DialogClose asChild>
+              <FooterButton variant="ghost" disabled={mutation.isPending}>{t('proformaModal.actions.cancel')}</FooterButton>
+            </DialogClose>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:gap-3">
               <p className="text-xs text-muted-foreground">
                 {canSubmit ? t('proformaModal.footer.total', { amount: formatRupiah(grandTotal) }) : t('proformaModal.footer.incomplete')}

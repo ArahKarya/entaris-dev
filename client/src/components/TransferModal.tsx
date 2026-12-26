@@ -64,6 +64,7 @@ const TransferModal: React.FC<TransferModalProps> = ({ isOpen, onClose }) => {
       queryClient.invalidateQueries({ queryKey: ['journals'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
       queryClient.invalidateQueries({ queryKey: ['coa'] });
+      setError('');
       setSavedId(res.data?.id);
     },
     onError: (err: any) => setError(err.response?.data?.error || t('transferModal.errors.saveFailed')),
@@ -122,6 +123,7 @@ const TransferModal: React.FC<TransferModalProps> = ({ isOpen, onClose }) => {
       title={t('transferModal.title')}
       description={t('transferModal.description')}
       busy={mutation.isPending}
+      saved={!!savedId}
       submitLabel={t('transferModal.submit')}
       onSubmit={handleSubmit}
       submitDisabled={!canSubmit}

@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, ImagePlus, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { getStatusLabel } from '@/lib/status';
 import { tEam } from '../eam-i18n';
 import { Input } from '@/components/ui/input';
@@ -88,6 +89,7 @@ interface AssetFormSheetProps {
 
 export function AssetFormSheet({ asset, onClose, onSaved }: AssetFormSheetProps) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const isEdit = !!asset;
   const queryClient = useQueryClient();
   const [form, setForm] = useState<FormState>(() => initialForm(asset));
@@ -155,7 +157,7 @@ export function AssetFormSheet({ asset, onClose, onSaved }: AssetFormSheetProps)
         location: form.location.trim() || null,
         notes: form.notes.trim() || null,
       };
-      const res = isEdit ? await api.put(`/ga/assets/${asset.id}`, payload) : await api.post('/ga/assets', payload);
+      const res = isEdit ? await api.put(`/ga/assets/${asset.id}`, payload) : await api.post('/ga/assets', payload, { idempotencyKey });
       return (isEdit ? asset.id : res.data?.id) as string | undefined;
     },
     onSuccess: async (savedId) => {

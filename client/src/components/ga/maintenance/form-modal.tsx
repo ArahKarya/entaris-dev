@@ -4,7 +4,7 @@
  */
 import type { FormEvent, ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { OverlayBody, OverlayFooter, OverlayHeader } from '@/components/sales/dialog-parts-b';
 import { dialogShellClass } from '@/components/sales/dialog-classes-b';
 import { useTranslation } from 'react-i18next';
@@ -51,9 +51,11 @@ export function FormModal({
           </OverlayHeader>
           <OverlayBody>{children}</OverlayBody>
           <OverlayFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
-              {t('shared.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={submitting}>
+                {t('shared.cancel')}
+              </Button>
+            </DialogClose>
             <Button
               type="submit"
               variant={submitTone === 'danger' ? 'danger' : 'primary'}

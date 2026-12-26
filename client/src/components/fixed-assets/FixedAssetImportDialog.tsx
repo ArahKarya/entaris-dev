@@ -12,7 +12,7 @@ import api from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   answerPayload, EMPTY_SOURCE, OPENING_MAY_DUPLICATE, REGISTRATION_SOURCES, sourceErrors, sourcePayload, type SourceErrors, type SourceValue,
 } from './acquisition';
@@ -273,9 +273,11 @@ export function FixedAssetImportDialog({ open, onOpenChange }: FixedAssetImportD
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={importMut.isPending}>
-            {t('fixedAssetImportDialog.cancel')}
-          </Button>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={importMut.isPending}>
+              {t('fixedAssetImportDialog.cancel')}
+            </Button>
+          </DialogClose>
           {canImport && (
             <Button onClick={submit} loading={importMut.isPending} disabled={!question.answered}>
               <Upload aria-hidden />

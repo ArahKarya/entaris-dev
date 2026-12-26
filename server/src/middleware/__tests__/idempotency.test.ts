@@ -90,6 +90,10 @@ describe('helpers', () => {
     expect(isPostingRoute('POST', '/stock-opname/drafts/d1/recheck')).toBe(false);
     expect(isPostingRoute('POST', '/payments/p1/cancel')).toBe(false);
     expect(isPostingRoute('PUT', '/payments')).toBe(false);
+    for (const path of ['/sales-orders', '/sales-orders/s1/generate-do', '/purchase-orders', '/quotations', '/proforma-invoices', '/payment-requests', '/stock-opname']) {
+      expect(isPostingRoute('POST', path), path).toBe(true);
+    }
+    expect(isPostingRoute('POST', '/sales-orders/s1/cancel')).toBe(false);
   });
 
   it('hashes bodies independently of key order', () => {

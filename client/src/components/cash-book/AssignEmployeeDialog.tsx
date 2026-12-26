@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ComboField } from '@/components/fixed-assets/ComboField';
 import { apiError } from '@/components/fixed-assets/errors';
 import { formatMoney } from '@/components/payment-requests/payment-request';
@@ -75,7 +75,9 @@ function AssignForm({ row, onClose }: { row: AssignableRow; onClose: () => void 
       />
       {assign.isError && <p role="alert" className="text-sm text-danger-text">{apiError(assign.error, t('advanceEmployee.assignFailed'))}</p>}
       <DialogFooter>
-        <Button variant="outline" onClick={onClose} disabled={assign.isPending}>{t('advanceEmployee.dialog.cancel')}</Button>
+        <DialogClose asChild>
+          <Button variant="outline" disabled={assign.isPending}>{t('advanceEmployee.dialog.cancel')}</Button>
+        </DialogClose>
         <Button onClick={() => assign.mutate()} loading={assign.isPending} disabled={!employeeId || employeeId === row.employeeId}>
           {t('advanceEmployee.dialog.save')}
         </Button>

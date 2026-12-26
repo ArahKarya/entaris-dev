@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatRupiah, toNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/shared';
 import { MoneyInput } from '@/components/payment-requests/MoneyInput';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -108,9 +108,11 @@ export function ConfirmLegacyDialog({ asset, onClose }: { asset: FixedAssetRow; 
         <ServerQuestionBox question={question} isConfirmation />
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={confirm.isPending}>
-            {t('confirmLegacyDialog.cancel')}
-          </Button>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={confirm.isPending}>
+              {t('confirmLegacyDialog.cancel')}
+            </Button>
+          </DialogClose>
           <Button onClick={submit} loading={confirm.isPending} disabled={!question.answered}>
             {t('confirmLegacyDialog.submit')}
           </Button>

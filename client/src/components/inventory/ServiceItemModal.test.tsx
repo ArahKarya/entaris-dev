@@ -42,6 +42,6 @@ describe('ServiceItemModal — akun pendapatan layanan (E4-R11)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tambah Layanan' }));
 
     await waitFor(() => expect(post).toHaveBeenCalled());
-    expect(post).toHaveBeenCalledWith('/service-items', expect.objectContaining({ code: 'JSG-9', accountId: 'acc-42' }));
+    expect(post).toHaveBeenCalledWith('/service-items', expect.objectContaining({ code: 'JSG-9', accountId: 'acc-42' }), { idempotencyKey: expect.any(String) });
   });
 });

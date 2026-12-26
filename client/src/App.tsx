@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import api from './lib/api';
 import { can } from './lib/permissions';
 import { CompanySettingsProvider } from './contexts/CompanySettingsContext';
 import { MainLayout } from './layouts/MainLayout';
 import LoginPage from './pages/LoginPage';
 import { lazyPage } from './app/lazy';
+import { AppRouter as Router } from './app/UnsavedChangesGate';
 import { installLinkPreload } from './app/lazyUtils';
 import { setUiLanguage } from '@/i18n';
 

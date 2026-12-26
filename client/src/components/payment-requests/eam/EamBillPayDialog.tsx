@@ -10,7 +10,7 @@ import api from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { controlBase } from '@/components/ui/styles';
@@ -314,9 +314,11 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
             </div>
 
             <DialogFooter>
-              <Button variant="outline" onClick={onClose} disabled={mutation.isPending}>
-                {t('shared.cancel')}
-              </Button>
+              <DialogClose asChild>
+                <Button variant="outline" disabled={mutation.isPending}>
+                  {t('shared.cancel')}
+                </Button>
+              </DialogClose>
               <Button onClick={withValidDates(submit)} loading={mutation.isPending}>
                 {method === 'JOURNAL' ? t('eamBills.pay.postJournal') : t('eamBills.pay.createInvoice')}
               </Button>

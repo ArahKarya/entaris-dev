@@ -18,6 +18,7 @@ vi.mock('@/lib/api', () => ({ default: apiMock }));
 vi.mock('@/contexts/CompanySettingsContext', () => ({ useCompanySettings: () => companyRef.current }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+import { AppRouter } from '@/app/UnsavedChangesGate';
 import OnboardingWizard from '@/components/OnboardingWizard';
 import { SetupChecklistCard } from './SetupChecklistCard';
 
@@ -177,6 +178,7 @@ describe('OnboardingWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mulai penyiapan' }));
     const name = await screen.findByRole('textbox', { name: /Nama perusahaan/ });
     expect(name).toHaveValue(''); // seed placeholder is not prefilled
+    fireEvent.click(name); // the primary button is one element: at once after the first press it counts as a double click
     fireEvent.click(screen.getByRole('button', { name: 'Simpan & lanjut' }));
     expect(await screen.findByText('Nama perusahaan wajib diisi.')).toBeInTheDocument();
     expect(apiMock.put).not.toHaveBeenCalled();
@@ -204,6 +206,47 @@ describe('OnboardingWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ganti kata sandi' }));
     expect(await screen.findByText(/minimal 8 karakter/)).toBeInTheDocument();
     expect(apiMock.post).not.toHaveBeenCalled();
+  });
+
+  describe('typed input (25)', () => {
+    const start = async () => {
+      setUser(ADMIN);
+      const onComplete = vi.fn();
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(<QueryClientProvider client={client}><AppRouter><OnboardingWizard onComplete={onComplete} /></AppRouter></QueryClientProvider>);
+      fireEvent.click(screen.getByRole('button', { name: 'Mulai penyiapan' }));
+      const name = await screen.findByRole('textbox', { name: /Nama perusahaan/ });
+      name.focus();
+      fireEvent.change(name, { target: { value: 'PT Maju' } });
+      return onComplete;
+    };
+    const escape = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+    it('closes without a question once the company is saved', async () => {
+      const onComplete = await start();
+      fireEvent.click(screen.getByRole('button', { name: 'Simpan & lanjut' }));
+      await screen.findByRole('dialog', { name: 'Tahun buku' });
+      fireEvent.click(screen.getByRole('button', { name: 'Lanjut' }));
+      await screen.findByRole('dialog', { name: 'Keamanan akun' });
+      escape();
+      await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText('Buang perubahan?')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['Esc', escape],
+      ['Esc on an earlier step', async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Kembali' }));
+        await screen.findByRole('button', { name: 'Mulai penyiapan' });
+        escape();
+      }],
+      ['the skip button', () => fireEvent.click(screen.getByRole('button', { name: 'Lewati penyiapan' }))],
+    ])('asks on %s while the company is not saved', async (_name, close) => {
+      const onComplete = await start();
+      await close();
+      expect(await screen.findByText('Buang perubahan?')).toBeInTheDocument();
+      expect(onComplete).not.toHaveBeenCalled();
+    });
   });
 });
 

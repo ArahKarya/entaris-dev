@@ -139,7 +139,8 @@ describe('CashBookDraftReview: an amount that cannot be read (2)', { timeout: 20
     const dialog = await screen.findByRole('alertdialog').catch(() => screen.findByRole('dialog'));
     fireEvent.click(within(dialog).getByRole('button', { name: /^Posting/ }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    fireEvent.click(within(dialog).getByRole('button', { name: /Batal/ }));
+    // The refusal closes the question by itself, or the reason stays hidden behind it (audit 26).
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
     const partial = await screen.findByRole('button', { name: 'Posting baris yang valid saja' });
     fireEvent.change(await amount(), { target: { value: '1,500' } });
     fireEvent.click(partial);

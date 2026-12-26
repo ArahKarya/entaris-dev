@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Ban, Check, ClipboardCheck, FileDown, Pencil, RotateCcw, Save, Send, Undo2, X, Banknote } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { useUnsavedChanges } from '@/lib/unsavedChanges';
 import api from '@/lib/api';
 import { formatDate, formatDateTime, toNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
@@ -79,6 +80,8 @@ export const PaymentRequestDetailPage = () => {
   const [posting, setPosting] = useState(false);
   const [approveNote, setApproveNote] = useState('');
   const [accountEdits, setAccountEdits] = useState<Record<string, string>>({});
+  const accountsDirty = Object.keys(accountEdits).length > 0;
+  useUnsavedChanges(accountsDirty);
   const [mergeAttachments, setMergeAttachments] = useState(true);
   const { t: tPdf } = useTranslation('pdf');
   const { download: downloadPdf, busy: pdfBusy } = usePaymentRequestPdf();
@@ -179,7 +182,6 @@ export const PaymentRequestDetailPage = () => {
 
   const total = toNumber(pr.totalAmount) ?? 0;
   const advanceKind = isAdvanceKind(pr.type.kind);
-  const accountsDirty = Object.keys(accountEdits).length > 0;
   const missingAccounts = !advanceKind && pr.lines.some((l) => !(accountEdits[l.id] ?? l.expenseAccountId));
   const journals = requestJournals(pr);
   const sActions = actions?.settlement;

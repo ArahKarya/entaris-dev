@@ -130,6 +130,8 @@ describe('RunCard', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent('Periode sudah dikunci.');
     // Without an answer the reason may be the one the server stored in the meantime: both are there.
     post.mockRejectedValueOnce(new Error('Network Error'));
+    // A new press, not the second half of a double click.
+    fireEvent.click(document.body);
     fireEvent.click(button()!);
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Tidak ada jawaban dari server.*Periode sudah dikunci\./));
   });

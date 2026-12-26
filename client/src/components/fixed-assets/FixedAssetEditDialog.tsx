@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/shared';
@@ -126,9 +126,11 @@ export function FixedAssetEditDialog({ asset, onClose }: FixedAssetEditDialogPro
           </div>
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={editMut.isPending}>
-              {t('fixedAssetEditDialog.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={editMut.isPending}>
+                {t('fixedAssetEditDialog.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" loading={editMut.isPending}>
               {t('fixedAssetEditDialog.save')}
             </Button>

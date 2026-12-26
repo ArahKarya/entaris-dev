@@ -3,7 +3,7 @@ import { useId, type FormEvent, type ReactNode } from 'react';
 import { Save, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { FormNumberInput } from '@/components/ui/number-input';
 import { controlBase } from '@/components/ui/styles';
 import { OverlayHeader } from '@/components/sales/dialog-parts-b';
@@ -19,12 +19,14 @@ interface ModalShellProps {
   children: ReactNode;
   /** 800px instead of 560px. */
   wide?: boolean;
+  /** Whether something was typed, for a form whose fields fold away. */
+  unsaved?: boolean;
 }
 
 /** Centered modal (mounted by the parent while open); Escape / overlay / close button call onClose. */
-export function ModalShell({ title, description, icon: Icon, onClose, children, wide }: ModalShellProps) {
+export function ModalShell({ title, description, icon: Icon, onClose, children, wide, unsaved }: ModalShellProps) {
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open unsaved={unsaved} onOpenChange={(open) => !open && onClose()}>
       <DialogContent size={wide ? 'lg' : 'md'} className={dialogShellClass}>
         <OverlayHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -41,7 +43,6 @@ export function ModalShell({ title, description, icon: Icon, onClose, children, 
 
 interface ModalFormProps {
   onSubmit: () => void;
-  onCancel: () => void;
   submitLabel?: string;
   submitIcon?: LucideIcon;
   submitting?: boolean;
@@ -53,7 +54,6 @@ interface ModalFormProps {
 /** Form body + sticky footer (Batal / Simpan). */
 export function ModalForm({
   onSubmit,
-  onCancel,
   submitLabel,
   submitIcon: SubmitIcon = Save,
   submitting,
@@ -70,9 +70,11 @@ export function ModalForm({
     <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">{children}</div>
       <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-border bg-card px-6 py-3 sm:flex-row sm:justify-end">
-        <Button type="button" variant="outline" onClick={onCancel}>
-          {t('fleet.form.cancel')}
-        </Button>
+        <DialogClose asChild>
+          <Button type="button" variant="outline">
+            {t('fleet.form.cancel')}
+          </Button>
+        </DialogClose>
         <Button type="submit" variant={submitTone} loading={submitting} disabled={submitDisabled}>
           {!submitting && <SubmitIcon aria-hidden />}
           {submitLabel ?? t('fleet.form.save')}

@@ -161,6 +161,12 @@
     "actions": "Aksi",
     "total": "Total"
   },
+  "unsavedChanges": {
+    "title": "Buang perubahan?",
+    "description": "Isian yang belum disimpan akan hilang.",
+    "discard": "Buang perubahan",
+    "keep": "Kembali mengisi"
+  },
   "confirmDialog": {
     "reason": "Alasan",
     "reasonPlaceholder": "Tuliskan alasan…",

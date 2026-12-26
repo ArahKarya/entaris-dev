@@ -86,7 +86,7 @@ const AttachmentUpload: React.FC<AttachmentUploadProps> = ({ referenceType, refe
   }, [validateAndUpload]);
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" data-no-guard>
       <button
         type="button"
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}

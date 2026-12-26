@@ -4,11 +4,13 @@ import { Plus, Trash2, ClipboardList, Save, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { Trans, useTranslation } from 'react-i18next';
 import api from '../lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { Callout, ErrorAlert } from './purchase-cash/ErrorAlert';
 import { DateInput, Field, StockUnitField, withValidDates } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { DialogClose } from '@/components/ui/dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { NumberInput } from '@/components/ui/number-input';
 import { Input } from '@/components/ui/input';
@@ -121,6 +123,7 @@ interface SavedPo { poNumber: string; approvalRequestId?: string | null }
 
 const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source = null }) => {
   const { t } = useTranslation('purchasing');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const queryClient = useQueryClient();
   const today = todayLocal();
   const isEdit = mode === 'edit' && !!source;
@@ -222,7 +225,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
 
   const mutation = useMutation({
     mutationFn: async ({ data, intent }: { data: Record<string, unknown>; intent: SaveIntent }): Promise<SavedPo | null> => {
-      if (!isEdit) return (await api.post<SavedPo>('/purchase-orders', { ...data, saveAs: intent })).data;
+      if (!isEdit) return (await api.post<SavedPo>('/purchase-orders', { ...data, saveAs: intent }, { idempotencyKey })).data;
       await api.put(`/purchase-orders/${source!.id}`, data);
       if (isDraftFlow && intent === 'submit') return (await api.post<SavedPo>(`/purchase-orders/${source!.id}/submit`)).data;
       return null;
@@ -310,9 +313,11 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
 
   const footer = (
     <>
-      <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={onClose} disabled={mutation.isPending}>
-        {t('shared.cancel')}
-      </Button>
+      <DialogClose asChild>
+        <Button type="button" variant="outline" className="h-11 sm:h-9" disabled={mutation.isPending}>
+          {t('shared.cancel')}
+        </Button>
+      </DialogClose>
       {isDraftFlow ? (
         <>
           <Button

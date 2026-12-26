@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Plus, Trash2 } from 'lucide-react';
 import { formatRupiah } from '@/lib/format';
 import { PickerSelect } from '@/components/sales-a/PickerSelect';
@@ -10,7 +11,7 @@ import { cents } from '@/components/sales-a/sales-order-share';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { DateInput, Field, StockUnitField } from '@/components/shared';
@@ -58,6 +59,7 @@ interface Props {
 
 const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
   const { t } = useTranslation('sales');
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const isEdit = Boolean(editTarget?.id);
   const today = todayLocal();
 
@@ -194,7 +196,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
         const res = await api.put(`/sales-orders/${editTarget.id}`, payload);
         return res.data;
       }
-      const res = await api.post('/sales-orders', payload);
+      const res = await api.post('/sales-orders', payload, { idempotencyKey });
       return res.data;
     },
     onSuccess: () => {
@@ -416,7 +418,9 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
           </FormDialogBody>
 
           <FormDialogFooter>
-            <FooterButton variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('salesOrderModal.cancel')}</FooterButton>
+            <DialogClose asChild>
+              <FooterButton variant="ghost" disabled={mutation.isPending}>{t('salesOrderModal.cancel')}</FooterButton>
+            </DialogClose>
             <FooterButton type="submit" loading={mutation.isPending}>
               {mutation.isPending ? t('salesOrderModal.saving') : isEdit ? t('salesOrderModal.saveChanges') : t('salesOrderModal.saveDraft')}
             </FooterButton>

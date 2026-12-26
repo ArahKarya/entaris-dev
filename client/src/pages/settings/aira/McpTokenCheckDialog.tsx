@@ -108,7 +108,7 @@ export function McpTokenCheckDialog({ row, onClose }: { row: McpTokenRow; onClos
     if (userId) check.mutate();
   };
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open guardUnsaved={false} onOpenChange={(open) => !open && onClose()}>
       <DialogContent size="md">
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>

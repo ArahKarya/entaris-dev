@@ -81,7 +81,7 @@ export function ServiceLogModal({ assetId, onClose, onSaved }: ModalProps) {
 
   return (
     <ModalShell title={t('fleet.serviceModals.logTitle')} icon={Wrench} onClose={onClose}>
-      <ModalForm onSubmit={() => mut.mutate()} onCancel={onClose} submitting={mut.isPending}>
+      <ModalForm onSubmit={() => mut.mutate()} submitting={mut.isPending}>
         <FieldRow>
           <TextField label={t('fleet.field.date')} type="date" value={f.tanggal} onChange={set('tanggal')} required />
           <SelectField label={t('fleet.serviceModals.serviceType')} value={f.jenisService} onChange={set('jenisService')} options={SERVICE_TYPES} labels={SERVICE_TYPE_LABELS} />
@@ -139,6 +139,7 @@ export function ServiceLogModal({ assetId, onClose, onSaved }: ModalProps) {
 
 export function ServiceRequestModal({ assetId, onClose, onSaved }: ModalProps) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const [f, setF] = useState({ jenisService: 'PERBAIKAN', odometer: '', deskripsi: '', urgensi: 'MEDIUM' });
   const set = (k: keyof typeof f) => (v: string) => setF((prev) => ({ ...prev, [k]: v }));
   const mut = useMutation({
@@ -148,7 +149,7 @@ export function ServiceRequestModal({ assetId, onClose, onSaved }: ModalProps) {
         odometer: numOrNull(f.odometer),
         deskripsi: f.deskripsi,
         urgensi: f.urgensi,
-      }),
+      }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('fleet.serviceModals.requestSent'));
       onSaved();
@@ -157,7 +158,7 @@ export function ServiceRequestModal({ assetId, onClose, onSaved }: ModalProps) {
   });
   return (
     <ModalShell title={t('fleet.serviceModals.requestTitle')} icon={ClipboardList} onClose={onClose} description={t('fleet.serviceModals.requestDescription')}>
-      <ModalForm onSubmit={() => mut.mutate()} onCancel={onClose} submitting={mut.isPending} submitLabel={t('fleet.serviceModals.send')} submitIcon={Send}>
+      <ModalForm onSubmit={() => mut.mutate()} submitting={mut.isPending} submitLabel={t('fleet.serviceModals.send')} submitIcon={Send}>
         <SelectField label={t('fleet.serviceModals.serviceType')} value={f.jenisService} onChange={set('jenisService')} options={SERVICE_TYPES} labels={SERVICE_TYPE_LABELS} />
         <TextAreaField label={t('fleet.serviceModals.description')} value={f.deskripsi} onChange={set('deskripsi')} required />
         <FieldRow>

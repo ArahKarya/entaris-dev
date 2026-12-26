@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { DateInput, Field, type ComboboxOption, withValidDates } from '@/components/shared';
 import { ComboField } from '@/components/fixed-assets/ComboField';
@@ -129,7 +129,9 @@ function SpentForm({ draftId, entryDate, rows, accountOptions, onClose, onAdded 
         </ul>
       )}
       <DialogFooter>
-        <Button variant="outline" onClick={onClose} disabled={add.isPending}>{t('advanceSpent.cancel')}</Button>
+        <DialogClose asChild>
+          <Button variant="outline" disabled={add.isPending}>{t('advanceSpent.cancel')}</Button>
+        </DialogClose>
         <Button onClick={withValidDates(() => add.mutate())} loading={add.isPending} disabled={!ready}>{t('advanceSpent.submit')}</Button>
       </DialogFooter>
     </>

@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, DocumentPicker, Field, withValidDates } from '@/components/shared';
@@ -260,7 +260,9 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
         </FormDialogBody>
 
         <FormDialogFooter>
-          <FooterButton variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('salesReturnModal.cancel')}</FooterButton>
+          <DialogClose asChild>
+            <FooterButton variant="ghost" disabled={mutation.isPending}>{t('salesReturnModal.cancel')}</FooterButton>
+          </DialogClose>
           <FooterButton
             onClick={withValidDates(() => mutation.mutate())}
             loading={mutation.isPending}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Plus, Trash2 } from 'lucide-react';
 import { ComboboxField } from './overlays/ComboboxField';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -11,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DateInput, Field, LineCheckAlert } from '@/components/shared';
 import { useLineCheck } from '@/hooks/useLineCheck';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
@@ -49,6 +50,7 @@ interface Props {
 
 const InquiryModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
   const { t } = useTranslation('sales');
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const isEdit = Boolean(editTarget?.id);
   const today = todayLocal();
 
@@ -139,7 +141,7 @@ const InquiryModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
     mutationFn: async (data: any) => {
       const url = isEdit ? `/inquiries/${editTarget.id}` : '/inquiries';
       const method = isEdit ? 'put' : 'post';
-      const res = await api[method](url, data);
+      const res = await api[method](url, data, { idempotencyKey });
       return res.data;
     },
     onSuccess: () => {
@@ -353,7 +355,9 @@ const InquiryModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
           </OverlayBody>
 
           <OverlayFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('inquiryModal.actions.cancel')}</Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={mutation.isPending}>{t('inquiryModal.actions.cancel')}</Button>
+            </DialogClose>
             <Button type="submit" disabled={!prospectName.trim()} loading={mutation.isPending}>
               {mutation.isPending ? t('inquiryModal.actions.saving') : isEdit ? t('inquiryModal.actions.saveChanges') : t('inquiryModal.actions.save')}
             </Button>

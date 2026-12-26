@@ -16,7 +16,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DateInput, Field } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { dialogShellClass, moneyInputClass } from './sales/dialog-classes-b';
@@ -99,6 +99,7 @@ const CustomerDepositModal: React.FC<CustomerDepositModalProps> = ({ isOpen, onC
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
       queryClient.invalidateQueries({ queryKey: ['journals'] });
       queryClient.invalidateQueries({ queryKey: ['coa'] });
+      setError('');
       setSavedId(res.data?.id || res.data?.payment?.id);
     },
     onError: (err: any) => setError(err.response?.data?.error || t('customerDepositModal.errors.saveFailed')),
@@ -122,7 +123,7 @@ const CustomerDepositModal: React.FC<CustomerDepositModalProps> = ({ isOpen, onC
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && !mutation.isPending && onClose()}>
+    <Dialog open={isOpen} guardUnsaved={!savedId} onOpenChange={(open) => !open && !mutation.isPending && onClose()}>
       <DialogContent size="md" className={dialogShellClass}>
         <form
           noValidate
@@ -293,7 +294,9 @@ const CustomerDepositModal: React.FC<CustomerDepositModalProps> = ({ isOpen, onC
               <Button type="button" onClick={onClose}>{t('customerDepositModal.done')}</Button>
             ) : (
               <>
-                <Button type="button" variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('customerDepositModal.cancel')}</Button>
+                <DialogClose asChild>
+                  <Button type="button" variant="ghost" disabled={mutation.isPending}>{t('customerDepositModal.cancel')}</Button>
+                </DialogClose>
                 <Button type="submit" disabled={!canSubmit} loading={mutation.isPending}>
                   {mutation.isPending ? t('customerDepositModal.saving') : t('customerDepositModal.save')}
 

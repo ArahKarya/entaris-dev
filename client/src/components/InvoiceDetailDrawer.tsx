@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Ban, Download, FileDown, Loader2, Package, Pencil, Save, Wallet } from 'lucide-react';
 import { pdf, PDFDownloadLink } from '@react-pdf/renderer';
 import { cn } from '@/lib/utils';
+import { discardChangesThen } from '@/lib/unsavedChanges';
 import api from '@/lib/api';
 import { useTranslation } from 'react-i18next';
 import { formatRupiah, LOCALE } from '@/lib/format';
@@ -293,12 +294,16 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const canCancel = canCancelDocs && invoice && invoice.status !== 'Cancelled' && (invoice.status !== 'Paid' || grandTotal === 0); // invoice Rp 0 (sumbangan) auto-Paid tapi tetap boleh dibatalkan
   const canEdit = invoice && invoice.status !== 'Cancelled';
 
+  const savedNotes: string = invoice?.notes ?? '';
+  const savedDueDate = invoice?.dueDate ? new Date(invoice.dueDate).toISOString().split('T')[0] : '';
+  const savedTerms: string = invoice?.terms ?? '';
   const startEditing = () => {
-    setEditNotes(invoice?.notes ?? '');
-    setEditDueDate(invoice?.dueDate ? new Date(invoice.dueDate).toISOString().split('T')[0] : '');
-    setEditTerms(invoice?.terms ?? '');
+    setEditNotes(savedNotes);
+    setEditDueDate(savedDueDate);
+    setEditTerms(savedTerms);
     setIsEditing(true);
   };
+  const editChanged = editNotes !== savedNotes || editDueDate !== savedDueDate || editTerms !== savedTerms;
 
   const saveEdit = () => {
     editMutation.mutate({
@@ -364,7 +369,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
 
   return (
     <>
-      <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <Sheet open guardUnsaved={isEditing} onOpenChange={(open) => !open && onClose()}>
         <SheetContent size="md" className="sm:max-w-2xl">
           <SheetHeader>
             <div className="flex flex-wrap items-center gap-2">
@@ -538,7 +543,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                         className="resize-none"
                       />
                       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
-                        <Button variant="ghost" className={footBtn} onClick={() => setIsEditing(false)} disabled={editMutation.isPending}>
+                        <Button variant="ghost" className={footBtn} onClick={() => discardChangesThen(editChanged, () => setIsEditing(false))} disabled={editMutation.isPending}>
                           {t('invoiceDetailDrawer.cancel')}
                         </Button>
                         <Button className={footBtn} onClick={withValidDates(saveEdit)} loading={editMutation.isPending}>

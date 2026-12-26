@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field, withValidDates } from '@/components/shared';
 import { employeeOptions, useCashBookEmployees } from '@/components/cash-book/cash-book-advance';
@@ -86,7 +86,9 @@ function OpeningForm({ onClose }: { onClose: () => void }) {
       </div>
       {save.isError && <p role="alert" className="text-sm text-danger-text">{apiError(save.error, t('advanceBalances.opening.failed'))}</p>}
       <DialogFooter>
-        <Button variant="outline" onClick={onClose} disabled={save.isPending}>{t('advanceBalances.opening.close')}</Button>
+        <DialogClose asChild>
+          <Button variant="outline" disabled={save.isPending}>{t('advanceBalances.opening.close')}</Button>
+        </DialogClose>
         <Button onClick={withValidDates(() => save.mutate())} loading={save.isPending} disabled={!employeeId || !amount}>{t('advanceBalances.opening.save')}</Button>
       </DialogFooter>
     </>

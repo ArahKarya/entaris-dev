@@ -1,6 +1,7 @@
 import { Save } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { useUnsavedChanges } from '@/lib/unsavedChanges';
 import { cn } from '@/lib/utils';
 
 export interface SaveBarProps {
@@ -17,9 +18,10 @@ export interface SaveBarProps {
   className?: string;
 }
 
-/** Sticky save bar shown at the bottom of a settings form. */
+/** Sticky save bar shown at the bottom of a settings form. While `dirty`, leaving the section or the page asks first. */
 export function SaveBar({ dirty, saving = false, onSave, onReset, saveLabel, saveDisabled = false, message, className }: SaveBarProps) {
   const { t } = useTranslation('settings');
+  useUnsavedChanges(dirty, { inQuery: true });
   return (
     <div
       className={cn(

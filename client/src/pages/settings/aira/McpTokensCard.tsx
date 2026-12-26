@@ -45,7 +45,7 @@ function RevealDialog({ revealed, onClose }: { revealed: Revealed | null; onClos
   const { t } = useTranslation('aira');
   const [saved, setSaved] = useState(false);
   return (
-    <Dialog open={revealed !== null} onOpenChange={(open) => { if (!open && saved) { setSaved(false); onClose(); } }}>
+    <Dialog open={revealed !== null} guardUnsaved={false} onOpenChange={(open) => { if (!open && saved) { setSaved(false); onClose(); } }}>
       <DialogContent size="md" hideClose>
         {revealed && (
           <div className="grid gap-4">

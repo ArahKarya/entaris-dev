@@ -58,6 +58,7 @@ import {
 } from '../../middleware/idempotency';
 import type { AuthRequest } from '../../middleware/auth';
 import paymentsRouter from '../../routes/payments';
+import salesOrdersRouter from '../../routes/salesOrders';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { systemAccounts } from '../../services/systemAccounts';
 import { wipeDemoData } from '../../services/demoData/wipe';
@@ -91,6 +92,7 @@ function buildApp() {
   app.use('/api', auditTrailMiddleware);
   app.use('/api', idempotencyMiddleware);
   app.use('/api/payments', paymentsRouter);
+  app.use('/api/sales-orders', salesOrdersRouter);
   const r = express.Router();
   r.post('/echo', (req, res) => {
     stub.runs += 1;
@@ -237,6 +239,20 @@ d('Idempotency-Key on POST /payments (E7-R3 acceptance, rollback)', () => {
         expect(sum._sum.credit?.toFixed(2), `journal of ${p.paymentNumber}`).toBe(p.amount.toFixed(2));
       }
       expect((await glBalance(tx, cash.id)).minus(cashBefore).toFixed(2)).toBe('26000000.00');
+    });
+  });
+
+  it('audit 27: a sales order sent twice with one key is made once', async () => {
+    await inRollback(async (tx) => {
+      await createFiscalYear(tx, { year: Y });
+      const customer = await tx.party.create({ data: { name: `IT2326 Customer ${tag()}`, partyType: 'Customer', isActive: true } });
+      const body = { date: `${Y}-03-01`, partyId: customer.id, items: [{ itemName: 'Jasa uji', itemType: 'service', unit: 'Kg', quantity: 1, rate: JT }] };
+      const key = newKey();
+      const first = await post('/sales-orders', body, key);
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      const second = await post('/sales-orders', body, key);
+      expect(second).toMatchObject({ status: 201, replayed: true, body: { id: first.body.id } });
+      expect(await tx.salesOrder.count({ where: { partyId: customer.id } })).toBe(1);
     });
   });
 

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { ComboboxField } from '@/components/overlays/ComboboxField';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
@@ -18,6 +19,7 @@ const str = (v: number | null) => (v != null ? String(v) : '');
 /** Pass `schedule` to edit; omit to create. */
 export function ScheduleFormModal({ schedule, onClose }: { schedule?: ScheduleRow | null; onClose: () => void }) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const editing = !!schedule;
   const queryClient = useQueryClient();
   const { data: assets, isLoading } = useGaAssetOptions();
@@ -59,7 +61,7 @@ export function ScheduleFormModal({ schedule, onClose }: { schedule?: ScheduleRo
             ...intervals,
             nextDueAt: form.nextDueAt,
             notes: form.notes || null,
-          }),
+          }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(editing ? t('schedule.form.updated') : t('schedule.form.created'));
       queryClient.invalidateQueries({ queryKey: ['ga-schedules'] });

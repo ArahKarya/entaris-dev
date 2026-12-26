@@ -4,13 +4,14 @@
  * each row's type and counter-account. Saving only edits the draft; "Posting semua" creates one
  * balanced journal per row (server rules, see utils/cashBookRules.ts). Read-only once posted.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, CheckCircle2, HandCoins, ListChecks, Save, SendHorizontal, Trash2 } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useUnsavedChanges } from '@/lib/unsavedChanges';
 import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { can, cap } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
@@ -84,6 +85,10 @@ export const CashBookDraftReview = () => {
   const [showingFiles, setShowingFiles] = useState<DraftRow | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [offerPartial, setOfferPartial] = useState(false);
+  const problemsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (problems.length > 0) problemsRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [problems]);
 
   const detailQuery = useQuery({
     queryKey: ['cash-book-drafts', 'detail', id],
@@ -151,12 +156,7 @@ export const CashBookDraftReview = () => {
   const postTotals = useMemo(() => liveTotals(toPost), [toPost]);
 
   const dirty = Object.keys(edits).length > 0 || Object.keys(header).length > 0;
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useUnsavedChanges(dirty);
 
   const onEdit = useCallback((rowId: string, change: RowEdit) => setEdits((prev) => mergeEdit(prev, rowId, change)), []);
   const onSelect = useCallback((rowId: string, checked: boolean) => {
@@ -432,7 +432,7 @@ export const CashBookDraftReview = () => {
       </div>
 
       {problems.length > 0 && (
-        <div role="alert" className="space-y-2 rounded-md bg-danger-subtle px-3 py-2 text-sm text-danger-text">
+        <div ref={problemsRef} role="alert" className="space-y-2 rounded-md bg-danger-subtle px-3 py-2 text-sm text-danger-text">
           <ul className="space-y-1">
             {problems.slice(0, 10).map((p) => <li key={p}>{p}</li>)}
             {problems.length > 10 && <li>{t('cashBookDraftReview.moreProblems', { count: problems.length - 10 })}</li>}
@@ -512,7 +512,8 @@ export const CashBookDraftReview = () => {
         title={t('cashBookDraftReview.postDialog.title', { count: toPost.length })}
         confirmLabel={t('cashBookDraftReview.postDialog.confirm')}
         loading={post.isPending}
-        onConfirm={() => post.mutateAsync(false)}
+        // A refusal closes the question too: its reason and "post the valid rows only" are on the page.
+        onConfirm={() => post.mutateAsync(false).catch(() => undefined)}
         description={t('cashBookDraftReview.postDialog.description', { count: toPost.length, cash: cashLabel, in: rupiah(postTotals.masuk), out: rupiah(postTotals.keluar) })}
       >
         {postWarnings.length > 0 && (

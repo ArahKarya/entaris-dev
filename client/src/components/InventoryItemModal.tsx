@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { NumberInput } from '@/components/ui/number-input';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Field } from '@/components/shared';
 import {
@@ -38,6 +39,7 @@ const NO_ACCOUNT = '__none';
 
 export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemModalProps) {
   const { t } = useTranslation('inventory');
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const [form, setForm] = useState({ ...defaultForm });
   const [error, setError] = useState('');
   const [showErrors, setShowErrors] = useState(false);
@@ -81,7 +83,7 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
     mutationFn: (data: any) =>
       editItem
         ? api.put(`/inventory/items/${editItem.id}`, data)
-        : api.post('/inventory/items', data),
+        : api.post('/inventory/items', data, { idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['inventory-items'] });
       toast.success(t('inventoryItemModal.toast.saved'));
@@ -204,9 +206,11 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
             <FormError message={error} />
           </PinnedBody>
           <PinnedFooter>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
-              {t('inventoryItemModal.actions.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={pending}>
+                {t('inventoryItemModal.actions.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" loading={pending}>
               {pending ? t('inventoryItemModal.actions.saving') : t('inventoryItemModal.actions.save')}
             </Button>

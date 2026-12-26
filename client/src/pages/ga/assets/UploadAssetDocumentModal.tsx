@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { AlertCircle, Upload } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../../lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -40,6 +42,7 @@ interface Props {
 
 export const UploadAssetDocumentModal = ({ assetId, assetLabel, onClose }: Props) => {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const queryClient = useQueryClient();
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{ title?: string; typeId?: string; file?: string }>({});
@@ -68,7 +71,7 @@ export const UploadAssetDocumentModal = ({ assetId, assetLabel, onClose }: Props
         issuedBy: issuedBy.trim() || null,
         effectiveDate: effectiveDate || null,
         expiryDate: expiryDate || null,
-      });
+      }, { idempotencyKey });
       const docId: string = createRes.data?.id;
       if (!docId) throw new Error(t('assetDocuments.upload.noId'));
 
@@ -186,9 +189,11 @@ export const UploadAssetDocumentModal = ({ assetId, assetLabel, onClose }: Props
           </div>
 
           <DialogFooter className="border-t border-border px-6 py-3">
-            <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
-              {t('shared.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" disabled={busy}>
+                {t('shared.cancel')}
+              </Button>
+            </DialogClose>
             <Button type="submit" loading={busy}>
               {!busy && <Upload aria-hidden />}
               {busy ? t('assetDocuments.upload.uploading') : t('assetDocuments.upload.upload')}

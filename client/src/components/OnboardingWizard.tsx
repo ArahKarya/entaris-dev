@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { can } from '@/lib/permissions';
+import { discardChangesThen } from '@/lib/unsavedChanges';
 import { useCompanySettings } from '@/contexts/CompanySettingsContext';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -76,6 +77,7 @@ function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClos
     email: company.email ?? '',
     taxId: company.taxId ?? '',
   }));
+  const [savedCompanyForm, setSavedCompanyForm] = useState(companyForm);
   const [passwordForm, setPasswordForm] = useState<PasswordForm>({
     currentPassword: '',
     newPassword: '',
@@ -131,6 +133,7 @@ function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClos
     setCompanyError(undefined);
     try {
       await api.put('/settings/company', companyUpdatePayload(company, companyForm));
+      setSavedCompanyForm(companyForm);
       await queryClient.invalidateQueries({ queryKey: COMPANY_KEY });
       return true;
     } catch (err) {
@@ -178,6 +181,7 @@ function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClos
   };
 
   const wantsPasswordChange = Object.values(passwordForm).some(Boolean);
+  const unsaved = wantsPasswordChange || JSON.stringify(companyForm) !== JSON.stringify(savedCompanyForm);
   const primaryLabel: Record<StepId, string> = {
     welcome: t('onboarding.primary.welcome'),
     company: t('onboarding.primary.company'),
@@ -191,7 +195,7 @@ function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClos
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && void finish()}>
+    <Dialog open unsaved={unsaved} onOpenChange={(open) => !open && void finish()}>
       <DialogContent
         size="md"
         hideClose
@@ -230,7 +234,7 @@ function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClos
 
         <DialogFooter className="items-stretch border-t border-border pt-4 sm:items-center sm:justify-between">
           {stepId !== 'done' ? (
-            <Button variant="ghost" size="md" onClick={() => void finish()} disabled={busy} className="text-muted-foreground">
+            <Button variant="ghost" size="md" onClick={() => discardChangesThen(unsaved, () => void finish())} disabled={busy} className="text-muted-foreground">
               {t('onboarding.skip')}
             </Button>
           ) : (

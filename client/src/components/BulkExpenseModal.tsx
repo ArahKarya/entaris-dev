@@ -7,6 +7,7 @@ import api from '../lib/api';
 import { exactRupiah } from '@/lib/format';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { DialogClose } from '@/components/ui/dialog';
 import { DateInput, Field, LineCheckAlert, withValidDates } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import { FormDialog } from './purchase-cash/FormDialog';
@@ -301,7 +302,8 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
   const doneCount = rows.filter((r) => r.status === 'done').length;
   const errorCount = rows.filter((r) => r.status === 'error').length;
   const allDone = hasSubmitted && !isSubmitting && doneCount > 0 && lineCheck.filled.every((r) => r.status === 'done');
-  const headerLocked = isSubmitting || hasSubmitted;
+  // The saved journals have this date and cash account; while none is saved, a wrong date can be corrected.
+  const headerLocked = isSubmitting || rows.some((r) => !!r.savedJournalId);
   const rowLabel = 'text-xs font-medium text-muted-foreground md:sr-only';
 
   const footer = (
@@ -324,14 +326,18 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
       </div>
       <div className="flex flex-col-reverse gap-2 sm:flex-row">
         {allDone ? (
-          <Button className="h-11 sm:h-9" onClick={onClose}>
-            {t('bulkExpenseModal.footer.finish')}
-          </Button>
+          <DialogClose asChild>
+            <Button className="h-11 sm:h-9">
+              {t('bulkExpenseModal.footer.finish')}
+            </Button>
+          </DialogClose>
         ) : (
           <>
-            <Button variant="outline" className="h-11 sm:h-9" onClick={onClose} disabled={isSubmitting}>
-              {hasSubmitted ? t('bulkExpenseModal.footer.close') : t('bulkExpenseModal.footer.cancel')}
-            </Button>
+            <DialogClose asChild>
+              <Button variant="outline" className="h-11 sm:h-9" disabled={isSubmitting}>
+                {hasSubmitted ? t('bulkExpenseModal.footer.close') : t('bulkExpenseModal.footer.cancel')}
+              </Button>
+            </DialogClose>
             <Button className="h-11 sm:h-9" onClick={withValidDates(handleSubmit)} disabled={!canSubmit} loading={isSubmitting}>
               {isSubmitting ? t('bulkExpenseModal.footer.saving') : t('bulkExpenseModal.footer.saveAll', { count: validRows.filter((r) => r.status !== 'done').length })}
             </Button>
@@ -350,6 +356,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
       size="doc"
       className="lg:max-w-5xl"
       busy={isSubmitting}
+      saved={allDone}
       footer={footer}
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
