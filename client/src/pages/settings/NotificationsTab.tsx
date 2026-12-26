@@ -5,7 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Send, Info } from 'lucide-react';
 import api from '../../lib/api';
 import { can } from '../../lib/permissions';
-import { Field, LoadingState } from '@/components/shared';
+import { Field, LoadError, LoadingState } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -71,7 +71,7 @@ export const NotificationsTab: React.FC = () => {
   const { t } = useTranslation('settings');
   const queryClient = useQueryClient();
   const canEdit = can('settings', 'edit');
-  const { data, isLoading } = useQuery<TelegramConfig>({
+  const { data, isLoading, isLoadingError, error, refetch } = useQuery<TelegramConfig>({
     queryKey: ['telegram-config'],
     queryFn: async () => { const r = await api.get('/telegram/config'); return r.data; },
   });
@@ -113,6 +113,8 @@ export const NotificationsTab: React.FC = () => {
   });
 
   if (isLoading) return <LoadingState label={t('notifications.loading')} />;
+  // Never the default switches: saving them would replace the real settings.
+  if (isLoadingError) return <LoadError error={error} onRetry={() => void refetch()} />;
 
   const tokenError = form.botToken.trim() && !TOKEN_RE.test(form.botToken.trim())
     ? t('notifications.tokenInvalid')

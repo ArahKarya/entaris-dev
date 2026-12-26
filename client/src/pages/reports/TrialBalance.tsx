@@ -5,7 +5,6 @@ import { Search } from 'lucide-react';
 import api from '@/lib/api';
 import { exportToExcel } from '@/lib/exportExcel';
 import { formatRupiah } from '@/lib/format';
-import { TrialBalancePDF } from '@/lib/pdf/ReportPDF';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
 import { Input } from '@/components/ui/input';
 import LedgerDetailDrawer from '@/components/reports/LedgerDetailDrawer';
@@ -134,15 +133,18 @@ const TrialBalance: React.FC = () => {
             onExcel={handleExport}
             pdf={{
               fileName: `Neraca-Saldo-${startDate}-sd-${endDate}.pdf`,
-              render: () => (
-                <TrialBalancePDF
-                  company={company}
-                  period={t('reportsShared.dateRange', { start: startDate, end: endDate })}
-                  rows={allRows.map((item) => ({ ...item, accountName: item.name }))}
-                  totals={report!.totals}
-                  balanced={report!.balanced}
-                />
-              ),
+              render: async () => {
+                const { TrialBalancePDF } = await import('@/lib/pdf/ReportPDF');
+                return (
+                  <TrialBalancePDF
+                    company={company}
+                    period={t('reportsShared.dateRange', { start: startDate, end: endDate })}
+                    rows={allRows.map((item) => ({ ...item, accountName: item.name }))}
+                    totals={report!.totals}
+                    balanced={report!.balanced}
+                  />
+                );
+              },
             }}
           />
         }

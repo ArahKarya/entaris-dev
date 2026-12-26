@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { PDFDownloadLink } from '@react-pdf/renderer';
-import { XCircle, FileDown, AlertTriangle, ArrowRight } from 'lucide-react';
+import { XCircle, AlertTriangle, ArrowRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { formatDate, formatNumber } from '@/lib/format';
@@ -16,8 +15,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
-import WarehouseTransferPDF from '../lib/pdf/WarehouseTransferPDF';
+import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
+import PDFDownloadButton from './PDFDownloadButton';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { cap } from '../lib/permissions';
 
@@ -43,7 +42,7 @@ const WarehouseTransferDrawer: React.FC<Props> = ({ transferId, onClose }) => {
 
   const canCancel = cap('doc.cancel');
 
-  const { data: doc, isLoading } = useQuery({
+  const { data: doc, isLoading, error, refetch } = useQuery({
     queryKey: ['stock-transfer-detail', transferId],
     queryFn: async () => {
       const res = await api.get(`/stock-transfers/${transferId}`);
@@ -73,33 +72,36 @@ const WarehouseTransferDrawer: React.FC<Props> = ({ transferId, onClose }) => {
   const status: string = doc?.status ?? 'Submitted';
   const items: any[] = doc?.items ?? [];
 
-  const pdfDoc = doc ? (
-    <WarehouseTransferPDF
-      transferNumber={doc.transferNumber}
-      date={doc.date}
-      fromWarehouseName={doc.fromWarehouse?.name ?? '—'}
-      toWarehouseName={doc.toWarehouse?.name ?? '—'}
-      nomorMobil={doc.nomorMobil}
-      driverName={doc.driverName}
-      recipientName={doc.recipientName}
-      notes={doc.notes}
-      items={items.map((it: any) => ({
-        code: it.item?.code ?? null,
-        name: it.item?.name ?? '—',
-        qty: Number(it.quantity),
-        unit: it.item?.unit ?? '',
-        description: it.description,
-      }))}
-      company={{
-        name: company.name,
-        address: company.address,
-        phone: company.phone,
-        email: company.email,
-        taxId: company.taxId,
-        logoUrl: company.logoUrl,
-      }}
-    />
-  ) : null;
+  const buildPdf = async () => {
+    const { default: WarehouseTransferPDF } = await import('../lib/pdf/WarehouseTransferPDF');
+    return (
+      <WarehouseTransferPDF
+        transferNumber={doc.transferNumber}
+        date={doc.date}
+        fromWarehouseName={doc.fromWarehouse?.name ?? '—'}
+        toWarehouseName={doc.toWarehouse?.name ?? '—'}
+        nomorMobil={doc.nomorMobil}
+        driverName={doc.driverName}
+        recipientName={doc.recipientName}
+        notes={doc.notes}
+        items={items.map((it: any) => ({
+          code: it.item?.code ?? null,
+          name: it.item?.name ?? '—',
+          qty: Number(it.quantity),
+          unit: it.item?.unit ?? '',
+          description: it.description,
+        }))}
+        company={{
+          name: company.name,
+          address: company.address,
+          phone: company.phone,
+          email: company.email,
+          taxId: company.taxId,
+          logoUrl: company.logoUrl,
+        }}
+      />
+    );
+  };
 
   const pdfFileName = doc ? `${doc.transferNumber}.pdf` : 'sjg.pdf';
 
@@ -117,10 +119,10 @@ const WarehouseTransferDrawer: React.FC<Props> = ({ transferId, onClose }) => {
           </SheetHeader>
 
           <SheetBody className="space-y-6" role="region" aria-label={t('warehouseTransferDrawer.bodyLabel')} tabIndex={0}>
-            {isLoading ? (
+            {isLoading || !transferId ? (
               <LoadingState label={t('warehouseTransferDrawer.loading')} />
             ) : !doc ? (
-              <p className="py-12 text-center text-sm text-muted-foreground">{t('warehouseTransferDrawer.notFound')}</p>
+              <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('warehouseTransferDrawer.notFound') }} />
             ) : (
               <>
                 <section aria-labelledby="wt-route" className="rounded-lg border border-border bg-info-subtle/40 p-4">
@@ -236,22 +238,15 @@ const WarehouseTransferDrawer: React.FC<Props> = ({ transferId, onClose }) => {
                   <XCircle aria-hidden /> {t('warehouseTransferDrawer.cancel')}
                 </Button>
               )}
-              {pdfDoc && (
-                <PDFDownloadLink document={pdfDoc} fileName={pdfFileName}>
-                  {({ loading }) => (
-                    <Button
-                      variant="outline"
-                      className="w-full sm:w-auto"
-                      loading={loading}
-                      onClick={() => {
-                        if (!loading) markPrintedMutation.mutate();
-                      }}
-                    >
-                      {!loading && <FileDown aria-hidden />}
-                      {loading ? t('warehouseTransferDrawer.generating') : t('warehouseTransferDrawer.print')}
-                    </Button>
-                  )}
-                </PDFDownloadLink>
+              {doc && (
+                <PDFDownloadButton
+                  build={buildPdf}
+                  fileName={pdfFileName}
+                  className="w-full sm:w-auto"
+                  label={t('warehouseTransferDrawer.print')}
+                  busyLabel={t('warehouseTransferDrawer.generating')}
+                  onDownloaded={() => markPrintedMutation.mutate()}
+                />
               )}
             </SheetFooter>
           )}

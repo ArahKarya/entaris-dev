@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FormNumberInput } from '@/components/ui/number-input';
 import { Switch } from '@/components/ui/switch';
-import { EmptyState, Field, LoadingState } from '@/components/shared';
+import { Field, LoadError, LoadingState } from '@/components/shared';
 import { SettingsCard } from '@/components/settings/SettingsCard';
 import { SaveBar } from '@/components/settings/SaveBar';
 
@@ -38,7 +38,7 @@ export function CrmTab() {
     queryFn: async () => (await api.get<CrmSettings>('/crm/settings')).data,
   });
   if (query.isLoading) return <LoadingState />;
-  if (query.isError || !query.data) return <EmptyState kind="error" title={t('settings.loadFailed')} />;
+  if (!query.data) return <LoadError error={query.error} onRetry={() => void query.refetch()} title={t('settings.loadFailed')} />;
   // Keyed by the saved values: after a save the form restarts from what the server stored.
   return <CrmSettingsForm key={JSON.stringify(query.data)} saved={query.data} />;
 }

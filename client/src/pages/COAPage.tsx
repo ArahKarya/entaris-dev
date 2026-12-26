@@ -12,7 +12,7 @@ import { exportToExcel } from '@/lib/exportExcel';
 import { formatNumber } from '@/lib/format';
 import { can, cap } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog, EmptyState, PageHeader } from '@/components/shared';
+import { ConfirmDialog, EmptyState, LoadError, PageHeader } from '@/components/shared';
 import ImportModal from '@/components/ImportModal';
 import {
   apiErrorMessage,
@@ -96,14 +96,10 @@ export const COAPage = () => {
   let emptyState = null;
   if (coaQuery.error) {
     emptyState = (
-      <EmptyState
-        kind="error"
+      <LoadError
+        error={coaQuery.error}
+        onRetry={() => coaQuery.refetch()}
         description={t('coaPage.error.description')}
-        action={
-          <Button variant="outline" onClick={() => coaQuery.refetch()}>
-            {t('coaPage.error.retry')}
-          </Button>
-        }
       />
     );
   } else if (total === 0) {

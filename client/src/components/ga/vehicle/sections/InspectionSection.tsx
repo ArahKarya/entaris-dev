@@ -2,7 +2,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { pdf } from '@react-pdf/renderer';
 import { CalendarClock, Camera, Eye, FileDown, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
@@ -13,7 +12,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ConfirmDialog, DataTable, RowActions } from '@/components/shared';
 import { Panel } from '@/components/inventory/dashboard-kit';
-import InspectionDetailPDF from '@/lib/pdf/InspectionDetailPDF';
+import { toastDownloadError } from '@/lib/downloadError';
+import { renderPdfBlob } from '@/lib/pdf/renderPdf';
 import type { InspectionPdfAsset, InspectionPdfPhoto } from '@/lib/pdf/InspectionDetailPDF';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
 import { CHECKPOINT_LABELS, CHECK_STATE_META, FUEL_LEVEL_LABELS, INSPECTION_RESULT_META } from '../constants';
@@ -200,20 +200,23 @@ export function InspectionSection({ assetId, canEdit, pdfAsset }: InspectionSect
         }
       }
       if (failed > 0) toast.warning(t('vehicleSections.inspections.pdfPhotosFailed', { count: failed }));
-      const blob = await pdf(
-        <InspectionDetailPDF
-          inspection={insp}
-          asset={pdfAsset}
-          categories={categories}
-          photos={photos}
-          company={{ name: company.name, address: company.address, logoUrl: company.logoUrl }}
-          printedBy={getStoredUser()?.fullName ?? t('vehicleSections.inspections.defaultUser')}
-          generatedAt={new Date()}
-        />,
-      ).toBlob();
+      const blob = await renderPdfBlob(async () => {
+        const { default: InspectionDetailPDF } = await import('@/lib/pdf/InspectionDetailPDF');
+        return (
+          <InspectionDetailPDF
+            inspection={insp}
+            asset={pdfAsset}
+            categories={categories}
+            photos={photos}
+            company={{ name: company.name, address: company.address, logoUrl: company.logoUrl }}
+            printedBy={getStoredUser()?.fullName ?? t('vehicleSections.inspections.defaultUser')}
+            generatedAt={new Date()}
+          />
+        );
+      });
       downloadBlob(blob, `${t('vehicleSections.inspections.filePrefix')}_${pdfAsset.noPlat || pdfAsset.code}_${String(insp.tanggal ?? '').slice(0, 10)}.pdf`);
     } catch (e) {
-      toast.error(apiError(e, t('vehicleSections.inspections.pdfFailed')));
+      toastDownloadError(e, apiError(e, t('vehicleSections.inspections.pdfFailed')));
     } finally {
       setPdfBusy(null);
     }

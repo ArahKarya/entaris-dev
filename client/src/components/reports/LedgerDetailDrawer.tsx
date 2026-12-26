@@ -5,7 +5,7 @@ import { ExternalLink } from 'lucide-react';
 import { formatRupiah, formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { EmptyState, LoadingState } from '@/components/shared';
+import { EmptyState, LoadError, LoadingState } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { useLedgerLinePages } from './ledgerPaging';
 
@@ -70,11 +70,10 @@ const LedgerDetailDrawer: React.FC<LedgerDetailDrawerProps> = ({
           {isLoading ? (
             <LoadingState label={t('ledgerDetailDrawer.loading')} />
           ) : isError && !data ? (
-            <EmptyState
-              kind="error"
+            <LoadError
+              onRetry={() => refetch()}
               title={t('ledgerDetailDrawer.errorTitle')}
               description={t('ledgerDetailDrawer.errorDescription')}
-              action={<Button variant="outline" onClick={() => refetch()}>{t('kit.state.retry')}</Button>}
             />
           ) : !data || !hasRows ? (
             <EmptyState title={t('ledgerDetailDrawer.emptyTitle')} description={t('ledgerDetailDrawer.emptyDescription')} />

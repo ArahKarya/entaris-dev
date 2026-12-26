@@ -99,6 +99,7 @@ export default function HppReport() {
       summary={
         <ReportSummaryCards
           loading={isLoading}
+          failed={isError}
           items={[
             { label: t('profitLoss.totalRevenue'), value: summary?.totalRevenue ?? 0, icon: Wallet, tone: 'neutral' },
             { label: t('hppReport.totalCogs'), value: summary?.totalCogs ?? 0, icon: Coins, tone: 'neutral' },

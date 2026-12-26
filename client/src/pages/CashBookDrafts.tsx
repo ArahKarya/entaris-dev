@@ -195,10 +195,10 @@ export const CashBookDrafts = () => {
       <TabsContent value={tab} className="mt-0 space-y-5">
 
       <section aria-label={t('cashBookDrafts.summary.label')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label={t('cashBookDrafts.summary.waiting')} icon={FilePenLine} loading={!query.data} value={formatNumber(counts.Draft ?? 0)} hint={t('cashBookDrafts.summary.waitingHint')} />
-        <StatCard label={t('cashBookDrafts.summary.partial')} icon={Layers} loading={!query.data} value={formatNumber(counts.PartiallyPosted ?? 0)} hint={t('cashBookDrafts.summary.partialHint')} />
-        <StatCard label={t('cashBookDrafts.summary.posted')} icon={CheckCheck} loading={!query.data} value={formatNumber(counts.Posted ?? 0)} hint={t('cashBookDrafts.summary.postedHint')} />
-        <StatCard label={t('cashBookDrafts.summary.all')} icon={ClipboardPaste} loading={!query.data} value={formatNumber(total)} hint={t('cashBookDrafts.summary.allHint')} />
+        <StatCard label={t('cashBookDrafts.summary.waiting')} icon={FilePenLine} loading={query.isLoading} failed={query.isLoadingError} value={formatNumber(counts.Draft ?? 0)} hint={t('cashBookDrafts.summary.waitingHint')} />
+        <StatCard label={t('cashBookDrafts.summary.partial')} icon={Layers} loading={query.isLoading} failed={query.isLoadingError} value={formatNumber(counts.PartiallyPosted ?? 0)} hint={t('cashBookDrafts.summary.partialHint')} />
+        <StatCard label={t('cashBookDrafts.summary.posted')} icon={CheckCheck} loading={query.isLoading} failed={query.isLoadingError} value={formatNumber(counts.Posted ?? 0)} hint={t('cashBookDrafts.summary.postedHint')} />
+        <StatCard label={t('cashBookDrafts.summary.all')} icon={ClipboardPaste} loading={query.isLoading} failed={query.isLoadingError} value={formatNumber(total)} hint={t('cashBookDrafts.summary.allHint')} />
       </section>
 
       <div className="space-y-3">

@@ -14,7 +14,7 @@ import { can } from '@/lib/permissions';
 import { addDaysIso, crmKeys, FOLLOWUP_KINDS, localToday, whatsappUrl, type FollowupItem, type FollowupKind, type FollowupResult } from '@/lib/crm';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { EmptyState, LoadingState, RowActions, type RowAction } from '@/components/shared';
+import { EmptyState, LoadError, LoadingState, RowActions, type RowAction } from '@/components/shared';
 import InquiryDetailDrawer from '@/components/InquiryDetailDrawer';
 import QuotationDetailDrawer from '@/components/QuotationDetailDrawer';
 import { ActivityDialog } from './ActivityDialog';
@@ -125,15 +125,7 @@ export function FollowupList({ ownerParam }: FollowupListProps) {
   if (query.isLoading) return <LoadingState />;
   if (query.isError) {
     return (
-      <EmptyState
-        kind="error"
-        title={t('followups.error')}
-        action={
-          <Button size="sm" variant="outline" onClick={() => query.refetch()}>
-            {t('followups.retry')}
-          </Button>
-        }
-      />
+      <LoadError error={query.error} onRetry={() => query.refetch()} title={t('followups.error')} />
     );
   }
 

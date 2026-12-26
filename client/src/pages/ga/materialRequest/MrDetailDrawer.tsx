@@ -13,7 +13,7 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ConfirmDialog, EmptyState, Field, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, Field, LoadError, StatusBadge } from '@/components/shared';
 import { FormModal } from '@/components/ga/maintenance/form-modal';
 import { useTranslation } from 'react-i18next';
 import {
@@ -115,15 +115,11 @@ export function MrDetailDrawer({ id, canEdit, canViewWorkOrder, requesterName, o
 
           <SheetBody className="space-y-6">
             {query.isError ? (
-              <EmptyState
-                kind="error"
+              <LoadError
+                error={query.error}
+                onRetry={() => query.refetch()}
                 compact
-                description={t('materialRequest.detail.loadError')}
-                action={
-                  <Button size="sm" variant="outline" onClick={() => query.refetch()}>
-                    {t('materialRequest.detail.retry')}
-                  </Button>
-                }
+                notFound={{ title: t('materialRequest.detail.notFound') }}
               />
             ) : !mr ? (
               <div className="space-y-3" aria-busy="true">

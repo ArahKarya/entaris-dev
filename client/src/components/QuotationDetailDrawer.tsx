@@ -1,21 +1,20 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, Send, CheckCircle2, XCircle, FileCheck2, Download, Edit3, Trash2, Ban, ClipboardList, FileText } from 'lucide-react';
+import { Send, CheckCircle2, XCircle, FileCheck2, Edit3, Trash2, Ban, ClipboardList, FileText } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { can } from '@/lib/permissions';
 import { formatRupiah, formatDate } from '@/lib/format';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import {
   TableRegion,
 } from '@/components/sales-a/overlay-parts';
-import { PDFDownloadLink } from '@react-pdf/renderer';
-import QuotationPDF from '../lib/pdf/QuotationPDF';
+import PDFDownloadButton from './PDFDownloadButton';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { canCreateSalesOrderFromQuotation } from './sales/so-from-quotation';
 import { todayLocal } from '@/lib/date';
@@ -38,7 +37,7 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
   const [confirmAction, setConfirmAction] = useState<null | 'send' | 'accept' | 'cancel' | 'delete'>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
 
-  const { data: q, isLoading } = useQuery({
+  const { data: q, isLoading, error, refetch } = useQuery({
     queryKey: ['quotation', quotationId],
     queryFn: async () => {
       const res = await api.get(`/quotations/${quotationId}`);
@@ -149,8 +148,10 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
           </SheetHeader>
 
           <SheetBody className="space-y-4">
-            {isLoading || !q ? (
+            {isLoading || !quotationId ? (
               <LoadingState label={t('quotationDetailDrawer.loadingQuotation')} />
+            ) : !q ? (
+              <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('quotationDetailDrawer.notFound') }} />
             ) : (
               <>
                 <div className="space-y-2 rounded-lg bg-muted/40 p-3">
@@ -273,18 +274,15 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:flex-wrap [&>*:only-child]:col-span-2">
-                <PDFDownloadLink
-                  document={<QuotationPDF quotation={q} company={company} />}
+                <PDFDownloadButton
+                  build={async () => {
+                    const { default: QuotationPDF } = await import('../lib/pdf/QuotationPDF');
+                    return <QuotationPDF quotation={q} company={company} />;
+                  }}
                   fileName={`${q.quotationNumber}.pdf`}
-                  className={cn(buttonVariants({ variant: 'outline', size: 'md' }), footBtn)}
-                >
-                  {({ loading }) => (
-                    <>
-                      {loading ? <Loader2 className="animate-spin" aria-hidden /> : <Download aria-hidden />}
-                      PDF
-                    </>
-                  )}
-                </PDFDownloadLink>
+                  className={footBtn}
+                  label="PDF"
+                />
 
                 {q.status === 'Draft' && (
                   <>

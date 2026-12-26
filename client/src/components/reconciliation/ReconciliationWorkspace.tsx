@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FormNumberInput } from '@/components/ui/number-input';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ConfirmDialog, DateInput, EmptyState, LineCheckAlert, LoadingState, PageHeader, StatusBadge, withValidDates } from '@/components/shared';
+import { ConfirmDialog, DateInput, EmptyState, LineCheckAlert, LoadError, LoadingState, PageHeader, StatusBadge, withValidDates } from '@/components/shared';
 import { useLineCheck } from '@/hooks/useLineCheck';
 import { ReconciliationSummary } from './ReconciliationSummary';
 import { StatementLineRow, type StatementLinePatch } from './StatementLineRow';
@@ -200,18 +200,15 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
     return (
       <div className="space-y-5 pb-8">
         <PageHeader title={t('reconciliationWorkspace.title')} breadcrumbs={crumbs} actions={backButton} />
-        <EmptyState
-          kind={detailQuery.isError ? 'error' : 'empty'}
-          title={detailQuery.isError ? undefined : t('reconciliationWorkspace.notFound.title')}
-          description={detailQuery.isError ? undefined : t('reconciliationWorkspace.notFound.description')}
-          action={
-            detailQuery.isError ? (
-              <Button variant="outline" size="sm" onClick={() => detailQuery.refetch()}>
-                {t('reconciliationWorkspace.retry')}
-              </Button>
-            ) : undefined
-          }
-        />
+        {detailQuery.isError ? (
+          <LoadError
+            error={detailQuery.error}
+            onRetry={() => void detailQuery.refetch()}
+            notFound={{ title: t('reconciliationWorkspace.notFound.title'), description: t('reconciliationWorkspace.notFound.description') }}
+          />
+        ) : (
+          <EmptyState title={t('reconciliationWorkspace.notFound.title')} description={t('reconciliationWorkspace.notFound.description')} />
+        )}
       </div>
     );
   }

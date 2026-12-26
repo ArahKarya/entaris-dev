@@ -196,6 +196,7 @@ export default function PoOutstanding() {
       summary={
         <ReportSummaryCards
           loading={isLoading}
+          failed={isError}
           items={[
             { label: t('poOutstanding.summary.remainingValue'), value: data?.summary.remainingValue ?? 0, icon: Wallet, tone: 'neutral' },
             { label: t('poOutstanding.summary.openPo'), value: data?.summary.poCount ?? 0, formatted: counts(data?.summary.poCount), icon: ClipboardList },

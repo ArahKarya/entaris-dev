@@ -8,6 +8,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
+import { LoadError } from '@/components/shared';
 
 interface AssetPhoto {
   id: string;
@@ -26,7 +27,7 @@ export const AssetPhotoSection = ({ assetId, canEdit }: Props) => {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
 
-  const { data: photos = [], isLoading } = useQuery<AssetPhoto[]>({
+  const { data: photos = [], isLoading, isLoadingError, error, refetch } = useQuery<AssetPhoto[]>({
     queryKey: ['ga-asset-photos', assetId],
     queryFn: async () => (await api.get(`/ga/assets/${assetId}`)).data?.photos ?? [],
     enabled: !!assetId,
@@ -89,6 +90,8 @@ export const AssetPhotoSection = ({ assetId, canEdit }: Props) => {
 
       {isLoading ? (
         <div className="py-4 text-center"><Loader2 className="mx-auto size-4 animate-spin text-muted-foreground" aria-label={t('assetPhotos.loading')} /></div>
+      ) : isLoadingError ? (
+        <LoadError compact error={error} onRetry={() => void refetch()} />
       ) : (
         <>
           {photos.length > 0 && (

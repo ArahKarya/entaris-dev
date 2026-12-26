@@ -9,6 +9,7 @@ import { Loader2, Package } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { LOCALE } from '@/lib/format';
+import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 export interface Batch {
@@ -50,9 +51,9 @@ const fmtNum = (val: number) => Number(val).toLocaleString(LOCALE, { maximumFrac
 const fmtRupiah = (val: number) => Number(val).toLocaleString(LOCALE, { maximumFractionDigits: 4 });
 
 export function BatchSelect({ itemId, warehouseId, value, onChange, label, disabled, excludeIds }: BatchSelectProps) {
-  const { t } = useTranslation('inventory');
+  const { t } = useTranslation(['inventory', 'common']);
   const enabled = !!itemId && !!warehouseId;
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isFetching, isLoadingError, refetch } = useQuery({
     queryKey: ['item-batches', itemId, warehouseId],
     queryFn: () =>
       api.get(`/inventory/items/${itemId}/batches`, { params: { warehouseId } }).then((r) => r.data),
@@ -74,6 +75,14 @@ export function BatchSelect({ itemId, warehouseId, value, onChange, label, disab
     return (
       <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Loader2 className="size-3 animate-spin" aria-hidden /> {t('batchSelect.loading')}
+      </p>
+    );
+  }
+  if (isLoadingError) {
+    return (
+      <p role="alert" className="flex flex-wrap items-center gap-x-2 text-xs text-danger-text">
+        {t('batchSelect.loadFailed')}
+        <Button type="button" variant="link" size="sm" className="h-auto px-0 text-xs" onClick={() => void refetch()}>{t('common:actions.retry')}</Button>
       </p>
     );
   }

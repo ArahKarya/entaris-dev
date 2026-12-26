@@ -8,7 +8,7 @@ import { CalendarRange, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { DateInput, EmptyState } from '@/components/shared';
+import { DateInput, EmptyState, LoadError } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import {
   DEFAULT_PERIOD,
@@ -173,18 +173,7 @@ export function PanelState({
   }
   if (error) {
     return (
-      <EmptyState
-        kind="error"
-        compact
-        action={
-          onRetry && (
-            <Button variant="outline" size="sm" onClick={onRetry}>
-              <RotateCcw aria-hidden />
-              {t('kit.widget.retry')}
-            </Button>
-          )
-        }
-      />
+      <LoadError onRetry={onRetry} compact />
     );
   }
   if (empty) {

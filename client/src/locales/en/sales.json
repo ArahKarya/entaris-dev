@@ -1068,6 +1068,7 @@
     "createProforma": "Create Proforma"
   },
   "inquiryDetailDrawer": {
+    "notFound": "Inquiry not found.",
     "channels": {
       "WhatsApp": "WhatsApp",
       "Telepon": "Phone",
@@ -1269,6 +1270,7 @@
     }
   },
   "quotationDetailDrawer": {
+    "notFound": "Quotation not found.",
     "toast": {
       "sent": "Quotation sent.",
       "accepted": "Quotation marked as accepted.",
@@ -1960,6 +1962,7 @@
     }
   },
   "proformaDetailDrawer": {
+    "notFound": "Proforma not found.",
     "title": "Proforma Invoice Detail",
     "loading": "Loading...",
     "loadingProforma": "Loading proforma invoice...",

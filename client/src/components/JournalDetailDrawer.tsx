@@ -7,7 +7,7 @@ import { formatRupiah, formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { LoadingState, StatusBadge } from '@/components/shared';
+import { LoadError, LoadingState, StatusBadge } from '@/components/shared';
 
 interface Props {
   journalEntryId: string | null;
@@ -16,7 +16,7 @@ interface Props {
 
 const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
   const { t } = useTranslation('finance');
-  const { data: journal, isLoading } = useQuery({
+  const { data: journal, isLoading, error, refetch } = useQuery({
     queryKey: ['journal-detail', journalEntryId],
     queryFn: async () => {
       const res = await api.get(`/journals/${journalEntryId}`);
@@ -41,7 +41,7 @@ const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
       <SheetContent size="md">
         <SheetHeader>
           <div className="flex flex-wrap items-center gap-2">
-            <SheetTitle>{journal?.entryNumber ?? t('journalDetailDrawer.loadingTitle')}</SheetTitle>
+            <SheetTitle>{journal?.entryNumber ?? (isLoading ? t('journalDetailDrawer.loadingTitle') : t('journalDetailDrawer.fallbackTitle'))}</SheetTitle>
             {journal && (
               <StatusBadge
                 status={journal.status}
@@ -58,10 +58,10 @@ const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
         </SheetHeader>
 
         <SheetBody className="space-y-5" role="region" aria-label={t('journalDetailDrawer.bodyLabel')} tabIndex={0}>
-          {isLoading ? (
+          {isLoading || !journalEntryId ? (
             <LoadingState label={t('journalDetailDrawer.loading')} />
           ) : !journal ? (
-            <p className="py-16 text-center text-sm text-muted-foreground">{t('journalDetailDrawer.notFound')}</p>
+            <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('journalDetailDrawer.notFound') }} />
           ) : (
             <>
               <section aria-labelledby="jd-narration" className="rounded-lg border border-border p-4">

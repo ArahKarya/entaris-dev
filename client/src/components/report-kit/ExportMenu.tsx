@@ -1,13 +1,14 @@
-import { useState, type ReactElement } from 'react';
+import { useState } from 'react';
 import { Download, FileDown, Printer } from 'lucide-react';
-import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { toastDownloadError } from '@/lib/downloadError';
+import { downloadBlob, renderPdfBlob, type BuildPdf } from '@/lib/pdf/renderPdf';
 
 export interface ExportPdf {
   fileName: string;
-  /** Builds the @react-pdf document lazily, only when the button is pressed. */
-  render: () => ReactElement;
+  /** Builds the document when the button is pressed; import the template inside it. */
+  render: BuildPdf;
 }
 
 export interface ExportMenuProps {
@@ -21,17 +22,6 @@ export interface ExportMenuProps {
 
 const COMPACT = 'max-sm:h-11 max-sm:min-w-11 max-sm:px-0';
 
-function downloadBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
-
 /** Excel / PDF / Cetak buttons with a busy state and an error toast. Icon-only below sm. */
 export function ExportMenu({ onExcel, pdf, print = true, disabled }: ExportMenuProps) {
   const { t } = useTranslation('reports');
@@ -44,7 +34,7 @@ export function ExportMenu({ onExcel, pdf, print = true, disabled }: ExportMenuP
       await task();
     } catch (error) {
       console.error(`Report ${kind} export failed:`, error);
-      toast.error(errorText);
+      toastDownloadError(error, errorText);
     } finally {
       setBusy(null);
     }
@@ -55,10 +45,7 @@ export function ExportMenu({ onExcel, pdf, print = true, disabled }: ExportMenuP
       'pdf',
       async () => {
         if (!pdf) return;
-        const { pdf: renderPdf } = await import('@react-pdf/renderer');
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const blob = await renderPdf(pdf.render() as ReactElement<any>).toBlob();
-        downloadBlob(blob, pdf.fileName);
+        downloadBlob(await renderPdfBlob(pdf.render), pdf.fileName);
       },
       t('kit.export.pdfFailed'),
     );

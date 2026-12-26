@@ -13,7 +13,7 @@ import { refundErrorMessage } from '@/lib/refundErrors';
 import api from '../lib/api';
 import { formatRupiah, formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog, EmptyState, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, EmptyState, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { DetailSheet } from './purchase-cash/DetailSheet';
 import { PAYMENT_KINDS, isInflowPaymentKind, type PaymentKind } from './payments/cash-ledger';
 
@@ -64,7 +64,7 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const { data: payment, isLoading, isError, refetch } = useQuery({
+  const { data: payment, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['payment-detail', paymentId],
     queryFn: async () => {
       const res = await api.get(`/payments/${paymentId}`);
@@ -162,11 +162,12 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
         {isLoading ? (
           <LoadingState label={t('paymentDetailDrawer.loading')} />
         ) : isError ? (
-          <EmptyState
-            kind="error"
+          <LoadError
+            error={error}
+            onRetry={() => refetch()}
             title={t('paymentDetailDrawer.error.title')}
             description={t('paymentDetailDrawer.error.description')}
-            action={<Button variant="outline" onClick={() => refetch()}>{t('paymentDetailDrawer.error.retry')}</Button>}
+            notFound={{ title: t('paymentDetailDrawer.notFound.title'), description: t('paymentDetailDrawer.notFound.description') }}
           />
         ) : !payment ? (
           <EmptyState title={t('paymentDetailDrawer.notFound.title')} description={t('paymentDetailDrawer.notFound.description')} />

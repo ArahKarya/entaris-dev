@@ -6,7 +6,7 @@ import { LOCALE } from '@/lib/format';
 import { Upload, HardDrive, Download, RotateCcw, AlertTriangle, ShieldCheck, Database } from 'lucide-react';
 import api from '../../lib/api';
 import { can, isSuperAdmin } from '../../lib/permissions';
-import { EmptyState, LoadingState } from '@/components/shared';
+import { EmptyState, LoadError, LoadingState } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { SettingsCard } from '../../components/settings/SettingsCard';
@@ -60,7 +60,7 @@ export const BackupTab: React.FC = () => {
     },
   });
 
-  const { data: backups, isLoading } = useQuery<BackupFile[]>({
+  const { data: backups, isLoading, isLoadingError, error, refetch } = useQuery<BackupFile[]>({
     queryKey: ['backups'],
     queryFn: async () => { const res = await api.get('/backup/list'); return res.data; },
   });
@@ -176,6 +176,8 @@ export const BackupTab: React.FC = () => {
 
         {isLoading ? (
           <LoadingState className="pb-5" label={t('backup.loading')} />
+        ) : isLoadingError ? (
+          <LoadError compact error={error} onRetry={() => void refetch()} className="pb-5" />
         ) : !backups || backups.length === 0 ? (
           <EmptyState compact icon={HardDrive} title={t('backup.empty')} className="pb-5" />
         ) : (

@@ -13,7 +13,7 @@ import api from '@/lib/api';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { DateInput, EmptyState, Field, LoadingState, PageHeader } from '@/components/shared';
+import { DateInput, Field, LoadError, LoadingState, PageHeader } from '@/components/shared';
 import { WarehouseSelectField } from '@/components/overlays/WarehouseSelectField';
 import { useUnreadableRows } from '@/hooks/useUnreadableRows';
 import { todayLocal } from '@/lib/date';
@@ -246,15 +246,10 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
       {isLoading ? (
         <LoadingState label={t('stockOpnameCountForm.loading')} />
       ) : isError ? (
-        <EmptyState
-          kind="error"
+        <LoadError
+          onRetry={() => void refetch()}
           title={t('stockOpnameCountForm.loadError.title')}
           description={t('stockOpnameCountForm.loadError.description')}
-          action={
-            <Button size="sm" variant="outline" onClick={() => void refetch()}>
-              {t('stockOpnameCountForm.loadError.retry')}
-            </Button>
-          }
         />
       ) : (
         <OpnameCountSheet

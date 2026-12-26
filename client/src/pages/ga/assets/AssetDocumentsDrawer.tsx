@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { labelMap } from '@/components/ga/eam-i18n';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { LoadError } from '@/components/shared/load-error';
 import { LoadingState } from '@/components/shared/loading-state';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import UploadAssetDocumentModal from './UploadAssetDocumentModal';
@@ -70,7 +71,7 @@ export const AssetDocumentsDrawer = ({ assetId, assetCode, assetName, onClose }:
   const [uploadOpen, setUploadOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AssetDocument | null>(null);
 
-  const { data: documents = [], isLoading } = useQuery<AssetDocument[]>({
+  const { data: documents = [], isLoading, isLoadingError, error, refetch } = useQuery<AssetDocument[]>({
     queryKey: ['ga-asset-documents', assetId],
     queryFn: async () => (await api.get('/ga/documents', { params: { assetId } })).data,
   });
@@ -134,6 +135,8 @@ export const AssetDocumentsDrawer = ({ assetId, assetCode, assetName, onClose }:
               <div role="status" aria-label={t('assetDocuments.drawer.loadingShort')}>
                 <LoadingState label={t('assetDocuments.drawer.loading')} />
               </div>
+            ) : isLoadingError ? (
+              <LoadError compact error={error} onRetry={() => void refetch()} />
             ) : documents.length === 0 ? (
               <div className="py-16 text-center">
                 <FileText className="mx-auto mb-2 size-10 text-muted-foreground/60" aria-hidden />

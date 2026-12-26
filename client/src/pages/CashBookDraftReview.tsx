@@ -17,7 +17,7 @@ import { can, cap } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { ComboboxFilter, ConfirmDialog, DateInput, EmptyState, Field, LoadingState, PageHeader, StatCard, StatusBadge, type ComboboxOption, withValidDates } from '@/components/shared';
+import { ComboboxFilter, ConfirmDialog, DateInput, Field, LoadError, LoadingState, PageHeader, StatCard, StatusBadge, type ComboboxOption, withValidDates } from '@/components/shared';
 import { ComboField } from '@/components/fixed-assets/ComboField';
 import { MoneyInput } from '@/components/payment-requests/MoneyInput';
 import { AdvanceSpentDialog } from '@/components/cash-book/AdvanceSpentDialog';
@@ -258,15 +258,15 @@ export const CashBookDraftReview = () => {
   };
 
   if (detailQuery.isLoading) return <LoadingState label={t('cashBookDraftReview.loading')} />;
-  if (detailQuery.isError || !draft) {
+  if (!draft) {
     return (
       <div className="space-y-5 pb-8">
         <PageHeader title={t('cashBookDraftReview.fallbackTitle')} />
-        <EmptyState
-          kind="error"
-          title={t('cashBookDraftReview.notFound.title')}
-          description={t('cashBookDraftReview.notFound.description')}
-          action={<Button size="sm" onClick={() => navigate(CB_ENDPOINT)}>{t('cashBookDraftReview.backToList')}</Button>}
+        <LoadError
+          error={detailQuery.error}
+          onRetry={() => void detailQuery.refetch()}
+          notFound={{ title: t('cashBookDraftReview.notFound.title'), description: t('cashBookDraftReview.notFound.description') }}
+          action={<Button variant="outline" size="sm" onClick={() => navigate(CB_ENDPOINT)}>{t('cashBookDraftReview.backToList')}</Button>}
         />
       </div>
     );

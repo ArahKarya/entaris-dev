@@ -10,10 +10,9 @@ import { cn } from '../lib/utils';
 import { formatRupiah, formatDate } from '../lib/formatters';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { LoadingState, StatusBadge } from '@/components/shared';
+import { LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { buildPdfProps } from './production/run-pdf-props';
 import PDFDownloadButton from './PDFDownloadButton';
-import ProductionRunPDF from '../lib/pdf/ProductionRunPDF';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 
 const fmtRupiah4 = (n: number) => Number(n).toLocaleString(LOCALE, { maximumFractionDigits: 4 });
@@ -47,7 +46,7 @@ const SHIFT_VALUES = new Set(['1', '2', '3']);
 
 export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCancel, canEdit, onEdit }: Props) {
   const { t } = useTranslation('production');
-  const { data: run, isLoading } = useQuery({
+  const { data: run, isLoading, error, refetch } = useQuery({
     queryKey: ['production-run-detail', runId],
     queryFn: () => api.get(`/inventory/production-runs/${runId}`).then(r => r.data),
     enabled: !!runId,
@@ -120,10 +119,10 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
 
         {/* Focusable so the scrollable body works by keyboard. */}
         <SheetBody className="p-0" role="region" aria-label={t('productionDetailDrawer.bodyAria')} tabIndex={0}>
-          {isLoading ? (
+          {isLoading || !runId ? (
             <LoadingState label={t('productionDetailDrawer.loadingData')} />
           ) : !run ? (
-            <div className="p-6 text-center text-muted-foreground">{t('productionDetailDrawer.notFound')}</div>
+            <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('productionDetailDrawer.notFound') }} />
           ) : (
             <div className="px-6 py-5 space-y-6">
               {/* Summary cards */}
@@ -742,7 +741,11 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
         {run && (
           <SheetFooter className="items-stretch sm:items-center sm:justify-between">
             <PDFDownloadButton
-              document={<ProductionRunPDF {...buildPdfProps(run, company)} />}
+              build={async () => {
+                const { default: ProductionRunPDF } = await import('../lib/pdf/ProductionRunPDF');
+                return <ProductionRunPDF {...buildPdfProps(run, company)} />;
+              }}
+              className="min-h-11 sm:min-h-9"
               fileName={`${run.runNumber}.pdf`}
               label={t('productionDetailDrawer.downloadPdf')}
             />

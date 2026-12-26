@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { ConfirmDialog, DateInput, Field, LoadingState, StatusBadge, withValidDates } from '@/components/shared';
+import { ConfirmDialog, DateInput, Field, LoadError, LoadingState, StatusBadge, withValidDates } from '@/components/shared';
 import {
   FormError,
   TableRegion,
@@ -23,10 +23,9 @@ import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
 import { cap } from '@/lib/permissions';
-import { pdf } from '@react-pdf/renderer';
-import SalesOrderPDF from '../lib/pdf/SalesOrderPDF';
+import { toastDownloadError } from '@/lib/downloadError';
+import { renderPdfBlob } from '../lib/pdf/renderPdf';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
-import { mergeInvoicePdfWithAttachments } from '../lib/pdf/mergePdfWithAttachments';
 import type { AttachmentRef } from '../lib/pdf/mergePdfWithAttachments';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -65,7 +64,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
 
   const [cancelOpen, setCancelOpen] = useState(false);
 
-  const { data: so, isLoading } = useQuery({
+  const { data: so, isLoading, error, refetch } = useQuery({
     queryKey: ['sales-order', soId],
     queryFn: async () => {
       const res = await api.get(`/sales-orders/${soId}`);
@@ -90,7 +89,10 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
     if (!so) return;
     setIsDownloading(true);
     try {
-      const soBlob = await pdf(<SalesOrderPDF so={so} company={company} />).toBlob();
+      const soBlob = await renderPdfBlob(async () => {
+        const { default: SalesOrderPDF } = await import('../lib/pdf/SalesOrderPDF');
+        return <SalesOrderPDF so={so} company={company} />;
+      });
       if (attachments.length === 0) {
         const url = URL.createObjectURL(soBlob);
         const link = document.createElement('a');
@@ -106,6 +108,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
         mimeType: a.mimeType,
         fetchUrl: `/attachments/file/${a.id}`,
       }));
+      const { mergeInvoicePdfWithAttachments } = await import('../lib/pdf/mergePdfWithAttachments');
       const merged = await mergeInvoicePdfWithAttachments(soBlob, refs, {
         fetchBinary: async (url) => {
           const res = await api.get(url, { responseType: 'arraybuffer' });
@@ -120,7 +123,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
       URL.revokeObjectURL(url);
       toast.success(t('salesOrderDetailDrawer.toast.pdfReady', { count: attachments.length }));
     } catch (err: any) {
-      toast.error(err?.message || t('salesOrderDetailDrawer.toast.pdfFailed'));
+      toastDownloadError(err, err?.message || t('salesOrderDetailDrawer.toast.pdfFailed'));
     } finally {
       setIsDownloading(false);
     }
@@ -290,10 +293,10 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
           </SheetHeader>
 
           <SheetBody>
-            {isLoading ? (
+            {isLoading || !soId ? (
               <LoadingState label={t('salesOrderDetailDrawer.loadingOrder')} />
             ) : !so ? (
-              <div className="p-6 text-center text-muted-foreground">{t('salesOrderDetailDrawer.notFound')}</div>
+              <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('salesOrderDetailDrawer.notFound') }} />
             ) : (
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-3">

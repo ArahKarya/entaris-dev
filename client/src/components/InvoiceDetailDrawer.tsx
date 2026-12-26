@@ -1,20 +1,20 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Ban, Download, FileDown, Loader2, Package, Pencil, Save, Wallet } from 'lucide-react';
-import { pdf, PDFDownloadLink } from '@react-pdf/renderer';
+import { Ban, Download, FileDown, Package, Pencil, Save, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { discardChangesThen } from '@/lib/unsavedChanges';
 import api from '@/lib/api';
 import { useTranslation } from 'react-i18next';
 import { formatRupiah, LOCALE } from '@/lib/format';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
-import { ConfirmDialog, LoadingState, withValidDates } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState, withValidDates } from '@/components/shared';
 import { can, cap } from '@/lib/permissions';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
-import { mergeInvoicePdfWithAttachments } from '../lib/pdf/mergePdfWithAttachments';
+import { toastDownloadError } from '@/lib/downloadError';
+import { renderPdfBlob } from '../lib/pdf/renderPdf';
 import type { AttachmentRef } from '../lib/pdf/mergePdfWithAttachments';
 import { computeDeductions } from '../lib/invoiceDeductions';
 import { NO_INVOICE_TAX, type InvoiceTaxSummary } from '../lib/invoiceTax';
@@ -24,7 +24,8 @@ import ApplyDepositModal from './ApplyDepositModal';
 import ApplyCustomerDepositModal from './ApplyCustomerDepositModal';
 import DeliveryOrderFromInvoiceModal from './DeliveryOrderFromInvoiceModal';
 import { ThreeWayMatchPanel } from './purchase/ThreeWayMatchPanel';
-import { buildInvoicePdf, deriveInvoicePdfArgs, invoiceReturns } from './invoice-detail/buildInvoicePdf';
+import { deriveInvoicePdfArgs, invoiceReturns } from './invoice-detail/deriveInvoicePdfArgs';
+import PDFDownloadButton from './PDFDownloadButton';
 import { InvoiceStatusProgress } from './invoice-detail/InvoiceStatusProgress';
 import { InvoiceInfoGrid } from './invoice-detail/InvoiceInfoGrid';
 import { InvoiceItemsSection } from './invoice-detail/InvoiceItemsSection';
@@ -85,7 +86,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const pendingClose = usePendingApproval('SalesInvoiceCloseRemainder', isSales ? invoiceId : null);
   const canHaveAttachments = type === 'purchase' || type === 'sales';
 
-  const { data: invoice, isLoading } = useQuery({
+  const { data: invoice, isLoading, error, refetch } = useQuery({
     queryKey: [type === 'sales' ? 'sales-invoice-detail' : 'purchase-invoice-detail', invoiceId],
     queryFn: async () => {
       const res = await api.get(`${endpoint}/${invoiceId}`);
@@ -314,17 +315,22 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
     });
   };
 
+  const buildPdf = async () => {
+    const { buildInvoicePdf } = await import('./invoice-detail/buildInvoicePdf');
+    return buildInvoicePdf({
+      type, invoice, party, items, company, outstanding,
+      paidFromCash, paidFromDeposit, paidFromReturns, returnNumbers, paidFromAdjustment, partyDepositBalance, paymentBreakdown,
+    });
+  };
+
   // Client-side merge: render invoice PDF, then append each attachment.
   // Called from "Unduh PDF + Lampiran" button in header.
   const downloadMergedPdf = async () => {
     if (!invoice) return;
     try {
       setIsMerging(true);
-      const invoiceDoc = buildInvoicePdf({
-        type, invoice, party, items, company, outstanding,
-        paidFromCash, paidFromDeposit, paidFromReturns, returnNumbers, paidFromAdjustment, partyDepositBalance, paymentBreakdown,
-      });
-      const invoiceBlob = await pdf(invoiceDoc).toBlob();
+      const invoiceBlob = await renderPdfBlob(buildPdf);
+      const { mergeInvoicePdfWithAttachments } = await import('../lib/pdf/mergePdfWithAttachments');
       // Include invoice's own attachments + any payment attachments linked to this
       // invoice (via allocations / deposit applications) so the merged PDF
       // contains the full document trail.
@@ -357,7 +363,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
       URL.revokeObjectURL(url);
       toast.success(t('invoiceDetailDrawer.toast.mergedReady'));
     } catch (err: any) {
-      toast.error(err?.message || t('invoiceDetailDrawer.toast.mergeFailed'));
+      toastDownloadError(err, err?.message || t('invoiceDetailDrawer.toast.mergeFailed'));
     } finally {
       setIsMerging(false);
     }
@@ -389,12 +395,10 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
           )}
 
           <SheetBody className="px-0 py-0">
-            {isLoading ? (
+            {isLoading || !invoiceId ? (
               <LoadingState label={t('invoiceDetailDrawer.loadingInvoice')} />
             ) : !invoice ? (
-              <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">
-                {t('invoiceDetailDrawer.notFound')}
-              </div>
+              <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('invoiceDetailDrawer.notFound') }} />
             ) : (
               <>
                 <InvoiceStatusProgress
@@ -604,21 +608,13 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                     {t('invoiceDetailDrawer.downloadPdfPlus', { count: mergedCount })}
                   </Button>
                 ) : (
-                  <PDFDownloadLink
-                    document={buildInvoicePdf({
-                      type, invoice, party, items, company, outstanding,
-                      paidFromCash, paidFromDeposit, paidFromReturns, returnNumbers, paidFromAdjustment, partyDepositBalance, paymentBreakdown,
-                    }) as React.ReactElement<any>}
+                  <PDFDownloadButton
+                    build={buildPdf}
                     fileName={`${invoice.invoiceNumber}.pdf`}
-                    className={cn(buttonVariants({ variant: 'secondary', size: 'md' }), footBtn)}
-                  >
-                    {({ loading }) => (
-                      <>
-                        {loading ? <Loader2 className="animate-spin" aria-hidden /> : <FileDown aria-hidden />}
-                        {t('invoiceDetailDrawer.downloadPdf')}
-                      </>
-                    )}
-                  </PDFDownloadLink>
+                    variant="secondary"
+                    className={footBtn}
+                    label={t('invoiceDetailDrawer.downloadPdf')}
+                  />
                 )}
               </div>
             </SheetFooter>

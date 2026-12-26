@@ -101,6 +101,7 @@
     "groups": {
       "recent": "Recently opened",
       "pages": "Pages",
+      "settings": "Settings",
       "records": "Records",
       "actions": "Actions",
       "assistant": "Assistant"
@@ -403,6 +404,7 @@
     "reload": "Reload"
   },
   "attachmentPreview": {
+    "loadFailed": "Attachments could not be loaded.",
     "loading": "Loading attachments...",
     "previewFile": "Preview {{name}}",
     "openFile": "Open {{name}}",

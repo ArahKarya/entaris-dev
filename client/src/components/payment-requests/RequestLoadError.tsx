@@ -2,7 +2,7 @@ import { AlertTriangle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/shared';
+import { LoadError } from '@/components/shared';
 import { apiError } from '@/components/fixed-assets/errors';
 import { PR_ENDPOINT } from './payment-request';
 
@@ -13,18 +13,14 @@ const isNotFound = (error: unknown) => (error as { response?: { status?: number 
 export function RequestLoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const { t } = useTranslation('finance');
   const navigate = useNavigate();
-  const notFound = isNotFound(error);
   return (
-    <EmptyState
-      kind="error"
-      title={notFound ? t('paymentRequestDetail.notFound.title') : t('requestLoadError.title')}
-      description={notFound ? t('paymentRequestDetail.notFound.description') : apiError(error, t('requestLoadError.description'))}
-      action={
-        <>
-          <Button variant="outline" onClick={() => navigate(PR_ENDPOINT)}>{t('paymentRequestDetail.notFound.back')}</Button>
-          <Button onClick={onRetry}>{t('requestLoadError.retry')}</Button>
-        </>
-      }
+    <LoadError
+      error={error}
+      onRetry={onRetry}
+      title={t('requestLoadError.title')}
+      description={apiError(error, t('requestLoadError.description'))}
+      notFound={{ title: t('paymentRequestDetail.notFound.title'), description: t('paymentRequestDetail.notFound.description') }}
+      action={<Button variant="outline" size="sm" onClick={() => navigate(PR_ENDPOINT)}>{t('paymentRequestDetail.notFound.back')}</Button>}
     />
   );
 }

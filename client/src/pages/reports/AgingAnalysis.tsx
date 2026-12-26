@@ -5,7 +5,6 @@ import { AlertTriangle, CalendarClock, CheckCircle2, Wallet } from 'lucide-react
 import api from '@/lib/api';
 import { formatDate, formatRupiah } from '@/lib/format';
 import { exportToExcel } from '@/lib/exportExcel';
-import { AgingPDF } from '@/lib/pdf/ReportPDF';
 import { agingPdfProps } from '@/lib/pdf/agingPdfProps';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
 import {
@@ -168,7 +167,10 @@ const AgingAnalysis: React.FC<AgingProps> = ({ type }) => {
           onExcel={handleExport}
           pdf={{
             fileName: `${exportName}-${date}.pdf`,
-            render: () => <AgingPDF company={company} type={type} rows={pdf.rows} totals={pdf.totals} asOf={pdf.asOf ?? date} summary={pdf.summary} />,
+            render: async () => {
+              const { AgingPDF } = await import('@/lib/pdf/ReportPDF');
+              return <AgingPDF company={company} type={type} rows={pdf.rows} totals={pdf.totals} asOf={pdf.asOf ?? date} summary={pdf.summary} />;
+            },
           }}
         />
       }
@@ -188,6 +190,7 @@ const AgingAnalysis: React.FC<AgingProps> = ({ type }) => {
       summary={
         <ReportSummaryCards
           loading={isLoading}
+          failed={isError}
           items={[
             { label: t('agingAnalysis.summary.total'), value: glTotal, icon: Wallet, tone: 'neutral' },
             { label: t('agingAnalysis.summary.current'), value: buckets.current, icon: CheckCircle2, tone: 'positive' },

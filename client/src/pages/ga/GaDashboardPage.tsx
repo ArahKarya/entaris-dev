@@ -13,7 +13,7 @@ import { formatNumber, formatRupiah } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import { getRoute } from '../../app/routes';
 import { Card } from '../../components/ui/card';
-import { EmptyState, LoadingState, PageHeader, StatCard, StatusBadge } from '../../components/shared';
+import { EmptyState, LoadError, LoadingState, PageHeader, StatCard, StatusBadge } from '../../components/shared';
 import { useTranslation } from 'react-i18next';
 import type { StatusTone } from '../../lib/status';
 import { tEam } from '../../components/ga/eam-i18n';
@@ -136,6 +136,12 @@ export const GaDashboardPage = () => {
 
   const loadingCategories = canViewFixedAssets && categoryQuery.isLoading;
   const loadingWorkOrders = canViewMaintenance && workOrderQuery.isLoading;
+  const retry = () => [categoryQuery, workOrderQuery, assetQuery].filter((q) => q.isError).forEach((q) => void q.refetch());
+
+  let conditionHint: string | undefined;
+  if (assetQuery.isLoadingError) conditionHint = t('gaDashboard.conditionUnknown');
+  else if (poorConditionCount > 0) conditionHint = t('gaDashboard.poorCondition', { n: formatNumber(poorConditionCount) });
+  else if (assetQuery.data) conditionHint = t('gaDashboard.allGood');
 
   return (
     <div className="space-y-6 pb-8">
@@ -151,6 +157,7 @@ export const GaDashboardPage = () => {
           icon={Boxes}
           label={t('gaDashboard.kpiFixedAssets')}
           loading={loadingCategories}
+          failed={categoryQuery.isLoadingError}
           value={canViewFixedAssets ? formatNumber(totals.totalAssetCount) : '—'}
           hint={canViewFixedAssets ? t('gaDashboard.categories', { count: categorySummary.length, n: formatNumber(categorySummary.length) }) : t('gaDashboard.needFixedAssets')}
         />
@@ -158,6 +165,7 @@ export const GaDashboardPage = () => {
           icon={Wallet}
           label={t('gaDashboard.kpiBookValue')}
           loading={loadingCategories}
+          failed={categoryQuery.isLoadingError}
           value={canViewFixedAssets ? formatRupiah(totals.totalBookValue, { compact: true }) : '—'}
           valueTitle={canViewFixedAssets ? formatRupiah(totals.totalBookValue) : undefined}
           hint={canViewFixedAssets ? t('gaDashboard.acquisitionCost', { amount: formatRupiah(totals.totalCost, { compact: true }) }) : t('gaDashboard.needFixedAssets')}
@@ -166,6 +174,7 @@ export const GaDashboardPage = () => {
           icon={Wrench}
           label={t('gaDashboard.kpiActiveWo')}
           loading={loadingWorkOrders}
+          failed={workOrderQuery.isLoadingError}
           value={canViewMaintenance ? formatNumber(woStats.active.length) : '—'}
           hint={canViewMaintenance ? t('gaDashboard.highPriority', { n: formatNumber(woStats.urgent.length) }) : t('gaDashboard.needMaintenance')}
           href={canViewMaintenance ? '/ga/maintenance' : undefined}
@@ -174,12 +183,9 @@ export const GaDashboardPage = () => {
           icon={AlertTriangle}
           label={t('gaDashboard.kpiOverdueWo')}
           loading={loadingWorkOrders || assetQuery.isLoading}
+          failed={workOrderQuery.isLoadingError}
           value={canViewMaintenance ? formatNumber(woStats.overdue.length) : '—'}
-          hint={
-            poorConditionCount > 0
-              ? t('gaDashboard.poorCondition', { n: formatNumber(poorConditionCount) })
-              : t('gaDashboard.allGood')
-          }
+          hint={conditionHint}
           className={cn(woStats.overdue.length > 0 && 'border-danger')}
         />
       </div>
@@ -195,8 +201,8 @@ export const GaDashboardPage = () => {
             <EmptyState compact title={t('shared.noAccess')} description={t('gaDashboard.needFixedAssetsDescription')} />
           ) : loadingCategories ? (
             <LoadingState size="sm" label={t('gaDashboard.loading')} />
-          ) : categoryQuery.isError ? (
-            <EmptyState compact kind="error" />
+          ) : categoryQuery.isLoadingError ? (
+            <LoadError compact error={categoryQuery.error} onRetry={retry} />
           ) : sortedCategories.length === 0 ? (
             <EmptyState compact icon={Boxes} title={t('gaDashboard.noFixedAssets')} description={t('gaDashboard.noFixedAssetsDescription')} />
           ) : (
@@ -238,8 +244,8 @@ export const GaDashboardPage = () => {
             <EmptyState compact title={t('shared.noAccess')} description={t('gaDashboard.needMaintenanceDescription')} />
           ) : loadingWorkOrders ? (
             <LoadingState size="sm" label={t('gaDashboard.loading')} />
-          ) : workOrderQuery.isError ? (
-            <EmptyState compact kind="error" />
+          ) : workOrderQuery.isLoadingError ? (
+            <LoadError compact error={workOrderQuery.error} onRetry={retry} />
           ) : woStats.active.length === 0 ? (
             <EmptyState compact icon={Wrench} title={t('gaDashboard.noActiveWo')} description={t('gaDashboard.noActiveWoDescription')} />
           ) : (

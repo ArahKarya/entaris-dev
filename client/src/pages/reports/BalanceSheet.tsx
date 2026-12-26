@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { exportToExcel } from '@/lib/exportExcel';
-import { BalanceSheetPDF } from '@/lib/pdf/ReportPDF';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
 import LedgerDetailDrawer from '@/components/reports/LedgerDetailDrawer';
 import { bsGroupRows, hasBsGroups, unclassifiedByReason, type BsGroup, type BsGroupLabels, type BsGroupRowKind, type BsUnclassified } from '@/lib/balanceSheetGroups';
@@ -176,19 +175,22 @@ const BalanceSheet: React.FC = () => {
             onExcel={handleExport}
             pdf={{
               fileName: `Neraca-${date}.pdf`,
-              render: () => (
-                <BalanceSheetPDF
-                  company={company}
-                  asOf={date}
-                  assets={report?.assets ?? []}
-                  liabilities={report?.liabilities ?? []}
-                  equity={report?.equity ?? []}
-                  totalAssets={report?.totalAssets ?? 0}
-                  totalLiabilities={report?.totalLiabilities ?? 0}
-                  totalEquity={report?.totalEquity ?? 0}
-                  groups={groups}
-                />
-              ),
+              render: async () => {
+                const { BalanceSheetPDF } = await import('@/lib/pdf/ReportPDF');
+                return (
+                  <BalanceSheetPDF
+                    company={company}
+                    asOf={date}
+                    assets={report?.assets ?? []}
+                    liabilities={report?.liabilities ?? []}
+                    equity={report?.equity ?? []}
+                    totalAssets={report?.totalAssets ?? 0}
+                    totalLiabilities={report?.totalLiabilities ?? 0}
+                    totalEquity={report?.totalEquity ?? 0}
+                    groups={groups}
+                  />
+                );
+              },
             }}
           />
         }

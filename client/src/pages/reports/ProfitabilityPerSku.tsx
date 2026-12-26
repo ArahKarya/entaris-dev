@@ -184,7 +184,7 @@ export default function ProfitabilityPerSku() {
           </ReportFilterSection>
         </div>
       }
-      summary={<ReportSummaryCards loading={isLoading} items={cards} />}
+      summary={<ReportSummaryCards loading={isLoading} failed={isError} items={cards} />}
     >
       <PostedCogsCheck check={data?.glCheck} meta={data?.meta} />
       <ReportState isLoading={isLoading} isError={isError} isEmpty={!!data && data.items.length === 0} onRetry={() => refetch()}>

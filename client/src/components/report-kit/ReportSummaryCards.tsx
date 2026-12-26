@@ -19,6 +19,8 @@ export interface SummaryItem {
 export interface ReportSummaryCardsProps {
   items: ReadonlyArray<SummaryItem>;
   loading?: boolean;
+  /** The report could not be read: dashes instead of zeros. */
+  failed?: boolean;
   label?: string;
 }
 
@@ -37,7 +39,7 @@ function toneClass(item: SummaryItem): string {
 }
 
 /** KPI row built from the shared StatCard. Values are full rupiah, negatives in parentheses. */
-export function ReportSummaryCards({ items, loading, label }: ReportSummaryCardsProps) {
+export function ReportSummaryCards({ items, loading, failed, label }: ReportSummaryCardsProps) {
   const { t } = useTranslation('reports');
   return (
     <section aria-label={label ?? t('kit.summaryCards')} className={cn('grid gap-3', COLS[Math.min(Math.max(items.length, 1), 4)])}>
@@ -50,6 +52,7 @@ export function ReportSummaryCards({ items, loading, label }: ReportSummaryCards
             icon={item.icon}
             hint={item.hint}
             loading={loading}
+            failed={failed}
             valueTitle={text}
             value={<span className={cn('break-words', toneClass(item))}>{text}</span>}
           />

@@ -7,9 +7,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
-import { pdf } from '@react-pdf/renderer';
 import { AlertTriangle, Boxes, FileDown, Loader2, Package, Wallet, Warehouse as WarehouseIcon } from 'lucide-react';
-import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatDate, formatNumber, formatRupiah, formatUnitCost } from '@/lib/format';
 import { can } from '@/lib/permissions';
@@ -20,7 +18,9 @@ import { useTableDensity } from '@/hooks/useTableDensity';
 import { useCompanySettings } from '@/contexts/CompanySettingsContext';
 import { Button } from '@/components/ui/button';
 import { ComboboxFilter, DataTable, DateInput, FilterBar, PageHeader, StatCard } from '@/components/shared';
-import WarehouseStockPDF, { type WarehouseBlock } from '@/lib/pdf/WarehouseStockPDF';
+import type { WarehouseBlock } from '@/lib/pdf/WarehouseStockPDF';
+import { toastDownloadError } from '@/lib/downloadError';
+import { renderPdfBlob } from '@/lib/pdf/renderPdf';
 
 interface WarehouseOption {
   id: string;
@@ -325,20 +325,23 @@ export const WarehouseStockDashboard = () => {
         })),
       }));
 
-      const blob = await pdf(
-        <WarehouseStockPDF
-          warehouses={blocks}
-          generatedAt={new Date()}
-          asOfDate={snap.asOfDate}
-          valuationNote={snap.valuationNote}
-          unassignedValue={snap.unassignedValue}
-          company={{
-            name: company?.companyName ?? t('warehouseStock.companyFallback'),
-            address: company?.address,
-            logoUrl: company?.logoUrl,
-          }}
-        />,
-      ).toBlob();
+      const blob = await renderPdfBlob(async () => {
+        const { default: WarehouseStockPDF } = await import('@/lib/pdf/WarehouseStockPDF');
+        return (
+          <WarehouseStockPDF
+            warehouses={blocks}
+            generatedAt={new Date()}
+            asOfDate={snap.asOfDate}
+            valuationNote={snap.valuationNote}
+            unassignedValue={snap.unassignedValue}
+            company={{
+              name: company?.companyName ?? t('warehouseStock.companyFallback'),
+              address: company?.address,
+              logoUrl: company?.logoUrl,
+            }}
+          />
+        );
+      });
 
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -349,7 +352,7 @@ export const WarehouseStockDashboard = () => {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (e) {
-      toast.error(errorMessage(e, t('warehouseStock.pdfFailed')));
+      toastDownloadError(e, errorMessage(e, t('warehouseStock.pdfFailed')));
     } finally {
       setIsDownloading(false);
     }

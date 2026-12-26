@@ -1146,6 +1146,7 @@
   },
   "journalDetailDrawer": {
     "loadingTitle": "Loading…",
+    "fallbackTitle": "Journal",
     "active": "Active",
     "description": "General Journal details",
     "bodyLabel": "Journal details",

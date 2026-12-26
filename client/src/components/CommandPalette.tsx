@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Command } from 'cmdk';
 import { useQuery } from '@tanstack/react-query';
@@ -28,7 +28,8 @@ import {
 import api from '@/lib/api';
 import i18n from '@/i18n';
 import { LOCALE } from '@/lib/format';
-import { can } from '@/lib/permissions';
+import { can, cap } from '@/lib/permissions';
+import { searchResultLink } from '@/lib/searchResultLink';
 import { cn } from '@/lib/utils';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useGoToShortcuts } from '@/hooks/useHotkeys';
@@ -37,6 +38,7 @@ import { GO_TO_SHORTCUTS, comboKeycaps } from '@/hooks/shortcuts';
 import { useTheme, type ThemeId } from '@/contexts/ThemeContext';
 import { AiraIcon } from '@/components/shell/AiraIcon';
 import { overlayClass } from '@/components/ui/styles';
+import { DEFAULT_SETTINGS_TAB, SETTINGS_PATH, searchSettings, type SettingsNavItem } from '@/components/settings/settingsNav';
 import {
   accessibleRoutes,
   getSection,
@@ -102,6 +104,8 @@ const MIN_RECORD_QUERY = 2;
 const RECORD_LIMIT = 15;
 const PAGE_LIMIT = 8;
 const RECENT_LIMIT = 5;
+const AIRA_VALUE = 'action:aira';
+const MOVE_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
 const RECENT_KEY = 'palette.recent';
 
 const canView: CanView = (m) => can(m, 'view');
@@ -183,9 +187,37 @@ interface PaletteBodyProps {
   onClose: () => void;
 }
 
+/** The highlighted row: the first one, also when better rows arrive above it, until the person moves it. */
+function useSelection(values: string[], query: string, inputRef: React.RefObject<HTMLInputElement | null>) {
+  const [picked, setPicked] = useState<{ query: string; value: string } | null>(null);
+  // cmdk reports its own choices in onValueChange too; only a key or the pointer counts as a move.
+  const byPerson = useRef(false);
+  const moved = picked !== null && picked.query === query && values.includes(picked.value);
+  const value = moved ? picked.value : values[0] ?? '';
+
+  // cmdk names the active row for screen readers only when it moved the highlight itself.
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    const row = [...(input?.closest('[cmdk-root]')?.querySelectorAll('[cmdk-item]') ?? [])].find((el) => el.getAttribute('data-value') === value);
+    if (input && row) input.setAttribute('aria-activedescendant', row.id);
+  });
+
+  return {
+    value,
+    moved,
+    noteMove: () => { byPerson.current = true; },
+    onValueChange: (next: string) => {
+      if (byPerson.current) setPicked({ query, value: next });
+      byPerson.current = false;
+    },
+  };
+}
+
 /** Mounted only while open, so the query and results start fresh each time. */
 function PaletteBody({ inputRef, onClose }: PaletteBodyProps) {
   const { t } = useTranslation(['shell', 'common']);
+  // Loaded when the palette opens; until then the settings sections are simply not in the results.
+  const { t: tSettings, ready: settingsReady } = useTranslation('settings', { useSuspense: false });
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { theme, setTheme } = useTheme();
@@ -207,6 +239,10 @@ function PaletteBody({ inputRef, onClose }: PaletteBodyProps) {
       .slice(0, RECENT_LIMIT);
   }, [trimmed, pathname]);
   const recentPaths = new Set(recent.map((e) => e.path));
+  const settings = useMemo(
+    () => (settingsReady && canView('settings') ? searchSettings(trimmed, cap('rbac.manage')) : []),
+    [trimmed, settingsReady],
+  );
   const pageItems = trimmed ? pages : pages.filter((e) => !recentPaths.has(e.path));
 
   const records = useQuery({
@@ -238,11 +274,38 @@ function PaletteBody({ inputRef, onClose }: PaletteBodyProps) {
     navigate(to, state ? { state } : undefined);
   };
 
+  // Every row in the order of the screen.
+  const values = [
+    ...recent.map((e) => pageValue(e, true)),
+    ...pageItems.map((e) => pageValue(e)),
+    ...settings.map(settingsValue),
+    ...(records.isError ? [] : recordItems.map(recordValue)),
+    ...actions.map((a) => themeValue(a.id)),
+    AIRA_VALUE,
+  ];
+  const selection = useSelection(values, trimmed, inputRef);
+
+  const handleKeys = (e: KeyboardEvent) => {
+    if (MOVE_KEYS.has(e.key)) selection.noteMove();
+    // Documents are still being looked up: Enter must not open AIRA in the meantime.
+    if (e.key === 'Enter' && waitingForRecords && !selection.moved && selection.value === AIRA_VALUE) e.preventDefault();
+  };
+
   const nothingFound =
-    trimmed.length > 0 && pageItems.length === 0 && actions.length === 0 && recordItems.length === 0 && !waitingForRecords;
+    trimmed.length > 0 && pageItems.length === 0 && settings.length === 0 && actions.length === 0 && recordItems.length === 0 && !waitingForRecords;
 
   return (
-    <Command label={t('commandPalette.label')} shouldFilter={false} loop vimBindings={false} className="flex min-h-0 flex-col">
+    <Command
+      label={t('commandPalette.label')}
+      shouldFilter={false}
+      loop
+      vimBindings={false}
+      value={selection.value}
+      onValueChange={selection.onValueChange}
+      onKeyDownCapture={handleKeys}
+      onPointerMoveCapture={selection.noteMove}
+      className="flex min-h-0 flex-col"
+    >
       <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4 focus-within:shadow-[inset_0_-2px_0_var(--ring)]">
         <Search size={18} strokeWidth={1.75} className="shrink-0 text-muted-foreground" aria-hidden />
         <Command.Input
@@ -299,6 +362,21 @@ function PaletteBody({ inputRef, onClose }: PaletteBodyProps) {
           </Command.Group>
         )}
 
+        {settings.length > 0 && (
+          <Command.Group heading={t('commandPalette.groups.settings')}>
+            {settings.map((s) => (
+              <Item
+                key={s.id}
+                value={settingsValue(s)}
+                icon={<s.icon className="size-4" aria-hidden />}
+                title={tSettings(`nav.items.${s.key}.label`)}
+                subtitle={tSettings(`nav.items.${s.key}.description`)}
+                onSelect={() => go(s.id === DEFAULT_SETTINGS_TAB ? SETTINGS_PATH : `${SETTINGS_PATH}?tab=${s.id}`)}
+              />
+            ))}
+          </Command.Group>
+        )}
+
         {(recordItems.length > 0 || (records.isError && recordQuery)) && (
           <Command.Group heading={t('commandPalette.groups.records')}>
             {records.isError ? (
@@ -313,12 +391,12 @@ function PaletteBody({ inputRef, onClose }: PaletteBodyProps) {
                 return (
                   <Item
                     key={`${r.type}-${r.id}`}
-                    value={`record:${r.type}:${r.id}`}
+                    value={recordValue(r)}
                     icon={<Icon size={16} strokeWidth={1.75} aria-hidden />}
                     title={r.title}
                     subtitle={[r.cancelled && t('commandPalette.cancelled'), !redundant && r.subtitle].filter(Boolean).join(' · ')}
                     trailing={<span className="text-xs text-muted-foreground">{typeLabel}</span>}
-                    onSelect={() => go(r.url)}
+                    onSelect={() => go(searchResultLink(r))}
                   />
                 );
               })
@@ -331,7 +409,7 @@ function PaletteBody({ inputRef, onClose }: PaletteBodyProps) {
             {actions.map((a) => (
               <Item
                 key={a.id}
-                value={`action:theme:${a.id}`}
+                value={themeValue(a.id)}
                 icon={<a.icon size={16} strokeWidth={1.75} aria-hidden />}
                 title={a.label}
                 onSelect={() => {
@@ -345,7 +423,7 @@ function PaletteBody({ inputRef, onClose }: PaletteBodyProps) {
 
         <Command.Group heading={t('commandPalette.groups.assistant')}>
           <Item
-            value="action:aira"
+            value={AIRA_VALUE}
             icon={<AiraIcon size={16} />}
             title={trimmed ? t('commandPalette.askAiraAbout', { query: trimmed }) : t('commandPalette.askAira')}
             subtitle={t('commandPalette.openAira')}
@@ -363,13 +441,18 @@ function PaletteBody({ inputRef, onClose }: PaletteBodyProps) {
   );
 }
 
+const pageValue = (entry: RouteEntry, recent = false) => `${recent ? 'recent' : 'page'}:${entry.path}`;
+const recordValue = (r: SearchResult) => `record:${r.type}:${r.id}`;
+const settingsValue = (s: SettingsNavItem) => `settings:${s.id}`;
+const themeValue = (id: ThemeId) => `action:theme:${id}`;
+
 function PageItem({ entry, recent, onSelect }: { entry: RouteEntry; recent?: boolean; onSelect: () => void }) {
   const Icon = recent ? Clock : entry.icon;
   const section = getSection(entry.section)?.label;
   const combo = SHORTCUT_BY_PATH.get(entry.path);
   return (
     <Item
-      value={`${recent ? 'recent' : 'page'}:${entry.path}`}
+      value={pageValue(entry, recent)}
       icon={<Icon size={16} strokeWidth={1.75} aria-hidden />}
       title={entry.label}
       chip={entry.shortLabel}

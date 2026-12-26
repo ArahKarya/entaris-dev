@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { LOCALE, parseDate } from '@/lib/format';
-import { DailyReportPDF } from '@/lib/pdf/DailyReportPDF';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
 import {
   ExportMenu,
@@ -56,7 +55,10 @@ const DailyReport = () => {
           disabled={isLoading || isError || !data}
           pdf={{
             fileName: `Laporan-Harian-${date}.pdf`,
-            render: () => <DailyReportPDF company={company} date={date} data={data} />,
+            render: async () => {
+              const { DailyReportPDF } = await import('@/lib/pdf/DailyReportPDF');
+              return <DailyReportPDF company={company} date={date} data={data} />;
+            },
           }}
         />
       }

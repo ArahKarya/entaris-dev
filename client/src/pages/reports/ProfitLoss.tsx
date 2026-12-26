@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { BarChart3, Layers, TrendingUp } from 'lucide-react';
 import api from '@/lib/api';
 import { exportToExcel } from '@/lib/exportExcel';
-import { ProfitLossPDF } from '@/lib/pdf/ReportPDF';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
 import { useCompanySettings } from '@/contexts/CompanySettingsContext';
 import LedgerDetailDrawer from '@/components/reports/LedgerDetailDrawer';
@@ -99,13 +98,16 @@ const ProfitLoss: React.FC = () => {
             onExcel={handleExport}
             pdf={{
               fileName: `Laba-Rugi-${startDate}-sd-${endDate}.pdf`,
-              render: () => (
-                <ProfitLossPDF
-                  company={company}
-                  period={t('reportsShared.dateRange', { start: startDate, end: endDate })}
-                  statement={report?.statement ?? []}
-                />
-              ),
+              render: async () => {
+                const { ProfitLossPDF } = await import('@/lib/pdf/ReportPDF');
+                return (
+                  <ProfitLossPDF
+                    company={company}
+                    period={t('reportsShared.dateRange', { start: startDate, end: endDate })}
+                    statement={report?.statement ?? []}
+                  />
+                );
+              },
             }}
           />
         }
@@ -122,6 +124,7 @@ const ProfitLoss: React.FC = () => {
         summary={
           <ReportSummaryCards
             loading={isLoading}
+            failed={isError}
             items={[
               { label: t('profitLoss.lines.REVENUE'), value: report?.summary?.revenue || 0, icon: TrendingUp, tone: 'positive' },
               { label: t('profitLoss.lines.GROSS_PROFIT'), value: report?.summary?.grossProfit || 0, icon: Layers, tone: 'neutral' },

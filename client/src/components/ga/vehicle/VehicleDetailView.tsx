@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { EmptyState, LoadingState, PageHeader, StatusBadge, type Paginated } from '@/components/shared';
+import { EmptyState, LoadError, LoadingState, PageHeader, StatusBadge, type Paginated } from '@/components/shared';
 import GaAssetQRModal from '@/components/GaAssetQRModal';
 import GaVehicleReportTab from '@/components/GaVehicleReportTab';
 import { VEHICLE_SECTIONS, type VehicleSection } from './constants';
@@ -57,21 +57,26 @@ export function VehicleDetailView({ assetId, section, onSectionChange, onBack, b
   const asset = assetQuery.data;
 
   if (rowQuery.isLoading) return <LoadingState label={t('fleet.detail.loading')} />;
-  if (rowQuery.isError || !row) {
+  if (!row) {
+    const backButton = (
+      <Button variant="outline" size="sm" onClick={onBack}>
+        <ArrowLeft aria-hidden />
+        {t('fleet.detail.backToList')}
+      </Button>
+    );
     return (
       <div className="space-y-5 pb-8">
         <PageHeader title={t('fleet.detail.vehicles')} breadcrumbs={[{ label: t('fleet.detail.vehicles'), href: backHref }, { label: t('fleet.detail.detail') }]} />
-        <EmptyState
-          kind={rowQuery.isError ? 'error' : 'empty'}
-          title={rowQuery.isError ? undefined : t('fleet.detail.notFound')}
-          description={rowQuery.isError ? undefined : t('fleet.detail.notFoundDescription')}
-          action={
-            <Button variant="outline" onClick={onBack}>
-              <ArrowLeft aria-hidden />
-              {t('fleet.detail.backToList')}
-            </Button>
-          }
-        />
+        {rowQuery.isError ? (
+          <LoadError
+            error={rowQuery.error}
+            onRetry={() => void rowQuery.refetch()}
+            notFound={{ title: t('fleet.detail.notFound'), description: t('fleet.detail.notFoundDescription') }}
+            action={backButton}
+          />
+        ) : (
+          <EmptyState title={t('fleet.detail.notFound')} description={t('fleet.detail.notFoundDescription')} action={backButton} />
+        )}
       </div>
     );
   }
@@ -121,7 +126,7 @@ export function VehicleDetailView({ assetId, section, onSectionChange, onBack, b
       </PageHeader>
 
       <Tabs value={section} onValueChange={(v) => onSectionChange(v as VehicleSection)}>
-        <TabsList variant="underline" aria-label={t('fleet.detail.sections')} className="-mx-4 px-4 sm:mx-0 sm:px-0">
+        <TabsList variant="underline" aria-label={t('fleet.detail.sections')} className="-mx-3 px-3 sm:mx-0 sm:px-0">
           {VEHICLE_SECTIONS.map((s) => (
             <TabsTrigger key={s.key} value={s.key}>
               {s.label}

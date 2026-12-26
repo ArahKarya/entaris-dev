@@ -15,7 +15,7 @@ import { formatDate, formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ConfirmDialog, DataTable, EmptyState, Field, PageHeader, RowActions, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, DataTable, EmptyState, Field, LoadError, PageHeader, RowActions, StatusBadge } from '@/components/shared';
 import { AssetPhotoSection } from '@/components/AssetPhotoSection';
 import GaAssetQRModal from '@/components/GaAssetQRModal';
 import { FormNumberInput } from '@/components/ui/number-input';
@@ -467,15 +467,7 @@ function BuildingDataSection({ assetId, canEdit }: { assetId: string; canEdit: b
       {dataQuery.isLoading ? (
         <Skeleton className="h-48 w-full" />
       ) : dataQuery.isError ? (
-        <EmptyState
-          kind="error"
-          compact
-          action={
-            <Button variant="outline" size="sm" onClick={() => dataQuery.refetch()}>
-              {t('building.data.retry')}
-            </Button>
-          }
-        />
+        <LoadError error={dataQuery.error} onRetry={() => dataQuery.refetch()} compact />
       ) : (
         <div className="space-y-5">
           {!dataQuery.data && (

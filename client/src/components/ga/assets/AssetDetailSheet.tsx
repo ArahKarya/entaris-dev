@@ -10,7 +10,7 @@ import { formatDate, formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { EmptyState, StatusBadge } from '@/components/shared';
+import { LoadError, StatusBadge } from '@/components/shared';
 import { conditionMeta, photoUrl, type AssetRow } from './asset-model';
 import { AssetThumb, Detail } from './asset-ui';
 import { useTranslation } from 'react-i18next';
@@ -54,15 +54,11 @@ export function AssetDetailSheet({ assetId, fallback, onClose, onQr, onDocuments
             </SheetHeader>
             <SheetBody>
               {detailQuery.isError ? (
-                <EmptyState
-                  kind="error"
+                <LoadError
+                  error={detailQuery.error}
+                  onRetry={() => detailQuery.refetch()}
                   compact
                   description={t('assets.detail.loadErrorDescription')}
-                  action={
-                    <Button variant="outline" size="sm" onClick={() => detailQuery.refetch()}>
-                      {t('assets.detail.retry')}
-                    </Button>
-                  }
                 />
               ) : (
                 <div className="space-y-3">

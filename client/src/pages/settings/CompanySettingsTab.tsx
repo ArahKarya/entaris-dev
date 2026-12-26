@@ -7,7 +7,7 @@ import { Upload, X, ImageIcon, Plus, Trash2, Sun, Moon } from 'lucide-react';
 import api from '../../lib/api';
 import { can } from '../../lib/permissions';
 import { cn } from '../../lib/utils';
-import { Field } from '@/components/shared';
+import { Field, LoadError } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FormNumberInput } from '@/components/ui/number-input';
@@ -120,10 +120,11 @@ export const CompanySettingsTab: React.FC = () => {
   const [formData, setFormData] = useState<CompanyForm>(EMPTY_FORM);
   const [invoiceSettings, setInvoiceSettings] = useState<InvoiceFormatSettings>(DEFAULT_INVOICE);
 
-  const { data: settings } = useQuery({
+  const { data: settings, isLoadingError, error, refetch } = useQuery({
     queryKey: ['company-settings'],
     queryFn: async () => {
-      try { const res = await api.get('/settings/company'); return res.data; } catch { return null; }
+      const res = await api.get('/settings/company');
+      return res.data;
     },
     staleTime: 60000,
   });
@@ -198,6 +199,9 @@ export const CompanySettingsTab: React.FC = () => {
   };
 
   const errors = submitted ? validate(formData, t) : {};
+
+  // Never the empty form: saving it would replace the real profile.
+  if (isLoadingError) return <LoadError error={error} onRetry={() => void refetch()} />;
 
   return (
     <div className="space-y-5">

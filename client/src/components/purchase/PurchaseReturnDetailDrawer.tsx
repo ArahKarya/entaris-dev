@@ -10,7 +10,7 @@ import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
-import { LoadingState, StatusBadge } from '@/components/shared';
+import { LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { DetailSheet } from '@/components/purchase-cash/DetailSheet';
 import { Callout } from '@/components/purchase-cash/ErrorAlert';
 
@@ -57,7 +57,7 @@ const sectionTitle = 'mb-2 text-xs font-semibold uppercase tracking-wide text-mu
 
 export function PurchaseReturnDetailDrawer({ returnId, onClose, onCancel }: Props) {
   const { t } = useTranslation('purchasing');
-  const { data: ret, isLoading } = useQuery({
+  const { data: ret, isLoading, error, refetch } = useQuery({
     queryKey: ['purchase-returns', 'detail', returnId],
     queryFn: async () => (await api.get<PurchaseReturnDetail>(`/purchase/returns/${returnId}`)).data,
     enabled: !!returnId,
@@ -87,10 +87,10 @@ export function PurchaseReturnDetailDrawer({ returnId, onClose, onCancel }: Prop
         </Button>
       )}
     >
-      {isLoading ? (
+      {isLoading || !returnId ? (
         <LoadingState label={t('purchaseReturnDetail.loading')} />
       ) : !ret ? (
-        <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">{t('purchaseReturnDetail.notFound')}</div>
+        <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('purchaseReturnDetail.notFound') }} />
       ) : (
         <div className="space-y-5">
           <dl className="grid grid-cols-2 gap-3 border-b border-border pb-5 text-xs sm:grid-cols-4">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveInvoicePdfArgs } from './buildInvoicePdf';
+import { deriveInvoicePdfArgs } from './deriveInvoicePdfArgs';
 
 const pay = (n: string, status: string, allocated: number) => ({
   allocatedAmount: allocated,

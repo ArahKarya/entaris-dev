@@ -180,10 +180,10 @@ export function SchedulesTab({ canEdit, onCreate, onCreateWorkOrder }: Schedules
   return (
     <div className="space-y-5">
       <section aria-label={t('schedule.tab.summaryLabel')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label={t('schedule.tab.kpiActive')} icon={CalendarCheck} loading={loading} value={formatNumber(counts.active)} hint={t('schedule.tab.kpiActiveHint', { total: formatNumber(counts.total) })} />
-        <StatCard label={t('schedule.tab.kpiOverdue')} icon={CalendarX} loading={loading} value={formatNumber(counts.overdue)} hint={t('schedule.tab.kpiOverdueHint')} />
-        <StatCard label={t('schedule.tab.kpiDueSoon')} icon={CalendarClock} loading={loading} value={formatNumber(counts.dueSoon)} hint={t('schedule.tab.kpiDueSoonHint')} />
-        <StatCard label={t('schedule.tab.kpiInactive')} icon={CalendarCheck} loading={loading} value={formatNumber(counts.total - counts.active)} hint={t('schedule.tab.kpiInactiveHint')} />
+        <StatCard label={t('schedule.tab.kpiActive')} icon={CalendarCheck} loading={loading} failed={query.isLoadingError} value={formatNumber(counts.active)} hint={t('schedule.tab.kpiActiveHint', { total: formatNumber(counts.total) })} />
+        <StatCard label={t('schedule.tab.kpiOverdue')} icon={CalendarX} loading={loading} failed={query.isLoadingError} value={formatNumber(counts.overdue)} hint={t('schedule.tab.kpiOverdueHint')} />
+        <StatCard label={t('schedule.tab.kpiDueSoon')} icon={CalendarClock} loading={loading} failed={query.isLoadingError} value={formatNumber(counts.dueSoon)} hint={t('schedule.tab.kpiDueSoonHint')} />
+        <StatCard label={t('schedule.tab.kpiInactive')} icon={CalendarCheck} loading={loading} failed={query.isLoadingError} value={formatNumber(counts.total - counts.active)} hint={t('schedule.tab.kpiInactiveHint')} />
       </section>
 
       <div className="space-y-3">

@@ -4,6 +4,7 @@ import { FileText, Download, Trash2, Loader2, Eye } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 
 interface AttachmentPreviewProps {
@@ -28,7 +29,7 @@ const AttachmentPreview: React.FC<AttachmentPreviewProps> = ({
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
-  const { data: attachments, isLoading } = useQuery({
+  const { data: attachments, isLoading, isLoadingError, error, refetch } = useQuery({
     queryKey: ['attachments', referenceType, referenceId],
     queryFn: async () => {
       const res = await api.get(`/attachments/${referenceType}/${referenceId}`);
@@ -57,6 +58,16 @@ const AttachmentPreview: React.FC<AttachmentPreviewProps> = ({
     );
   }
 
+  // Someone without access never saw attachments here; any other failure must not look like "no attachments".
+  const mayNotSee = (error as { response?: { status?: number } } | null)?.response?.status === 403;
+  if (isLoadingError && !mayNotSee) {
+    return (
+      <p role="alert" className="flex flex-wrap items-center gap-x-2 py-2 text-xs text-danger-text">
+        {t('attachmentPreview.loadFailed')}
+        <Button type="button" variant="link" size="sm" className="h-auto px-0 text-xs" onClick={() => void refetch()}>{t('common:actions.retry')}</Button>
+      </p>
+    );
+  }
   if (!attachments || attachments.length === 0) return null;
 
   const getFileUrl = (id: string) => `${api.defaults.baseURL}/attachments/file/${id}`;

@@ -1,5 +1,6 @@
 {
   "batchSelect": {
+    "loadFailed": "Batches could not be loaded. If you go on, the system uses WAC.",
     "loading": "Loading batches…",
     "none": "No batches available for this item in the selected warehouse. Its cost uses the average cost.",
     "option": "{{date}} · {{qty}} {{unit}} available (Rp {{cost}} per {{unit}}) · {{ref}}",
@@ -615,6 +616,7 @@
       "warehouse": "Warehouse {{name}}"
     },
     "loadError": {
+      "heading": "Stock count",
       "description": "The document may have been deleted or you do not have access.",
       "retry": "Try again",
       "title": "The stock count could not be loaded"

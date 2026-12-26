@@ -171,3 +171,12 @@ describe('LoginForm', () => {
     expect(JSON.parse(localStorage.getItem('user') ?? '{}')).toMatchObject({ username: 'admin' });
   });
 });
+
+describe('LoginForm keyboard order', () => {
+  it('goes from the username straight to the password, then to "Lupa kata sandi?"', () => {
+    renderForm();
+    const order = [username(), password(), screen.getByRole('button', { name: 'Lupa kata sandi?' }), submit()];
+    const inDocument = [...document.querySelectorAll('input, button')].filter((el) => order.includes(el as HTMLElement));
+    expect(inDocument).toEqual(order);
+  });
+});

@@ -101,6 +101,7 @@ const TaxReport: React.FC = () => {
       summary={
         <ReportSummaryCards
           loading={isLoading}
+          failed={isError}
           items={[
             { label: t('taxReport.outputVat'), value: totals.ppnKeluaran, icon: ArrowUpCircle, tone: 'neutral' },
             { label: t('taxReport.inputVat'), value: totals.ppnMasukan, icon: ArrowDownCircle, tone: 'neutral' },

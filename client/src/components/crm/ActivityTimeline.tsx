@@ -8,7 +8,7 @@ import api from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { crmKeys, currentUserId, type ActivityType, type CrmActivity } from '@/lib/crm';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog, LoadingState } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState } from '@/components/shared';
 
 const PAGE_SIZE = 20;
 
@@ -61,6 +61,7 @@ export function ActivityTimeline({ partyId, inquiryId, hideInquiry }: ActivityTi
   });
 
   if (query.isLoading) return <LoadingState />;
+  if (query.isLoadingError) return <LoadError compact error={query.error} onRetry={() => void query.refetch()} />;
   const activities = query.data?.pages.flatMap((p) => p.data) ?? [];
   if (activities.length === 0) return <p className="py-2 text-sm text-muted-foreground">{t('timeline.empty')}</p>;
 

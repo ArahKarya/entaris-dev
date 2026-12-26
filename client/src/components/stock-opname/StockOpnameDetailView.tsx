@@ -7,9 +7,8 @@ import api from '@/lib/api';
 import { formatDate, formatNumber, formatRupiah, formatUnitCost, toNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { EmptyState, LoadingState, PageHeader, StatCard, StatusBadge } from '@/components/shared';
+import { LoadError, LoadingState, PageHeader, StatCard, StatusBadge } from '@/components/shared';
 import PDFDownloadButton from '@/components/PDFDownloadButton';
-import StockOpnamePDF from '@/lib/pdf/StockOpnamePDF';
 import { useCompanySettings } from '@/contexts/CompanySettingsContext';
 
 type Num = string | number;
@@ -93,16 +92,11 @@ export function StockOpnameDetailView({ id, breadcrumb, canCancel, onCancel }: P
     return (
       <div className="space-y-5 pb-8">
         <div className="sm:hidden">{breadcrumb}</div>
-        <PageHeader title={t('stockOpnameDetailView.notFound')} breadcrumb={breadcrumb} />
-        <EmptyState
-          kind="error"
-          title={t('stockOpnameDetailView.loadError.title')}
-          description={t('stockOpnameDetailView.loadError.description')}
-          action={
-            <Button size="sm" variant="outline" onClick={() => detailQuery.refetch()}>
-              {t('stockOpnameDetailView.loadError.retry')}
-            </Button>
-          }
+        <PageHeader title={t('stockOpnameDetailView.loadError.heading')} breadcrumb={breadcrumb} />
+        <LoadError
+          error={detailQuery.error}
+          onRetry={() => detailQuery.refetch()}
+          notFound={{ title: t('stockOpnameDetailView.notFound') }}
         />
       </div>
     );
@@ -129,31 +123,35 @@ export function StockOpnameDetailView({ id, breadcrumb, canCancel, onCancel }: P
         actions={
           <>
             <PDFDownloadButton
-              document={
-                <StockOpnamePDF
-                  opnameNumber={detail.opnameNumber}
-                  date={detail.date}
-                  status={detail.status}
-                  notes={detail.notes}
-                  createdBy={detail.createdBy?.fullName}
-                  revaluation={revaluation}
-                  items={itemsWithDiff.map((i) => ({
-                    code: i.item.code,
-                    name: i.item.name,
-                    unit: i.item.unit,
-                    systemStock: num(i.systemStock),
-                    actualStock: num(i.actualStock),
-                    difference: num(i.difference),
-                    unitCost: num(i.unitCost),
-                    totalValue: num(i.totalValue),
-                  }))}
-                  company={{
-                    name: companySettings?.companyName || t('stockOpnameDetailView.companyFallback'),
-                    address: companySettings?.address,
-                    logoUrl: companySettings?.logoUrl,
-                  }}
-                />
-              }
+              className="min-h-11 sm:min-h-9"
+              build={async () => {
+                const { default: StockOpnamePDF } = await import('@/lib/pdf/StockOpnamePDF');
+                return (
+                  <StockOpnamePDF
+                    opnameNumber={detail.opnameNumber}
+                    date={detail.date}
+                    status={detail.status}
+                    notes={detail.notes}
+                    createdBy={detail.createdBy?.fullName}
+                    revaluation={revaluation}
+                    items={itemsWithDiff.map((i) => ({
+                      code: i.item.code,
+                      name: i.item.name,
+                      unit: i.item.unit,
+                      systemStock: num(i.systemStock),
+                      actualStock: num(i.actualStock),
+                      difference: num(i.difference),
+                      unitCost: num(i.unitCost),
+                      totalValue: num(i.totalValue),
+                    }))}
+                    company={{
+                      name: companySettings?.companyName || t('stockOpnameDetailView.companyFallback'),
+                      address: companySettings?.address,
+                      logoUrl: companySettings?.logoUrl,
+                    }}
+                  />
+                );
+              }}
               fileName={`stok-opname-${detail.opnameNumber}.pdf`}
               label={t('stockOpnameDetailView.downloadPdf')}
             />

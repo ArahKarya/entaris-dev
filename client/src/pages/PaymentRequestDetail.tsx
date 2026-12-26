@@ -18,7 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { usePaymentRequestPdf } from '@/lib/pdf/usePaymentRequestPdf';
-import { ConfirmDialog, EmptyState, Field, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, Field, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
 import { AccountPicker, type AccountOption } from '@/components/fixed-assets/AccountPicker';
 import { apiError } from '@/components/fixed-assets/errors';
 import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker';
@@ -26,7 +26,7 @@ import { DuplicateBillNotice } from '@/components/payment-requests/DuplicateBill
 import { InvoicePaymentCard } from '@/components/payment-requests/InvoicePayment';
 import { PayDialog } from '@/components/payment-requests/PayDialog';
 import { JournalList } from '@/components/payment-requests/JournalList';
-import { RequestRefreshError } from '@/components/payment-requests/RequestLoadError';
+import { RequestLoadError, RequestRefreshError } from '@/components/payment-requests/RequestLoadError';
 import { storeAnswer } from '@/components/payment-requests/requestAnswer';
 import { requestJournals } from '@/components/payment-requests/journals';
 import { SettlementCard } from '@/components/payment-requests/SettlementCard';
@@ -169,16 +169,7 @@ export const PaymentRequestDetailPage = () => {
   });
 
   if (detailQuery.isLoading) return <LoadingState label={t('paymentRequestDetail.loading')} />;
-  if (!pr) {
-    return (
-      <EmptyState
-        kind="error"
-        title={t('paymentRequestDetail.notFound.title')}
-        description={t('paymentRequestDetail.notFound.description')}
-        action={<Button onClick={() => navigate(PR_ENDPOINT)}>{t('paymentRequestDetail.notFound.back')}</Button>}
-      />
-    );
-  }
+  if (!pr) return <RequestLoadError error={detailQuery.error} onRetry={() => void detailQuery.refetch()} />;
 
   const total = toNumber(pr.totalAmount) ?? 0;
   const advanceKind = isAdvanceKind(pr.type.kind);

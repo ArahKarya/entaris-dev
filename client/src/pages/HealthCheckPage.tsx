@@ -13,7 +13,7 @@ import { formatDateTime, formatNumber } from '@/lib/format';
 import { can } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog, EmptyState, LoadingState, PageHeader, StatCard } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState, PageHeader, StatCard } from '@/components/shared';
 
 type CheckStatus = 'ok' | 'warning' | 'error';
 
@@ -304,15 +304,11 @@ export default function HealthCheckPage() {
 
       {healthQuery.isLoading && <LoadingState label={t('healthCheck.loading')} />}
       {healthQuery.isError && !data && (
-        <EmptyState
-          kind="error"
+        <LoadError
+          error={healthQuery.error}
+          onRetry={() => healthQuery.refetch()}
           title={t('healthCheck.errorTitle')}
           description={t('healthCheck.errorDescription')}
-          action={
-            <Button size="sm" variant="outline" onClick={() => healthQuery.refetch()}>
-              {t('common:actions.retry')}
-            </Button>
-          }
         />
       )}
 

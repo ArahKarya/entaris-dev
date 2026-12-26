@@ -27,7 +27,7 @@ export const GaMasterPage = () => {
     // Manual activation: one history entry per tab change.
     <Tabs value={active.id} onValueChange={changeTab} activationMode="manual" className="pb-8">
       <PageHeader title={t('master.page.title')} description={t('master.page.description')}>
-        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <div className="-mx-3 overflow-x-auto px-3 sm:mx-0 sm:px-0">
           <TabsList variant="underline" aria-label={t('master.page.tabsLabel')} className="w-max">
             {MASTER_ENTITIES.map((e) => (
               <TabsTrigger key={e.id} value={e.id}>

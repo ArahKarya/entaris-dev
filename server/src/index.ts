@@ -12,7 +12,9 @@ import { sweepStaleExecuting } from './mcp/needsCheck';
 import { sweepStaleCalls } from './mcp/callLog';
 import { publicUploads } from './middleware/publicUploads';
 import { responseLanguage } from './middleware/responseLanguage';
+import { compressApi } from './middleware/compression';
 import { logger } from './lib/logger';
+import { serveClient } from './lib/serveClient';
 import { getFullPath } from './utils/fileStorage';
 import { maskFileTickets } from './utils/redact';
 
@@ -190,6 +192,9 @@ app.use(express.json({ limit: '5mb' }));
 // Health Check
 app.get('/health', (_req, res) => res.json({ status: 'ok', timestamp: new Date() }));
 
+// First of all /api wrappers, so audit, idempotency and translation still see the plain answer. Streams and /mcp stay as they are.
+app.use('/api', compressApi);
+
 // English error/message text for clients that ask for it (X-Entaris-Lang / Accept-Language).
 // Registered first so rate-limit and auth rejections are translated too.
 app.use('/api', responseLanguage);
@@ -315,28 +320,7 @@ app.use('/api/chat-history', chatHistoryRoutes);  // dipakai tool MCP chat_* (ha
 const uploadsDir = path.resolve(process.env.UPLOADS_DIR || './uploads');
 app.use('/uploads', publicUploads(uploadsDir, getFullPath('')));
 
-// Built client: hashed /assets/* are cached for a year; index.html is never cached so a reload picks up new builds.
-const clientDist = path.resolve(__dirname, '../../client/dist');
-app.use(express.static(clientDist, {
-  setHeaders: (res, filePath) => {
-    if (filePath.endsWith('index.html')) {
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-      return;
-    }
-    // Vite chunks under /assets/* are content-hashed
-    if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-    }
-  },
-}));
-app.get('*path', (_req, res, next) => {
-  // Only serve index.html for non-API routes (SPA fallback)
-  if (_req.path.startsWith('/api')) return next();
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  res.sendFile(path.join(clientDist, 'index.html'), (err) => {
-    if (err) next(); // If file doesn't exist, fall through
-  });
-});
+app.use(serveClient(path.resolve(__dirname, '../../client/dist')));
 
 // Fallback for uncaught throws: log the full error, return only a generic message (never Prisma, stack or schema details).
 app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
