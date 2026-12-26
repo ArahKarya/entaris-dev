@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Field } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
-import { LOCALE, formatRupiah, formatUnitCost } from '@/lib/format';
+import { LOCALE, formatPercentPoints, formatRupiah, formatUnitCost } from '@/lib/format';
 import type { LineCheck } from '@/hooks/useLineCheck';
 import { type CostLine, type CostStandard } from './run-form-utils';
 
@@ -223,7 +223,7 @@ export function RunHppSummary(p: HppSummaryProps) {
 }
 
 interface YieldSummaryProps {
-  yieldPct: string;
+  yieldPct: number;
   /** Main output and input in kg (lines in a mass unit only). */
   mainOutputKg: number;
   inputKg: number;
@@ -235,7 +235,7 @@ export function RunYieldSummary({ yieldPct, mainOutputKg, inputKg, hasByproduct 
   return (
     <p role="status" className="rounded-lg bg-info-subtle px-4 py-3 text-sm text-info-text">
       <span className="font-semibold">{t('runCostSections.yieldLabel')} </span>
-      {yieldPct}%
+      {formatPercentPoints(yieldPct)}
       <span className="ml-1">
         ({mainOutputKg.toLocaleString(LOCALE, { maximumFractionDigits: 3 })}
         {' / '}

@@ -257,7 +257,6 @@ export function FixedAssetRegister({
           loading={kpiLoading}
           value={kpiMoney(totals?.cost)}
           valueTitle={totals ? formatRupiah(totals.cost) : undefined}
-          hint={totals ? formatRupiah(totals.cost) : undefined}
         />
         <StatCard
           label={t('fixedAssetRegister.summary.accumulated')}
@@ -265,7 +264,6 @@ export function FixedAssetRegister({
           loading={kpiLoading}
           value={kpiMoney(totals?.accumulated)}
           valueTitle={totals ? formatRupiah(totals.accumulated) : undefined}
-          hint={totals ? formatRupiah(totals.accumulated) : undefined}
         />
         <StatCard
           label={t('fixedAssetRegister.summary.bookValue')}
@@ -273,7 +271,6 @@ export function FixedAssetRegister({
           loading={kpiLoading}
           value={kpiMoney(totals?.bookValue)}
           valueTitle={totals ? formatRupiah(totals.bookValue) : undefined}
-          hint={totals ? formatRupiah(totals.bookValue) : undefined}
         />
       </section>
 

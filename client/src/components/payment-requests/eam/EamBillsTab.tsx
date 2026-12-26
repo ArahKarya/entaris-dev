@@ -245,7 +245,6 @@ export const EamBillsTab = () => {
           loading={kpiLoading}
           value={summary ? formatRupiah(summary.pendingAmount, { compact: true }) : '—'}
           valueTitle={summary ? formatRupiah(summary.pendingAmount) : undefined}
-          hint={summary ? formatRupiah(summary.pendingAmount) : undefined}
         />
         <StatCard
           label={t('eamBills.tab.kpiMatched')}

@@ -274,3 +274,11 @@ describe('ReconciliationWorkspace: a new line that cannot be read (2)', () => {
     expect(amounts().map((el) => el.value)).toEqual(['500', '1.190.5']);
   });
 });
+
+it('prints the full amount of a balance card once (86)', async () => {
+  get.mockResolvedValue({ data: draft() });
+  renderWorkspace();
+  const cards = await screen.findByRole('region', { name: tf('reconciliationWorkspace.summary.label') });
+  expect(within(cards).getAllByText(/^Rp\s?199\.000\.000$/)).toHaveLength(1);
+  expect(within(cards).getAllByText(/^Rp\s?200\.000\.000$/)).toHaveLength(1);
+});

@@ -35,9 +35,9 @@ export function ReconciliationSummary({ detail }: Props) {
           icon={CreditCard}
           value={formatRupiah(detail.bookBalance, { compact: true })}
           valueTitle={formatRupiah(detail.bookBalance)}
-          hint={live ? formatRupiah(detail.bookBalance) : t('reconciliationWorkspace.summary.frozen')}
+          hint={live ? undefined : t('reconciliationWorkspace.summary.frozen')}
         />
-        <StatCard label={t('reconciliationWorkspace.summary.statement')} icon={Building2} value={formatRupiah(detail.statementBalance, { compact: true })} valueTitle={formatRupiah(detail.statementBalance)} hint={formatRupiah(detail.statementBalance)} />
+        <StatCard label={t('reconciliationWorkspace.summary.statement')} icon={Building2} value={formatRupiah(detail.statementBalance, { compact: true })} valueTitle={formatRupiah(detail.statementBalance)} />
         <StatCard
           label={t('reconciliationWorkspace.summary.difference')}
           icon={AlertTriangle}

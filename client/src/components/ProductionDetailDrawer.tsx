@@ -409,7 +409,7 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                 <div className="space-y-1.5">
                   {outputLines.map((line: any) => {
                     const rPct = totalInputQty > 0
-                      ? ((Number(line.quantity) / totalInputQty) * 100).toFixed(1)
+                      ? (Number(line.quantity) / totalInputQty) * 100
                       : null;
                     return (
                       <div key={line.id} className="bg-success-subtle/50 border border-success/30 rounded-lg px-3 py-2">
@@ -419,9 +419,9 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                             <span className="text-xs text-muted-foreground ml-1">{line.item?.code}</span>
                           </div>
                           <div className="flex items-center gap-2">
-                            {rPct && (
+                            {rPct !== null && (
                               <span className="text-xs font-semibold text-success-text bg-success-subtle px-1.5 py-0.5 rounded">
-                                {rPct}%
+                                {formatPercentPoints(rPct)}
                               </span>
                             )}
                             <span className="text-sm font-semibold text-success-text tabular-nums">
