@@ -147,8 +147,10 @@ export const DEFAULT_MATRIX: Record<string, Record<string, PermAction>> = {
  * purchase_return follows purchase_invoice (owner decision #19); on an existing database the loose SQL
  * 20261130900000_purchase_return_permissions.sql copies it to every role first, so this only fills a
  * database whose roles had no purchase_invoice rows.
+ * A module that only one built-in role holds goes into BACKFILL_CAPS (`modules`) instead: with that one right
+ * revoked no row is left here to tell it was ever given.
  */
-export const BACKFILL_MODULES: string[] = ['project_guarantee', 'payment_request', 'crm', 'purchase_return', 'stock_opname_draft'];
+export const BACKFILL_MODULES: string[] = ['project_guarantee', 'payment_request', 'crm', 'purchase_return'];
 
 /** Default capabilities per non-super built-in role. */
 export const DEFAULT_CAPS: Record<string, string[]> = {
@@ -157,12 +159,14 @@ export const DEFAULT_CAPS: Record<string, string[]> = {
   Viewer: [],
 };
 
-/** One-time grant of capabilities to an existing built-in role (see BACKFILL_CAPS). */
+/** One-time grant of capabilities and module rights to an existing built-in role (see BACKFILL_CAPS). */
 export interface CapBackfill {
   /** Marker key in data_fix_markers. Never edit or reuse a key; add a new entry instead. */
   key: string;
   role: string;
   caps: readonly string[];
+  /** Module rights; also add them to DEFAULT_MATRIX. */
+  modules?: Readonly<Record<string, 'view' | 'edit'>>;
 }
 
 /**
@@ -177,4 +181,6 @@ export const BACKFILL_CAPS: readonly CapBackfill[] = [
   { key: 'e1-accountant-doc-cancel', role: 'Accountant', caps: ['doc.cancel'] },
   // The cash refund of a deposit now needs deposit.refund (plan step 8 PR-8.D3a, owner decision #18).
   { key: 'e8-accountant-deposit-refund', role: 'Accountant', caps: ['deposit.refund'] },
+  // Production staff fill in stock count drafts (UI/UX 32, owner decision).
+  { key: 's14-staffproduksi-opname-draft', role: 'StaffProduksi', caps: [], modules: { stock_opname_draft: 'edit' } },
 ];
