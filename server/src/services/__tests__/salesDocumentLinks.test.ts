@@ -70,11 +70,12 @@ describe('temporary delivery note sales order link', () => {
       if (text.includes('FROM temporary_delivery_notes t')) return [{ id: 'n1', salesOrderId: so ? 's1' : null, soNumber: so?.soNumber ?? null }];
       return [];
     });
+    const item = { id: 'inv-1', name: 'Beras', unit: 'Kg' };
     const tx = {
       $executeRaw: executeRaw,
       $queryRaw: queryRaw,
       party: { findUnique: vi.fn(async () => ({ id: 'c1', name: 'Toko A', isActive: true, partyType: 'Customer' })) },
-      inventoryItem: { findUnique: vi.fn(async () => ({ id: 'inv-1', name: 'Beras', unit: 'Kg' })) },
+      inventoryItem: { findUnique: vi.fn(async () => item), findMany: vi.fn(async () => [item]) },
       salesOrder: { findUnique: vi.fn(async () => so) },
     } as unknown as Parameters<typeof createTemporaryNoteInTx>[0];
     return { tx, executeRaw };

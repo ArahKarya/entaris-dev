@@ -73,8 +73,8 @@ router.get('/', async (req, res) => {
     ]);
 
     // returnedAmount: settled by returns, not by a payment.
-    const data = invoices.map(({ returns, ...inv }) => ({ ...inv, returnedAmount: sumMoney(returns.map((r) => r.apReducedAmount)) }));
-    return res.json({ data, total, page, limit: take });
+    const rows = invoices.map(({ returns, ...inv }) => ({ ...inv, returnedAmount: sumMoney(returns.map((r) => r.apReducedAmount)) }));
+    return res.json({ data: rows, total, page, limit: take });
   } catch (error) {
     logger.error({ error }, 'GET /purchase/invoices error');
     return res.status(500).json({ error: 'Gagal mengambil data invoice pembelian.' });
