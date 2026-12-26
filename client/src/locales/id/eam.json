@@ -1068,7 +1068,8 @@
       "coverage": "Nilai pertanggungan (Rp)",
       "startDate": "Tanggal mulai",
       "endDate": "Tanggal berakhir",
-      "uploadFailedKept": "Datanya sudah tersimpan, tetapi dokumennya gagal diunggah: {{reason}} Klik Simpan untuk mengulang unggahan."
+      "uploadFailedKept": "Datanya sudah tersimpan, tetapi dokumennya gagal diunggah: {{reason}} Klik Simpan untuk mengulang unggahan.",
+      "endBeforeStart": "Tanggal berakhir tidak boleh sebelum tanggal mulai."
     },
     "taxDuplicate": {
       "title": "Pajak yang sama sudah ada",
@@ -2053,7 +2054,8 @@
       "amountDiffers": "Nominal {{amount}} berbeda dari nilai tagihan {{billed}}, selisih {{difference}}. Tagihan akan selesai dengan nominal ini.",
       "amountDiffersInstalments": "Untuk bayar bertahap, pilih Invoice Pembelian dengan nilai penuh, lalu catat tiap pembayarannya di menu Transaksi Kas & Bank.",
       "confirmFinalAmount": "Ya, {{amount}} adalah nilai akhir tagihan ini",
-      "confirmFinalRequired": "Centang dulu bahwa nominal ini memang nilai akhirnya, atau isi nilai tagihannya."
+      "confirmFinalRequired": "Centang dulu bahwa nominal ini memang nilai akhirnya, atau isi nilai tagihannya.",
+      "dueBeforeDate": "Jatuh tempo tidak boleh sebelum tanggal."
     }
   },
   "shared": {

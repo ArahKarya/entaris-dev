@@ -43,7 +43,7 @@ import {
   CASH_BOOK_EMPLOYEE_REQUIRED, EMPLOYEE_REQUIRED_MESSAGE, NO_EMPLOYEE_REASON,
   editedEmployee, isAdvanceRow, loadEmployeeRefs, proposedEmployee, withoutEmployeeReason,
 } from './cashBookEmployee';
-import { CASH_BOOK_NO_LEDGER_MATCH, LedgerRefChangedError, ledgerDuplicateReason, loadLedgerMatches, refreshDraftLedgerDuplicates } from './cashBookLedgerMatch';
+import { CASH_BOOK_NO_LEDGER_MATCH, LedgerRefChangedError, ledgerDuplicateReason, loadLedgerMatches, loadSimilarPosted, refreshDraftLedgerDuplicates } from './cashBookLedgerMatch';
 
 type Tx = Prisma.TransactionClient;
 
@@ -51,6 +51,9 @@ export const DRAFT_STATUSES = ['Draft', 'PartiallyPosted', 'Posted', 'Discarded'
 export type DraftStatus = (typeof DRAFT_STATUSES)[number];
 export { EDITABLE_STATUSES };
 export const DUPLICATE_REASON = 'kemungkinan duplikat';
+/** The other draft a row reason names as having the same row, else null. */
+export const duplicateDraftIn = (reason: string | null): string | null =>
+  reason?.match(/kemungkinan duplikat \(sudah ada di ([^)]+)\)/)?.[1] ?? null;
 export const NOT_EDITABLE = 'Draft hanya bisa diubah selama berstatus Draft atau Sebagian Diposting.';
 
 /** One or more rows failed validation. `rowErrors` lists every problem (row-indexed). */
@@ -253,7 +256,8 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
   const ledgerMatches = await loadLedgerMatches(
     tx,
     ctx.cashAccountId,
-    normalized.map(({ n }) => ({ key: String(n.idx), day: n.date, amount: n.amount, direction: n.direction })),
+    normalized.map(({ n }) => ({ key: String(n.idx), day: n.date, amount: n.amount, direction: n.direction, description: n.description })),
+    ctx.draftId,
   );
   const employeeRefs = await loadEmployeeRefs(tx, normalized.map((x) => x.src.employeeId), normalized.map((x) => x.src.paymentRequestId));
   const seenInBatch = new Map<string, number>();
@@ -654,8 +658,8 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
     throw new RowErrorsError(errors, shared);
   }
   for (const u of updates) await tx.cashBookDraftRow.update({ where: { id: u.id }, data: u.data });
-  // Day, amount and side decide a ledger match; a confirmation holds only while the match stays the same.
-  if (patches.some((p) => p.amount !== undefined || p.date !== undefined || p.direction !== undefined)) {
+  // Day, amount, side and (for a posted cash book row) description decide a ledger match; a confirmation holds only while the match stays the same.
+  if (patches.some((p) => p.amount !== undefined || p.date !== undefined || p.direction !== undefined || p.description !== undefined)) {
     await refreshDraftLedgerDuplicates(tx, id);
   }
   await tx.cashBookDraft.update({ where: { id }, data: { lastError: null } });
@@ -708,6 +712,9 @@ export async function discardCashBookDraft(tx: Tx, id: string): Promise<void> {
 
 // Read model
 
+const ledgerMatchInput = (r: { id: string; rowDate: Date; amount: Prisma.Decimal; direction: string; description: string }) =>
+  ({ key: r.id, day: dayString(r.rowDate), amount: r.amount.toString(), direction: r.direction as Direction, description: r.description });
+
 export async function getCashBookDraftDetail(db: Tx | typeof import('../lib/prisma').prisma, id: string) {
   const draft = await db.cashBookDraft.findUnique({ where: { id }, include: { rows: { orderBy: { idx: 'asc' } } } });
   if (!draft) return null;
@@ -715,11 +722,12 @@ export async function getCashBookDraftDetail(db: Tx | typeof import('../lib/pris
   const employeeRefs = await loadEmployeeRefs(db, draft.rows.map((r) => r.employeeId), draft.rows.map((r) => r.paymentRequestId));
   const needsEmployee = (r: (typeof draft.rows)[number]): boolean => isAdvanceRow(r) && !r.employeeId && !r.journalEntryId && !r.skip;
   const candidates = draft.rows.some(needsEmployee) ? await db.user.findMany({ where: PEOPLE_ONLY, select: { id: true, fullName: true } }) : [];
-  const [cash, creator, ackUsers, attachments] = await Promise.all([
+  const [cash, creator, ackUsers, attachments, similarPosted] = await Promise.all([
     db.account.findUnique({ where: { id: draft.cashAccountId }, select: { id: true, accountNumber: true, name: true } }),
     db.user.findUnique({ where: { id: draft.createdById }, select: { id: true, fullName: true } }),
     ackUserIds.length ? db.user.findMany({ where: { id: { in: ackUserIds } }, select: { id: true, fullName: true } }) : [],
     rowAttachments(db, draft.rows),
+    (EDITABLE_STATUSES as readonly string[]).includes(draft.status) ? loadSimilarPosted(db, draft.cashAccountId, draft.rows.map(ledgerMatchInput), id) : new Map<string, string>(),
   ]);
   const ackNames = new Map(ackUsers.map((u) => [u.id, u.fullName]));
   const journalIds = draft.rows.map((r) => r.journalEntryId).filter((j): j is string => !!j);
@@ -742,7 +750,10 @@ export async function getCashBookDraftDetail(db: Tx | typeof import('../lib/pris
     needsReview: r.needsReview,
     reason: r.reason,
     isDuplicate: !!r.reason && r.reason.includes(DUPLICATE_REASON),
+    duplicateOf: duplicateDraftIn(r.reason),
     duplicateRef: r.duplicateRef,
+    // Same day, amount and side as a row posted from another draft, another description: a hint, never a refusal.
+    similarPosted: r.journalEntryId || r.duplicateRef ? null : similarPosted.get(r.id) ?? null,
     duplicateAckAt: r.duplicateAckAt,
     duplicateAckByName: r.duplicateAckBy ? ackNames.get(r.duplicateAckBy) ?? null : null,
     employeeId: r.employeeId,

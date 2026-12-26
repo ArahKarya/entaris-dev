@@ -118,7 +118,7 @@ export default function PurchaseReturnsPage() {
         <div className="flex flex-col items-start gap-0.5">
           <span className="num font-mono text-xs font-medium text-foreground">{row.original.returnNumber}</span>
           {/* Mobile: supplier + date stacked here because their columns are hidden. */}
-          <span className="max-w-44 truncate text-sm font-medium text-foreground sm:hidden">{row.original.supplier?.name ?? '—'}</span>
+          <span className="max-w-[8.25rem] truncate text-sm font-medium text-foreground sm:hidden">{row.original.supplier?.name ?? '—'}</span>
           <span className="num text-xs text-muted-foreground md:hidden">{formatDate(row.original.date)}</span>
         </div>
       ),

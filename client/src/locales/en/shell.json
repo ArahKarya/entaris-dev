@@ -414,11 +414,8 @@
   },
   "attachmentUpload": {
     "failed": "Could not upload the file.",
-    "badType": "File \"{{name}}\" is not supported. JPG, PNG, WebP, PDF only.",
-    "tooLarge": "File \"{{name}}\" is too large. Maximum {{size}}.",
-    "tooMany": "Up to {{max}} files at once.",
     "uploading": "Uploading...",
-    "dropzone": "Drag files here or click to upload proof of transfer",
+    "dropzone": "Drag files here or click to choose",
     "hint": "JPG, PNG, PDF (max {{size}}, up to {{max}} files)",
     "choose": "Choose attachment files",
     "dismiss": "Dismiss message"

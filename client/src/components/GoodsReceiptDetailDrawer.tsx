@@ -251,30 +251,36 @@ const GoodsReceiptDetailDrawer: React.FC<Props> = ({ sttId, onClose }) => {
                 aria-label={t('receiptDetail.itemsTable')}
                 className="overflow-x-auto rounded-xl border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <table className="w-full min-w-[34rem] text-sm">
+                <table className="w-full sm:min-w-[34rem] text-sm">
                   <thead className="border-b border-border bg-muted">
                     <tr>
-                      <th scope="col" className={cn(th, 'w-8 text-left')}>#</th>
-                      <th scope="col" className={cn(th, 'text-left')}>{t('receiptDetail.columns.code')}</th>
+                      <th scope="col" className={cn(th, 'w-8 text-left max-sm:hidden')}>#</th>
+                      <th scope="col" className={cn(th, 'text-left max-sm:hidden')}>{t('receiptDetail.columns.code')}</th>
                       <th scope="col" className={cn(th, 'text-left')}>{t('receiptDetail.columns.name')}</th>
-                      <th scope="col" className={cn(th, 'text-left')}>{t('receiptDetail.columns.warehouse')}</th>
+                      <th scope="col" className={cn(th, 'text-left max-sm:hidden')}>{t('receiptDetail.columns.warehouse')}</th>
                       <th scope="col" className={cn(th, 'text-right')}>{t('receiptDetail.columns.qty')}</th>
                       <th scope="col" className={cn(th, 'text-center')}>{t('receiptDetail.columns.unit')}</th>
-                      <th scope="col" className={cn(th, 'text-left')}>{t('receiptDetail.columns.description')}</th>
+                      <th scope="col" className={cn(th, 'text-left max-sm:hidden')}>{t('receiptDetail.columns.description')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {items.map((it: any, idx: number) => (
                       <tr key={it.id ?? idx} className="border-b border-border last:border-0">
-                        <td className="px-3 py-2.5 text-center text-xs text-muted-foreground">{idx + 1}</td>
-                        <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">{it.inventoryItem?.code ?? '—'}</td>
-                        <td className="px-3 py-2.5 text-sm font-medium text-foreground">{it.itemName}</td>
-                        <td className="px-3 py-2.5 text-xs text-muted-foreground">{it.warehouse?.name ?? '—'}</td>
+                        <td className="px-3 py-2.5 text-center text-xs text-muted-foreground max-sm:hidden">{idx + 1}</td>
+                        <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground max-sm:hidden">{it.inventoryItem?.code ?? '—'}</td>
+                        <td className="px-3 py-2.5 text-sm font-medium text-foreground">
+                          {it.itemName}
+                          {/* Phone: the code, warehouse and note have no column, so that the quantity stays in view. */}
+                          <span className="block text-xs font-normal text-muted-foreground sm:hidden">
+                            {[it.inventoryItem?.code, it.warehouse?.name, it.description].filter(Boolean).join(' · ')}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-muted-foreground max-sm:hidden">{it.warehouse?.name ?? '—'}</td>
                         <td className="num px-3 py-2.5 text-right text-xs font-medium text-foreground">
                           {formatNumber(Number(it.quantity), { maxDecimals: 3 })}
                         </td>
                         <td className="px-3 py-2.5 text-center text-xs text-muted-foreground">{it.unit}</td>
-                        <td className="px-3 py-2.5 text-xs text-muted-foreground">{it.description || '—'}</td>
+                        <td className="px-3 py-2.5 text-xs text-muted-foreground max-sm:hidden">{it.description || '—'}</td>
                       </tr>
                     ))}
                   </tbody>

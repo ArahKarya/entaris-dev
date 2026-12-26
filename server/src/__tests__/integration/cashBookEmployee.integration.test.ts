@@ -290,7 +290,7 @@ d('the employee of a posted row', () => {
         given('03-02', JT, { employeeId }),
       ]);
       const rowOf = async (journalEntryId: string) => (await tx.cashBookDraftRow.findFirstOrThrow({ where: { journalEntryId } })).id;
-      expect((await assign(manager, await rowOf(expense.journalEntryId), employeeId)).body.error).toContain('hanya untuk baris kasbon');
+      expect((await assign(manager, await rowOf(expense.journalEntryId), employeeId)).body.error).toContain('hanya untuk baris jenis');
       const advanceRow = await rowOf(advance.journalEntryId);
       expect(await assign(manager, advanceRow, 'nobody')).toMatchObject({ status: 400, body: { error: 'Karyawan "nobody" tidak ditemukan.' } });
       expect((await cancelJournal(manager, advance.journalEntryId)).status).toBe(200);

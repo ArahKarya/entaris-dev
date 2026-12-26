@@ -11,28 +11,32 @@ export const ATTACHMENT_VALID_TYPES = [
   'application/pdf',
 ];
 
-export interface AttachmentValidationError {
-  file: string;
-  reason: string;
+export interface PickedFiles {
+  accepted: File[];
+  /** One sentence per refused file, or per kind of problem; empty when every file is taken. */
+  problems: string[];
 }
 
 /**
- * Validate a list of files for attachment upload.
- * Returns null if all valid, or an error describing the first invalid file.
+ * Splits picked files into the ones that can be attached and the reasons for the others: a wrong file
+ * next to good ones never drops the good ones. `room` is how many files still fit.
  */
-export function validateAttachmentFiles(files: File[]): AttachmentValidationError | null {
-  if (files.length > 5) {
-    return { file: '', reason: i18n.t('attachments.tooMany', { ns: 'common', max: 5 }) };
-  }
-  for (const file of files) {
-    if (!ATTACHMENT_VALID_TYPES.includes(file.type)) {
-      return { file: file.name, reason: i18n.t('attachments.badType', { ns: 'common' }) };
-    }
-    if (file.size > ATTACHMENT_MAX_SIZE) {
-      return { file: file.name, reason: i18n.t('attachments.tooLarge', { ns: 'common', size: '5MB' }) };
-    }
-  }
-  return null;
+export function pickAttachments(files: readonly File[], room = 5): PickedFiles {
+  const say = (key: 'badType' | 'tooLarge' | 'noRoom', params: { names: string; size?: string }) => i18n.t(`common:attachments.${key}`, params);
+  const names = (list: readonly File[]) => list.map((f) => `"${f.name}"`).join(', ');
+  const badType = files.filter((f) => !ATTACHMENT_VALID_TYPES.includes(f.type));
+  const tooLarge = files.filter((f) => !badType.includes(f) && f.size > ATTACHMENT_MAX_SIZE);
+  const good = files.filter((f) => !badType.includes(f) && !tooLarge.includes(f));
+  const accepted = good.slice(0, Math.max(0, room));
+  const left = good.slice(accepted.length);
+  return {
+    accepted,
+    problems: [
+      ...(badType.length ? [say('badType', { names: names(badType) })] : []),
+      ...(tooLarge.length ? [say('tooLarge', { names: names(tooLarge), size: '5 MB' })] : []),
+      ...(left.length ? [say('noRoom', { names: names(left) })] : []),
+    ],
+  };
 }
 
 /**

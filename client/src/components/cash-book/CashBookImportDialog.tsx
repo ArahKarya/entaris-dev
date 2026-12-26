@@ -21,7 +21,7 @@ import { MoneyInput } from '@/components/payment-requests/MoneyInput';
 import { OverlayBody, OverlayFooter, OverlayHeader, ScrollRegion } from '@/components/sales/dialog-parts-b';
 import { dialogShellClass } from '@/components/sales/dialog-classes-b';
 import { CB_ENDPOINT, CB_ROW_LIMIT, errorLines, type AccountsResponse, type DraftDetail } from './cash-book';
-import { hasBlockingProblems, parseCashBookText, toCreateRows } from './cash-book-parse';
+import { hasBlockingProblems, parseCashBookText, toCreateRows, withPreviewLine } from './cash-book-parse';
 
 interface Props {
   open: boolean;
@@ -84,7 +84,7 @@ function ImportForm({ onOpenChange, onCreated }: Omit<Props, 'open'>) {
       onOpenChange(false);
       onCreated(draft.id);
     },
-    onError: (err) => setErrors(errorLines(err, t('cashBookImportDialog.createFailed'))),
+    onError: (err) => setErrors(errorLines(err, t('cashBookImportDialog.createFailed')).map((line) => withPreviewLine(line, parsed.rows))),
   });
 
   const readFile = async (file: File | undefined) => {
@@ -146,7 +146,7 @@ function ImportForm({ onOpenChange, onCreated }: Omit<Props, 'open'>) {
               rows={7}
               spellCheck={false}
               className="field-sizing-fixed font-mono text-xs"
-              placeholder={'Tanggal\tKeterangan\tMasuk\tKeluar\n05/10/2026\tBeli ATK\t\t125.000'}
+              placeholder={t('cashBookImportDialog.pastePlaceholder')}
             />
           </Field>
           <div>

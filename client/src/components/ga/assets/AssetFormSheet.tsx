@@ -7,6 +7,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, ImagePlus, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { getStatusLabel } from '@/lib/status';
 import { tEam } from '../eam-i18n';
@@ -140,6 +142,7 @@ export function AssetFormSheet({ asset, onClose, onSaved }: AssetFormSheetProps)
     onError: () => toast.error(t('assets.form.photoDeleteFailed')),
   });
 
+  const questions = useSaveQuestions();
   const save = useMutation({
     mutationFn: async () => {
       const payload = {
@@ -185,7 +188,7 @@ export function AssetFormSheet({ asset, onClose, onSaved }: AssetFormSheetProps)
     setTouched(true);
     setServerError(null);
     if (Object.keys(validate(form)).length > 0) return;
-    save.mutate();
+    questions.ask(unusualDates([{ label: t('assets.form.acquisitionDate'), value: form.acquisitionDate, kind: 'past' }]), () => save.mutate());
   };
 
   return (
@@ -325,6 +328,7 @@ export function AssetFormSheet({ asset, onClose, onSaved }: AssetFormSheetProps)
           </p>
         )}
       </FormSection>
+      {questions.dialog}
     </FormSheet>
   );
 }

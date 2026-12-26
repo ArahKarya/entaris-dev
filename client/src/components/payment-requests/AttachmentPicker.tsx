@@ -8,6 +8,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ATTACHMENT_VALID_TYPES, pickAttachments } from "@/lib/attachments";
 import { cn } from "@/lib/utils";
 import {
   attachmentUrl,
@@ -15,13 +16,6 @@ import {
   type PaymentRequestAttachment,
 } from "./payment-request";
 
-const ACCEPTED_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "application/pdf",
-];
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ATTACHMENTS = 10;
 
 interface AttachmentPickerProps {
@@ -59,17 +53,10 @@ export function AttachmentPicker({
 
   const addFiles = (list: FileList | null) => {
     if (!list) return;
-    const files = Array.from(list);
-    const bad = files.find((f) => !ACCEPTED_TYPES.includes(f.type));
-    if (bad)
-      return setLocalError(t("attachmentPicker.errors.type", { name: bad.name }));
-    const big = files.find((f) => f.size > MAX_FILE_BYTES);
-    if (big) return setLocalError(t("attachmentPicker.errors.size", { name: big.name }));
-    if (saved.length + pending.length + files.length > MAX_ATTACHMENTS) {
-      return setLocalError(t("attachmentPicker.errors.max", { max: MAX_ATTACHMENTS }));
-    }
-    setLocalError("");
-    onPendingChange([...pending, ...files]);
+    const room = MAX_ATTACHMENTS - saved.length - pending.length;
+    const { accepted, problems } = pickAttachments(Array.from(list), room);
+    setLocalError(problems.join(" "));
+    if (accepted.length > 0) onPendingChange([...pending, ...accepted]);
   };
 
   const shownError = localError || error;
@@ -115,7 +102,7 @@ export function AttachmentPicker({
             ref={inputRef}
             type="file"
             multiple
-            accept={ACCEPTED_TYPES.join(",")}
+            accept={ATTACHMENT_VALID_TYPES.join(",")}
             className="sr-only"
             aria-label={t("attachmentPicker.input")}
             tabIndex={-1}

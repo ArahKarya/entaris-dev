@@ -20,6 +20,8 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { DateInput, Field } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { dialogShellClass, moneyInputClass } from './sales/dialog-classes-b';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface CustomerDepositModalProps {
@@ -41,6 +43,7 @@ const CustomerDepositModal: React.FC<CustomerDepositModalProps> = ({ isOpen, onC
   const [proformaId, setProformaId] = useState('none');
 
   const queryClient = useQueryClient();
+  const questions = useSaveQuestions();
   // An opening deposit is dated on the cut-over date; the date field follows it while ticked.
   const cutover = useOpeningCutover(isOpen && isOpeningBalance);
   const entryDate = isOpeningBalance && cutover ? cutover : date;
@@ -109,7 +112,7 @@ const CustomerDepositModal: React.FC<CustomerDepositModalProps> = ({ isOpen, onC
   const canSubmit = partyId && numAmount > 0 && (isOpeningBalance || accountId) && !mutation.isPending;
 
   const handleSubmit = () => {
-    mutation.mutate({
+    questions.ask(unusualDates([{ label: t('customerDepositModal.fields.date'), value: entryDate, kind: isOpeningBalance ? 'past' : 'event' }]), () => mutation.mutate({
       date: entryDate,
       partyId,
       amount: numAmount,
@@ -119,7 +122,7 @@ const CustomerDepositModal: React.FC<CustomerDepositModalProps> = ({ isOpen, onC
       notes: notes || null,
       isOpeningBalance,
       proformaInvoiceId: !isOpeningBalance && proformaId !== 'none' ? proformaId : null,
-    });
+    }));
   };
 
   return (
@@ -305,6 +308,7 @@ const CustomerDepositModal: React.FC<CustomerDepositModalProps> = ({ isOpen, onC
             )}
           </OverlayFooter>
         </form>
+        {questions.dialog}
       </DialogContent>
     </Dialog>
   );

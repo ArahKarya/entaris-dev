@@ -440,7 +440,9 @@
       "dateRequired": "Date is required.",
       "offsetRequired": "Choose an offset account for a stock in.",
       "quantityMin": "Quantity must be at least 0.001.",
-      "unitCostRequired": "A stock in needs a unit cost above 0."
+      "unitCostRequired": "A stock in needs a unit cost above 0.",
+      "itemRequired": "Choose an item.",
+      "warehouseRequired": "Choose a warehouse."
     },
     "fields": {
       "date": "Date",

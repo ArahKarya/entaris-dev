@@ -325,7 +325,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 | `amount` | body | `number` | tidak | Nominal yang benar-benar dibayar (default: nilai dokumen EAM). Tagihan langsung selesai dengan nominal ini, jadi nominal lain ditolak tanpa confirmFinalAmount. SERVICE_LOG JOURNAL selalu memakai biaya service log; nilai lain ditolak. |
 | `confirmFinalAmount` | body | `boolean` | tidak | Hanya bila amount berbeda dari nilai tagihan: true = pengguna memastikan amount adalah nilai akhir dan selisihnya tidak ditagih lagi. Tanyakan dulu, jangan diisi tanpa penegasan pengguna. Bukan untuk bayar sebagian. |
 | `date` | body | `date` | tidak | Tanggal pembayaran/faktur (YYYY-MM-DD), wajib: tanyakan bila belum disebut, jangan memakai tanggal dokumen tanpa konfirmasi. Hanya SERVICE_LOG JOURNAL boleh kosong; jurnalnya selalu bertanggal service log, tanggal lain ditolak. |
-| `dueDate` | body | `date` | tidak | Jatuh tempo faktur. |
+| `dueDate` | body | `date` | tidak | Jatuh tempo faktur; sebelum tanggal Invoice ditolak DATE_ORDER_INVALID. |
 | `notes` | body | `string` | tidak | Catatan. |
 
 **Contoh pemanggilan**

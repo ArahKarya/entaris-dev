@@ -1,3 +1,4 @@
+import type { DateToCheck } from '@/lib/unusual-dates';
 import type { TravelCategory } from './payment-request';
 
 /** Draft expense lines of the payment request form (also the settlement realization lines). */
@@ -37,6 +38,10 @@ export function missingDateRow(lines: readonly DraftLine[]): number | null {
   const index = lines.findIndex((l) => !isBlankLine(l) && !l.expenseDate);
   return index < 0 ? null : index + 1;
 }
+
+/** The expense dates to ask about on submitting (lib/unusual-dates): each filled line, named by its row. */
+export const expenseDates = (lines: readonly DraftLine[], label: (row: number) => string): DateToCheck[] =>
+  lines.flatMap((l, i) => (isBlankLine(l) ? [] : [{ label: label(i + 1), value: l.expenseDate, kind: 'event' as const }]));
 
 export const linesTotal = (lines: readonly DraftLine[]): number =>
   Math.round(lines.reduce((s, l) => s + (l.amount ?? 0), 0) * 100) / 100;

@@ -839,7 +839,7 @@ Aturan wajib:
 | `quantity` | body | `number` | ya | Kuantitas (> 0). |
 | `unitCost` | body | `number` | tidak | Harga satuan stok masuk (In/AdjustmentIn), wajib > 0. Diabaikan untuk stok keluar (Out/AdjustmentOut): sistem selalu menilai stok keluar dengan rata-rata (WAC) item saat disimpan. |
 | `date` | body | `date` | ya | Tanggal transaksi (YYYY-MM-DD) - harus berada di tahun fiskal aktif. |
-| `offsetAccountId` | body | `string` | tidak | UUID akun lawan jurnal. Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan. |
+| `offsetAccountId` | body | `string` | tidak | UUID akun lawan jurnal (dari coa_flat rule=stock_offset). Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan. |
 | `referenceType` | body | `string` | tidak | Diabaikan: referensi dokumen hanya diisi sistem oleh dokumen pemiliknya. |
 | `referenceId` | body | `string` | tidak | Diabaikan: referensi dokumen hanya diisi sistem oleh dokumen pemiliknya. |
 | `referenceNumber` | body | `string` | tidak | Nomor referensi teks bebas (mis. nomor nota). |
@@ -1065,7 +1065,7 @@ Aturan wajib:
 | `quantity` | body | `number` | ya | Jumlah (qty). |
 | `unitCost` | body | `number` | tidak | Harga satuan stok masuk (In/AdjustmentIn), wajib > 0. Diabaikan untuk stok keluar (Out/AdjustmentOut): sistem selalu menilai stok keluar dengan rata-rata (WAC) item saat disimpan. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `offsetAccountId` | body | `string` | tidak | UUID akun lawan jurnal. Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan. |
+| `offsetAccountId` | body | `string` | tidak | UUID akun lawan jurnal (dari coa_flat rule=stock_offset). Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan. |
 | `referenceType` | body | `string` | tidak | Diabaikan: kolom referenceType tidak diubah lewat edit. |
 | `referenceNumber` | body | `string` | tidak | Nomor referensi teks bebas. |
 | `notes` | body | `string` | tidak | Catatan bebas. |

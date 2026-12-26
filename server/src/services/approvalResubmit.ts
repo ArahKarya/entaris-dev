@@ -13,6 +13,7 @@ import { PI_LINE_STT_MISMATCH, PI_QTY_OVER_RECEIPT, PI_RECEIPT_LEGACY_BACKFILL, 
 import { PI_PARTIAL_REFAKSI, PI_RECEIPT_LINE_BILLED } from './purchaseBilling';
 import { PI_LINE_ACCOUNT_REFUSALS, planPurchaseInvoiceLines } from './purchaseInvoiceLineAccounts';
 import { BusinessError } from '../utils/errors';
+import { assertDateOrder, DATE_ORDER_INVALID } from '../utils/dateOrder';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { APPROVAL_ALREADY_DECIDED } from './approvalClaim';
 import type { RequestOrigin } from './approvalOrigin';
@@ -42,11 +43,12 @@ const PI_MATCH_REFUSALS = [
 // as when it was queued: the refusal for the route to answer with (400), null when the lines pass.
 async function purchaseInvoiceMatchError(db: Db, payload: PurchaseInvoiceResubmitPayload): Promise<BusinessError | null> {
   try {
+    assertDateOrder('invoiceDue', payload.date, payload.dueDate);
     await assertLinkedLinesMatch(db, payload);
     await planPurchaseInvoiceLines(db, payload);
     return null;
   } catch (e) {
-    if (e instanceof BusinessError && e.code && PI_MATCH_REFUSALS.includes(e.code)) return e;
+    if (e instanceof BusinessError && e.code && (e.code === DATE_ORDER_INVALID || PI_MATCH_REFUSALS.includes(e.code))) return e;
     throw e;
   }
 }

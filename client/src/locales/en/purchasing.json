@@ -13,14 +13,17 @@
       "qtyPrice": "Qty & price variance",
       "unlinked": "No PO/GR",
       "variance": "Variance",
-      "notLinked": "Not linked to PO/GR"
+      "notLinked": "Not linked to PO/GR",
+      "tax": "VAT variance",
+      "noPrice": "No price yet"
     },
     "detail": {
       "qty": "Invoice qty {{invoiceQty}} vs GR {{receiptQty}}: {{diff}}",
       "overOrdered": "Exceeds PO qty {{orderedQty}} by {{overQty}}",
       "price": "Invoice price {{invoicePrice}} vs PO {{poPrice}}: {{diff}}",
       "priceTotal": " · total {{amount}}",
-      "overOrderedOther": "Exceeds PO qty {{orderedQty}} by {{overQty}} (other Invoices already billed {{otherQty}})"
+      "overOrderedOther": "Exceeds PO qty {{orderedQty}} by {{overQty}} (other Invoices already billed {{otherQty}})",
+      "tax": "Invoice VAT {{invoicePct}}% vs PO {{poPct}}%"
     },
     "override": {
       "title": "Reason needed for the difference from the PO",
@@ -101,7 +104,9 @@
     "landedCost": "Landed cost",
     "landedCostHint": "Spread over the goods receipt lines by tax base (price x qty − deduction) and added to the cost of their goods.",
     "landedCostNeedsReceipt": "Without goods receipt lines on this Invoice, landed cost is spread over the goods receipts you choose (any Supplier). Otherwise, choose an account.",
-    "landedSpread": "Landed cost: spread over the goods receipt lines by tax base, without an account of its own."
+    "landedSpread": "Landed cost: spread over the goods receipt lines by tax base, without an account of its own.",
+    "fromPo": "Price and VAT filled in from {{number}}. Check them against the Supplier's Invoice.",
+    "vatFromPo": "VAT filled in from {{number}}. Check it against the Supplier's Invoice."
   },
   "refundDeposit": {
     "toastDone": "Supplier deposit settled.",
@@ -280,13 +285,10 @@
     "toastResubmitted": "Request updated and resubmitted for approval.",
     "toastPendingApproval": "Invoice sent for manager approval. It will be processed once approved.",
     "errorSave": "Could not save the invoice.",
-    "errorFileType": "{{name}}: file type not supported (JPG/PNG/WebP/PDF).",
-    "errorFileSize": "{{name}}: file is larger than 5 MB.",
     "title": "New purchase invoice",
     "description": "Draft • not saved yet",
     "footerTotal": "Total: {{amount}}",
     "footerOrphan": "Raw materials must come through a goods receipt. See the warning above.",
-    "footerIncomplete": "Select a supplier and add at least 1 item",
     "footerAccount": "Choose an account for every line without an item and for other costs.",
     "footerBilling": "Check the quantity and billing type of the goods receipt lines.",
     "footerLandedNoBasis": "Landed cost cannot be spread: the goods receipt lines have no tax base (price x qty − deduction) yet.",
@@ -299,7 +301,7 @@
     "receiptOption_other": "{{number}} • {{date}} • {{count}} items",
     "receiptLineRemainder": "{{item}}: {{remainder}} of {{quantity}} {{unit}} left",
     "noPendingReceipts": "No pending goods receipts for this supplier. Create one first under Purchasing → Goods Receipts.",
-    "receiptsSelected": "{{count}} goods receipts selected and their items loaded. Fill in the price on each line. This invoice will not add the stock again.",
+    "receiptsSelected": "{{count}} goods receipts selected and their items loaded. Price and VAT come from the PO where there is one; check them against the Supplier's Invoice and fill in what is empty. This invoice will not add the stock again.",
     "invoiceDate": "Invoice date",
     "dueDate": "Due date",
     "attachments": "Supporting documents",
@@ -326,13 +328,25 @@
       "notLinked": ": not linked to a goods receipt",
       "solution": "<strong>Fix:</strong> create a <b>goods receipt</b> first under Purchasing → Goods Receipts, then come back and pick it from the <b>pending goods receipts</b> list above."
     },
-    "variance": {
-      "title": "Save with variances?",
-      "description": "{{qty}} line(s) with a quantity difference and {{price}} line(s) with a price difference exceed the PO/goods receipt tolerance. A price below the PO and a quantity below the goods receipt are only flagged; a price above tolerance or a PO line billed past its ordered quantity needs a reason, and a quantity above what the goods receipt has not been billed for is refused on save.",
-      "confirm": "Save anyway",
-      "cancel": "Review again"
+    "footerLandedTargets": "Choose target goods receipts for the landed-cost line and make sure its spread can be computed.",
+    "questions": {
+      "qty_one": "{{count}} line has a quantity that differs from the goods receipt or exceeds the PO.",
+      "qty_other": "{{count}} lines have a quantity that differs from the goods receipt or exceeds the PO.",
+      "price_one": "{{count}} line has a price outside the PO tolerance.",
+      "price_other": "{{count}} lines have a price outside the PO tolerance.",
+      "tax_one": "{{count}} line has a VAT that differs from the PO.",
+      "tax_other": "{{count}} lines have a VAT that differs from the PO.",
+      "waiting": "{{numbers}}: already in an Invoice request waiting for approval ({{who}}). If that one is approved first, this request fails when it is approved."
     },
-    "footerLandedTargets": "Choose target goods receipts for the landed-cost line and make sure its spread can be computed."
+    "receiptWaiting": "Already submitted: waiting for approval (by {{name}}, {{date}})",
+    "footer": {
+      "supplier": "Select a Supplier.",
+      "item": "Line {{n}}: fill in the item or its name.",
+      "qty": "Line {{n}}: fill in the quantity.",
+      "price": "Line {{n}}: fill in the unit price.",
+      "total": "The total must be above 0."
+    },
+    "dueBeforeDate": "The Due Date cannot be before the Invoice Date."
   },
   "poTerm": {
     "cash": "Cash",
@@ -355,7 +369,8 @@
       "price": "Price cannot be negative.",
       "discount": "Discount must be 0–100%.",
       "vat": "VAT must be 0–100%.",
-      "items": "Add at least one item with a name and qty > 0."
+      "items": "Add at least one item with a name and qty > 0.",
+      "deliveryBeforeDate": "The delivery date cannot be before the PO date."
     },
     "saveAndSubmit": "Save & submit",
     "saveAndOrder": "Save & order",

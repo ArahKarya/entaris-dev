@@ -14,6 +14,8 @@ import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import { todayLocal } from '@/lib/date';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { useCashAccounts } from '@/hooks/useCashAccounts';
 
@@ -36,6 +38,7 @@ const TransferModal: React.FC<TransferModalProps> = ({ isOpen, onClose }) => {
   const [savedId, setSavedId] = useState<string | null>(null);
 
   const queryClient = useQueryClient();
+  const questions = useSaveQuestions();
 
   useEffect(() => {
     if (isOpen) {
@@ -89,7 +92,7 @@ const TransferModal: React.FC<TransferModalProps> = ({ isOpen, onClose }) => {
     const refPart = referenceNo ? ` (Ref: ${referenceNo})` : '';
     const notesPart = notes ? ` - ${notes}` : '';
 
-    mutation.mutate({
+    questions.ask(unusualDates([{ label: t('transferModal.fields.date'), value: date, kind: 'event' }]), () => mutation.mutate({
       date,
       narration: `Pinbuk: ${srcName} → ${dstName}${refPart}${notesPart}`,
       items: [
@@ -106,7 +109,7 @@ const TransferModal: React.FC<TransferModalProps> = ({ isOpen, onClose }) => {
           description: `Transfer keluar ke ${dstName}`,
         },
       ],
-    });
+    }));
   };
 
   const accountOptions = (exclude: string) =>
@@ -217,6 +220,7 @@ const TransferModal: React.FC<TransferModalProps> = ({ isOpen, onClose }) => {
           <AttachmentUpload referenceType="journal" referenceId={savedId} />
         </div>
       )}
+      {questions.dialog}
     </FormDialog>
   );
 };

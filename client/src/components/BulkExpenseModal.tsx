@@ -14,10 +14,12 @@ import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { RupiahField } from './purchase-cash/RupiahField';
-import { uploadAttachments, validateAttachmentFiles } from '../lib/attachments';
+import { pickAttachments, uploadAttachments } from '../lib/attachments';
 import type { PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { todayLocal } from '@/lib/date';
 import { toastJournalWarnings } from '@/lib/journalWarnings';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { useLineCheck } from '@/hooks/useLineCheck';
 import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';
@@ -92,6 +94,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const queryClient = useQueryClient();
+  const questions = useSaveQuestions();
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   useEffect(() => {
@@ -160,13 +163,9 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
 
   const handleFiles = (tempId: string, fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
-    const files = Array.from(fileList);
-    const err = validateAttachmentFiles(files);
-    if (err) {
-      toast.error(err.file ? `${err.file}: ${err.reason}` : err.reason);
-      return;
-    }
-    updateRow(tempId, { files });
+    const { accepted, problems } = pickAttachments(Array.from(fileList));
+    if (problems.length > 0) toast.error(problems.join(' '));
+    if (accepted.length > 0) updateRow(tempId, { files: accepted });
   };
 
   const isRowValid = (r: ExpenseRow): boolean => {
@@ -258,8 +257,13 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
     }
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
     if (!canSubmit || lineCheck.refuses()) return;
+    // A retry keeps the date of the journals already saved, so it is not asked about again.
+    questions.ask(headerLocked ? [] : unusualDates([{ label: t('bulkExpenseModal.date'), value: date, kind: 'event' }]), () => void saveRows());
+  };
+
+  const saveRows = async () => {
     setIsSubmitting(true);
     setHasSubmitted(true);
 
@@ -538,6 +542,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
         <Plus aria-hidden /> {t('bulkExpenseModal.addRow')}
       </Button>
       <LineCheckAlert messages={lineCheck.messages} />
+      {questions.dialog}
     </FormDialog>
   );
 };

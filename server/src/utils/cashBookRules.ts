@@ -194,7 +194,7 @@ export function normalizeRowInput(raw: RawRowInput, idx: number, fallbackDate: s
   let date = fallbackDate;
   if (raw.date !== undefined && raw.date !== null && raw.date !== '') {
     const d = normalizeDateInput(raw.date);
-    if (!d) return { ok: false, error: `${at}: tanggal "${String(raw.date)}" tidak valid (format YYYY-MM-DD).` };
+    if (!d) return { ok: false, error: `${at}: tanggal "${String(raw.date)}" tidak valid (format DD/MM/YYYY atau YYYY-MM-DD).` };
     date = d;
   }
 

@@ -160,4 +160,29 @@ d('read paths show the unbilled remainder (E5-R12)', () => {
       expect(open?.items.map((l) => [l.id, l.unbilledQty, l.billingStatus])).toEqual([[line2.id, '200', 'Unbilled']]);
     });
   });
+
+  it('a line carries the net price and PPN of its PO, and the invoice request that waits with it (S14 #52, #75)', async () => {
+    await inWorld(async (tx, w) => {
+      const po = await orderPurchase(tx, w, { day: day('05-01'), lines: [{ qty: 1_000, rate: 6_800, discount: 10, taxPct: 11 }] });
+      const stt = await receiveGoods(tx, w, { day: day('05-02'), purchaseOrderId: po.id, lines: [{ qty: 600, purchaseOrderItemId: po.items[0].id }] });
+      const loose = await receiveGoods(tx, w, { day: day('05-03'), lines: [{ qty: 50, lockedUnitCost: 5_000 }] });
+      const gri = stt.lines[0].id;
+      const lineOf = async (id: string) => (await pending(w)).find((g) => g.id === id)?.items[0];
+
+      expect(await lineOf(stt.id)).toMatchObject({ poTerms: { poNumber: po.poNumber, unitPrice: 6_120, taxPct: 11 }, waitingRequest: null });
+      expect(await lineOf(loose.id)).toMatchObject({ poTerms: null, waitingRequest: null });
+
+      const payload = invoicePayload(w, { day: day('05-05'), lines: [{ goodsReceiptItemId: gri, qty: 600, rate: 6_120 }] });
+      const request = await tx.approvalRequest.create({
+        data: { documentType: 'PurchaseInvoice', status: 'Pending', amount: 3_672_000, payload, requestedBy: w.userId },
+      });
+      expect(await lineOf(stt.id)).toMatchObject({ unbilledQty: '600', waitingRequest: { id: request.id } });
+      expect(await lineOf(loose.id)).toMatchObject({ waitingRequest: null });
+      const context = await get(approvalsRouter, '/requests/:id/context', w, { params: { id: request.id } });
+      expect(context.piMatch).toMatchObject({ noteRequired: false, match: { lines: [{ status: 'tax', poTaxPct: 11, invoiceTaxPct: 0 }] } });
+
+      await tx.approvalRequest.update({ where: { id: request.id }, data: { status: 'Rejected' } });
+      expect(await lineOf(stt.id)).toMatchObject({ waitingRequest: null });
+    });
+  });
 });

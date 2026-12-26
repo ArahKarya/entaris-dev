@@ -22,7 +22,9 @@ import { PlanVsActual } from '@/components/payment-requests/PlanVsActual';
 import { RequestLoadError } from '@/components/payment-requests/RequestLoadError';
 import { storeAnswer } from '@/components/payment-requests/requestAnswer';
 import { TravelLinesEditor } from '@/components/payment-requests/TravelLinesEditor';
-import { linesTotal, missingDateRow, newLine, type DraftLine } from '@/components/payment-requests/lines';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
+import { expenseDates, linesTotal, missingDateRow, newLine, type DraftLine } from '@/components/payment-requests/lines';
 import { PR_ENDPOINT, formatMoney, tripDays, type PaymentRequestDetail } from '@/components/payment-requests/payment-request';
 
 const isoDay = (d: string | null | undefined) => (d ? String(d).slice(0, 10) : '');
@@ -138,6 +140,7 @@ function SettlementBody({ pr }: { pr: PaymentRequestDetail }) {
     },
   });
 
+  const questions = useSaveQuestions();
   const onSave = (submit: boolean) => {
     setError('');
     const filled = lines.filter((l) => l.description.trim() || l.amount);
@@ -150,7 +153,8 @@ function SettlementBody({ pr }: { pr: PaymentRequestDetail }) {
     if (!message && undated !== null) message = t('paymentRequestSettlement.errors.expenseDate', { n: undated });
     setLinesError(message);
     if (message) return;
-    save.mutate(submit);
+    const dates = submit ? expenseDates(lines, (n) => t('linesEditor.rowDate', { n })) : [];
+    questions.ask(unusualDates(dates), () => save.mutate(submit));
   };
 
   if (!pr.actions.settlement.edit) {
@@ -304,6 +308,7 @@ function SettlementBody({ pr }: { pr: PaymentRequestDetail }) {
           {t('paymentRequestSettlement.footer.submit')}
         </Button>
       </div>
+      {questions.dialog}
     </form>
   );
 }

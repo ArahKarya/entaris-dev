@@ -9,6 +9,8 @@ import { controlBase } from '@/components/ui/styles';
 import { OverlayHeader } from '@/components/sales/dialog-parts-b';
 import { DateInput } from '@/components/shared/date-input';
 import { dialogShellClass } from '@/components/sales/dialog-classes-b';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates, type DateToCheck } from '@/lib/unusual-dates';
 import { cn } from '@/lib/utils';
 
 interface ModalShellProps {
@@ -43,6 +45,8 @@ export function ModalShell({ title, description, icon: Icon, onClose, children, 
 
 interface ModalFormProps {
   onSubmit: () => void;
+  /** Dates of the record: unusual ones (e.g. in the future) are asked about before onSubmit. */
+  dates?: readonly DateToCheck[];
   submitLabel?: string;
   submitIcon?: LucideIcon;
   submitting?: boolean;
@@ -54,6 +58,7 @@ interface ModalFormProps {
 /** Form body + sticky footer (Batal / Simpan). */
 export function ModalForm({
   onSubmit,
+  dates = [],
   submitLabel,
   submitIcon: SubmitIcon = Save,
   submitting,
@@ -62,9 +67,10 @@ export function ModalForm({
   children,
 }: ModalFormProps) {
   const { t } = useTranslation('eam');
+  const questions = useSaveQuestions();
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    onSubmit();
+    questions.ask(unusualDates(dates), onSubmit);
   };
   return (
     <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
@@ -80,6 +86,7 @@ export function ModalForm({
           {submitLabel ?? t('fleet.form.save')}
         </Button>
       </div>
+      {questions.dialog}
     </form>
   );
 }
@@ -88,13 +95,14 @@ interface FieldShellProps {
   label: string;
   required?: boolean;
   hint?: ReactNode;
+  error?: string;
   className?: string;
   children: (id: string, describedBy?: string) => ReactNode;
 }
 
-function FieldShell({ label, required, hint, className, children }: FieldShellProps) {
+function FieldShell({ label, required, hint, error, className, children }: FieldShellProps) {
   const id = useId();
-  const hintId = hint ? `${id}-hint` : undefined;
+  const hintId = hint || error ? `${id}-hint` : undefined;
   return (
     <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <label htmlFor={id} className="text-sm font-medium text-foreground">
@@ -106,9 +114,9 @@ function FieldShell({ label, required, hint, className, children }: FieldShellPr
         )}
       </label>
       {children(id, hintId)}
-      {hint && (
-        <p id={hintId} className="text-xs text-muted-foreground">
-          {hint}
+      {(hint || error) && (
+        <p id={hintId} className={cn('text-xs', error ? 'font-medium text-danger-text' : 'text-muted-foreground')}>
+          {error ?? hint}
         </p>
       )}
     </div>
@@ -126,15 +134,17 @@ interface TextFieldProps {
   required?: boolean;
   placeholder?: string;
   hint?: ReactNode;
+  /** Replaces the hint. */
+  error?: string;
   inputMode?: 'numeric' | 'decimal';
   /** False for a year (type "number"). */
   grouping?: boolean;
   className?: string;
 }
 
-export function TextField({ label, value, onChange, type = 'text', step, min, disabled, required, placeholder, hint, inputMode, grouping, className }: TextFieldProps) {
+export function TextField({ label, value, onChange, type = 'text', step, min, disabled, required, placeholder, hint, error, inputMode, grouping, className }: TextFieldProps) {
   return (
-    <FieldShell label={label} required={required} hint={hint} className={className}>
+    <FieldShell label={label} required={required} hint={hint} error={error} className={className}>
       {(id, describedBy) => {
         const shared = {
           id,
@@ -147,7 +157,7 @@ export function TextField({ label, value, onChange, type = 'text', step, min, di
           inputMode,
         };
         if (type === 'date') {
-          return <DateInput id={id} value={value} onChange={onChange} min={min} disabled={disabled} required={required} aria-describedby={describedBy} />;
+          return <DateInput id={id} value={value} onChange={onChange} min={min} disabled={disabled} required={required} aria-invalid={!!error || undefined} aria-describedby={describedBy} />;
         }
         return type === 'number' ? (
           // Every number typed here is zero or more: odometer, cost, litres, year.

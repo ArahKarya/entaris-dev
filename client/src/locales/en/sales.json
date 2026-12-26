@@ -285,7 +285,8 @@
     },
     "saving": "Saving…",
     "save": "Save invoice",
-    "saved": "Invoice {{number}} saved."
+    "saved": "Invoice {{number}} saved.",
+    "dueBeforeInvoice": "The due date cannot be before the Invoice date."
   },
   "salesInvoicesPage": {
     "export": {
@@ -532,7 +533,8 @@
     "footer": {
       "ready": "Ready to save. Stock will be issued from the warehouse.",
       "needCustomer": "Select a customer and add at least 1 item.",
-      "needItem": "Complete at least 1 item with qty > 0."
+      "needItem": "Complete at least 1 item with qty > 0.",
+      "shortage": "Not enough stock. See the shortage details above."
     }
   },
   "deliveryOrdersOfficialPage": {

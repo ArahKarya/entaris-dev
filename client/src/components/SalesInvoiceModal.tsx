@@ -30,6 +30,9 @@ import { notesDatedAfter } from '@/components/sales-a/invoice-delivery-billing';
 import { cents, headerOfNotes } from '@/components/sales-a/sales-order-share';
 import { useFreeItemsConfirm } from '@/components/sales-a/useFreeItemsConfirm';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
+import { termForDueDate } from '@/lib/payment-terms';
+import { isBefore, unusualDates } from '@/lib/unusual-dates';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { cardsBelowXl as cards } from './sales-a/line-cards';
@@ -42,6 +45,8 @@ const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'
 const defaultItem = (): InvoiceItem => ({
   id: crypto.randomUUID(), itemName: '', itemType: 'product', inventoryItemId: '', warehouseId: '', serviceItemId: '', accountId: '', description: '', quantity: 1, unit: 'Kg', rate: 0, discount: 0, taxPct: 0, pphPct: 0, deliveryOrderItemId: null, deliveryOrderNumber: undefined, sourceMovementId: '',
 });
+
+const TERMS = ['Cash', 'Net 7', 'Net 14', 'Net 30', 'Net 60'];
 
 const customerOption = (p: PartyRecord) => ({ value: p.id, label: p.phone ? `${p.name} · ${p.phone}` : p.name });
 
@@ -63,6 +68,12 @@ const SalesInvoiceModal: React.FC<{
     const d = new Date(baseDate);
     d.setDate(d.getDate() + days);
     return d.toISOString().split('T')[0];
+  };
+  /** The term follows a due date typed by hand, so the Invoice never prints another term than it has. */
+  const changeDueDate = (date: string) => {
+    setDueDate(date);
+    const term = termForDueDate(invoiceDate, date);
+    if (term) setTerms(term);
   };
   const [potongan, setPotongan] = useState(0);     // deduction amount
   const [biayaLain, setBiayaLain] = useState(0);   // extra charge amount
@@ -391,7 +402,9 @@ const SalesInvoiceModal: React.FC<{
     invoiceDate,
   );
 
-  const canSubmit = partyId && items.some(i => i.itemName) && grandTotal >= 0 && !mutation.isPending
+  const questions = useSaveQuestions();
+  const dueBeforeInvoice = isBefore(dueDate, invoiceDate);
+  const canSubmit = partyId && !dueBeforeInvoice && items.some(i => i.itemName) && grandTotal >= 0 && !mutation.isPending
     && !hasOrphanInventory && lateNotes.length === 0;
 
   const { confirmFree, asked: freeAsked, dialog: freeItemsDialog } = useFreeItemsConfirm(isOpen);
@@ -425,7 +438,10 @@ const SalesInvoiceModal: React.FC<{
       <DialogContent className={`${formDialogClass} sm:max-w-5xl xl:max-w-6xl`}>
         <form
           noValidate
-          onSubmit={(e) => { e.preventDefault(); if (canSubmit) handleSave(); }}
+          onSubmit={(e) => { e.preventDefault(); if (canSubmit) questions.ask(unusualDates([
+            { label: t('salesInvoiceModal.invoiceDate'), value: invoiceDate, kind: 'event' },
+            { label: t('salesInvoiceModal.dueDate'), value: dueDate, kind: 'due', from: invoiceDate },
+          ]), handleSave); }}
           className={formShellClass}
         >
           <FormDialogHeader>
@@ -483,16 +499,21 @@ const SalesInvoiceModal: React.FC<{
                     />
                   )}
                 </Field>
-                <Field label={t('salesInvoiceModal.dueDate')}>
-                  {(c) => <DateInput id={c.id} value={dueDate} onChange={setDueDate} />}
+                <Field label={t('salesInvoiceModal.dueDate')} error={dueBeforeInvoice ? t('salesInvoiceModal.dueBeforeInvoice') : undefined}>
+                  {(c) => <DateInput id={c.id} aria-invalid={dueBeforeInvoice || undefined} aria-describedby={c['aria-describedby']} value={dueDate} onChange={changeDueDate} />}
                 </Field>
                 <Field label={t('salesInvoiceModal.paymentTerms')} className="sm:col-span-2">
                   {() => (
                     <OptionSelect
                       aria-label={t('salesInvoiceModal.paymentTerms')}
                       value={terms}
-                      onChange={(v) => { setTerms(v); setDueDate(calcDueDate(invoiceDate, v)); }}
-                      options={['Cash', 'Net 7', 'Net 14', 'Net 30', 'Net 60'].map((t) => ({ value: t, label: t }))}
+                      onChange={(v) => {
+                        // Radix reports '' while a term typed through the due date is not in its list yet.
+                        if (!v) return;
+                        setTerms(v);
+                        setDueDate(calcDueDate(invoiceDate, v));
+                      }}
+                      options={[...new Set([...TERMS, terms])].map((term) => ({ value: term, label: term }))}
                     />
                   )}
                 </Field>
@@ -754,6 +775,8 @@ const SalesInvoiceModal: React.FC<{
                   ? t('salesInvoiceModal.footer.total', { amount: formatRupiah(grandTotal) })
                   : hasOrphanInventory
                     ? t('salesInvoiceModal.footer.orphan')
+                    : dueBeforeInvoice
+                      ? t('salesInvoiceModal.dueBeforeInvoice')
                     : lateNotes.length > 0
                       ? t('salesInvoiceModal.footer.noteAfterInvoice')
                       : t('salesInvoiceModal.footer.incomplete')}
@@ -764,6 +787,7 @@ const SalesInvoiceModal: React.FC<{
             </div>
           </FormDialogFooter>
         </form>
+        {questions.dialog}
       </DialogContent>
     </Dialog>
     </>

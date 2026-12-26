@@ -1,6 +1,6 @@
 import React, { useDeferredValue, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2, ClipboardList, Save, Send } from 'lucide-react';
+import { ClipboardList, Save, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { Trans, useTranslation } from 'react-i18next';
 import api from '../lib/api';
@@ -8,7 +8,7 @@ import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { Callout, ErrorAlert } from './purchase-cash/ErrorAlert';
-import { DateInput, Field, StockUnitField, withValidDates } from '@/components/shared';
+import { DateInput, Field, withValidDates } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { DialogClose } from '@/components/ui/dialog';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -19,22 +19,10 @@ import { formatRupiah, LOCALE } from '@/lib/format';
 import { computePoTotals, PAYMENT_TERM_PRESETS, poDueDate } from '@/lib/purchaseOrderCalc';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { todayLocal } from '@/lib/date';
-import { itemsForLine } from '@/lib/inventoryItemLists';
+import { isBefore, unusualDates } from '@/lib/unusual-dates';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { PoLinesEditor, type POItem, type PoItemOption } from './purchase/PoLinesEditor';
 import { cn } from '@/lib/utils';
-
-const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
-
-interface POItem {
-  id: string;
-  inventoryItemId: string;
-  itemName: string;
-  quantity: number;
-  unit: string;
-  estimatedRate: number;
-  discount: number;
-  taxPct: number;
-  description: string;
-}
 
 const defaultItem = (): POItem => ({
   id: crypto.randomUUID(),
@@ -112,7 +100,7 @@ const termChoice = (days: number | null | undefined): string => {
 };
 
 /** Validation messages are stored as translated text at validation time. */
-type Errors = Partial<Record<'date' | 'partyId' | 'items' | 'term' | 'otherCosts', string>> & {
+type Errors = Partial<Record<'date' | 'expectedDelivery' | 'partyId' | 'items' | 'term' | 'otherCosts', string>> & {
   lines?: Record<string, string>;
 };
 
@@ -147,7 +135,9 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
   const [otherCosts, setOtherCosts] = useState(() => Number(source?.otherCosts ?? 0) || 0);
   const [otherCostsLabel, setOtherCostsLabel] = useState(source?.otherCostsLabel ?? '');
   const [items, setItems] = useState<POItem[]>(() => toFormItems(source));
-  const [errors, setErrors] = useState<Errors>({});
+  /** Set by the first save: from then on the fields are checked while they are corrected. */
+  const [checked, setChecked] = useState(false);
+  const questions = useSaveQuestions();
   const [serverError, setServerError] = useState('');
   const [isUmum, setIsUmum] = useState(() => !!source && !source.partyId);
 
@@ -170,7 +160,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
 
   const partyPicker = usePartyPicker({ type: 'Supplier', selectedId: partyId || null, known: source?.supplier });
   const warehouseOptions: SelectOption[] = (warehouses ?? []).map((w) => ({ value: w.id, label: `${w.code} · ${w.name}` }));
-  const itemOptions: Array<{ value: string; label: string; isActive: boolean; meta: { unit: string; name: string } }> = (inventoryItems ?? []).map((i: any) => ({
+  const itemOptions: PoItemOption[] = (inventoryItems ?? []).map((i: any) => ({
     value: i.id,
     label: `${i.code} · ${i.name}`,
     isActive: i.isActive !== false,
@@ -249,6 +239,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
   const validate = (): Errors => {
     const e: Errors = {};
     if (!date) e.date = t('poForm.errors.date');
+    if (isBefore(expectedDeliveryDate, date)) e.expectedDelivery = t('poForm.errors.deliveryBeforeDate');
     if (!isUmum && !partyId) e.partyId = t('poForm.errors.supplier');
     if (termSel === 'custom' && !(paymentTermDays != null && Number.isInteger(paymentTermDays) && paymentTermDays >= 0 && paymentTermDays <= 365)) {
       e.term = t('poForm.errors.term');
@@ -271,9 +262,16 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
 
   const handleSave = (intent: SaveIntent) => {
     setServerError('');
-    const e = validate();
-    setErrors(e);
-    if (Object.keys(e).length > 0) return;
+    setChecked(true);
+    if (Object.keys(validate()).length > 0) return;
+    const dates = unusualDates([
+      { label: t('poForm.date'), value: date, kind: 'event' },
+      { label: t('poForm.expectedDelivery'), value: expectedDeliveryDate, kind: 'due', from: date },
+    ]);
+    questions.ask(dates, () => save(intent));
+  };
+
+  const save = (intent: SaveIntent) => {
     const validItems = items.filter((it) => it.itemName.trim() && it.quantity > 0);
     mutation.mutate({
       intent,
@@ -302,11 +300,11 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
     });
   };
 
+  const errors: Errors = checked ? validate() : {};
   const pendingIntent = mutation.isPending ? mutation.variables?.intent : null;
   const submitLabel = needsApproval ? t('poForm.saveAndSubmit') : t('poForm.saveAndOrder');
   const termLabel = (days: number) => (days === 0 ? t('poTerm.cash') : t('poTerm.days', { count: days }));
 
-  const th = 'px-2 py-2 text-xs font-semibold uppercase text-muted-foreground';
   const title = isEdit
     ? t('poForm.titleEdit', { number: source!.poNumber })
     : mode === 'duplicate' && source
@@ -378,7 +376,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
         <Field label={t('poForm.date')} required error={errors.date}>
           <DateInput value={date} onChange={setDate} />
         </Field>
-        <Field label={t('poForm.expectedDelivery')}>
+        <Field label={t('poForm.expectedDelivery')} error={errors.expectedDelivery}>
           <DateInput value={expectedDeliveryDate} onChange={setExpectedDeliveryDate} />
         </Field>
         <div className="flex items-end">
@@ -453,114 +451,18 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
         <Textarea value={terms} onChange={(e) => setTerms(e.target.value)} rows={2} placeholder={t('poForm.termsPlaceholder')} />
       </Field>
 
-      <section aria-labelledby="po-items-title" className="overflow-hidden rounded-xl border border-border">
-        <h3 id="po-items-title" className="bg-muted px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          {t('poForm.itemsTitle', { count: items.length })}
-        </h3>
-        <div
-          role="region"
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-          aria-label={t('poForm.itemsTable')}
-          className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        >
-          <table className="w-full min-w-[920px] text-sm">
-            <thead className="border-b border-border bg-muted">
-              <tr>
-                <th scope="col" className={`${th} w-8 text-left`}>#</th>
-                <th scope="col" className={`${th} w-56 text-left`}>{t('poForm.columns.inventoryItem')}</th>
-                <th scope="col" className={`${th} text-left`}>{t('poForm.columns.nameDescription')}</th>
-                <th scope="col" className={`${th} w-32 min-w-[130px] text-right`}>{t('poForm.columns.qty')}</th>
-                <th scope="col" className={`${th} w-24 min-w-[96px] text-center`}>{t('poForm.columns.unit')}</th>
-                <th scope="col" className={`${th} w-32 min-w-[150px] text-right`}>{t('poForm.columns.price')}</th>
-                <th scope="col" className={`${th} w-[88px] min-w-[88px] text-right`}>{t('poForm.columns.discountPct')}</th>
-                <th scope="col" className={`${th} w-[88px] min-w-[88px] text-right`}>{t('poForm.columns.vatPct')}</th>
-                <th scope="col" className={`${th} w-36 text-right`}>{t('poForm.columns.amount')}</th>
-                <th scope="col" className={`${th} w-12`}><span className="sr-only">{t('poForm.columns.actions')}</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((it, idx) => {
-                const line = totals.lines[idx];
-                const lineErr = errors.lines?.[it.id];
-                const n = idx + 1;
-                return (
-                  <React.Fragment key={it.id}>
-                    <tr className={lineErr ? 'bg-danger-subtle' : 'border-b border-border last:border-0'}>
-                      <td className="px-2 py-2 pt-4 text-center align-top text-xs text-muted-foreground">{n}</td>
-                      <td className="px-2 py-2 align-top">
-                        <div className="w-52">
-                          <OptionPicker
-                            aria-label={t('poForm.row.inventoryItem', { n })}
-                            options={itemsForLine(itemOptions, it.inventoryItemId)}
-                            value={it.inventoryItemId}
-                            onChange={(v) => onItemPick(idx, v)}
-                            placeholder={t('poForm.itemPlaceholder')}
-                          />
-                        </div>
-                      </td>
-                      <td className="space-y-1 px-2 py-2 align-top">
-                        <Input type="text" aria-label={t('poForm.row.itemName', { n })} aria-invalid={lineErr ? true : undefined} value={it.itemName} onChange={(e) => updateItem(idx, { itemName: e.target.value })} className="text-xs" placeholder={t('poForm.itemNamePlaceholder')} />
-                        <Input type="text" aria-label={t('poForm.row.description', { n })} value={it.description} onChange={(e) => updateItem(idx, { description: e.target.value })} className="text-xs" placeholder={t('poForm.descriptionPlaceholder')} />
-                      </td>
-                      <td className="px-2 py-2 align-top">
-                        <NumberInput aria-label={t('poForm.row.qty', { n })} step="0.001" min={0} value={it.quantity || ''} onChange={(e) => updateItem(idx, { quantity: Number(e.target.value) })} className="num h-10 text-right md:h-9" />
-                      </td>
-                      <td className="px-2 py-2 align-top">
-                        <StockUnitField
-                          aria-label={t('poForm.row.unit', { n })}
-                          inventoryItemId={it.inventoryItemId}
-                          stockItems={inventoryItems}
-                          unit={it.unit}
-                          onChange={(v) => updateItem(idx, { unit: v })}
-                        >
-                          <OptionPicker
-                            aria-label={t('poForm.row.unit', { n })}
-                            options={UNITS.map((u) => ({ value: u, label: u }))}
-                            searchable={false}
-                            value={it.unit}
-                            onChange={(v) => updateItem(idx, { unit: v })}
-                          />
-                        </StockUnitField>
-                      </td>
-                      <td className="px-2 py-2 align-top">
-                        <NumberInput aria-label={t('poForm.row.price', { n })} step="0.01" min={0} value={it.estimatedRate || ''} onChange={(e) => updateItem(idx, { estimatedRate: Number(e.target.value) })} className="num h-10 text-right md:h-9" />
-                      </td>
-                      <td className="px-2 py-2 align-top">
-                        <NumberInput aria-label={t('poForm.row.discountPct', { n })} step="0.01" min={0} max={100} value={it.discount || ''} onChange={(e) => updateItem(idx, { discount: Number(e.target.value) })} className="num h-10 text-right md:h-9" placeholder="0" />
-                      </td>
-                      <td className="px-2 py-2 align-top">
-                        <NumberInput aria-label={t('poForm.row.vatPct', { n })} step="0.01" min={0} max={100} value={it.taxPct || ''} onChange={(e) => updateItem(idx, { taxPct: Number(e.target.value) })} className="num h-10 text-right md:h-9" placeholder="0" />
-                      </td>
-                      <td className="num whitespace-nowrap px-2 py-2 pt-4 text-right align-top text-xs text-foreground">
-                        {line && line.amount > 0 ? formatRupiah(line.amount) : '—'}
-                      </td>
-                      <td className="px-2 py-2 text-center align-top">
-                        <Button type="button" variant="ghost" size="icon" className="text-muted-foreground hover:text-danger-text" onClick={() => removeItem(idx)} disabled={items.length === 1} aria-label={t('poForm.row.remove', { n })}>
-                          <Trash2 aria-hidden />
-                        </Button>
-                      </td>
-                    </tr>
-                    {lineErr && (
-                      <tr className="border-b border-border bg-danger-subtle">
-                        <td colSpan={10} className="px-2 pb-2 pl-10 text-xs font-medium text-danger-text">
-                          <p role="alert">{t('poForm.row.error', { n, message: lineErr })}</p>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <div className="border-t border-border px-3 py-2">
-          <Button type="button" variant="ghost" size="sm" className="h-11 sm:h-8" onClick={addItem}>
-            <Plus aria-hidden /> {t('poForm.addRow')}
-          </Button>
-        </div>
-        {errors.items && <p className="px-4 pb-2 text-xs font-medium text-danger-text" role="alert">{errors.items}</p>}
-      </section>
+      <PoLinesEditor
+        items={items}
+        amounts={totals.lines}
+        itemOptions={itemOptions}
+        stockItems={inventoryItems}
+        lineErrors={errors.lines}
+        error={errors.items}
+        onUpdate={updateItem}
+        onPickItem={onItemPick}
+        onAdd={addItem}
+        onRemove={removeItem}
+      />
 
       <div className="flex flex-col sm:flex-row sm:justify-end">
         <div className="w-full space-y-1.5 text-sm sm:w-96" role="group" aria-label={t('poForm.summary')}>
@@ -598,6 +500,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
           <Trans t={t} i18nKey="poForm.needsApprovalNotice" components={{ b: <b /> }} />
         </Callout>
       )}
+      {questions.dialog}
     </FormDialog>
   );
 };

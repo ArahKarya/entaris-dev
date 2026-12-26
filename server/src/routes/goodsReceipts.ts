@@ -11,6 +11,7 @@ import { cancelGoodsReceiptInTx } from '../services/goodsReceiptCancel';
 import { logger } from '../lib/logger';
 import { negativeStockBypassDenied, negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { parseDateParam, parseListPaging, parseSort } from '../utils/listQuery';
+import { PO_BILLING_TERMS_SELECT, waitingInvoiceRequests, withInvoiceHints } from '../services/purchasing/pendingReceiptHints';
 import { listLandedTargets } from '../services/purchaseLandedTargets';
 import {
   buildGoodsReceiptWhere,
@@ -77,12 +78,13 @@ router.get('/pending', async (req, res) => {
         isCustomerOwned: false,
       },
       include: {
-        items: { include: { inventoryItem: true, warehouse: true } },
+        items: { include: { inventoryItem: true, warehouse: true, purchaseOrderItem: { select: PO_BILLING_TERMS_SELECT } } },
         supplier: { select: { id: true, name: true } },
       },
       orderBy: { date: 'asc' },
     });
-    return res.json({ data: data.map(withUnbilledLines) });
+    const waiting = await waitingInvoiceRequests(prisma, partyId);
+    return res.json({ data: data.map((stt) => withInvoiceHints(withUnbilledLines(stt), waiting)) });
   } catch (error) {
     return handleRouteError(res, error, 'GET /goods-receipts/pending', 'Gagal mengambil STT pending.');
   }

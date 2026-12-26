@@ -39,7 +39,7 @@ STT (belum ditagih) atau PI -> Retur Pembelian (RB)
 - Harga di STT **tidak wajib**. Bila `lockedUnitCost` = 0/kosong, harga provisional = harga bersih baris PO tertaut (`estimatedRate x (1 - diskon/100)`, sebelum PPN; satuan dan item sudah dijamin sama dengan baris PO); STT tanpa PO memakai `averageCost` saat ini. Harga aktual baru muncul di PI.
 - Terkait PO: PO harus `Submitted`, belum ditutup, belum dibatalkan. `qtyReceived` item PO bertambah.
 - **Barang titipan pelanggan** (`isCustomerOwned=true`, jasa repros): nilai dan GL nol, tidak boleh terkait PO, dan tidak pernah ditagih PI. Ditolak (`GR_CUSTOMER_OWNED_OWN_STOCK`) ke item yang punya stok milik perusahaan, dan STT barang perusahaan ditolak dengan kode yang sama ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan.
-- `gr_pending` = STT `Submitted` yang masih punya sisa belum ditagih (status tagihan `Unbilled` atau `Partial`; STT yang baru ditagih sebagian tetap muncul), bukan legacy, bukan titipan, untuk satu pemasok. Dipakai saat menyusun PI. Tiap baris membawa `unbilledQty` (sisa belum ditagih) dan `billingStatus`; baris yang sudah habis ditagih tidak ikut. Qty Invoice per baris paling banyak `unbilledQty`.
+- `gr_pending` = STT `Submitted` yang masih punya sisa belum ditagih (status tagihan `Unbilled` atau `Partial`; STT yang baru ditagih sebagian tetap muncul), bukan legacy, bukan titipan, untuk satu pemasok. Dipakai saat menyusun PI. Tiap baris membawa `unbilledQty` (sisa belum ditagih) dan `billingStatus`; baris yang sudah habis ditagih tidak ikut. Qty Invoice per baris paling banyak `unbilledQty`. Tiap baris juga membawa `poTerms` (nomor PO, harga bersih, PPN %) untuk dicocokkan dengan Invoice Supplier, dan `waitingRequest` bila baris itu sudah ada di pengajuan Invoice yang menunggu persetujuan: jangan ajukan lagi tanpa penegasan pengguna, pengajuan kedua gagal saat disetujui.
 - Filter daftar STT (`status`): `Uninvoiced` (masih ada sisa belum ditagih, termasuk yang ditagih sebagian), `Invoiced` (sudah ditagih, penuh atau sebagian), `CustomerOwned`, `Cancelled`, `Draft`, `Submitted`. STT virtual hasil backfill PI lama (`isLegacyBackfill=true`) disembunyikan kecuali `includeLegacy=true`.
 
 **Invoice Pembelian (PI)**
@@ -54,7 +54,7 @@ STT (belum ditagih) atau PI -> Retur Pembelian (RB)
 - `pi_update` hanya mengubah `notes` dan `dueDate` (bukan baris/harga). Koreksi harga setelah posting = `pi_revise_price`.
 - Aturan keras baris tertaut STT (dicek saat posting, saat diantrekan untuk persetujuan, dan saat diajukan ulang): barang, gudang dan satuan mengikuti baris STT (boleh dikosongkan; nilai lain ditolak `PI_LINE_STT_MISMATCH`, satuan tidak dikonversi), dan qty (timbanganDiterima bila diisi) tidak boleh melebihi sisa baris STT yang belum ditagih (`PI_QTY_OVER_RECEIPT`). Selisih timbangan Supplier yang lebih besar dicatat lewat STT tambahan.
 - Aturan lunak terhadap PO (dicek saat posting): harga bersih baris di atas harga PO bersih + 2%, atau baris PO yang tertagih melebihi qty PO bersama Invoice aktif lain. Role bypass wajib mengisi `matchOverrideReason` (minimal 10 karakter, kalau tidak `PI_MATCH_OVERRIDE_REQUIRED`); role lain masuk antrean dan penyetuju wajib menulis catatan minimal 10 karakter yang menjadi alasan (`PI_MATCH_APPROVAL_NOTE_REQUIRED`). Alasan, pemberi alasan, dan hasil pencocokan disimpan di Invoice. Harga di bawah PO dan qty di bawah STT hanya ditandai.
-- `pi_match_preview` memberi three-way match PO-STT-faktur untuk draf baris yang belum disimpan, termasuk qty PO yang sudah ditagih Invoice aktif lain (`otherBilledQty`) dan kelebihannya (`overOrderedQty`); jalankan sebelum `pi_create` untuk tahu apakah alasan dibutuhkan. `pi_get` menyertakan ringkasan `match` yang sama (Invoice itu sendiri tidak dihitung dua kali).
+- `pi_match_preview` memberi three-way match PO-STT-faktur untuk draf baris yang belum disimpan, termasuk PPN bila `taxPct` diisi (status `tax` = hanya PPN yang beda dari PO; tanyakan ke pengguna, tidak butuh alasan), termasuk qty PO yang sudah ditagih Invoice aktif lain (`otherBilledQty`) dan kelebihannya (`overOrderedQty`); jalankan sebelum `pi_create` untuk tahu apakah alasan dibutuhkan. `pi_get` menyertakan ringkasan `match` yang sama (Invoice itu sendiri tidak dihitung dua kali).
 - Pembayaran PI dilakukan lewat toolset **kas-bank** (`pay_record` tipe `Pay`), atau lewat aplikasi uang muka (`vdep_apply`).
 
 **Retur Pembelian (RB)**
@@ -537,7 +537,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 }
 ```
 
-**Isi hasil:** { data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap item membawa unbilledQty (sisa yang belum ditagih = quantity − qtyInvoiced − qtyReturnedUnbilled) dan billingStatus (Unbilled/Partial); baris yang sudah habis ditagih tidak ikut. Untuk tagihan bertahap atau penutup, qty Invoice per baris paling banyak unbilledQty.
+**Isi hasil:** { data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap item membawa unbilledQty (sisa yang belum ditagih = quantity − qtyInvoiced − qtyReturnedUnbilled) dan billingStatus (Unbilled/Partial); baris yang sudah habis ditagih tidak ikut. poTerms = {poNumber, unitPrice, taxPct, paymentTermDays} dari baris PO-nya (harga setelah diskon sebelum PPN, null bila PO tanpa harga; poTerms null bila STT tanpa PO atau satuannya beda): cocokkan dengan Invoice Supplier, terutama PPN. waitingRequest = {id, requestedBy, requestedAt} bila baris itu sudah ada di pengajuan Invoice yang menunggu persetujuan: beri tahu pengguna dan jangan ajukan lagi tanpa penegasannya, karena pengajuan kedua gagal saat disetujui. Untuk tagihan bertahap atau penutup, qty Invoice per baris paling banyak unbilledQty.
 
 **Error umum**
 
@@ -667,7 +667,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].isLandedCost` | body | `boolean` | tidak | Baris tanpa barang dan tanpa STT yang merupakan biaya perolehan (mis. ongkos angkut): tidak memakai accountId. Tanpa landedTargets disebar ke baris STT Invoice yang sama menurut DPP (butuh baris STT); dengan landedTargets disebar ke baris STT pilihan dari Supplier mana pun. Tidak boleh pada baris berbarang/STT. |
 | `items[].landedTargets` | body | `array<object>` | tidak | Hanya untuk baris isLandedCost: baris STT tujuan [{ goodsReceiptItemId }] dari Supplier mana pun (cari dengan gr_landed_targets), maks 200, tanpa duplikat. STT harus Submitted, bukan titipan Customer, bukan legacy, diterima pada atau sebelum tanggal Invoice, dan bukan baris STT yang ditagih Invoice ini. Invoice boleh tanpa baris STT sendiri (voucher transporter). |
 | `items[].landedBasis` | body | enum: `DPP`, `QTY` | tidak | Dasar pembagian landedTargets: DPP (bawaan, qty x biaya STT) atau QTY (qty fisik STT). Hanya bersama landedTargets. |
-| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (opsional). |
+| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (opsional); sebelum tanggal Invoice ditolak DATE_ORDER_INVALID. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `terms` | body | `string` | tidak | Termin/syarat pembayaran (opsional). |
 | `taxPct` | body | `number` | tidak | PPN % tingkat header. |
@@ -859,13 +859,14 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `items` | body | `array<object>` | ya | Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah sisa STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty). |
+| `items` | body | `array<object>` | ya | Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, taxPct (isi supaya PPN dibandingkan dengan PO), potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah sisa STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty). |
 | `items[].itemName` | body | `string` | tidak |  |
 | `items[].unit` | body | `string` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |
 | `items[].timbanganDiterima` | body | `number` | tidak |  |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak |  |
+| `items[].taxPct` | body | `number` | tidak |  |
 | `items[].potonganItem` | body | `number` | tidak |  |
 | `items[].goodsReceiptItemId` | body | `uuid` | tidak |  |
 | `items[].billingMode` | body | enum: `partial`, `final` | tidak |  |
@@ -892,11 +893,11 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 {
   "ok": true,
   "status": 200,
-  "data": "<Hasil pencocokan per baris (selisih kuantitas/harga terhadap PO dan STT, qty PO yang sudah>"
+  "data": "<Hasil pencocokan per baris (selisih kuantitas/harga/PPN terhadap PO dan STT; status tax = >"
 }
 ```
 
-**Isi hasil:** Hasil pencocokan per baris (selisih kuantitas/harga terhadap PO dan STT, qty PO yang sudah ditagih Invoice lain dan kelebihannya).
+**Isi hasil:** Hasil pencocokan per baris (selisih kuantitas/harga/PPN terhadap PO dan STT; status tax = hanya PPN yang beda, taxDiffPct = selisih PPN dalam poin persen, tidak butuh alasan; qty PO yang sudah ditagih Invoice lain dan kelebihannya).
 
 **Tool terkait:** [`pi_create`](#pi_create), [`gr_pending`](#gr_pending)
 
@@ -1107,7 +1108,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID invoice pembelian (UUID). |
 | `notes` | body | `string` | tidak | Catatan faktur. |
-| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo baru. |
+| `dueDate` | body | `date` | tidak | Tanggal jatuh tempo baru; sebelum tanggal Invoice ditolak DATE_ORDER_INVALID. |
 | `terms` | body | `string` | tidak | Termin/syarat pembayaran. |
 
 **Bisa dikosongkan** (argumen `kosongkan`, mis. `["notes"]`): `notes`, `dueDate`, `terms`
@@ -1259,7 +1260,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### po_create
 
-**Ringkasan:** Membuat Purchase Order baru (dokumen perencanaan). saveAs=draft menyimpan PO Draft; saveAs=submit (default) langsung mengajukan: PO menjadi Submitted, atau tetap Draft + permintaan persetujuan bila grand total mencapai batas ApprovalRule PurchaseOrder yang aktif. Nomor PO dibuat otomatis. partyId kosong = PO Umum.
+**Ringkasan:** Membuat Purchase Order baru (dokumen perencanaan). saveAs=draft menyimpan PO Draft; saveAs=submit (default) langsung mengajukan: PO menjadi Submitted, atau tetap Draft + permintaan persetujuan bila grand total mencapai batas ApprovalRule PurchaseOrder yang aktif. Nomor PO dibuat otomatis. partyId kosong = PO Umum. expectedDeliveryDate sebelum tanggal PO ditolak.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung, kecuali persetujuan dokumennya (baris berikut)
 - **Persetujuan dokumen, juga di level Langsung:** bila grand total mencapai ambang aturan approval yang aktif, juga bagi pemegang `approval.bypass`. PO tetap Draft dengan `approvalStatus` Pending sampai disetujui.
@@ -1547,7 +1548,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### po_update
 
-**Ringkasan:** Mengubah PO (header dan seluruh item diganti) selama belum ada STT/faktur aktif yang merujuknya dan tidak sedang menunggu persetujuan. Nomor PO dan status tetap. Pada PO Submitted, kenaikan grand total yang melampaui batas ApprovalRule ditolak (harus lewat persetujuan).
+**Ringkasan:** Mengubah PO (header dan seluruh item diganti) selama belum ada STT/faktur aktif yang merujuknya dan tidak sedang menunggu persetujuan. Nomor PO dan status tetap. Pada PO Submitted, kenaikan grand total yang melampaui batas ApprovalRule ditolak (harus lewat persetujuan). expectedDeliveryDate sebelum tanggal PO ditolak.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)

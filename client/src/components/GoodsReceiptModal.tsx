@@ -18,6 +18,8 @@ import { todayLocal } from '@/lib/date';
 import { itemsForLine } from '@/lib/inventoryItemLists';
 import { poNetPrice, sameUnit } from '@/lib/purchaseOrderCalc';
 import { cap } from '@/lib/permissions';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { useLineCheck } from '@/hooks/useLineCheck';
 
@@ -158,6 +160,7 @@ function getCurrentUserName(): string {
 const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = null }) => {
   const { t } = useTranslation('purchasing');
   const queryClient = useQueryClient();
+  const questions = useSaveQuestions();
   const today = todayLocal();
 
   const [date, setDate] = useState(today);
@@ -372,7 +375,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
     const reason = canReceiveOver && anyOverPo ? overReceiptReason.trim() : '';
     if (reason && reason.length < OVER_RECEIPT_REASON_MIN) return setError(t('receiptForm.overReceipt.errorReason'));
 
-    mutation.mutate({
+    questions.ask(unusualDates([{ label: t('receiptForm.date'), value: date, kind: 'event' }]), () => mutation.mutate({
       date,
       partyId,
       purchaseOrderId: isCustomerOwned ? null : (purchaseOrderId || null),
@@ -395,7 +398,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
         purchaseOrderItemId: poLineOf(it),
       })),
       overReceiptReason: reason || null,
-    });
+    }));
   };
 
   const cellLabel = 'text-xs font-medium text-muted-foreground md:sr-only';
@@ -676,6 +679,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
           setPendingPOLines(null);
         }}
       />
+      {questions.dialog}
     </FormDialog>
   );
 };

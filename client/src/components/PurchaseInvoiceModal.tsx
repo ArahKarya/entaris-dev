@@ -4,14 +4,16 @@ import api from '../lib/api';
 import { toast } from 'sonner';
 import { Trans, useTranslation } from 'react-i18next';
 import { Plus, X, Paperclip, FileText, Image as ImageIcon } from 'lucide-react';
-import { formatRupiah, formatNumber, LOCALE } from '@/lib/format';
+import { formatRupiah, formatNumber } from '@/lib/format';
 import { todayLocal } from '@/lib/date';
+import { isBefore, shiftDate, unusualDates } from '@/lib/unusual-dates';
+import { pickAttachments } from '@/lib/attachments';
 import { NumberInput } from '@/components/ui/number-input';
 import { Button } from '@/components/ui/button';
 import { DialogClose } from '@/components/ui/dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
-import { Field, DateInput, ConfirmDialog, StatusBadge, withValidDates } from '@/components/shared';
+import { Field, DateInput, withValidDates } from '@/components/shared';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -20,23 +22,26 @@ import { InvoiceLineEditor } from './purchase/InvoiceLineEditor';
 import { defaultItem, computeLine, type InvoiceItem } from './purchase/invoice-item';
 import { ThreeWayMatchPanel } from './purchase/ThreeWayMatchPanel';
 import { useMatchPreview } from './purchase/useMatchPreview';
-import { hasMatchVariance, MATCH_OVERRIDE_REASON_MIN, softVarianceCount } from './purchase/three-way-match';
+import { MATCH_OVERRIDE_REASON_MIN, softVarianceCount, withoutUnpriced } from './purchase/three-way-match';
+import { incompleteLineHint, matchQuestions, waitingQuestions } from './purchase/invoice-form-hints';
+import { PendingReceiptPicker } from './purchase/PendingReceiptPicker';
 import { cap } from '@/lib/permissions';
 import { accountAllowed, linePayloadAccount, linesMissingAccount, planLandedCost } from './purchase/invoice-line-accounts';
 import {
   billingModePayload,
+  invoiceTermDays,
   receiptBillingIssue,
-  receiptLineRemainder,
   receiptLinesToItems,
   withBillingMode,
   type PendingReceipt,
 } from './purchase/receipt-billing';
 import { useAccountRuleOptions } from './purchase/useAccountRuleOptions';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 const MAX_ATTACHMENTS = 5;
-const MAX_FILE_SIZE = 5 * 1024 * 1024;
-const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+/** Days until the invoice is due when no PO says otherwise. */
+const DEFAULT_TERM_DAYS = 30;
 
 interface PurchaseInvoiceModalProps {
   isOpen: boolean;
@@ -60,7 +65,8 @@ interface PurchaseInvoiceModalProps {
 const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onClose, prefill, resubmitRequestId, onAssetsBought }) => {
   const { t } = useTranslation('purchasing');
   const [invoiceDate, setInvoiceDate] = useState(() => prefill?.date ?? todayLocal());
-  const [dueDate, setDueDate] = useState(() => prefill?.dueDate ?? todayLocal(30));
+  // null = follows the invoice date by the payment term; set once the user picks a date.
+  const [manualDueDate, setManualDueDate] = useState<string | null>(prefill?.dueDate ?? null);
   const [partyId, setPartyId] = useState(prefill?.partyId ?? '');
   const [notes, setNotes] = useState(prefill?.notes ?? '');
   const [biayaLain, setBiayaLain] = useState(prefill?.biayaLain ?? 0);
@@ -71,7 +77,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   React.useEffect(() => {
     if (isOpen && prefill) {
       setInvoiceDate(prefill.date ?? todayLocal());
-      setDueDate(prefill.dueDate ?? todayLocal(30));
+      setManualDueDate(prefill.dueDate ?? null);
       setPartyId(prefill.partyId ?? '');
       setNotes(prefill.notes ?? '');
       setBiayaLain(prefill.biayaLain ?? 0);
@@ -79,6 +85,8 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       if (prefill.items && prefill.items.length > 0) setItems(prefill.items);
     }
   }, [isOpen, prefill]);
+  const dueDate = manualDueDate ?? shiftDate(invoiceDate, { days: invoiceTermDays(items, DEFAULT_TERM_DAYS) });
+  const dueBeforeDate = isBefore(dueDate, invoiceDate);
   const [stagedFiles, setStagedFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
@@ -206,7 +214,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       queryClient.invalidateQueries({ queryKey: ['coa'] });
       queryClient.invalidateQueries({ queryKey: ['attachments'] });
       setInvoiceDate(todayLocal());
-      setDueDate(todayLocal(30));
+      setManualDueDate(null);
       setPartyId('');
       setNotes('');
       setBiayaLain(0);
@@ -257,21 +265,9 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    const valid: File[] = [];
-    for (const f of files) {
-      if (!ALLOWED_MIME.includes(f.type)) {
-        setError(t('invoiceForm.errorFileType', { name: f.name }));
-        continue;
-      }
-      if (f.size > MAX_FILE_SIZE) {
-        setError(t('invoiceForm.errorFileSize', { name: f.name }));
-        continue;
-      }
-      valid.push(f);
-    }
-    const merged = [...stagedFiles, ...valid].slice(0, MAX_ATTACHMENTS);
-    setStagedFiles(merged);
+    const { accepted, problems } = pickAttachments(Array.from(e.target.files || []), MAX_ATTACHMENTS - stagedFiles.length);
+    if (problems.length > 0) setError(problems.join(' '));
+    setStagedFiles([...stagedFiles, ...accepted]);
     e.target.value = '';
   };
   const removeStagedFile = (idx: number) => setStagedFiles(stagedFiles.filter((_, i) => i !== idx));
@@ -293,9 +289,8 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   }, {});
   // Every row must be valid; at least one row must produce value.
   // rate boleh negatif (baris jasa/biaya yang mengurangi tagihan), tapi tidak boleh 0.
-  const allRowsValid = items.every(
-    (i) => i.itemName.trim().length > 0 && i.rate !== 0 && i.timbanganDiterima > 0,
-  );
+  const incompleteLine = incompleteLineHint(items);
+  const allRowsValid = incompleteLine === null;
   // Inventory items must come in via STT/BPB; the backend rejects direct purchases,
   // so block submit here with clear guidance.
   const orphanInventoryLines = items.filter(
@@ -340,12 +335,15 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     timbanganDiterima: i.timbanganDiterima,
     rate: i.rate,
     discount: i.discount,
+    taxPct: i.taxPct,
     potonganItem: i.potonganItem,
     goodsReceiptItemId: i.goodsReceiptItemId,
     billingMode: i.billingMode,
   }));
   const matchQuery = useMatchPreview(isOpen ? matchItems : null);
-  const [confirmVariance, setConfirmVariance] = useState(false);
+  const unpriced = new Set(items.flatMap((i) => (i.goodsReceiptItemId && i.rate === 0 ? [i.goodsReceiptItemId] : [])));
+  const match = withoutUnpriced(matchQuery.data, unpriced);
+  const saveQuestions = useSaveQuestions();
   // Soft match rules (E5-R11): a price above the PO tolerance or over-billing a PO line needs a
   // reason from an approval.bypass holder; anyone else is queued and the approver writes the note.
   const softVariances = softVarianceCount(matchQuery.data);
@@ -364,11 +362,19 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       items: payloadItems,
       matchOverrideReason: overrideReason || null,
     });
-  const handleSave = () => {
-    // Non-blocking three-way match: ask once when a line exceeds tolerance.
-    if (hasMatchVariance(matchQuery.data)) setConfirmVariance(true);
-    else submitPayload();
-  };
+  // Allowed, but asked about once: differences from the PO/STT, unusual dates, an STT already submitted.
+  const handleSave = () =>
+    saveQuestions.ask(
+      [
+        ...unusualDates([
+          { label: t('invoiceForm.invoiceDate'), value: invoiceDate, kind: 'event' },
+          { label: t('invoiceForm.dueDate'), value: dueDate, kind: 'due', from: invoiceDate },
+        ]),
+        ...waitingQuestions(pendingSTTs ?? [], items, resubmitRequestId),
+        ...matchQuestions(match),
+      ],
+      submitPayload,
+    );
   // Legacy guard: warehouse picker validation (relevan saat direct-purchase
   // masih aktif). Sekarang STT yg handle warehouse, jadi tidak ke-trigger.
   const canSubmit =
@@ -379,8 +385,24 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     !accountsIncomplete &&
     !hasBillingIssue &&
     grandTotal > 0 &&
+    !dueBeforeDate &&
     !overrideReasonMissing &&
     !mutation.isPending;
+
+  /** What still stops the save, or empty while it is being sent. */
+  const footerHint = (): string => {
+    if (!partyId) return t('invoiceForm.footer.supplier');
+    if (hasOrphanInventory) return t('invoiceForm.footerOrphan');
+    if (incompleteLine) return incompleteLine;
+    if (dueBeforeDate) return t('invoiceForm.dueBeforeDate');
+    if (hasBillingIssue) return t('invoiceForm.footerBilling');
+    if (landed.unspreadable) return t('invoiceForm.footerLandedNoBasis');
+    if (landed.targetsIncomplete) return t('invoiceForm.footerLandedTargets');
+    if (accountsIncomplete) return t('invoiceForm.footerAccount');
+    if (!(grandTotal > 0)) return t('invoiceForm.footer.total');
+    if (overrideReasonMissing) return t('threeWayMatch.override.errorReason');
+    return '';
+  };
 
   return (
     <>
@@ -395,19 +417,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
         footer={
           <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs text-muted-foreground" aria-live="polite">
-              {canSubmit
-                ? t('invoiceForm.footerTotal', { amount: formatRupiah(grandTotal) })
-                : hasOrphanInventory
-                  ? t('invoiceForm.footerOrphan')
-                  : hasBillingIssue
-                    ? t('invoiceForm.footerBilling')
-                    : landed.unspreadable
-                      ? t('invoiceForm.footerLandedNoBasis')
-                      : landed.targetsIncomplete
-                        ? t('invoiceForm.footerLandedTargets')
-                        : accountsIncomplete && allRowsValid
-                          ? t('invoiceForm.footerAccount')
-                          : t('invoiceForm.footerIncomplete')}
+              {canSubmit ? t('invoiceForm.footerTotal', { amount: formatRupiah(grandTotal) }) : footerHint()}
             </p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <DialogClose asChild>
@@ -440,7 +450,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
               </div>
             )}
 
-            {/* "Dari STT/BPB": load items from submitted, not-yet-invoiced STTs; user fills prices. */}
+            {/* "Dari STT/BPB": load items from submitted, not-yet-invoiced STTs, with the terms of their PO. */}
             {partyId && (
               <div className="rounded-lg border border-info/30 bg-info-subtle p-3">
                 <label className="flex min-h-11 cursor-pointer items-start gap-2 text-sm font-medium text-info-text sm:min-h-0">
@@ -459,51 +469,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
                   {t('invoiceForm.fromReceipts')}
                 </label>
                 {fromSTTMode && (
-                  <div className="mt-2 space-y-1">
-                    <ul
-                      aria-label={t('invoiceForm.pendingReceipts')}
-                      className="max-h-40 space-y-1 overflow-y-auto pr-1"
-                    >
-                      {(pendingSTTs ?? []).map((s) => (
-                        <li key={s.id}>
-                          <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded bg-card px-2 py-1.5 text-xs text-foreground hover:bg-accent sm:min-h-0">
-                            <Checkbox className="mt-0.5" checked={selectedSTTIds.has(s.id)} onCheckedChange={() => toggleSTT(s.id)} />
-                            <span className="min-w-0 flex-1 space-y-0.5">
-                              <span className="flex flex-wrap items-center gap-1.5">
-                                {t('invoiceForm.receiptOption', {
-                                  number: s.sttNumber,
-                                  date: new Date(s.date).toLocaleDateString(LOCALE),
-                                  count: s.items?.length ?? 0,
-                                })}
-                                {s.billingStatus === 'Partial' && <StatusBadge status="Partial" docType="goods_receipt" />}
-                              </span>
-                              {/* What is left to bill per STT line (E5-R12). */}
-                              {(s.items ?? []).map((l) => (
-                                <span key={l.id} className="block text-muted-foreground">
-                                  {t('invoiceForm.receiptLineRemainder', {
-                                    item: l.itemName ?? '—',
-                                    remainder: formatNumber(receiptLineRemainder(l), { maxDecimals: 3 }),
-                                    quantity: formatNumber(Number(l.quantity), { maxDecimals: 3 }),
-                                    unit: l.unit ?? '',
-                                  })}
-                                </span>
-                              ))}
-                            </span>
-                          </label>
-                        </li>
-                      ))}
-                    </ul>
-                    {(pendingSTTs ?? []).length === 0 && (
-                      <p className="text-xs text-info-text">
-                        {t('invoiceForm.noPendingReceipts')}
-                      </p>
-                    )}
-                    {selectedSTTIds.size > 0 && (
-                      <p className="text-xs text-info-text" role="status">
-                        {t('invoiceForm.receiptsSelected', { count: selectedSTTIds.size })}
-                      </p>
-                    )}
-                  </div>
+                  <PendingReceiptPicker receipts={pendingSTTs ?? []} selectedIds={selectedSTTIds} onToggle={toggleSTT} ownRequestId={resubmitRequestId} />
                 )}
               </div>
             )}
@@ -512,8 +478,8 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
             <Field label={t('invoiceForm.invoiceDate')}>
               <DateInput value={invoiceDate} onChange={setInvoiceDate} />
             </Field>
-            <Field label={t('invoiceForm.dueDate')}>
-              <DateInput value={dueDate} onChange={setDueDate} />
+            <Field label={t('invoiceForm.dueDate')} error={dueBeforeDate ? t('invoiceForm.dueBeforeDate') : undefined}>
+              <DateInput value={dueDate} onChange={setManualDueDate} />
             </Field>
           </div>
         </div>
@@ -694,7 +660,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
         )}
 
         {matchItems.some((i) => i.goodsReceiptItemId) && (
-          <ThreeWayMatchPanel match={matchQuery.data} loading={matchQuery.isFetching} />
+          <ThreeWayMatchPanel match={match} loading={matchQuery.isFetching} />
         )}
 
         {softVariances > 0 && (
@@ -723,18 +689,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
         <ErrorAlert message={error} />
       </FormDialog>
 
-      <ConfirmDialog
-        open={confirmVariance}
-        onOpenChange={setConfirmVariance}
-        title={t('invoiceForm.variance.title')}
-        description={t('invoiceForm.variance.description', {
-          qty: matchQuery.data?.summary.qtyVariance ?? 0,
-          price: matchQuery.data?.summary.priceVariance ?? 0,
-        })}
-        confirmLabel={t('invoiceForm.variance.confirm')}
-        cancelLabel={t('invoiceForm.variance.cancel')}
-        onConfirm={() => submitPayload()}
-      />
+      {saveQuestions.dialog}
     </>
   );
 };

@@ -14,6 +14,8 @@ import { OptionPicker, type PickerOption } from '@/components/purchase-cash/Opti
 import { DateInput, Field, withValidDates } from '@/components/shared';
 import { FormError, PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 import { todayLocal } from '@/lib/date';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface Account {
@@ -53,6 +55,7 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
   ]);
   const [error, setError] = useState('');
   const queryClient = useQueryClient();
+  const questions = useSaveQuestions();
 
   const { data: accounts } = useQuery({
     queryKey: ['accounts-list'],
@@ -272,13 +275,14 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
           </DialogClose>
           <Button
             type="button"
-            onClick={withValidDates(() => mutation.mutate({ date, narration, items }))}
+            onClick={withValidDates(() => questions.ask(unusualDates([{ label: t('journalEntryModal.date'), value: date, kind: 'event' }]), () => mutation.mutate({ date, narration, items })))}
             disabled={!canPost}
             loading={pending}
           >
             {pending ? t('journalEntryModal.posting') : t('journalEntryModal.post')}
           </Button>
         </PinnedFooter>
+        {questions.dialog}
       </DialogContent>
     </Dialog>
   );

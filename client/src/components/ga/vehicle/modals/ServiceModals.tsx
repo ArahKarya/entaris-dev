@@ -81,7 +81,7 @@ export function ServiceLogModal({ assetId, onClose, onSaved }: ModalProps) {
 
   return (
     <ModalShell title={t('fleet.serviceModals.logTitle')} icon={Wrench} onClose={onClose}>
-      <ModalForm onSubmit={() => mut.mutate()} submitting={mut.isPending}>
+      <ModalForm onSubmit={() => mut.mutate()} submitting={mut.isPending} dates={[{ label: t('fleet.field.date'), value: f.tanggal, kind: 'event' }]}>
         <FieldRow>
           <TextField label={t('fleet.field.date')} type="date" value={f.tanggal} onChange={set('tanggal')} required />
           <SelectField label={t('fleet.serviceModals.serviceType')} value={f.jenisService} onChange={set('jenisService')} options={SERVICE_TYPES} labels={SERVICE_TYPE_LABELS} />

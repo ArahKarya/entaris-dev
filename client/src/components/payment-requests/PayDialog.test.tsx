@@ -61,3 +61,17 @@ describe('PayDialog of a possible duplicate bill', () => {
     ));
   });
 });
+
+it('PayDialog asks about a payment date in the future (28)', async () => {
+  open(advanceDetail(invoicePayment));
+  fireEvent.click(screen.getByText('Sumber dana (kas/bank)'));
+  const date = screen.getByLabelText(/^Tanggal bayar/);
+  fireEvent.change(date, { target: { value: '31/12/2097' } });
+  fireEvent.blur(date);
+  post.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'Bayar & Posting' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent(/31 Des 2097/);
+  expect(post).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Sudah benar, simpan' }));
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+});

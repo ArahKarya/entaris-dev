@@ -203,8 +203,11 @@ export const PurchaseOrders = () => {
           <div className="flex flex-col items-start gap-0.5">
             <DocumentLink onClick={() => setSelectedId(row.original.id)}>{row.original.poNumber}</DocumentLink>
             {/* Mobile: supplier + date stacked here because their columns are hidden. */}
-            <SupplierName po={row.original} className="max-w-44 truncate text-sm font-medium text-foreground sm:hidden" />
+            <SupplierName po={row.original} className="max-w-36 truncate text-sm font-medium text-foreground sm:hidden" />
             <span className="num text-xs text-muted-foreground md:hidden">{formatDate(row.original.date)}</span>
+            {/* Under the date, not under the total: a wide status there pushes the last digits out of view. */}
+            <StatusBadge status={row.original.displayStatus ?? row.original.status} docType="purchase_order" className="mt-0.5 whitespace-normal sm:hidden" />
+            {showReceipt(row.original) && <StatusBadge status={row.original.receiptStatus} docType="purchase_order" className="whitespace-normal sm:hidden" />}
           </div>
         ),
       },
@@ -255,11 +258,9 @@ export const PurchaseOrders = () => {
               ) : (
                 <span className="text-muted-foreground">—</span>
               )}
-              {/* Mobile: status stacked here because its column is hidden. */}
-              <StatusBadge status={row.original.displayStatus ?? row.original.status} docType="purchase_order" className="sm:hidden" />
-              {/* Mobile/tablet: receipt progress stacked here because its column is hidden. */}
+              {/* Tablet: receipt progress stacked here because its column is hidden. */}
               {showReceipt(row.original) && (
-                <StatusBadge status={row.original.receiptStatus} docType="purchase_order" className="md:hidden" />
+                <StatusBadge status={row.original.receiptStatus} docType="purchase_order" className="max-sm:hidden md:hidden" />
               )}
               {row.original.isOverdue && <OverdueMarker className="md:hidden" />}
             </div>

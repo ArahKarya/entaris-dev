@@ -115,6 +115,12 @@ d('submitSalesInvoiceInTx — service-only line (no inventory)', () => {
     }
   });
 
+  it('refuses a due date before the invoice date (S14 #28)', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const body = { date: today, dueDate: '2001-01-01', partyId: '00000000-0000-0000-0000-000000000000', items: [{ itemName: 'X', itemType: 'service' as const, quantity: 1, rate: 100 }] };
+    await expect(prisma.$transaction((tx) => submitSalesInvoiceInTx(tx, body, userId))).rejects.toMatchObject({ code: 'DATE_ORDER_INVALID' });
+  });
+
   it('rejects unknown party', async () => {
     await expect(
       prisma.$transaction(async (tx) => {

@@ -201,3 +201,87 @@ describe('PurchaseInvoiceModal — tagihan bertahap (E5-R12)', () => {
     expect(screen.getByLabelText('Refaksi (kg)')).toBeDisabled();
   });
 });
+
+describe('PurchaseInvoiceModal: dates, PO terms and a waiting request (S14 #28, #52, #75, #77)', () => {
+  const poTerms = { poNumber: 'PO-7', unitPrice: 6800, taxPct: 11, paymentTermDays: 14 };
+  const receipt = (over: object = {}) => ({
+    id: 'gr-7', sttNumber: 'STT-7', date: '2026-01-02', billingStatus: 'Unbilled',
+    items: [{ id: 'gri-7', itemName: 'Gabah', inventoryItemId: 'gabah', warehouseId: 'wh-1', unit: 'Kg', quantity: '600', unbilledQty: '600', poTerms, waitingRequest: null, ...over }],
+  });
+  const offer = (stt: object) => {
+    const base = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string, ...rest: unknown[]) =>
+      url.startsWith('/goods-receipts/pending') ? { data: { data: [stt] } } : base(url, ...rest));
+  };
+  const pick = async () => {
+    renderModal([defaultItem()]);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Buat dari STT/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /STT-7/ }));
+  };
+  const setDate = (label: string, value: string) => {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.blur(screen.getByLabelText(label));
+  };
+
+  it('takes price and PPN from the PO and says so', async () => {
+    offer(receipt());
+    await pick();
+    expect(screen.getByLabelText('Harga per unit baris 1')).toHaveValue('6.800');
+    expect(screen.getByLabelText('PPN %')).toHaveValue('11');
+    expect(screen.getByText('Harga dan PPN diisi dari PO-7. Cocokkan dengan Invoice Supplier.')).toBeInTheDocument();
+  });
+
+  it('asks about a PPN that differs from the PO before it saves', async () => {
+    offer(receipt());
+    post.mockImplementation(async (url: string) => (url === '/purchase/invoices' ? { data: { id: 'pi-1' } } : { data: {
+      status: 'variance', tolerance: { qtyPct: 0, pricePct: 2 }, summary: { qtyVariance: 0, priceVariance: 0, taxVariance: 1 },
+      lines: [{ key: 'gri-7', itemName: 'Gabah', status: 'tax', invoiceTaxPct: 0, poTaxPct: 11, taxDiffPct: -11 }],
+    } }));
+    await pick();
+    fireEvent.change(screen.getByLabelText('PPN %'), { target: { value: '' } });
+    expect(await screen.findByText('PPN Invoice 0% vs PO 11%')).toBeInTheDocument();
+    fireEvent.click(saveButton());
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('1 baris PPN-nya beda dari PO.');
+    expect(post.mock.calls.some(([url]) => url === '/purchase/invoices')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Sudah benar, simpan' }));
+    await waitFor(() => expect(sentInvoice().items[0]).toMatchObject({ rate: 6800, taxPct: 0 }));
+  });
+
+  it('marks an STT that already waits for approval, and asks before it is sent again', async () => {
+    offer(receipt({ waitingRequest: { id: 'req-1', requestedBy: 'Sari', requestedAt: '2026-12-24T03:00:00Z' } }));
+    await pick();
+    expect(screen.getByText('Sudah diajukan: menunggu persetujuan (oleh Sari, 24 Des 2026)')).toBeInTheDocument();
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('STT-7: sudah ada di pengajuan Invoice yang menunggu persetujuan (Sari).');
+  });
+
+  it('the due date follows the invoice date by the term of the PO until it is changed by hand', async () => {
+    offer(receipt());
+    await pick();
+    setDate('Tanggal Invoice', '01/11/2026');
+    expect(screen.getByLabelText('Jatuh Tempo')).toHaveValue('15/11/2026');
+    setDate('Jatuh Tempo', '01/12/2026');
+    setDate('Tanggal Invoice', '10/11/2026');
+    expect(screen.getByLabelText('Jatuh Tempo')).toHaveValue('01/12/2026');
+  });
+
+  it('refuses a due date before the invoice date, and only asks about a date in the future', async () => {
+    renderModal([service({ accountId: 'acc-6' })]);
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    setDate('Jatuh Tempo', '01/01/2020');
+    expect(screen.getAllByText('Jatuh Tempo tidak boleh sebelum Tanggal Invoice.')).toHaveLength(2);
+    expect(saveButton()).toBeDisabled();
+    setDate('Tanggal Invoice', '01/01/2090');
+    setDate('Jatuh Tempo', '31/01/2090');
+    fireEvent.click(saveButton());
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Tanggal Invoice 01 Jan 2090 belum terjadi');
+    fireEvent.click(screen.getByRole('button', { name: 'Sudah benar, simpan' }));
+    await waitFor(() => expect(sentInvoice()).toMatchObject({ date: '2090-01-01', dueDate: '2090-01-31' }));
+  });
+
+  it('the footer names the line and the field that is missing', async () => {
+    renderModal([{ ...gabahFromStt(), rate: 0 }]);
+    expect(await screen.findByText('Baris 1: isi harga per unit.')).toBeInTheDocument();
+  });
+});

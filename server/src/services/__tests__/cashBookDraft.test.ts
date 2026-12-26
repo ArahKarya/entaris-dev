@@ -476,7 +476,7 @@ describe('employee of the advance rows (E8-R11)', () => {
     expect(rows[0].reason).toBe('karyawan belum dipilih');
     expect(rows[1].reason).toContain('Karyawan "nobody" tidak ditemukan.');
     expect(rows[2].reason).toContain('Pengajuan PD-1 milik Sari Dewi, bukan karyawan baris ini.');
-    expect(rows[4].reason).toContain('hanya untuk baris kasbon');
+    expect(rows[4].reason).toContain('hanya untuk baris jenis');
   });
 
   it('suggests the employee named in the description without storing it', async () => {
@@ -538,7 +538,7 @@ describe('employee of the advance rows (E8-R11)', () => {
     expect(draftRows(tx)[0]).toMatchObject({ employeeId: 'emp-budi', paymentRequestId: null });
     await updateDraftRows(tx, id, [{ id: rowId, txnType: 'pengeluaran', accountId: 'acc-atk' }]);
     expect(draftRows(tx)[0]).toMatchObject({ txnType: 'pengeluaran', employeeId: null, needsReview: false });
-    await expect(updateDraftRows(tx, id, [{ id: rowId, employeeId: 'emp-budi' }])).rejects.toThrow(/hanya untuk baris kasbon/);
+    await expect(updateDraftRows(tx, id, [{ id: rowId, employeeId: 'emp-budi' }])).rejects.toThrow(/hanya untuk baris jenis/);
   });
 });
 

@@ -6,6 +6,7 @@ import { validateBody } from '../utils/validate';
 import { clearable } from '../utils/clearable';
 import { CancelReasonSchema, CloseInvoiceRemainderSchema, CreateSalesInvoiceSchema, UpdateInvoiceMetaSchema } from '../utils/schemas';
 import { cancelTrail } from '../utils/cancelClaim';
+import { assertDateOrder, sameDay } from '../utils/dateOrder';
 import { handleRouteError } from '../utils/errors';
 import { invoiceTaxSummaryView } from '../services/invoiceTaxSummary';
 import { cancelSalesInvoiceInTx } from '../services/invoiceCancellation';
@@ -255,6 +256,10 @@ router.put('/:id', async (req: AuthRequest, res) => {
     if (!invoice) return res.status(404).json({ error: 'Invoice tidak ditemukan.' });
     if (invoice.status === 'Cancelled') return res.status(400).json({ error: 'Invoice sudah dibatalkan, tidak bisa diedit.' });
 
+    // A stored wrong order stays editable: only a changed due date is judged.
+    if (body.dueDate !== undefined && !sameDay(body.dueDate, invoice.dueDate)) {
+      assertDateOrder('invoiceDue', invoice.date, body.dueDate);
+    }
     const data: Prisma.SalesInvoiceUpdateInput = {};
     if (body.notes !== undefined) data.notes = clearable(body.notes);
     if (body.dueDate !== undefined) data.dueDate = body.dueDate ? new Date(body.dueDate) : null;

@@ -18,6 +18,8 @@ import AttachmentPreview from './AttachmentPreview';
 import type { PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { todayLocal } from '@/lib/date';
 import { toastJournalWarnings } from '@/lib/journalWarnings';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';
 
@@ -47,6 +49,7 @@ const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) => {
   const [savedId, setSavedId] = useState<string | null>(null);
 
   const queryClient = useQueryClient();
+  const questions = useSaveQuestions();
 
   // Reset form on open
   useEffect(() => {
@@ -151,7 +154,7 @@ const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) => {
     const partyPart = partyName ? ` - ${t('expenseModal.partyValue', { name: partyName })}` : '';
     const descPart = `${description || t('expenseModal.narration.description', { account: debitName })}${partyPart}`;
 
-    mutation.mutate({
+    questions.ask(unusualDates([{ label: t('expenseModal.date'), value: date, kind: 'event' }]), () => mutation.mutate({
       date,
       narration: `${t('expenseModal.narration.text', { debit: debitName, credit: creditName })}${refPart}${notes ? ` - ${notes}` : ''}${partyPart}`,
       items: [
@@ -169,7 +172,7 @@ const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) => {
           description: descPart,
         },
       ],
-    });
+    }));
   };
 
   return (
@@ -288,6 +291,7 @@ const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) => {
           <AttachmentUpload referenceType="journal" referenceId={savedId} />
         </div>
       )}
+      {questions.dialog}
     </FormDialog>
   );
 };

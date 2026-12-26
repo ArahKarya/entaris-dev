@@ -2503,11 +2503,12 @@
             "cash_book",
             "payment_account",
             "disposal_proceeds",
+            "stock_offset",
             "asset_acquisition_counter",
             "purchase_asset_line",
             "manual_journal"
           ],
-          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); manual_journal = akun baris jurnal manual (menurut hak pengguna; baris ke akun dengan partyRole tetap butuh partyId); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); manual_journal = akun baris jurnal manual (menurut hak pengguna; baris ke akun dengan partyRole tetap butuh partyId); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap; stock_offset = akun lawan gerakan stok manual. Nilai lain ditolak 400."
         }
       ],
       "output": {
@@ -2556,11 +2557,12 @@
             "cash_book",
             "payment_account",
             "disposal_proceeds",
+            "stock_offset",
             "asset_acquisition_counter",
             "purchase_asset_line",
             "manual_journal"
           ],
-          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); manual_journal = akun baris jurnal manual (menurut hak pengguna; baris ke akun dengan partyRole tetap butuh partyId); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); manual_journal = akun baris jurnal manual (menurut hak pengguna; baris ke akun dengan partyRole tetap butuh partyId); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap; stock_offset = akun lawan gerakan stok manual. Nilai lain ditolak 400."
         }
       ],
       "output": {
@@ -6702,7 +6704,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap item membawa unbilledQty (sisa yang belum ditagih = quantity − qtyInvoiced − qtyReturnedUnbilled) dan billingStatus (Unbilled/Partial); baris yang sudah habis ditagih tidak ikut. Untuk tagihan bertahap atau penutup, qty Invoice per baris paling banyak unbilledQty.",
+      "outputSummary": "{ data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap item membawa unbilledQty (sisa yang belum ditagih = quantity − qtyInvoiced − qtyReturnedUnbilled) dan billingStatus (Unbilled/Partial); baris yang sudah habis ditagih tidak ikut. poTerms = {poNumber, unitPrice, taxPct, paymentTermDays} dari baris PO-nya (harga setelah diskon sebelum PPN, null bila PO tanpa harga; poTerms null bila STT tanpa PO atau satuannya beda): cocokkan dengan Invoice Supplier, terutama PPN. waitingRequest = {id, requestedBy, requestedAt} bila baris itu sudah ada di pengajuan Invoice yang menunggu persetujuan: beri tahu pengguna dan jangan ajukan lagi tanpa penegasannya, karena pengajuan kedua gagal saat disetujui. Untuk tagihan bertahap atau penutup, qty Invoice per baris paling banyak unbilledQty.",
       "handler": "GET /api/goods-receipts/pending",
       "permAction": "view",
       "enabled": true,
@@ -15843,7 +15845,7 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Tanggal akhir (YYYY-MM-DD)."
+          "description": "Tanggal akhir (YYYY-MM-DD); sebelum tanggal awal ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "status",
@@ -22943,7 +22945,7 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal akhir (YYYY-MM-DD)."
+          "description": "Tanggal akhir (YYYY-MM-DD); sebelum tanggal awal ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "status",
@@ -24409,7 +24411,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "UUID akun lawan jurnal. Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan."
+          "description": "UUID akun lawan jurnal (dari coa_flat rule=stock_offset). Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan."
         },
         {
           "name": "referenceType",
@@ -26803,7 +26805,7 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Jatuh tempo faktur."
+          "description": "Jatuh tempo faktur; sebelum tanggal Invoice ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "notes",
@@ -27470,7 +27472,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_order",
-      "desc": "Membuat Purchase Order baru (dokumen perencanaan). saveAs=draft menyimpan PO Draft; saveAs=submit (default) langsung mengajukan: PO menjadi Submitted, atau tetap Draft + permintaan persetujuan bila grand total mencapai batas ApprovalRule PurchaseOrder yang aktif. Nomor PO dibuat otomatis. partyId kosong = PO Umum.",
+      "desc": "Membuat Purchase Order baru (dokumen perencanaan). saveAs=draft menyimpan PO Draft; saveAs=submit (default) langsung mengajukan: PO menjadi Submitted, atau tetap Draft + permintaan persetujuan bila grand total mencapai batas ApprovalRule PurchaseOrder yang aktif. Nomor PO dibuat otomatis. partyId kosong = PO Umum. expectedDeliveryDate sebelum tanggal PO ditolak.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -28044,7 +28046,7 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Tanggal jatuh tempo (opsional)."
+          "description": "Tanggal jatuh tempo (opsional); sebelum tanggal Invoice ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "notes",
@@ -28533,6 +28535,12 @@
               "required": false
             },
             {
+              "name": "taxPct",
+              "in": "body",
+              "type": "number",
+              "required": false
+            },
+            {
               "name": "potonganItem",
               "in": "body",
               "type": "number",
@@ -28555,13 +28563,13 @@
               ]
             }
           ],
-          "description": "Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah sisa STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty)."
+          "description": "Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, taxPct (isi supaya PPN dibandingkan dengan PO), potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah sisa STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty)."
         }
       ],
       "output": {
         "data": "object"
       },
-      "outputSummary": "Hasil pencocokan per baris (selisih kuantitas/harga terhadap PO dan STT, qty PO yang sudah ditagih Invoice lain dan kelebihannya).",
+      "outputSummary": "Hasil pencocokan per baris (selisih kuantitas/harga/PPN terhadap PO dan STT; status tax = hanya PPN yang beda, taxDiffPct = selisih PPN dalam poin persen, tidak butuh alasan; qty PO yang sudah ditagih Invoice lain dan kelebihannya).",
       "handler": "POST /api/purchase/invoices/match-preview",
       "permAction": "view",
       "safeNonGet": true,
@@ -29305,7 +29313,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Tanggal rencana kirim."
+          "description": "Tanggal rencana kirim; sebelum tanggal Sales Order ditolak."
         },
         {
           "name": "partyId",
@@ -30037,7 +30045,7 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Tanggal jatuh tempo (YYYY-MM-DD)."
+          "description": "Tanggal jatuh tempo (YYYY-MM-DD); sebelum tanggal Invoice ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "notes",
@@ -34471,7 +34479,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "UUID akun lawan jurnal. Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan."
+          "description": "UUID akun lawan jurnal (dari coa_flat rule=stock_offset). Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan."
         },
         {
           "name": "referenceType",
@@ -36433,7 +36441,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_order",
-      "desc": "Mengubah PO (header dan seluruh item diganti) selama belum ada STT/faktur aktif yang merujuknya dan tidak sedang menunggu persetujuan. Nomor PO dan status tetap. Pada PO Submitted, kenaikan grand total yang melampaui batas ApprovalRule ditolak (harus lewat persetujuan).",
+      "desc": "Mengubah PO (header dan seluruh item diganti) selama belum ada STT/faktur aktif yang merujuknya dan tidak sedang menunggu persetujuan. Nomor PO dan status tetap. Pada PO Submitted, kenaikan grand total yang melampaui batas ApprovalRule ditolak (harus lewat persetujuan). expectedDeliveryDate sebelum tanggal PO ditolak.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -36663,7 +36671,7 @@
           "type": "date",
           "required": false,
           "nullable": true,
-          "description": "Tanggal jatuh tempo baru."
+          "description": "Tanggal jatuh tempo baru; sebelum tanggal Invoice ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "terms",
@@ -38377,7 +38385,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "sales_order",
-      "desc": "Mengubah Sales Order (penuh; baris diganti seluruhnya). Hanya SO berstatus Draft yang boleh diubah.",
+      "desc": "Mengubah Sales Order (penuh; baris diganti seluruhnya). Hanya SO berstatus Draft yang boleh diubah. expectedDelivery sebelum tanggal Sales Order ditolak.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -38581,7 +38589,7 @@
           "type": "date",
           "required": false,
           "nullable": true,
-          "description": "Tanggal jatuh tempo (YYYY-MM-DD)."
+          "description": "Tanggal jatuh tempo (YYYY-MM-DD); sebelum tanggal Invoice ditolak DATE_ORDER_INVALID."
         },
         {
           "name": "terms",
@@ -39582,7 +39590,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Draft + rows[] (termasuk duplicateRef, duplicateAckAt, duplicateAckByName, employeeId, employeeName, suggestedEmployee{id, fullName} = usulan dari nama di keterangan untuk kasbon tanpa karyawan, paymentRequestId, paymentRequestNumber) + totals + needsReviewCount + duplicateCount + ledgerDuplicateCount (baris cocok buku besar yang belum dikonfirmasi) + balance{checked, ok, difference, warning} + attachments[]{id, rowId, fileName, mimeType, fileSize} (baris yang sudah diposting: lampiran jurnalnya).",
+      "outputSummary": "Draft + rows[] (termasuk duplicateOf = nomor draft lain yang memuat baris yang sama, duplicateRef, similarPosted = JV-…/DKB-… baris draft lain yang sudah diposting dengan tanggal, arah, dan nominal sama tetapi keterangan berbeda, duplicateAckAt, duplicateAckByName, employeeId, employeeName, suggestedEmployee{id, fullName} = usulan dari nama di keterangan untuk kasbon tanpa karyawan, paymentRequestId, paymentRequestNumber) + totals + needsReviewCount + duplicateCount + ledgerDuplicateCount (baris cocok buku besar yang belum dikonfirmasi) + balance{checked, ok, difference, warning} + attachments[]{id, rowId, fileName, mimeType, fileSize} (baris yang sudah diposting: lampiran jurnalnya).",
       "handler": "GET /api/cash-book-drafts/:id",
       "permAction": "view",
       "enabled": true,
@@ -40294,7 +40302,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "journal",
-      "desc": "Menegaskan bahwa satu baris Draft Buku Kas yang cocok dengan entri buku besar (duplicateRef: jurnal JV atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama) adalah transaksi lain, sehingga baris itu boleh diposting. Kecocokan dihitung ulang dulu dan harus sama dengan duplicateRef yang dikirim (nomor yang dilihat pengguna); konfirmasi hanya berlaku untuk nomor itu dan hilang bila tanggal, nominal, arah, atau akun kas berubah. Tanyakan pengguna dulu: bila transaksi itu memang sudah tercatat (mis. pembayaran yang sama), lewati barisnya (kas_draft_ubah_baris skip=true), jangan dikonfirmasi.",
+      "desc": "Menegaskan bahwa satu baris Draft Buku Kas yang cocok dengan entri buku besar (duplicateRef: jurnal JV atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama; atau JV-…/DKB-… = baris Buku Kas dengan keterangan sama yang sudah diposting dari draft lain) adalah transaksi lain, sehingga baris itu boleh diposting. Kecocokan dihitung ulang dulu dan harus sama dengan duplicateRef yang dikirim (nomor yang dilihat pengguna); konfirmasi hanya berlaku untuk nomor itu dan hilang bila tanggal, nominal, arah, keterangan, atau akun kas berubah. Tanyakan pengguna dulu: bila transaksi itu memang sudah tercatat (mis. pembayaran yang sama), lewati barisnya (kas_draft_ubah_baris skip=true), jangan dikonfirmasi.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -40325,7 +40333,7 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Nomor JV/Payment yang ditunjukkan ke pengguna (rows[].duplicateRef dari kas_draft_get). Bila kecocokan saat ini berbeda, konfirmasi ditolak 409 CASH_BOOK_LEDGER_REF_CHANGED."
+          "description": "Nomor JV/Payment (atau JV-…/DKB-…) yang ditunjukkan ke pengguna, persis seperti rows[].duplicateRef dari kas_draft_get. Bila kecocokan saat ini berbeda, konfirmasi ditolak 409 CASH_BOOK_LEDGER_REF_CHANGED."
         }
       ],
       "output": {
@@ -40404,7 +40412,8 @@
         "Setiap baris non-skip punya akun lawan valid (detail, aktif, bukan akun kas).",
         "Setiap baris uang_muka/terima_kasbon punya karyawan (employeeId), dan terima_kasbon tidak melebihi sisa kasbon Buku Kas karyawan itu pada tanggal barisnya.",
         "Tidak ada baris ke akun kontrol (piutang, hutang, uang muka Customer/Supplier, hutang belum ditagih, persediaan) atau ke kelompok akun Persediaan; baris ke akun PPN hanya untuk pemegang journal.control (Admin).",
-        "Baris yang cocok dengan entri buku besar (duplicateRef: jurnal atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama) sudah dikonfirmasi lewat kas_draft_konfirmasi_duplikat.",
+        "Baris yang cocok dengan entri buku besar (duplicateRef: jurnal atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama; atau baris Buku Kas yang sama persis yang sudah diposting dari draft lain) sudah dikonfirmasi lewat kas_draft_konfirmasi_duplikat.",
+        "Bila ada baris dengan similarPosted (kas_draft_get), sebutkan nomornya ke pengguna dan tanyakan dulu apakah halaman kas itu sudah pernah diposting; posting tidak menolaknya.",
         "Tahun buku terbuka untuk tanggal tiap baris."
       ],
       "errors": [
@@ -40412,7 +40421,7 @@
         "400 ACCOUNT_CONTROL (per baris): akun lawan adalah akun kontrol, akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan, atau berada di kelompok akun Persediaan (selalu ditolak), atau akun PPN dan pemosting tidak punya journal.control. Tanpa partial: tidak ada yang diposting, kode ada di failed[].code (dan di code bila semua baris gagal karena ini). Mode partial: baris itu gagal dengan failed[].code = ACCOUNT_CONTROL di respons 200, baris lain tetap diposting",
         "400 ACCOUNT_MAPPING_MISSING (per baris): baris uang_muka/terima_kasbon sementara peran Uang Muka Karyawan belum dipetakan di Akun Sistem; akunnya selalu akun peran itu saat posting, bukan yang tersimpan di draft",
         "400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE (per baris): akun lawan tidak ada, akun grup, atau tidak aktif; kode di failed[].code seperti ACCOUNT_CONTROL",
-        "400 CASH_BOOK_LEDGER_DUPLICATE (per baris): baris mungkin sudah tercatat di buku besar (failed[].duplicateRef = nomor JV/Payment) dan belum dikonfirmasi untuk kecocokan itu; dicek ulang saat posting, jadi Payment yang dicatat sesudah draft dibuat juga tertangkap. Mode partial: baris itu gagal di respons 200, baris lain tetap diposting",
+        "400 CASH_BOOK_LEDGER_DUPLICATE (per baris): baris mungkin sudah tercatat di buku besar (failed[].duplicateRef = nomor JV/Payment, atau JV-…/DKB-… bila baris yang sama sudah diposting dari Draft Buku Kas lain) dan belum dikonfirmasi untuk kecocokan itu; dicek ulang saat posting, jadi Payment yang dicatat sesudah draft dibuat juga tertangkap. Mode partial: baris itu gagal di respons 200, baris lain tetap diposting",
         "400: draft sudah diposting",
         "400: tahun buku ditutup untuk tanggal baris",
         "400 PERIOD_LOCKED: tanggal baris pada atau sebelum tanggal kunci periode bulanan (mode partial: baris itu gagal, baris lain tetap diposting)",

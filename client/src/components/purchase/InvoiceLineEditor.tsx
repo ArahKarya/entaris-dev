@@ -353,6 +353,11 @@ export function InvoiceLineEditor({
                   />
                 </Cell>
               </div>
+              {item.poTerms && (
+                <p className="text-xs text-muted-foreground">
+                  {t(item.poTerms.unitPrice == null ? 'lineEditor.vatFromPo' : 'lineEditor.fromPo', { number: item.poTerms.poNumber })}
+                </p>
+              )}
             </li>
           );
         })}

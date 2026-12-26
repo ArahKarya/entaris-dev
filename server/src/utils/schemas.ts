@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import { z } from 'zod';
+import { dateOrder } from './dateOrder';
 import { LanguageSchema } from './language';
 import { headerPotonganMismatch } from '../services/purchaseInvoiceCalc';
 import {
@@ -255,7 +256,7 @@ export const CreateSalesOrderSchema = z.object({
   potongan: z.coerce.number().min(0).optional().default(0),
   biayaLain: z.coerce.number().optional().default(0),
   taxPct: z.coerce.number().min(0).max(100).optional().default(0),
-});
+}).superRefine(dateOrder('salesOrderDelivery', 'date', 'expectedDelivery'));
 
 export const UpdateSalesOrderSchema = CreateSalesOrderSchema;
 
@@ -1325,7 +1326,7 @@ export const CreatePurchaseOrderSchema = z.object({
   otherCostsLabel: z.string().max(100).nullable().optional(),
   saveAs: z.enum(['draft', 'submit']).optional().default('submit'),
   items: z.array(PurchaseOrderItemSchema).min(1, 'Minimal satu item.'),
-});
+}).superRefine(dateOrder('orderDelivery', 'date', 'expectedDeliveryDate'));
 
 // Short-close PO ("Tutup PO") — alasan wajib.
 export const ClosePurchaseOrderSchema = z.object({

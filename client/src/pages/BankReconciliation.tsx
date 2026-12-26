@@ -112,14 +112,14 @@ export const BankReconciliation = () => {
         id: 'account',
         header: t('bankReconciliation.columns.account'),
         enableSorting: true,
-        meta: { cellClassName: 'min-w-40 max-w-72' },
+        meta: { cellClassName: 'max-w-72 sm:min-w-40' },
         cell: ({ row }) => (
           <div className="min-w-0">
             <p className="truncate font-medium text-foreground">{row.original.account.name}</p>
             <p className="num truncate font-mono text-xs text-muted-foreground">
               {row.original.account.accountNumber}
               {/* Mobile: statement date stacked here because its column is hidden. */}
-              <span className="md:hidden"> · {formatDate(row.original.statementDate)}</span>
+              <span className="max-sm:block md:hidden"><span className="max-sm:hidden"> · </span>{formatDate(row.original.statementDate)}</span>
             </p>
           </div>
         ),
@@ -151,7 +151,7 @@ export const BankReconciliation = () => {
       {
         id: 'difference',
         header: () => withUnit(t('bankReconciliation.columns.difference')),
-        meta: { align: 'right' },
+        meta: { align: 'right', headerClassName: 'max-sm:whitespace-normal' },
         // Statement - book only: the reconciliation's difference also counts the unmatched lines and
         // entries, so this column does not say whether a row balances (the workspace does).
         cell: ({ row }) => {

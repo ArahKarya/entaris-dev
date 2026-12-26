@@ -251,7 +251,39 @@ d('purchase invoice hard match rules (E5-R11)', () => {
       });
       expect(resubmit.status).toBe(400);
       expect(resubmit.body.code).toBe(PI_QTY_OVER_RECEIPT);
+      const early = await callRoute(approvalsRouter, 'put', '/requests/:id/resubmit', {
+        params: { id: requestId }, body: { payload: { ...body(10_000), dueDate: day('03-04') } }, ...requester,
+      });
+      expect(early).toMatchObject({ status: 400, body: { code: 'DATE_ORDER_INVALID' } });
       expect((await tx.approvalRequest.findUniqueOrThrow({ where: { id: requestId } })).status).toBe('NeedsRevision');
+    });
+  });
+});
+
+d('due date of a purchase invoice (S14 #28)', () => {
+  const REFUSED = { status: 400, body: { code: 'DATE_ORDER_INVALID', error: 'Tanggal jatuh tempo tidak boleh sebelum tanggal Invoice.' } };
+
+  it('is refused before the invoice date: posted directly, sent for approval, and on editing the header', async () => {
+    await inWorld(async (tx, w) => {
+      const stt = await receive10t(tx, w);
+      const body = invoicePayload(w, { day: day('03-05'), lines: [{ goodsReceiptItemId: stt.lines[0].id, qty: 10_000, rate: 5_000 }] });
+      const admin = await createCapUser(tx, ['approval.bypass']);
+      const staff = await createCapUser(tx, []);
+      for (const user of [admin, staff]) {
+        expect(await callRoute(purchaseRouter, 'post', '/', { ...user, body: { ...body, dueDate: day('03-04') } })).toMatchObject(REFUSED);
+      }
+      expect(await tx.approvalRequest.count({ where: { requestedBy: staff.userId } })).toBe(0);
+
+      const posted = await callRoute(purchaseRouter, 'post', '/', { ...admin, body: { ...body, dueDate: day('03-05') } });
+      expect(posted.status, JSON.stringify(posted.body)).toBe(201);
+      const id = (posted.body as { id: string }).id;
+      const edit = (dueDate: string | null) => callRoute(purchaseRouter, 'put', '/:id', { ...admin, params: { id }, body: { dueDate, notes: 'ubah' } });
+      expect(await edit(day('03-01'))).toMatchObject(REFUSED);
+      expect((await edit(day('04-05'))).status).toBe(200);
+
+      await tx.purchaseInvoice.update({ where: { id }, data: { dueDate: new Date(day('02-01')) } });
+      expect((await edit(day('02-01'))).status).toBe(200);
+      expect((await edit(null)).status).toBe(200);
     });
   });
 });

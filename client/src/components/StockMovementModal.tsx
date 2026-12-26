@@ -99,8 +99,8 @@ export function StockMovementModal({ isOpen, onClose, editMovement }: StockMovem
   const items: any[] = useMemo(() => itemsRaw ?? [], [itemsRaw]);
 
   const { data: coaData } = useQuery({
-    queryKey: ['coa-flat'],
-    queryFn: () => api.get('/coa/flat').then(r => r.data),
+    queryKey: ['coa-flat', 'stock_offset'],
+    queryFn: () => api.get('/coa/flat', { params: { rule: 'stock_offset' } }).then(r => r.data),
     enabled: isOpen,
   });
   const nonGroupAccounts = (coaData ?? []).filter((a: any) => !a.isGroup);
@@ -165,11 +165,13 @@ export function StockMovementModal({ isOpen, onClose, editMovement }: StockMovem
 
   const mutation = isEdit ? updateMutation : createMutation;
 
+  const itemMissing = !isEdit && !form.itemId;
+  const warehouseMissing = !isEdit && !form.warehouseId;
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     // Same constraints the native `required` / `min` attributes enforced before.
-    if (!form.date || !(Number(form.quantity) >= 0.001) || (inbound && (unitCost <= 0 || !offsetAccountId))) {
+    if (itemMissing || warehouseMissing || !form.date || !(Number(form.quantity) >= 0.001) || (inbound && (unitCost <= 0 || !offsetAccountId))) {
       setShowErrors(true);
       return;
     }
@@ -242,6 +244,7 @@ export function StockMovementModal({ isOpen, onClose, editMovement }: StockMovem
                 value={form.itemId}
                 onChange={(v) => setForm(f => ({ ...f, itemId: v }))}
                 placeholder={t('stockMovementModal.placeholders.item')}
+                error={showErrors && itemMissing ? t('stockMovementModal.errors.itemRequired') : undefined}
               />
             )}
 
@@ -254,6 +257,8 @@ export function StockMovementModal({ isOpen, onClose, editMovement }: StockMovem
                 value={form.warehouseId}
                 onChange={(v) => setForm(f => ({ ...f, warehouseId: v }))}
                 autoDefault
+                required
+                error={showErrors && warehouseMissing ? t('stockMovementModal.errors.warehouseRequired') : undefined}
               />
             )}
 

@@ -9,6 +9,8 @@
  *    (over-billing only — billing less than ordered is normal for partial receipts).
  *  - price: invoice unit price (after line discount, before tax) vs PO
  *    estimated rate (after PO line discount). Only when PO-linked.
+ *  - tax: invoice PPN % vs the PPN % of the PO line, no tolerance. Only marked: it asks for no reason
+ *    (it is no soft rule), so a PPN agreed in the PO is not forgotten silently.
  *
  * Tolerances come from purchasing/purchaseTolerance.ts (one source with the
  * receipt quantity cap); callers may pass overrides. A difference within
@@ -51,13 +53,18 @@ export interface MatchLineInput {
   orderedQty: number | null;
   /** PO net unit price (estimatedRate after PO line discount). */
   poUnitPrice: number | null;
+  /** PPN % of the invoice line; null/absent = not given, so not compared. */
+  invoiceTaxPct?: number | null;
+  /** PPN % of the PO line. */
+  poTaxPct?: number | null;
   /** Qty of this PO line on other active invoices (same value on every line of the PO line); 0 when absent. */
   otherBilledQty?: number | null;
   /** E5-R12: 'partial' bills part of the STT line, so a quantity below receiptQty is no difference. */
   billingMode?: 'partial' | 'final' | null;
 }
 
-export type MatchLineStatus = 'match' | 'qty' | 'price' | 'qty_price' | 'unlinked';
+/** 'tax': only the PPN differs; next to a qty or price difference `taxDiffPct` shows it. */
+export type MatchLineStatus = 'match' | 'qty' | 'price' | 'qty_price' | 'tax' | 'unlinked';
 export type MatchOverallStatus = 'match' | 'variance' | 'unlinked';
 
 export interface MatchLineResult extends MatchLineInput {
@@ -72,6 +79,8 @@ export interface MatchLineResult extends MatchLineInput {
   priceDiffPct: number | null;
   /** priceDiff × invoiceQty — the line's price variance in Rp. */
   priceVarianceAmount: number | null;
+  /** invoiceTaxPct − poTaxPct in percent points; 0 = the same, null = not compared. */
+  taxDiffPct: number | null;
 }
 
 export interface MatchResult {
@@ -83,6 +92,8 @@ export interface MatchResult {
     matched: number;
     qtyVariance: number;
     priceVariance: number;
+    /** Lines whose PPN differs from the PO line, whatever else differs on them. */
+    taxVariance: number;
     unlinked: number;
     priceVarianceAmount: number;
   };
@@ -156,6 +167,8 @@ export function computeThreeWayMatch(
       priceBad = exceedsTolerance(priceDiff, ref, tolerance.pricePct, PRICE_EPS);
     }
 
+    const taxDiffPct = l.poItemId && l.poTaxPct != null && l.invoiceTaxPct != null ? round(l.invoiceTaxPct - l.poTaxPct, 2) : null;
+
     const linked = l.receiptQty != null || l.poItemId != null;
     const status: MatchLineStatus = !linked
       ? 'unlinked'
@@ -165,7 +178,9 @@ export function computeThreeWayMatch(
           ? 'qty'
           : priceBad
             ? 'price'
-            : 'match';
+            : taxDiffPct
+              ? 'tax'
+              : 'match';
 
     return {
       ...l,
@@ -178,6 +193,7 @@ export function computeThreeWayMatch(
       priceDiff,
       priceDiffPct,
       priceVarianceAmount,
+      taxDiffPct,
     };
   });
 
@@ -186,6 +202,7 @@ export function computeThreeWayMatch(
     matched: lines.filter((l) => l.status === 'match').length,
     qtyVariance: lines.filter((l) => l.status === 'qty' || l.status === 'qty_price').length,
     priceVariance: lines.filter((l) => l.status === 'price' || l.status === 'qty_price').length,
+    taxVariance: lines.filter((l) => !!l.taxDiffPct).length,
     unlinked: lines.filter((l) => l.status === 'unlinked').length,
     priceVarianceAmount: round(
       lines.reduce((s, l) => s + (l.priceVarianceAmount ?? 0), 0),
@@ -194,7 +211,7 @@ export function computeThreeWayMatch(
   };
 
   const status: MatchOverallStatus =
-    summary.qtyVariance + summary.priceVariance > 0
+    summary.qtyVariance + summary.priceVariance + summary.taxVariance > 0
       ? 'variance'
       : summary.matched > 0
         ? 'match'

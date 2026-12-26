@@ -17,6 +17,8 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { controlBase } from '@/components/ui/styles';
 import { DateInput, Field } from '@/components/shared';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { AccountPicker } from './AccountPicker';
 import {
@@ -167,6 +169,7 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
     setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
   };
 
+  const questions = useSaveQuestions();
   const { key: idempotencyKey } = useIdempotencyKey(open);
   const createMut = useMutation({
     mutationFn: async () =>
@@ -189,7 +192,9 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
     setErrors(found);
     setSourceIssues(issues);
     question.clearError();
-    if (Object.keys(found).length === 0 && Object.keys(issues).length === 0) createMut.mutate();
+    if (Object.keys(found).length === 0 && Object.keys(issues).length === 0) {
+      questions.ask(unusualDates([{ label: t('fixedAssetFormDialog.fields.acquisitionDate'), value: form.acquisitionDate, kind: 'past' }]), () => createMut.mutate());
+    }
   };
 
   const months = Number(isOpening ? form.remainingMonths : form.usefulLifeMonths);
@@ -396,6 +401,7 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
             </Button>
           </DialogFooter>
         </form>
+        {questions.dialog}
       </DialogContent>
     </Dialog>
   );

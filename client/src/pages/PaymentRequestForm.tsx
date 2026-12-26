@@ -11,6 +11,8 @@ import { Trans, useTranslation } from 'react-i18next';
 import { currentUserId } from '@/lib/crm';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -28,7 +30,7 @@ import { storeAnswer } from '@/components/payment-requests/requestAnswer';
 import { TravelLinesEditor } from '@/components/payment-requests/TravelLinesEditor';
 import { TravelSection } from '@/components/payment-requests/TravelSection';
 import { EMPTY_TRAVEL, validateTravelValue, type TravelErrors, type TravelValue } from '@/components/payment-requests/travel';
-import { linesTotal, missingDateRow, newLine, type DraftLine } from '@/components/payment-requests/lines';
+import { expenseDates, linesTotal, missingDateRow, newLine, type DraftLine } from '@/components/payment-requests/lines';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { can } from '@/lib/permissions';
 import { useUnsavedChanges } from '@/lib/unsavedChanges';
@@ -331,13 +333,15 @@ function PaymentRequestFormBody({
     },
   });
 
+  const questions = useSaveQuestions();
   const onSave = (submit: boolean) => {
     setServerError('');
     const e = validate(submit);
     setErrors(e);
     const tErrors = isTravel ? validateTravelValue(travel, submit) : {};
     if (Object.keys(e).length || Object.keys(tErrors).length || (!submit && travelInvalid())) return;
-    save.mutate(submit);
+    const dates = submit && dateRequired && !paysInvoice ? expenseDates(lines, (n) => t('linesEditor.rowDate', { n })) : [];
+    questions.ask(unusualDates(dates), () => save.mutate(submit));
   };
 
   if (isEdit && detailQuery.data && !detailQuery.data.actions.edit) {
@@ -606,6 +610,7 @@ function PaymentRequestFormBody({
           {t('paymentRequestForm.footer.submit')}
         </Button>
       </div>
+      {questions.dialog}
     </form>
   );
 }

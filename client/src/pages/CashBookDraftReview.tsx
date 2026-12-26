@@ -12,7 +12,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { useUnsavedChanges } from '@/lib/unsavedChanges';
-import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
+import { exactRupiah, formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { can, cap } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,7 +29,7 @@ import { SourceChip } from '@/components/cash-book/SourceChip';
 import {
   CB_ACCOUNT_RULE,
   CB_ENDPOINT,
-  awaitsLedgerAck,
+  awaitsLedgerAck, similarPostedOf,
   counterAccountOptions,
   errorLines,
   isEditableStatus,
@@ -46,6 +46,7 @@ import {
   type RowEdit,
   type RowEdits,
 } from '@/components/cash-book/cash-book';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { useHeldRows, useUnreadableRows } from '@/hooks/useUnreadableRows';
 
@@ -65,7 +66,12 @@ interface PostResponse {
   learned: number;
 }
 
-const rupiah = (n: number) => formatRupiah(n);
+const rupiah = (n: number) => exactRupiah(n);
+/** Distinct document numbers for a warning, at most three. */
+const namesOf = (names: ReadonlyArray<string | null | undefined>): string => {
+  const unique = [...new Set(names.filter(Boolean))];
+  return unique.length > 3 ? `${unique.slice(0, 3).join(', ')}, …` : unique.join(', ');
+};
 const rupiahCompact = (n: number) => formatRupiah(n, { compact: true });
 
 export const CashBookDraftReview = () => {
@@ -153,6 +159,7 @@ export const CashBookDraftReview = () => {
     return { counts, onOpen: setShowingFiles };
   }, [draft]);
   const toPost = useMemo(() => pendingRows(rows), [rows]);
+  const postedCount = rows.filter(isRowLocked).length;
   const postTotals = useMemo(() => liveTotals(toPost), [toPost]);
 
   const dirty = Object.keys(edits).length > 0 || Object.keys(header).length > 0;
@@ -274,8 +281,14 @@ export const CashBookDraftReview = () => {
 
   const postWarnings: string[] = [];
   if (reviewCount > 0) postWarnings.push(t('cashBookDraftReview.warnings.review', { count: reviewCount }));
-  if (duplicateCount > 0) postWarnings.push(t('cashBookDraftReview.warnings.duplicate', { count: duplicateCount }));
-  if (ledgerCount > 0) postWarnings.push(t('cashBookDraftReview.warnings.ledgerDuplicate', { count: ledgerCount }));
+  const sameAsDraft = toPost.filter((r) => r.duplicateOf && !awaitsLedgerAck(r));
+  const otherDuplicates = toPost.filter((r) => r.isDuplicate && !r.duplicateOf).length;
+  if (sameAsDraft.length > 0) postWarnings.push(t('cashBookDraftReview.warnings.duplicateOf', { count: sameAsDraft.length, numbers: namesOf(sameAsDraft.map((r) => r.duplicateOf)) }));
+  if (otherDuplicates > 0) postWarnings.push(t('cashBookDraftReview.warnings.duplicate', { count: otherDuplicates }));
+  if (ledgerCount > 0) postWarnings.push(t('cashBookDraftReview.warnings.ledgerDuplicate', { count: ledgerCount, refs: namesOf(rows.filter(awaitsLedgerAck).map((r) => r.duplicateRef)) }));
+  const similar = toPost.map(similarPostedOf).filter((ref): ref is string => ref !== null);
+  if (similar.length > 0) postWarnings.push(t('cashBookDraftReview.warnings.similarPosted', { count: similar.length, refs: namesOf(similar) }));
+  postWarnings.push(...unusualDates(toPost.map((r) => ({ label: t('reviewTable.columns.date'), value: r.rowDate, kind: 'event' }))));
   if (balance.checked && !balance.ok) postWarnings.push(t('cashBookDraftReview.warnings.balance', { amount: rupiah(balance.difference ?? 0) }));
   const cashLabel = draft.cashAccount ? `${draft.cashAccount.accountNumber} ${draft.cashAccount.name}` : '—';
 
@@ -329,15 +342,20 @@ export const CashBookDraftReview = () => {
             onChange={(e) => setHeader((h) => ({ ...h, title: e.target.value }))}
           />
         </Field>
-        <ComboField
-          label={t('cashBookDraftReview.page.cashAccount')}
-          value={header.cashAccountId ?? draft.cashAccountId}
-          onChange={(v) => v && setHeader((h) => ({ ...h, cashAccountId: v }))}
-          options={cashOptions}
-          placeholder={t('cashBookDraftReview.page.cashPlaceholder')}
-          searchPlaceholder={t('cashBookDraftReview.page.cashSearch')}
-          hint={draft.status === 'PartiallyPosted' ? t('cashBookDraftReview.page.cashLocked') : undefined}
-        />
+        {editable && draft.status === 'Draft' ? (
+          <ComboField
+            label={t('cashBookDraftReview.page.cashAccount')}
+            value={header.cashAccountId ?? draft.cashAccountId}
+            onChange={(v) => v && setHeader((h) => ({ ...h, cashAccountId: v }))}
+            options={cashOptions}
+            placeholder={t('cashBookDraftReview.page.cashPlaceholder')}
+            searchPlaceholder={t('cashBookDraftReview.page.cashSearch')}
+          />
+        ) : (
+          <Field label={t('cashBookDraftReview.page.cashAccount')} hint={draft.status === 'PartiallyPosted' ? t('cashBookDraftReview.page.cashLocked') : undefined}>
+            <Input value={cashLabel} disabled readOnly />
+          </Field>
+        )}
         <Field label={t('cashBookDraftReview.page.date')} hint={t('cashBookDraftReview.page.dateHint')}>
           {(c) => (
             <DateInput
@@ -392,7 +410,7 @@ export const CashBookDraftReview = () => {
       <section aria-label={t('cashBookDraftReview.summary.label')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label={t('cashBookDraftReview.summary.in')} icon={ArrowDownToLine} value={rupiahCompact(totals.masuk)} valueTitle={rupiah(totals.masuk)} hint={t('cashBookDraftReview.summary.notSkipped')} />
         <StatCard label={t('cashBookDraftReview.summary.out')} icon={ArrowUpFromLine} value={rupiahCompact(totals.keluar)} valueTitle={rupiah(totals.keluar)} hint={t('cashBookDraftReview.summary.notSkipped')} />
-        <StatCard label={t('cashBookDraftReview.summary.rows')} icon={ListChecks} value={formatNumber(totals.rowCount)} hint={t('cashBookDraftReview.summary.toPost', { count: totals.activeCount })} />
+        <StatCard label={t('cashBookDraftReview.summary.rows')} icon={ListChecks} value={formatNumber(totals.rowCount)} hint={[toPost.length > 0 && t('cashBookDraftReview.summary.toPost', { count: toPost.length }), postedCount > 0 && t('cashBookDraftReview.summary.posted', { count: postedCount })].filter(Boolean).join(' · ')} />
         <StatCard
           label={t('cashBookDraftReview.summary.review')}
           icon={AlertTriangle}
