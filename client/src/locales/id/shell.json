@@ -427,11 +427,8 @@
   },
   "attachmentUpload": {
     "failed": "Gagal mengupload file.",
-    "badType": "File \"{{name}}\" tidak didukung. Hanya JPG, PNG, WebP, PDF.",
-    "tooLarge": "File \"{{name}}\" terlalu besar. Maksimal {{size}}.",
-    "tooMany": "Maksimal {{max}} file sekaligus.",
     "uploading": "Mengupload...",
-    "dropzone": "Seret file atau klik untuk upload bukti transfer",
+    "dropzone": "Seret file ke sini atau klik untuk memilih",
     "hint": "JPG, PNG, PDF (maks {{size}}, maks {{max}} file)",
     "choose": "Pilih file lampiran",
     "dismiss": "Tutup pesan"

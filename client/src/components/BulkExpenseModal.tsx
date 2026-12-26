@@ -14,7 +14,7 @@ import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { RupiahField } from './purchase-cash/RupiahField';
-import { uploadAttachments, validateAttachmentFiles } from '../lib/attachments';
+import { pickAttachments, uploadAttachments } from '../lib/attachments';
 import type { PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { todayLocal } from '@/lib/date';
 import { toastJournalWarnings } from '@/lib/journalWarnings';
@@ -160,13 +160,9 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
 
   const handleFiles = (tempId: string, fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
-    const files = Array.from(fileList);
-    const err = validateAttachmentFiles(files);
-    if (err) {
-      toast.error(err.file ? `${err.file}: ${err.reason}` : err.reason);
-      return;
-    }
-    updateRow(tempId, { files });
+    const { accepted, problems } = pickAttachments(Array.from(fileList));
+    if (problems.length > 0) toast.error(problems.join(' '));
+    if (accepted.length > 0) updateRow(tempId, { files: accepted });
   };
 
   const isRowValid = (r: ExpenseRow): boolean => {

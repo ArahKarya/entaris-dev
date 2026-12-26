@@ -311,8 +311,6 @@
     "toastResubmitted": "Request updated and resubmitted for approval.",
     "toastPendingApproval": "Invoice sent for manager approval. It will be processed once approved.",
     "errorSave": "Could not save the invoice.",
-    "errorFileType": "{{name}}: file type not supported (JPG/PNG/WebP/PDF).",
-    "errorFileSize": "{{name}}: file is larger than 5 MB.",
     "title": "New purchase invoice",
     "description": "Draft • not saved yet",
     "footerTotal": "Total: {{amount}}",

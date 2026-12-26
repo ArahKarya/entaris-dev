@@ -8,7 +8,7 @@ import i18n from '@/i18n';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../lib/api', () => ({ default: { get, post } }));
-vi.mock('../lib/attachments', () => ({ uploadAttachments: vi.fn(), validateAttachmentFiles: () => null }));
+vi.mock('../lib/attachments', () => ({ uploadAttachments: vi.fn(), pickAttachments: (files: File[]) => ({ accepted: files, problems: [] }) }));
 vi.mock('sonner', () => ({ toast: { warning: vi.fn(), error: vi.fn() } }));
 
 // Native selects instead of the Radix/cmdk picker, labelled by their placeholder.

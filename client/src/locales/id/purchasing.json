@@ -311,8 +311,6 @@
     "toastResubmitted": "Pengajuan diperbarui & dikirim ulang untuk persetujuan.",
     "toastPendingApproval": "Invoice dikirim untuk persetujuan manajer. Akan diproses setelah disetujui.",
     "errorSave": "Gagal menyimpan invoice.",
-    "errorFileType": "{{name}}: tipe file tidak didukung (JPG/PNG/WebP/PDF).",
-    "errorFileSize": "{{name}}: ukuran melebihi 5 MB.",
     "title": "Invoice Pembelian Baru",
     "description": "Draft • belum disimpan",
     "footerTotal": "Total: {{amount}}",

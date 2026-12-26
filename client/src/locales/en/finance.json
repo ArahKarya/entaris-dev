@@ -109,11 +109,6 @@
     }
   },
   "attachmentPicker": {
-    "errors": {
-      "type": "\"{{name}}\" is not a JPG, PNG, WebP, or PDF.",
-      "size": "\"{{name}}\" is larger than 5 MB.",
-      "max": "Up to {{max}} attachments per request."
-    },
     "drop": "Drag receipts here or <pick>choose a file</pick>",
     "hint": "JPG, PNG, WebP, or PDF · max 5 MB per file",
     "hintRequired": "JPG, PNG, WebP, or PDF · max 5 MB per file · required for this type",

@@ -6,6 +6,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Plus, X, Paperclip, FileText, Image as ImageIcon } from 'lucide-react';
 import { formatRupiah, formatNumber, LOCALE } from '@/lib/format';
 import { todayLocal } from '@/lib/date';
+import { pickAttachments } from '@/lib/attachments';
 import { NumberInput } from '@/components/ui/number-input';
 import { Button } from '@/components/ui/button';
 import { DialogClose } from '@/components/ui/dialog';
@@ -35,8 +36,6 @@ import { useAccountRuleOptions } from './purchase/useAccountRuleOptions';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 const MAX_ATTACHMENTS = 5;
-const MAX_FILE_SIZE = 5 * 1024 * 1024;
-const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 
 interface PurchaseInvoiceModalProps {
   isOpen: boolean;
@@ -257,21 +256,9 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    const valid: File[] = [];
-    for (const f of files) {
-      if (!ALLOWED_MIME.includes(f.type)) {
-        setError(t('invoiceForm.errorFileType', { name: f.name }));
-        continue;
-      }
-      if (f.size > MAX_FILE_SIZE) {
-        setError(t('invoiceForm.errorFileSize', { name: f.name }));
-        continue;
-      }
-      valid.push(f);
-    }
-    const merged = [...stagedFiles, ...valid].slice(0, MAX_ATTACHMENTS);
-    setStagedFiles(merged);
+    const { accepted, problems } = pickAttachments(Array.from(e.target.files || []), MAX_ATTACHMENTS - stagedFiles.length);
+    if (problems.length > 0) setError(problems.join(' '));
+    setStagedFiles([...stagedFiles, ...accepted]);
     e.target.value = '';
   };
   const removeStagedFile = (idx: number) => setStagedFiles(stagedFiles.filter((_, i) => i !== idx));

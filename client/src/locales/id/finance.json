@@ -109,11 +109,6 @@
     }
   },
   "attachmentPicker": {
-    "errors": {
-      "type": "\"{{name}}\" bukan JPG, PNG, WebP, atau PDF.",
-      "size": "\"{{name}}\" lebih dari 5 MB.",
-      "max": "Maksimal {{max}} lampiran per pengajuan."
-    },
     "drop": "Tarik nota/kuitansi ke sini atau <pick>pilih file</pick>",
     "hint": "JPG, PNG, WebP, atau PDF · maks. 5 MB per file",
     "hintRequired": "JPG, PNG, WebP, atau PDF · maks. 5 MB per file · wajib untuk jenis ini",

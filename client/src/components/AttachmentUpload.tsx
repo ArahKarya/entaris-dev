@@ -4,6 +4,7 @@ import { Upload, Loader2, AlertCircle, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { cn } from '@/lib/utils';
+import { pickAttachments } from '@/lib/attachments';
 import { canEditAttachments } from '@/lib/attachmentRights';
 
 interface AttachmentUploadProps {
@@ -11,7 +12,6 @@ interface AttachmentUploadProps {
   referenceId: string;
 }
 
-const MAX_SIZE = 5 * 1024 * 1024; // 5MB
 const ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf';
 
 const AttachmentUpload: React.FC<AttachmentUploadProps> = ({ referenceType, referenceId }) => {
@@ -40,7 +40,6 @@ const AttachmentUpload: React.FC<AttachmentUploadProps> = ({ referenceType, refe
       if (referenceType === 'payment') {
         queryClient.invalidateQueries({ queryKey: ['invoice-related-attachments'] });
       }
-      setError('');
     },
     onError: (err: any) => {
       setError(err.response?.data?.error || t('attachmentUpload.failed'));
@@ -48,28 +47,10 @@ const AttachmentUpload: React.FC<AttachmentUploadProps> = ({ referenceType, refe
   });
 
   const validateAndUpload = useCallback((fileList: FileList | File[]) => {
-    const files = Array.from(fileList);
-    const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-
-    for (const file of files) {
-      if (!validTypes.includes(file.type)) {
-        setError(t('attachmentUpload.badType', { name: file.name }));
-        return;
-      }
-      if (file.size > MAX_SIZE) {
-        setError(t('attachmentUpload.tooLarge', { name: file.name, size: '5MB' }));
-        return;
-      }
-    }
-
-    if (files.length > 5) {
-      setError(t('attachmentUpload.tooMany', { max: 5 }));
-      return;
-    }
-
-    setError('');
-    mutation.mutate(files);
-  }, [mutation, t]);
+    const { accepted, problems } = pickAttachments(Array.from(fileList));
+    setError(problems.join(' '));
+    if (accepted.length > 0) mutation.mutate(accepted);
+  }, [mutation]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();

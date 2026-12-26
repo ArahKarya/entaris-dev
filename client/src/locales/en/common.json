@@ -342,9 +342,9 @@
     }
   },
   "attachments": {
-    "tooMany": "Up to {{max}} files per transaction.",
-    "badType": "File type not supported (JPG, PNG, WebP, PDF only).",
-    "tooLarge": "File is larger than {{size}}."
+    "badType": "{{names}} not attached: not a JPG, PNG, WebP or PDF.",
+    "tooLarge": "{{names}} not attached: larger than {{size}}.",
+    "noRoom": "{{names}} not attached: the maximum number of files is reached."
   },
   "validation": {
     "passwordMin": "Password must be at least {{min}} characters.",

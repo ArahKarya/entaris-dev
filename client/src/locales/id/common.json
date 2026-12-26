@@ -342,9 +342,9 @@
     }
   },
   "attachments": {
-    "tooMany": "Maksimal {{max}} file per transaksi.",
-    "badType": "Tipe file tidak didukung (JPG, PNG, WebP, PDF saja).",
-    "tooLarge": "Ukuran file melebihi {{size}}."
+    "badType": "{{names}} tidak dilampirkan: bukan JPG, PNG, WebP, atau PDF.",
+    "tooLarge": "{{names}} tidak dilampirkan: lebih dari {{size}}.",
+    "noRoom": "{{names}} tidak dilampirkan: jumlah file sudah maksimal."
   },
   "validation": {
     "passwordMin": "Kata sandi minimal {{min}} karakter.",
