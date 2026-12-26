@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-141 tool (read 49, write 68, critical 24)
+142 tool (read 49, write 69, critical 24)
 
 ## Tujuan
 
@@ -73,7 +73,7 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 - **Update parsial**: `gd_update`, `ga_asset_update`, `gi_item_update`, dan update master (`gam_*_update`) hanya mengubah field yang dikirim; field opsional dikosongkan lewat argumen `kosongkan`. `ga_bld_update`, `ga_eqp_update`, dan `ga_veh_update` menyimpan seluruh isian: field yang tidak dikirim menjadi kosong.
 - **Dua mode daftar**: `gd_list`, `gi_items`, `gi_movements`, `gmr_list` mengembalikan array biasa bila tidak ada `page`/`paginated=1`, dan `{data,total,page,limit}` bila ada. Filter lanjutan (`search`, `expiry`, `stockStatus`, `locationId`, tanggal, `sort`) hanya berlaku di mode berhalaman; mode lama punya filter lebih sedikit (mis. `q`, `expiringSoon`).
 - **`ADJUSTMENT` pada `gi_movement_create` hanya menambah** (qty harus > 0). Untuk menurunkan stok pakai `OUT` atau `gi_stock_set`.
-- **Stok tidak boleh minus** pada IN/OUT/TRANSFER ("Stok tidak mencukupi."), tetapi `gi_stock_set` boleh menghasilkan selisih negatif.
+- **Stok tidak boleh minus** pada IN/OUT/TRANSFER (ditolak dengan sisa stoknya), tetapi `gi_stock_set` boleh menghasilkan selisih negatif.
 - **Receive MR hanya saat APPROVED**; Pembatalan MR tidak mengembalikan stok yang telah diterima, dan MR yang sudah FULFILLED/PAID tidak bisa dibatalkan.
 - **Status RECEIVED tidak bisa diset manual** lewat `gmr_procurement_update`; harga satuan tidak bisa diubah setelah MR diposting (409 `GA_BILL_POSTED`).
 - **Hapus aset massal** membatalkan seluruh batch bila satu aset masih dirujuk (work order, dokumen, MR, data kendaraan, dst.) atau punya pajak/service log yang sudah diposting (409 `GA_BILL_POSTED`), atau pajak `PAID` yang dicatat manual di keuangan (409 `GA_TAX_PAID_MANUALLY`).
@@ -208,6 +208,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 - `ga_eqp_get` / `ga_eqp_update` (upsert).
 - `ga_eqp_add_calibration` mencatat sertifikat (lembaga, nomor, hasil PASS/FAIL/CONDITIONAL, mode ON_SITE/SHIPPED, `validUntil`) **dan** memperbarui `lastCalibratedAt` serta `nextCalibrationDue` (= `validUntil`) pada data equipment dalam satu transaksi. Yang menentukan adalah log dengan `tanggal` terbaru, bukan log yang terakhir dicatat. Hasil FAIL = **Gagal kalibrasi**: `nextCalibrationDue` kosong dan `ga_eqp_get` mengembalikan `lastCalibrationResult: FAIL` sampai ada kalibrasi baru.
+- `ga_eqp_update_calibration` memperbaiki log yang salah dicatat (hanya kolom yang dikirim), lalu menghitung ulang status dari log terbaru.
 - `ga_eqp_delete_calibration` menghapus log lalu mengembalikan status ke log terbaru yang tersisa. `ga_eqp_update` tidak menimpa log yang sama atau lebih baru dari `lastCalibratedAt` yang dikirim.
 - Tidak ada efek GL/stok. `workOrderId` dapat menautkan kalibrasi ke WO pemeliharaan.
 
@@ -249,6 +250,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | [`ga_eqp_delete_calibration`](#ga_eqp_delete_calibration) | critical | tidak | `DELETE /api/ga/equipment/assets/:id/calibration-logs/:lid` |
 | [`ga_eqp_get`](#ga_eqp_get) | read | - | `GET /api/ga/equipment/assets/:id` |
 | [`ga_eqp_update`](#ga_eqp_update) | write | tidak | `PUT /api/ga/equipment/assets/:id` |
+| [`ga_eqp_update_calibration`](#ga_eqp_update_calibration) | write | tidak | `PATCH /api/ga/equipment/assets/:id/calibration-logs/:lid` |
 | [`ga_veh_add_fuel_log`](#ga_veh_add_fuel_log) | write | tidak | `POST /api/ga/vehicle/assets/:id/fuel-logs` |
 | [`ga_veh_add_incident`](#ga_veh_add_incident) | write | tidak | `POST /api/ga/vehicle/assets/:id/incidents` |
 | [`ga_veh_add_inspection`](#ga_veh_add_inspection) | write | tidak | `POST /api/ga/vehicle/assets/:id/inspections` |
@@ -374,7 +376,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_asset_bulk_delete
 
-**Ringkasan:** Menghapus permanen maksimal 200 aset beserta foto (file di disk) dan QR-nya. Gagal bila ada aset yang masih dirujuk (work order, dokumen, MR, kendaraan, dsb). Tidak bisa dibatalkan.
+**Ringkasan:** Menghapus permanen maksimal 200 aset beserta foto (file di disk), QR, dan seluruh riwayatnya: jadwal dan work order pemeliharaan, data dan log kendaraan (servis, pajak, asuransi, BBM, inspeksi, insiden, ban, oli), data gedung dan kontrak sewa, serta data peralatan dan log kalibrasi. Dokumen, permintaan barang, dan aset tetap (keuangan) tetap ada tetapi tidak lagi terkait aset. Tidak bisa dibatalkan. Sebelum menghapus, sebutkan jumlah catatan yang ikut hilang (ga_asset_get, _count) dan tawarkan status RETIRED lewat ga_asset_update bila asetnya hanya berhenti dipakai.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -421,7 +423,6 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - 400: ids kosong / >200.
 - 409: GA_BILL_POSTED: aset punya pajak atau service log yang sudah diposting; batalkan dulu tagihannya di Tagihan EAM.
 - 409: GA_TAX_PAID_MANUALLY: aset punya pajak PAID yang dicatat manual di keuangan; ubah status asetnya saja.
-- 500: aset masih dirujuk data lain (batasan relasi).
 
 ### ga_asset_bulk_update
 
@@ -594,7 +595,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_asset_get
 
-**Ringkasan:** Detail satu aset EAM: kategori, cabang, cost center, QR, daftar foto, PIC, dan profil aset tetap (keuangan/penyusutan) bila ada.
+**Ringkasan:** Detail satu aset EAM: kategori, cabang, cost center, QR, daftar foto, PIC, dan profil aset tetap (keuangan/penyusutan) bila ada. _count berisi jumlah catatan terkait (dokumen, work order, pajak, log kendaraan, sewa, kalibrasi, dan lain-lain).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_assets` / `view`)
@@ -1444,6 +1445,71 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Teks konfirmasi:** Simpan data equipment aset {id}. Setujui?
 
+### ga_eqp_update_calibration
+
+**Ringkasan:** Memperbaiki log kalibrasi yang salah isi (tanggal, lembaga, nomor sertifikat, hasil, masa berlaku, biaya). Kirim hanya kolom yang berubah. Status dan jatuh tempo kalibrasi alat ikut mengikuti log terbaru.
+
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin (modul `ga_equipment` / `edit`)
+- **Handler:** `PATCH /api/ga/equipment/assets/:id/calibration-logs/:lid` (src/routes/ga/equipment.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID aset equipment (GaAsset.id). |
+| `lid` | path | `string` | ya | ID log kalibrasi (dari ga_eqp_calibration_logs). |
+| `tanggal` | body | `date` | tidak | Tanggal kalibrasi (YYYY-MM-DD, tanggal kalender yang benar, tidak boleh setelah hari ini). |
+| `lembaga` | body | `string` | tidak | Lembaga kalibrasi. |
+| `noSertifikat` | body | `string` | tidak | Nomor sertifikat. |
+| `mode` | body | `enum` | tidak | ON_SITE atau SHIPPED. |
+| `biaya` | body | `number` | tidak | Biaya (Rp). |
+| `hasil` | body | `enum` | tidak | PASS, FAIL, CONDITIONAL. |
+| `deviasi` | body | `string` | tidak |  |
+| `rangeTested` | body | `string` | tidak |  |
+| `validUntil` | body | `string` | tidak | Masa berlaku sertifikat (YYYY-MM-DD). |
+| `documentId` | body | `string` | tidak | ID dokumen sertifikat (opsional). |
+| `workOrderId` | body | `string` | tidak | ID WO terkait (opsional). |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["biaya"]`): `biaya`, `deviasi`, `rangeTested`, `documentId`, `workOrderId`
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "ga_eqp_update_calibration",
+  "args": {
+    "id": "<id>",
+    "lid": "<lid>"
+  }
+}
+```
+
+**Contoh hasil di level Standar (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Perbaiki log kalibrasi <lid> equipment <id>. Setujui?"
+}
+```
+
+**Isi hasil:** Log kalibrasi setelah diubah.
+
+**Efek pembukuan/stok:** Tidak ada efek GL/stok. GaEquipmentData dibuat bila belum ada; lastCalibratedAt dan nextCalibrationDue mengikuti log bertanggal terbaru.
+
+**Teks konfirmasi:** Perbaiki log kalibrasi {lid} equipment {id}. Setujui?
+
+**Error umum**
+
+- 404: log kalibrasi tidak ditemukan pada aset ini.
+
+**Tool terkait:** [`ga_eqp_calibration_logs`](#ga_eqp_calibration_logs), [`ga_eqp_add_calibration`](#ga_eqp_add_calibration), [`ga_eqp_delete_calibration`](#ga_eqp_delete_calibration)
+
 ### ga_veh_add_fuel_log
 
 **Ringkasan:** Mencatat satu pengisian BBM dan memajukan odometer terakhir bila lebih besar. Hanya data operasional; tidak membuat jurnal.
@@ -1798,7 +1864,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_add_tax
 
-**Ringkasan:** Mencatat data pajak/STNK/KIR kendaraan. Status IN_PROCESS (atau tagihan yang disetujui) membuat record masuk antrian Tagihan EAM untuk dibayar Keuangan; tidak ada jurnal di sini.
+**Ringkasan:** Mencatat data pajak/STNK/KIR kendaraan. Status IN_PROCESS (atau tagihan yang disetujui) membuat record masuk antrian Tagihan EAM untuk dibayar Keuangan; tidak ada jurnal di sini. Jenis dan tahun yang sama untuk kendaraan yang sama ditolak (409 GA_VEHICLE_TAX_DUPLICATE) sampai pengguna memastikan ini memang tagihan lain.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -1819,6 +1885,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `status` | body | `enum` | tidak | ACTIVE, EXPIRED, IN_PROCESS (default ACTIVE). |
 | `documentId` | body | `string` | tidak | ID dokumen legal terkait (opsional). |
 | `notes` | body | `string` | tidak | Catatan bebas. |
+| `confirmDuplicate` | body | `boolean` | tidak | true hanya setelah pengguna memastikan bahwa ini memang tagihan lain untuk jenis dan tahun yang sama. Jangan diisi sendiri. |
 
 **Contoh pemanggilan**
 
@@ -1850,6 +1917,10 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 **Efek pembukuan/stok:** Tidak ada jurnal GL. Record berstatus IN_PROCESS akan muncul di antrian Tagihan EAM (VEHICLE_TAX).
 
 **Teks konfirmasi:** Catat {type} tahun {periodYear} kendaraan {id}, jatuh tempo {dueDate}, nominal Rp {amount}. Setujui?
+
+**Error umum**
+
+- 409: GA_VEHICLE_TAX_DUPLICATE: jenis dan tahun yang sama sudah tercatat atau sudah diajukan; tanyakan ke pengguna, lalu kirim ulang dengan confirmDuplicate
 
 **Tool terkait:** [`ga_veh_create_tax_request`](#ga_veh_create_tax_request)
 
@@ -2274,7 +2345,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_create_tax_request
 
-**Ringkasan:** Mengajukan pembayaran pajak/STNK/KIR kendaraan (status SUBMITTED) untuk disetujui; belum masuk antrian Tagihan EAM sampai disetujui.
+**Ringkasan:** Mengajukan pembayaran pajak/STNK/KIR kendaraan (status SUBMITTED) untuk disetujui; belum masuk antrian Tagihan EAM sampai disetujui. Jenis dan tahun yang sama untuk kendaraan yang sama ditolak (409 GA_VEHICLE_TAX_DUPLICATE) sampai pengguna memastikan ini memang tagihan lain.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
@@ -2293,6 +2364,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `dueDate` | body | `date` | ya | Jatuh tempo. |
 | `deskripsi` | body | `string` | tidak |  |
 | `urgensi` | body | `enum` | tidak | LOW/MEDIUM/HIGH/URGENT. |
+| `confirmDuplicate` | body | `boolean` | tidak | true hanya setelah pengguna memastikan bahwa ini memang tagihan lain untuk jenis dan tahun yang sama. Jangan diisi sendiri. |
 
 **Contoh pemanggilan**
 
@@ -2324,11 +2396,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Teks konfirmasi:** Ajukan {type} tahun {periodYear} kendaraan {id}, jatuh tempo {dueDate}, estimasi Rp {estimatedAmount}. Setujui?
 
+**Error umum**
+
+- 409: GA_VEHICLE_TAX_DUPLICATE: jenis dan tahun yang sama sudah tercatat atau sudah diajukan; tanyakan ke pengguna, lalu kirim ulang dengan confirmDuplicate
+
 **Tool terkait:** [`ga_veh_approve_tax_request`](#ga_veh_approve_tax_request)
 
 ### ga_veh_delete_fuel_log
 
-**Ringkasan:** Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak GL).
+**Ringkasan:** Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya kembali ke bacaan tertinggi yang tersisa.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2420,7 +2496,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_delete_inspection
 
-**Ringkasan:** Menghapus satu inspeksi beserta seluruh foto fisiknya (file ikut terhapus).
+**Ringkasan:** Menghapus satu inspeksi beserta seluruh foto fisiknya (file ikut terhapus). Bila odometer terakhir kendaraan berasal dari inspeksi ini, nilainya kembali ke bacaan tertinggi yang tersisa.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2560,7 +2636,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_delete_oil_log
 
-**Ringkasan:** Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak GL).
+**Ringkasan:** Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya kembali ke bacaan tertinggi yang tersisa.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2606,7 +2682,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_delete_service
 
-**Ringkasan:** Menghapus permanen satu log servis yang belum diposting. Log yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM (eambill_cancel). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM.
+**Ringkasan:** Menghapus permanen satu log servis yang belum diposting. Log yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM (eambill_cancel). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM. Bila odometer terakhir kendaraan berasal dari log ini, nilainya kembali ke bacaan tertinggi yang tersisa.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2846,7 +2922,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_fleet_summary
 
-**Ringkasan:** Ringkasan armada: jumlah kendaraan, pajak/asuransi yang jatuh tempo atau segera jatuh tempo (30 hari), insiden terbuka, inspeksi belum pernah dilakukan, serta biaya servis dan BBM bulan berjalan.
+**Ringkasan:** Ringkasan armada: jumlah kendaraan, pajak/asuransi yang jatuh tempo atau segera jatuh tempo (30 hari), insiden terbuka, inspeksi terlambat atau jatuh tempo dalam 7 hari, inspeksi belum pernah dilakukan, serta biaya servis dan BBM bulan berjalan.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
@@ -3906,7 +3982,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_update_tax
 
-**Ringkasan:** Mengubah data pajak kendaraan. Record yang sudah terjurnal/berfaktur: jenis, tahun, nominal, tanggal bayar, dan status tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; catatan, jatuh tempo, dan dokumen tetap bisa. Pajak PAID yang dicatat manual di keuangan juga begitu (409 GA_TAX_PAID_MANUALLY, dikoreksi di keuangan). Status IN_PROCESS tidak bisa diubah (409). Status yang tidak dikirim tidak berubah.
+**Ringkasan:** Mengubah data pajak kendaraan. Record yang sudah terjurnal/berfaktur: jenis, tahun, nominal, tanggal bayar, dan status tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; catatan, jatuh tempo, dan dokumen tetap bisa. Pajak PAID yang dicatat manual di keuangan juga begitu (409 GA_TAX_PAID_MANUALLY, dikoreksi di keuangan). Status IN_PROCESS tidak bisa diubah (409). Status yang tidak dikirim tidak berubah. Jenis dan tahun yang sama untuk kendaraan yang sama ditolak (409 GA_VEHICLE_TAX_DUPLICATE) sampai pengguna memastikan ini memang tagihan lain.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -3928,6 +4004,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `status` | body | enum: `ACTIVE`, `EXPIRED`, `IN_PROCESS` | tidak | Filter status dokumen. |
 | `documentId` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
+| `confirmDuplicate` | body | `boolean` | tidak | true hanya setelah pengguna memastikan bahwa ini memang tagihan lain untuk jenis dan tahun yang sama. Jangan diisi sendiri. |
 
 **Bisa dikosongkan** (argumen `kosongkan`, mis. `["amount"]`): `amount`, `paidAt`, `documentId`, `notes`
 
@@ -3963,6 +4040,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 **Error umum**
 
 - 409: GA_BILL_POSTED (sudah terjurnal/berfaktur), GA_TAX_PAID_MANUALLY (PAID dan dicatat manual di keuangan), atau status masih IN_PROCESS di antrian Tagihan EAM
+- 409: GA_VEHICLE_TAX_DUPLICATE: jenis dan tahun yang sama sudah tercatat atau sudah diajukan; tanyakan ke pengguna, lalu kirim ulang dengan confirmDuplicate
 
 ### ga_veh_update_tire
 
@@ -5979,7 +6057,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 **Error umum**
 
 - 400: lokasi wajib sesuai tipe.
-- 500: "Stok tidak mencukupi." bila stok akan minus.
+- 400: stok di lokasi asal kurang; pesan menyebut sisa stoknya
+- 400: TRANSFER dengan lokasi asal dan tujuan yang sama
 
 **Tool terkait:** [`gi_stock_set`](#gi_stock_set), [`gi_movements`](#gi_movements)
 

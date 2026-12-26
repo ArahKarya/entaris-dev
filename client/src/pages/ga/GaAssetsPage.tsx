@@ -15,7 +15,6 @@ import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
 import {
-  ConfirmDialog,
   DataTable,
   DocumentLink,
   FilterBar,
@@ -31,6 +30,7 @@ import {
   ASSET_FILTER_KEYS,
   ASSET_STATUSES,
   CONDITION_OPTIONS,
+  NEW_ASSET_PARAM,
   apiErrorMessage,
   conditionMeta,
   toAssetListParams,
@@ -38,6 +38,7 @@ import {
 } from '@/components/ga/assets/asset-model';
 import { AssetThumb } from '@/components/ga/assets/asset-ui';
 import { AssetDetailSheet } from '@/components/ga/assets/AssetDetailSheet';
+import { DeleteAssetDialog } from '@/components/ga/assets/DeleteAssetDialog';
 import { AssetFormSheet } from '@/components/ga/assets/AssetFormSheet';
 import { useGaMaster } from '@/components/ga/assets/useGaMaster';
 import AssetDocumentsDrawer from './assets/AssetDocumentsDrawer';
@@ -57,13 +58,28 @@ export const GaAssetsPage = () => {
   const assetId = searchParams.get(ASSET_PARAM);
 
   const [lastOpened, setLastOpened] = useState<AssetRow | null>(null);
-  const [form, setForm] = useState<{ asset: AssetRow | null } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AssetRow | null>(null);
   const [qrTarget, setQrTarget] = useState<AssetRow | null>(null);
   const [docTarget, setDocTarget] = useState<AssetRow | null>(null);
 
   const canEdit = can('ga_assets', 'edit');
   const canViewDocs = can('ga_documents', 'view');
+
+  // ?new=1 comes from the add button of Kendaraan, Gedung and Peralatan (14.112).
+  const [form, setForm] = useState<{ asset: AssetRow | null } | null>(
+    canEdit && searchParams.has(NEW_ASSET_PARAM) ? { asset: null } : null,
+  );
+  const closeForm = () => {
+    setForm(null);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete(NEW_ASSET_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  };
 
   const setAssetParam = useCallback(
     (id: string | null) =>
@@ -333,7 +349,7 @@ export const GaAssetsPage = () => {
         onDelete={canEdit ? (a) => setDeleteTarget(a) : undefined}
       />
 
-      {form && <AssetFormSheet key={form.asset?.id ?? 'new'} asset={form.asset} onClose={() => setForm(null)} />}
+      {form && <AssetFormSheet key={form.asset?.id ?? 'new'} asset={form.asset} onClose={closeForm} />}
 
       <GaAssetQRModal isOpen={qrTarget !== null} onClose={() => setQrTarget(null)} asset={qrTarget} />
 
@@ -346,17 +362,12 @@ export const GaAssetsPage = () => {
         />
       )}
 
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
-        tone="danger"
-        title={t('assets.page.deleteTitle')}
-        description={t('assets.page.deleteDescription', { code: deleteTarget?.code ?? '', name: deleteTarget?.name ?? '' })}
-        confirmLabel={t('shared.confirmDelete')}
+      <DeleteAssetDialog
+        asset={deleteTarget}
         loading={deleteMutation.isPending}
-        onConfirm={async () => {
-          if (!deleteTarget) return;
-          await deleteMutation.mutateAsync(deleteTarget.id);
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={async (id) => {
+          await deleteMutation.mutateAsync(id);
           setDeleteTarget(null);
         }}
       />

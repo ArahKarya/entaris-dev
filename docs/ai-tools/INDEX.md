@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **554** tool (read 256 · write 173 · critical 125); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md). Pekerjaan dari awal sampai akhir: [PROSEDUR.md](PROSEDUR.md).
+Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md). Pekerjaan dari awal sampai akhir: [PROSEDUR.md](PROSEDUR.md).
 
 ## Toolset
 
@@ -14,7 +14,7 @@ Total **554** tool (read 256 · write 173 · critical 125); semuanya aktif secar
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
 | [Akuntansi](akuntansi.md) | 46 | 20 | 6 | 20 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
 | [Kas & Bank](kas-bank.md) | 44 | 18 | 16 | 10 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
-| [Aset & Umum (EAM)](aset-umum.md) | 141 | 49 | 68 | 24 | Aset, kendaraan, gedung, equipment, maintenance, dokumen legal, inventaris umum, MR. |
+| [Aset & Umum (EAM)](aset-umum.md) | 142 | 49 | 69 | 24 | Aset, kendaraan, gedung, equipment, maintenance, dokumen legal, inventaris umum, MR. |
 | [Pengajuan Pembayaran](pengajuan-pembayaran.md) | 33 | 10 | 11 | 12 | Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM. |
 | [Persetujuan](persetujuan.md) | 15 | 6 | 3 | 6 | Antrian approval, keputusan setuju/tolak/revisi, aturan approval. |
 | [Laporan](laporan.md) | 15 | 15 | 0 | 0 | Laporan keuangan, operasional dan pembelian. |
@@ -147,6 +147,7 @@ Total **554** tool (read 256 · write 173 · critical 125); semuanya aktif secar
 | [`ga_eqp_delete_calibration`](aset-umum.md#ga_eqp_delete_calibration) | aset-umum | critical | tidak | Admin | `DELETE /api/ga/equipment/assets/:id/calibration-logs/:lid` |
 | [`ga_eqp_get`](aset-umum.md#ga_eqp_get) | aset-umum | read | - | Admin | `GET /api/ga/equipment/assets/:id` |
 | [`ga_eqp_update`](aset-umum.md#ga_eqp_update) | aset-umum | write | tidak | Admin | `PUT /api/ga/equipment/assets/:id` |
+| [`ga_eqp_update_calibration`](aset-umum.md#ga_eqp_update_calibration) | aset-umum | write | tidak | Admin | `PATCH /api/ga/equipment/assets/:id/calibration-logs/:lid` |
 | [`ga_veh_add_fuel_log`](aset-umum.md#ga_veh_add_fuel_log) | aset-umum | write | tidak | Admin | `POST /api/ga/vehicle/assets/:id/fuel-logs` |
 | [`ga_veh_add_incident`](aset-umum.md#ga_veh_add_incident) | aset-umum | write | tidak | Admin | `POST /api/ga/vehicle/assets/:id/incidents` |
 | [`ga_veh_add_inspection`](aset-umum.md#ga_veh_add_inspection) | aset-umum | write | tidak | Admin | `POST /api/ga/vehicle/assets/:id/inspections` |

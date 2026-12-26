@@ -68,6 +68,9 @@ const addLog = async (w: World, tanggal: string, validUntil: string, hasil = 'PA
 const save = (w: World, body: Record<string, unknown>) => callRoute(equipmentRouter, 'put', '/assets/:id', { ...w.user, params: { id: w.id }, body });
 const removeLog = (w: World, lid: string) => callRoute(equipmentRouter, 'delete', `${LOG}/:lid`, { ...w.user, params: { id: w.id, lid } });
 
+const editLog = (w: World, lid: string, body: Record<string, unknown>) =>
+  callRoute(equipmentRouter, 'patch', `${LOG}/:lid`, { ...w.user, params: { id: w.id, lid }, body });
+
 type Row = { lastCalibratedAt: unknown; nextCalibrationDue: unknown; lastCalibrationResult?: unknown } | null;
 const day = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : null);
 const summary = (row: Row) => row && [day(row.lastCalibratedAt), day(row.nextCalibrationDue), row.lastCalibrationResult];
@@ -82,6 +85,21 @@ d('calibration status of an equipment asset', () => {
       expect(await shown(w)).toEqual(['2026-06-01', '2027-06-01', 'PASS']);
       const stored = await w.tx.gaEquipmentData.findUniqueOrThrow({ where: { assetId: w.id } });
       expect([day(stored.lastCalibratedAt), day(stored.nextCalibrationDue)]).toEqual(['2026-06-01', '2027-06-01']);
+    });
+  }, 60_000);
+
+  it('follows a corrected log, and keeps the columns that were not sent (14.69)', async () => {
+    await inWorld(async (w) => {
+      await addLog(w, '2025-06-01', '2026-06-01');
+      const lid = ((await addLog(w, '2026-09-01', '2030-09-01')).body as { id: string }).id;
+      await w.tx.gaCalibrationLog.update({ where: { id: lid }, data: { mode: 'SHIPPED' } });
+      expect((await editLog(w, lid, { validUntil: '2027-09-01', hasil: 'CONDITIONAL' })).status).toBe(200);
+      expect(await shown(w)).toEqual(['2026-09-01', '2027-09-01', 'CONDITIONAL']);
+      expect(await w.tx.gaCalibrationLog.findUnique({ where: { id: lid } })).toMatchObject({ mode: 'SHIPPED', lembaga: 'Metrologi' });
+      // The date was wrong: the older certificate is the newest one now.
+      await editLog(w, lid, { tanggal: '2024-09-01' });
+      expect(await shown(w)).toEqual(['2025-06-01', '2026-06-01', 'PASS']);
+      expect((await editLog(w, 'tidak-ada', { hasil: 'PASS' })).status).toBe(404);
     });
   }, 60_000);
 

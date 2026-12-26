@@ -6,7 +6,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueries, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { ClipboardCheck, Plus, QrCode, Save, ScanLine } from 'lucide-react';
+import { ClipboardCheck, Pencil, Plus, QrCode, Save, ScanLine, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { can } from '@/lib/permissions';
@@ -14,7 +14,7 @@ import { formatDate, formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { DataTable, DateInput, EmptyState, Field, PageHeader, StatusBadge, withValidDates } from '@/components/shared';
+import { ConfirmDialog, DataTable, DateInput, EmptyState, Field, PageHeader, RowActions, StatusBadge, withValidDates } from '@/components/shared';
 import { AssetPhotoSection } from '@/components/AssetPhotoSection';
 import GaAssetQRModal from '@/components/GaAssetQRModal';
 import { FormNumberInput } from '@/components/ui/number-input';
@@ -30,6 +30,7 @@ import {
   type CalibrationStatus,
 } from '@/components/ga/assets/asset-model';
 import { DueMarker, Section, TableSection } from '@/components/ga/assets/asset-ui';
+import { AddAssetLink } from '@/components/ga/assets/AddAssetLink';
 import { AssetPickerList } from '@/components/ga/assets/AssetPickerList';
 import { OptionSelect } from '@/components/ga/assets/OptionSelect';
 import { CalibrationFormSheet, type CalibrationLog } from '@/components/ga/assets/CalibrationFormSheet';
@@ -90,7 +91,8 @@ export const GaEquipmentPage = () => {
   const canEdit = can('ga_equipment', 'edit');
   const canEditAssets = can('ga_assets', 'edit');
   const detailRef = useRef<HTMLDivElement>(null);
-  const [showCalSheet, setShowCalSheet] = useState(false);
+  const [calSheet, setCalSheet] = useState<{ log?: CalibrationLog } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CalibrationLog | null>(null);
   const [showQr, setShowQr] = useState(false);
 
   const assetsQuery = useQuery({
@@ -132,6 +134,19 @@ export const GaEquipmentPage = () => {
       return (res.data?.data ?? res.data ?? []) as CalibrationLog[];
     },
     enabled: !!selectedId,
+  });
+
+  const refreshCalibration = () => {
+    queryClient.invalidateQueries({ queryKey: ['ga-calibration', selectedId] });
+    queryClient.invalidateQueries({ queryKey: equipKey(selectedId) });
+  };
+  const deleteLog = useMutation({
+    mutationFn: (lid: string) => api.delete(`/ga/equipment/assets/${selectedId}/calibration-logs/${lid}`),
+    onSuccess: () => {
+      toast.success(t('equipment.logDeleted'));
+      refreshCalibration();
+    },
+    onError: (e) => toast.error(apiErrorMessage(e, t('equipment.logDeleteFailed'))),
   });
 
   const onSelect = (a: AssetRow) => {
@@ -195,8 +210,22 @@ export const GaEquipmentPage = () => {
         meta: { align: 'right' },
         cell: ({ row }) => (row.original.biaya != null ? formatRupiah(row.original.biaya, { symbol: false }) : '—'),
       },
+      {
+        id: 'actions',
+        header: () => <span className="sr-only">{t('shared.actions')}</span>,
+        meta: { align: 'right', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
+        cell: ({ row }) => (
+          <RowActions
+            label={t('equipment.logActionsFor', { date: formatDate(row.original.tanggal) })}
+            actions={[
+              { label: t('shared.edit'), icon: Pencil, hidden: !canEdit, onSelect: () => setCalSheet({ log: row.original }) },
+              { label: t('shared.delete'), icon: Trash2, tone: 'danger', hidden: !canEdit, onSelect: () => setDeleteTarget(row.original) },
+            ]}
+          />
+        ),
+      },
     ],
-    [t],
+    [canEdit, t],
   );
 
   const equip = equipQuery.data;
@@ -207,6 +236,7 @@ export const GaEquipmentPage = () => {
       <PageHeader
         title={t('equipment.title')}
         description={t('equipment.description')}
+        actions={<AddAssetLink kind="equipment" />}
       />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
@@ -278,7 +308,7 @@ export const GaEquipmentPage = () => {
                 icon={<ClipboardCheck />}
                 actions={
                   canEdit && (
-                    <Button size="sm" onClick={() => setShowCalSheet(true)}>
+                    <Button size="sm" onClick={() => setCalSheet({})}>
                       <Plus aria-hidden />
                       {t('equipment.addLog')}
                     </Button>
@@ -308,18 +338,29 @@ export const GaEquipmentPage = () => {
         </div>
       </div>
 
-      {showCalSheet && selectedId && (
+      {calSheet && selectedId && (
         <CalibrationFormSheet
           assetId={selectedId}
+          log={calSheet.log}
           defaultLembaga={equip?.defaultCalibrator}
-          onClose={() => setShowCalSheet(false)}
+          onClose={() => setCalSheet(null)}
           onSaved={() => {
-            setShowCalSheet(false);
-            queryClient.invalidateQueries({ queryKey: ['ga-calibration', selectedId] });
-            queryClient.invalidateQueries({ queryKey: equipKey(selectedId) });
+            setCalSheet(null);
+            refreshCalibration();
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        tone="danger"
+        title={t('equipment.deleteTitle')}
+        description={t('equipment.deleteDescription', { date: formatDate(deleteTarget?.tanggal), cert: deleteTarget?.noSertifikat ?? '' })}
+        confirmLabel={t('shared.confirmDelete')}
+        loading={deleteLog.isPending}
+        onConfirm={() => (deleteTarget ? deleteLog.mutateAsync(deleteTarget.id) : undefined)}
+      />
 
       <GaAssetQRModal isOpen={showQr} onClose={() => setShowQr(false)} asset={assetDetail.data ?? null} />
     </div>
