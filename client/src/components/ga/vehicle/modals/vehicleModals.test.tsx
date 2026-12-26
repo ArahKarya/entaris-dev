@@ -58,6 +58,7 @@ describe('tax with a scan', { timeout: 20_000 }, () => {
     await screen.findByText('stnk.pdf');
     click('Simpan');
     await waitFor(() => expect(error).toHaveBeenCalledWith(expect.stringContaining('File ditolak.')));
+    fireEvent.click(document.body); // the person looks at the message first
     click('Simpan');
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     const created = post.mock.calls.map(([url]) => url).filter((url: string) => !url.endsWith('/versions'));

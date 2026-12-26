@@ -28,7 +28,7 @@ vi.mock('../../../lib/api', () => ({
 vi.mock('../../fixed-assets/AccountPicker', () => ({
   AccountPicker: ({ label, accounts, onChange }: { label: string; accounts: { id: string; accountNumber: string }[]; onChange: (id: string) => void }) => (
     <ul aria-label={label}>
-      {accounts.map((a) => <li key={a.accountNumber} onClick={() => onChange(a.id)}>{a.accountNumber}</li>)}
+      {accounts.map((a) => <li key={a.accountNumber}><button type="button" onClick={() => onChange(a.id)}>{a.accountNumber}</button></li>)}
     </ul>
   ),
 }));

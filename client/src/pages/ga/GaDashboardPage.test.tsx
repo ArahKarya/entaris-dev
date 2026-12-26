@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router-dom';
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get } }));
 vi.mock('../../lib/api', () => ({ default: { get } }));
-vi.mock('@/lib/permissions', () => ({ can: () => true, cap: () => true }));
+vi.mock('@/lib/permissions', () => ({ can: () => true, cap: () => true, getStoredUser: () => null }));
 
 import { GaDashboardPage } from './GaDashboardPage';
 

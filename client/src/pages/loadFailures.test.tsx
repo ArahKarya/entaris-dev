@@ -10,7 +10,7 @@ import { ThemeProvider } from '@/contexts/ThemeContext';
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 vi.mock('@/lib/permissions', () => ({
-  can: () => true, cap: () => true, isSuperAdmin: () => true, getStoredUser: () => ({ id: 'u1', username: 'uji', role: 'Admin' }),
+  can: () => true, cap: () => true, canImport: () => true, isSuperAdmin: () => true, getStoredUser: () => ({ id: 'u1', username: 'uji', role: 'Admin' }),
 }));
 
 const failWith = (status: number) => get.mockImplementation(() => Promise.reject({ response: { status, data: { error: 'Uji' } } }));
