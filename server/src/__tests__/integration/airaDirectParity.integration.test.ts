@@ -24,7 +24,7 @@ import { AIRA_TIERS } from '../../mcp/constants';
 import { queueApproval } from '../../services/approvalGate';
 import { submitPurchaseOrderInTx } from '../../services/purchaseOrderSubmit';
 import { AIRA_SWITCHES } from '../../services/airaSwitches';
-import { DOCUMENT_APPROVAL_ONLY, GUARD_PROBES, NOW_DIRECT_ON_STANDARD, PARITY_TOOLS, decisionBefore, type GuardWorld, type ParityKind, type ParitySetting } from '../helpers/airaParityMatrix';
+import { DOCUMENT_APPROVAL_ONLY, GUARD_PROBES, NOW_DIRECT_ON_STANDARD, PARITY_TOOLS, SUPER_ADMIN_ONLY, decisionBefore, type GuardWorld, type ParityKind, type ParitySetting } from '../helpers/airaParityMatrix';
 import { McpHarness, airaAccountant, airaAdmin, answerOf, inRollback, mcpToken, type McpAnswer, type McpToken, type Person } from '../helpers/mcpHarness';
 import { createPaymentFlowWorld, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { piServiceLine } from '../helpers/purchaseFlowFixture';
@@ -123,7 +123,8 @@ d.each([
               const nowDirect = NOW_DIRECT_ON_STANDARD.has(name) && airaTier === 'standard' && !groupFloor && setting === null;
               // people[1] is the Accountant: no approval.bypass.
               const ownApproval = DOCUMENT_APPROVAL_ONLY.has(name) && person === people[1] && airaTier !== 'read' && !groupFloor;
-              const want = nowDirect || ownApproval ? 'execute' : decisionBefore(kind, airaTier, groupFloor, setting);
+              const importRefused = SUPER_ADMIN_ONLY.has(name) && person === people[1];
+              const want = importRefused ? 'deny' : nowDirect || ownApproval ? 'execute' : decisionBefore(kind, airaTier, groupFloor, setting);
               checked += 1;
               if (got.decision !== want || got.keyRequired || got.heldBy) wrong.push(`${name} ${airaTier} group=${groupFloor} setting=${setting} ${person.role}: ${JSON.stringify(got)}, was ${want}`);
             }

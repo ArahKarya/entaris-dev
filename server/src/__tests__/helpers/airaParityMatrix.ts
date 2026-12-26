@@ -100,6 +100,9 @@ export const DOCUMENT_APPROVAL_ONLY: ReadonlySet<string> = new Set(names(`
   pi_create pi_revise_price pret_create prod_draft_post prod_run_update si_close_remainder sret_create
 `));
 
+/** Imports are for a super-admin role only (owner decision, UI/UX 30): refused for anybody else on every level. */
+export const SUPER_ADMIN_ONLY: ReadonlySet<string> = new Set(['fa_import']);
+
 export interface GuardWorld { tx: Tx; admin: Person; token: McpToken; journal: () => Record<string, unknown> }
 
 interface GuardCall { tool: string; args: Record<string, unknown>; /** Sent from a group chat, where level Langsung counts as Standar. */ group?: boolean; /** Sent twice in one request. */ twice?: boolean }

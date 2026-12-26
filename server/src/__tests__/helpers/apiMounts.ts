@@ -1,11 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { RequestHandler, Router } from 'express';
-import { requireAnyPerm, requirePerm, requireWrite } from '../../middleware/auth';
+import { requireAnyPerm, requireImportRight, requirePerm, requireWrite } from '../../middleware/auth';
+import { stockOpnameGate } from '../../routes/stockOpnameGate';
 import type { ApiMount } from './mcpHarness';
 
 const SRC = path.resolve(__dirname, '../..');
 const GATES: Readonly<Record<string, (module: string) => RequestHandler>> = { requirePerm, requireWrite };
+/** Gates that index.ts mounts by name, without a module. */
+const NAMED_GATES: Readonly<Record<string, RequestHandler>> = { requireImportRight: requireImportRight as RequestHandler, stockOpnameGate: stockOpnameGate as RequestHandler };
 const open: RequestHandler = (_req, _res, next) => next();
 
 /** The one mount whose gate index.ts writes out in place. */
@@ -22,13 +25,13 @@ export async function apiMountsOfIndex(): Promise<ApiMount[]> {
   const guarded = source.slice(source.indexOf("app.use('/api', authMiddleware)"));
   const mounts: ApiMount[] = [];
   for (const [, at, rest] of guarded.matchAll(/^\s*app\.use\(\s*'\/api(\/[^']+)',([\s\S]*?)\);/gm)) {
-    const [, gate, module, router] = /^\s*(?:(\w+)\('(\w+)'\),\s*)?(\w+)\s*$/.exec(rest) ?? [];
+    const [, gate, module, named, router] = /^\s*(?:(\w+)\('(\w+)'\),\s*|(\w+),\s*)?(\w+)\s*$/.exec(rest) ?? [];
     const name = router ?? (at === '/dashboard' ? 'dashboardRoutes' : '');
     const file = files.get(name);
-    if (!file || (gate && !GATES[gate])) throw new Error(`apiMounts: cannot read the mount of /api${at}`);
+    if (!file || (gate && !GATES[gate]) || (named && !NAMED_GATES[named])) throw new Error(`apiMounts: cannot read the mount of /api${at}`);
     const base = path.join(SRC, file); // named in full: tsx does not resolve a directory (scripts/mcp-load.ts)
     const { default: loaded } = (await import(existsSync(`${base}.ts`) ? `${base}.ts` : path.join(base, 'index.ts'))) as { default: Router };
-    mounts.push([at, gate ? GATES[gate](module) : router ? open : dashboardGate, loaded]);
+    mounts.push([at, gate ? GATES[gate](module) : named ? NAMED_GATES[named] : router ? open : dashboardGate, loaded]);
   }
   return mounts;
 }

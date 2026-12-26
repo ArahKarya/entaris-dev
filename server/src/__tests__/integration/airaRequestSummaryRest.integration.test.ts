@@ -197,7 +197,7 @@ d('Deposits, guarantees and assets', () => {
     const bought = { name: 'IT-13A1b mesin', description: CLAIM, category: 'IT-13A1b', acquisitionDate: day('02-01'), acquisitionCost: 700_000, usefulLifeMonths: 7, assetAccountId: w.registers.fixedAsset.id, depreciationAccountId: w.registers.depreciationExpense.id, accumulatedDepAccountId: w.registers.accumulated.id };
     const source = { acquisitionSource: 'NEW_JOURNAL', counterAccountId: w.accounts.cash.id };
     await posts(c, await ask(c, 'fa_create', { ...bought, ...source }));
-    const file = await ask(c, 'fa_import', { ...source, assets: [{ ...bought, name: 'IT-13A1b a' }, { ...bought, name: 'IT-13A1b b', description: undefined, acquisitionCost: 210_000 }] });
+    const file = await ask(await asAdmin(c, 'standard'), 'fa_import', { ...source, assets: [{ ...bought, name: 'IT-13A1b a' }, { ...bought, name: 'IT-13A1b b', description: undefined, acquisitionCost: 210_000 }] });
     expect(file.summary.baris).toMatchObject([{ jumlah: '700000.00' }, { jumlah: '210000.00', teks: 'IT-13A1b b · IT-13A1b · 7 bulan' }]);
     await posts(c, file);
     const registered = await c.tx.fixedAsset.findFirstOrThrow({ where: { name: bought.name } });
