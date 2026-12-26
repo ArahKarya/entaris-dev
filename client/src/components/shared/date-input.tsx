@@ -14,6 +14,11 @@ type DateInputProps = {
   required?: boolean;
   min?: string;
   max?: string;
+  /**
+   * Called with the text when it is not a date (and when it changes while it is not), and with null once it is one.
+   * For a list that can take the field off the screen; see useUnreadableRows.
+   */
+  onInvalid?: (text: string | null) => void;
   'aria-label'?: string;
   /** Set by Field so the hint and error are announced with the text input. */
   'aria-describedby'?: string;
@@ -67,6 +72,7 @@ export function DateInput({
   required,
   min,
   max,
+  onInvalid,
   'aria-label': ariaLabel,
   'aria-describedby': ariaDescribedBy,
   'aria-invalid': ariaInvalid,
@@ -89,6 +95,16 @@ export function DateInput({
   const showInvalid = invalid && (left || display.length === DISPLAY_LENGTH);
   const messageId = useId();
   const textRef = useRef<HTMLInputElement>(null);
+
+  const report = useRef(onInvalid);
+  const reported = useRef(false);
+  useEffect(() => {
+    report.current = onInvalid;
+  });
+  useEffect(() => {
+    if (invalid || reported.current) report.current?.(invalid ? display : null);
+    reported.current = invalid;
+  }, [invalid, display]);
 
   useEffect(() => {
     const form = textRef.current?.form;

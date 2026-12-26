@@ -127,7 +127,8 @@ export const CashBookDraftReview = () => {
     [draft, edits, advanceId, labelOf],
   );
   const { unreadable, report: onUnreadable } = useUnreadableRows();
-  const held = useHeldRows(unreadable, String(onlyReview));
+  const { unreadable: invalidDates, report: onInvalidDate } = useUnreadableRows<string>();
+  const held = useHeldRows({ ...unreadable, ...invalidDates }, String(onlyReview));
   const visible = useMemo(
     () => (onlyReview ? rows.filter((r) => !isRowLocked(r) && (held.has(r.id) || (r.needsReview && !r.skip))) : rows),
     [rows, onlyReview, held],
@@ -456,6 +457,7 @@ export const CashBookDraftReview = () => {
         onEdit={onEdit}
         unreadable={unreadable}
         onUnreadable={onUnreadable}
+        onInvalidDate={onInvalidDate}
         ledgerAck={ledgerAck}
         advances={advances}
         attachments={attachments}

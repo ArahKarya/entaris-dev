@@ -148,10 +148,58 @@ describe('CashBookDraftReview: an amount that cannot be read (2)', { timeout: 20
     expect(await amount()).toHaveValue('1,500');
   });
 
+  it('an amount emptied key by key goes back to what it was, not to its first digit', async () => {
+    renderPage(draft('Draft', [row({ txnType: 'biaya', amount: 48_000 })]));
+    const input = await amount();
+    const backspace = (value: string) => fireEvent.input(input, { target: { value }, inputType: 'deleteContentBackward' });
+    input.focus();
+    for (const text of ['4.800', '480', '48', '4', '']) backspace(text);
+    expect(input).toHaveValue('');
+    fireEvent.blur(input);
+    expect(input).toHaveValue('48.000');
+    fireEvent.click(screen.getByRole('button', { name: /^Simpan/ }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/cash-book-drafts/d-1/rows', { rows: [{ id: 'r1', amount: 48_000 }] }));
+  });
+
+  it('a typed 0 goes back to the amount before it, also after text that could not be read', async () => {
+    renderPage(draft('Draft', [row({ txnType: 'biaya', amount: 48_000 })]));
+    const input = await amount();
+    const type = (value: string) => fireEvent.change(input, { target: { value } });
+    type('5');
+    type('5,5,5');
+    fireEvent.blur(input);
+    expect(input).toHaveValue('5,5,5');
+    type('0');
+    fireEvent.blur(input);
+    expect(input).toHaveValue('48.000');
+    type('50000');
+    fireEvent.blur(input);
+    expect(input).toHaveValue('50.000');
+  });
+
   it('stays on the screen under "only rows to review"', async () => {
     renderPage(draft('Draft', [row({ needsReview: false })]));
     fireEvent.change(await amount(), { target: { value: '1,500' } });
     fireEvent.click(screen.getByRole('switch'));
     expect(await amount()).toHaveValue('1,500');
+  });
+});
+
+describe('CashBookDraftReview: a row date that is not a date (9)', { timeout: 20_000 }, () => {
+  it('stays on the screen under "only rows to review", so it still stops the post', async () => {
+    renderPage(draft('Draft', [row({ needsReview: false }), row({ id: 'r2', idx: 2, needsReview: false })]));
+    const date = () => screen.findByLabelText('Tanggal baris 1');
+    fireEvent.change(await date(), { target: { value: '31/11/2026' } });
+    fireEvent.click(screen.getByRole('switch'));
+    expect(await date()).toHaveValue('31/11/2026');
+    expect(screen.queryByLabelText('Tanggal baris 2')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Posting/ }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(await date()).toHaveFocus();
+
+    fireEvent.change(await date(), { target: { value: '30/11/2026' } });
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(screen.getByRole('switch'));
+    expect(screen.queryByLabelText('Tanggal baris 1')).not.toBeInTheDocument();
   });
 });

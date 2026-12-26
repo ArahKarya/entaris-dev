@@ -4,16 +4,16 @@ import type { UnreadableNumber } from '@/components/ui/number-input';
 export type UnreadableRows = Readonly<Record<string, UnreadableNumber>>;
 
 /**
- * The number fields of a list whose text cannot be read, by row. A list that takes rows off the screen (search,
+ * The number fields (or, with T = string, the date fields) of a list whose text cannot be read, by row. A list that takes rows off the screen (search,
  * filter, reload) keeps this in the form: the form itself has only '' or the old number, and the save stop of the
  * field goes away with the field.
  */
-export function useUnreadableRows() {
-  const [unreadable, setUnreadable] = useState<UnreadableRows>({});
-  /** For `onUnreadable` of the field. */
-  const report = useCallback((rowId: string, number: UnreadableNumber | null) => {
+export function useUnreadableRows<T = UnreadableNumber>() {
+  const [unreadable, setUnreadable] = useState<Readonly<Record<string, T>>>({});
+  /** For `onUnreadable` of a number field, `onInvalid` of a date field. */
+  const report = useCallback((rowId: string, text: T | null) => {
     setUnreadable((prev) => {
-      if (number) return { ...prev, [rowId]: number };
+      if (text) return { ...prev, [rowId]: text };
       if (!(rowId in prev)) return prev;
       const { [rowId]: _readable, ...rest } = prev;
       return rest;
@@ -29,7 +29,7 @@ const NONE: ReadonlySet<string> = new Set();
  * Rows a filter must not hide: those with unreadable text. A row stays until the filter changes again, so it does not
  * leave while its number is being corrected.
  */
-export function useHeldRows(unreadable: UnreadableRows, filter: string): ReadonlySet<string> {
+export function useHeldRows(unreadable: Readonly<Record<string, unknown>>, filter: string): ReadonlySet<string> {
   const [held, setHeld] = useState({ filter, ids: NONE });
   const kept = held.filter === filter ? held.ids : NONE;
   const added = Object.keys(unreadable).filter((id) => !kept.has(id));

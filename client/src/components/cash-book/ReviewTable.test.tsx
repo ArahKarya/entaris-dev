@@ -30,6 +30,7 @@ function renderTable(rows: DraftRow[], ledgerAck: LedgerAckProps, editable = tru
         onEdit={vi.fn()}
         unreadable={{}}
         onUnreadable={vi.fn()}
+        onInvalidDate={vi.fn()}
         ledgerAck={ledgerAck}
         advances={{ inDraft: new Map(), onAssign: null }}
         attachments={attachments}
