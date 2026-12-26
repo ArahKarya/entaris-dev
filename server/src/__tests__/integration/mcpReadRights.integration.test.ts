@@ -199,7 +199,7 @@ d('Read rights through AIRA', () => {
       const requests: PdfKind[] = ['payment_request', 'payment_request_settlement'];
       expect(await linked(await mcpToken(await builtIn(tx, 'Admin')))).toEqual([...kinds].sort());
       expect(await linked(await mcpToken(await builtIn(tx, 'Accountant')))).toEqual([...kinds].sort());
-      expect(await linked(await mcpToken(await builtIn(tx, 'StaffProduksi')))).toEqual(['delivery_order', 'goods_receipt', 'production_run', 'purchase_invoice', 'purchase_order', 'sales_order', 'stock_transfer']);
+      expect(await linked(await mcpToken(await builtIn(tx, 'StaffProduksi')))).toEqual(['delivery_order', 'goods_receipt', 'production_run', 'purchase_invoice', 'purchase_order', 'sales_order', 'sales_return', 'stock_transfer']);
       expect(await linked(await mcpToken(await builtIn(tx, 'Viewer')))).toEqual([
         'delivery_order', 'goods_receipt', 'proforma_invoice', 'purchase_order', 'quotation', 'sales_invoice', 'sales_order', ...reports,
       ].sort());
