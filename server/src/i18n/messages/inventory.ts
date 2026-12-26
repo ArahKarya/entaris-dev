@@ -168,6 +168,7 @@ export const INVENTORY_MESSAGES: MessageDictionary = {
   "Draft tidak ditemukan.": "Draft not found.",
   "Tidak dapat mengedit: stok '{0}' di {1} tidak mencukupi untuk pembalikan output (tersedia {2}, perlu {3}). Output sudah dipakai produksi/penjualan berikutnya.": "Cannot edit: not enough stock of '{0}' in {1} to reverse the output (available {2}, needed {3}). The output has already been used in later production or sales.",
   "Item input tidak ditemukan.": "Input item not found.",
+  "Stok '{0}' di gudang {1} saat ini {2} {3}, dibutuhkan {4} {5}. Dicek ulang saat posting.": "Stock of '{0}' in warehouse {1} is now {2} {3}, needed {4} {5}. Checked again when posting.",
   "Stok '{0}' di gudang {1} tidak cukup. Tersedia: {2} {3}, dibutuhkan: {4} {5}. Buat penerimaan/transfer dulu.": "Not enough stock of '{0}' in warehouse {1}. Available: {2} {3}, required: {4} {5}. Record a receipt or transfer first.",
   "Item output tidak ditemukan.": "Output item not found.",
   "Item output '{0}' tidak aktif.": "Output item '{0}' is inactive.",
