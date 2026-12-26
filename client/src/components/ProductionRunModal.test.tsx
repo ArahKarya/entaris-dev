@@ -163,6 +163,26 @@ describe('ProductionRunModal: warnings before posting (79)', () => {
     expect(await saveAndPost()).toHaveTextContent(text);
     expect(post).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['equal weights (100.1 + 200.2 against 300.3) post without a question', 300.3, false],
+    ['one gram more is still a warning', 300.301, true],
+  ])('%s', async (_name, quantity, warned) => {
+    put.mockResolvedValue({ data: { draft: { id: 'd1', draftNumber: 'DPR-1' }, warnings: [] } });
+    post.mockResolvedValue({ data: { pendingApproval: true } });
+    renderModal(vi.fn(), {
+      inputs: [{ itemId: 'i1', quantity: 100.1 }, { itemId: 'i1', quantity: 200.2 }],
+      outputs: [{ itemId: 'i2', quantity, isByProduct: false }],
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Simpan & Posting' }));
+    if (warned) {
+      expect(await screen.findByRole('alertdialog')).toHaveTextContent('Hasil utama 300,301 kg lebih banyak dari bahan 300,3 kg.');
+      expect(post).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(post).toHaveBeenCalledOnce());
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    }
+  });
 });
 
 describe('ProductionRunModal: resubmit dengan bypass stok minus tersimpan', () => {

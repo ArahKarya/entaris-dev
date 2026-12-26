@@ -43,6 +43,9 @@ import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { useRowKeys } from '@/hooks/useRowKeys';
 import { subKey } from '@/lib/idempotency';
 
+/** Half the smallest quantity step (3 decimals): a smaller difference is rounding noise of the sums. */
+const KG_TOLERANCE = 0.0005;
+
 interface Props {
   isOpen: boolean;
   onClose: () => void;
@@ -444,7 +447,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
 
   // Only when every input line counts in kg: otherwise the input side of the comparison is incomplete.
   const allInputsInKg = inputs.every((r) => !r.itemId || toKg(getItemById(r.itemId)?.unit, 1) != null);
-  const yieldWarnings = allInputsInKg && inputKg > 0 && mainOutputKg > inputKg
+  const yieldWarnings = allInputsInKg && inputKg > 0 && mainOutputKg - inputKg > KG_TOLERANCE
     ? [t('productionRunModal.outputAboveInput', { output: mainOutputKg.toLocaleString(LOCALE), input: inputKg.toLocaleString(LOCALE) })]
     : [];
 
