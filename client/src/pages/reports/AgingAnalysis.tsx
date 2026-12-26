@@ -188,6 +188,7 @@ const AgingAnalysis: React.FC<AgingProps> = ({ type }) => {
       summary={
         <ReportSummaryCards
           loading={isLoading}
+          failed={isError}
           items={[
             { label: t('agingAnalysis.summary.total'), value: glTotal, icon: Wallet, tone: 'neutral' },
             { label: t('agingAnalysis.summary.current'), value: buckets.current, icon: CheckCircle2, tone: 'positive' },

@@ -404,6 +404,7 @@
     "reload": "Reload"
   },
   "attachmentPreview": {
+    "loadFailed": "Attachments could not be loaded.",
     "loading": "Loading attachments...",
     "previewFile": "Preview {{name}}",
     "openFile": "Open {{name}}",

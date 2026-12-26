@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { ConfirmDialog, Field, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, Field, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { OverlayBody, OverlayFooter, OverlayHeader, ScrollRegion } from './sales/dialog-parts-b';
 import { dialogShellClass } from './sales/dialog-classes-b';
 import { can } from '@/lib/permissions';
@@ -45,7 +45,7 @@ const InquiryDetailDrawer: React.FC<Props> = ({ inquiryId, onClose, onEdit }) =>
   const [lossOpen, setLossOpen] = useState(false);
   const [lossReason, setLossReason] = useState('');
 
-  const { data: q, isLoading } = useQuery({
+  const { data: q, isLoading, error, refetch } = useQuery({
     queryKey: ['inquiry', inquiryId],
     queryFn: async () => {
       const res = await api.get(`/inquiries/${inquiryId}`);
@@ -100,8 +100,10 @@ const InquiryDetailDrawer: React.FC<Props> = ({ inquiryId, onClose, onEdit }) =>
           </SheetHeader>
 
           <SheetBody className="grid content-start gap-4">
-            {isLoading || !q ? (
+            {isLoading ? (
               <LoadingState label={t('inquiryDetailDrawer.loading')} />
+            ) : !q ? (
+              <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('inquiryDetailDrawer.notFound') }} />
             ) : (
               <>
                 <dl className="grid gap-2 rounded-lg bg-muted/40 p-3 text-xs">

@@ -17,7 +17,7 @@ import { todayLocal } from '@/lib/date';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { DateInput, Field, LoadingState } from '@/components/shared';
+import { DateInput, Field, LoadError, LoadingState } from '@/components/shared';
 import { SettingsCard } from './SettingsCard';
 
 const REASON_MIN = 5;
@@ -79,12 +79,7 @@ export function PeriodLockCard() {
       {lockQuery.isLoading ? (
         <LoadingState label={t('fiscal.lock.loading')} />
       ) : lockQuery.isError ? (
-        <div className="flex items-center justify-between gap-3 text-sm text-danger-text" role="alert">
-          <span>{t('fiscal.lock.loadFailed')}</span>
-          <Button type="button" variant="outline" size="sm" onClick={() => lockQuery.refetch()}>
-            {t('fiscal.lock.retry')}
-          </Button>
-        </div>
+        <LoadError compact error={lockQuery.error} onRetry={() => void lockQuery.refetch()} title={t('fiscal.lock.loadFailed')} />
       ) : (
         <div className="space-y-5">
           <div className="flex items-start gap-3">

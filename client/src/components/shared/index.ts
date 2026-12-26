@@ -2,6 +2,7 @@ export { StatCard, type StatCardProps, type StatDelta } from './stat-card';
 export { StatusBadge, type StatusBadgeProps } from './status-badge';
 export { LoadingState } from './loading-state';
 export { EmptyState, type EmptyStateProps, type EmptyStateKind } from './empty-state';
+export { LoadError, type LoadErrorProps } from './load-error';
 export { EmptyRow } from './empty-row';
 export { PageHeader, type PageHeaderProps, type BreadcrumbItemData } from './page-header';
 export {

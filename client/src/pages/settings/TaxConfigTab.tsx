@@ -7,7 +7,7 @@ import { Plus, Pencil, Trash2, Receipt } from 'lucide-react';
 import api from '../../lib/api';
 import { can, cap } from '../../lib/permissions';
 import { cn } from '../../lib/utils';
-import { ConfirmDialog, EmptyState, Field, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, EmptyState, Field, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FormNumberInput } from '@/components/ui/number-input';
@@ -64,7 +64,7 @@ export const TaxConfigTab: React.FC = () => {
   const [submitted, setSubmitted] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<TaxConfig | null>(null);
 
-  const { data: configs, isLoading } = useQuery<TaxConfig[]>({
+  const { data: configs, isLoading, isLoadingError, error, refetch } = useQuery<TaxConfig[]>({
     queryKey: ['tax-configs'],
     queryFn: async () => { const res = await api.get('/tax/config'); return res.data; },
   });
@@ -144,7 +144,7 @@ export const TaxConfigTab: React.FC = () => {
       <SettingsCard
         title={t('tax.title')}
         description={t('tax.description')}
-        actions={canEdit && (
+        actions={canEdit && !isLoadingError && (
           <Button onClick={() => { resetForm(); setIsModalOpen(true); }}>
             <Plus aria-hidden /> {t('tax.add')}
           </Button>
@@ -153,6 +153,8 @@ export const TaxConfigTab: React.FC = () => {
       >
         {isLoading ? (
           <LoadingState className="pb-5" label={t('tax.loading')} />
+        ) : isLoadingError ? (
+          <LoadError compact error={error} onRetry={() => void refetch()} className="pb-5" />
         ) : !configs || configs.length === 0 ? (
           <EmptyState compact icon={Receipt} title={t('tax.empty')} className="pb-5" />
         ) : (

@@ -9,7 +9,7 @@ import {
 import api from '../lib/api';
 import { cn } from '@/lib/utils';
 import { formatDate, formatRupiah, LOCALE } from '@/lib/format';
-import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { DetailSheet } from './purchase-cash/DetailSheet';
 import { Callout } from './purchase-cash/ErrorAlert';
@@ -119,7 +119,7 @@ const PurchaseOrderDetailDrawer: React.FC<Props> = ({ poId, onClose, onCreateRec
   const isAdmin = cap('doc.cancel');
   const { download: downloadPdf, busy: pdfBusy } = usePurchaseOrderPdf();
 
-  const { data: doc, isLoading } = useQuery({
+  const { data: doc, isLoading, error, refetch } = useQuery({
     queryKey: ['purchase-order-detail', poId],
     queryFn: async () => {
       const res = await api.get(`/purchase-orders/${poId}`);
@@ -274,7 +274,7 @@ const PurchaseOrderDetailDrawer: React.FC<Props> = ({ poId, onClose, onCreateRec
         {isLoading ? (
           <LoadingState label={t('poDetail.loading')} />
         ) : !doc ? (
-          <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">{t('poDetail.notFound')}</div>
+          <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('poDetail.notFound') }} />
         ) : (
           <div className="space-y-5">
             <div className="grid grid-cols-1 gap-6 border-b border-border pb-5 sm:grid-cols-2">

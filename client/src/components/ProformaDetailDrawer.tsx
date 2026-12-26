@@ -9,7 +9,7 @@ import { formatRupiah, formatDate } from '@/lib/format';
 import { can } from '@/lib/permissions';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import { TableRegion } from '@/components/sales-a/overlay-parts';
 import { PDFDownloadLink } from '@react-pdf/renderer';
@@ -41,7 +41,7 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
   const canEdit = can('proforma_invoice', 'edit');
   const [confirmAction, setConfirmAction] = useState<null | 'send' | 'cancel' | 'delete' | 'convert'>(null);
 
-  const { data: p, isLoading } = useQuery({
+  const { data: p, isLoading, error, refetch } = useQuery({
     queryKey: ['proforma-invoice', proformaId],
     queryFn: async () => (await api.get(`/proforma-invoices/${proformaId}`)).data,
     enabled: isOpen,
@@ -127,8 +127,10 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
           </SheetHeader>
 
           <SheetBody className="space-y-4">
-            {isLoading || !p ? (
+            {isLoading ? (
               <LoadingState label={t('proformaDetailDrawer.loadingProforma')} />
+            ) : !p ? (
+              <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('proformaDetailDrawer.notFound') }} />
             ) : (
               <>
                 <div className="space-y-2 rounded-lg bg-muted/40 p-3">

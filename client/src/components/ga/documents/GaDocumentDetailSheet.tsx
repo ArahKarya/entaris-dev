@@ -5,13 +5,13 @@
  */
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, FileText, FileUp, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { Download, FileText, FileUp, Pencil, Trash2 } from 'lucide-react';
 import api from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { EmptyState, StatusBadge } from '@/components/shared';
+import { EmptyState, LoadError, StatusBadge } from '@/components/shared';
 import { ExpiryStateLine } from './ExpiryDate';
 import { useTranslation } from 'react-i18next';
 import {
@@ -75,19 +75,10 @@ export function GaDocumentDetailSheet({ docId, onClose, onEdit, onUpload, onDele
               <SheetDescription className="sr-only">{t('gaDocuments.detail.errorSr')}</SheetDescription>
             </SheetHeader>
             <SheetBody>
-              <EmptyState
-                kind="error"
-                title={
-                  (q.error as { response?: { status?: number } })?.response?.status === 404
-                    ? t('gaDocuments.detail.notFound')
-                    : undefined
-                }
-                action={
-                  <Button variant="outline" size="sm" onClick={() => q.refetch()}>
-                    <RotateCcw aria-hidden />
-                    {t('gaDocuments.detail.retry')}
-                  </Button>
-                }
+              <LoadError
+                error={q.error}
+                onRetry={() => q.refetch()}
+                notFound={{ title: t('gaDocuments.detail.notFound') }}
               />
             </SheetBody>
           </>

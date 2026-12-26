@@ -9,7 +9,7 @@ import { can } from '@/lib/permissions';
 import { formatRupiah, formatDate } from '@/lib/format';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import {
   TableRegion,
@@ -38,7 +38,7 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
   const [confirmAction, setConfirmAction] = useState<null | 'send' | 'accept' | 'cancel' | 'delete'>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
 
-  const { data: q, isLoading } = useQuery({
+  const { data: q, isLoading, error, refetch } = useQuery({
     queryKey: ['quotation', quotationId],
     queryFn: async () => {
       const res = await api.get(`/quotations/${quotationId}`);
@@ -149,8 +149,10 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
           </SheetHeader>
 
           <SheetBody className="space-y-4">
-            {isLoading || !q ? (
+            {isLoading ? (
               <LoadingState label={t('quotationDetailDrawer.loadingQuotation')} />
+            ) : !q ? (
+              <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('quotationDetailDrawer.notFound') }} />
             ) : (
               <>
                 <div className="space-y-2 rounded-lg bg-muted/40 p-3">

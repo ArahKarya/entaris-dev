@@ -8,7 +8,7 @@ import api from '@/lib/api';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { useListState } from '@/hooks/useListState';
 import { Button } from '@/components/ui/button';
-import { DataTable, EmptyState, LoadingState, StatusBadge, listTableProps } from '@/components/shared';
+import { DataTable, LoadError, LoadingState, StatusBadge, listTableProps } from '@/components/shared';
 import RepairRunBadges from './RepairRunBadges';
 import { REPAIR_RUNS_ENDPOINT, useClassSummary, type RepairRun, type RepairRunDetail as Detail, type RepairRunRow } from './repairRuns';
 
@@ -82,7 +82,6 @@ export default function RepairRunDetail({ runId, onBack, onOpenLog }: RepairRunD
     placeholderData: keepPreviousData,
   });
   const run = query.data?.run;
-  const notFound = (query.error as { response?: { status?: number } } | null)?.response?.status === 404;
 
   const columns: ColumnDef<RepairRunRow>[] = [
     {
@@ -128,11 +127,12 @@ export default function RepairRunDetail({ runId, onBack, onOpenLog }: RepairRunD
       </Button>
       {query.isLoading && <LoadingState />}
       {query.isError && !run && (
-        <EmptyState
-          kind="error"
-          title={notFound ? t('auditTrail.repairs.detail.notFound') : t('auditTrail.repairs.detail.loadError')}
+        <LoadError
+          error={query.error}
+          onRetry={() => void query.refetch()}
+          title={t('auditTrail.repairs.detail.loadError')}
           description=""
-          action={!notFound && <Button variant="outline" size="sm" onClick={() => query.refetch()}>{t('common:actions.retry')}</Button>}
+          notFound={{ title: t('auditTrail.repairs.detail.notFound'), description: '' }}
         />
       )}
       {run && (

@@ -160,6 +160,7 @@ const CashFlow: React.FC = () => {
       summary={
         <ReportSummaryCards
           loading={isLoading}
+          failed={isError}
           items={[
             { label: t('cashFlow.openingCash'), value: openingCash, icon: Wallet },
             ...sections.map((s) => ({ label: s.label, value: s.value, icon: s.icon })),

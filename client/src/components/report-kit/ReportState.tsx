@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { EmptyState } from '@/components/shared';
+import { EmptyState, LoadError } from '@/components/shared';
 
 export interface ReportStateProps {
   isLoading: boolean;
@@ -23,12 +22,7 @@ export function ReportState({ isLoading, isError, isEmpty, filtered, onRetry, ro
   if (isError) {
     return (
       <div className="rounded-lg border border-border bg-card">
-        <EmptyState
-          kind="error"
-          title={t('kit.state.errorTitle')}
-          description={t('kit.state.errorDescription')}
-          action={onRetry && <Button onClick={onRetry}>{t('kit.state.retry')}</Button>}
-        />
+        <LoadError onRetry={onRetry} title={t('kit.state.errorTitle')} description={t('kit.state.errorDescription')} />
       </div>
     );
   }

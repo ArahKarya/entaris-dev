@@ -18,7 +18,7 @@ import { FormNumberInput } from '@/components/ui/number-input';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ConfirmDialog, EmptyState, Field, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, EmptyState, Field, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { SettingsCard } from '@/components/settings/SettingsCard';
 import { AccountPicker, type AccountOption } from '@/components/fixed-assets/AccountPicker';
 import { apiError } from '@/components/fixed-assets/errors';
@@ -165,7 +165,7 @@ export function PaymentRequestTypesTab() {
         title={t('paymentRequestTypes.title')}
         description={t('paymentRequestTypes.description')}
         actions={
-          canEdit && (
+          canEdit && !typesQuery.isLoadingError && (
             <Button onClick={() => openForm(null)}>
               <Plus aria-hidden /> {t('paymentRequestTypes.add')}
             </Button>
@@ -175,6 +175,8 @@ export function PaymentRequestTypesTab() {
       >
         {typesQuery.isLoading ? (
           <LoadingState className="pb-5" label={t('paymentRequestTypes.loading')} />
+        ) : typesQuery.isLoadingError ? (
+          <LoadError compact error={typesQuery.error} onRetry={() => void typesQuery.refetch()} className="pb-5" />
         ) : types.length === 0 ? (
           <EmptyState compact icon={HandCoins} title={t('paymentRequestTypes.empty')} className="pb-5" />
         ) : (

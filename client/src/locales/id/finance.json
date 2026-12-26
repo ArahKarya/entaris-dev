@@ -1146,6 +1146,7 @@
   },
   "journalDetailDrawer": {
     "loadingTitle": "Memuat…",
+    "fallbackTitle": "Jurnal",
     "active": "Aktif",
     "description": "Detail jurnal umum",
     "bodyLabel": "Isi detail jurnal",

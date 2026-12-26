@@ -180,6 +180,11 @@
       "description": "Check your connection and try again."
     }
   },
+  "loadError": {
+    "notFound": "It may have been deleted.",
+    "forbidden": "You do not have access",
+    "forbiddenDescription": "Contact an admin if you need it."
+  },
   "emptyRow": "No records yet.",
   "pagination": {
     "none": "No data",

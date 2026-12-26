@@ -40,7 +40,7 @@ import {
   useReactTable,
 } from '@tanstack/react-table';
 import { useMemo, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronsUpDown, RotateCcw, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronsUpDown, X } from 'lucide-react';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -48,6 +48,7 @@ import type { ListSort } from '@/hooks/useListState';
 import type { TableDensity } from '@/hooks/useTableDensity';
 import { cn } from '@/lib/utils';
 import { EmptyState } from './empty-state';
+import { LoadError } from './load-error';
 import { Pagination } from './pagination';
 import { DensityToggle } from './density-toggle';
 import { useTranslation } from 'react-i18next';
@@ -250,18 +251,7 @@ export function DataTable<TData, TValue = unknown>({
     ));
   } else if (hasError || visibleRows.length === 0) {
     const state = hasError ? (
-      <EmptyState
-        kind="error"
-        compact
-        action={
-          onRetry && (
-            <Button variant="outline" size="sm" onClick={onRetry}>
-              <RotateCcw aria-hidden />
-              {t('actions.retry')}
-            </Button>
-          )
-        }
-      />
+      <LoadError error={error} onRetry={onRetry} compact />
     ) : filtered ? (
       <EmptyState
         kind="no-results"

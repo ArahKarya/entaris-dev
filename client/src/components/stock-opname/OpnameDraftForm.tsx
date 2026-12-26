@@ -15,7 +15,7 @@ import api from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { DateInput, EmptyState, Field, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
+import { DateInput, Field, LoadError, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
 import { OpnameCountSheet } from './OpnameCountSheet';
 import { ViaAiraLabel } from './ViaAiraLabel';
 import { qty, unreadableItems, type SystemStockRow } from './opnameCount';
@@ -49,11 +49,10 @@ export function OpnameDraftForm(props: Props) {
     <div className="space-y-5 pb-8">
       {props.breadcrumb}
       {isError ? (
-        <EmptyState
-          kind="error"
+        <LoadError
+          onRetry={() => void refetch()}
           title={t('opnameDraft.loadError.title')}
           description={t('opnameDraft.loadError.description')}
-          action={<Button size="sm" variant="outline" onClick={() => void refetch()}>{t('stockOpnameCountForm.loadError.retry')}</Button>}
         />
       ) : <LoadingState label={t('opnameDraft.loading')} />}
     </div>
@@ -283,11 +282,10 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
       )}
 
       {editable && stockQuery.isError ? (
-        <EmptyState
-          kind="error"
+        <LoadError
+          onRetry={() => void stockQuery.refetch()}
           title={t('stockOpnameCountForm.loadError.title')}
           description={t('stockOpnameCountForm.loadError.description')}
-          action={<Button size="sm" variant="outline" onClick={() => void stockQuery.refetch()}>{t('stockOpnameCountForm.loadError.retry')}</Button>}
         />
       ) : editable && validDate && !stock ? (
         <LoadingState label={t('stockOpnameCountForm.loading')} />

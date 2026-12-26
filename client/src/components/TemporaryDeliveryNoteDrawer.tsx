@@ -10,7 +10,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { ConfirmDialog, Field, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, Field, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { OverlayBody, OverlayFooter, OverlayHeader, ScrollRegion } from './sales/dialog-parts-b';
 import { dialogShellClass } from './sales/dialog-classes-b';
 import DeliveryOrderPDF from '../lib/pdf/DeliveryOrderPDF';
@@ -38,7 +38,7 @@ const TemporaryDeliveryNoteDrawer: React.FC<Props> = ({ noteId, onClose }) => {
   const canCancel = cap('doc.cancel');
   const canEdit = can('delivery_order', 'edit');
 
-  const { data: note, isLoading } = useQuery({
+  const { data: note, isLoading, error, refetch } = useQuery({
     queryKey: ['temporary-delivery-note-detail', noteId],
     queryFn: async () => (await api.get(`/temporary-delivery-notes/${noteId}`)).data,
     enabled: !!noteId,
@@ -120,7 +120,7 @@ const TemporaryDeliveryNoteDrawer: React.FC<Props> = ({ noteId, onClose }) => {
             {isLoading ? (
               <LoadingState label={t('temporaryDeliveryNoteDrawer.loading')} />
             ) : !note ? (
-              <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">{t('temporaryDeliveryNoteDrawer.notFound')}</div>
+              <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('temporaryDeliveryNoteDrawer.notFound') }} />
             ) : (
               <>
                 <div className="grid gap-6 border-b border-border px-6 py-5 sm:grid-cols-2">

@@ -22,10 +22,11 @@ import type { EamSummary } from '@/components/payment-requests/eam/eam-bills';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   ComboboxFilter,
-  LoadingState,
   DataTable,
   DocumentLink,
   FilterBar,
+  LoadError,
+  LoadingState,
   PageHeader,
   RowActions,
   StatCard,
@@ -176,6 +177,8 @@ export const PaymentRequests = () => {
 
   // Tabs with their own list, not a scope of the payment requests.
   const isPanel = tab === 'eam' || tab === 'balances';
+  // Which tabs exist comes from meta: a tab from a link cannot be shown before it is read.
+  const waitsForMeta = !meta && rawTab !== null && rawTab !== 'mine';
   const scope: PrScope = isPanel ? 'mine' : tab;
   const params = { ...list.params, scope };
   const filterParams = { ...list.filterParams, scope };
@@ -184,14 +187,14 @@ export const PaymentRequests = () => {
     queryKey: ['payment-requests', 'list', params],
     queryFn: async () => (await api.get<Paginated<PaymentRequestRow>>(PR_ENDPOINT, { params })).data,
     placeholderData: keepPreviousData,
-    enabled: !isPanel && (!!meta || rawTab === null || rawTab === 'mine'),
+    enabled: !isPanel && !waitsForMeta,
   });
 
   const summaryQuery = useQuery({
     queryKey: ['payment-requests', 'summary', filterParams],
     queryFn: async () => (await api.get<PaymentRequestSummary>(`${PR_ENDPOINT}/summary`, { params: filterParams })).data,
     placeholderData: keepPreviousData,
-    enabled: !isPanel && (!!meta || rawTab === null || rawTab === 'mine'),
+    enabled: !isPanel && !waitsForMeta,
   });
 
   // Tab badge: unposted EAM bills (finance only; same endpoint/cache as the tab KPI).
@@ -503,7 +506,13 @@ export const PaymentRequests = () => {
       </PageHeader>
 
       <TabsContent value={tab} className="mt-0 space-y-5">
-      {isPanel ? (
+      {waitsForMeta ? (
+        metaQuery.isError ? (
+          <LoadError error={metaQuery.error} onRetry={() => void metaQuery.refetch()} />
+        ) : (
+          <LoadingState label={t('paymentRequests.loadingList')} />
+        )
+      ) : isPanel ? (
         <Suspense fallback={<LoadingState label={t('paymentRequests.loadingList')} />}>
           {tab === 'eam' ? <EamBillsTab /> : <AdvanceBalancesTab />}
         </Suspense>
@@ -515,7 +524,7 @@ export const PaymentRequests = () => {
             <StatCard
               label={t('paymentRequests.advances.open')}
               icon={HandCoins}
-              loading={!advances}
+              loading={advancesQuery.isLoading}
               value={advances ? kpiMoney(advances.amount) : '—'}
               valueTitle={advances ? formatRupiah(advances.amount) : undefined}
               hint={advances ? t('paymentRequests.advances.count', { count: advances.count }) : undefined}
@@ -523,21 +532,21 @@ export const PaymentRequests = () => {
             <StatCard
               label={t('paymentRequests.advances.overdue', { days: overdueDays })}
               icon={AlarmClock}
-              loading={!advances}
+              loading={advancesQuery.isLoading}
               value={advances ? formatNumber(advances.overdueCount) : '—'}
               hint={advances ? kpiMoney(advances.overdueAmount) : undefined}
             />
             <StatCard
               label={t('paymentRequests.advances.employees')}
               icon={Users}
-              loading={!advances}
+              loading={advancesQuery.isLoading}
               value={advances ? formatNumber(advances.byEmployee.length) : '—'}
               hint={t('paymentRequests.advances.employeesHint')}
             />
             <StatCard
               label={t('paymentRequests.advances.oldest')}
               icon={Hourglass}
-              loading={!advances}
+              loading={advancesQuery.isLoading}
               value={advances ? t('paymentRequests.days', { count: Math.max(0, ...advances.byEmployee.map((e) => e.oldestDays)) }) : '—'}
               hint={t('paymentRequests.advances.oldestHint')}
             />

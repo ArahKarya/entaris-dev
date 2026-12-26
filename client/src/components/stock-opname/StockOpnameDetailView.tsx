@@ -7,7 +7,7 @@ import api from '@/lib/api';
 import { formatDate, formatNumber, formatRupiah, formatUnitCost, toNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { EmptyState, LoadingState, PageHeader, StatCard, StatusBadge } from '@/components/shared';
+import { LoadError, LoadingState, PageHeader, StatCard, StatusBadge } from '@/components/shared';
 import PDFDownloadButton from '@/components/PDFDownloadButton';
 import StockOpnamePDF from '@/lib/pdf/StockOpnamePDF';
 import { useCompanySettings } from '@/contexts/CompanySettingsContext';
@@ -93,16 +93,11 @@ export function StockOpnameDetailView({ id, breadcrumb, canCancel, onCancel }: P
     return (
       <div className="space-y-5 pb-8">
         <div className="sm:hidden">{breadcrumb}</div>
-        <PageHeader title={t('stockOpnameDetailView.notFound')} breadcrumb={breadcrumb} />
-        <EmptyState
-          kind="error"
-          title={t('stockOpnameDetailView.loadError.title')}
-          description={t('stockOpnameDetailView.loadError.description')}
-          action={
-            <Button size="sm" variant="outline" onClick={() => detailQuery.refetch()}>
-              {t('stockOpnameDetailView.loadError.retry')}
-            </Button>
-          }
+        <PageHeader title={t('stockOpnameDetailView.loadError.heading')} breadcrumb={breadcrumb} />
+        <LoadError
+          error={detailQuery.error}
+          onRetry={() => detailQuery.refetch()}
+          notFound={{ title: t('stockOpnameDetailView.notFound') }}
         />
       </div>
     );

@@ -404,6 +404,7 @@
     "reload": "Muat Ulang"
   },
   "attachmentPreview": {
+    "loadFailed": "Lampiran gagal dimuat.",
     "loading": "Memuat lampiran...",
     "previewFile": "Preview {{name}}",
     "openFile": "Buka {{name}}",

@@ -17,7 +17,7 @@ import { decisionAccess, decisionViewer, mayOnlyReject, SELF_DECISION_REASON_MIN
 import { OwnConfirmNote } from './approvals/OwnConfirmNote';
 import { OriginWarnings, ViaAira, type OriginWarningCode } from './approvals/OriginNotice';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 
 export interface ApprovalRequest {
   id: string;
@@ -127,7 +127,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     }
   }, [focusReq, focusRequestId, onFocusHandled]);
 
-  const { data: requests = [], isLoading } = useQuery<ApprovalRequest[]>({
+  const { data: requests = [], isLoading, isLoadingError, error: listError, refetch } = useQuery<ApprovalRequest[]>({
     queryKey: ['approval-requests', Array.isArray(documentType) ? documentType.join('+') : documentType ?? 'all', status],
     queryFn: async () => {
       const all: ApprovalRequest[] = (await api.get('/approvals/requests', { params: { status } })).data;
@@ -325,6 +325,8 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
       {/* List */}
       {isLoading ? (
         <LoadingState className="rounded-lg border border-border bg-card py-10" label={t('panel.loading')} />
+      ) : isLoadingError ? (
+        <LoadError error={listError} onRetry={() => void refetch()} compact className="rounded-lg border border-border bg-card" />
       ) : requests.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-lg border border-border bg-card px-4 py-10 text-center">
           <Clock className="size-5 text-muted-foreground" aria-hidden />

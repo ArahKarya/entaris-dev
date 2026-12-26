@@ -6,8 +6,7 @@ import api from '@/lib/api';
 import { formatRupiah, formatDate } from '@/lib/format';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { EmptyState, LoadingState } from '@/components/shared';
-import { Button } from '@/components/ui/button';
+import { LoadError, LoadingState } from '@/components/shared';
 import { isInflowPaymentKind } from './payments/cash-ledger';
 
 interface AgingBucket {
@@ -132,7 +131,7 @@ function AgingBar({ data, label }: { data: AgingBucket; label: string }) {
 
 export default function PartiesDashboardTab() {
   const { t } = useTranslation('dashboard');
-  const { data, isLoading, isError, refetch } = useQuery<DashboardData>({
+  const { data, isLoading, isError, error, refetch } = useQuery<DashboardData>({
     queryKey: ['parties-dashboard'],
     queryFn: () => api.get('/parties/dashboard').then(r => r.data),
   });
@@ -141,11 +140,11 @@ export default function PartiesDashboardTab() {
 
   if (isError || !data) {
     return (
-      <EmptyState
-        kind="error"
+      <LoadError
+        error={error}
+        onRetry={() => refetch()}
         title={t('partiesTab.errorTitle')}
         description={t('partiesTab.errorDescription')}
-        action={<Button variant="outline" onClick={() => refetch()}>{t('kit.widget.retry')}</Button>}
       />
     );
   }

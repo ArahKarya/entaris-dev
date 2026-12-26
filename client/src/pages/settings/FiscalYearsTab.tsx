@@ -8,7 +8,7 @@ import { formatDate, formatDateTime } from '@/lib/format';
 import api from '../../lib/api';
 import { can, cap } from '../../lib/permissions';
 import { cn } from '../../lib/utils';
-import { ConfirmDialog, DateInput, EmptyState, Field, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, DateInput, EmptyState, Field, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -54,7 +54,7 @@ export const FiscalYearsTab: React.FC = () => {
   const [confirmClose, setConfirmClose] = useState<FiscalYear | null>(null);
   const [confirmReopen, setConfirmReopen] = useState<FiscalYear | null>(null);
 
-  const { data: years, isLoading } = useQuery<FiscalYear[]>({
+  const { data: years, isLoading, isLoadingError, error, refetch } = useQuery<FiscalYear[]>({
     queryKey: ['fiscal-years'],
     queryFn: async () => { const res = await api.get('/fiscal-years'); return res.data; },
   });
@@ -100,7 +100,7 @@ export const FiscalYearsTab: React.FC = () => {
       <SettingsCard
         title={t('fiscal.title')}
         description={t('fiscal.description')}
-        actions={canEdit && (
+        actions={canEdit && !isLoadingError && (
           <Button onClick={openModal}>
             <Plus aria-hidden /> {t('fiscal.new')}
           </Button>
@@ -108,6 +108,8 @@ export const FiscalYearsTab: React.FC = () => {
       >
         {isLoading ? (
           <LoadingState label={t('fiscal.loading')} />
+        ) : isLoadingError ? (
+          <LoadError compact error={error} onRetry={() => void refetch()} />
         ) : !years || years.length === 0 ? (
           <EmptyState compact icon={Calendar} title={t('fiscal.empty.title')} description={t('fiscal.empty.description')} />
         ) : (

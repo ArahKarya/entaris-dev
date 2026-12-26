@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import api from '../lib/api';
 import { Save, Loader2, AlertTriangle, Plus, X, ChevronDown, ChevronRight, CheckCircle2, Search } from 'lucide-react';
 import { cn } from '../lib/utils';
-import { ComboboxFilter, EmptyState, LoadingState } from '@/components/shared';
+import { ComboboxFilter, LoadError, LoadingState } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { SystemAccountReclassDialog, type ReclassBalance } from '@/components/settings/SystemAccountReclassDialog';
 
@@ -100,7 +100,7 @@ export const SystemAccountsTab: React.FC = () => {
   // Former account residues of one role, shown in the sweep dialog.
   const [pendingSweep, setPendingSweep] = useState<{ role: string; balances: ReclassBalance[] } | null>(null);
 
-  const { data, isLoading, isError, refetch } = useQuery<SystemAccountsData>({
+  const { data, isLoading, isError, error, refetch } = useQuery<SystemAccountsData>({
     queryKey: ['system-accounts'],
     queryFn: async () => {
       const res = await api.get('/system-accounts');
@@ -285,11 +285,11 @@ export const SystemAccountsTab: React.FC = () => {
 
   if (isError) {
     return (
-      <EmptyState
-        kind="error"
+      <LoadError
+        error={error}
+        onRetry={() => refetch()}
         title={t('systemAccountsTab.error.title')}
         description={t('systemAccountsTab.error.description')}
-        action={<Button variant="outline" onClick={() => refetch()}>{t('systemAccountsTab.error.retry')}</Button>}
       />
     );
   }

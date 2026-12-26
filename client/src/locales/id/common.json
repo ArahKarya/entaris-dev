@@ -180,6 +180,11 @@
       "description": "Periksa koneksi Anda lalu coba lagi."
     }
   },
+  "loadError": {
+    "notFound": "Data ini mungkin sudah dihapus.",
+    "forbidden": "Anda tidak punya akses",
+    "forbiddenDescription": "Hubungi admin bila Anda memerlukannya."
+  },
   "emptyRow": "Belum ada data yang tercatat.",
   "pagination": {
     "none": "Tidak ada data",

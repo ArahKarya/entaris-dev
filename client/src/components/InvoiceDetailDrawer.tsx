@@ -10,7 +10,7 @@ import { formatRupiah, LOCALE } from '@/lib/format';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
-import { ConfirmDialog, LoadingState, withValidDates } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState, withValidDates } from '@/components/shared';
 import { can, cap } from '@/lib/permissions';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { mergeInvoicePdfWithAttachments } from '../lib/pdf/mergePdfWithAttachments';
@@ -84,7 +84,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const pendingClose = usePendingApproval('SalesInvoiceCloseRemainder', isSales ? invoiceId : null);
   const canHaveAttachments = type === 'purchase' || type === 'sales';
 
-  const { data: invoice, isLoading } = useQuery({
+  const { data: invoice, isLoading, error, refetch } = useQuery({
     queryKey: [type === 'sales' ? 'sales-invoice-detail' : 'purchase-invoice-detail', invoiceId],
     queryFn: async () => {
       const res = await api.get(`${endpoint}/${invoiceId}`);
@@ -387,9 +387,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
             {isLoading ? (
               <LoadingState label={t('invoiceDetailDrawer.loadingInvoice')} />
             ) : !invoice ? (
-              <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">
-                {t('invoiceDetailDrawer.notFound')}
-              </div>
+              <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('invoiceDetailDrawer.notFound') }} />
             ) : (
               <>
                 <InvoiceStatusProgress

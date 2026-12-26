@@ -142,6 +142,7 @@ export function RequestsTab({ canEdit, onCreate }: RequestsTabProps) {
 
   const isLoading = svcQuery.isLoading || taxQuery.isLoading;
   const error = svcQuery.error ?? taxQuery.error;
+  const failed = svcQuery.isLoadingError || taxQuery.isLoadingError;
   const all = useMemo(() => toUnified(svcQuery.data, taxQuery.data, language), [svcQuery.data, taxQuery.data, language]);
 
   const { status, kind, urgensi } = list.filters;
@@ -314,10 +315,10 @@ export function RequestsTab({ canEdit, onCreate }: RequestsTabProps) {
   return (
     <div className="space-y-5">
       <section aria-label={t('gaRequests.tab.summaryLabel')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label={t('gaRequests.tab.kpiWaiting')} value={formatNumber(counts.submitted)} icon={Clock} loading={isLoading} hint={t('gaRequests.tab.kpiWaitingHint')} />
-        <StatCard label={t('gaRequests.tab.kpiUrgent')} value={formatNumber(counts.urgent)} icon={AlertTriangle} loading={isLoading} hint={t('gaRequests.tab.kpiUrgentHint')} />
-        <StatCard label={t('gaRequests.tab.kpiApproved')} value={formatNumber(counts.approved)} icon={CheckCircle2} loading={isLoading} hint={t('gaRequests.tab.kpiApprovedHint')} />
-        <StatCard label={t('gaRequests.tab.kpiTotal')} value={formatNumber(counts.total)} icon={ListChecks} loading={isLoading} hint={t('gaRequests.tab.kpiTotalHint')} />
+        <StatCard label={t('gaRequests.tab.kpiWaiting')} value={formatNumber(counts.submitted)} icon={Clock} loading={isLoading} failed={failed} hint={t('gaRequests.tab.kpiWaitingHint')} />
+        <StatCard label={t('gaRequests.tab.kpiUrgent')} value={formatNumber(counts.urgent)} icon={AlertTriangle} loading={isLoading} failed={failed} hint={t('gaRequests.tab.kpiUrgentHint')} />
+        <StatCard label={t('gaRequests.tab.kpiApproved')} value={formatNumber(counts.approved)} icon={CheckCircle2} loading={isLoading} failed={failed} hint={t('gaRequests.tab.kpiApprovedHint')} />
+        <StatCard label={t('gaRequests.tab.kpiTotal')} value={formatNumber(counts.total)} icon={ListChecks} loading={isLoading} failed={failed} hint={t('gaRequests.tab.kpiTotalHint')} />
       </section>
 
       <div className="space-y-3">

@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { EmptyState, StatusBadge } from '@/components/shared';
+import { LoadError, StatusBadge } from '@/components/shared';
 import { needsConfirmation, sourceLabel } from './acquisition';
 import { DisposalSection } from './DisposalSection';
 import type { DepreciationMonth } from './disposal';
@@ -136,15 +136,7 @@ export function FixedAssetDetailSheet({
             </SheetHeader>
             <SheetBody>
               {detailQuery.isError ? (
-                <EmptyState
-                  kind="error"
-                  compact
-                  action={
-                    <Button variant="outline" size="sm" onClick={() => detailQuery.refetch()}>
-                      {t('fixedAssetDetailSheet.retry')}
-                    </Button>
-                  }
-                />
+                <LoadError error={detailQuery.error} onRetry={() => detailQuery.refetch()} compact />
               ) : (
                 <div className="space-y-3">
                   <Skeleton className="h-5 w-1/2" />

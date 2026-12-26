@@ -16,7 +16,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import WarehouseTransferPDF from '../lib/pdf/WarehouseTransferPDF';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { cap } from '../lib/permissions';
@@ -43,7 +43,7 @@ const WarehouseTransferDrawer: React.FC<Props> = ({ transferId, onClose }) => {
 
   const canCancel = cap('doc.cancel');
 
-  const { data: doc, isLoading } = useQuery({
+  const { data: doc, isLoading, error, refetch } = useQuery({
     queryKey: ['stock-transfer-detail', transferId],
     queryFn: async () => {
       const res = await api.get(`/stock-transfers/${transferId}`);
@@ -120,7 +120,7 @@ const WarehouseTransferDrawer: React.FC<Props> = ({ transferId, onClose }) => {
             {isLoading ? (
               <LoadingState label={t('warehouseTransferDrawer.loading')} />
             ) : !doc ? (
-              <p className="py-12 text-center text-sm text-muted-foreground">{t('warehouseTransferDrawer.notFound')}</p>
+              <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('warehouseTransferDrawer.notFound') }} />
             ) : (
               <>
                 <section aria-labelledby="wt-route" className="rounded-lg border border-border bg-info-subtle/40 p-4">

@@ -14,7 +14,7 @@ import { formatDate, formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { DataTable, DateInput, EmptyState, Field, PageHeader, StatusBadge, withValidDates } from '@/components/shared';
+import { DataTable, DateInput, EmptyState, Field, LoadError, PageHeader, StatusBadge, withValidDates } from '@/components/shared';
 import { AssetPhotoSection } from '@/components/AssetPhotoSection';
 import GaAssetQRModal from '@/components/GaAssetQRModal';
 import { FormNumberInput } from '@/components/ui/number-input';
@@ -331,7 +331,7 @@ export const GaEquipmentPage = () => {
 interface EquipmentDataSectionProps {
   assetId: string;
   canEdit: boolean;
-  query: { data: EquipmentData | null | undefined; isLoading: boolean; isError: boolean; refetch: () => unknown };
+  query: { data: EquipmentData | null | undefined; isLoading: boolean; isError: boolean; error: unknown; refetch: () => unknown };
 }
 
 function EquipmentDataSection({ assetId, canEdit, query }: EquipmentDataSectionProps) {
@@ -392,15 +392,7 @@ function EquipmentDataSection({ assetId, canEdit, query }: EquipmentDataSectionP
       {query.isLoading ? (
         <Skeleton className="h-40 w-full" />
       ) : query.isError ? (
-        <EmptyState
-          kind="error"
-          compact
-          action={
-            <Button variant="outline" size="sm" onClick={() => query.refetch()}>
-              {t('equipment.data.retry')}
-            </Button>
-          }
-        />
+        <LoadError error={query.error} onRetry={() => query.refetch()} compact />
       ) : (
         <div className="space-y-4">
           {!query.data && (

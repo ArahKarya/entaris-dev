@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { ConfirmDialog, DateInput, Field, LoadingState, StatusBadge, withValidDates } from '@/components/shared';
+import { ConfirmDialog, DateInput, Field, LoadError, LoadingState, StatusBadge, withValidDates } from '@/components/shared';
 import {
   FormError,
   TableRegion,
@@ -65,7 +65,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
 
   const [cancelOpen, setCancelOpen] = useState(false);
 
-  const { data: so, isLoading } = useQuery({
+  const { data: so, isLoading, error, refetch } = useQuery({
     queryKey: ['sales-order', soId],
     queryFn: async () => {
       const res = await api.get(`/sales-orders/${soId}`);
@@ -292,7 +292,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
             {isLoading ? (
               <LoadingState label={t('salesOrderDetailDrawer.loadingOrder')} />
             ) : !so ? (
-              <div className="p-6 text-center text-muted-foreground">{t('salesOrderDetailDrawer.notFound')}</div>
+              <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('salesOrderDetailDrawer.notFound') }} />
             ) : (
               <div className="space-y-4">
                 <div className="flex items-start justify-between gap-3">

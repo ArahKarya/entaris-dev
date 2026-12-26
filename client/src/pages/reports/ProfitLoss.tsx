@@ -122,6 +122,7 @@ const ProfitLoss: React.FC = () => {
         summary={
           <ReportSummaryCards
             loading={isLoading}
+            failed={isError}
             items={[
               { label: t('profitLoss.lines.REVENUE'), value: report?.summary?.revenue || 0, icon: TrendingUp, tone: 'positive' },
               { label: t('profitLoss.lines.GROSS_PROFIT'), value: report?.summary?.grossProfit || 0, icon: Layers, tone: 'neutral' },

@@ -10,7 +10,7 @@ import { can } from '@/lib/permissions';
 import { crmKeys, whatsappUrl, type PartyOverview } from '@/lib/crm';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { DocumentLink, EmptyState, LoadingState, PageHeader, StatCard, StatusBadge } from '@/components/shared';
+import { DocumentLink, LoadError, LoadingState, PageHeader, StatCard, StatusBadge } from '@/components/shared';
 import InquiryDetailDrawer from '@/components/InquiryDetailDrawer';
 import QuotationDetailDrawer from '@/components/QuotationDetailDrawer';
 import { ActivityDialog } from '@/components/crm/ActivityDialog';
@@ -52,7 +52,14 @@ export default function CustomerOverview() {
 
   if (query.isLoading) return <LoadingState />;
   if (query.isError || !query.data) {
-    return <EmptyState kind="error" title={t('customer.error')} action={<Button size="sm" variant="outline" onClick={() => query.refetch()}>{t('followups.retry')}</Button>} />;
+    return (
+      <LoadError
+        error={query.error}
+        onRetry={() => query.refetch()}
+        title={t('customer.error')}
+        notFound={{ title: t('customer.notFound') }}
+      />
+    );
   }
 
   const o = query.data;

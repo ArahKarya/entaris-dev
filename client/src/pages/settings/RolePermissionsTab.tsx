@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Trash2, ShieldCheck, Lock, KeyRound } from 'lucide-react';
 import api from '../../lib/api';
 import { cn } from '../../lib/utils';
-import { ConfirmDialog, EmptyState, Field, LoadingState } from '@/components/shared';
+import { ConfirmDialog, EmptyState, Field, LoadError, LoadingState } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -51,14 +51,17 @@ export const RolePermissionsTab: React.FC = () => {
   const [confirmSave, setConfirmSave] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const { data: catalog } = useQuery<Catalog>({
+  const catalogQuery = useQuery<Catalog>({
     queryKey: ['roles-catalog'],
     queryFn: async () => (await api.get('/roles/catalog')).data,
   });
-  const { data: roles = [], isLoading } = useQuery<Role[]>({
+  const catalog = catalogQuery.data;
+  const rolesQuery = useQuery<Role[]>({
     queryKey: ['roles'],
     queryFn: async () => (await api.get('/roles')).data,
   });
+
+  const roles = rolesQuery.data ?? [];
 
   const selected = roles.find((r) => r.id === selectedId) || null;
 
@@ -133,7 +136,10 @@ export const RolePermissionsTab: React.FC = () => {
     createMut.mutate();
   };
 
-  if (isLoading) return <LoadingState label={t('roles.loading')} />;
+  if (rolesQuery.isLoading || catalogQuery.isLoading) return <LoadingState label={t('roles.loading')} />;
+  // Without the catalog the rights of a role would look empty.
+  const failed = [rolesQuery, catalogQuery].filter((q) => q.isLoadingError);
+  if (failed.length > 0) return <LoadError error={failed[0].error} onRetry={() => failed.forEach((q) => void q.refetch())} />;
 
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-[260px_minmax(0,1fr)]">

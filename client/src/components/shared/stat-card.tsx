@@ -34,6 +34,8 @@ export interface StatCardProps {
   /** Drill-down link; the whole card becomes the link. */
   href?: string;
   loading?: boolean;
+  /** The data could not be read: a dash without a hint, never a zero. */
+  failed?: boolean;
   className?: string;
 }
 
@@ -75,8 +77,8 @@ function valueSizeClass(value: ReactNode): string {
 export function StatCard({
   label,
   title,
-  value,
-  valueTitle,
+  value: givenValue,
+  valueTitle: givenTitle,
   hint,
   subtitle,
   icon: Icon,
@@ -84,14 +86,18 @@ export function StatCard({
   trend,
   href,
   loading,
+  failed = false,
   className,
 }: StatCardProps) {
   const { t } = useTranslation('common');
   const { motion } = useMotion();
+  const value = failed ? '—' : givenValue;
+  const valueTitle = failed ? undefined : givenTitle;
   const countUp = motion === 'lively' && (typeof value === 'string' || typeof value === 'number');
-  const effectiveDelta: StatDelta | undefined =
+  const shownDelta: StatDelta | undefined =
     delta ?? (trend ? { value: trend.value, direction: trend.positive ? 'up' : 'down' } : undefined);
-  const note = hint ?? subtitle;
+  const effectiveDelta = failed ? undefined : shownDelta;
+  const note = failed ? undefined : hint ?? subtitle;
 
   const body = (
     <>

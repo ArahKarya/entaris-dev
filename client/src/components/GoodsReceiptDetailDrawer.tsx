@@ -10,7 +10,7 @@ import api from '../lib/api';
 import { cn } from '@/lib/utils';
 import { formatDate, formatNumber } from '@/lib/format';
 import { buttonVariants, Button } from '@/components/ui/button';
-import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { DetailSheet } from './purchase-cash/DetailSheet';
 import { Callout } from './purchase-cash/ErrorAlert';
 import GoodsReceiptPDF from '../lib/pdf/GoodsReceiptPDF';
@@ -40,7 +40,7 @@ const GoodsReceiptDetailDrawer: React.FC<Props> = ({ sttId, onClose }) => {
   const canForceNegative = cap('inventory.negative_stock');
   const canReturn = can('purchase_return', 'edit');
 
-  const { data: doc, isLoading } = useQuery({
+  const { data: doc, isLoading, error, refetch } = useQuery({
     queryKey: ['goods-receipt-detail', sttId],
     queryFn: async () => {
       const res = await api.get(`/goods-receipts/${sttId}`);
@@ -180,7 +180,7 @@ const GoodsReceiptDetailDrawer: React.FC<Props> = ({ sttId, onClose }) => {
         {isLoading ? (
           <LoadingState label={t('receiptDetail.loading')} />
         ) : !doc ? (
-          <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">{t('receiptDetail.notFound')}</div>
+          <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('receiptDetail.notFound') }} />
         ) : (
           <div className="space-y-5">
             <div className="grid grid-cols-1 gap-6 border-b border-border pb-5 sm:grid-cols-2">

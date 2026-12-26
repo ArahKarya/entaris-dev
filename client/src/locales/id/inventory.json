@@ -1,5 +1,6 @@
 {
   "batchSelect": {
+    "loadFailed": "Batch gagal dimuat. Bila dilanjutkan, sistem memakai WAC.",
     "loading": "Memuat batch…",
     "none": "Tidak ada batch tersedia untuk item ini di gudang terpilih. Sistem akan pakai WAC saat submit.",
     "option": "{{date}} · {{qty}} Kg tersedia (@ Rp {{cost}}/Kg) · {{ref}}",
@@ -601,6 +602,7 @@
       "warehouse": "Gudang {{name}}"
     },
     "loadError": {
+      "heading": "Stok opname",
       "description": "Dokumen mungkin sudah dihapus atau Anda tidak memiliki akses.",
       "retry": "Coba lagi",
       "title": "Stok opname tidak dapat dimuat"

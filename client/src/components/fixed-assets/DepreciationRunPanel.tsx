@@ -13,7 +13,7 @@ import api from '@/lib/api';
 import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ConfirmDialog, DataTable, EmptyState, Field, StatCard } from '@/components/shared';
+import { ConfirmDialog, DataTable, EmptyState, Field, LoadError, StatCard } from '@/components/shared';
 import { JournalPreview } from './JournalPreview';
 import { apiError } from './errors';
 import { MONTH_PATTERN, groupPreviewByCategory, monthLabel } from './fixed-asset-utils';
@@ -199,15 +199,11 @@ export function DepreciationRunPanel({ month, onMonthChange }: DepreciationRunPa
 
       {previewQuery.isError ? (
         <div className="rounded-lg border border-border bg-card">
-          <EmptyState
-            kind="error"
+          <LoadError
+            error={previewQuery.error}
+            onRetry={() => previewQuery.refetch()}
             title={t('depreciationRunPanel.error.title')}
             description={apiError(previewQuery.error, t('depreciationRunPanel.error.description'))}
-            action={
-              <Button variant="outline" size="sm" onClick={() => previewQuery.refetch()}>
-                {t('depreciationRunPanel.error.retry')}
-              </Button>
-            }
           />
         </div>
       ) : preview && !hasItems ? (

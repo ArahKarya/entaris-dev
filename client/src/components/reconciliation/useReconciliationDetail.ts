@@ -81,6 +81,7 @@ export function useReconciliationDetail(id: string) {
     isLoadingMore: query.isFetchingNextPage,
     isLoading: query.isLoading,
     isError: query.isError,
+    error: query.error,
     refetch: query.refetch,
   };
 }

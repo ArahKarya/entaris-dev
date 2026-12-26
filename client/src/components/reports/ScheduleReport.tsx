@@ -75,7 +75,7 @@ export function ScheduleReport({
       title={title}
       description={description}
       period={t('scheduleReport.currentPosition')}
-      summary={<ReportSummaryCards loading={isLoading} items={summary} />}
+      summary={<ReportSummaryCards loading={isLoading} failed={isError} items={summary} />}
     >
       <ReportState isLoading={isLoading} isError={isError} onRetry={onRetry}>
         {invoices.length === 0 ? (

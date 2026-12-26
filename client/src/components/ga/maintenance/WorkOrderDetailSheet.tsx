@@ -23,7 +23,7 @@ import { getStoredUser } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ConfirmDialog, EmptyState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, LoadError, StatusBadge } from '@/components/shared';
 import { DueDate } from '@/components/ProjectGuaranteeDueDate';
 import { CreateMrModal } from '@/pages/ga/materialRequest/CreateMrModal';
 import { PhotoUploadModal } from '@/pages/ga/maintenance/PhotoUploadModal';
@@ -183,15 +183,11 @@ export function WorkOrderDetailSheet({
 
           <SheetBody className="space-y-6">
             {query.isError ? (
-              <EmptyState
-                kind="error"
+              <LoadError
+                error={query.error}
+                onRetry={() => query.refetch()}
                 compact
-                description={t('workOrder.detail.loadError')}
-                action={
-                  <Button size="sm" variant="outline" onClick={() => query.refetch()}>
-                    {t('workOrder.detail.retry')}
-                  </Button>
-                }
+                notFound={{ title: t('workOrder.detail.notFound') }}
               />
             ) : !wo ? (
               <div className="space-y-3" aria-busy="true">

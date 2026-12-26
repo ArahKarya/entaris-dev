@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { formatDate, LOCALE } from '@/lib/format';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import {
   TableRegion,
 } from '@/components/sales-a/overlay-parts';
@@ -39,7 +39,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
   const canEdit = can('delivery_order', 'edit');
   const [editOpen, setEditOpen] = useState(false);
 
-  const { data: doc, isLoading } = useQuery({
+  const { data: doc, isLoading, error, refetch } = useQuery({
     queryKey: ['delivery-order-detail', doId],
     queryFn: async () => {
       const res = await api.get(`/delivery-orders/${doId}`);
@@ -145,9 +145,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
             {isLoading ? (
               <LoadingState label={t('deliveryOrderDetailDrawer.loadingDoc')} />
             ) : !doc ? (
-              <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">
-                {t('deliveryOrderDetailDrawer.notFound')}
-              </div>
+              <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('deliveryOrderDetailDrawer.notFound') }} />
             ) : (
               <>
                 <div className="grid grid-cols-1 gap-6 border-b border-border px-6 py-5 sm:grid-cols-2">

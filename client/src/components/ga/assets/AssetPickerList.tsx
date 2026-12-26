@@ -8,7 +8,7 @@ import { Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { EmptyState } from '@/components/shared';
+import { EmptyState, LoadError } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import { LOCALE } from '@/lib/format';
 import { useTranslation } from 'react-i18next';
@@ -73,15 +73,7 @@ export function AssetPickerList<T extends PickerAsset>({
     );
   } else if (error) {
     body = (
-      <EmptyState
-        kind="error"
-        compact
-        action={
-          <Button variant="outline" size="sm" onClick={onRetry}>
-            {t('assets.picker.retry')}
-          </Button>
-        }
-      />
+      <LoadError error={error} onRetry={onRetry} compact />
     );
   } else if (assets.length === 0) {
     body = <EmptyState compact title={empty.title} description={empty.description} action={empty.action} className="px-4" />;

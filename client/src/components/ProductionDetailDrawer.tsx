@@ -10,7 +10,7 @@ import { cn } from '../lib/utils';
 import { formatRupiah, formatDate } from '../lib/formatters';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { LoadingState, StatusBadge } from '@/components/shared';
+import { LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { buildPdfProps } from './production/run-pdf-props';
 import PDFDownloadButton from './PDFDownloadButton';
 import ProductionRunPDF from '../lib/pdf/ProductionRunPDF';
@@ -47,7 +47,7 @@ const SHIFT_VALUES = new Set(['1', '2', '3']);
 
 export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCancel, canEdit, onEdit }: Props) {
   const { t } = useTranslation('production');
-  const { data: run, isLoading } = useQuery({
+  const { data: run, isLoading, error, refetch } = useQuery({
     queryKey: ['production-run-detail', runId],
     queryFn: () => api.get(`/inventory/production-runs/${runId}`).then(r => r.data),
     enabled: !!runId,
@@ -123,7 +123,7 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
           {isLoading ? (
             <LoadingState label={t('productionDetailDrawer.loadingData')} />
           ) : !run ? (
-            <div className="p-6 text-center text-muted-foreground">{t('productionDetailDrawer.notFound')}</div>
+            <LoadError error={error} onRetry={() => void refetch()} notFound={{ title: t('productionDetailDrawer.notFound') }} />
           ) : (
             <div className="px-6 py-5 space-y-6">
               {/* Summary cards */}
