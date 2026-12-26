@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { refreshItemLists } from '@/lib/inventoryItemLists';
 import { can, cap, getStoredUser } from '@/lib/permissions';
 import { LIST_PARAM } from '@/hooks/useListState';
 import { Button } from '@/components/ui/button';
@@ -249,7 +250,7 @@ export function InventoryPage() {
     if (!deleteItemTarget) return;
     try {
       await api.delete(`/inventory/items/${deleteItemTarget.id}`);
-      queryClient.invalidateQueries({ queryKey: ['inventory-items'] });
+      void refreshItemLists(queryClient);
       toast.success(t('inventoryPage.toast.itemDeleted'));
     } catch (err) {
       toast.error(errorMessage(err, t('inventoryPage.toast.deleteItemFailed')));

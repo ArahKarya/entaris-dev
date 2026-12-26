@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { exportToExcel } from '@/lib/exportExcel';
 import { formatNumber, formatRupiah, toNumber } from '@/lib/format';
+import { refreshItemLists } from '@/lib/inventoryItemLists';
 import { can } from '@/lib/permissions';
 import { statusOptions } from '@/lib/status';
 import { cn } from '@/lib/utils';
@@ -71,7 +72,7 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
     } catch (err) {
       toast.error(errorMessage(err, t('inventoryItemsTab.toast.activeFailed')));
     } finally {
-      void queryClient.invalidateQueries({ queryKey: ['inventory-items'] });
+      void refreshItemLists(queryClient);
     }
   }, [queryClient, t]);
   // Built per render so labels follow the UI language.

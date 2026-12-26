@@ -25,10 +25,15 @@ beforeEach(async () => {
   api.put.mockResolvedValue({ data: {} });
 });
 
+/** Item lists the forms keep under their own query keys. */
+const PICKER_KEYS = [['inventory-items-active'], ['inventory-items-active', 'w1'], ['inventory-items-po'], ['inventory-items-gr']];
+
 async function openMenu(over: Partial<typeof item> = {}, canEdit = true) {
   api.get.mockImplementation(async (url: string) => ({ data: url === '/inventory/items' ? { data: [{ ...item, ...over }], total: 1, page: 1, limit: 25 } : { data: [] } }));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  for (const key of PICKER_KEYS) qc.setQueryData(key, []);
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={qc}>
       <MemoryRouter>
         <InventoryItemsTab canEdit={canEdit} onCreate={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onShowMovements={vi.fn()} />
       </MemoryRouter>
@@ -36,6 +41,7 @@ async function openMenu(over: Partial<typeof item> = {}, canEdit = true) {
   );
   fireEvent.pointerDown(await screen.findByRole('button', { name: 'Aksi untuk GKP' }, { timeout: 5000 }), { button: 0, ctrlKey: false });
   await screen.findByRole('menuitem', { name: 'Riwayat gerakan' });
+  return qc;
 }
 const choose = (name: string) => fireEvent.click(screen.getByRole('menuitem', { name }));
 const confirm = async () => fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Ya, nonaktifkan' }));
@@ -63,6 +69,13 @@ describe('InventoryItemsTab: deactivate an item (64)', () => {
     expect(screen.queryByRole('menuitem', { name: 'Nonaktifkan item' })).not.toBeInTheDocument();
     choose('Aktifkan item');
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/inventory/items/i1', { isActive: true }));
+  });
+
+  it.each([[true, 'Nonaktifkan item'], [false, 'Aktifkan item']])('the item lists of the forms are read again (active before: %s)', async (isActive, action) => {
+    const qc = await openMenu({ isActive });
+    choose(action);
+    if (isActive) await confirm();
+    await waitFor(() => expect(PICKER_KEYS.map((key) => qc.getQueryState(key)?.isInvalidated)).toEqual(PICKER_KEYS.map(() => true)));
   });
 
   it('is not offered without the right to edit', async () => {

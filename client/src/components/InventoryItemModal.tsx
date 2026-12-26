@@ -10,6 +10,7 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Field } from '@/components/shared';
+import { refreshItemLists } from '@/lib/inventoryItemLists';
 import {
   FormError,
   PinnedBody,
@@ -83,7 +84,7 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
         ? api.put(`/inventory/items/${editItem.id}`, data)
         : api.post('/inventory/items', data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['inventory-items'] });
+      void refreshItemLists(queryClient);
       toast.success(t('inventoryItemModal.toast.saved'));
       onClose();
     },
