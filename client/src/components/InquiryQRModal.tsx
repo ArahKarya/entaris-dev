@@ -94,7 +94,7 @@ const InquiryQRModal: React.FC<Props> = ({ isOpen, onClose }) => {
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={isOpen} guardUnsaved={false} onOpenChange={(open) => !open && onClose()}>
       <DialogContent size="md" className={dialogShellClass}>
         <OverlayHeader>
           <DialogTitle>{t('inquiryQRModal.title')}</DialogTitle>

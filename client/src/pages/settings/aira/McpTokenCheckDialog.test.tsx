@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post } }));
 
+import { AppRouter } from '@/app/UnsavedChangesGate';
 import { McpTokenCheckDialog, type TokenCheck } from './McpTokenCheckDialog';
 import type { McpTokenRow } from './mcpTokenForm';
 
@@ -61,5 +62,20 @@ describe('McpTokenCheckDialog', { timeout: 30_000 }, () => {
     expect(screen.queryByText(/10 langsung/)).not.toBeInTheDocument();
     expect(screen.queryByText('Panggilan atas nama Budi Kasir dilayani.')).not.toBeInTheDocument();
     expect([screen.getAllByText('Gagal').length, screen.getAllByText('Perhatikan').length]).toEqual([1, 1]);
+  });
+
+  it('closes without a question after another person is chosen: nothing would be lost (25)', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    Element.prototype.scrollIntoView = vi.fn();
+    const onClose = vi.fn();
+    const row = { ...ROW, allowedUsers: [...ROW.allowedUsers, { id: 'u3', fullName: 'Sari Gudang' }] } as McpTokenRow;
+    render(<AppRouter><QueryClientProvider client={new QueryClient()}><McpTokenCheckDialog row={row} onClose={onClose} /></QueryClientProvider></AppRouter>);
+    const person = await screen.findByRole('combobox', {}, WAIT);
+    person.focus();
+    fireEvent.click(person);
+    fireEvent.click(await screen.findByRole('option', { name: /Sari Gudang/ }, WAIT));
+    await waitFor(() => expect(person).toHaveTextContent('Sari Gudang'));
+    fireEvent.keyDown(person, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
   });
 });
