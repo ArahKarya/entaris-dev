@@ -41,7 +41,8 @@ export interface NotesHeader {
   orders: OrderShare[];
 }
 
-const cents = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+/** Rounds to cents as the server stores it; a total that is a sum of floats is rounded before it is shown. */
+export const cents = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
 const noteValue = (lines: readonly NoteLine[]) =>
   lines.reduce((sum, l) => (l.salesOrderItem

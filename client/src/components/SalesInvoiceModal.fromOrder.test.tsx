@@ -22,12 +22,12 @@ const note = (id: string, quantity: number) => ({
   items: [{ id: `l-${id}`, deliveryOrderId: id, inventoryItemId: 'inv', warehouseId: 'w', itemName: 'Beras', quantity, unit: 'Kg', description: null, salesOrderItem: { rate: '100000', discount: '0' } }],
 });
 
-function open(isWapu = false) {
+function open(isWapu = false, notes = [note('a', 60), note('b', 40)]) {
   const party = { ...customer, isWapu };
   get.mockImplementation(async (url: string) => {
     if (url === '/parties') return { data: { data: [party], total: 1 } };
     if (url.startsWith('/parties/')) return { data: party };
-    if (url.startsWith('/delivery-orders/pending')) return { data: [note('a', 60), note('b', 40)] };
+    if (url.startsWith('/delivery-orders/pending')) return { data: notes };
     return { data: { data: [] } };
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -70,6 +70,16 @@ describe('SalesInvoiceModal from a Surat Jalan of a Sales Order', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /DO-b/ }));
     expect(discount()).toHaveValue('500.000');
     expect(charges()).toHaveValue('300.000');
+  });
+
+  it('rounds a total that ends in half a rupiah like the part of the order next to it', async () => {
+    const order = { ...salesOrder, subtotal: 1_350_000, potongan: 50_000, biayaLain: 20_000, grandTotal: 1_468_500 };
+    const delivery = note('a', 33.3);
+    open(false, [{ ...delivery, salesOrder: order, items: [{ ...delivery.items[0]!, salesOrderItem: { rate: '13500', discount: '0' } }] }]);
+    await waitFor(() => expect(discount()).toHaveValue('16.650'));
+    expect(charges()).toHaveValue('6.660');
+    expect(digits(screen.getByText('Bagian yang ditagih di sini').parentElement!)).toBe('489011');
+    expect(screen.queryByText(/489\.010/)).not.toBeInTheDocument();
   });
 
   it('bills a WAPU customer without PPN', async () => {

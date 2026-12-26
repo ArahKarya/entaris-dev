@@ -26,7 +26,7 @@ import { formDialogClass, formShellClass, numberInputClass } from '@/components/
 import { InvoiceLineRow, type InvoiceItem } from '@/components/sales-a/InvoiceLineRow';
 import { InvoiceDOPicker, type PendingDO } from '@/components/sales-a/InvoiceDOPicker';
 import { notesDatedAfter } from '@/components/sales-a/invoice-delivery-billing';
-import { headerOfNotes } from '@/components/sales-a/sales-order-share';
+import { cents, headerOfNotes } from '@/components/sales-a/sales-order-share';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -363,7 +363,7 @@ const SalesInvoiceModal: React.FC<{
   const subtotal = items.reduce((s, it) => s + lineTotal(it), 0);
   const taxAmount = items.reduce((s, it) => s + lineTax(it), 0);
   const pphAmount = items.reduce((s, it) => s + linePph(it), 0);
-  const grandTotal = subtotal + taxAmount - pphAmount - potongan + biayaLain;
+  const grandTotal = cents(subtotal + taxAmount - pphAmount - potongan + biayaLain);
   const { orders: sourceOrders } = headerFor(selectedDOIds);
   // Sum quantities only for rows that share a unit so the figure stays
   // meaningful (mixing Kg + Pcs would be misleading).

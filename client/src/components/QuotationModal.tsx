@@ -4,6 +4,7 @@ import api from '@/lib/api';
 import { Plus, Trash2 } from 'lucide-react';
 import { formatRupiah } from '@/lib/format';
 import { PickerSelect, type PickerOption } from '@/components/sales-a/PickerSelect';
+import { cents } from '@/components/sales-a/sales-order-share';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
 import { cn } from '@/lib/utils';
@@ -246,7 +247,7 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
   const subtotal = items.reduce((s, it) => s + lineTotal(it), 0);
   const taxAmount = items.reduce((s, it) => s + lineTotal(it) * (it.taxPct / 100), 0);
   const pphAmount = items.reduce((s, it) => s + lineTotal(it) * (it.pphPct / 100), 0);
-  const grandTotal = subtotal + taxAmount - pphAmount - potongan + biayaLain;
+  const grandTotal = cents(subtotal + taxAmount - pphAmount - potongan + biayaLain);
 
   const lineCheck = useLineCheck(items, {
     isBlank: isBlankSalesLine,

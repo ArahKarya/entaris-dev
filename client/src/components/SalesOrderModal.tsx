@@ -6,6 +6,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { formatRupiah } from '@/lib/format';
 import { PickerSelect } from '@/components/sales-a/PickerSelect';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
+import { cents } from '@/components/sales-a/sales-order-share';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
 import { Button } from '@/components/ui/button';
@@ -148,7 +149,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
     const subtotal = items.reduce((s, it) => s + computeAmount(it.quantity, it.rate, it.discount), 0);
     // Same formula as the server (services/salesDocTotals.ts): PPN on the lines before the discount.
     const tax = Math.round(subtotal * taxPct) / 100;
-    const grandTotal = subtotal + tax - potongan + biayaLain;
+    const grandTotal = cents(subtotal + tax - potongan + biayaLain);
     return { subtotal, tax, grandTotal };
   }, [items, potongan, biayaLain, taxPct]);
 
