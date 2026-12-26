@@ -74,7 +74,9 @@
     "inactiveBadge": "Inactive",
     "truncated": "Showing the first {{count}} entries. Totals and the closing balance cover the whole period.",
     "loadMore": "Load more",
-    "moreFailed": "The next entries could not be loaded."
+    "moreFailed": "The next entries could not be loaded.",
+    "journalNumber": "Journal No.",
+    "openJournal": "Open journal {{number}}"
   },
   "ledgerDetailDrawer": {
     "subtitle": "General Ledger Detail",

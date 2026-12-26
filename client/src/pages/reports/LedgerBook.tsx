@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { EmptyState } from '@/components/shared';
 import { ExportMenu, ReportFilters, ReportNotice, ReportPage, ReportState, periodLabel, useReportRange } from '@/components/report-kit';
 import { LedgerAccountCard, type AccountLedger, type LedgerBookResponse } from '@/components/reports/LedgerAccountCard';
+import JournalDetailDrawer from '@/components/JournalDetailDrawer';
 import { fetchRemainingLines } from '@/components/reports/ledgerPaging';
 
 const PAGE_SIZE = 200;
@@ -36,6 +37,7 @@ const LedgerBook: React.FC = () => {
   const searchTerm = list.search;
   const [expandedAccounts, setExpandedAccounts] = useState<ReadonlySet<string>>(new Set());
   const [page, setPage] = useState(1);
+  const [journalId, setJournalId] = useState<string | null>(null);
 
   const { data: ledgerData, dataUpdatedAt, isLoading, isError, refetch } = useQuery<AccountLedger[]>({
     queryKey: ['ledger-book', startDate, endDate],
@@ -117,16 +119,18 @@ const LedgerBook: React.FC = () => {
       number: t('reportsShared.accountNumber'),
       name: t('reportsShared.accountName'),
       date: t('reportsShared.date'),
+      journal: t('ledgerAccountCard.journalNumber'),
       description: t('reportsShared.description'),
       debit: t('reportsShared.debitRp'),
       credit: t('reportsShared.creditRp'),
       balance: t('reportsShared.balanceRp'),
     };
     type Cell = string | number;
-    const row = (number: Cell, name: Cell, date: Cell, description: Cell, debit: Cell, credit: Cell, balance: Cell) => ({
+    const row = (number: Cell, name: Cell, date: Cell, journal: Cell, description: Cell, debit: Cell, credit: Cell, balance: Cell) => ({
       [h.number]: number,
       [h.name]: name,
       [h.date]: date,
+      [h.journal]: journal,
       [h.description]: description,
       [h.debit]: debit,
       [h.credit]: credit,
@@ -136,7 +140,7 @@ const LedgerBook: React.FC = () => {
       toast.error(t('ledgerBook.excel.tooMany', { max: formatNumber(EXCEL_MAX_ROWS), mb: formatNumber(EXCEL_MAX_BYTES / MB, { maxDecimals: 1 }) }));
     };
     // No row is smaller than its keys, so this bounds how many more rows the byte limit leaves.
-    const minRowBytes = jsonBytes(row('', '', '', '', '', '', ''));
+    const minRowBytes = jsonBytes(row('', '', '', '', '', '', '', ''));
     const rows: Record<string, Cell>[] = [];
     let bytes = 0;
     for (const account of filtered) {
@@ -150,11 +154,11 @@ const LedgerBook: React.FC = () => {
         return;
       }
       const accountRows = [
-        row(no, name, '', t('ledgerBook.excel.openingMarker'), '', '', account.openingBalance),
+        row(no, name, '', '', t('ledgerBook.excel.openingMarker'), '', '', account.openingBalance),
         ...[...account.entries, ...rest].map((entry) =>
-          row(no, name, format(new Date(entry.date), 'dd/MM/yyyy'), entry.description || '', entry.debit || '', entry.credit || '', entry.runningBalance)),
-        row(no, name, '', t('ledgerBook.excel.totalMarker'), account.totalDebit, account.totalCredit, account.closingBalance),
-        row('', '', '', '', '', '', ''),
+          row(no, name, format(new Date(entry.date), 'dd/MM/yyyy'), entry.entryNumber ?? '', entry.description || '', entry.debit || '', entry.credit || '', entry.runningBalance)),
+        row(no, name, '', '', t('ledgerBook.excel.totalMarker'), account.totalDebit, account.totalCredit, account.closingBalance),
+        row('', '', '', '', '', '', '', ''),
       ];
       bytes = accountRows.reduce((sum, r) => sum + jsonBytes(r), bytes);
       if (bytes > EXCEL_MAX_BYTES) {
@@ -239,6 +243,7 @@ const LedgerBook: React.FC = () => {
                 startDate={startDate}
                 endDate={endDate}
                 snapshot={dataUpdatedAt}
+                onOpenJournal={setJournalId}
               />
             ))
           )}
@@ -267,6 +272,7 @@ const LedgerBook: React.FC = () => {
           </nav>
         )}
       </ReportState>
+      <JournalDetailDrawer journalEntryId={journalId} onClose={() => setJournalId(null)} />
     </ReportPage>
   );
 };

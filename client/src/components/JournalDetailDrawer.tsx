@@ -14,6 +14,12 @@ interface Props {
   onClose: () => void;
 }
 
+/** How a journal came about (JournalSourceType on the server): `journalDetailDrawer.source.<key>`. */
+const SOURCES = ['MANUAL', 'CASH_BOOK', 'RECURRING', 'IMPORT', 'OPENING', 'FY_CLOSE', 'DEPRECIATION', 'DEPOSIT_REFUND', 'DEPOSIT_OFFSET', 'SYSTEM_DOC'] as const;
+
+/** 'unknown' for a journal from before sources were recorded. */
+const sourceKey = (value: unknown): (typeof SOURCES)[number] | 'unknown' => SOURCES.find((s) => s === value) ?? 'unknown';
+
 const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
   const { t } = useTranslation('finance');
   const { data: journal, isLoading } = useQuery({
@@ -43,10 +49,7 @@ const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
           <div className="flex flex-wrap items-center gap-2">
             <SheetTitle>{journal?.entryNumber ?? t('journalDetailDrawer.loadingTitle')}</SheetTitle>
             {journal && (
-              <StatusBadge
-                status={journal.status}
-                label={journal.status === 'Submitted' ? t('journalDetailDrawer.active') : undefined}
-              />
+              <StatusBadge status={journal.status} docType="journal" />
             )}
           </div>
           <SheetDescription>{t('journalDetailDrawer.description')}</SheetDescription>
@@ -66,7 +69,7 @@ const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
             <>
               <section aria-labelledby="jd-narration" className="rounded-lg border border-border p-4">
                 <h3 id="jd-narration" className="mb-2 flex items-center gap-2 text-sm font-medium text-foreground">
-                  <FileText className="size-4 text-primary" aria-hidden /> {t('journalDetailDrawer.manualJournal')}
+                  <FileText className="size-4 text-primary" aria-hidden /> {t(`journalDetailDrawer.source.${sourceKey(journal.sourceType)}`)}
                 </h3>
                 <p className="text-sm leading-relaxed text-muted-foreground">{journal.narration || '—'}</p>
               </section>

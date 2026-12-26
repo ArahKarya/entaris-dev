@@ -16,7 +16,7 @@ import { resolveReportAttributes, type AttributeAccount } from '../services/coa/
 import { accountIdsWithLedger, loadStructureFacts, lockAccounts } from '../services/coa/accountStructure';
 import { loadPartyRoleMap } from '../services/ledger/partyRules';
 import {
-  cashBookRule, DISPOSAL_PROCEEDS_RULE, listPostableAccountIds, PAYMENT_ACCOUNT_RULE, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, PAYMENT_SPLIT_RULE, PURCHASE_ASSET_LINE_RULE, PURCHASE_LINE_RULE, SALES_LINE_RULE, type PostableRule,
+  cashBookRule, DISPOSAL_PROCEEDS_RULE, listPostableAccountIds, manualJournalRule, PAYMENT_ACCOUNT_RULE, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, PAYMENT_SPLIT_RULE, PURCHASE_ASSET_LINE_RULE, PURCHASE_LINE_RULE, SALES_LINE_RULE, type PostableRule,
 } from '../services/ledger/accountGuard';
 import { currentPnlYear, currentProfit, pnlPeriodBalances } from '../services/coa/pnlPeriodBalances';
 import { businessToday } from '../utils/businessDate';
@@ -105,6 +105,8 @@ const LIST_RULES: Readonly<Record<string, PostableRule | ((canControl: boolean) 
   // The debit splits of a Receive (every Receive split): payment_split plus the withheld tax
   // account 1.5.4, for the PPh 23 a Customer withholds when paying (owner decision #11).
   payment_split_receive: PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
+  // The lines of a manual journal (POST /api/journals).
+  manual_journal: manualJournalRule,
   // Cash book counter accounts (E7-R7): tax accounts only for a journal.control holder.
   cash_book: cashBookRule,
   // The counter account of a new fixed asset's acquisition journal (E8-R4).

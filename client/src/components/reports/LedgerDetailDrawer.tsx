@@ -1,12 +1,13 @@
-import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ExternalLink } from 'lucide-react';
 import { formatRupiah, formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { EmptyState, LoadingState } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import JournalDetailDrawer from '@/components/JournalDetailDrawer';
+import { JournalNumberButton } from './JournalNumberButton';
+import { ledgerBalanceText } from './ledgerBalance';
 import { useLedgerLinePages } from './ledgerPaging';
 
 interface LedgerDetailDrawerProps {
@@ -27,38 +28,23 @@ const LedgerDetailDrawer: React.FC<LedgerDetailDrawerProps> = ({
   endDate,
 }) => {
   const { t } = useTranslation('reports');
-  const navigate = useNavigate();
+  const [journalId, setJournalId] = useState<string | null>(null);
 
   // Pages of ledger-detail from the first line of the range (E2-R17): the opening balance first, the
   // running balance continuing across pages, "load more" while the account is truncated.
   const ledger = useLedgerLinePages(accountId, { startDate, endDate }, { firstCursor: null, auto: isOpen });
   const { first: data, entries, isLoading, isError, refetch } = ledger;
 
-  const handleReferenceClick = (referenceType: string, _referenceId: string) => {
-    // Navigate to related page based on reference type
-    if (referenceType === 'JournalEntry' || referenceType === 'journal') {
-      navigate('/gl');
-    } else if (referenceType === 'SalesInvoice' || referenceType === 'sales') {
-      navigate('/sales');
-    } else if (referenceType === 'PurchaseInvoice' || referenceType === 'purchase') {
-      navigate('/purchase');
-    } else if (referenceType === 'Payment' || referenceType === 'payment') {
-      navigate('/payments');
-    } else {
-      navigate('/gl');
-    }
-    onClose();
-  };
-
   const th = 'px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
   // An account with an opening balance but no line in the range still shows its opening and closing.
   const hasRows = entries.length > 0 || (!!data && data.openingBalance !== 0);
-  // Same convention as the ledger book card: absolute value with "(CR)" when negative, not colour alone.
+  // The side is written out when the balance lies on the opposite one, not shown by colour alone.
   const balanceCell = (value: number) => (
-    <span className={value < 0 ? 'text-danger-text' : 'text-foreground'}>{`${formatRupiah(Math.abs(value))}${value < 0 ? ' (CR)' : ''}`}</span>
+    <span className={value < 0 ? 'text-danger-text' : 'text-foreground'}>{ledgerBalanceText(value, data?.rootType)}</span>
   );
 
   return (
+    <>
     <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <SheetContent size="lg">
         <SheetHeader>
@@ -86,7 +72,7 @@ const LedgerDetailDrawer: React.FC<LedgerDetailDrawerProps> = ({
                   <thead>
                     <tr className="bg-muted/50">
                       <th scope="col" className={cn(th, 'text-left')}>{t('reportsShared.date')}</th>
-                      <th scope="col" className={cn(th, 'text-left')}>{t('reportsShared.reference')}</th>
+                      <th scope="col" className={cn(th, 'text-left')}>{t('ledgerAccountCard.journalNumber')}</th>
                       <th scope="col" className={cn(th, 'text-left')}>{t('reportsShared.description')}</th>
                       <th scope="col" className={cn(th, 'text-right')}>{t('reportsShared.debit')}</th>
                       <th scope="col" className={cn(th, 'text-right')}>{t('reportsShared.credit')}</th>
@@ -102,14 +88,7 @@ const LedgerDetailDrawer: React.FC<LedgerDetailDrawerProps> = ({
                       <tr key={entry.id} className="border-t border-border hover:bg-accent/50">
                         <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{formatDate(entry.date)}</td>
                         <td className="px-3 py-2.5">
-                          <button
-                            type="button"
-                            onClick={() => handleReferenceClick(entry.referenceType ?? '', entry.referenceId ?? '')}
-                            className="inline-flex min-h-8 items-center gap-1 rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            {entry.referenceType}
-                            <ExternalLink className="size-3" aria-hidden />
-                          </button>
+                          <JournalNumberButton entry={entry} onOpen={setJournalId} />
                         </td>
                         <td className="max-w-[200px] truncate px-3 py-2.5 text-muted-foreground" title={entry.description || ''}>
                           {entry.description || '—'}
@@ -149,6 +128,8 @@ const LedgerDetailDrawer: React.FC<LedgerDetailDrawerProps> = ({
         </SheetBody>
       </SheetContent>
     </Sheet>
+    <JournalDetailDrawer journalEntryId={journalId} onClose={() => setJournalId(null)} />
+    </>
   );
 };
 

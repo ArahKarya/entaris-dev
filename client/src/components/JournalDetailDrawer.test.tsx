@@ -42,6 +42,15 @@ describe('JournalDetailDrawer', () => {
     expect(screen.queryByText(/Dibalik oleh|Reversed by/)).toBeNull();
   });
 
+  it.each([['MANUAL', 'Jurnal manual'], ['SYSTEM_DOC', 'Jurnal otomatis dari dokumen'], [null, 'Jurnal (asal tidak tercatat)']])(
+    '48: a journal from %s is headed "%s" and its status reads as in the list',
+    async (sourceType, heading) => {
+      renderDrawer({ ...journal(null), sourceType });
+      expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+      expect(screen.getByText('Diposting')).toBeInTheDocument();
+    },
+  );
+
   it('names its attachments', async () => {
     renderDrawer(journal(null), [{ id: 'f-1', fileName: 'nota bensin.jpg', mimeType: 'image/webp', fileSize: 2048 }]);
     expect(await screen.findByText('nota bensin.jpg')).toBeInTheDocument();
