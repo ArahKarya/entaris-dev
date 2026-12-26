@@ -35,7 +35,7 @@ export async function assertTaxNotRepeated(tx: Tx, { assetId, type, periodYear, 
   });
   if (tax) {
     throw new BusinessError(
-      `${TYPE_LABEL[type]} ${periodYear} untuk kendaraan ini sudah tercatat dengan jatuh tempo ${day(tax.dueDate)}. Konfirmasi dulu bila ini memang tagihan lain.`,
+      `${TYPE_LABEL[type]} tahun ${periodYear} untuk kendaraan ini sudah tercatat dengan jatuh tempo ${day(tax.dueDate)}. Konfirmasi dulu bila ini memang tagihan lain.`,
       GA_VEHICLE_TAX_DUPLICATE, 409,
     );
   }
@@ -44,7 +44,7 @@ export async function assertTaxNotRepeated(tx: Tx, { assetId, type, periodYear, 
   });
   if (!waiting) return;
   throw new BusinessError(
-    `${TYPE_LABEL[type]} ${periodYear} untuk kendaraan ini sudah diajukan dengan jatuh tempo ${day(waiting.dueDate)} dan menunggu persetujuan. Konfirmasi dulu bila ini memang tagihan lain.`,
+    `${TYPE_LABEL[type]} tahun ${periodYear} untuk kendaraan ini sudah diajukan dengan jatuh tempo ${day(waiting.dueDate)} dan menunggu persetujuan. Konfirmasi dulu bila ini memang tagihan lain.`,
     GA_VEHICLE_TAX_DUPLICATE, 409,
   );
 }

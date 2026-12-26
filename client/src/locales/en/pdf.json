@@ -722,7 +722,9 @@
     "oilDue": ". Already due.",
     "noOilLog": "no log yet.",
     "activeTires": "Installed Tires ({{count}})",
-    "noDocData": "No document data yet"
+    "noActiveDocs": "No active documents",
+    "checked": " ({{filled}}/{{total}} checked)",
+    "checkedLegacy": " ({{filled}} points checked)"
   },
   "export": {
     "failed": "Could not export the data. Try again."

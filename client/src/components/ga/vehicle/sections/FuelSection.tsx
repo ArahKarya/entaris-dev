@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog, DataTable, RowActions } from '@/components/shared';
 import { Panel } from '@/components/inventory/dashboard-kit';
 import { FuelModal } from '../modals/LogModals';
+import { warnOdometerChange, type OdometerReply } from '../odometer-change';
 import type { FuelLog, VehicleContext } from '../types';
 import { FLUSH_TABLE } from '../ui-classes';
 import { useInvalidateVehicle, vehicleKeys } from '../vehicle-queries';
@@ -28,9 +29,10 @@ export function FuelSection({ assetId, canEdit }: VehicleContext) {
     queryFn: async () => (await api.get(`/ga/vehicle/assets/${assetId}/fuel-logs`)).data,
   });
   const deleteMut = useMutation({
-    mutationFn: (id: string) => api.delete(`/ga/vehicle/assets/${assetId}/fuel-logs/${id}`),
-    onSuccess: () => {
+    mutationFn: (id: string) => api.delete<OdometerReply>(`/ga/vehicle/assets/${assetId}/fuel-logs/${id}`),
+    onSuccess: ({ data }) => {
       toast.success(t('vehicleSections.fuel.deleted'));
+      warnOdometerChange(data);
       invalidate(['fuel', 'vehicle']);
     },
     onError: (e) => toast.error(apiError(e, t('vehicleSections.fuel.deleteFailed'))),

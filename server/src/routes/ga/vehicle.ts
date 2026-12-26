@@ -27,7 +27,7 @@ import {
   INSPECTION_SOON_DAYS,
 } from '../../services/gaFleetList';
 import { dueBoundaries } from '../../services/projectGuaranteeList';
-import { bumpVehicleOdometer, removeVehicleOdometerReading } from '../../services/gaVehicleOdometer';
+import { bumpVehicleOdometer, odometerChangeReply, removeVehicleOdometerReading } from '../../services/gaVehicleOdometer';
 import { assertTaxNotRepeated } from '../../services/gaVehicleTaxDuplicate';
 import { effectiveTaxCost } from '../../services/gaVehicleTaxCost';
 import { deleteServiceLogInTx, updateServiceLogInTx } from '../../services/gaVehicleServiceLogEdit';
@@ -259,6 +259,14 @@ const VEHICLE_INSPECTION_CHECKPOINTS = [
   'ac', 'aki', 'radiator', 'kelengkapan_p3k_apar',
 ] as const;
 
+const INSPECTION_POINTS: ReadonlySet<string> = new Set(VEHICLE_INSPECTION_CATEGORIES.flatMap((c) => c.items.map((i) => i.key)));
+
+/** How many points of an inspection were checked (14.70); an old checklist has other points, so no total. */
+function inspectionProgress(checklist: Prisma.JsonValue): { checkedPoints: number; totalPoints: number | null } {
+  const keys = Object.keys(checklist && typeof checklist === 'object' ? checklist : {});
+  return { checkedPoints: keys.length, totalPoints: keys.every((k) => INSPECTION_POINTS.has(k)) ? INSPECTION_POINTS.size : null };
+}
+
 const VEHICLE_FUEL_LEVELS = ['KOSONG', 'SEPEREMPAT', 'SETENGAH', 'TIGA_PEREMPAT', 'PENUH'] as const;
 
 /** Interval default jadwal inspeksi berikutnya (hari). */
@@ -481,10 +489,10 @@ router.patch('/assets/:id/services/:sid', async (req, res) => {
   if (!input) return;
 
   try {
-    const updated = await prisma.$transaction(
+    const { log, odometer } = await prisma.$transaction(
       (tx) => updateServiceLogInTx(tx, String(req.params.sid), input), { timeout: 20000 },
     );
-    return res.json(updated);
+    return res.json({ ...log, ...odometerChangeReply(odometer) });
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/services/:sid', 'Gagal update service log.');
   }
@@ -492,8 +500,8 @@ router.patch('/assets/:id/services/:sid', async (req, res) => {
 
 router.delete('/assets/:id/services/:sid', async (req, res) => {
   try {
-    await prisma.$transaction((tx) => deleteServiceLogInTx(tx, String(req.params.sid)), { timeout: 20000 });
-    return res.status(204).end();
+    const odometer = await prisma.$transaction((tx) => deleteServiceLogInTx(tx, String(req.params.sid)), { timeout: 20000 });
+    return res.json(odometerChangeReply(odometer));
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/vehicle/assets/:id/services/:sid', 'Gagal hapus service log.');
   }
@@ -926,11 +934,11 @@ router.post('/assets/:id/fuel-logs', async (req: AuthRequest, res) => {
 
 router.delete('/assets/:id/fuel-logs/:fid', async (req, res) => {
   try {
-    await prisma.$transaction(async (tx) => {
+    const odometer = await prisma.$transaction(async (tx) => {
       const log = await tx.gaVehicleFuelLog.delete({ where: { id: String(req.params.fid) } });
-      await removeVehicleOdometerReading(tx, log.assetId, log.odometer);
+      return removeVehicleOdometerReading(tx, log.assetId, log.odometer);
     });
-    return res.status(204).end();
+    return res.json(odometerChangeReply(odometer));
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/vehicle/assets/:id/fuel-logs/:fid', 'Gagal hapus log BBM.');
   }
@@ -1010,11 +1018,11 @@ router.delete('/assets/:id/inspections/:iid', async (req, res) => {
     await Promise.all(
       photos.map((p) => fs.unlink(path.join(UPLOADS_DIR, p.filePath)).catch(() => undefined)),
     );
-    await prisma.$transaction(async (tx) => {
+    const odometer = await prisma.$transaction(async (tx) => {
       const inspection = await tx.gaVehicleInspection.delete({ where: { id: String(req.params.iid) } });
-      await removeVehicleOdometerReading(tx, inspection.assetId, inspection.odometer);
+      return removeVehicleOdometerReading(tx, inspection.assetId, inspection.odometer);
     });
-    return res.status(204).end();
+    return res.json(odometerChangeReply(odometer));
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/vehicle/assets/:id/inspections/:iid', 'Gagal hapus data inspeksi.');
   }
@@ -1317,11 +1325,11 @@ router.post('/assets/:id/oil-logs', async (req: AuthRequest, res) => {
 
 router.delete('/assets/:id/oil-logs/:oid', async (req, res) => {
   try {
-    await prisma.$transaction(async (tx) => {
+    const odometer = await prisma.$transaction(async (tx) => {
       const log = await tx.gaVehicleOilLog.delete({ where: { id: String(req.params.oid) } });
-      await removeVehicleOdometerReading(tx, log.assetId, log.odometer);
+      return removeVehicleOdometerReading(tx, log.assetId, log.odometer);
     });
-    return res.status(204).end();
+    return res.json(odometerChangeReply(odometer));
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/vehicle/assets/:id/oil-logs/:oid', 'Gagal hapus log oli.');
   }
@@ -1582,7 +1590,7 @@ router.get('/assets/:id/report', async (req: AuthRequest, res) => {
       prisma.gaVehicleInspection.findFirst({
         where: { assetId },
         orderBy: { tanggal: 'desc' },
-        select: { tanggal: true, overallResult: true, odometer: true, notes: true },
+        select: { tanggal: true, overallResult: true, odometer: true, notes: true, checklist: true },
       }),
       prisma.gaVehicleTire.findMany({
         where: { assetId, status: 'ACTIVE' },
@@ -1726,6 +1734,7 @@ router.get('/assets/:id/report', async (req: AuthRequest, res) => {
               overallResult: lastInspection.overallResult,
               odometer: lastInspection.odometer,
               notes: lastInspection.notes,
+              ...inspectionProgress(lastInspection.checklist),
             }
           : null,
         activeTires: activeTires.map((t) => ({

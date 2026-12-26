@@ -12086,7 +12086,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya kembali ke bacaan tertinggi yang tersisa.",
+      "desc": "Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).",
       "risk": "write",
       "roles": [
         "Admin"
@@ -12114,7 +12114,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "HTTP 204 tanpa isi.",
+      "outputSummary": "{vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.",
       "handler": "DELETE /api/ga/vehicle/assets/:id/fuel-logs/:fid",
       "permAction": "edit",
       "enabled": true,
@@ -12123,7 +12123,7 @@
       "draftCapable": false,
       "postingEffect": "Tidak ada efek GL/stok.",
       "confirm_template": "Hapus log BBM {fid} kendaraan {id}. Setujui?",
-      "doc": "### ga_veh_delete_fuel_log\n\n**Ringkasan:** Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya kembali ke bacaan tertinggi yang tersisa.\n\n- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)\n- **Handler:** `DELETE /api/ga/vehicle/assets/:id/fuel-logs/:fid` (src/routes/ga/vehicle.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |\n| `fid` | path | `string` | ya | ID log BBM. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"ga_veh_delete_fuel_log\",\n  \"args\": {\n    \"id\": \"<id>\",\n    \"fid\": \"<fid>\"\n  }\n}\n```\n\n**Contoh hasil di level Standar (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Hapus log BBM <fid> kendaraan <id>. Setujui?\"\n}\n```\n\n**Isi hasil:** HTTP 204 tanpa isi.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok.\n\n**Teks konfirmasi:** Hapus log BBM {fid} kendaraan {id}. Setujui?\n",
+      "doc": "### ga_veh_delete_fuel_log\n\n**Ringkasan:** Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).\n\n- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)\n- **Handler:** `DELETE /api/ga/vehicle/assets/:id/fuel-logs/:fid` (src/routes/ga/vehicle.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |\n| `fid` | path | `string` | ya | ID log BBM. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"ga_veh_delete_fuel_log\",\n  \"args\": {\n    \"id\": \"<id>\",\n    \"fid\": \"<fid>\"\n  }\n}\n```\n\n**Contoh hasil di level Standar (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Hapus log BBM <fid> kendaraan <id>. Setujui?\"\n}\n```\n\n**Isi hasil:** {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok.\n\n**Teks konfirmasi:** Hapus log BBM {fid} kendaraan {id}. Setujui?\n",
       "example": {
         "tool": "ga_veh_delete_fuel_log",
         "args": {
@@ -12188,7 +12188,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Menghapus satu inspeksi beserta seluruh foto fisiknya (file ikut terhapus). Bila odometer terakhir kendaraan berasal dari inspeksi ini, nilainya kembali ke bacaan tertinggi yang tersisa.",
+      "desc": "Menghapus satu inspeksi beserta seluruh foto fisiknya (file ikut terhapus). Bila odometer terakhir kendaraan berasal dari inspeksi ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).",
       "risk": "write",
       "roles": [
         "Admin"
@@ -12216,7 +12216,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "HTTP 204 tanpa isi.",
+      "outputSummary": "{vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.",
       "handler": "DELETE /api/ga/vehicle/assets/:id/inspections/:iid",
       "permAction": "edit",
       "enabled": true,
@@ -12225,7 +12225,7 @@
       "draftCapable": false,
       "postingEffect": "Tidak ada efek GL/stok. Menghapus berkas foto dari disk.",
       "confirm_template": "Hapus inspeksi {iid} kendaraan {id} beserta fotonya. Setujui?",
-      "doc": "### ga_veh_delete_inspection\n\n**Ringkasan:** Menghapus satu inspeksi beserta seluruh foto fisiknya (file ikut terhapus). Bila odometer terakhir kendaraan berasal dari inspeksi ini, nilainya kembali ke bacaan tertinggi yang tersisa.\n\n- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)\n- **Handler:** `DELETE /api/ga/vehicle/assets/:id/inspections/:iid` (src/routes/ga/vehicle.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |\n| `iid` | path | `string` | ya | ID inspeksi. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"ga_veh_delete_inspection\",\n  \"args\": {\n    \"id\": \"<id>\",\n    \"iid\": \"<iid>\"\n  }\n}\n```\n\n**Contoh hasil di level Standar (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Hapus inspeksi <iid> kendaraan <id> beserta fotonya. Setujui?\"\n}\n```\n\n**Isi hasil:** HTTP 204 tanpa isi.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok. Menghapus berkas foto dari disk.\n\n**Teks konfirmasi:** Hapus inspeksi {iid} kendaraan {id} beserta fotonya. Setujui?\n",
+      "doc": "### ga_veh_delete_inspection\n\n**Ringkasan:** Menghapus satu inspeksi beserta seluruh foto fisiknya (file ikut terhapus). Bila odometer terakhir kendaraan berasal dari inspeksi ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).\n\n- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)\n- **Handler:** `DELETE /api/ga/vehicle/assets/:id/inspections/:iid` (src/routes/ga/vehicle.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |\n| `iid` | path | `string` | ya | ID inspeksi. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"ga_veh_delete_inspection\",\n  \"args\": {\n    \"id\": \"<id>\",\n    \"iid\": \"<iid>\"\n  }\n}\n```\n\n**Contoh hasil di level Standar (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Hapus inspeksi <iid> kendaraan <id> beserta fotonya. Setujui?\"\n}\n```\n\n**Isi hasil:** {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok. Menghapus berkas foto dari disk.\n\n**Teks konfirmasi:** Hapus inspeksi {iid} kendaraan {id} beserta fotonya. Setujui?\n",
       "example": {
         "tool": "ga_veh_delete_inspection",
         "args": {
@@ -12350,7 +12350,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya kembali ke bacaan tertinggi yang tersisa.",
+      "desc": "Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).",
       "risk": "write",
       "roles": [
         "Admin"
@@ -12378,7 +12378,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "HTTP 204 tanpa isi.",
+      "outputSummary": "{vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.",
       "handler": "DELETE /api/ga/vehicle/assets/:id/oil-logs/:oid",
       "permAction": "edit",
       "enabled": true,
@@ -12387,7 +12387,7 @@
       "draftCapable": false,
       "postingEffect": "Tidak ada efek GL/stok.",
       "confirm_template": "Hapus log oli {oid} kendaraan {id}. Setujui?",
-      "doc": "### ga_veh_delete_oil_log\n\n**Ringkasan:** Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya kembali ke bacaan tertinggi yang tersisa.\n\n- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)\n- **Handler:** `DELETE /api/ga/vehicle/assets/:id/oil-logs/:oid` (src/routes/ga/vehicle.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |\n| `oid` | path | `string` | ya | ID log oli. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"ga_veh_delete_oil_log\",\n  \"args\": {\n    \"id\": \"<id>\",\n    \"oid\": \"<oid>\"\n  }\n}\n```\n\n**Contoh hasil di level Standar (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Hapus log oli <oid> kendaraan <id>. Setujui?\"\n}\n```\n\n**Isi hasil:** HTTP 204 tanpa isi.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok.\n\n**Teks konfirmasi:** Hapus log oli {oid} kendaraan {id}. Setujui?\n",
+      "doc": "### ga_veh_delete_oil_log\n\n**Ringkasan:** Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).\n\n- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)\n- **Handler:** `DELETE /api/ga/vehicle/assets/:id/oil-logs/:oid` (src/routes/ga/vehicle.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |\n| `oid` | path | `string` | ya | ID log oli. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"ga_veh_delete_oil_log\",\n  \"args\": {\n    \"id\": \"<id>\",\n    \"oid\": \"<oid>\"\n  }\n}\n```\n\n**Contoh hasil di level Standar (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Hapus log oli <oid> kendaraan <id>. Setujui?\"\n}\n```\n\n**Isi hasil:** {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok.\n\n**Teks konfirmasi:** Hapus log oli {oid} kendaraan {id}. Setujui?\n",
       "example": {
         "tool": "ga_veh_delete_oil_log",
         "args": {
@@ -12401,7 +12401,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Menghapus permanen satu log servis yang belum diposting. Log yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM (eambill_cancel). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM. Bila odometer terakhir kendaraan berasal dari log ini, nilainya kembali ke bacaan tertinggi yang tersisa.",
+      "desc": "Menghapus permanen satu log servis yang belum diposting. Log yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM (eambill_cancel). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM. Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -12427,7 +12427,7 @@
         }
       ],
       "output": {},
-      "outputSummary": "HTTP 204 tanpa isi.",
+      "outputSummary": "{vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.",
       "handler": "DELETE /api/ga/vehicle/assets/:id/services/:sid",
       "permAction": "edit",
       "enabled": true,
@@ -12439,7 +12439,7 @@
       "errors": [
         "409: GA_BILL_POSTED: log sudah terjurnal/berfaktur; batalkan dulu tagihannya di Tagihan EAM (eambill_cancel)"
       ],
-      "doc": "### ga_veh_delete_service\n\n**Ringkasan:** Menghapus permanen satu log servis yang belum diposting. Log yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM (eambill_cancel). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM. Bila odometer terakhir kendaraan berasal dari log ini, nilainya kembali ke bacaan tertinggi yang tersisa.\n\n- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)\n- **Handler:** `DELETE /api/ga/vehicle/assets/:id/services/:sid` (src/routes/ga/vehicle.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |\n| `sid` | path | `string` | ya | ID log servis. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"ga_veh_delete_service\",\n  \"args\": {\n    \"id\": \"<id>\",\n    \"sid\": \"<sid>\"\n  }\n}\n```\n\n**Contoh hasil di level Standar (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"HAPUS log servis <sid> kendaraan <id>. Setujui?\"\n}\n```\n\n**Isi hasil:** HTTP 204 tanpa isi.\n\n**Efek pembukuan/stok:** Tidak ada jurnal. Menghapus data servis dan tagihan EAM terkait yang belum diposting.\n\n**Teks konfirmasi:** HAPUS log servis {sid} kendaraan {id}. Setujui?\n\n**Error umum**\n\n- 409: GA_BILL_POSTED: log sudah terjurnal/berfaktur; batalkan dulu tagihannya di Tagihan EAM (eambill_cancel)\n",
+      "doc": "### ga_veh_delete_service\n\n**Ringkasan:** Menghapus permanen satu log servis yang belum diposting. Log yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM (eambill_cancel). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM. Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).\n\n- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)\n- **Handler:** `DELETE /api/ga/vehicle/assets/:id/services/:sid` (src/routes/ga/vehicle.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |\n| `sid` | path | `string` | ya | ID log servis. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"ga_veh_delete_service\",\n  \"args\": {\n    \"id\": \"<id>\",\n    \"sid\": \"<sid>\"\n  }\n}\n```\n\n**Contoh hasil di level Standar (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"HAPUS log servis <sid> kendaraan <id>. Setujui?\"\n}\n```\n\n**Isi hasil:** {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.\n\n**Efek pembukuan/stok:** Tidak ada jurnal. Menghapus data servis dan tagihan EAM terkait yang belum diposting.\n\n**Teks konfirmasi:** HAPUS log servis {sid} kendaraan {id}. Setujui?\n\n**Error umum**\n\n- 409: GA_BILL_POSTED: log sudah terjurnal/berfaktur; batalkan dulu tagihannya di Tagihan EAM (eambill_cancel)\n",
       "example": {
         "tool": "ga_veh_delete_service",
         "args": {
@@ -13307,7 +13307,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Objek laporan kendaraan.",
+      "outputSummary": "Objek laporan kendaraan. condition.lastInspection memuat checkedPoints dan totalPoints (null untuk checklist lama): hasil dengan titik yang belum lengkap bukan pemeriksaan penuh.",
       "handler": "GET /api/ga/vehicle/assets/:id/report",
       "permAction": "view",
       "enabled": true,
@@ -13316,7 +13316,7 @@
       "errors": [
         "404: Aset tidak ditemukan"
       ],
-      "doc": "### ga_veh_report\n\n**Ringkasan:** Laporan satu kendaraan untuk satu periode: biaya per kategori (servis, BBM, pajak, asuransi, insiden), tren, odometer, dan status dokumen.\n\n- **Risk:** `read`, dijalankan langsung\n- **Roles & izin:** Admin (modul `ga_vehicle` / `view`)\n- **Handler:** `GET /api/ga/vehicle/assets/:id/report` (src/routes/ga/vehicle.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |\n| `from` | query | `date` | tidak | Tanggal awal (default 12 bulan terakhir). |\n| `to` | query | `date` | tidak | Tanggal akhir. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"ga_veh_report\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<Objek laporan kendaraan.>\"\n}\n```\n\n**Isi hasil:** Objek laporan kendaraan.\n\n**Error umum**\n\n- 404: Aset tidak ditemukan\n",
+      "doc": "### ga_veh_report\n\n**Ringkasan:** Laporan satu kendaraan untuk satu periode: biaya per kategori (servis, BBM, pajak, asuransi, insiden), tren, odometer, dan status dokumen.\n\n- **Risk:** `read`, dijalankan langsung\n- **Roles & izin:** Admin (modul `ga_vehicle` / `view`)\n- **Handler:** `GET /api/ga/vehicle/assets/:id/report` (src/routes/ga/vehicle.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |\n| `from` | query | `date` | tidak | Tanggal awal (default 12 bulan terakhir). |\n| `to` | query | `date` | tidak | Tanggal akhir. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"ga_veh_report\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<Objek laporan kendaraan. condition.lastInspection memuat checkedPoints dan totalPoints (nu>\"\n}\n```\n\n**Isi hasil:** Objek laporan kendaraan. condition.lastInspection memuat checkedPoints dan totalPoints (null untuk checklist lama): hasil dengan titik yang belum lengkap bukan pemeriksaan penuh.\n\n**Error umum**\n\n- 404: Aset tidak ditemukan\n",
       "example": {
         "tool": "ga_veh_report",
         "args": {
@@ -14076,7 +14076,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Log yang sudah terjurnal/berfaktur: tanggal, biaya, dan deskripsi tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; nilai yang sama boleh dikirim ulang.",
+      "desc": "Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Log yang sudah terjurnal/berfaktur: tanggal, biaya, dan deskripsi tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; nilai yang sama boleh dikirim ulang. Bila odometer terakhir kendaraan berasal dari log ini dan bacaannya dikoreksi, jawaban memuat vehicleOdometer (nilai lama dan baru): sampaikan kepada pengguna untuk diperiksa.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -14158,7 +14158,7 @@
         }
       ],
       "output": {},
-      "outputSummary": "Log servis setelah diubah.",
+      "outputSummary": "Log servis setelah diubah, ditambah {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.",
       "handler": "PATCH /api/ga/vehicle/assets/:id/services/:sid",
       "permAction": "edit",
       "enabled": true,
@@ -14170,7 +14170,7 @@
       "errors": [
         "409: GA_BILL_POSTED: log sudah terjurnal/berfaktur; batalkan dulu tagihannya di Tagihan EAM (eambill_cancel)"
       ],
-      "doc": "### ga_veh_update_service\n\n**Ringkasan:** Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Log yang sudah terjurnal/berfaktur: tanggal, biaya, dan deskripsi tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; nilai yang sama boleh dikirim ulang.\n\n- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)\n- **Handler:** `PATCH /api/ga/vehicle/assets/:id/services/:sid` (src/routes/ga/vehicle.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |\n| `sid` | path | `string` | ya | ID log servis. |\n| `tanggal` | body | `date` | tidak | Tanggal kejadian (YYYY-MM-DD). |\n| `odometer` | body | `number` | tidak |  |\n| `jenisService` | body | enum: `OLI`, `TUNE_UP`, `SERVIS_BERKALA`, `PERBAIKAN`, `GANTI_BAN`, `ELEKTRIKAL`, `AC`, `LAINNYA` | tidak |  |\n| `deskripsi` | body | `string` | tidak |  |\n| `bengkel` | body | `string` | tidak |  |\n| `biaya` | body | `number` | tidak |  |\n\n**Bisa dikosongkan** (argumen `kosongkan`, mis. `[\"odometer\"]`): `odometer`, `bengkel`, `biaya`\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"ga_veh_update_service\",\n  \"args\": {\n    \"id\": \"<id>\",\n    \"sid\": \"<sid>\"\n  }\n}\n```\n\n**Contoh hasil di level Standar (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Ubah log servis <sid> kendaraan <id>. Setujui?\"\n}\n```\n\n**Isi hasil:** Log servis setelah diubah.\n\n**Efek pembukuan/stok:** Tidak ada efek GL. Mengubah biaya mengubah nilai tagihan di antrian Tagihan EAM bila belum diposting.\n\n**Teks konfirmasi:** Ubah log servis {sid} kendaraan {id}. Setujui?\n\n**Error umum**\n\n- 409: GA_BILL_POSTED: log sudah terjurnal/berfaktur; batalkan dulu tagihannya di Tagihan EAM (eambill_cancel)\n",
+      "doc": "### ga_veh_update_service\n\n**Ringkasan:** Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Log yang sudah terjurnal/berfaktur: tanggal, biaya, dan deskripsi tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; nilai yang sama boleh dikirim ulang. Bila odometer terakhir kendaraan berasal dari log ini dan bacaannya dikoreksi, jawaban memuat vehicleOdometer (nilai lama dan baru): sampaikan kepada pengguna untuk diperiksa.\n\n- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)\n- **Handler:** `PATCH /api/ga/vehicle/assets/:id/services/:sid` (src/routes/ga/vehicle.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |\n| `sid` | path | `string` | ya | ID log servis. |\n| `tanggal` | body | `date` | tidak | Tanggal kejadian (YYYY-MM-DD). |\n| `odometer` | body | `number` | tidak |  |\n| `jenisService` | body | enum: `OLI`, `TUNE_UP`, `SERVIS_BERKALA`, `PERBAIKAN`, `GANTI_BAN`, `ELEKTRIKAL`, `AC`, `LAINNYA` | tidak |  |\n| `deskripsi` | body | `string` | tidak |  |\n| `bengkel` | body | `string` | tidak |  |\n| `biaya` | body | `number` | tidak |  |\n\n**Bisa dikosongkan** (argumen `kosongkan`, mis. `[\"odometer\"]`): `odometer`, `bengkel`, `biaya`\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"ga_veh_update_service\",\n  \"args\": {\n    \"id\": \"<id>\",\n    \"sid\": \"<sid>\"\n  }\n}\n```\n\n**Contoh hasil di level Standar (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Ubah log servis <sid> kendaraan <id>. Setujui?\"\n}\n```\n\n**Isi hasil:** Log servis setelah diubah, ditambah {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.\n\n**Efek pembukuan/stok:** Tidak ada efek GL. Mengubah biaya mengubah nilai tagihan di antrian Tagihan EAM bila belum diposting.\n\n**Teks konfirmasi:** Ubah log servis {sid} kendaraan {id}. Setujui?\n\n**Error umum**\n\n- 409: GA_BILL_POSTED: log sudah terjurnal/berfaktur; batalkan dulu tagihannya di Tagihan EAM (eambill_cancel)\n",
       "example": {
         "tool": "ga_veh_update_service",
         "args": {

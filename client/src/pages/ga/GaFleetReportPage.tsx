@@ -217,7 +217,7 @@ export function GaFleetReportPage() {
                   {t('fleetReport.page.incidents', { count: v.openIncidentCount })}
                 </span>
               )}
-              {flagged.length === 0 && v.openIncidentCount === 0 && <span className="text-xs text-muted-foreground">{v.taxState === 'NONE' && v.insuranceState === 'NONE' ? t('fleetReport.page.noDocData') : t('fleetReport.page.noIssues')}</span>}
+              {flagged.length === 0 && v.openIncidentCount === 0 && <span className="text-xs text-muted-foreground">{v.taxState === 'NONE' && v.insuranceState === 'NONE' ? t('fleetReport.page.noActiveDocs') : t('fleetReport.page.noIssues')}</span>}
             </div>
           );
         },

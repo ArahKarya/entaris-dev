@@ -67,13 +67,23 @@ d('the same vehicle tax twice', () => {
       const again = await send(w, 'post', 'taxes', { ...TAX, dueDate: '2027-02-10' });
       expect(again).toMatchObject(DUPLICATE);
       const { error } = again.body as { error: string };
-      expect(error).toContain('KIR 2026 untuk kendaraan ini sudah tercatat dengan jatuh tempo 10/08/2026');
-      expect(translateMessage(error, 'en')).toContain('already recorded, due on 10/08/2026');
+      expect(error).toContain('KIR tahun 2026 untuk kendaraan ini sudah tercatat dengan jatuh tempo 10/08/2026');
+      expect(translateMessage(error, 'en')).toMatch(/^Roadworthiness test \(KIR\) for 2026 .*already recorded, due on 10\/08\/2026/);
       expect(await send(w, 'post', 'tax-requests', TAX)).toMatchObject(DUPLICATE);
       expect((await send(w, 'post', 'taxes', { ...TAX, periodYear: 2027 })).status).toBe(201);
       expect((await send(w, 'post', 'taxes', { ...TAX, type: 'PAJAK_KENDARAAN' })).status).toBe(201);
       expect((await send(w, 'post', 'taxes', { ...TAX, confirmDuplicate: true })).status).toBe(201);
       expect(await w.tx.gaVehicleTax.count({ where: { assetId: w.id } })).toBe(4);
+    });
+  });
+
+  it.each([['STNK_TAHUNAN', 'Annual STNK'], ['STNK_5_TAHUNAN', '5-year STNK'], ['PAJAK_KENDARAAN', 'Vehicle tax']])('names %s in English', async (type, name) => {
+    await inWorld(async (w) => {
+      const english = async (path: string) => translateMessage(((await send(w, 'post', path, { ...TAX, type })).body as { error: string }).error, 'en');
+      expect((await send(w, 'post', 'tax-requests', { ...TAX, type })).status).toBe(201);
+      expect(await english('taxes')).toMatch(new RegExp(`^${name} for 2026 for this vehicle is already requested`));
+      expect((await send(w, 'post', 'taxes', { ...TAX, type, confirmDuplicate: true })).status).toBe(201);
+      expect(await english('taxes')).toMatch(new RegExp(`^${name} for 2026 for this vehicle is already recorded`));
     });
   });
 
@@ -108,26 +118,48 @@ d('the last odometer after a delete', () => {
     ((await send(w, 'post', 'fuel-logs', { tanggal: '2026-07-01', odometer: reading, liters: 10, totalCost: 100000 })).body as { id: string }).id;
   const removeFuel = (w: World, fid: string) => send(w, 'delete', 'fuel-logs/:fid', undefined, { fid });
 
-  it('goes back to the highest reading that is left', async () => {
+  it('goes back to the highest reading that is left and tells both values', async () => {
     await inWorld(async (w) => {
       await send(w, 'post', 'oil-logs', { tanggal: '2026-06-01', odometer: 40000, nextOdometerDue: 45000, brand: 'X', volume: 4 });
       const low = await fuel(w, 41000);
       const wrong = await fuel(w, 410000);
       expect(await odometer(w)).toBe(410000);
-      expect((await removeFuel(w, wrong)).status).toBe(204);
+      expect(await removeFuel(w, wrong)).toMatchObject({ status: 200, body: { vehicleOdometer: { before: 410000, after: 41000 }, message: expect.stringContaining('Data Kendaraan') } });
       expect(await odometer(w)).toBe(41000);
-      await removeFuel(w, low);
+      const last = (await removeFuel(w, low)).body as { message: string };
+      expect(translateMessage(last.message, 'en')).toContain('Vehicle data');
       expect(await odometer(w)).toBe(40000);
     });
   });
 
-  it('keeps a value typed on the vehicle, and falls back to the odometer at purchase', async () => {
+  it('keeps a value typed on the vehicle that the log did not set, without a remark', async () => {
     await inWorld(async (w) => {
       await w.tx.gaVehicleData.create({ data: { assetId: w.id, odometerSaatBeli: 5000, odometerTerakhir: 50000 } });
-      await removeFuel(w, await fuel(w, 30000));
+      expect(await removeFuel(w, await fuel(w, 30000))).toEqual({ status: 200, body: { vehicleOdometer: null } });
       expect(await odometer(w)).toBe(50000);
-      await removeFuel(w, await fuel(w, 60000));
-      expect(await odometer(w)).toBe(5000);
+    });
+  });
+
+  it('without another log the value stays: a typed odometer may be lost, so neither purchase value nor empty', async () => {
+    await inWorld(async (w) => {
+      await w.tx.gaVehicleData.create({ data: { assetId: w.id, odometerSaatBeli: 12, odometerTerakhir: 48200 } });
+      const { body } = await removeFuel(w, await fuel(w, 482000));
+      expect(body).toMatchObject({ vehicleOdometer: { before: 482000, after: 482000 } });
+      const { message } = body as { message: string };
+      expect(message).toContain('Data Kendaraan');
+      expect(translateMessage(message, 'en')).toContain('Vehicle data');
+      expect(await odometer(w)).toBe(482000);
+    });
+  });
+
+  it('never goes below the reading of a mounted tyre', async () => {
+    await inWorld(async (w) => {
+      await fuel(w, 1000);
+      const tire = { assetId: w.id, brand: 'X', installedAt: new Date('2026-05-01') };
+      await w.tx.gaVehicleTire.create({ data: { ...tire, serialNumber: 'A', position: 'DEPAN_KIRI', installedOdometer: 47000 } });
+      await w.tx.gaVehicleTire.create({ data: { ...tire, serialNumber: 'B', position: 'DEPAN_KANAN', installedOdometer: 49000, status: 'ARCHIVED' } });
+      expect((await removeFuel(w, await fuel(w, 482000))).body).toMatchObject({ vehicleOdometer: { before: 482000, after: 47000 } });
+      expect(await odometer(w)).toBe(47000);
     });
   });
 
@@ -135,14 +167,32 @@ d('the last odometer after a delete', () => {
     await inWorld(async (w) => {
       await fuel(w, 1000);
       const sid = ((await send(w, 'post', 'services', { tanggal: '2026-07-02', odometer: 99999, jenisService: 'OLI', deskripsi: 'Ganti oli' })).body as { id: string }).id;
-      await send(w, 'patch', 'services/:sid', { odometer: 9999 }, { sid });
+      expect((await send(w, 'patch', 'services/:sid', { odometer: 9999 }, { sid })).body).toMatchObject({ id: sid, odometer: 9999, vehicleOdometer: { before: 99999, after: 9999 } });
       expect(await odometer(w)).toBe(9999);
       await send(w, 'delete', 'services/:sid', undefined, { sid });
       expect(await odometer(w)).toBe(1000);
       const iid = ((await send(w, 'post', 'inspections', { tanggal: '2026-07-03', odometer: 88888, checklist: { ban_depan_kiri: 'OK' }, overallResult: 'BAIK' })).body as { id: string }).id;
       expect(await odometer(w)).toBe(88888);
-      await send(w, 'delete', 'inspections/:iid', undefined, { iid });
+      expect((await send(w, 'delete', 'inspections/:iid', undefined, { iid })).body).toMatchObject({ vehicleOdometer: { before: 88888, after: 1000 } });
       expect(await odometer(w)).toBe(1000);
+    });
+  });
+});
+
+d('the vehicle report', () => {
+  const lastInspection = async (w: World, checklist: object) => {
+    await send(w, 'post', 'inspections', { tanggal: '2026-07-03', checklist, overallResult: 'BAIK' });
+    const res = await callRoute(vehicleRouter, 'get', '/assets/:id/report', { ...w.user, params: { id: w.id }, query: {} });
+    return (res.body as { condition: { lastInspection: object } }).condition.lastInspection;
+  };
+  it('tells how many points of the last inspection were checked (14.70)', async () => {
+    await inWorld(async (w) => {
+      expect(await lastInspection(w, { oli_mesin: 'OK', klakson: 'OK' })).toMatchObject({ overallResult: 'BAIK', checkedPoints: 2, totalPoints: 33 });
+    });
+  });
+  it('gives no total for an old checklist', async () => {
+    await inWorld(async (w) => {
+      expect(await lastInspection(w, { ban: 'OK', rem: 'OK', wiper: 'OK' })).toMatchObject({ checkedPoints: 3, totalPoints: null });
     });
   });
 });

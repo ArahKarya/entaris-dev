@@ -19,11 +19,12 @@ import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
 import { CHECKPOINT_LABELS, CHECK_STATE_META, FUEL_LEVEL_LABELS, INSPECTION_RESULT_META } from '../constants';
 import { downloadBlob, fetchInspectionPhotoDataUrl } from '../documents-api';
 import { InspectionModal } from '../modals/InspectionModal';
+import { warnOdometerChange, type OdometerReply } from '../odometer-change';
 import type { Inspection, VehicleContext } from '../types';
 import { FLUSH_TABLE } from '../ui-classes';
 import { fetchInspectionCategories, useInspectionCategories, useInvalidateVehicle, vehicleKeys } from '../vehicle-queries';
 import { apiError, daysUntil, inspectionDueState } from '../vehicle-model';
-import { DetailItem, DueDateCell, DueMarker, ToneBadge, UnitHeader } from '../vehicle-ui';
+import { CheckedPoints, DetailItem, DueDateCell, DueMarker, ToneBadge, UnitHeader } from '../vehicle-ui';
 import { useTranslation } from 'react-i18next';
 
 interface InspectionSectionProps extends VehicleContext {
@@ -37,17 +38,9 @@ function ResultBadge({ result }: { result: string }) {
 
 /** How many of the checklist points were checked (14.70); old checklists have other points, so no total. */
 function CheckedCount({ checklist }: { checklist: Inspection['checklist'] }) {
-  const { t } = useTranslation('eam');
   const points = useInspectionCategories().flatMap((c) => c.items.map((i) => i.key));
   const keys = Object.keys(checklist ?? {});
-  if (keys.some((k) => !points.includes(k))) {
-    return <span className="num text-xs text-muted-foreground">{t('vehicleSections.inspections.checkedLegacy', { filled: keys.length })}</span>;
-  }
-  return (
-    <span className={cn('num whitespace-nowrap text-xs', keys.length < points.length ? 'font-medium text-warning-text' : 'text-muted-foreground')}>
-      {t('vehicleSections.inspections.checked', { filled: keys.length, total: points.length })}
-    </span>
-  );
+  return <CheckedPoints filled={keys.length} total={keys.some((k) => !points.includes(k)) ? null : points.length} />;
 }
 
 function InspectionDetailDialog({
@@ -191,9 +184,10 @@ export function InspectionSection({ assetId, canEdit, pdfAsset }: InspectionSect
   const detail = inspections.find((i) => i.id === detailId) ?? null;
 
   const deleteMut = useMutation({
-    mutationFn: (id: string) => api.delete(`/ga/vehicle/assets/${assetId}/inspections/${id}`),
-    onSuccess: () => {
+    mutationFn: (id: string) => api.delete<OdometerReply>(`/ga/vehicle/assets/${assetId}/inspections/${id}`),
+    onSuccess: ({ data }) => {
       toast.success(t('vehicleSections.inspections.deleted'));
+      warnOdometerChange(data);
       invalidate(['inspections', 'vehicle']);
     },
     onError: (e) => toast.error(apiError(e, t('vehicleSections.inspections.deleteFailed'))),

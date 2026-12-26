@@ -3,7 +3,7 @@
 import { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { assertBillNotPosted, isBillLinked, sameAmount, sameDay } from './gaBillGuard';
-import { removeVehicleOdometerReading } from './gaVehicleOdometer';
+import { removeVehicleOdometerReading, type OdometerChange } from './gaVehicleOdometer';
 import { lockServiceLog } from './gaVehicleServiceJournal';
 
 type Tx = Prisma.TransactionClient;
@@ -31,7 +31,7 @@ const changesPostedValues = (log: ServiceLogRow, input: ServiceLogEdit): boolean
   (input.tanggal !== undefined && !sameDay(input.tanggal, log.tanggal)) ||
   (input.deskripsi !== undefined && input.deskripsi !== log.deskripsi);
 
-export async function updateServiceLogInTx(tx: Tx, id: string, input: ServiceLogEdit): Promise<ServiceLogRow> {
+export async function updateServiceLogInTx(tx: Tx, id: string, input: ServiceLogEdit): Promise<{ log: ServiceLogRow; odometer: OdometerChange | null }> {
   const log = await lockedServiceLog(tx, id);
   const posted = isBillLinked(log);
   if (posted && changesPostedValues(log, input)) {
@@ -47,14 +47,14 @@ export async function updateServiceLogInTx(tx: Tx, id: string, input: ServiceLog
     where: { id },
     data: { ...postedValues, odometer: input.odometer, jenisService: input.jenisService, bengkel: input.bengkel },
   });
-  if (updated.odometer !== log.odometer) await removeVehicleOdometerReading(tx, log.assetId, log.odometer);
-  return updated;
+  const odometer = updated.odometer === log.odometer ? null : await removeVehicleOdometerReading(tx, log.assetId, log.odometer);
+  return { log: updated, odometer };
 }
 
-export async function deleteServiceLogInTx(tx: Tx, id: string): Promise<void> {
+export async function deleteServiceLogInTx(tx: Tx, id: string): Promise<OdometerChange | null> {
   const log = await lockedServiceLog(tx, id);
   await assertBillNotPosted(tx, log, (number) =>
     `Service log ini sudah diposting (${number}). Batalkan dulu tagihannya lewat Pengajuan Pembayaran → Tagihan EAM sebelum menghapus.`);
   await tx.gaVehicleServiceLog.delete({ where: { id } });
-  await removeVehicleOdometerReading(tx, log.assetId, log.odometer);
+  return removeVehicleOdometerReading(tx, log.assetId, log.odometer);
 }

@@ -1123,8 +1123,7 @@
       "remainingKm": "(sisa {{km}} km)",
       "mountedTires": "Ban Terpasang ({{count}})",
       "noTires": "Belum ada data ban terpasang",
-      "mountedOn": "pasang {{date}}",
-      "noDocData": "Belum ada data dokumen"
+      "mountedOn": "pasang {{date}}"
     },
     "category": {
       "service": "Servis & perawatan",
@@ -1232,7 +1231,7 @@
       "emptyDescription": "Kendaraan dengan data kendaraan terisi akan muncul di sini.",
       "footerTotal_one": "Total {{n}} kendaraan",
       "footerTotal_other": "Total {{n}} kendaraan",
-      "noDocData": "Belum ada data dokumen"
+      "noActiveDocs": "Belum ada dokumen aktif"
     },
     "cost": {
       "service": "Servis",
@@ -2278,7 +2277,7 @@
       "itemLabel": "pengisian",
       "empty": "Belum ada log BBM",
       "deleteTitle": "Hapus Log BBM",
-      "deleteConfirm": "Hapus log BBM \"{{name}}\"? Bila odometer kendaraan berasal dari catatan ini, nilainya kembali ke catatan tertinggi yang tersisa."
+      "deleteConfirm": "Hapus log BBM \"{{name}}\"? Bila odometer kendaraan berasal dari catatan ini, nilainya turun ke catatan tertinggi yang tersisa, atau tetap bila tidak ada catatan lain."
     },
     "incidents": {
       "event": "Kejadian",
@@ -2355,9 +2354,13 @@
       "emptyTitle": "Belum ada data inspeksi",
       "emptyDescription": "Inspeksi berkala menjaga kendaraan tetap laik jalan.",
       "deleteTitle": "Hapus Data Inspeksi",
-      "deleteConfirm": "Hapus data inspeksi \"{{name}}\"? Bila odometer kendaraan berasal dari catatan ini, nilainya kembali ke catatan tertinggi yang tersisa.",
+      "deleteConfirm": "Hapus data inspeksi \"{{name}}\"? Bila odometer kendaraan berasal dari catatan ini, nilainya turun ke catatan tertinggi yang tersisa, atau tetap bila tidak ada catatan lain.",
       "checked": "{{filled}}/{{total}} diperiksa",
       "checkedLegacy": "{{filled}} titik diperiksa"
+    },
+    "odometer": {
+      "lowered": "Odometer kendaraan berubah dari {{before}} km ke {{after}} km. Cocokkan dan perbaiki di Data Kendaraan bila salah.",
+      "kept": "Odometer kendaraan tetap {{after}} km. Cocokkan dan perbaiki di Data Kendaraan bila salah."
     },
     "overview": {
       "driverUpdated": "Driver kendaraan diperbarui.",
@@ -2446,7 +2449,7 @@
       "requestsItem": "pengajuan",
       "requestsEmpty": "Belum ada pengajuan servis",
       "deleteTitle": "Hapus Service Log",
-      "deleteConfirm": "Hapus service log \"{{name}}\"? Bila odometer kendaraan berasal dari catatan ini, nilainya kembali ke catatan tertinggi yang tersisa.",
+      "deleteConfirm": "Hapus service log \"{{name}}\"? Bila odometer kendaraan berasal dari catatan ini, nilainya turun ke catatan tertinggi yang tersisa, atau tetap bila tidak ada catatan lain.",
       "rejectTitle": "Tolak Pengajuan Servis",
       "rejectReason": "Alasan penolakan",
       "approvedWo": "Pengajuan disetujui. Work order {{code}} dibuat.",
@@ -2534,7 +2537,7 @@
       "deleteTireTitle": "Hapus Data Ban",
       "deleteTireConfirm": "Hapus data ban \"{{name}}\"?",
       "deleteOilTitle": "Hapus Log Oli",
-      "deleteOilConfirm": "Hapus log ganti oli \"{{name}}\"? Bila odometer kendaraan berasal dari catatan ini, nilainya kembali ke catatan tertinggi yang tersisa.",
+      "deleteOilConfirm": "Hapus log ganti oli \"{{name}}\"? Bila odometer kendaraan berasal dari catatan ini, nilainya turun ke catatan tertinggi yang tersisa, atau tetap bila tidak ada catatan lain.",
       "slot": {
         "frontLeft": "Depan kiri",
         "frontRight": "Depan kanan",

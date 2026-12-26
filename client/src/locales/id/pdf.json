@@ -722,7 +722,9 @@
     "oilDue": ". Sudah jatuh tempo.",
     "noOilLog": "belum ada log.",
     "activeTires": "Ban Terpasang ({{count}})",
-    "noDocData": "Belum ada data dokumen"
+    "noActiveDocs": "Belum ada dokumen aktif",
+    "checked": " ({{filled}}/{{total}} diperiksa)",
+    "checkedLegacy": " ({{filled}} titik diperiksa)"
   },
   "export": {
     "failed": "Gagal mengekspor data. Coba lagi."

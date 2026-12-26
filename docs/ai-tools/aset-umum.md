@@ -2404,7 +2404,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_delete_fuel_log
 
-**Ringkasan:** Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya kembali ke bacaan tertinggi yang tersisa.
+**Ringkasan:** Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2442,7 +2442,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Isi hasil:** HTTP 204 tanpa isi.
+**Isi hasil:** {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.
 
 **Efek pembukuan/stok:** Tidak ada efek GL/stok.
 
@@ -2496,7 +2496,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_delete_inspection
 
-**Ringkasan:** Menghapus satu inspeksi beserta seluruh foto fisiknya (file ikut terhapus). Bila odometer terakhir kendaraan berasal dari inspeksi ini, nilainya kembali ke bacaan tertinggi yang tersisa.
+**Ringkasan:** Menghapus satu inspeksi beserta seluruh foto fisiknya (file ikut terhapus). Bila odometer terakhir kendaraan berasal dari inspeksi ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2534,7 +2534,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Isi hasil:** HTTP 204 tanpa isi.
+**Isi hasil:** {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.
 
 **Efek pembukuan/stok:** Tidak ada efek GL/stok. Menghapus berkas foto dari disk.
 
@@ -2636,7 +2636,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_delete_oil_log
 
-**Ringkasan:** Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya kembali ke bacaan tertinggi yang tersisa.
+**Ringkasan:** Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2674,7 +2674,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Isi hasil:** HTTP 204 tanpa isi.
+**Isi hasil:** {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.
 
 **Efek pembukuan/stok:** Tidak ada efek GL/stok.
 
@@ -2682,7 +2682,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_delete_service
 
-**Ringkasan:** Menghapus permanen satu log servis yang belum diposting. Log yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM (eambill_cancel). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM. Bila odometer terakhir kendaraan berasal dari log ini, nilainya kembali ke bacaan tertinggi yang tersisa.
+**Ringkasan:** Menghapus permanen satu log servis yang belum diposting. Log yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM (eambill_cancel). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM. Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2720,7 +2720,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Isi hasil:** HTTP 204 tanpa isi.
+**Isi hasil:** {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.
 
 **Efek pembukuan/stok:** Tidak ada jurnal. Menghapus data servis dan tagihan EAM terkait yang belum diposting.
 
@@ -3453,11 +3453,11 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 {
   "ok": true,
   "status": 200,
-  "data": "<Objek laporan kendaraan.>"
+  "data": "<Objek laporan kendaraan. condition.lastInspection memuat checkedPoints dan totalPoints (nu>"
 }
 ```
 
-**Isi hasil:** Objek laporan kendaraan.
+**Isi hasil:** Objek laporan kendaraan. condition.lastInspection memuat checkedPoints dan totalPoints (null untuk checklist lama): hasil dengan titik yang belum lengkap bukan pemeriksaan penuh.
 
 **Error umum**
 
@@ -3924,7 +3924,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_update_service
 
-**Ringkasan:** Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Log yang sudah terjurnal/berfaktur: tanggal, biaya, dan deskripsi tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; nilai yang sama boleh dikirim ulang.
+**Ringkasan:** Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Log yang sudah terjurnal/berfaktur: tanggal, biaya, dan deskripsi tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; nilai yang sama boleh dikirim ulang. Bila odometer terakhir kendaraan berasal dari log ini dan bacaannya dikoreksi, jawaban memuat vehicleOdometer (nilai lama dan baru): sampaikan kepada pengguna untuk diperiksa.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -3970,7 +3970,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 }
 ```
 
-**Isi hasil:** Log servis setelah diubah.
+**Isi hasil:** Log servis setelah diubah, ditambah {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.
 
 **Efek pembukuan/stok:** Tidak ada efek GL. Mengubah biaya mengubah nilai tagihan di antrian Tagihan EAM bila belum diposting.
 

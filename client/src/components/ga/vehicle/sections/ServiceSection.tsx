@@ -13,6 +13,7 @@ import { Panel } from '@/components/inventory/dashboard-kit';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SERVICE_TYPE_LABELS, URGENCY_LABELS } from '../constants';
 import { ServiceLogModal, ServiceRequestModal } from '../modals/ServiceModals';
+import { warnOdometerChange, type OdometerReply } from '../odometer-change';
 import type { ServiceLog, ServiceRequest, VehicleContext } from '../types';
 import { useInvalidateVehicle, vehicleKeys } from '../vehicle-queries';
 import {
@@ -72,9 +73,10 @@ export function ServiceSection({ assetId, canEdit, canApprove }: VehicleContext)
     onError: (e) => toast.error(apiError(e, t('vehicleSections.service.journalFailed'))),
   });
   const deleteMut = useMutation({
-    mutationFn: (id: string) => api.delete(`/ga/vehicle/assets/${assetId}/services/${id}`),
-    onSuccess: () => {
+    mutationFn: (id: string) => api.delete<OdometerReply>(`/ga/vehicle/assets/${assetId}/services/${id}`),
+    onSuccess: ({ data }) => {
       toast.success(t('vehicleSections.service.logDeleted'));
+      warnOdometerChange(data);
       invalidate(['services', 'vehicle']);
     },
     onError: (e) => toast.error(apiError(e, t('vehicleSections.service.logDeleteFailed'))),

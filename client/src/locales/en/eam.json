@@ -1123,8 +1123,7 @@
       "remainingKm": "({{km}} km left)",
       "mountedTires": "Mounted tires ({{count}})",
       "noTires": "No mounted tires recorded",
-      "mountedOn": "mounted {{date}}",
-      "noDocData": "No document data yet"
+      "mountedOn": "mounted {{date}}"
     },
     "category": {
       "service": "Service & maintenance",
@@ -1232,7 +1231,7 @@
       "emptyDescription": "Vehicles with vehicle data filled in appear here.",
       "footerTotal_one": "Total {{n}} vehicle",
       "footerTotal_other": "Total {{n}} vehicles",
-      "noDocData": "No document data yet"
+      "noActiveDocs": "No active documents"
     },
     "cost": {
       "service": "Service",
@@ -2278,7 +2277,7 @@
       "itemLabel": "fill-ups",
       "empty": "No fuel logs yet",
       "deleteTitle": "Delete fuel log",
-      "deleteConfirm": "Delete fuel log \"{{name}}\"? If the vehicle odometer came from this record, it goes back to the highest reading that is left."
+      "deleteConfirm": "Delete fuel log \"{{name}}\"? If the vehicle odometer came from this record, it goes down to the highest reading that is left, or stays when there is no other reading."
     },
     "incidents": {
       "event": "Incident",
@@ -2355,9 +2354,13 @@
       "emptyTitle": "No inspections yet",
       "emptyDescription": "Periodic inspections keep vehicles roadworthy.",
       "deleteTitle": "Delete inspection",
-      "deleteConfirm": "Delete inspection \"{{name}}\"? If the vehicle odometer came from this record, it goes back to the highest reading that is left.",
+      "deleteConfirm": "Delete inspection \"{{name}}\"? If the vehicle odometer came from this record, it goes down to the highest reading that is left, or stays when there is no other reading.",
       "checked": "{{filled}}/{{total}} checked",
       "checkedLegacy": "{{filled}} points checked"
+    },
+    "odometer": {
+      "lowered": "The vehicle odometer changed from {{before}} km to {{after}} km. Check it and correct it in Vehicle data if it is wrong.",
+      "kept": "The vehicle odometer stays at {{after}} km. Check it and correct it in Vehicle data if it is wrong."
     },
     "overview": {
       "driverUpdated": "Vehicle driver updated.",
@@ -2446,7 +2449,7 @@
       "requestsItem": "requests",
       "requestsEmpty": "No service requests yet",
       "deleteTitle": "Delete service log",
-      "deleteConfirm": "Delete service log \"{{name}}\"? If the vehicle odometer came from this record, it goes back to the highest reading that is left.",
+      "deleteConfirm": "Delete service log \"{{name}}\"? If the vehicle odometer came from this record, it goes down to the highest reading that is left, or stays when there is no other reading.",
       "rejectTitle": "Reject service request",
       "rejectReason": "Reason for rejection",
       "approvedWo": "Request approved. Work order {{code}} was created.",
@@ -2534,7 +2537,7 @@
       "deleteTireTitle": "Delete tire",
       "deleteTireConfirm": "Delete tire \"{{name}}\"?",
       "deleteOilTitle": "Delete oil log",
-      "deleteOilConfirm": "Delete oil change log \"{{name}}\"? If the vehicle odometer came from this record, it goes back to the highest reading that is left.",
+      "deleteOilConfirm": "Delete oil change log \"{{name}}\"? If the vehicle odometer came from this record, it goes down to the highest reading that is left, or stays when there is no other reading.",
       "slot": {
         "frontLeft": "Front left",
         "frontRight": "Front right",

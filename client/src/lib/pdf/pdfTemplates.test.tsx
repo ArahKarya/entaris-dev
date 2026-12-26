@@ -378,6 +378,22 @@ function pdfTexts(node: ReactNode): string[] {
     : pdfTexts(node.props.children);
 }
 
+describe('vehicle report', () => {
+  const build = cases.find(([name]) => name === 'VehicleReportPDF')![1] as () => ReactElement<Parameters<typeof VehicleReportPDF>[0]>;
+  const texts = (points: { checkedPoints: number; totalPoints: number | null }) => {
+    const { props } = build();
+    const lastInspection = { tanggal: day, overallResult: 'BAIK', odometer: 1000, notes: null, ...points };
+    return pdfTexts(VehicleReportPDF({ ...props, report: { ...props.report, condition: { ...props.report.condition, lastInspection } } })).join('\n');
+  };
+  it('prints how many points were checked (14.70) and that no document is active (14.109)', async () => {
+    await i18n.changeLanguage('id');
+    await i18n.loadNamespaces('pdf');
+    expect(texts({ checkedPoints: 5, totalPoints: 33 })).toMatch(/hasil Baik \(5\/33 diperiksa\) pada/);
+    expect(texts({ checkedPoints: 5, totalPoints: null })).toContain('hasil Baik (5 titik diperiksa)');
+    expect(texts({ checkedPoints: 33, totalPoints: 33 })).toMatch(/Belum ada dokumen aktif(\n|$)/);
+  });
+});
+
 describe('purchase invoice totals', () => {
   it('prints the amount before tax, PPN and PPh the server sends, not figures from the line amount (S14 #7)', async () => {
     await i18n.changeLanguage('id');
