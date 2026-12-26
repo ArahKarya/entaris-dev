@@ -21,7 +21,8 @@
         "overdue": "Lewat jatuh tempo",
         "today": "Jatuh tempo hari ini",
         "soon": "Jatuh tempo",
-        "ok": "Masih berlaku"
+        "ok": "Masih berlaku",
+        "failed": "Gagal kalibrasi"
       }
     },
     "buildingType": {
@@ -170,7 +171,7 @@
       "saved": "Log kalibrasi tersimpan.",
       "saveFailed": "Gagal menyimpan log kalibrasi.",
       "title": "Log kalibrasi baru",
-      "description": "Masa berlaku sertifikat menjadi jatuh tempo kalibrasi berikutnya.",
+      "description": "Status peralatan mengikuti kalibrasi dengan tanggal terbaru. Masa berlaku sertifikatnya menjadi jatuh tempo berikutnya; hasil Gagal ditampilkan sebagai Gagal kalibrasi.",
       "submit": "Simpan log",
       "date": "Tanggal kalibrasi",
       "validUntil": "Berlaku s/d",
@@ -1603,7 +1604,7 @@
       "defaultLab": "Lembaga kalibrator default",
       "interval": "Interval kalibrasi (bulan)",
       "lastCalibrated": "Terakhir dikalibrasi",
-      "lastCalibratedHint": "Jatuh tempo dihitung dari tanggal ini + interval."
+      "lastCalibratedHint": "Jatuh tempo = tanggal ini + interval. Bila ada log kalibrasi yang sama atau lebih baru, tanggal dan masa berlaku log itu yang dipakai."
     }
   },
   "gaDashboard": {
@@ -1948,8 +1949,8 @@
       "cashRequired": "Pilih akun kas/bank sumber pembayaran.",
       "supplierRequired": "Pilih supplier penagih.",
       "amountRequired": "Nilai tagihan harus lebih dari 0.",
-      "vehicleJournalFixed": "Jurnal service kendaraan memakai nilai dan tanggal service log; ubah di service log, atau pakai metode invoice.",
       "dateRequired": "Isi tanggal pembayaran.",
+      "vehicleJournalFixed": "Jurnal service kendaraan memakai nilai dan tanggal service log; ubah di service log, atau pakai metode invoice.",
       "title": "Bayar / Posting Tagihan",
       "requestedAmount": "Nilai pengajuan:",
       "method": "Cara bayar",

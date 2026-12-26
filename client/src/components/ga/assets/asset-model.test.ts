@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   apiErrorMessage,
   calibrationDue,
+  calibrationState,
   conditionMeta,
   daysUntil,
   nearestActiveRental,
@@ -63,6 +64,19 @@ describe('rentalExpiry', () => {
   it('is ok further out and absent for ended contracts', () => {
     expect(rentalExpiry({ status: 'AKTIF', tanggalAkhir: '2027-12-31' }, TODAY)?.state).toBe('ok');
     expect(rentalExpiry({ status: 'BERAKHIR', tanggalAkhir: '2024-08-31' }, TODAY)).toBeNull();
+  });
+});
+
+describe('calibrationState', () => {
+  const equipment = { lastCalibratedAt: '2026-09-20T00:00:00.000Z', nextCalibrationDue: null };
+  it('says a failed newest calibration has failed, whatever due date is still stored', () => {
+    expect(calibrationState({ ...equipment, lastCalibrationResult: 'FAIL' }, TODAY)).toMatchObject({ state: 'overdue', label: 'Gagal kalibrasi' });
+    expect(calibrationState({ ...equipment, nextCalibrationDue: '2027-09-20', lastCalibrationResult: 'FAIL' }, TODAY)?.label).toBe('Gagal kalibrasi');
+  });
+  it('is the due state for a calibration that passed, and nothing without one', () => {
+    expect(calibrationState({ ...equipment, nextCalibrationDue: '2026-10-20', lastCalibrationResult: 'PASS' }, TODAY)?.label).toBe('Jatuh tempo 16 hari lagi');
+    expect(calibrationState({ ...equipment, nextCalibrationDue: '2026-10-20', lastCalibrationResult: null }, TODAY)?.state).toBe('dueSoon');
+    expect(calibrationState(null, TODAY)).toBeNull();
   });
 });
 

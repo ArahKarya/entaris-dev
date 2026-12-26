@@ -1,5 +1,5 @@
 // GA equipment (scales): equipment data (1-1 per asset) and calibration log, mounted with requirePerm('ga_equipment') in index.ts.
-// Creating a calibration log syncs lastCalibratedAt and nextCalibrationDue (from validUntil) on the equipment data.
+// The calibration status follows the newest calibration by date (services/gaCalibration.ts).
 
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
@@ -8,6 +8,8 @@ import { prisma } from '../../lib/prisma';
 import { AuthRequest } from '../../middleware/auth';
 import { validateBody } from '../../utils/validate';
 import { handleRouteError } from '../../utils/errors';
+import { isCalendarDate } from '../../utils/calendarDay';
+import { calibrationAfterDelete, calibrationDates, currentCalibration, newestCalibration } from '../../services/gaCalibration';
 
 const router = Router();
 
@@ -16,6 +18,8 @@ const WEIGHING_UNITS = ['KG', 'GRAM', 'TON', 'LBS'] as const;
 const CALIB_RESULTS = ['PASS', 'FAIL', 'CONDITIONAL'] as const;
 const CALIB_MODES = ['ON_SITE', 'SHIPPED'] as const;
 
+const calendarDate = (message: string) => z.string({ message }).refine(isCalendarDate, message);
+
 const EquipmentDataSchema = z.object({
   maxCapacity: z.number().nonnegative().optional().nullable(),
   unit: z.enum(WEIGHING_UNITS).optional().nullable(),
@@ -23,12 +27,12 @@ const EquipmentDataSchema = z.object({
   classLabel: z.string().max(50).optional().nullable(),
   defaultCalibrator: z.string().max(200).optional().nullable(),
   intervalMonths: z.number().int().positive().default(12),
-  lastCalibratedAt: z.string().optional().nullable(),
+  lastCalibratedAt: z.preprocess((v) => (v === '' ? null : v), calendarDate('Tanggal terakhir dikalibrasi tidak valid (YYYY-MM-DD).').nullish()).optional(),
   notes: z.string().optional().nullable(),
 });
 
 const CalibrationLogSchema = z.object({
-  tanggal: z.string().min(1),
+  tanggal: calendarDate('Tanggal kalibrasi tidak valid (YYYY-MM-DD).'),
   lembaga: z.string().min(1).max(200),
   noSertifikat: z.string().min(1).max(100),
   mode: z.enum(CALIB_MODES).default('ON_SITE'),
@@ -36,19 +40,26 @@ const CalibrationLogSchema = z.object({
   hasil: z.enum(CALIB_RESULTS),
   deviasi: z.string().max(500).optional().nullable(),
   rangeTested: z.string().max(100).optional().nullable(),
-  validUntil: z.string().min(1),
+  validUntil: calendarDate('Masa berlaku sertifikat tidak valid (YYYY-MM-DD).'),
   documentId: z.string().optional().nullable(),
   workOrderId: z.string().optional().nullable(),
 });
 
 // Equipment data (1-1 with Asset, category ALAT_TIMBANG)
 
+/** Equipment with calibrations but no data row: logs entered before a log made the row. */
+const NO_EQUIPMENT_DATA = {
+  maxCapacity: null, unit: null, accuracy: null, classLabel: null, defaultCalibrator: null, intervalMonths: 12, notes: null,
+};
+
 router.get('/assets/:id', async (req, res) => {
   try {
-    const data = await prisma.gaEquipmentData.findUnique({
-      where: { assetId: String(req.params.id) },
-    });
-    return res.json(data ?? null);
+    const assetId = String(req.params.id);
+    const data = await prisma.gaEquipmentData.findUnique({ where: { assetId } });
+    const newest = await newestCalibration(prisma, assetId);
+    if (!data && !newest) return res.json(null);
+    const { result, ...dates } = currentCalibration(data, newest);
+    return res.json({ ...(data ?? { ...NO_EQUIPMENT_DATA, assetId }), ...dates, lastCalibrationResult: result });
   } catch (error) {
     return handleRouteError(res, error, 'GET /ga/equipment/assets/:id', 'Gagal mengambil data alat timbang.');
   }
@@ -67,6 +78,12 @@ router.put('/assets/:id', async (req, res) => {
       nextCalibrationDue.setMonth(nextCalibrationDue.getMonth() + input.intervalMonths);
     }
 
+    // The date typed here counts only when it is later than the newest calibration log.
+    const { result: lastCalibrationResult, ...calibration } = currentCalibration(
+      { lastCalibratedAt, nextCalibrationDue },
+      await newestCalibration(prisma, assetId),
+    );
+
     const baseData = {
       maxCapacity: input.maxCapacity != null ? new Prisma.Decimal(input.maxCapacity) : null,
       unit: input.unit ?? null,
@@ -74,8 +91,7 @@ router.put('/assets/:id', async (req, res) => {
       classLabel: input.classLabel ?? null,
       defaultCalibrator: input.defaultCalibrator ?? null,
       intervalMonths: input.intervalMonths,
-      lastCalibratedAt,
-      nextCalibrationDue,
+      ...calibration,
       notes: input.notes ?? null,
     };
 
@@ -84,7 +100,7 @@ router.put('/assets/:id', async (req, res) => {
       create: { assetId, ...baseData },
       update: baseData,
     });
-    return res.json(result);
+    return res.json({ ...result, lastCalibrationResult });
   } catch (error) {
     return handleRouteError(res, error, 'PUT /ga/equipment/assets/:id', 'Gagal simpan data alat timbang.');
   }
@@ -96,7 +112,7 @@ router.get('/assets/:id/calibration-logs', async (req, res) => {
   try {
     const items = await prisma.gaCalibrationLog.findMany({
       where: { assetId: String(req.params.id) },
-      orderBy: { tanggal: 'desc' },
+      orderBy: [{ tanggal: 'desc' }, { createdAt: 'desc' }],
       include: {
         document: { select: { id: true, code: true, title: true } },
         workOrder: { select: { id: true, code: true } },
@@ -133,17 +149,12 @@ router.post('/assets/:id/calibration-logs', async (req: AuthRequest, res) => {
         },
       });
 
-      // Sync GaEquipmentData: lastCalibratedAt + nextCalibrationDue (validUntil)
-      const equipment = await tx.gaEquipmentData.findUnique({ where: { assetId } });
-      if (equipment) {
-        await tx.gaEquipmentData.update({
-          where: { assetId },
-          data: {
-            lastCalibratedAt: log.tanggal,
-            nextCalibrationDue: log.validUntil,
-          },
-        });
-      }
+      // The newest calibration, which is not this one when an older certificate is entered later.
+      const calibration = calibrationDates(
+        await tx.gaEquipmentData.findUnique({ where: { assetId } }),
+        await newestCalibration(tx, assetId),
+      );
+      await tx.gaEquipmentData.upsert({ where: { assetId }, create: { assetId, ...calibration }, update: calibration });
 
       return log;
     });
@@ -156,7 +167,13 @@ router.post('/assets/:id/calibration-logs', async (req: AuthRequest, res) => {
 
 router.delete('/assets/:id/calibration-logs/:lid', async (req, res) => {
   try {
-    await prisma.gaCalibrationLog.delete({ where: { id: String(req.params.lid) } });
+    await prisma.$transaction(async (tx) => {
+      const { assetId, tanggal } = await tx.gaCalibrationLog.delete({ where: { id: String(req.params.lid) } });
+      const stored = await tx.gaEquipmentData.findUnique({ where: { assetId } });
+      if (!stored) return;
+      const calibration = calibrationAfterDelete(stored, tanggal, await newestCalibration(tx, assetId));
+      await tx.gaEquipmentData.update({ where: { assetId }, data: calibration });
+    });
     return res.status(204).end();
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/equipment/assets/:id/calibration-logs/:lid', 'Gagal hapus log kalibrasi.');

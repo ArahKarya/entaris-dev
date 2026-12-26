@@ -23,10 +23,11 @@ import {
   CALIBRATION_RESULT_OPTIONS,
   WEIGHING_UNIT_OPTIONS,
   apiErrorMessage,
-  calibrationDue,
+  calibrationState,
   numOrNull,
   optionLabel,
   type AssetRow,
+  type CalibrationStatus,
 } from '@/components/ga/assets/asset-model';
 import { DueMarker, Section, TableSection } from '@/components/ga/assets/asset-ui';
 import { AssetPickerList } from '@/components/ga/assets/AssetPickerList';
@@ -40,15 +41,13 @@ import { useTranslation } from 'react-i18next';
 const MARKER_LIMIT = 40;
 const UNIT_OPTIONS = WEIGHING_UNIT_OPTIONS.map((u) => ({ value: u, label: u }));
 
-interface EquipmentData {
+interface EquipmentData extends CalibrationStatus {
   maxCapacity: string | number | null;
   unit: string | null;
   accuracy: string | number | null;
   classLabel: string | null;
   defaultCalibrator: string | null;
   intervalMonths: number | null;
-  lastCalibratedAt: string | null;
-  nextCalibrationDue: string | null;
   notes: string | null;
 }
 
@@ -195,7 +194,7 @@ export const GaEquipmentPage = () => {
   );
 
   const equip = equipQuery.data;
-  const due = calibrationDue(equip?.nextCalibrationDue);
+  const due = calibrationState(equip);
 
   return (
     <div className="space-y-5 pb-8">
@@ -214,10 +213,7 @@ export const GaEquipmentPage = () => {
           selectedId={selectedId}
           onSelect={onSelect}
           searchPlaceholder={t('equipment.searchPlaceholder')}
-          renderMarker={(a) => {
-            const e = equipByAsset.get(a.id);
-            return e?.nextCalibrationDue ? <DueMarker info={calibrationDue(e.nextCalibrationDue)} hideOk className="mt-0.5" /> : null;
-          }}
+          renderMarker={(a) => <DueMarker info={calibrationState(equipByAsset.get(a.id))} hideOk className="mt-0.5" />}
           empty={{
             title: t('equipment.emptyTitle'),
             description: t('equipment.emptyDescription'),
@@ -250,10 +246,11 @@ export const GaEquipmentPage = () => {
                   <div className="mt-1.5 text-sm text-foreground">
                     {equipQuery.isLoading ? (
                       <Skeleton className="h-4 w-48" />
-                    ) : equip?.nextCalibrationDue ? (
+                    ) : equip && due ? (
                       <span className="flex flex-wrap items-center gap-x-2">
                         <span>
-                          {t('equipment.nextCalibration')} <span className="num font-medium">{formatDate(equip.nextCalibrationDue)}</span>
+                          {equip.nextCalibrationDue ? t('equipment.nextCalibration') : t('equipment.data.lastCalibrated')}{' '}
+                          <span className="num font-medium">{formatDate(equip.nextCalibrationDue ?? equip.lastCalibratedAt)}</span>
                         </span>
                         <DueMarker info={due} />
                       </span>

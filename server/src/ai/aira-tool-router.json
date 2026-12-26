@@ -288,7 +288,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_equipment",
-      "desc": "Menghapus permanen log kalibrasi (catatan kepatuhan). Jadwal kalibrasi pada data equipment TIDAK dihitung ulang.",
+      "desc": "Menghapus permanen log kalibrasi (catatan kepatuhan). Status dan jatuh tempo kalibrasi kembali mengikuti log terbaru yang tersisa; tanpa log lain tanggalnya dikosongkan, kecuali tanggal yang diisi manual.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -4496,7 +4496,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_equipment",
-      "desc": "Data equipment/alat ukur (timbangan): kapasitas, satuan, akurasi, kelas, interval & tanggal kalibrasi terakhir/berikutnya. Null bila belum diisi.",
+      "desc": "Data equipment/alat ukur (timbangan): kapasitas, satuan, akurasi, kelas, interval & tanggal kalibrasi terakhir/berikutnya menurut kalibrasi bertanggal terbaru. Null bila belum diisi dan belum ada log.",
       "risk": "read",
       "roles": [
         "Admin"
@@ -4516,7 +4516,7 @@
       "output": {
         "equipment": "object"
       },
-      "outputSummary": "Objek GaEquipmentData atau null.",
+      "outputSummary": "Objek GaEquipmentData + lastCalibrationResult (PASS/FAIL/CONDITIONAL dari log terbaru; null bila tanggalnya diisi manual), atau null. FAIL = gagal kalibrasi: nextCalibrationDue null, sebut alatnya gagal, bukan belum jatuh tempo.",
       "handler": "GET /api/ga/equipment/assets/:id",
       "permAction": "view",
       "enabled": true,
@@ -20889,7 +20889,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_equipment",
-      "desc": "Mencatat hasil kalibrasi dan menyinkronkan lastCalibratedAt serta jadwal kalibrasi berikutnya (= validUntil) pada data equipment.",
+      "desc": "Mencatat hasil kalibrasi. Status equipment (lastCalibratedAt, nextCalibrationDue = validUntil) mengikuti log dengan tanggal terbaru, jadi sertifikat lama yang baru dicatat tidak mengubahnya; hasil FAIL = gagal kalibrasi tanpa jatuh tempo berikutnya.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -20921,7 +20921,7 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal kalibrasi."
+          "description": "Tanggal kalibrasi (YYYY-MM-DD, tanggal kalender yang benar)."
         },
         {
           "name": "lembaga",
@@ -20975,7 +20975,7 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Masa berlaku sertifikat."
+          "description": "Masa berlaku sertifikat (YYYY-MM-DD)."
         },
         {
           "name": "documentId",
@@ -21002,7 +21002,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada efek GL/stok. Memperbarui GaEquipmentData.lastCalibratedAt dan nextCalibrationDue.",
+      "postingEffect": "Tidak ada efek GL/stok. GaEquipmentData dibuat bila belum ada; lastCalibratedAt dan nextCalibrationDue mengikuti log bertanggal terbaru.",
       "confirm_template": "Catat kalibrasi {tanggal} oleh {lembaga} (sertifikat {noSertifikat}, hasil {hasil}) untuk equipment {id}. Setujui?"
     },
     {
@@ -32597,7 +32597,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_equipment",
-      "desc": "Menyimpan (upsert) data equipment; field yang tidak dikirim dikosongkan.",
+      "desc": "Menyimpan (upsert) data equipment; field yang tidak dikirim dikosongkan. Tanggal kalibrasi tetap mengikuti log terbaru selama lastCalibratedAt tidak lebih baru dari log itu.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -32664,7 +32664,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Tanggal kalibrasi terakhir."
+          "description": "Tanggal kalibrasi terakhir (YYYY-MM-DD) bila tidak ada log-nya; jatuh tempo = tanggal ini + intervalMonths."
         },
         {
           "name": "notes",
