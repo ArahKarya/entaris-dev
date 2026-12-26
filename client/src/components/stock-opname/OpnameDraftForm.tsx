@@ -30,6 +30,8 @@ interface Props {
   id: string;
   breadcrumb: React.ReactNode;
   canEdit: boolean;
+  canPost: boolean;
+  canViewCounts: boolean;
   onBack: () => void;
   /** Lists outside this form are out of date. */
   onChanged: () => void;
@@ -63,7 +65,7 @@ export function OpnameDraftForm(props: Props) {
 type Busy = 'save' | 'post' | 'recheck' | null;
 interface Failure { response?: { data?: { error?: string; code?: string } } }
 
-function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPosted }: Props & { initial: OpnameDraft }) {
+function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, canViewCounts, onBack, onChanged, onPosted }: Props & { initial: OpnameDraft }) {
   const { t } = useTranslation('inventory');
   const [state, setState] = useState<DraftState>(() => openDraft(initial));
   const [busy, setBusy] = useState<Busy>(null);
@@ -249,7 +251,7 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
       {draft.status === 'Posted' && draft.postedOpnameId && (
         <p className="rounded-lg border border-border bg-muted/50 p-3 text-sm">
           {t('opnameDraft.posted')}{' '}
-          <Link className="font-medium underline underline-offset-4" to={`/stock-opname?opname=${draft.postedOpnameId}`}>{t('opnameDraft.openPosted')}</Link>
+          {canViewCounts && <Link className="font-medium underline underline-offset-4" to={`/stock-opname?opname=${draft.postedOpnameId}`}>{t('opnameDraft.openPosted')}</Link>}
         </p>
       )}
       {draft.status === 'Discarded' && <p className="rounded-lg border border-border bg-muted/50 p-3 text-sm">{t('opnameDraft.discarded')}</p>}
@@ -305,6 +307,7 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
         />
       )}
 
+      {editable && !canPost && <p className="text-sm text-muted-foreground">{t('opnameDraft.draftOnly')}</p>}
       <div className="flex flex-wrap justify-end gap-2 pt-2">
         <Button variant="outline" onClick={onBack}>{t('opnameDraft.actions.back')}</Button>
         {editable && (
@@ -312,9 +315,11 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
             <Button variant="outline" data-saves onClick={() => void handleSave()} loading={busy === 'save'} disabled={busy !== null || !validDate || !stock}>
               {t('opnameDraft.actions.save')}
             </Button>
-            <Button onClick={() => void handlePost()} loading={busy === 'post'} disabled={busy !== null || !validDate || !stock}>
-              {t('opnameDraft.actions.post')}
-            </Button>
+            {canPost && (
+              <Button onClick={() => void handlePost()} loading={busy === 'post'} disabled={busy !== null || !validDate || !stock}>
+                {t('opnameDraft.actions.post')}
+              </Button>
+            )}
           </>
         )}
       </div>

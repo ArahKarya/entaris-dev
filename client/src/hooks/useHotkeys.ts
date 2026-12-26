@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { can } from '@/lib/permissions';
-import { getRoute } from '@/app/routes';
+import { getRoute, routeAllowed } from '@/app/routes';
 import { GO_TO_SHORTCUTS, SEQUENCE_TIMEOUT_MS, getShortcut, type ShortcutDef } from './shortcuts';
 
 /** e.g. 'mod+k', 'ctrl+k', '?', 'shift+/', 'g d' (sequence). See ./shortcuts.ts. */
@@ -128,7 +128,7 @@ export function useShortcut(id: string, callback: () => void, enabled = true) {
 export function allowedGoToShortcuts(canView: (module: string) => boolean = (m) => can(m, 'view')): ShortcutDef[] {
   return GO_TO_SHORTCUTS.filter((s) => {
     const route = s.path ? getRoute(s.path) : undefined;
-    return !!route && (!route.module || canView(route.module));
+    return !!route && routeAllowed(route, canView);
   });
 }
 

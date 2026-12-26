@@ -4,7 +4,7 @@
  *   equals the GL afterwards.
  * - One bad row: nothing is stored, and the error names it.
  * - alreadyInGl: the sum of the file per account is limited to the unregistered balance.
- * - One linked journal for several assets; closed months are decided per row, ARREARS with journal.control.
+ * - One linked journal for several assets; closed months are decided per row, only a super-admin imports (UI/UX 30).
  * - 200 rows within the time limit of a request.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -77,7 +77,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>, cutover = CUTOVE
       await setCutoverDay(tx, cutover);
       const before = new Map<string, RegisterSnapshot>();
       for (const day of [CUTOVER, YEAR_END]) before.set(day, await registerDifferences(tx, day, ['assets']));
-      await fn(tx, { ...base, equity, actor: await createCapUser(tx, ['journal.control'], { perms: { fixed_assets: 'edit' } }) });
+      await fn(tx, { ...base, equity, actor: await createCapUser(tx, [], { superAdmin: true }) });
       for (const [day, was] of before) await assertRegistersMatchGl(tx, day, { registers: ['assets'], before: was });
       await assertReportsAgree(tx, { day: YEAR_END, fyStart: CUTOVER });
       throw new RollbackSentinel();
@@ -323,7 +323,7 @@ d('a file with its purchase journals', () => {
     });
   });
 
-  it('months before the cut-over are decided per row; ARREARS needs journal.control', async () => {
+  it('months before the cut-over are decided per row; only a super-admin imports', async () => {
     await inWorld(async (tx, w) => {
       // 1 jt a month from April; the cut-over is 1 July and April to June of asset A were charged by hand.
       const journal = await purchase(tx, w, `${Y}-03-10`, 180 * JT);
@@ -342,8 +342,8 @@ d('a file with its purchase journals', () => {
       const rows = [
         bought(w, 'A', day, { closedMonths: 'IN_OPENING' }), bought(w, 'B', day, { closedMonths: 'ARREARS' }), bought(w, 'C', day, { closedMonths: 'ARREARS' }),
       ];
-      const clerk = await createCapUser(tx, [], { perms: { fixed_assets: 'edit' } });
-      expect((await importFile(w, file, rows, clerk)).status).toBe(403);
+      const clerk = await createCapUser(tx, ['journal.control'], { perms: { fixed_assets: 'edit' } });
+      expect(await importFile(w, file, rows, clerk)).toMatchObject(refused('IMPORT_SUPER_ADMIN_ONLY', 403));
       expect(await stored(tx)).toEqual([]);
       expectImported(await importFile(w, file, rows), 3);
       const assets = await stored(tx);

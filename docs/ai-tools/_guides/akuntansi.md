@@ -39,7 +39,8 @@ Toolset ini tidak memakai antrian `ApprovalRequest`. Pengamanannya berlapis:
 - Izin modul: `coa`, `journal`, `fixed_assets`, `settings` (edit). Default hanya Admin untuk `coa` dan `settings`; Accountant bisa `journal` dan `fixed_assets`.
 - Capability `doc.cancel` (default Admin dan Akuntan) untuk `coa_delete`, `fy_close_checklist`, `fy_month_check` (ditambah izin lihat Jurnal), `fy_close`, `fy_reopen`, `tax_delete_config`.
 - Capability `period.lock` (default hanya Admin) untuk `period_lock_set`.
-- Capability `journal.control` (default hanya Admin) untuk `fa_depreciation_arrears`, `fa_confirm_legacy`, dan untuk `closedMonths=ARREARS` di `fa_create` dan `fa_import`; `doc.cancel` untuk `fa_cancel_registration`.
+- Capability `journal.control` (default hanya Admin) untuk `fa_depreciation_arrears`, `fa_confirm_legacy`, dan untuk `closedMonths=ARREARS` di `fa_create`; `doc.cancel` untuk `fa_cancel_registration`.
+- `fa_import` hanya untuk super-admin (impor data, keputusan pemilik); peran lain memakai `fa_create` per aset.
 - `sysacct_update` memeriksa role Admin secara eksplisit.
 - `sysacct_update` mengganti seluruh pemetaan setiap peran yang dikirim (peran Kas & Bank juga): ambil daftar CASH terbaru dari `sysacct_get` tepat sebelumnya dan kirim lengkap. Untuk akun bank baru, pakai `coa_create` dengan `mapAsCash: true` (Admin): pemetaan ditambahkan tanpa melepas akun kas lain.
 Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Standar; di level Langsung dijalankan langsung sebatas hak di atas.

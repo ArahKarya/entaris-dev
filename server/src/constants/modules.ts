@@ -29,6 +29,8 @@ export const MODULES: ModuleDef[] = [
   { key: 'inventory', label: 'Stok & Gudang', group: 'Stok & Produksi' },
   { key: 'stock_transfer', label: 'Transfer Stok', group: 'Stok & Produksi' },
   { key: 'stock_opname', label: 'Stok Opname', group: 'Stok & Produksi' },
+  // Fills in count drafts only; posting stays with stock_opname (owner decision UI/UX 32, routes/stockOpnameGate.ts).
+  { key: 'stock_opname_draft', label: 'Draf Stok Opname (tanpa posting)', group: 'Stok & Produksi' },
   { key: 'production', label: 'Produksi', group: 'Stok & Produksi' },
   { key: 'warehouse', label: 'Daftar Gudang', group: 'Stok & Produksi' },
   { key: 'payment', label: 'Transaksi Bank/Kas', group: 'Bank & Kas' },
@@ -128,7 +130,7 @@ export const DEFAULT_MATRIX: Record<string, Record<string, PermAction>> = {
   StaffProduksi: {
     sales_order: 'edit', delivery_order: 'edit', sales_return: 'edit',
     purchase_order: 'edit', goods_receipt: 'edit', purchase_invoice: 'edit', purchase_return: 'edit', vendor_deposit: 'view',
-    inventory: 'edit', stock_transfer: 'edit', production: 'edit', warehouse: 'view',
+    inventory: 'edit', stock_transfer: 'edit', stock_opname_draft: 'edit', production: 'edit', warehouse: 'view',
     approvals: 'edit', parties: 'edit',
   },
   Viewer: {
@@ -146,7 +148,7 @@ export const DEFAULT_MATRIX: Record<string, Record<string, PermAction>> = {
  * 20261130900000_purchase_return_permissions.sql copies it to every role first, so this only fills a
  * database whose roles had no purchase_invoice rows.
  */
-export const BACKFILL_MODULES: string[] = ['project_guarantee', 'payment_request', 'crm', 'purchase_return'];
+export const BACKFILL_MODULES: string[] = ['project_guarantee', 'payment_request', 'crm', 'purchase_return', 'stock_opname_draft'];
 
 /** Default capabilities per non-super built-in role. */
 export const DEFAULT_CAPS: Record<string, string[]> = {

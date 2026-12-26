@@ -4,7 +4,8 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import path from 'path';
-import { authMiddleware, requireAnyPerm, requirePerm, requireWrite } from './middleware/auth';
+import { authMiddleware, requireAnyPerm, requireImportRight, requirePerm, requireWrite } from './middleware/auth';
+import { stockOpnameGate } from './routes/stockOpnameGate';
 import { apiRateLimit } from './middleware/apiRateLimit';
 import { auditTrailMiddleware } from './middleware/auditTrail';
 import { drainPendingSettles, idempotencyMiddleware, releaseOrphanedClaims } from './middleware/idempotency';
@@ -234,7 +235,7 @@ app.use('/api/period-lock', requirePerm('journal'), periodLockRoutes);
 app.use('/api/tax', requireWrite('settings'), taxRoutes);
 app.use('/api/system-accounts', requireWrite('settings'), systemAccountRoutes);
 app.use('/api/service-items', requireWrite('sales_invoice'), serviceItemRoutes);
-app.use('/api/import', requireWrite('settings'), importRoutes);
+app.use('/api/import', requireImportRight, importRoutes);
 app.use('/api/payment-request-types', requireWrite('settings'), paymentRequestTypeRoutes);
 
 // Transaksional (view+edit per modul):
@@ -260,7 +261,7 @@ app.use('/api/ga/vehicle', requirePerm('ga_vehicle'), gaVehicleRoutes);
 app.use('/api/ga/building', requirePerm('ga_building'), gaBuildingRoutes);
 app.use('/api/ga/equipment', requirePerm('ga_equipment'), gaEquipmentRoutes);
 app.use('/api/customer-deposits', requirePerm('customer_deposit'), customerDepositRoutes);
-app.use('/api/stock-opname', requirePerm('stock_opname'), stockOpnameRoutes);
+app.use('/api/stock-opname', stockOpnameGate, stockOpnameRoutes); // drafts also with stock_opname_draft
 app.use('/api/fixed-assets', requirePerm('fixed_assets'), fixedAssetRoutes);
 app.use('/api/quotations', requirePerm('quotation'), quotationRoutes);
 app.use('/api/proforma-invoices', requirePerm('proforma_invoice'), proformaInvoiceRoutes);

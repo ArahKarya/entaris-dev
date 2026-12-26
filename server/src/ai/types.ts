@@ -52,12 +52,16 @@ export interface ToolDef {
   input: Record<string, unknown>;
   output: Record<string, unknown>;
   handler: string; // "METHOD /api/path"
+  /** Another module whose right also opens it, as the route's own gate allows. */
+  orModule?: string;
   permAction: ToolPermAction;
   enabled: boolean;
   level: number; // 1 = copilot, 2 = workflow, 3 = autonomous
   phase: number;
   service?: string;
   requiresCapability?: string;
+  /** Only a super-admin role may call it, whatever module rights a role has. */
+  requiresSuperAdmin?: boolean;
   confirm_template?: string; // wajib utk write/critical
 
   // Full-catalog fields, all optional for backward compatibility.

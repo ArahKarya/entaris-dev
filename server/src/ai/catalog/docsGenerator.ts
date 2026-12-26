@@ -121,7 +121,8 @@ function relatedLink(name: string, from: Toolset | undefined, byName: Map<string
 
 function roleLine(t: ToolDef): string {
   const cap = t.requiresCapability ? `, capability \`${t.requiresCapability}\`` : '';
-  return `${t.roles.join(', ')} (modul \`${t.module}\` / \`${t.permAction}\`${cap})`;
+  const superAdmin = t.requiresSuperAdmin ? ', hanya super-admin' : '';
+  return `${t.roles.join(', ')} (modul \`${t.module}\`${t.orModule ? ` atau \`${t.orModule}\`` : ''} / \`${t.permAction}\`${cap}${superAdmin})`;
 }
 
 function renderTool(t: ToolDef, fileOf: Map<string, string>, byName: Map<string, ToolDef>): string {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import api from './lib/api';
-import { can } from './lib/permissions';
+import { PermRoute } from './components/shared/perm-route';
 import { CompanySettingsProvider } from './contexts/CompanySettingsContext';
 import { MainLayout } from './layouts/MainLayout';
 import LoginPage from './pages/LoginPage';
@@ -197,13 +197,6 @@ const ProtectedRoute = () => {
   return <Outlet />;
 };
 
-// Gate route berdasarkan izin modul (view). Tanpa akses → ke beranda (Dashboard
-// selalu dapat diakses, jadi tak ada loop redirect).
-const PermRoute = ({ module, children }: { module: string; children: React.ReactNode }) => {
-  if (can(module, 'view')) return <>{children}</>;
-  return <Navigate to="/" replace />;
-};
-
 function App() {
   useEffect(() => installLinkPreload(ROUTE_PRELOAD), []);
   return (
@@ -259,7 +252,7 @@ function App() {
             <Route path="/customer-deposits" element={<PermRoute module="customer_deposit"><CustomerDeposits /></PermRoute>} />
             <Route path="/parties" element={<PermRoute module="parties"><PartiesPage /></PermRoute>} />
             <Route path="/inventory" element={<PermRoute module="inventory"><InventoryPage /></PermRoute>} />
-            <Route path="/stock-opname" element={<PermRoute module="stock_opname"><StockOpnamePage /></PermRoute>} />
+            <Route path="/stock-opname" element={<PermRoute module="stock_opname" orModule="stock_opname_draft"><StockOpnamePage /></PermRoute>} />
             <Route path="/warehouses" element={<PermRoute module="warehouse"><Warehouses /></PermRoute>} />
             <Route path="/warehouse-stock" element={<PermRoute module="inventory"><WarehouseStockDashboard /></PermRoute>} />
             <Route path="/stock-transfers" element={<PermRoute module="stock_transfer"><StockTransfers /></PermRoute>} />

@@ -3,11 +3,20 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink } from 'lucide-react';
 import { formatRupiah, formatDate } from '@/lib/format';
+import { canOpen } from '@/lib/routeAccess';
 import { cn } from '@/lib/utils';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { EmptyState, LoadingState } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { useLedgerLinePages } from './ledgerPaging';
+
+/** The page that lists the documents of a ledger line's reference type. */
+function referencePage(referenceType: string | null | undefined): string {
+  if (referenceType === 'SalesInvoice' || referenceType === 'sales') return '/sales';
+  if (referenceType === 'PurchaseInvoice' || referenceType === 'purchase') return '/purchase';
+  if (referenceType === 'Payment' || referenceType === 'payment') return '/payments';
+  return '/gl';
+}
 
 interface LedgerDetailDrawerProps {
   isOpen: boolean;
@@ -34,19 +43,8 @@ const LedgerDetailDrawer: React.FC<LedgerDetailDrawerProps> = ({
   const ledger = useLedgerLinePages(accountId, { startDate, endDate }, { firstCursor: null, auto: isOpen });
   const { first: data, entries, isLoading, isError, refetch } = ledger;
 
-  const handleReferenceClick = (referenceType: string, _referenceId: string) => {
-    // Navigate to related page based on reference type
-    if (referenceType === 'JournalEntry' || referenceType === 'journal') {
-      navigate('/gl');
-    } else if (referenceType === 'SalesInvoice' || referenceType === 'sales') {
-      navigate('/sales');
-    } else if (referenceType === 'PurchaseInvoice' || referenceType === 'purchase') {
-      navigate('/purchase');
-    } else if (referenceType === 'Payment' || referenceType === 'payment') {
-      navigate('/payments');
-    } else {
-      navigate('/gl');
-    }
+  const openReference = (referenceType: string | null | undefined) => {
+    navigate(referencePage(referenceType));
     onClose();
   };
 
@@ -102,14 +100,18 @@ const LedgerDetailDrawer: React.FC<LedgerDetailDrawerProps> = ({
                       <tr key={entry.id} className="border-t border-border hover:bg-accent/50">
                         <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{formatDate(entry.date)}</td>
                         <td className="px-3 py-2.5">
-                          <button
-                            type="button"
-                            onClick={() => handleReferenceClick(entry.referenceType ?? '', entry.referenceId ?? '')}
-                            className="inline-flex min-h-8 items-center gap-1 rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            {entry.referenceType}
-                            <ExternalLink className="size-3" aria-hidden />
-                          </button>
+                          {canOpen(referencePage(entry.referenceType)) ? (
+                            <button
+                              type="button"
+                              onClick={() => openReference(entry.referenceType)}
+                              className="inline-flex min-h-8 items-center gap-1 rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              {entry.referenceType}
+                              <ExternalLink className="size-3" aria-hidden />
+                            </button>
+                          ) : (
+                            <span className="text-xs">{entry.referenceType}</span>
+                          )}
                         </td>
                         <td className="max-w-[200px] truncate px-3 py-2.5 text-muted-foreground" title={entry.description || ''}>
                           {entry.description || '—'}

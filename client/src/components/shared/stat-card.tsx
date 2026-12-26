@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Minus, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { canOpen } from '@/lib/routeAccess';
 import { useMotion } from '@/contexts/motion-context';
 import { CountUp } from './count-up';
 
@@ -82,11 +83,13 @@ export function StatCard({
   icon: Icon,
   delta,
   trend,
-  href,
+  href: wantedHref,
   loading,
   className,
 }: StatCardProps) {
   const { t } = useTranslation('common');
+  // A page the user may not open is no link at all.
+  const href = wantedHref && canOpen(wantedHref) ? wantedHref : undefined;
   const { motion } = useMotion();
   const countUp = motion === 'lively' && (typeof value === 'string' || typeof value === 'number');
   const effectiveDelta: StatDelta | undefined =

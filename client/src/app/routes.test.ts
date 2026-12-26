@@ -30,7 +30,7 @@ function protectedAppPaths(source: string): string[] {
 
 /** PermRoute module per App.tsx path ('' = no PermRoute). */
 function appModules(source: string): Map<string, string> {
-  const re = /<Route\s+path="([^"]+)"\s+element=\{(<PermRoute module="([^"]+)">)?/g;
+  const re = /<Route\s+path="([^"]+)"\s+element=\{(<PermRoute module="([^"]+)"(?: orModule="([^"]+)")?>)?/g;
   const out = new Map<string, string>();
   for (let m = re.exec(source); m; m = re.exec(source)) out.set(m[1], m[3] ?? '');
   return out;

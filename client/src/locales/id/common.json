@@ -324,5 +324,10 @@
     "whole": "Isi bilangan bulat, tanpa koma. Titik = ribuan.",
     "negative": "Angka ini tidak boleh minus.",
     "tooLong": "Angka terlalu panjang, paling banyak 15 digit."
+  },
+  "noAccess": {
+    "title": "Anda tidak punya akses ke halaman ini",
+    "description": "Peran Anda tidak mencakup {{page}}. Bila Anda memerlukannya, minta administrator menambah hak aksesnya.",
+    "home": "Ke Dasbor"
   }
 }

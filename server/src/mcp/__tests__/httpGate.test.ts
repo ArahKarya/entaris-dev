@@ -25,7 +25,7 @@ const m = vi.hoisted(() => {
 });
 vi.mock('../../lib/prisma', () => ({ prisma: m.prisma }));
 vi.mock('../../lib/logger', () => ({ logger: m.logger }));
-vi.mock('../../services/permissionService', () => ({ can: vi.fn().mockResolvedValue(true), hasCap: vi.fn().mockResolvedValue(true) }));
+vi.mock('../../services/permissionService', () => ({ can: vi.fn().mockResolvedValue(true), hasCap: vi.fn().mockResolvedValue(true), isSuperAdminRole: async () => true }));
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';

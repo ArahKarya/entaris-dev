@@ -59,7 +59,7 @@ export function docFromRegistry(t: ToolDef): string {
     '',
     `- **Risk:** \`${t.risk}\`${t.draftCapable ? ' (draft-capable)' : ''}`,
     `- **Handler:** \`${t.handler}\``,
-    `- **Izin:** modul \`${t.module}\` / ${t.permAction}${t.requiresCapability ? `, capability \`${t.requiresCapability}\`` : ''}`,
+    `- **Izin:** modul \`${t.module}\`${t.orModule ? ` atau \`${t.orModule}\`` : ''} / ${t.permAction}${t.requiresCapability ? `, capability \`${t.requiresCapability}\`` : ''}${t.requiresSuperAdmin ? ', hanya super-admin' : ''}`,
   ];
   if (t.postingEffect) lines.push(`- **Efek:** ${t.postingEffect}`);
   if (t.confirm_template) lines.push(`- **Konfirmasi:** ${t.confirm_template}`);

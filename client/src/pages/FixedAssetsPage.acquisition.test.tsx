@@ -7,6 +7,7 @@ const { get, post, user } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), use
 vi.mock('@/lib/api', () => ({ default: { get, post } }));
 vi.mock('@/lib/permissions', () => ({
   can: (_module: string, action = 'view') => action === 'view' || user.edit,
+  canImport: () => user.edit,
   cap: (name: string) => user.caps.includes(name),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

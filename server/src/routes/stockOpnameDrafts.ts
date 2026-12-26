@@ -1,6 +1,6 @@
 /**
- * Stock count drafts: /api/stock-opname/drafts, under the 'stock_opname' module gate of
- * routes/stockOpname.ts. Only POST /:id/post moves stock (services/inventory/opnameDraft.ts, opnameDraftPost.ts).
+ * Stock count drafts: /api/stock-opname/drafts, behind routes/stockOpnameGate.ts: drafts also
+ * with 'stock_opname_draft', posting only with 'stock_opname'. Only POST /:id/post moves stock (services/inventory/opnameDraft.ts, opnameDraftPost.ts).
  */
 import { Router, type Response } from 'express';
 import { logger } from '../lib/logger';

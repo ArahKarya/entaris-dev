@@ -88,7 +88,7 @@ Aturan wajib:
 12. **Batch**. `inv_item_batches` melacak pemakaian yang tertaut `sourceMovementId`; stok yang keluar tanpa tautan (SJ, Stok Keluar manual) dikurangkan dari batch tertua, sehingga total sisa batch tidak melebihi stok gudang. Produksi memakai aturan sisa yang sama.
 13. **Data referensi terbuka**. GET items, gudang tidak butuh izin khusus (semua user login boleh membaca) sehingga tool `read` untuk master tersedia bagi semua role; hanya penulisan butuh `edit`. Pengecualian: kartu stok bernilai (`inv_item_stock_card`) adalah riwayat pergerakan, jadi butuh izin lihat modul `inventory` seperti `inv_mov_list`.
 14. **Stok minus** (hasil penjualan/produksi dengan bypass) dipantau di dashboard "Stok Minus Aktif"; COGS penjualan yang tertunda diselesaikan otomatis (COGS backfill) ketika stok masuk berikutnya tercatat.
-15. **Draf opname untuk hitungan bertahap**. Draf yang sama terbuka di layar Stok Opname, tab Draf: user bisa melanjutkannya di sana dan sebaliknya. Ambil angka sistem lewat `opn_system_stock`, simpan baris yang sudah dihitung dengan `opn_draft_create`, lalu tambah atau perbaiki baris lewat `opn_draft_update` dengan `versi` terakhir. `OPNAME_DRAFT_EXISTS`: gudang itu sudah punya draf, lanjutkan yang ada (`opn_draft_list` dengan `warehouseId`), jangan membuangnya untuk membuat yang baru. `OPNAME_DRAFT_CHANGED`: orang lain mengubahnya, baca ulang lalu kirim hanya perubahan Anda. Baris `berubah` berarti stok sistem bergerak sesudah barang dihitung: laporkan nilai lama dan barunya, dan tanyakan apakah hitungan fisiknya masih benar atau perlu dihitung ulang; jangan mengganti `actualStock` sendiri. Lalu simpan jawabannya: `opn_draft_recheck` dengan `systemStock` yang baru bila hitungannya masih benar, `opn_draft_update` bila dihitung ulang. Bila hitungan selesai, baca semua halaman `opn_draft_get`: jumlah baris yang Anda terima harus sama dengan `jumlahBaris` pada satu `versi` yang sama, dan `jumlahBerubah` 0. Memastikan hitungan tidak mengganti `diubahOleh`: hitungan itu tetap atas nama yang menghitungnya. Bila ada baris yang `diubahOleh`-nya bukan user Anda, atau `riwayat` memuat baris yang dihapus atau tanggal yang diganti orang lain, sebutkan nama orang, item, dan angkanya, lalu minta user memastikannya sebelum diposting: opname itu tercatat atas nama user. Sesudah itu posting dengan `opn_draft_post` dan `versi` itu; jangan mengirim ulang barisnya lewat `opn_create`, karena drafnya lalu tetap terbuka dengan hitungan yang sudah tercatat, dan menghalangi draf baru di gudang itu. `OPNAME_DRAFT_RECHECK_REQUIRED`: belum ada yang diposting dan draf tetap terbuka; tanyakan baris di `items` seperti di atas, lalu posting versi yang baru. `OPNAME_DRAFT_CHANGED` saat memposting: draf berubah sesudah dibaca; sampaikan isi `perubahan` ke user dulu. Bila postingnya menunggu persetujuan, jangan mengubah draf itu: versi yang diajukan tidak akan bisa disetujui lagi, dan yang baru harus diajukan dengan `menggantikan` berisi `approvalId` yang lama. `opn_draft_discard` hanya untuk draf yang memang tidak dipakai; bila keliru, buka lagi dengan `bukaLagi: true`. Baris yang terlanjur dihapus atau tertimpa dikembalikan dengan `kembalikanVersi` (versinya ada di `riwayat`); perubahan yang dibuat sesudah versi itu ikut mundur.
+15. **Draf opname untuk hitungan bertahap**. StaffProduksi boleh mengisi dan mengubah draf (modul `stock_opname_draft`), tetapi tidak mempostingnya: posting tetap di tangan yang berhak atas stok opname. Draf yang sama terbuka di layar Stok Opname, tab Draf: user bisa melanjutkannya di sana dan sebaliknya. Ambil angka sistem lewat `opn_system_stock`, simpan baris yang sudah dihitung dengan `opn_draft_create`, lalu tambah atau perbaiki baris lewat `opn_draft_update` dengan `versi` terakhir. `OPNAME_DRAFT_EXISTS`: gudang itu sudah punya draf, lanjutkan yang ada (`opn_draft_list` dengan `warehouseId`), jangan membuangnya untuk membuat yang baru. `OPNAME_DRAFT_CHANGED`: orang lain mengubahnya, baca ulang lalu kirim hanya perubahan Anda. Baris `berubah` berarti stok sistem bergerak sesudah barang dihitung: laporkan nilai lama dan barunya, dan tanyakan apakah hitungan fisiknya masih benar atau perlu dihitung ulang; jangan mengganti `actualStock` sendiri. Lalu simpan jawabannya: `opn_draft_recheck` dengan `systemStock` yang baru bila hitungannya masih benar, `opn_draft_update` bila dihitung ulang. Bila hitungan selesai, baca semua halaman `opn_draft_get`: jumlah baris yang Anda terima harus sama dengan `jumlahBaris` pada satu `versi` yang sama, dan `jumlahBerubah` 0. Memastikan hitungan tidak mengganti `diubahOleh`: hitungan itu tetap atas nama yang menghitungnya. Bila ada baris yang `diubahOleh`-nya bukan user Anda, atau `riwayat` memuat baris yang dihapus atau tanggal yang diganti orang lain, sebutkan nama orang, item, dan angkanya, lalu minta user memastikannya sebelum diposting: opname itu tercatat atas nama user. Sesudah itu posting dengan `opn_draft_post` dan `versi` itu; jangan mengirim ulang barisnya lewat `opn_create`, karena drafnya lalu tetap terbuka dengan hitungan yang sudah tercatat, dan menghalangi draf baru di gudang itu. `OPNAME_DRAFT_RECHECK_REQUIRED`: belum ada yang diposting dan draf tetap terbuka; tanyakan baris di `items` seperti di atas, lalu posting versi yang baru. `OPNAME_DRAFT_CHANGED` saat memposting: draf berubah sesudah dibaca; sampaikan isi `perubahan` ke user dulu. Bila postingnya menunggu persetujuan, jangan mengubah draf itu: versi yang diajukan tidak akan bisa disetujui lagi, dan yang baru harus diajukan dengan `menggantikan` berisi `approvalId` yang lama. `opn_draft_discard` hanya untuk draf yang memang tidak dipakai; bila keliru, buka lagi dengan `bukaLagi: true`. Baris yang terlanjur dihapus atau tertimpa dikembalikan dengan `kembalikanVersi` (versinya ada di `riwayat`); perubahan yang dibuat sesudah versi itu ikut mundur.
 
 ### Peta istilah
 
@@ -1289,7 +1289,7 @@ Aturan wajib:
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
-- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `edit`)
 - **Handler:** `POST /api/stock-opname/drafts` (src/routes/stockOpnameDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1356,7 +1356,7 @@ Aturan wajib:
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
-- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `edit`)
 - **Handler:** `DELETE /api/stock-opname/drafts/:id` (src/routes/stockOpnameDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1408,7 +1408,7 @@ Aturan wajib:
 **Ringkasan:** Isi satu draf Stok Opname. Stok sistem per tanggal opname dihitung ulang tiap kali dibaca: baris yang stoknya berubah sejak dihitung ditandai `berubah`, dengan nilai lama (expectedSystemStock) dan baru (systemStock). Hitungan fisiknya tidak diubah. `diubahOleh` di tiap baris menyebut siapa yang terakhir menambah atau mengubahnya: orang lain juga bisa mengubah draf ini. `riwayat` menyebut perubahan baris dan tanggal, dengan versi sebelum perubahan itu.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `view`)
 - **Handler:** `GET /api/stock-opname/drafts/:id` (src/routes/stockOpnameDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1454,7 +1454,7 @@ Aturan wajib:
 **Ringkasan:** Daftar draf Stok Opname (nomor DSO-...): hitungan yang belum diposting, tanpa barisnya. Paling banyak satu draf terbuka per gudang. Draf yang dibuang hanya tampil dengan status=Discarded.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `view`)
 - **Handler:** `GET /api/stock-opname/drafts` (src/routes/stockOpnameDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1574,7 +1574,7 @@ Aturan wajib:
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
-- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `edit`)
 - **Handler:** `POST /api/stock-opname/drafts/:id/recheck` (src/routes/stockOpnameDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1638,7 +1638,7 @@ Aturan wajib:
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
-- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `edit`)
 - **Handler:** `PATCH /api/stock-opname/drafts/:id` (src/routes/stockOpnameDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1799,7 +1799,7 @@ Aturan wajib:
 **Ringkasan:** Stok sistem per tanggal untuk form Stok Opname: stok tiap item aktif di satu gudang per akhir tanggal tertentu (WIB), ditambah item nonaktif yang masih bersaldo pada tanggal itu. Nilainya dikirim balik sebagai expectedSystemStock di opn_create.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `view`)
 - **Handler:** `GET /api/stock-opname/system-stock` (src/routes/stockOpname.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 

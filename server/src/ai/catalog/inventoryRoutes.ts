@@ -6,7 +6,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import { requestKeys } from './requestKeys';
 
-export type GuardKind = 'requirePerm' | 'requireWrite' | 'requireAnyPerm' | 'requireCap' | 'roleMiddleware' | 'local' | 'inline';
+export type GuardKind = 'requirePerm' | 'requireWrite' | 'requireAnyPerm' | 'requireCap' | 'requireImportRight' | 'stockOpnameGate' | 'roleMiddleware' | 'local' | 'inline';
 export type GuardScope = 'mount' | 'router' | 'route';
 
 export interface Guard {
@@ -53,6 +53,8 @@ interface FileInfo {
 }
 
 const METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'all']);
+/** Guards used without a call. */
+const PLAIN_GUARDS = new Set(['requireImportRight', 'stockOpnameGate']);
 const GUARD_FNS = new Set(['requirePerm', 'requireWrite', 'requireAnyPerm', 'requireCap', 'roleMiddleware']);
 
 export function serverRoot(): string {
@@ -141,6 +143,7 @@ function parseGuard(arg: ts.Expression, info: FileInfo, scope: GuardScope): Guar
     return { kind: arg.expression.text as GuardKind, args, scope, raw };
   }
   if (ts.isIdentifier(arg)) {
+    if (PLAIN_GUARDS.has(arg.text)) return { kind: arg.text as GuardKind, args: [], scope, raw };
     if (info.routers.has(arg.text) || info.imports.has(arg.text)) return undefined; // router, bukan guard
     if (info.localFns.has(arg.text)) return { kind: 'local', args: [arg.text], scope, raw };
     return undefined;

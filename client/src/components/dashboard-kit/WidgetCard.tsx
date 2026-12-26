@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ArrowRight, RotateCw, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { canOpen } from '@/lib/routeAccess';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -115,7 +116,7 @@ export function WidgetCard({
         </div>
         <div className="flex shrink-0 items-center gap-3">
           {actions}
-          {href && (
+          {href && canOpen(href) && (
             <Link
               to={href}
               className="inline-flex min-h-11 items-center gap-1 rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"

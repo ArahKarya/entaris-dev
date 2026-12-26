@@ -41,7 +41,7 @@ function renderForm(onSuccess = vi.fn(), onDraft = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <StockOpnameCountForm breadcrumb={null} onBack={vi.fn()} onSuccess={onSuccess} onDraft={onDraft} />
+      <StockOpnameCountForm breadcrumb={null} canPost onBack={vi.fn()} onSuccess={onSuccess} onDraft={onDraft} />
     </QueryClientProvider>,
   );
   return { onSuccess, onDraft };

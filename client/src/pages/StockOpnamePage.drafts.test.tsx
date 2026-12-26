@@ -12,11 +12,11 @@ import i18n from '@/i18n';
 const { api, toast, rights } = vi.hoisted(() => ({
   api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn(), put: vi.fn() },
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-  rights: { edit: true },
+  rights: { edit: true, draftOnly: false },
 }));
 vi.mock('@/lib/api', () => ({ default: api }));
 vi.mock('sonner', () => ({ toast }));
-vi.mock('@/lib/permissions', () => ({ can: () => rights.edit, cap: () => true }));
+vi.mock('@/lib/permissions', () => ({ can: (module: string) => (rights.draftOnly ? module === 'stock_opname_draft' : rights.edit), cap: () => true }));
 
 import { StockOpnamePage } from './StockOpnamePage';
 
@@ -51,6 +51,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('id');
   vi.clearAllMocks();
   rights.edit = true;
+  rights.draftOnly = false;
   stored = null;
   stock = { gkp: 10000, brs: 500 };
   api.get.mockImplementation(async (url: string) => {
@@ -125,6 +126,23 @@ describe('stock count drafts', () => {
     press('Posting');
     await waitFor(() => expect(router.state.location.search).toBe('?opname=so-1'));
     expect(posts()).toEqual([['/stock-opname/drafts/d1/post', { versi: 2 }]]);
+  });
+
+  it('a role with only the draft right saves a count as a draft and never sees posting or the posted counts (32)', async () => {
+    rights.draftOnly = true;
+    const { router } = open('/stock-opname');
+    expect(await screen.findByRole('tab', { name: 'Draf' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    fireEvent.click(screen.getAllByRole('button', { name: /Buat|Opname Baru|Mulai/ })[0]);
+    await type('Gabah Kering Panen', '9990');
+    expect(screen.queryByRole('button', { name: /Posting/ })).toBeNull();
+    expect(screen.getByText(/disimpan sebagai draf/)).toBeInTheDocument();
+    press('Simpan Draf');
+    await waitFor(() => expect(router.state.location.search).toBe('?tab=drafts&draft=d1'));
+    await screen.findByRole('heading', { name: 'Draf Opname DSO-262603-0001' });
+    expect(screen.queryByRole('button', { name: /Posting/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Simpan Draf' })).toBeInTheDocument();
+    expect(api.get.mock.calls.map(([url]) => url)).not.toContain('/stock-opname');
   });
 
   it('a moved line shows both stocks and cannot be posted before the user chose', async () => {

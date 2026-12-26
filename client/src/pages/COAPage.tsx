@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { exportToExcel } from '@/lib/exportExcel';
 import { formatNumber } from '@/lib/format';
-import { can, cap } from '@/lib/permissions';
+import { can, canImport, cap } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog, EmptyState, PageHeader } from '@/components/shared';
 import ImportModal from '@/components/ImportModal';
@@ -148,7 +148,7 @@ export const COAPage = () => {
               <Download aria-hidden />
               <span className="sr-only sm:not-sr-only">{t('coaPage.exportExcel')}</span>
             </Button>
-            {canEdit && (
+            {canImport() && (
               <Button variant="outline" onClick={() => setIsImportOpen(true)}>
                 <Upload aria-hidden />
                 <span className="sr-only sm:not-sr-only">{t('coaPage.import')}</span>

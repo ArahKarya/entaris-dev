@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Trans, useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { canOpen } from '@/lib/routeAccess';
+import { PermRowLink } from '@/components/shared/perm-link';
 import { CheckCircle2, ChevronRight, Truck } from 'lucide-react';
 import api from '../../lib/api';
 import { formatDate, formatNumber } from '@/lib/format';
@@ -62,7 +63,7 @@ export default function PendingDOWidget() {
 <ul className="space-y-1.5">
         {items.slice(0, 10).map((it) => (
           <li key={it.id}>
-            <Link to="/delivery-orders" className="flex min-h-11 items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <PermRowLink to="/delivery-orders" className="flex min-h-11 items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-xs">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">{it.doNumber}</span>
@@ -77,9 +78,9 @@ export default function PendingDOWidget() {
                 <p className={cn('num font-semibold', it.ageDays >= AGE_CRITICAL ? 'text-danger-text' : it.ageDays >= AGE_WARNING ? 'text-warning-text' : 'text-muted-foreground')}>
                   {it.ageDays === 0 ? t('widgetsShared.today') : t('widgetsShared.days', { count: it.ageDays })}
                 </p>
-                <ChevronRight className="inline size-3 text-muted-foreground" aria-hidden />
+                {canOpen('/delivery-orders') && <ChevronRight className="inline size-3 text-muted-foreground" aria-hidden />}
               </div>
-            </Link>
+            </PermRowLink>
           </li>
         ))}
       </ul>

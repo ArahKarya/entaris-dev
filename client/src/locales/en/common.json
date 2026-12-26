@@ -324,5 +324,10 @@
     "whole": "Enter a whole number, without decimals. Comma = thousands.",
     "negative": "This number cannot be negative.",
     "tooLong": "The number is too long, 15 digits at most."
+  },
+  "noAccess": {
+    "title": "You do not have access to this page",
+    "description": "Your role does not include {{page}}. If you need it, ask an administrator to add the right.",
+    "home": "Go to Dashboard"
   }
 }

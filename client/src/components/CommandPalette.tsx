@@ -40,7 +40,7 @@ import { overlayClass } from '@/components/ui/styles';
 import {
   accessibleRoutes,
   getSection,
-  matchRoute,
+  matchRoute, routeAllowed,
   searchRoutes,
   type CanView,
   type RouteEntry,
@@ -222,7 +222,7 @@ function PaletteBody({ inputRef, onClose }: PaletteBodyProps) {
   // Hide records whose page the user cannot open (the link would be refused anyway).
   const recordItems = (recordQuery ? records.data ?? [] : []).filter((r) => {
     const route = matchRoute(r.url);
-    return !route?.module || canView(route.module);
+    return !route || routeAllowed(route, canView);
   });
   const waitingForRecords = trimmed.length >= MIN_RECORD_QUERY && (trimmed !== debounced || records.isFetching);
 

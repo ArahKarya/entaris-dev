@@ -70,6 +70,7 @@ export const INVENTORY_MESSAGES: MessageDictionary = {
   "Produksi": "Production",
   "Stok Opname": "Stock Count",
   "Transfer Stok": "Stock Transfer",
+  "Draf Stok Opname (tanpa posting)": "Stock Count Drafts (no posting)",
   "Invoice": "Invoice",
   "Tidak dapat mengedit: pembalikan stok lama menyebabkan stok negatif.": "Cannot edit: reversing the old stock would make stock negative.",
   "Stok tidak cukup. Stok saat ini (setelah pembalikan): {0} {1}": "Not enough stock. Current stock (after reversal): {0} {1}",
