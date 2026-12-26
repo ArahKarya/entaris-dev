@@ -202,3 +202,13 @@ describe('the page after "Ajukan"', () => {
     expect(screen.queryByText('Draf')).not.toBeInTheDocument();
   }, SLOW);
 });
+
+describe('a refused save (audit 26)', () => {
+  it('goes to the first field to fill in', async () => {
+    open(`${LIST}/new`);
+    await screen.findByRole('textbox', { name: /Nomor rekening/ });
+    fireEvent.click(screen.getByRole('button', { name: /Simpan/ }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: /Jenis/ })).toHaveFocus());
+    expect(post).not.toHaveBeenCalled();
+  }, SLOW);
+});

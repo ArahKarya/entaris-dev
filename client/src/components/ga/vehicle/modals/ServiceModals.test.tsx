@@ -57,6 +57,8 @@ describe('ServiceLogModal Idempotency-Key', () => {
     fillAndSave();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByRole('button', { name: te('fleet.form.save') })).toHaveProperty('disabled', false));
+    // A new press, not the second half of a double click.
+    fireEvent.click(document.body);
     fireEvent.click(screen.getByRole('button', { name: te('fleet.form.save') }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
 

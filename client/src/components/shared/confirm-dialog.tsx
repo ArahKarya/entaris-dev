@@ -84,18 +84,23 @@ export function ConfirmDialog({
   const reasonError =
     touched && reasonInvalid ? t('confirmDialog.reasonRequired', { min: minLength }) : undefined;
 
+  const running = React.useRef(false);
   const handleConfirm = async () => {
+    // A second click before the button is disabled, or while the dialog fades out, must not confirm twice.
+    if (running.current || !open) return;
     if (reasonInvalid) {
       setTouched(true);
       return;
     }
     try {
+      running.current = true;
       setPending(true);
       await onConfirm(reasonOpts ? trimmed : undefined);
       onOpenChange(false);
     } catch {
       /* caller surfaces the error (toast); keep the dialog open for retry */
     } finally {
+      running.current = false;
       setPending(false);
     }
   };

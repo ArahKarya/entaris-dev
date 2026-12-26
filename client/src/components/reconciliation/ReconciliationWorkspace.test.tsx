@@ -214,6 +214,8 @@ describe('statement lines: suggestions, correction, deletion (PR-13.B5)', () => 
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('Gagal mengubah item statement.'));
     expect(patch).toHaveBeenCalledWith('/reconciliation/rec-1/items/it-dep', { statementAmount: 5000000.5 });
     await waitFor(() => expect(save.disabled).toBe(false));
+    // A new press, not the second half of a double click.
+    fireEvent.click(document.body);
     fireEvent.click(save);
     await waitFor(() => expect(screen.queryByLabelText(tf('reconciliationWorkspace.bank.amountRp'))).toBeNull());
   });
