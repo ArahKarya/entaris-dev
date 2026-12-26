@@ -302,7 +302,8 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
   const doneCount = rows.filter((r) => r.status === 'done').length;
   const errorCount = rows.filter((r) => r.status === 'error').length;
   const allDone = hasSubmitted && !isSubmitting && doneCount > 0 && lineCheck.filled.every((r) => r.status === 'done');
-  const headerLocked = isSubmitting || hasSubmitted;
+  // The saved journals have this date and cash account; while none is saved, a wrong date can be corrected.
+  const headerLocked = isSubmitting || rows.some((r) => !!r.savedJournalId);
   const rowLabel = 'text-xs font-medium text-muted-foreground md:sr-only';
 
   const footer = (
