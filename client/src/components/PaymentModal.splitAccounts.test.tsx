@@ -56,4 +56,13 @@ describe('PaymentModal — akun split (E5-R4)', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: /Split ke beberapa akun/ }));
     await waitFor(() => expect(splitRuleCalls()).toEqual(['payment_split_receive']));
   });
+
+  it('a split amount that cannot be read stays when the row above it is removed (2)', async () => {
+    renderModal('Pay');
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Split ke beberapa akun/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah baris' }));
+    fireEvent.change(screen.getByLabelText('Jumlah baris split 2'), { target: { value: '1.190.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus baris split 1' }));
+    expect(screen.getByLabelText('Jumlah baris split 1')).toHaveValue('1.190.5');
+  });
 });

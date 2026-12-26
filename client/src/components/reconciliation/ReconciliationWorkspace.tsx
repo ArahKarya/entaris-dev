@@ -10,10 +10,12 @@ import { toast } from 'sonner';
 import i18n from '@/i18n';
 import { AlertTriangle, ArrowLeft, Check, Link2, Plus, Trash2 } from 'lucide-react';
 import api from '@/lib/api';
+import { useRowKeys } from '@/hooks/useRowKeys';
 import { formatDate, formatRupiah, toNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ConfirmDialog, DateInput, EmptyState, LineCheckAlert, LoadingState, PageHeader, StatusBadge, withValidDates } from '@/components/shared';
 import { useLineCheck } from '@/hooks/useLineCheck';
@@ -71,6 +73,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
   const [confirmComplete, setConfirmComplete] = useState(false);
   const [addingItems, setAddingItems] = useState(false);
   const [newItems, setNewItems] = useState<NewItemRow[]>([EMPTY_ROW]);
+  const newItemKeys = useRowKeys(newItems.length);
 
   const [deletingItem, setDeletingItem] = useState<ReconciliationItem | null>(null);
 
@@ -153,6 +156,11 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
     missing: (i) => [i.amount === '' && 'amount'],
     labels: { amount: t('reconciliationWorkspace.columns.amount') },
   });
+
+  const removeRow = (idx: number) => {
+    newItemKeys.splice(idx, 1);
+    setNewItems((rows) => rows.filter((_, i) => i !== idx));
+  };
 
   const handleAddItems = () => {
     if (lineCheck.refuses()) return;
@@ -366,7 +374,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
           {addingItems && (
             <div className="space-y-2 border-b border-border bg-muted px-4 py-3">
               {newItems.map((item, idx) => (
-                <fieldset key={idx} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                <fieldset key={newItemKeys.keyOf(idx)} className="flex flex-wrap items-center gap-2">
                   <legend className="sr-only">{t('reconciliationWorkspace.bank.item', { n: idx + 1 })}</legend>
                   <label htmlFor={`${formId}-date-${idx}`} className="sr-only">
                     {t('reconciliationWorkspace.columns.date')}
@@ -379,10 +387,9 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
                   <label htmlFor={`${formId}-amount-${idx}`} className="sr-only">
                     {t('reconciliationWorkspace.bank.amountRp')}
                   </label>
-                  <Input
+                  <FormNumberInput
+                    step="0.01"
                     id={`${formId}-amount-${idx}`}
-                    type="number"
-                    inputMode="decimal"
                     value={item.amount}
                     onChange={(e) => updateRow(idx, { amount: e.target.value })}
                     placeholder={t('reconciliationWorkspace.columns.amount')}
@@ -392,7 +399,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      onClick={() => setNewItems((rows) => rows.filter((_, i) => i !== idx))}
+                      onClick={() => removeRow(idx)}
                       aria-label={t('reconciliationWorkspace.bank.removeRow', { n: idx + 1 })}
                       className="text-danger-text hover:bg-danger-subtle"
                     >

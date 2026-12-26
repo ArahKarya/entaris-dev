@@ -76,8 +76,8 @@ const amountInput = (n: string) => screen.getByLabelText(tf('paymentModal.alloca
 describe('PaymentModal allocation picker', () => {
   it('proposes oldest first and sends the full list with overpayment "reject"', async () => {
     await openForm('Receive', 7_000_000);
-    expect(amountInput('INV-A').value).toBe('5000000');
-    expect(amountInput('INV-B').value).toBe('2000000');
+    expect(amountInput('INV-A').value).toBe('5.000.000');
+    expect(amountInput('INV-B').value).toBe('2.000.000');
 
     fireEvent.click(saveButton());
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
@@ -95,7 +95,7 @@ describe('PaymentModal allocation picker', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: tf('paymentModal.allocation.rowSelect', { number: 'INV-A' }) }));
     expect(amountInput('INV-A').value).toBe('');
-    expect(amountInput('INV-B').value).toBe('5000000');
+    expect(amountInput('INV-B').value).toBe('5.000.000');
 
     const deposit = screen.getByRole('radio', { name: new RegExp(tf('paymentModal.overpayment.depositCustomer').replace(/[()]/g, '\\$&')) });
     const choice = screen.getByRole('group', { name: tf('paymentModal.overpayment.legend') });

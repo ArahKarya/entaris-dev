@@ -4,8 +4,8 @@
  */
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { formatDate } from '@/lib/format';
-import { accountLabel, exactRupiah } from './project-guarantee-utils';
+import { exactRupiah, formatDate } from '@/lib/format';
+import { accountLabel } from './project-guarantee-utils';
 import { Callout } from './purchase-cash/ErrorAlert';
 
 export interface GuaranteeAsOfSummary {

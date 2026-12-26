@@ -3,7 +3,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 import { CheckCircle2, Paperclip } from 'lucide-react';
-import { formatRupiah } from '@/lib/format';
+import { exactRupiah, formatRupiah } from '@/lib/format';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -225,7 +225,7 @@ const VendorDepositModal: React.FC<VendorDepositModalProps> = ({ isOpen, onClose
           <Trans
             t={t}
             i18nKey="depositForm.summary"
-            values={{ amount: formatRupiah(numAmount) }}
+            values={{ amount: exactRupiah(numAmount) }}
             components={{ amount: <span className="num text-base font-bold" /> }}
           />
         </Callout>

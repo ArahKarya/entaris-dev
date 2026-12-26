@@ -2,13 +2,11 @@
  * UI shared by the production master-data tabs: toolbar (search + status
  * filter + slot + primary action), info note and the create/edit form sheet.
  */
-import { forwardRef, useId, type ComponentPropsWithoutRef, type FormEvent, type ReactNode } from 'react';
+import { useId, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Info, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NumberInput } from '@/components/ui/number-input';
-import { controlBase } from '@/components/ui/styles';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
@@ -210,11 +208,3 @@ export function ChoiceCards<T extends string>({
     </div>
   );
 }
-
-/** NumberInput (wheel/arrow-safe) styled like the design-system Input. */
-export const FormNumberInput = forwardRef<HTMLInputElement, ComponentPropsWithoutRef<typeof NumberInput>>(
-  ({ className, ...props }, ref) => (
-    <NumberInput ref={ref} className={cn(controlBase, 'h-10 px-3 py-1 shadow-none md:h-9', className)} {...props} />
-  ),
-);
-FormNumberInput.displayName = 'FormNumberInput';

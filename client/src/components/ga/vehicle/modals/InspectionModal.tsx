@@ -156,9 +156,9 @@ export function InspectionModal({ assetId, onClose, onSaved }: Props) {
       >
         <FieldRow cols={4}>
           <TextField label={t('fleet.field.date')} type="date" value={tanggal} onChange={setTanggal} required />
-          <TextField label={t('fleet.field.odometerKm')} type="number" value={odometer} onChange={setOdometer} />
+          <TextField step={1} label={t('fleet.field.odometerKm')} type="number" value={odometer} onChange={setOdometer} />
           <SelectField label={t('fleet.inspectionModal.fuelLevel')} value={fuelLevel} onChange={setFuelLevel} options={FUEL_LEVELS} labels={FUEL_LEVEL_LABELS} emptyLabel={t('fleet.field.choose')} />
-          <TextField label={t('fleet.inspectionModal.intervalDays')} type="number" value={intervalDays} onChange={setIntervalDays} inputMode="numeric" />
+          <TextField step={1} label={t('fleet.inspectionModal.intervalDays')} type="number" value={intervalDays} onChange={setIntervalDays} inputMode="numeric" />
         </FieldRow>
         <FieldRow>
           <ComboboxField

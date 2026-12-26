@@ -316,5 +316,13 @@
     "locked": "The unit follows the item's stock unit.",
     "differs": "Stock is kept in {{unit}}. Adjust the quantity and price.",
     "use": "Use {{unit}}"
+  },
+  "numberInput": {
+    "format": "“{{text}}” cannot be read. Comma = thousands, dot = decimals: 1,500,000 or 1.5.",
+    "ambiguous": "“{{text}}” can be read in two ways. Type it again: comma = thousands, dot = decimals.",
+    "decimals": "At most {{count}} digits after the dot. Comma = thousands.",
+    "whole": "Enter a whole number, without decimals. Comma = thousands.",
+    "negative": "This number cannot be negative.",
+    "tooLong": "The number is too long, 15 digits at most."
   }
 }

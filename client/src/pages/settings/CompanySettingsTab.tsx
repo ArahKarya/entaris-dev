@@ -10,6 +10,7 @@ import { cn } from '../../lib/utils';
 import { Field } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -290,8 +291,7 @@ export const CompanySettingsTab: React.FC = () => {
               hint={t('company.salesInvoice.smallBalanceLimitHint')}
               error={errors.smallBalanceLimit}
             >
-              <Input
-                type="number"
+              <FormNumberInput
                 min={0}
                 step="1"
                 inputMode="numeric"

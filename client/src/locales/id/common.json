@@ -316,5 +316,13 @@
     "locked": "Satuan mengikuti satuan stok barang.",
     "differs": "Stok dicatat dalam {{unit}}. Sesuaikan jumlah dan harga.",
     "use": "Pakai {{unit}}"
+  },
+  "numberInput": {
+    "format": "“{{text}}” tidak terbaca. Titik = ribuan, koma = desimal: 1.500.000 atau 1,5.",
+    "ambiguous": "“{{text}}” bisa dibaca dengan dua cara. Ketik ulang: titik = ribuan, koma = desimal.",
+    "decimals": "Paling banyak {{count}} angka di belakang koma. Titik = ribuan.",
+    "whole": "Isi bilangan bulat, tanpa koma. Titik = ribuan.",
+    "negative": "Angka ini tidak boleh minus.",
+    "tooLong": "Angka terlalu panjang, paling banyak 15 digit."
   }
 }

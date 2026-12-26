@@ -182,6 +182,7 @@ export function InvoiceLineRow({
       </td>
       <td className="px-3 py-3">
         <NumberInput
+          step="0.001"
           aria-label={t('invoiceLineRow.qtyAria', { n })}
           value={item.quantity}
           onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value))}
@@ -211,6 +212,7 @@ export function InvoiceLineRow({
       </td>
       <td className="px-3 py-3">
         <NumberInput
+          step="0.01"
           aria-label={t('invoiceLineRow.rateAria', { n })}
           value={item.rate || ''}
           onChange={(e) => updateItem(idx, 'rate', Number(e.target.value))}
@@ -220,6 +222,7 @@ export function InvoiceLineRow({
       </td>
       <td className="px-3 py-3">
         <NumberInput
+          step="0.01"
           aria-label={t('invoiceLineRow.discountAria', { n })}
           value={item.discount || ''}
           onChange={(e) => updateItem(idx, 'discount', Math.min(100, Number(e.target.value)))}
@@ -231,6 +234,7 @@ export function InvoiceLineRow({
       </td>
       <td className="px-3 py-3">
         <NumberInput
+          step="0.01"
           aria-label={t('invoiceLineRow.vatAria', { n })}
           value={item.taxPct || ''}
           onChange={(e) => updateItem(idx, 'taxPct', Math.max(0, Math.min(100, Number(e.target.value))))}
@@ -242,6 +246,7 @@ export function InvoiceLineRow({
       </td>
       <td className="px-3 py-3">
         <NumberInput
+          step="0.01"
           aria-label={t('invoiceLineRow.pphAria', { n })}
           value={item.pphPct || ''}
           onChange={(e) => updateItem(idx, 'pphPct', Math.max(0, Math.min(100, Number(e.target.value))))}

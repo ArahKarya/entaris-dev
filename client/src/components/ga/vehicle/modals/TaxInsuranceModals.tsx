@@ -130,14 +130,14 @@ export function TaxModal({ assetId, editRecord, onClose, onSaved }: BaseProps & 
         )}
         <FieldRow>
           <SelectField label={t('fleet.taxModals.type')} value={f.type} onChange={set('type')} options={TAX_TYPES} labels={TAX_TYPE_LABELS} disabled={settled} />
-          <TextField label={t('fleet.taxModals.year')} type="number" value={f.periodYear} onChange={set('periodYear')} inputMode="numeric" disabled={settled} />
+          <TextField step={1} grouping={false} label={t('fleet.taxModals.year')} type="number" value={f.periodYear} onChange={set('periodYear')} inputMode="numeric" disabled={settled} />
         </FieldRow>
         <FieldRow>
           <TextField label={t('fleet.taxModals.dueDate')} type="date" value={f.dueDate} onChange={set('dueDate')} required />
           <TextField label={t('fleet.taxModals.paidAt')} type="date" value={f.paidAt} onChange={set('paidAt')} disabled={settled} />
         </FieldRow>
         <FieldRow>
-          <TextField label={t('fleet.taxModals.cost')} type="number" value={f.amount} onChange={set('amount')} disabled={settled} />
+          <TextField step="0.01" label={t('fleet.taxModals.cost')} type="number" value={f.amount} onChange={set('amount')} disabled={settled} />
           <SelectField
             label={t('fleet.field.status')}
             value={f.status}
@@ -194,11 +194,11 @@ export function TaxRequestModal({ assetId, onClose, onSaved }: BaseProps) {
       <ModalForm onSubmit={submit} onCancel={onClose} submitting={save.isPending} submitLabel={t('fleet.taxModals.sendRequest')} submitIcon={Send}>
         <FieldRow>
           <SelectField label={t('fleet.taxModals.type')} value={f.type} onChange={set('type')} options={TAX_TYPES} labels={TAX_TYPE_LABELS} />
-          <TextField label={t('fleet.taxModals.periodYear')} type="number" value={f.periodYear} onChange={set('periodYear')} inputMode="numeric" />
+          <TextField step={1} grouping={false} label={t('fleet.taxModals.periodYear')} type="number" value={f.periodYear} onChange={set('periodYear')} inputMode="numeric" />
         </FieldRow>
         <FieldRow>
           <TextField label={t('fleet.taxModals.dueDate')} type="date" value={f.dueDate} onChange={set('dueDate')} required />
-          <TextField label={t('fleet.taxModals.estimatedCost')} type="number" value={f.estimatedAmount} onChange={set('estimatedAmount')} />
+          <TextField step="0.01" label={t('fleet.taxModals.estimatedCost')} type="number" value={f.estimatedAmount} onChange={set('estimatedAmount')} />
         </FieldRow>
         <SelectField label={t('fleet.taxModals.urgency')} value={f.urgensi} onChange={set('urgensi')} options={URGENCIES} labels={URGENCY_LABELS} />
         <TextAreaField label={t('fleet.taxModals.remarks')} value={f.deskripsi} onChange={set('deskripsi')} />
@@ -288,8 +288,8 @@ export function InsuranceModal({ assetId, editRecord, onClose, onSaved }: BasePr
           <SelectField label={t('fleet.field.status')} value={f.status} onChange={set('status')} options={INSURANCE_STATUSES} labels={RECORD_STATUS_LABELS} />
         </FieldRow>
         <FieldRow>
-          <TextField label={t('fleet.taxModals.premium')} type="number" value={f.premium} onChange={set('premium')} />
-          <TextField label={t('fleet.taxModals.coverage')} type="number" value={f.coverageValue} onChange={set('coverageValue')} />
+          <TextField step="0.01" label={t('fleet.taxModals.premium')} type="number" value={f.premium} onChange={set('premium')} />
+          <TextField step="0.01" label={t('fleet.taxModals.coverage')} type="number" value={f.coverageValue} onChange={set('coverageValue')} />
         </FieldRow>
         <FieldRow>
           <TextField label={t('fleet.taxModals.startDate')} type="date" value={f.startDate} onChange={set('startDate')} required />

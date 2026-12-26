@@ -259,3 +259,18 @@ describe('statement lines: suggestions, correction, deletion (PR-13.B5)', () => 
     expect(getSuggestions).not.toHaveBeenCalled();
   });
 });
+
+describe('ReconciliationWorkspace: a new line that cannot be read (2)', () => {
+  it('keeps its text when the line above it is removed, and is not dropped on saving', async () => {
+    get.mockResolvedValue({ data: draft() });
+    renderWorkspace();
+    fireEvent.click(await screen.findByRole('button', { name: tf('reconciliationWorkspace.bank.add') }));
+    fireEvent.click(screen.getByRole('button', { name: tf('reconciliationWorkspace.bank.newRow') }));
+    fireEvent.click(screen.getByRole('button', { name: tf('reconciliationWorkspace.bank.newRow') }));
+    const amounts = () => screen.getAllByLabelText<HTMLInputElement>(tf('reconciliationWorkspace.bank.amountRp'));
+    fireEvent.change(amounts()[1], { target: { value: '500' } });
+    fireEvent.change(amounts()[2], { target: { value: '1.190.5' } });
+    fireEvent.click(screen.getByRole('button', { name: tf('reconciliationWorkspace.bank.removeRow', { n: 1 }) }));
+    expect(amounts().map((el) => el.value)).toEqual(['500', '1.190.5']);
+  });
+});

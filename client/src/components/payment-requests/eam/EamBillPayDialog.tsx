@@ -236,6 +236,7 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
                 </Field>
                 <Field label={t('eamBills.pay.amount')}>
                   <NumberInput
+                    step="0.01"
                     className={`${controlBase} h-10 px-3 md:h-9`}
                     inputMode="decimal"
                     value={amount}

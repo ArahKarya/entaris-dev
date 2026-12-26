@@ -140,3 +140,15 @@ it('stops on an incomplete journal line and says what it lacks', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Hapus baris 3' }));
   expect((await saved()).templateData.items).toHaveLength(2);
 });
+
+describe('RecurringTemplateModal: cents of the journal lines (19)', () => {
+  it('one cent apart is not saved', async () => {
+    const tpl = template(10, '2455-01-10');
+    tpl.templateData.items[0].debit = '100.10';
+    tpl.templateData.items[1].credit = '100.09';
+    renderModal(tpl);
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Perubahan' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(put).not.toHaveBeenCalled();
+  });
+});

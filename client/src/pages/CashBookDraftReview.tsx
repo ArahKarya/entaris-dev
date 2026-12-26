@@ -46,6 +46,7 @@ import {
   type RowEdits,
 } from '@/components/cash-book/cash-book';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { useHeldRows, useUnreadableRows } from '@/hooks/useUnreadableRows';
 
 interface HeaderEdit {
   title?: string;
@@ -125,7 +126,12 @@ export const CashBookDraftReview = () => {
     () => (draft?.rows ?? []).map((r) => withEdit(r, edits[r.id], advanceId, labelOf)),
     [draft, edits, advanceId, labelOf],
   );
-  const visible = useMemo(() => (onlyReview ? rows.filter((r) => r.needsReview && !r.skip && !isRowLocked(r)) : rows), [rows, onlyReview]);
+  const { unreadable, report: onUnreadable } = useUnreadableRows();
+  const held = useHeldRows(unreadable, String(onlyReview));
+  const visible = useMemo(
+    () => (onlyReview ? rows.filter((r) => !isRowLocked(r) && (held.has(r.id) || (r.needsReview && !r.skip))) : rows),
+    [rows, onlyReview, held],
+  );
   const totals = useMemo(() => liveTotals(rows), [rows]);
   const opening = header.openingBalance !== undefined ? header.openingBalance : draft?.openingBalance ?? null;
   const closing = header.closingBalance !== undefined ? header.closingBalance : draft?.closingBalance ?? null;
@@ -203,7 +209,6 @@ export const CashBookDraftReview = () => {
     onError: (err) => {
       setProblems(errorLines(err, t('cashBookDraftReview.toast.postFailed')));
       setOfferPartial(true);
-      throw err;
     },
   });
 
@@ -432,7 +437,7 @@ export const CashBookDraftReview = () => {
             {problems.length > 10 && <li>{t('cashBookDraftReview.moreProblems', { count: problems.length - 10 })}</li>}
           </ul>
           {offerPartial && editable && !dirty && (
-            <Button size="sm" variant="outline" loading={post.isPending} onClick={withValidDates(() => post.mutate(true))}>
+            <Button size="sm" variant="outline" data-saves loading={post.isPending} onClick={withValidDates(() => post.mutate(true))}>
               {t('cashBookDraftReview.postValidOnly')}
             </Button>
           )}
@@ -449,6 +454,8 @@ export const CashBookDraftReview = () => {
         onSelect={onSelect}
         onSelectAll={onSelectAll}
         onEdit={onEdit}
+        unreadable={unreadable}
+        onUnreadable={onUnreadable}
         ledgerAck={ledgerAck}
         advances={advances}
         attachments={attachments}
@@ -465,7 +472,7 @@ export const CashBookDraftReview = () => {
               {t('cashBookDraftReview.footer.discard')}
               <span className="hidden sm:inline">&nbsp;{t('cashBookDraftReview.footer.discardSuffix')}</span>
             </Button>
-            <Button variant="outline" className="px-3 sm:px-4" onClick={withValidDates(() => save.mutate())} loading={save.isPending} disabled={!dirty}>
+            <Button variant="outline" data-saves className="px-3 sm:px-4" onClick={withValidDates(() => save.mutate())} loading={save.isPending} disabled={!dirty}>
               <Save aria-hidden />
               {t('cashBookDraftReview.footer.save')}
               <span className="hidden sm:inline">&nbsp;{t('cashBookDraftReview.footer.saveSuffix')}</span>

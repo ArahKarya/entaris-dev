@@ -12,7 +12,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { DateInput, Field, LineCheckAlert } from '@/components/shared';
 import { useLineCheck } from '@/hooks/useLineCheck';
 import RecurringSchedulePreview from '@/components/RecurringSchedulePreview';
+import { useRowKeys } from '@/hooks/useRowKeys';
 import { todayLocal } from '@/lib/date';
+import { toCents } from '@/lib/format';
 import { PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 
 interface JournalLine {
@@ -66,6 +68,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
   const [endDate, setEndDate] = useState('');
   const [narration, setNarration] = useState('');
   const [lines, setLines] = useState<JournalLine[]>([defaultLine(), defaultLine()]);
+  const lineKeys = useRowKeys(lines.length);
   const [showErrors, setShowErrors] = useState(false);
 
   // Fetch accounts for journal type
@@ -147,7 +150,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
 
       const totalDebit = validLines.reduce((s, l) => s + l.debit, 0);
       const totalCredit = validLines.reduce((s, l) => s + l.credit, 0);
-      if (Math.abs(totalDebit - totalCredit) > 0.01) {
+      if (toCents(totalDebit) !== toCents(totalCredit)) {
         toast.error(t('recurringTemplateModal.errors.unbalanced'));
         return;
       }
@@ -187,7 +190,10 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
   };
 
   const addLine = () => setLines((prev) => [...prev, defaultLine()]);
-  const removeLine = (index: number) => setLines((prev) => prev.filter((_, i) => i !== index));
+  const removeLine = (index: number) => {
+    lineKeys.splice(index, 1);
+    setLines((prev) => prev.filter((_, i) => i !== index));
+  };
 
   const pending = createMutation.isPending;
   const monthly = frequency === 'monthly' || frequency === 'quarterly';
@@ -244,6 +250,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
               {monthly && (
                 <Field label={t('recurringTemplateModal.dayOfMonth')}>
                   <NumberInput
+                    step={1}
                     min={1}
                     max={31}
                     value={dayOfMonth}
@@ -304,7 +311,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
                 <ul className="space-y-3">
                   {lines.map((line, idx) => (
                     <li
-                      key={idx}
+                      key={lineKeys.keyOf(idx)}
                       className="grid grid-cols-2 items-center gap-2 rounded-lg border border-border p-2 sm:grid-cols-[minmax(0,1fr)_7rem_7rem_auto] sm:border-0 sm:p-0"
                     >
                       <div className="col-span-2 sm:col-span-1">
@@ -326,6 +333,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
                         </Select>
                       </div>
                       <NumberInput
+                        step="0.01"
                         min={0}
                         value={line.debit || ''}
                         onChange={(e) => updateLine(idx, 'debit', parseFloat(e.target.value) || 0)}
@@ -334,6 +342,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
                         aria-label={t('recurringTemplateModal.journal.debitRow', { n: idx + 1 })}
                       />
                       <NumberInput
+                        step="0.01"
                         min={0}
                         value={line.credit || ''}
                         onChange={(e) => updateLine(idx, 'credit', parseFloat(e.target.value) || 0)}

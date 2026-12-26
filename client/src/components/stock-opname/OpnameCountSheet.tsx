@@ -8,7 +8,8 @@ import { Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { StatCard } from '@/components/shared';
 import { Input } from '@/components/ui/input';
-import { NumberInput } from '@/components/ui/number-input';
+import { NumberInput, type UnreadableNumber } from '@/components/ui/number-input';
+import { useHeldRows, type UnreadableRows } from '@/hooks/useUnreadableRows';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { parseCount, qty, summarizeCounts, type SystemStockRow } from './opnameCount';
@@ -17,6 +18,9 @@ interface Props {
   rows: SystemStockRow[];
   counts: Record<string, string>;
   onChange: (itemId: string, value: string) => void;
+  /** Counts that cannot be read, kept by the form (useUnreadableRows). Their rows are never hidden. */
+  unreadable: UnreadableRows;
+  onUnreadable: (itemId: string, number: UnreadableNumber | null) => void;
   /** Marked rows need the user's attention. */
   isMarked: (itemId: string) => boolean;
   /** Under the name of the item. */
@@ -26,15 +30,17 @@ interface Props {
   only?: ReadonlySet<string> | null;
 }
 
-export function OpnameCountSheet({ rows, counts, onChange, isMarked, note, readOnly = false, only }: Props) {
+export function OpnameCountSheet({ rows, counts, onChange, unreadable, onUnreadable, isMarked, note, readOnly = false, only }: Props) {
   const { t } = useTranslation('inventory');
   const [search, setSearch] = useState('');
   const summary = useMemo(() => summarizeCounts(rows, counts), [rows, counts]);
 
+  const held = useHeldRows(unreadable, `${only ? 'only' : 'all'} ${search}`);
   const shown = useMemo(() => {
     const s = search.toLowerCase();
-    return rows.filter((r) => (!only || only.has(r.itemId)) && (!s || r.name.toLowerCase().includes(s) || r.code.toLowerCase().includes(s)));
-  }, [rows, search, only]);
+    return rows.filter((r) => held.has(r.itemId)
+      || ((!only || only.has(r.itemId)) && (!s || r.name.toLowerCase().includes(s) || r.code.toLowerCase().includes(s))));
+  }, [rows, search, only, held]);
 
   return (
     <>
@@ -121,6 +127,8 @@ export function OpnameCountSheet({ rows, counts, onChange, isMarked, note, readO
                         placeholder={qty(row.systemStock)}
                         value={counts[row.itemId] ?? ''}
                         onChange={(e) => onChange(row.itemId, e.target.value)}
+                        unreadable={unreadable[row.itemId]}
+                        onUnreadable={(number) => onUnreadable(row.itemId, number)}
                       />
                     )}
                     {diff !== 0 && (

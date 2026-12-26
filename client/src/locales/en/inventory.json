@@ -585,6 +585,7 @@
       "saveFailed": "Could not save the stock count.",
       "saved": "Stock count saved and processed.",
       "stockChanged": "The system stock of {{count}} items changed since the form was opened. The marked lines were reloaded; check them and save again.",
+      "unreadable": "The count of {{names}} cannot be read. Correct the number first.",
       "warehouseRequired": "Select the warehouse to count first."
     },
     "openDraftHint": "This warehouse still has an open draft ({{number}}). Continue it so nothing is counted twice.",

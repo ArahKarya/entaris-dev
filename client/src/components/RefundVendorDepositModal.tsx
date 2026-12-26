@@ -167,6 +167,7 @@ const RefundVendorDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit })
               </Button>
             </div>
             <NumberInput
+              step="0.01"
               id="refund-offset"
               min={0}
               inputMode="decimal"
@@ -190,6 +191,7 @@ const RefundVendorDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit })
             </Button>
           </div>
           <NumberInput
+            step="0.01"
             id="refund-cash"
             min={0}
             inputMode="decimal"

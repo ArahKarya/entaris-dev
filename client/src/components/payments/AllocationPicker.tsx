@@ -97,6 +97,7 @@ export function AllocationPicker({
                 </span>
               </div>
               <NumberInput
+                step="0.01"
                 aria-label={t('paymentModal.allocation.rowAmount', { number: inv.invoiceNumber })}
                 aria-invalid={rowInvalid || undefined}
                 value={value > 0 ? value : ''}

@@ -30,6 +30,8 @@ interface InputsSectionProps {
   check: LineCheck<LineItem, 'item' | 'qty'>;
   onAdd: () => void;
   onRemove: (idx: number) => void;
+  /** React key of a line (useRowKeys). */
+  rowKey: (idx: number) => number;
 }
 
 const rowClass = 'rounded-lg border border-border bg-muted/40 p-3';
@@ -45,7 +47,7 @@ function NotMassBadge() {
 }
 
 export function RunInputsSection({
-  inputs, itemOptions, warehouseId, getItemById, onUpdate, onPickBatch, onSplit, onAdd, onRemove, check,
+  inputs, itemOptions, warehouseId, getItemById, onUpdate, onPickBatch, onSplit, onAdd, onRemove, rowKey, check,
 }: InputsSectionProps) {
   const { t } = useTranslation('production');
   return (
@@ -60,7 +62,7 @@ export function RunInputsSection({
         {inputs.map((row, idx) => {
           const item = getItemById(row.itemId);
           return (
-            <li key={idx} className={cn(rowClass, 'space-y-3')}>
+            <li key={rowKey(idx)} className={cn(rowClass, 'space-y-3')}>
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
                 <div className="col-span-2 sm:col-span-1">
                   <ComboboxField
@@ -152,10 +154,12 @@ interface OutputsSectionProps {
   check: LineCheck<OutputLineItem, 'item' | 'qty' | 'nrv'>;
   onAdd: () => void;
   onRemove: (idx: number) => void;
+  /** React key of a line (useRowKeys). */
+  rowKey: (idx: number) => number;
 }
 
 export function RunOutputsSection({
-  outputs, itemOptions, getItemById, inputKg, autoHpp, onUpdate, onAdd, onRemove, check,
+  outputs, itemOptions, getItemById, inputKg, autoHpp, onUpdate, onAdd, onRemove, rowKey, check,
 }: OutputsSectionProps) {
   const { t } = useTranslation('production');
   return (
@@ -176,7 +180,7 @@ export function RunOutputsSection({
           const checkId = `run-byproduct-${idx}`;
           return (
             <li
-              key={idx}
+              key={rowKey(idx)}
               className={cn(
                 'space-y-3 rounded-lg border p-3',
                 row.isByProduct ? 'border-warning/30 bg-warning-subtle/50' : 'border-border bg-muted/40',

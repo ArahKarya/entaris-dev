@@ -91,3 +91,35 @@ describe('JournalEntryModal: pemilih akun dengan pencarian', () => {
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(warning, { id: warning }));
   });
 });
+
+describe('JournalEntryModal: cents (19)', () => {
+  const fill = async (debit: string, credit: string) => {
+    renderModal();
+    fireEvent.change(await screen.findByPlaceholderText('Keterangan transaksi'), { target: { value: 'Uji sen' } });
+    fireEvent.change(screen.getByLabelText('Debit baris 1'), { target: { value: debit } });
+    fireEvent.change(screen.getByLabelText('Kredit baris 2'), { target: { value: credit } });
+  };
+  const status = () => screen.getByRole('status').textContent!.replace(/\u00a0/g, ' ');
+  const postButton = () => screen.getByRole('button', { name: 'Posting ke Buku Besar' });
+
+  it('shows the cents of the totals and of the difference', async () => {
+    await fill('1.000,40', '1.000');
+    expect(status()).toContain('Rp 0,40');
+    expect(screen.getByText(/^Rp.1\.000,40$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Rp.1\.000$/)).toBeInTheDocument();
+    expect(postButton()).toBeDisabled();
+  });
+
+  it('one cent apart is not balanced', async () => {
+    await fill('100,10', '100,09');
+    expect(status()).toContain('Rp 0,01');
+    expect(postButton()).toBeDisabled();
+  });
+
+  it('equal sums with cents are balanced', async () => {
+    await fill('0,30', '0,10');
+    fireEvent.change(screen.getByLabelText('Kredit baris 1'), { target: { value: '0,20' } });
+    expect(status()).toContain('Seimbang');
+    expect(postButton()).toBeEnabled();
+  });
+});

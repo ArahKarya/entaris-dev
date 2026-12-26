@@ -94,8 +94,8 @@ describe('Refund deposit modals: chosen invoices', () => {
     expect(screen.getByText('INV-B')).toBeTruthy();
     for (const hidden of ['INV-PAID', 'INV-DRAFT', 'INV-LATER']) expect(screen.queryByText(hidden)).toBeNull();
 
-    fireEvent.change(screen.getByRole('spinbutton', { name: /INV-A/ }), { target: { value: '1500000' } });
-    fireEvent.change(screen.getByRole('spinbutton', { name: /INV-B/ }), { target: { value: '2000000' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /INV-A/ }), { target: { value: '1500000' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /INV-B/ }), { target: { value: '2000000' } });
     submit();
 
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
@@ -118,14 +118,14 @@ describe('Refund deposit modals: chosen invoices', () => {
     fireEvent.click(await screen.findByRole('button', { name: /pilih invoice/i }));
     await screen.findByText('INV-B');
 
-    fireEvent.change(screen.getByRole('spinbutton', { name: /INV-A/ }), { target: { value: '1500000' } });
-    fireEvent.change(screen.getByRole('spinbutton', { name: /INV-B/ }), { target: { value: '2000000' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /INV-A/ }), { target: { value: '1500000' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /INV-B/ }), { target: { value: '2000000' } });
     fireEvent.change(container.ownerDocument.querySelector('input[type="date"]')!, { target: { value: '2026-02-01' } });
     await waitFor(() => expect(screen.queryByText('INV-B')).toBeNull());
 
     // Back to a later date: INV-B shows again, but its old amount is gone.
     fireEvent.change(container.ownerDocument.querySelector('input[type="date"]')!, { target: { value: '2026-03-01' } });
-    expect(((await screen.findByRole('spinbutton', { name: /INV-B/ })) as HTMLInputElement).value).toBe('');
+    expect(((await screen.findByRole('textbox', { name: /INV-B/ })) as HTMLInputElement).value).toBe('');
     fireEvent.change(container.ownerDocument.querySelector('input[type="date"]')!, { target: { value: '2026-02-01' } });
     await waitFor(() => expect(screen.queryByText('INV-B')).toBeNull());
     submit();

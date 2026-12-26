@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, Circle, Link2, Pencil, Trash2, Unlink } fr
 import { formatDate, formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { DateInput, withValidDates } from '@/components/shared';
 import { amountCents } from './reconciliationMath';
@@ -169,10 +170,9 @@ function LineForm({ item, busy, onSave, onClose }: { item: ReconciliationItem; b
       <label htmlFor={`${formId}-amount`} className="sr-only">
         {t('reconciliationWorkspace.bank.amountRp')}
       </label>
-      <Input
+      <FormNumberInput
+        step="0.01"
         id={`${formId}-amount`}
-        type="number"
-        inputMode="decimal"
         value={form.amount}
         onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
         className="num w-32 text-right"

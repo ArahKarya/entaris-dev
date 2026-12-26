@@ -166,3 +166,47 @@ describe('StockOpnameCountForm: stock as of the count date (E3-R11)', () => {
     expect(onDraft).toHaveBeenCalledWith('draft-1');
   });
 });
+
+describe('StockOpnameCountForm: a count that cannot be read (2)', () => {
+  const search = (text: string) => fireEvent.change(screen.getByRole('searchbox'), { target: { value: text } });
+  const unreadable = async () => {
+    renderForm();
+    fireEvent.change(await countInput(GKP.name), { target: { value: '1.190.5' } });
+  };
+
+  it('stays on the screen when the user searches for the next item, and stops both saves', async () => {
+    await unreadable();
+    search('Beras');
+    expect(await countInput(GKP.name)).toHaveValue('1.190.5');
+    expect(screen.getByRole('alert')).toHaveTextContent('tidak terbaca');
+    fireEvent.change(await countInput(BRS.name), { target: { value: '490' } });
+    submit();
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Draf' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(post).not.toHaveBeenCalled();
+    expect(await countInput(GKP.name)).toHaveFocus();
+  });
+
+  it('does not leave while it is being corrected, only at the next search', async () => {
+    await unreadable();
+    search('Beras');
+    fireEvent.change(await countInput(GKP.name), { target: { value: '1190' } });
+    expect(await countInput(GKP.name)).toHaveValue('1.190');
+    search('Bera');
+    expect(screen.queryByLabelText(`Stok aktual ${GKP.name}`)).not.toBeInTheDocument();
+    submit();
+    await waitFor(() => expect(post.mock.calls[0]?.[1].items).toEqual([{ itemId: GKP.itemId, actualStock: 1190, expectedSystemStock: 10000 }]));
+  });
+
+  it('is still there with its error after the stock of another date was loaded', async () => {
+    await unreadable();
+    fireEvent.change(document.querySelector('input[type="date"]')!, { target: { value: '2117-06-30' } });
+    expect(screen.queryByLabelText(`Stok aktual ${GKP.name}`)).not.toBeInTheDocument();
+    expect(await countInput(GKP.name)).toHaveValue('1.190.5');
+    expect(screen.getByRole('alert')).toHaveTextContent('tidak terbaca');
+    fireEvent.change(await countInput(BRS.name), { target: { value: '490' } });
+    submit();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(post).not.toHaveBeenCalled();
+  });
+});

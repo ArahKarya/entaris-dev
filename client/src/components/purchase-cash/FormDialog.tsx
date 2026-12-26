@@ -91,6 +91,7 @@ export function FormDialog({
               </Button>
               <Button
                 variant={submitVariant}
+                data-saves
                 className="h-11 sm:h-9"
                 onClick={onSubmit && withValidDates(onSubmit)}
                 loading={busy}

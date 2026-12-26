@@ -223,6 +223,7 @@ const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) => {
 
       <Field label={t('expenseModal.amount')}>
         <NumberInput
+          step="0.01"
           value={amount}
           onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
           placeholder="0"

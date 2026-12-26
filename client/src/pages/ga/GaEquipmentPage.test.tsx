@@ -70,7 +70,7 @@ describe('GaEquipmentPage: Data Peralatan and a new calibration log', { timeout:
 
     await waitFor(() => expect(screen.getByLabelText('Terakhir dikalibrasi')).toHaveValue('10/11/2026'), SLOW);
     expect(screen.getByLabelText('Kelas')).toHaveValue('III');
-    expect(screen.getByLabelText('Kapasitas maks')).toHaveValue(5000);
+    expect(screen.getByLabelText('Kapasitas maks')).toHaveValue('5.000');
     expect(saveButton()).toBeEnabled();
 
     put.mockResolvedValue({ data: { ...afterLog, maxCapacity: '5000', classLabel: 'III' } });

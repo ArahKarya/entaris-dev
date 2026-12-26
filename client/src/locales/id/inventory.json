@@ -585,6 +585,7 @@
       "saveFailed": "Gagal menyimpan stok opname.",
       "saved": "Stok opname disimpan dan diproses.",
       "stockChanged": "Stok sistem {{count}} item berubah sejak form dibuka. Baris yang ditandai sudah dimuat ulang; periksa lalu simpan lagi.",
+      "unreadable": "Hitungan {{names}} tidak terbaca. Perbaiki angkanya dulu.",
       "warehouseRequired": "Pilih gudang opname terlebih dahulu."
     },
     "openDraftHint": "Gudang ini masih punya draf terbuka ({{number}}). Lanjutkan draf itu supaya tidak dihitung dua kali.",

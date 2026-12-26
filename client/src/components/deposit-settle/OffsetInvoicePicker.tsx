@@ -108,8 +108,9 @@ export function OffsetInvoicePicker({ side, partyId, date, value, onChange }: Pr
               {formatDate(inv.date)} · {t('depositOffsetPicker.outstanding', { amount: formatRupiah(inv.outstanding) })}
             </p>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex max-w-full flex-wrap items-center gap-1">
             <NumberInput
+              step="0.01"
               min={0}
               max={inv.outstanding}
               inputMode="decimal"

@@ -1,6 +1,6 @@
 // Employee of the advance rows on the review page (E8-R11, plan step 10 PR-10.E3): choose, save, assign.
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
@@ -126,5 +126,32 @@ describe('CashBookDraftReview: emptied dates (S14 #9)', { timeout: 20_000 }, () 
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
     expect(input).toHaveValue('15/11/2026');
     expect(put).not.toHaveBeenCalled();
+  });
+});
+
+describe('CashBookDraftReview: an amount that cannot be read (2)', { timeout: 20_000 }, () => {
+  const amount = () => screen.findByLabelText<HTMLInputElement>('Nominal keluar baris 1');
+
+  it('"post the valid rows only" does not post the old amount', async () => {
+    post.mockRejectedValue({ response: { data: { error: 'Baris 1 belum lengkap' } } });
+    renderPage(draft('Draft', [row({ txnType: 'biaya' })]));
+    fireEvent.click(await screen.findByRole('button', { name: /^Posting/ }));
+    const dialog = await screen.findByRole('alertdialog').catch(() => screen.findByRole('dialog'));
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Posting/ }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Batal/ }));
+    const partial = await screen.findByRole('button', { name: 'Posting baris yang valid saja' });
+    fireEvent.change(await amount(), { target: { value: '1,500' } });
+    fireEvent.click(partial);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(await amount()).toHaveValue('1,500');
+  });
+
+  it('stays on the screen under "only rows to review"', async () => {
+    renderPage(draft('Draft', [row({ needsReview: false })]));
+    fireEvent.change(await amount(), { target: { value: '1,500' } });
+    fireEvent.click(screen.getByRole('switch'));
+    expect(await amount()).toHaveValue('1,500');
   });
 });

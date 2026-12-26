@@ -9,7 +9,8 @@ import api from '@/lib/api';
 import { tEam } from '../eam-i18n';
 import { Input } from '@/components/ui/input';
 import { DateInput, Field } from '@/components/shared';
-import { FormNumberInput, FormSheet } from '@/components/inventory/master-data-kit';
+import { FormSheet } from '@/components/inventory/master-data-kit';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { CALIBRATION_MODE_OPTIONS, CALIBRATION_RESULT_OPTIONS, apiErrorMessage, numOrNull } from './asset-model';
 import { OptionSelect } from './OptionSelect';
 import { useTranslation } from 'react-i18next';
@@ -146,7 +147,7 @@ export function CalibrationFormSheet({ assetId, defaultLembaga, onClose, onSaved
           <OptionSelect value={form.mode} onChange={(v) => set('mode', v)} options={CALIBRATION_MODE_OPTIONS} />
         </Field>
         <Field label={t('assets.calibrationForm.cost')} error={errors.biaya}>
-          <FormNumberInput value={form.biaya} onChange={(e) => set('biaya', e.target.value)} min={0} className="num text-right" />
+          <FormNumberInput step="0.01" value={form.biaya} onChange={(e) => set('biaya', e.target.value)} min={0} className="num text-right" />
         </Field>
         <Field label={t('assets.calibrationForm.range')}>
           <Input value={form.rangeTested} onChange={(e) => set('rangeTested', e.target.value)} maxLength={100} placeholder={t('assets.calibrationForm.rangePlaceholder')} />

@@ -587,7 +587,7 @@ function PaymentRequestFormBody({
         <Button type="button" variant="outline" onClick={() => navigate(isEdit ? `${PR_ENDPOINT}/${requestId}` : PR_ENDPOINT)}>
           {t('paymentRequestForm.footer.cancel')}
         </Button>
-        <Button type="button" variant="secondary" onClick={withValidDates(() => onSave(false))} loading={save.isPending && save.variables === false}>
+        <Button type="button" variant="secondary" data-saves onClick={withValidDates(() => onSave(false))} loading={save.isPending && save.variables === false}>
           <Save aria-hidden />
           {t('paymentRequestForm.footer.saveDraft')}
         </Button>

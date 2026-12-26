@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectGuaranteeRow } from './ProjectGuaranteeDetailSheet';
-import { documentDay, earliestSettlementDay, exactRupiah, settlementFigures, toGuaranteeExportRows } from './project-guarantee-utils';
+import { exactRupiah } from '@/lib/format';
+import { documentDay, earliestSettlementDay, settlementFigures, toGuaranteeExportRows } from './project-guarantee-utils';
 
 const settlement = (day: string, isCancelled = false) => ({ id: day, date: `${day}T00:00:00.000Z`, returnAmount: '1', forfeitAmount: '0', isCancelled });
 const row: ProjectGuaranteeRow = {

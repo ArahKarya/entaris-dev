@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -358,5 +358,63 @@ describe('ProductionRunModal: incomplete lines', () => {
     save();
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0][1].costs).toHaveLength(2);
+  });
+});
+
+describe('ProductionRunModal: a number that cannot be read (2)', () => {
+  const save = () => fireEvent.click(screen.getByRole('button', { name: /^simpan draft$/i }));
+  const panel = () => screen.getByRole('button', { name: /Data Produksi & OEE/ });
+  const openWithDowntimes = async (count: number) => {
+    renderModal();
+    fireEvent.click(await screen.findByRole('button', { name: /Data Produksi & OEE/ }));
+    for (let i = 0; i < count; i += 1) fireEvent.click(screen.getByRole('button', { name: 'Tambah Downtime' }));
+  };
+  const minutes = (n: number) => screen.getByLabelText(`Durasi downtime ${n} (menit)`);
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  it('the OEE panel does not close over it', async () => {
+    await openWithDowntimes(1);
+    fireEvent.change(minutes(1), { target: { value: '1.190.5' } });
+    fireEvent.click(panel());
+    expect(minutes(1)).toHaveFocus();
+    save();
+    await settle();
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.change(minutes(1), { target: { value: '30' } });
+    fireEvent.click(panel());
+    expect(screen.queryByLabelText('Durasi downtime 1 (menit)')).not.toBeInTheDocument();
+  });
+
+  it('removing the line above it does not empty it', async () => {
+    await openWithDowntimes(2);
+    fireEvent.change(minutes(1), { target: { value: '30' } });
+    fireEvent.change(minutes(2), { target: { value: '1.190.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus downtime 1' }));
+    expect(minutes(1)).toHaveValue('1.190.5');
+    save();
+    await settle();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('nor in the inputs, outputs and costs', async () => {
+    perms.caps = ['production.cost_adhoc'];
+    renderModal();
+    await screen.findByRole('button', { name: /^simpan draft$/i });
+    for (const [add, remove, field] of [
+      ['Tambah Input', 'Hapus input 1', /^Qty/], ['Tambah Output', 'Hapus output 1', /^Qty/],
+    ] as const) {
+      const section = screen.getByRole('button', { name: add }).closest('section')!;
+      fireEvent.click(within(section).getByRole('button', { name: add }));
+      fireEvent.change(within(section).getAllByLabelText(field)[1], { target: { value: '1.190.5' } });
+      fireEvent.click(within(section).getByRole('button', { name: new RegExp(remove, 'i') }));
+      expect(within(section).getByLabelText(field)).toHaveValue('1.190.5');
+    }
+    const add = screen.getAllByRole('button', { name: 'Tambah Biaya' })[0];
+    const section = add.closest('section')!;
+    fireEvent.click(add);
+    fireEvent.click(add);
+    fireEvent.change(within(section).getAllByLabelText(/^Rate biaya/)[1], { target: { value: '1.190.5' } });
+    fireEvent.click(within(section).getAllByRole('button', { name: /Hapus/ })[0]);
+    expect(within(section).getByLabelText(/^Rate biaya/)).toHaveValue('1.190.5');
   });
 });

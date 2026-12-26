@@ -13,6 +13,7 @@ import { useLineCheck } from '@/hooks/useLineCheck';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
 import { useCashAccounts } from '@/hooks/useCashAccounts';
+import { useRowKeys } from '@/hooks/useRowKeys';
 
 interface StatementItem {
   statementAmount: string;
@@ -33,6 +34,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const [statementBalance, setStatementBalance] = useState('');
   const [notes, setNotes] = useState('');
   const [statementItems, setStatementItems] = useState<StatementItem[]>([]);
+  const itemKeys = useRowKeys(statementItems.length);
 
   const lineCheck = useLineCheck(statementItems, {
     isBlank: (i) => i.statementAmount === '' && !i.statementDesc.trim() && !i.statementDate,
@@ -88,6 +90,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
   };
 
   const handleRemoveItem = (index: number) => {
+    itemKeys.splice(index, 1);
     setStatementItems(statementItems.filter((_, i) => i !== index));
   };
 
@@ -139,6 +142,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
         </Field>
         <Field label={t('reconciliationModal.statementBalance')} required>
           <NumberInput
+            step="0.01"
             value={statementBalance}
             onChange={(e) => setStatementBalance(e.target.value)}
             placeholder="0"
@@ -165,7 +169,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
         {statementItems.length > 0 && (
           <ul className="space-y-3">
             {statementItems.map((item, idx) => (
-              <li key={idx} className="grid grid-cols-1 gap-2 rounded-lg border border-border p-3 sm:grid-cols-[9rem_1fr_9rem_auto] sm:items-center sm:border-0 sm:p-0">
+              <li key={itemKeys.keyOf(idx)} className="grid grid-cols-1 gap-2 rounded-lg border border-border p-3 sm:grid-cols-[9rem_1fr_9rem_auto] sm:items-center sm:border-0 sm:p-0">
                 <Field label={t('reconciliationModal.items.date', { n: idx + 1 })} hideLabel>
                   <DateInput value={item.statementDate} onChange={(v) => handleItemChange(idx, 'statementDate', v)} />
                 </Field>
@@ -178,6 +182,7 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
                 </Field>
                 <Field label={t('reconciliationModal.items.amount', { n: idx + 1 })} hideLabel>
                   <NumberInput
+                    step="0.01"
                     value={item.statementAmount}
                     onChange={(e) => handleItemChange(idx, 'statementAmount', e.target.value)}
                     placeholder={t('reconciliationModal.items.amountPlaceholder')}

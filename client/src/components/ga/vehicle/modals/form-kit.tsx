@@ -4,6 +4,7 @@ import { Save, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { controlBase } from '@/components/ui/styles';
 import { OverlayHeader } from '@/components/sales/dialog-parts-b';
 import { DateInput } from '@/components/shared/date-input';
@@ -117,40 +118,42 @@ interface TextFieldProps {
   value: string;
   onChange: (v: string) => void;
   type?: 'text' | 'number' | 'date';
-  step?: string;
+  step?: number | string;
   min?: string;
   disabled?: boolean;
   required?: boolean;
   placeholder?: string;
   hint?: ReactNode;
   inputMode?: 'numeric' | 'decimal';
+  /** False for a year (type "number"). */
+  grouping?: boolean;
   className?: string;
 }
 
-export function TextField({ label, value, onChange, type = 'text', step, min, disabled, required, placeholder, hint, inputMode, className }: TextFieldProps) {
+export function TextField({ label, value, onChange, type = 'text', step, min, disabled, required, placeholder, hint, inputMode, grouping, className }: TextFieldProps) {
   return (
     <FieldShell label={label} required={required} hint={hint} className={className}>
-      {(id, describedBy) =>
-        type === 'date' ? (
-          <DateInput id={id} value={value} onChange={onChange} min={min} disabled={disabled} required={required} aria-describedby={describedBy} />
+      {(id, describedBy) => {
+        const shared = {
+          id,
+          value,
+          disabled,
+          required,
+          'aria-required': required || undefined,
+          'aria-describedby': describedBy,
+          placeholder,
+          inputMode,
+        };
+        if (type === 'date') {
+          return <DateInput id={id} value={value} onChange={onChange} min={min} disabled={disabled} required={required} aria-describedby={describedBy} />;
+        }
+        return type === 'number' ? (
+          // Every number typed here is zero or more: odometer, cost, litres, year.
+          <FormNumberInput {...shared} step={step} min={min ?? 0} grouping={grouping} onChange={(e) => onChange(e.target.value)} className="num text-right" />
         ) : (
-          <input
-            id={id}
-            type={type}
-            step={step}
-            min={min}
-            value={value}
-            disabled={disabled}
-            required={required}
-            aria-required={required || undefined}
-            aria-describedby={describedBy}
-            placeholder={placeholder}
-            inputMode={inputMode ?? (type === 'number' ? 'decimal' : undefined)}
-            onChange={(e) => onChange(e.target.value)}
-            className={cn(controlBase, 'h-10 px-3 md:h-9', type === 'number' && 'num text-right')}
-          />
-        )
-      }
+          <input {...shared} type={type} step={step} min={min} onChange={(e) => onChange(e.target.value)} className={cn(controlBase, 'h-10 px-3 md:h-9')} />
+        );
+      }}
     </FieldShell>
   );
 }

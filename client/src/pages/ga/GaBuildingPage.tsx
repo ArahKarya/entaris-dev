@@ -17,7 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ConfirmDialog, DataTable, EmptyState, Field, PageHeader, RowActions, StatusBadge } from '@/components/shared';
 import { AssetPhotoSection } from '@/components/AssetPhotoSection';
 import GaAssetQRModal from '@/components/GaAssetQRModal';
-import { FormNumberInput } from '@/components/inventory/master-data-kit';
+import { FormNumberInput } from '@/components/ui/number-input';
 import {
   BUILDING_TYPE_OPTIONS,
   CERTIFICATE_OPTIONS,
@@ -435,14 +435,15 @@ function BuildingDataSection({ assetId, canEdit }: { assetId: string; canEdit: b
       <Input value={form[k]} onChange={(e) => set(k, e.target.value)} disabled={ro} />
     </Field>
   );
-  const number = (k: keyof BuildingForm, label: string, opts: { right?: boolean; step?: string } = {}) => (
+  const number = (k: keyof BuildingForm, label: string, opts: { right?: boolean; step?: string; grouping?: boolean } = {}) => (
     <Field label={label}>
       <FormNumberInput
         value={form[k]}
         onChange={(e) => set(k, e.target.value)}
         disabled={ro}
         min={0}
-        step={opts.step}
+        step={opts.step ?? 1}
+        grouping={opts.grouping}
         className={opts.right ? 'num text-right' : 'num'}
       />
     </Field>
@@ -491,8 +492,8 @@ function BuildingDataSection({ assetId, canEdit }: { assetId: string; canEdit: b
             {number('jumlahLantai', t('building.data.floors'))}
             {number('luasTanah', t('building.data.landArea'), { right: true, step: '0.01' })}
             {number('luasBangunan', t('building.data.buildingArea'), { right: true, step: '0.01' })}
-            {number('tahunBangun', t('building.data.yearBuilt'))}
-            {number('tahunRenovasi', t('building.data.yearRenovated'))}
+            {number('tahunBangun', t('building.data.yearBuilt'), { grouping: false })}
+            {number('tahunRenovasi', t('building.data.yearRenovated'), { grouping: false })}
           </fieldset>
 
           <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -508,8 +509,8 @@ function BuildingDataSection({ assetId, canEdit }: { assetId: string; canEdit: b
             </Field>
             {text('certificateNumber', t('building.data.certNumber'))}
             <div className="hidden lg:block" aria-hidden />
-            {number('njopTanah', t('building.data.njopLand'), { right: true })}
-            {number('njopBangunan', t('building.data.njopBuilding'), { right: true })}
+            {number('njopTanah', t('building.data.njopLand'), { right: true, step: '0.01' })}
+            {number('njopBangunan', t('building.data.njopBuilding'), { right: true, step: '0.01' })}
           </fieldset>
 
           <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

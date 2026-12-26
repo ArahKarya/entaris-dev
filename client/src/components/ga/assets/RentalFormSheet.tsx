@@ -6,7 +6,8 @@ import api from '@/lib/api';
 import { tEam } from '../eam-i18n';
 import { Input } from '@/components/ui/input';
 import { DateInput, Field } from '@/components/shared';
-import { ChoiceCards, FormNumberInput, FormSheet } from '@/components/inventory/master-data-kit';
+import { ChoiceCards, FormSheet } from '@/components/inventory/master-data-kit';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { RENTAL_DIRECTION_OPTIONS, RENTAL_PERIOD_OPTIONS, apiErrorMessage, numOrNull } from './asset-model';
 import { OptionSelect } from './OptionSelect';
 import { useTranslation } from 'react-i18next';
@@ -120,7 +121,7 @@ export function RentalFormSheet({ assetId, onClose, onSaved }: RentalFormSheetPr
       </Field>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label={t('assets.rentalForm.amount')} required error={errors.nilaiSewa}>
-          <FormNumberInput value={form.nilaiSewa} onChange={(e) => set('nilaiSewa', e.target.value)} min={0} className="num text-right" />
+          <FormNumberInput step="0.01" value={form.nilaiSewa} onChange={(e) => set('nilaiSewa', e.target.value)} min={0} className="num text-right" />
         </Field>
         <Field label={t('assets.rentalForm.period')}>
           <OptionSelect value={form.periode} onChange={(v) => set('periode', v)} options={RENTAL_PERIOD_OPTIONS} />

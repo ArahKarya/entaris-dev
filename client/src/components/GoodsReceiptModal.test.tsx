@@ -78,7 +78,7 @@ describe('GoodsReceiptModal — Harga perkiraan untuk item baru', () => {
   it('STT dari PO: Harga perkiraan terisi dari harga PO setelah diskon', async () => {
     renderModal(poFor(NEW_ITEM, 12000, { discount: 5 }));
     const price = await screen.findByLabelText(/Harga perkiraan \/ satuan/);
-    expect(price).toHaveValue(11400);
+    expect(price).toHaveValue('11.400');
     submit();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(sentLine().lockedUnitCost).toBe(11400);
@@ -98,7 +98,7 @@ describe('GoodsReceiptModal — harga PO bersih untuk baris PO (E5-R8)', () => {
   it('item lama dari PO berdiskon: kolom Harga PO terisi 5.700 (opsional) dan dikirim sebagai lockedUnitCost', async () => {
     renderModal(poFor(OLD_ITEM, 6000, { discount: 5 }));
     const price = await screen.findByLabelText(/Harga PO \/ satuan \(setelah diskon\)/);
-    expect(price).toHaveValue(5700);
+    expect(price).toHaveValue('5.700');
     expect(price).not.toBeRequired();
     expect(screen.getByText(/Harga PO per Kg setelah diskon, sebelum PPN/)).toBeInTheDocument();
     submit();
@@ -108,7 +108,7 @@ describe('GoodsReceiptModal — harga PO bersih untuk baris PO (E5-R8)', () => {
 
   it('PO dalam satuan lain: menyebut jalan keluarnya, tanpa tombol satuan stok', async () => {
     renderModal(poFor(OLD_ITEM, 6_000_000, { discount: 5, unit: 'Ton' }));
-    expect(await screen.findByLabelText(/Harga PO \/ satuan/)).toHaveValue(5_700_000);
+    expect(await screen.findByLabelText(/Harga PO \/ satuan/)).toHaveValue('5.700.000');
     const unit = screen.getByRole('textbox', { name: 'Satuan' });
     await waitFor(() => expect(unit).toHaveAccessibleDescription(/PO ini memakai Ton.*tutup PO ini/));
     expect(unit).toHaveValue('Ton');
@@ -123,7 +123,7 @@ describe('GoodsReceiptModal — harga PO bersih untuk baris PO (E5-R8)', () => {
 });
 
 describe('GoodsReceiptModal — qty di atas sisa PO (E5-R9)', () => {
-  const qtyInput = () => screen.getByRole('spinbutton', { name: 'Qty' });
+  const qtyInput = () => screen.getByRole('textbox', { name: 'Qty' });
 
   it('menampilkan sisa PO; qty di atas sisa memberi peringatan tanpa kolom alasan untuk staf', async () => {
     renderModal(poFor(OLD_ITEM, 6000));
@@ -176,7 +176,7 @@ describe('GoodsReceiptModal — qty di atas sisa PO (E5-R9)', () => {
     expect(await screen.findByText('Tidak ada di PO')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('combobox', { name: 'Gudang' })[1]);
     fireEvent.click(await screen.findByRole('option', { name: 'Gudang Utama' }));
-    fireEvent.change(screen.getAllByRole('spinbutton', { name: 'Qty' })[1], { target: { value: '500' } });
+    fireEvent.change(screen.getAllByRole('textbox', { name: 'Qty' })[1], { target: { value: '500' } });
     submit();
     expect(await screen.findByText(/Baris 'Beras Hajat' tidak ada di PO yang dipilih\./)).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();

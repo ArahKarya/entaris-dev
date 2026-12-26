@@ -616,7 +616,7 @@ const SalesInvoiceModal: React.FC<{
                     <span className="tabular-nums text-warning-text">− {formatRupiah(pphAmount)}</span>
                   </div>
                 )}
-                <div className="flex items-center gap-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
                   <Input
                     aria-label={t('salesInvoiceModal.deductionLabelAria')}
                     value={labelPotongan}
@@ -625,6 +625,7 @@ const SalesInvoiceModal: React.FC<{
                     placeholder={t('salesInvoiceModal.deductionLabelPlaceholder')}
                   />
                   <NumberInput
+                    step="0.01"
                     aria-label={t('salesInvoiceModal.deductionValueAria')}
                     value={potongan || ''}
                     onChange={(e) => setPotongan(Math.max(0, Number(e.target.value)))}
@@ -632,7 +633,7 @@ const SalesInvoiceModal: React.FC<{
                     className={`${numberInputClass} w-32 shrink-0`}
                   />
                 </div>
-                <div className="flex items-center gap-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
                   <Input
                     aria-label={t('salesInvoiceModal.extraChargeLabelAria')}
                     value={labelBiaya}
@@ -641,6 +642,7 @@ const SalesInvoiceModal: React.FC<{
                     placeholder={t('salesInvoiceModal.extraChargeLabelPlaceholder')}
                   />
                   <NumberInput
+                    step="0.01"
                     aria-label={t('salesInvoiceModal.extraChargeValueAria')}
                     value={biayaLain || ''}
                     onChange={(e) => setBiayaLain(Math.max(0, Number(e.target.value)))}

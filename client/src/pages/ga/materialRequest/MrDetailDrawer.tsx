@@ -386,7 +386,7 @@ function ItemRow({
             </span>
           </div>
           <div className="col-span-2 flex flex-wrap justify-end gap-2">
-            <Button size="sm" variant="outline" onClick={() => procMutation.mutate()} loading={procMutation.isPending}>
+            <Button size="sm" variant="outline" data-saves onClick={() => procMutation.mutate()} loading={procMutation.isPending}>
               <Check aria-hidden /> {t('materialRequest.detail.saveProc')}
             </Button>
             {canReceive && (

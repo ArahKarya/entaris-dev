@@ -38,8 +38,8 @@ function open(isWapu = false) {
   );
 }
 
-const discount = () => screen.getByRole('spinbutton', { name: 'Nilai potongan' });
-const charges = () => screen.getByRole('spinbutton', { name: 'Nilai biaya lain' });
+const discount = () => screen.getByRole('textbox', { name: 'Nilai potongan' });
+const charges = () => screen.getByRole('textbox', { name: 'Nilai biaya lain' });
 const digits = (el: HTMLElement) => (el.textContent ?? '').replace(/\D/g, '');
 
 beforeEach(() => { get.mockReset(); post.mockReset(); post.mockResolvedValue({ data: { id: 'si-1' } }); });
@@ -47,16 +47,16 @@ beforeEach(() => { get.mockReset(); post.mockReset(); post.mockResolvedValue({ d
 describe('SalesInvoiceModal from a Surat Jalan of a Sales Order', () => {
   it('fills PPN and the part of the discount and charges, and shows the order total next to it', async () => {
     open();
-    await waitFor(() => expect(discount()).toHaveValue(600_000));
-    expect(charges()).toHaveValue(180_000);
+    await waitFor(() => expect(discount()).toHaveValue('600.000'));
+    expect(charges()).toHaveValue('180.000');
     const sources = screen.getByTestId('source-totals');
     expect(digits(within(sources).getByText('Total Sales Order PSN-1').parentElement!)).toContain('10400000');
     expect(digits(within(sources).getByText('Bagian yang ditagih di sini').parentElement!)).toBe('6240000');
     expect(within(sources).queryByRole('status')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox', { name: /DO-b/ }));
-    expect(discount()).toHaveValue(1_000_000);
-    expect(charges()).toHaveValue(300_000);
+    expect(discount()).toHaveValue('1.000.000');
+    expect(charges()).toHaveValue('300.000');
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0]![1]).toMatchObject({ potongan: 1_000_000, biayaLain: 300_000, items: [{ taxPct: 11 }, { taxPct: 11 }] });
@@ -64,17 +64,17 @@ describe('SalesInvoiceModal from a Surat Jalan of a Sales Order', () => {
 
   it('keeps an amount the user typed, and says how the total differs from the order', async () => {
     open();
-    await waitFor(() => expect(discount()).toHaveValue(600_000));
+    await waitFor(() => expect(discount()).toHaveValue('600.000'));
     fireEvent.change(discount(), { target: { value: '500000' } });
     expect(within(screen.getByTestId('source-totals')).getByRole('status')).toHaveTextContent(/Lebih tinggi .*100\.000/);
     fireEvent.click(screen.getByRole('checkbox', { name: /DO-b/ }));
-    expect(discount()).toHaveValue(500_000);
-    expect(charges()).toHaveValue(300_000);
+    expect(discount()).toHaveValue('500.000');
+    expect(charges()).toHaveValue('300.000');
   });
 
   it('bills a WAPU customer without PPN', async () => {
     open(true);
-    await waitFor(() => expect(discount()).toHaveValue(600_000));
+    await waitFor(() => expect(discount()).toHaveValue('600.000'));
     await waitFor(() => expect(digits(screen.getByText('Bagian yang ditagih di sini').parentElement!)).toBe('5580000'));
     expect(within(screen.getByTestId('source-totals')).queryByRole('status')).not.toBeInTheDocument();
   });

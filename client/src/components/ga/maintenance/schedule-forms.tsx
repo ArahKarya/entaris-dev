@@ -100,13 +100,13 @@ export function ScheduleFormModal({ schedule, onClose }: { schedule?: ScheduleRo
         </p>
         <div className="grid grid-cols-3 gap-3">
           <Field label={t('schedule.form.days')}>
-            <NumberInput min={1} value={form.intervalDays} onChange={(e) => set({ intervalDays: e.target.value })} />
+            <NumberInput step={1} min={1} value={form.intervalDays} onChange={(e) => set({ intervalDays: e.target.value })} />
           </Field>
           <Field label={t('schedule.form.hours')}>
-            <NumberInput min={1} value={form.intervalHours} onChange={(e) => set({ intervalHours: e.target.value })} />
+            <NumberInput step={1} min={1} value={form.intervalHours} onChange={(e) => set({ intervalHours: e.target.value })} />
           </Field>
           <Field label={t('schedule.form.km')}>
-            <NumberInput min={1} value={form.intervalKm} onChange={(e) => set({ intervalKm: e.target.value })} />
+            <NumberInput step={1} min={1} value={form.intervalKm} onChange={(e) => set({ intervalKm: e.target.value })} />
           </Field>
         </div>
         {submitted && errors.interval && (

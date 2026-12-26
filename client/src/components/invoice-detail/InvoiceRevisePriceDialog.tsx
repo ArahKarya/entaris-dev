@@ -70,6 +70,7 @@ export function InvoiceRevisePriceDialog({ invoice, items, state }: InvoiceRevis
                             className={f === 'rate' ? 'col-span-2 sm:col-span-1' : undefined}
                           >
                             <NumberInput
+                              step="0.01"
                               aria-label={t('invoiceRevisePriceDialog.fieldAria', { field: fieldLabel(f), name: it.itemName })}
                               aria-invalid={invalid || undefined}
                               value={entry[f]}

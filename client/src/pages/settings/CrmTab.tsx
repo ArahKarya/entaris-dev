@@ -10,6 +10,7 @@ import { crmKeys, type CrmSettings } from '@/lib/crm';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FormNumberInput } from '@/components/ui/number-input';
 import { Switch } from '@/components/ui/switch';
 import { EmptyState, Field, LoadingState } from '@/components/shared';
 import { SettingsCard } from '@/components/settings/SettingsCard';
@@ -28,11 +29,6 @@ function toForm(s: CrmSettings): Form {
     reorderToleranceFactor: s.reorderToleranceFactor,
     reorderMinInvoices: s.reorderMinInvoices,
   };
-}
-
-function numberOr(value: string, fallback: number): number {
-  const n = Number(value.replace(',', '.'));
-  return Number.isFinite(n) ? n : fallback;
 }
 
 export function CrmTab() {
@@ -119,26 +115,29 @@ function CrmSettingsForm({ saved }: { saved: CrmSettings }) {
       <SettingsCard title={t('settings.thresholds.title')}>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label={t('settings.thresholds.noReplyDays')}>
-            <Input
-              inputMode="numeric"
-              value={String(form.quotationNoReplyDays)}
-              onChange={(e) => set('quotationNoReplyDays', Math.trunc(numberOr(e.target.value, form.quotationNoReplyDays)))}
+            <FormNumberInput
+              min={0}
+              step={1}
+              value={form.quotationNoReplyDays}
+              onChange={(e) => set('quotationNoReplyDays', Number(e.target.value))}
               disabled={!canEdit}
             />
           </Field>
           <Field label={t('settings.thresholds.tolerance')} hint={t('settings.thresholds.toleranceHint')}>
-            <Input
-              inputMode="decimal"
-              value={String(form.reorderToleranceFactor)}
-              onChange={(e) => set('reorderToleranceFactor', numberOr(e.target.value, form.reorderToleranceFactor))}
+            <FormNumberInput
+              min={0}
+              step="0.01"
+              value={form.reorderToleranceFactor}
+              onChange={(e) => set('reorderToleranceFactor', Number(e.target.value))}
               disabled={!canEdit}
             />
           </Field>
           <Field label={t('settings.thresholds.minInvoices')}>
-            <Input
-              inputMode="numeric"
-              value={String(form.reorderMinInvoices)}
-              onChange={(e) => set('reorderMinInvoices', Math.trunc(numberOr(e.target.value, form.reorderMinInvoices)))}
+            <FormNumberInput
+              min={0}
+              step={1}
+              value={form.reorderMinInvoices}
+              onChange={(e) => set('reorderMinInvoices', Number(e.target.value))}
               disabled={!canEdit}
             />
           </Field>

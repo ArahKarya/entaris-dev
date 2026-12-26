@@ -1240,7 +1240,7 @@
     "title": "Set opening balance",
     "normal": "Normal balance",
     "newBalance": "New balance",
-    "hint": "Indonesian format: dots for thousands, comma for decimals (e.g. 1.500.000,50). A negative value means the opposite balance.<br/>The opening balance journal is created automatically against the Opening Balance Equity account.",
+    "hint": "Use commas for thousands and a dot for decimals (e.g. 1,500,000.50). A negative value means the opposite balance.<br/>The opening balance journal is created automatically against the Opening Balance Equity account.",
     "willSave": "Will be saved:",
     "cancel": "Cancel",
     "save": "Save balance"

@@ -99,6 +99,15 @@ export function formatRupiah(value: NumericInput, options: RupiahOptions = {}): 
   return negative === 'parens' ? `(${withSymbol})` : `-${withSymbol}`;
 }
 
+/** Whole cents: sums of amounts are compared in cents, never as floating point numbers. */
+export const toCents = (amount: number): number => Math.round(amount * 100);
+
+/** Rupiah with the cents when there are any, so a remainder of Rp 0,01 does not read as Rp 0. */
+export function exactRupiah(value: NumericInput, options: RupiahOptions = {}): string {
+  const n = toNumber(value) ?? 0;
+  return formatRupiah(n, { ...options, decimals: toCents(n) % 100 === 0 ? 0 : 2 });
+}
+
 /** Decimal places of a stored unit or average cost (server: services/inventory/inventoryValueMath.ts UNIT_COST_DP). */
 export const UNIT_COST_DP = 6;
 

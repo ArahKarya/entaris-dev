@@ -243,6 +243,7 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
               hint={costHint}
             >
               <NumberInput
+                step="0.01"
                 className={numberClass}
                 min={0}
                 inputMode="decimal"
@@ -294,6 +295,7 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
                   hint={isOpening ? undefined : monthlyHint}
                 >
                   <NumberInput
+                    step="0.01"
                     className={numberClass}
                     min={0}
                     inputMode="decimal"
@@ -348,6 +350,7 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
                   hint={t('assetAcquisition.openingAccumulatedHint')}
                 >
                   <NumberInput
+                    step="0.01"
                     className={numberClass}
                     min={0}
                     inputMode="decimal"

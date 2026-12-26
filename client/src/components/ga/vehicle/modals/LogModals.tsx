@@ -66,13 +66,14 @@ export function FuelModal({ assetId, onClose, onSaved }: BaseProps) {
       >
         <FieldRow>
           <TextField label={t('fleet.field.date')} type="date" value={f.tanggal} onChange={set('tanggal')} required />
-          <TextField label={t('fleet.field.odometerKm')} type="number" value={f.odometer} onChange={set('odometer')} />
+          <TextField step={1} label={t('fleet.field.odometerKm')} type="number" value={f.odometer} onChange={set('odometer')} />
         </FieldRow>
         <FieldRow>
           <TextField label={t('fleet.logModals.liters')} type="number" step="0.01" value={f.liters} onChange={set('liters')} required />
-          <TextField label={t('fleet.logModals.pricePerLiter')} type="number" value={f.pricePerLiter} onChange={set('pricePerLiter')} />
+          <TextField step="0.01" label={t('fleet.logModals.pricePerLiter')} type="number" value={f.pricePerLiter} onChange={set('pricePerLiter')} />
         </FieldRow>
         <TextField
+          step="0.01"
           label={t('fleet.logModals.totalCost')}
           type="number"
           value={totalCost}
@@ -166,8 +167,8 @@ function IncidentForm({ assetId, incidentId, existing, onClose, onSaved }: BaseP
           <SelectField label={t('fleet.field.status')} value={f.status} onChange={set('status')} options={INCIDENT_STATUSES} labels={INCIDENT_STATUS_LABELS} />
         </FieldRow>
         <FieldRow>
-          <TextField label={t('fleet.logModals.estimatedCost')} type="number" value={f.estimatedCost} onChange={set('estimatedCost')} />
-          <TextField label={t('fleet.logModals.actualCost')} type="number" value={f.actualCost} onChange={set('actualCost')} />
+          <TextField step="0.01" label={t('fleet.logModals.estimatedCost')} type="number" value={f.estimatedCost} onChange={set('estimatedCost')} />
+          <TextField step="0.01" label={t('fleet.logModals.actualCost')} type="number" value={f.actualCost} onChange={set('actualCost')} />
         </FieldRow>
         <TextField label={t('fleet.logModals.claimNo')} value={f.insuranceClaimNo} onChange={set('insuranceClaimNo')} />
       </ModalForm>
@@ -237,7 +238,7 @@ export function TireModal({ assetId, editRecord, onClose, onSaved }: BaseProps &
         </FieldRow>
         <FieldRow>
           <TextField label={t('fleet.logModals.installedAt')} type="date" value={f.installedAt} onChange={set('installedAt')} required />
-          <TextField label={t('fleet.logModals.installedOdometer')} type="number" value={f.installedOdometer} onChange={set('installedOdometer')} />
+          <TextField step={1} label={t('fleet.logModals.installedOdometer')} type="number" value={f.installedOdometer} onChange={set('installedOdometer')} />
         </FieldRow>
         <SelectField label={t('fleet.logModals.tireStatus')} value={f.status} onChange={set('status')} options={TIRE_STATUSES} labels={TIRE_STATUS_LABELS} />
         <TextAreaField label={t('fleet.field.notes')} value={f.notes} onChange={set('notes')} />
@@ -282,8 +283,9 @@ export function OilModal({ assetId, onClose, onSaved }: BaseProps) {
       >
         <TextField label={t('fleet.field.date')} type="date" value={f.tanggal} onChange={set('tanggal')} required />
         <FieldRow>
-          <TextField label={t('fleet.logModals.currentOdometer')} type="number" value={f.odometer} onChange={set('odometer')} required />
+          <TextField step={1} label={t('fleet.logModals.currentOdometer')} type="number" value={f.odometer} onChange={set('odometer')} required />
           <TextField
+            step={1}
             label={t('fleet.logModals.nextOdometer')}
             type="number"
             value={nextOdometerDue}

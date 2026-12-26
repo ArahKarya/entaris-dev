@@ -157,7 +157,7 @@ const RefundCustomerDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit 
               ) : (
                 <>
                 <Field label={t('refundCustomerDepositModal.fields.offset')}>
-                  <NumberInput min={0} value={offsetAmount || ''} onChange={(e) => setOffsetAmount(Number(e.target.value) || 0)}
+                  <NumberInput step="0.01" min={0} value={offsetAmount || ''} onChange={(e) => setOffsetAmount(Number(e.target.value) || 0)}
                     className="h-10 text-right tabular-nums md:h-9" placeholder="0" />
                 </Field>
                 <Button type="button" variant="link" size="sm" className="justify-self-end text-xs" onClick={setOffsetMax}>
@@ -170,7 +170,7 @@ const RefundCustomerDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit 
             {canCash ? (
               <div className="grid gap-2">
                 <Field label={t('refundCustomerDepositModal.fields.cash')}>
-                  <NumberInput min={0} value={cashAmount || ''} onChange={(e) => setCashAmount(Number(e.target.value) || 0)}
+                  <NumberInput step="0.01" min={0} value={cashAmount || ''} onChange={(e) => setCashAmount(Number(e.target.value) || 0)}
                     className="h-10 text-right tabular-nums md:h-9" placeholder="0" />
                 </Field>
                 <Button type="button" variant="link" size="sm" className="justify-self-end text-xs" onClick={setCashRest}>

@@ -13,6 +13,7 @@ import { Field } from '@/components/shared';
 import { FormModal } from '@/components/ga/maintenance/form-modal';
 import { apiErrorMessage, type MrItemDraft, type InventoryItemOpt } from './types';
 import { useTranslation } from 'react-i18next';
+import { useRowKeys } from '@/hooks/useRowKeys';
 
 interface AssetOpt {
   id: string;
@@ -62,12 +63,16 @@ export function CreateMrModal({
   const [machineTarget, setMachineTarget] = useState('');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<MrItemDraft[]>([emptyItem()]);
+  const itemKeys = useRowKeys(items.length);
   const [submitted, setSubmitted] = useState(false);
 
   const updateItem = (idx: number, patch: Partial<MrItemDraft>) =>
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
   const addItem = () => setItems((prev) => [...prev, emptyItem()]);
-  const removeItem = (idx: number) => setItems((prev) => prev.filter((_, i) => i !== idx));
+  const removeItem = (idx: number) => {
+    itemKeys.splice(idx, 1);
+    setItems((prev) => prev.filter((_, i) => i !== idx));
+  };
 
   // Saat pilih item inventaris existing → autofill nama/sku/uom.
   const pickInventoryItem = (idx: number, itemId: string) => {
@@ -158,7 +163,7 @@ export function CreateMrModal({
           {items.map((it, idx) => {
             const error = submitted ? itemError(it) : undefined;
             return (
-              <li key={idx} className="space-y-3 rounded-md border border-border p-3">
+              <li key={itemKeys.keyOf(idx)} className="space-y-3 rounded-md border border-border p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-muted-foreground">{t('materialRequest.create.itemN', { n: idx + 1 })}</span>
                   {items.length > 1 && (

@@ -118,7 +118,7 @@ describe('DeliveryOrderModal — edit', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Pakai Kg' }));
     expect(unit).toHaveValue('Kg');
     expect(screen.queryByRole('combobox', { name: /satuan/i })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('spinbutton', { name: /qty|jumlah/i }), { target: { value: '20' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /qty|jumlah/i }), { target: { value: '20' } });
     await submit();
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0]![1].items[0]).toMatchObject({ quantity: 20, unit: 'Kg' });

@@ -64,7 +64,7 @@ export type FormErrors<K extends string> = Partial<Record<K, string>>;
 type NumberProblem = 'notNumber' | 'negative';
 
 function parseNonNegative(raw: string): { value: number | null; problem?: NumberProblem } {
-  const t = raw.trim().replace(',', '.');
+  const t = raw.trim();
   if (!t) return { value: null };
   const n = Number(t);
   if (!Number.isFinite(n)) return { value: null, problem: 'notNumber' };

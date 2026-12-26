@@ -4,7 +4,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '../lib/api';
-import { formatDate } from '@/lib/format';
+import { exactRupiah, formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { NumberInput } from '@/components/ui/number-input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { DateInput, Field } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { NONE_VALUE, dialogShellClass } from './sales/dialog-classes-b';
-import { exactRupiah, settlementFigures } from './project-guarantee-utils';
+import { settlementFigures } from './project-guarantee-utils';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';
@@ -145,7 +145,7 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
 
             <div className="grid gap-2">
               <Field label={t('settleGuaranteeModal.returnAmount')}>
-                <NumberInput min={0} value={returnAmount || ''} onChange={(e) => setReturnAmount(Number(e.target.value) || 0)}
+                <NumberInput step="0.01" min={0} value={returnAmount || ''} onChange={(e) => setReturnAmount(Number(e.target.value) || 0)}
                   className="h-10 text-right tabular-nums md:h-9" placeholder="0" />
               </Field>
               <Button type="button" variant="link" size="sm" className="justify-self-end text-xs" onClick={setReturnMax}>
@@ -169,7 +169,7 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
 
             <div className="grid gap-2">
               <Field label={t('settleGuaranteeModal.forfeitAmount')}>
-                <NumberInput min={0} value={forfeitAmount || ''} onChange={(e) => setForfeitAmount(Number(e.target.value) || 0)}
+                <NumberInput step="0.01" min={0} value={forfeitAmount || ''} onChange={(e) => setForfeitAmount(Number(e.target.value) || 0)}
                   className="h-10 text-right tabular-nums md:h-9" placeholder="0" />
               </Field>
               <Button type="button" variant="link" size="sm" className="justify-self-end text-xs" onClick={setForfeitRest}>

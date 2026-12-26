@@ -17,6 +17,7 @@ import { formatRupiah, LOCALE } from '@/lib/format';
 import { computePoTotals, PAYMENT_TERM_PRESETS, poDueDate } from '@/lib/purchaseOrderCalc';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { todayLocal } from '@/lib/date';
+import { cn } from '@/lib/utils';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
 
@@ -317,6 +318,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
           <Button
             type="button"
             variant="secondary"
+            data-saves
             className="h-11 sm:h-9"
             onClick={withValidDates(() => handleSave('draft'))}
             disabled={mutation.isPending}
@@ -414,7 +416,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
           }
         >
           {(c) => (
-            <div className="flex gap-2">
+            <div className={cn('grid gap-2', termSel === 'custom' && 'grid-cols-[minmax(0,1fr)_6rem]')}>
               <OptionPicker
                 id={c.id}
                 aria-describedby={c['aria-describedby']}
@@ -430,7 +432,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
                 ]}
               />
               {termSel === 'custom' && (
-                <NumberInput aria-label={t('poForm.termDaysAria')} min={0} max={365} step={1} value={customTerm} onChange={(e) => setCustomTerm(e.target.value)} placeholder={t('poForm.termDaysPlaceholder')} className="h-10 w-24 text-right md:h-9" />
+                <NumberInput aria-label={t('poForm.termDaysAria')} min={0} max={365} step={1} value={customTerm} onChange={(e) => setCustomTerm(e.target.value)} placeholder={t('poForm.termDaysPlaceholder')} className="h-10 text-right md:h-9" />
               )}
             </div>
           )}

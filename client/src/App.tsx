@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import api from './lib/api';
 import { can } from './lib/permissions';
-import { useNumberInputGuard } from './hooks/useNumberInputGuard';
 import { CompanySettingsProvider } from './contexts/CompanySettingsContext';
 import { MainLayout } from './layouts/MainLayout';
 import LoginPage from './pages/LoginPage';
@@ -206,7 +205,6 @@ const PermRoute = ({ module, children }: { module: string; children: React.React
 };
 
 function App() {
-  useNumberInputGuard();
   useEffect(() => installLinkPreload(ROUTE_PRELOAD), []);
   return (
     <Router>

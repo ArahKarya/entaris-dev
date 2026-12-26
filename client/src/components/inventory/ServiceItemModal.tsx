@@ -119,6 +119,7 @@ export function ServiceItemModal({ editService, onClose }: ServiceItemModalProps
             </Field>
             <Field label={t('serviceItemModal.fields.defaultRate')}>
               <NumberInput
+                step="0.01"
                 value={serviceForm.defaultRate}
                 onChange={(e) => set({ defaultRate: e.target.value })}
                 placeholder="500000"

@@ -333,6 +333,7 @@ export function StockTransferModal({ isOpen, onClose }: ModalProps) {
                     </div>
                     <Field label={it.unit ? t('stockTransferModal.items.qtyWithUnit', { unit: it.unit }) : t('stockTransferModal.items.qty')} id={`transfer-qty-${it.id}`} error={lineCheck.errorOf(idx, 'qty')}>
                       <NumberInput
+                        step="0.001"
                         min={0}
                         value={it.quantity || ''}
                         onChange={(e) => {
