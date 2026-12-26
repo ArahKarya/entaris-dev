@@ -204,7 +204,9 @@
     "page": "Halaman {{page}}"
   },
   "dataTable": {
-    "clearFilters": "Hapus filter"
+    "clearFilters": "Hapus filter",
+    "scrollArea": "Tabel, bisa digeser",
+    "panelBody": "Isi panel, bisa digulir"
   },
   "filters": {
     "label": "Filter daftar",

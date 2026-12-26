@@ -355,7 +355,7 @@ export const Notifications = () => {
           error={listQuery.error}
           onRetry={() => listQuery.refetch()}
           onRowClick={openNotification}
-          rowClassName={(row) => (row.isRead ? undefined : 'bg-primary-subtle/40')}
+          rowClassName={(row) => (row.isRead ? undefined : 'bg-[color-mix(in_srgb,var(--primary-subtle)_40%,var(--card))]')}
           density={density}
           onDensityChange={setDensity}
           empty={{

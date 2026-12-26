@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { ScrollBody } from '@/components/ui/scroll-box';
 import { formatDate } from '@/lib/format';
 import { ConfirmDialog } from '@/components/shared';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -79,19 +80,21 @@ const RecurringCatchUpDialog = ({ template, onClose }: Props) => {
       )}
       {data && data.rows.length === 0 && <p className="text-sm text-muted-foreground">{t('recurringTransactions.catchUp.none')}</p>}
       {data && data.rows.length > 0 && (
-        <ul aria-label={t('recurringTransactions.catchUp.listLabel')} className="max-h-60 divide-y divide-border overflow-y-auto rounded-lg border border-border text-sm">
-          {data.rows.map((row) => (
-            <li key={row.dueDay} className="px-3 py-2">
-              <span className="num text-foreground">{formatDate(row.dueDay)}</span>
-              {row.moved && row.postingDay && (
-                <span className="block text-xs text-warning-text">
-                  {t('recurringTransactions.catchUp.moved', { date: formatDate(row.postingDay) })}
-                </span>
-              )}
-              {row.error && <span className="block text-xs text-danger-text">{row.error}</span>}
-            </li>
-          ))}
-        </ul>
+        <ScrollBody label={t('recurringTransactions.catchUp.listLabel')} className="max-h-60 flex-none rounded-lg border border-border">
+          <ul aria-label={t('recurringTransactions.catchUp.listLabel')} className="divide-y divide-border text-sm">
+            {data.rows.map((row) => (
+              <li key={row.dueDay} className="px-3 py-2">
+                <span className="num text-foreground">{formatDate(row.dueDay)}</span>
+                {row.moved && row.postingDay && (
+                  <span className="block text-xs text-warning-text">
+                    {t('recurringTransactions.catchUp.moved', { date: formatDate(row.postingDay) })}
+                  </span>
+                )}
+                {row.error && <span className="block text-xs text-danger-text">{row.error}</span>}
+              </li>
+            ))}
+          </ul>
+        </ScrollBody>
       )}
       {data?.truncated && (
         <p className="text-xs text-muted-foreground">

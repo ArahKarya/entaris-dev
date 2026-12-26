@@ -427,9 +427,9 @@ export const SystemAccountsTab: React.FC = () => {
 
                   return (
                     <div key={roleKey} className={cn('px-4 py-3', isMissing && 'bg-warning-subtle/30')}>
-                      <div className="flex items-start justify-between gap-4">
+                      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             {isConfigured ? (
                               <CheckCircle2 size={14} className="text-success-text flex-shrink-0" />
                             ) : isMissing ? (
@@ -485,7 +485,7 @@ export const SystemAccountsTab: React.FC = () => {
                           )}
                         </div>
 
-                        <div className="flex-shrink-0 w-72">
+                        <div className="w-full sm:w-72 sm:shrink-0">
                           {meta.multiAccount ? (
                             // Multi-account selector
                             <div className="space-y-1.5">

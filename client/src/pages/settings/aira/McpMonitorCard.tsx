@@ -76,12 +76,10 @@ export function McpMonitorCard() {
       {!data && error ? <p role="alert" className="text-sm text-danger-text">{t('loadFailed')}</p> : !data ? <LoadingState label={t('loading')} /> : (
         <dl className="divide-y divide-border rounded-lg border border-border">
           {lines(data).map(({ key, tone, value, detail }) => (
-            <div key={key} className="flex items-start justify-between gap-3 px-3 py-2.5">
-              <div className="min-w-0">
-                <dt className="text-sm font-medium text-foreground">{t(`items.${key}`)}</dt>
-                {detail && <dd className="mt-0.5 break-words text-xs text-muted-foreground">{detail}</dd>}
-              </div>
-              <dd className="shrink-0"><StatusBadge label={value} tone={tone} /></dd>
+            <div key={key} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-3 py-2.5">
+              <dt className="text-sm font-medium text-foreground">{t(`items.${key}`)}</dt>
+              <dd className="row-span-2"><StatusBadge label={value} tone={tone} /></dd>
+              {detail && <dd className="col-start-1 mt-0.5 min-w-0 break-words text-xs text-muted-foreground">{detail}</dd>}
             </div>
           ))}
         </dl>

@@ -182,13 +182,13 @@ export function TireOilSection({ assetId, canEdit, odometer }: TireOilSectionPro
       {
         id: 'odometer',
         header: () => <UnitHeader label={t('vehicleSections.tireOil.odoChanged')} unit="km" />,
-        meta: { align: 'right' },
+        meta: { align: 'right', headerClassName: 'max-sm:whitespace-normal' },
         cell: ({ row }) => formatNumber(row.original.odometer),
       },
       {
         id: 'next',
         header: () => <UnitHeader label={t('vehicleSections.tireOil.target')} unit="km" />,
-        meta: { align: 'right' },
+        meta: { align: 'right', headerClassName: 'max-sm:whitespace-normal' },
         cell: ({ row }) => formatNumber(row.original.nextOdometerDue),
       },
       {

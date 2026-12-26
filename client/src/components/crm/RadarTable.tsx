@@ -55,13 +55,19 @@ export function RadarTable({ ownerParam }: RadarTableProps) {
       {
         id: 'customer',
         header: t('radar.columns.customer'),
-        meta: { cellClassName: 'min-w-44 max-w-72' },
+        meta: { phoneFill: true, cellClassName: 'sm:min-w-44 sm:max-w-72' },
         cell: ({ row }) => {
           const r = row.original;
           return (
             <div className="flex min-w-0 flex-col items-start gap-0.5">
               <p className="max-w-full truncate font-medium text-foreground">{r.partyName}</p>
               <p className="max-w-full truncate text-xs text-muted-foreground">{r.salesOwnerName ?? t('owner.none')}</p>
+              {/* Mobile: last order stacked here because its column is hidden. */}
+              {r.lastOrderOn && (
+                <p className="num text-xs text-muted-foreground sm:hidden">
+                  {t('radar.columns.lastOrder')}: {formatDate(r.lastOrderOn)}
+                </p>
+              )}
               {r.contactedSinceLate && r.lastContactOn && (
                 <p className="text-xs text-muted-foreground">{t('radar.contacted', { date: formatDate(r.lastContactOn) })}</p>
               )}
@@ -72,7 +78,7 @@ export function RadarTable({ ownerParam }: RadarTableProps) {
       {
         id: 'lastOrder',
         header: t('radar.columns.lastOrder'),
-        meta: { cellClassName: 'num whitespace-nowrap' },
+        meta: { hideBelow: 'sm', cellClassName: 'num whitespace-nowrap' },
         cell: ({ row }) => {
           const r = row.original;
           if (!r.lastOrderOn) return <span className="text-muted-foreground">—</span>;

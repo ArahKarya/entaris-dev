@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { TableScroll } from '@/components/ui/scroll-box';
 import { focusRing } from '@/components/ui/styles';
 
 export interface DataColumn<T> {
@@ -61,20 +62,10 @@ export function ReportDataTable<T>({
 }: ReportDataTableProps<T>) {
   const { t } = useTranslation('reports');
   return (
-    <div
-      role="region"
-      // Scroll container must be keyboard reachable (WCAG 2.1.1).
-      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-      tabIndex={0}
-      aria-label={caption}
-      className={cn(
-        // relative: contains sr-only text so it cannot widen the page.
-        'relative overflow-auto',
-        variant === 'card' && 'rounded-lg border border-border bg-card shadow-[var(--shadow-1)]',
-        focusRing,
-        maxHeightClass,
-        className,
-      )}
+    <TableScroll
+      label={caption}
+      frameClassName={cn(variant === 'card' && 'rounded-lg border border-border bg-card shadow-[var(--shadow-1)]', className)}
+      className={cn(focusRing, maxHeightClass)}
     >
       <table className="w-full border-collapse text-sm">
         <caption className="sr-only">{caption}</caption>
@@ -127,7 +118,7 @@ export function ReportDataTable<T>({
         </tbody>
         {footer && <tfoot>{footer}</tfoot>}
       </table>
-    </div>
+    </TableScroll>
   );
 }
 

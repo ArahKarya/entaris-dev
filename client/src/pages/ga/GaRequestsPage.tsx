@@ -239,7 +239,7 @@ export function RequestsTab({ canEdit, onCreate }: RequestsTabProps) {
       {
         id: 'jenis',
         header: t('gaRequests.tab.request'),
-        meta: { cellClassName: 'min-w-44 max-w-72' },
+        meta: { phoneFill: true, cellClassName: 'sm:min-w-44 sm:max-w-72' },
         cell: ({ row }) => {
           const r = row.original;
           const Icon = r.kind === 'SERVICE' ? Wrench : ReceiptText;

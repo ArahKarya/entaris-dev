@@ -84,22 +84,44 @@ function StatusCell({ status }: { status: ScheduleStatus }) {
   );
 }
 
+const partyName = (invoice: ScheduleInvoice) => invoice.customerName ?? invoice.supplierName;
+
+const DaysCell = ({ days }: { days: number }) => <span className={cn('num', days < 0 && 'text-danger-text')}>{daysText(days)}</span>;
+
+/** The number; on a phone also the columns that are hidden there, so the amount beside it stays in view. */
+function InvoiceCell({ invoice }: { invoice: ScheduleInvoice }) {
+  const { t } = useTranslation('reports');
+  return (
+    <>
+      <span className="whitespace-nowrap font-mono">{invoice.invoiceNumber}</span>
+      <span className="mt-0.5 block space-y-1 sm:hidden" data-testid={`phone-line-${invoice.id}`}>
+        <span className="block break-words text-sm">{partyName(invoice)}</span>
+        <span className="block font-normal text-muted-foreground">{t('scheduleReport.columns.dueDate')}: {formatDate(invoice.dueDate)}</span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <StatusCell status={invoice.status} />
+          <DaysCell days={invoice.daysUntilDue} />
+        </span>
+      </span>
+    </>
+  );
+}
+
 function useScheduleColumns(partyHeader: string): ColumnDef<ScheduleInvoice>[] {
   const { t } = useTranslation('reports');
   return useMemo<ColumnDef<ScheduleInvoice>[]>(
     () => [
       {
         id: 'invoiceNumber', header: t('scheduleReport.columns.invoiceNumber'), enableSorting: true,
-        meta: { cellClassName: 'whitespace-nowrap font-mono text-xs font-medium' }, cell: ({ row }) => row.original.invoiceNumber,
+        meta: { phoneFill: true, cellClassName: 'text-xs font-medium' }, cell: ({ row }) => <InvoiceCell invoice={row.original} />,
       },
-      { id: 'party', header: partyHeader, enableSorting: true, cell: ({ row }) => row.original.customerName ?? row.original.supplierName },
+      { id: 'party', header: partyHeader, enableSorting: true, meta: { hideBelow: 'sm' }, cell: ({ row }) => partyName(row.original) },
       {
         id: 'date', header: t('reportsShared.date'), enableSorting: true, sortDescFirst: true,
         meta: { hideBelow: 'sm', cellClassName: 'whitespace-nowrap text-xs' }, cell: ({ row }) => formatDate(row.original.date),
       },
       {
         id: 'dueDate', header: t('scheduleReport.columns.dueDate'), enableSorting: true,
-        meta: { cellClassName: 'whitespace-nowrap text-xs' }, cell: ({ row }) => formatDate(row.original.dueDate),
+        meta: { hideBelow: 'sm', cellClassName: 'whitespace-nowrap text-xs' }, cell: ({ row }) => formatDate(row.original.dueDate),
       },
       {
         id: 'outstanding', header: t('scheduleReport.columns.outstanding'), enableSorting: true, sortDescFirst: true,
@@ -107,10 +129,10 @@ function useScheduleColumns(partyHeader: string): ColumnDef<ScheduleInvoice>[] {
       },
       {
         id: 'timeLeft', header: t('scheduleReport.columns.timeLeft'), enableSorting: false,
-        meta: { align: 'right', cellClassName: 'num whitespace-nowrap text-xs font-medium' },
-        cell: ({ row }) => <span className={cn(row.original.daysUntilDue < 0 && 'text-danger-text')}>{daysText(row.original.daysUntilDue)}</span>,
+        meta: { align: 'right', hideBelow: 'sm', cellClassName: 'num whitespace-nowrap text-xs font-medium' },
+        cell: ({ row }) => <DaysCell days={row.original.daysUntilDue} />,
       },
-      { id: 'status', header: t('reportsShared.status'), enableSorting: false, cell: ({ row }) => <StatusCell status={row.original.status} /> },
+      { id: 'status', header: t('reportsShared.status'), enableSorting: false, meta: { hideBelow: 'sm' }, cell: ({ row }) => <StatusCell status={row.original.status} /> },
     ],
     [partyHeader, t],
   );

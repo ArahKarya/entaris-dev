@@ -110,18 +110,20 @@ export function ServiceSection({ assetId, canEdit, canApprove }: VehicleContext)
       {
         id: 'tanggal',
         header: t('shared.date'),
-        meta: { cellClassName: 'num whitespace-nowrap text-muted-foreground' },
+        meta: { hideBelow: 'sm', cellClassName: 'num whitespace-nowrap text-muted-foreground' },
         cell: ({ row }) => formatDate(row.original.tanggal),
       },
       {
         id: 'deskripsi',
         header: t('vehicleSections.service.work'),
-        meta: { cellClassName: 'min-w-48 max-w-96' },
+        meta: { phoneFill: true, cellClassName: 'sm:min-w-48 sm:max-w-96' },
         cell: ({ row }) => {
           const l = row.original;
           return (
             <div className="min-w-0">
               <p className="text-foreground">{l.deskripsi}</p>
+              {/* Mobile: date stacked here because its column is hidden. */}
+              <p className="num text-xs text-muted-foreground sm:hidden">{formatDate(l.tanggal)}</p>
               <p className="text-xs text-muted-foreground">
                 {SERVICE_TYPE_LABELS[l.jenisService] ?? l.jenisService}
                 {l.bengkel ? ` · ${l.bengkel}` : ''}

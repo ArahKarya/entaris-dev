@@ -1,11 +1,13 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
+import { TableScroll } from './scroll-box';
 
 export const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
   ({ className, ...props }, ref) => (
-    <div className="relative w-full overflow-auto">
+    // Its aria-label also names the scroll area.
+    <TableScroll label={props['aria-label']} onlyWhenScrolling className="focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
       <table ref={ref} className={cn('w-full caption-bottom border-collapse text-sm', className)} {...props} />
-    </div>
+    </TableScroll>
   ),
 );
 Table.displayName = 'Table';

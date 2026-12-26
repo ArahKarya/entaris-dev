@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { OverlayChildren } from './overlay-children';
 import { useOverlayContent } from './overlay-content';
 import { OverlayRoot, type OverlayRootProps } from './overlay-root';
+import { ScrollBody } from './scroll-box';
 import { closeButtonClass, overlayClass } from './styles';
 
 function CloseLabel() {
@@ -95,7 +96,7 @@ SheetHeader.displayName = 'SheetHeader';
 
 /** Scrollable body between the fixed header and footer. */
 export const SheetBody = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('min-h-0 flex-1 overflow-y-auto px-6 py-4', className)} {...props} />
+  <ScrollBody className={cn('px-6 py-4', className)} {...props} />
 );
 SheetBody.displayName = 'SheetBody';
 

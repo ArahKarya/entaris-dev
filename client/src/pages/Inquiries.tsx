@@ -156,11 +156,12 @@ export const Inquiries = () => {
         header: t('inquiriesPage.columns.number'),
         enableSorting: true,
         sortDescFirst: true,
+        meta: { phoneFill: true },
         cell: ({ row }) => (
           <div className="flex flex-col items-start gap-0.5">
             <DocumentLink onClick={() => setSelectedId(row.original.id)}>{row.original.inquiryNumber}</DocumentLink>
             {/* Mobile: prospect stacked here because its column is hidden. */}
-            <span className="max-w-48 truncate text-sm font-medium text-foreground sm:hidden">
+            <span className="max-w-full truncate text-sm font-medium text-foreground sm:hidden">
               {row.original.party?.name ?? row.original.prospectName}
             </span>
             <span className="num text-xs text-muted-foreground md:hidden">{formatDate(row.original.date)}</span>

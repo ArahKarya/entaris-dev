@@ -16,6 +16,7 @@ import type { correctionLink } from '../../lib/notificationNav';
 import { cn } from '../../lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { TableScroll } from '@/components/ui/scroll-box';
 import { StatusBadge } from '@/components/shared';
 import { pinnedDialogClass, PinnedBody, PinnedFooter, PinnedHeader } from '../overlays/dialog-parts';
 import type { ApprovalRequest } from '../ApprovalPanel';
@@ -107,6 +108,16 @@ function DetailContent({
     basis === 'InputQty' || basis === 'OutputQty' || basis === 'Fixed' ? t(`detail.basis.${basis}`) : String(basis ?? '');
   const fmtT = (v: any) => (v ? new Date(v).toLocaleString(LOCALE, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
   const pi = isProd || isDO || isEdit || isPurchaseReturn || isSalesReturn || isAiToolApproval(detailReq.documentType) ? null : resolvePiTotals(detailCtx, p);
+  // Phones: the amount being decided stands above the lines, not only below them.
+  const phoneTotal = detailReq.documentType === 'PurchaseInvoice' ? pi?.grandTotal : isPO && detailReq.amount != null ? Number(detailReq.amount) : undefined;
+  // A weighing column that is empty on every line (a service invoice) only pushes the amounts out of view.
+  const shown = {
+    receipt: piItems.some((it) => it.goodsReceiptItemId && detailCtx?.sttLines?.[it.goodsReceiptItemId]?.sttNumber),
+    vehicle: piItems.some((it) => it.nomorMobil),
+    moisture: piItems.some((it) => it.kualitas != null && it.kualitas !== ''),
+    truck: piItems.some((it) => Number(it.timbanganTruk ?? 0) > 0),
+    refaksi: piItems.some((it) => Number(it.refaksi ?? 0) > 0),
+  };
   const piFromServer = !!detailCtx?.piTotals;
   const costSummary = isProd ? prodCostSummary(p, itemUnit, detailCtx?.costStandards) : null;
   const docLabel = approvalTypeLabel(detailReq.documentType);
@@ -145,6 +156,12 @@ function DetailContent({
           <div className="text-xs bg-warning-subtle border border-warning/30 rounded px-3 py-2 text-warning-text">
             <span className="font-medium">{detailReq.status === 'Rejected' ? t('reason.rejected') : t('reason.revision')}</span> {detailReq.notes}
           </div>
+        )}
+        {phoneTotal !== undefined && (
+          <p className="flex items-baseline justify-between gap-3 rounded-lg border border-border bg-muted/50 px-3 py-2 sm:hidden" data-testid="phone-total">
+            <span className="text-xs text-muted-foreground">{t('detail.invoice.grandTotal')}{!isPO && !piFromServer && <> {t('detail.invoice.estimate')}</>}</span>
+            <span className="num font-semibold text-foreground">{formatRupiah(phoneTotal)}</span>
+          </p>
         )}
         {/* Info umum */}
         {!isEdit && !isAi && <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
@@ -476,18 +493,17 @@ function DetailContent({
               {piItems.length === 0 ? (
                 <p className="text-xs text-muted-foreground">—</p>
               ) : (
-                // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable region must be keyboard focusable (axe scrollable-region-focusable)
-                <div className="border border-border rounded-lg overflow-x-auto" role="region" aria-label={t('detail.invoice.itemsRegion')} tabIndex={0}>
+                <TableScroll label={t('detail.invoice.itemsRegion')} frameClassName="rounded-lg border border-border">
                   <table className="w-full text-xs">
                     <thead className="bg-muted/50 text-muted-foreground text-xs uppercase tracking-wide">
                       <tr>
                         <th className="px-2 py-2 text-left">#</th>
-                        <th className="px-2 py-2 text-left">{t('detail.invoice.columns.stt')}</th>
+                        {shown.receipt && <th className="px-2 py-2 text-left max-sm:hidden">{t('detail.invoice.columns.stt')}</th>}
                         <th className="px-2 py-2 text-left">{t('detail.invoice.columns.itemWarehouse')}</th>
-                        <th className="px-2 py-2 text-left">{t('detail.invoice.columns.vehicle')}</th>
-                        <th className="px-2 py-2 text-right">{t('detail.invoice.columns.moisture')}</th>
-                        <th className="px-2 py-2 text-right">{t('detail.invoice.columns.truckWeight')}</th>
-                        <th className="px-2 py-2 text-right">{t('detail.invoice.columns.refaksi')}</th>
+                        {shown.vehicle && <th className="px-2 py-2 text-left">{t('detail.invoice.columns.vehicle')}</th>}
+                        {shown.moisture && <th className="px-2 py-2 text-right">{t('detail.invoice.columns.moisture')}</th>}
+                        {shown.truck && <th className="px-2 py-2 text-right">{t('detail.invoice.columns.truckWeight')}</th>}
+                        {shown.refaksi && <th className="px-2 py-2 text-right">{t('detail.invoice.columns.refaksi')}</th>}
                         <th className="px-2 py-2 text-right">{t('detail.invoice.columns.received')}</th>
                         <th className="px-2 py-2 text-right">{t('detail.invoice.columns.price')}</th>
                         <th className="px-2 py-2 text-right">{t('detail.invoice.columns.lastPrice')}</th>
@@ -518,16 +534,22 @@ function DetailContent({
                         return (
                           <tr key={i} className={cn('align-top', (sl?.alreadyInvoiced || sl?.sttStatus === 'Cancelled') && 'bg-danger-subtle')}>
                             <td className="px-2 py-2 text-muted-foreground">{i + 1}</td>
-                            <td className="px-2 py-2 font-mono text-foreground whitespace-nowrap">
+                            {shown.receipt && <td className="px-2 py-2 font-mono text-foreground whitespace-nowrap max-sm:hidden">
                               {sl?.sttNumber ?? <span className="text-muted-foreground">—</span>}
                               {sl?.sttDate && (
                                 <div className="text-xs text-muted-foreground font-sans">
                                   {new Date(sl.sttDate).toLocaleDateString(LOCALE, { day: '2-digit', month: 'short' })}
                                 </div>
                               )}
-                            </td>
+                            </td>}
                             <td className="px-2 py-2">
                               <div className="font-medium text-foreground">{it.itemName ?? '—'}</div>
+                              {/* Phones: quantity, price and subtotal stacked here, the columns are reached by sliding. */}
+                              <div className="num text-xs text-foreground sm:hidden" data-testid={`phone-line-${i}`}>
+                                <div>{fmtNum(qty)} {it.unit ?? ''} × {formatRupiah(rate)}</div>
+                                <div className="font-semibold">{formatRupiah(Math.round(piLineTotal(it)))}</div>
+                                {sl?.sttNumber && <div className="font-mono text-muted-foreground">{sl.sttNumber}</div>}
+                              </div>
                               {it.warehouseId && <div className="text-xs text-muted-foreground">{warehouseMap[it.warehouseId] ?? t('detail.deliveryOrder.warehouseFallback')}</div>}
                               {!it.goodsReceiptItemId && !it.inventoryItemId && (it.isLandedCost ? (
                                 <div className="text-xs text-info-text">{t('detail.invoice.lineLanded')}</div>
@@ -535,13 +557,13 @@ function DetailContent({
                                 <div className="text-xs text-muted-foreground">{t('detail.invoice.lineAccount', { account: accountLabel(it.accountId) })}</div>
                               ))}
                             </td>
-                            <td className="px-2 py-2 whitespace-nowrap text-muted-foreground">{it.nomorMobil ?? '—'}</td>
-                            <td className="px-2 py-2 text-right tabular-nums">{it.kualitas ?? '—'}</td>
-                            <td className="px-2 py-2 text-right tabular-nums">{truk > 0 ? fmtNum(truk) : '—'}</td>
-                            <td className="px-2 py-2 text-right tabular-nums">
+                            {shown.vehicle && <td className="px-2 py-2 whitespace-nowrap text-muted-foreground">{it.nomorMobil ?? '—'}</td>}
+                            {shown.moisture && <td className="px-2 py-2 text-right tabular-nums">{it.kualitas ?? '—'}</td>}
+                            {shown.truck && <td className="px-2 py-2 text-right tabular-nums">{truk > 0 ? fmtNum(truk) : '—'}</td>}
+                            {shown.refaksi && <td className="px-2 py-2 text-right tabular-nums">
                               {ref > 0 ? fmtNum(ref) : '—'}
                               {ref > 0 && truk > 0 && <div className="text-xs text-muted-foreground">{((ref / truk) * 100).toFixed(2)}%</div>}
-                            </td>
+                            </td>}
                             <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">
                               <span className="font-medium">{fmtNum(qty)}</span> <span className="text-muted-foreground">{it.unit ?? ''}</span>
                               {sl && (
@@ -593,7 +615,7 @@ function DetailContent({
                       })}
                     </tbody>
                   </table>
-                </div>
+                </TableScroll>
               )}
               <p className="text-xs text-muted-foreground mt-1">
                 {t('detail.invoice.lastPriceNote')}
@@ -708,7 +730,7 @@ function DetailContent({
           </div>
         )}
       </PinnedBody>
-      <PinnedFooter className="flex-wrap">
+      <PinnedFooter className="flex-wrap max-sm:grid max-sm:grid-cols-2 max-sm:[&>:not(a,button)]:col-span-2">
         <DialogClose asChild>
           <Button size="sm" variant="ghost">
             {t('actions.close')}

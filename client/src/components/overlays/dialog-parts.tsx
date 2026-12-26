@@ -5,16 +5,17 @@
 import type { HTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 import { DialogFooter, DialogHeader } from '@/components/ui/dialog';
+import { ScrollBody } from '@/components/ui/scroll-box';
 
 /** className for DialogContent: header / body / footer as stacked rows. */
 export const pinnedDialogClass = 'flex flex-col gap-0 overflow-hidden p-0';
 
 export function PinnedHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <DialogHeader className={cn('shrink-0 border-b border-border px-6 py-4', className)} {...props} />;
+  return <DialogHeader className={cn('shrink-0 border-b border-border py-4 pl-6 pr-14', className)} {...props} />;
 }
 
 export function PinnedBody({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('min-h-0 flex-1 overflow-y-auto px-6 py-4', className)} {...props} />;
+  return <ScrollBody className={cn('px-6 py-4', className)} {...props} />;
 }
 
 export function PinnedFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {

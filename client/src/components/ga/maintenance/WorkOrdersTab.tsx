@@ -130,6 +130,7 @@ export function WorkOrdersTab({ canEdit, onOpen, onCreate }: WorkOrdersTabProps)
         header: t('workOrder.tab.code'),
         enableSorting: true,
         sortDescFirst: true,
+        meta: { phoneFill: true },
         cell: ({ row }) => {
           const wo = row.original;
           const due = woDueState(wo);
@@ -137,8 +138,8 @@ export function WorkOrdersTab({ canEdit, onOpen, onCreate }: WorkOrdersTabProps)
             <div className="flex min-w-0 flex-col items-start gap-0.5">
               <DocumentLink onClick={() => onOpen(wo)}>{wo.code}</DocumentLink>
               {/* Mobile: title, asset, priority and due marker stacked here (their columns are hidden). */}
-              <span className="line-clamp-2 max-w-52 break-words text-sm font-medium text-foreground sm:hidden">{wo.title}</span>
-              <span className="max-w-52 truncate text-xs text-muted-foreground sm:hidden">{wo.asset?.name ?? '—'}</span>
+              <span className="line-clamp-2 max-w-full break-words text-sm font-medium text-foreground sm:hidden">{wo.title}</span>
+              <span className="max-w-full truncate text-xs text-muted-foreground sm:hidden">{wo.asset?.name ?? '—'}</span>
               <span className="flex flex-wrap items-center gap-1.5 md:hidden">
                 <PriorityBadge priority={wo.priority} />
                 <DueDate dueState={due} markerOnly />

@@ -4,6 +4,7 @@ import api from '@/lib/api';
 import { formatRupiah, LOCALE } from '@/lib/format';
 import { paymentTermLabel } from '@/lib/purchaseOrderCalc';
 import { LoadingState } from '@/components/shared';
+import { TableScroll } from '@/components/ui/scroll-box';
 
 type Num = number | string;
 
@@ -43,32 +44,42 @@ export default function PurchaseOrderApprovalSummary({ poId }: { poId: string })
         {po.terms && <div className="col-span-2"><span className="text-muted-foreground">{t('poSummary.terms')}</span> <span className="text-foreground">{po.terms}</span></div>}
         {po.notes && <div className="col-span-2"><span className="text-muted-foreground">{t('poSummary.notes')}</span> <span className="text-foreground">{po.notes}</span></div>}
       </div>
-      <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full min-w-[32rem]">
+      <TableScroll onlyWhenScrolling label={t('detail.invoice.itemsRegion')} frameClassName="rounded-lg border border-border">
+        <table className="w-full sm:min-w-[32rem]">
           <thead className="bg-muted text-muted-foreground">
             <tr>
               <th className="px-2 py-1.5 text-left">{t('poSummary.columns.item')}</th>
-              <th className="px-2 py-1.5 text-right">{t('poSummary.columns.qty')}</th>
-              <th className="px-2 py-1.5 text-right">{t('poSummary.columns.price')}</th>
-              <th className="px-2 py-1.5 text-right">{t('poSummary.columns.discount')}</th>
-              <th className="px-2 py-1.5 text-right">{t('poSummary.columns.vat')}</th>
+              <th className="px-2 py-1.5 text-right max-sm:hidden">{t('poSummary.columns.qty')}</th>
+              <th className="px-2 py-1.5 text-right max-sm:hidden">{t('poSummary.columns.price')}</th>
+              <th className="px-2 py-1.5 text-right max-sm:hidden">{t('poSummary.columns.discount')}</th>
+              <th className="px-2 py-1.5 text-right max-sm:hidden">{t('poSummary.columns.vat')}</th>
               <th className="px-2 py-1.5 text-right">{t('poSummary.columns.amount')}</th>
             </tr>
           </thead>
           <tbody>
             {po.items.map((it) => (
               <tr key={it.id} className="border-t border-border">
-                <td className="px-2 py-1.5">{it.itemName}</td>
-                <td className="px-2 py-1.5 text-right font-mono">{Number(it.quantity).toLocaleString(LOCALE)} {it.unit}</td>
-                <td className="px-2 py-1.5 text-right font-mono">{formatRupiah(Number(it.estimatedRate))}</td>
-                <td className="px-2 py-1.5 text-right font-mono">{Number(it.discount ?? 0) || '—'}</td>
-                <td className="px-2 py-1.5 text-right font-mono">{Number(it.taxPct ?? 0) || '—'}</td>
+                <td className="px-2 py-1.5">
+                  {it.itemName}
+                  {/* Phones: quantity and price stacked here because their columns are hidden. */}
+                  <span className="num block text-muted-foreground sm:hidden" data-testid={`phone-line-${it.id}`}>
+                    {[
+                      `${Number(it.quantity).toLocaleString(LOCALE)} ${it.unit} × ${formatRupiah(Number(it.estimatedRate))}`,
+                      Number(it.discount ?? 0) > 0 && `${t('poSummary.columns.discount')} ${Number(it.discount)}`,
+                      Number(it.taxPct ?? 0) > 0 && `${t('poSummary.columns.vat')} ${Number(it.taxPct)}`,
+                    ].filter(Boolean).join(' · ')}
+                  </span>
+                </td>
+                <td className="px-2 py-1.5 text-right font-mono max-sm:hidden">{Number(it.quantity).toLocaleString(LOCALE)} {it.unit}</td>
+                <td className="px-2 py-1.5 text-right font-mono max-sm:hidden">{formatRupiah(Number(it.estimatedRate))}</td>
+                <td className="px-2 py-1.5 text-right font-mono max-sm:hidden">{Number(it.discount ?? 0) || '—'}</td>
+                <td className="px-2 py-1.5 text-right font-mono max-sm:hidden">{Number(it.taxPct ?? 0) || '—'}</td>
                 <td className="px-2 py-1.5 text-right font-mono">{formatRupiah(Number(it.estimatedAmount))}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       {totals && (
         <dl className="ml-auto w-full sm:w-72 space-y-1">
           <div className="flex justify-between"><dt className="text-muted-foreground">{t('poSummary.subtotal')}</dt><dd className="font-mono">{formatRupiah(totals.subtotal)}</dd></div>

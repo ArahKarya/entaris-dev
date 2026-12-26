@@ -204,7 +204,9 @@
     "page": "Page {{page}}"
   },
   "dataTable": {
-    "clearFilters": "Clear filters"
+    "clearFilters": "Clear filters",
+    "scrollArea": "Table, scrolls sideways",
+    "panelBody": "Panel content, scrolls"
   },
   "filters": {
     "label": "Filter list",

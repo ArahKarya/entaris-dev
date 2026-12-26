@@ -65,6 +65,19 @@ const ALL_CARDS = ['inApproval', 'ready', 'paid', 'needsWork'];
 
 const money = (v: string | number | null | undefined) => formatMoney(v, { symbol: false });
 
+/** Days since an advance was paid; red, and said so, once it is past the limit. */
+function AdvanceAge({ paidOn, overdueDays }: { paidOn: PaymentRequestRow['paymentDate']; overdueDays: number }) {
+  const { t } = useTranslation('finance');
+  const age = advanceAgeDays(paidOn);
+  const late = age > overdueDays;
+  return (
+    <span className={late ? 'num font-semibold text-danger' : 'num text-foreground'}>
+      {t('paymentRequests.days', { count: age })}
+      {late && <span className="sr-only">{t('paymentRequests.pastLimit', { days: overdueDays })}</span>}
+    </span>
+  );
+}
+
 function TabLabel({ label, count, suffix }: { label: string; count?: number; suffix?: string }) {
   const { t } = useTranslation('finance');
   return (
@@ -195,12 +208,13 @@ export const PaymentRequests = () => {
       {
         id: 'number',
         header: t('paymentRequests.columns.number'),
+        meta: { phoneFill: true },
         cell: ({ row }) => {
           const r = row.original;
           return (
             <div className="flex flex-col items-start gap-0.5">
               <DocumentLink onClick={() => navigate(`${PR_ENDPOINT}/${r.id}`)}>{r.number}</DocumentLink>
-              <span className="max-w-44 truncate text-sm text-foreground sm:hidden">{r.requester.fullName}</span>
+              <span className="max-w-full truncate text-sm text-foreground sm:hidden">{r.requester.fullName}</span>
             </div>
           );
         },
@@ -233,7 +247,12 @@ export const PaymentRequests = () => {
         enableSorting: true,
         sortDescFirst: true,
         meta: { align: 'right' },
-        cell: ({ row }) => <span className="font-medium text-foreground">{money(row.original.totalAmount)}</span>,
+        cell: ({ row }) => (
+          <div className="flex flex-col items-end gap-0.5">
+            <span className="font-medium text-foreground">{money(row.original.totalAmount)}</span>
+            <span className="text-xs sm:hidden"><AdvanceAge paidOn={row.original.paymentDate} overdueDays={overdueDays} /></span>
+          </div>
+        ),
       },
       {
         id: 'paymentDate',
@@ -245,17 +264,8 @@ export const PaymentRequests = () => {
       {
         id: 'age',
         header: t('paymentRequests.columns.age'),
-        meta: { align: 'right', cellClassName: 'whitespace-nowrap' },
-        cell: ({ row }) => {
-          const age = advanceAgeDays(row.original.paymentDate);
-          const late = age > overdueDays;
-          return (
-            <span className={late ? 'num font-semibold text-danger' : 'num text-foreground'}>
-              {t('paymentRequests.days', { count: age })}
-              {late && <span className="sr-only">{t('paymentRequests.pastLimit', { days: overdueDays })}</span>}
-            </span>
-          );
-        },
+        meta: { align: 'right', hideBelow: 'sm', cellClassName: 'whitespace-nowrap' },
+        cell: ({ row }) => <AdvanceAge paidOn={row.original.paymentDate} overdueDays={overdueDays} />,
       },
       {
         id: 'settlementStatus',
@@ -284,12 +294,13 @@ export const PaymentRequests = () => {
         header: t('paymentRequests.columns.number'),
         enableSorting: true,
         sortDescFirst: true,
+        meta: { phoneFill: true },
         cell: ({ row }) => {
           const r = row.original;
           return (
             <div className="flex flex-col items-start gap-0.5">
               <DocumentLink onClick={() => navigate(`${PR_ENDPOINT}/${r.id}`)}>{r.number}</DocumentLink>
-              <span className="max-w-44 truncate text-sm text-foreground sm:hidden">{r.purpose}</span>
+              <span className="line-clamp-2 break-words text-sm text-foreground sm:hidden">{r.purpose}</span>
               <span className="num text-xs text-muted-foreground md:hidden">{formatDate(r.createdAt)}</span>
             </div>
           );
@@ -505,7 +516,7 @@ export const PaymentRequests = () => {
           {advances && advances.byEmployee.length > 0 && (meta?.isFinance || meta?.canViewAll || advances.byEmployee.length > 1) && (
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable region must be focusable
             <section aria-label={t('paymentRequests.advances.byEmployee')} tabIndex={0} className="relative overflow-x-auto rounded-lg border border-border bg-card">
-              <table className="w-full min-w-[28rem] text-sm">
+              <table className="w-full text-sm sm:min-w-[28rem] max-sm:[&_:is(td,th)]:px-2">
                 <caption className="sr-only">{t('paymentRequests.advances.byEmployeeCaption')}</caption>
                 <thead>
                   <tr className="border-b border-border bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
@@ -617,7 +628,7 @@ export const PaymentRequests = () => {
             row.status === 'CANCELLED' || row.status === 'REJECTED'
               ? 'text-muted-foreground'
               : tab === 'advances' && advanceAgeDays(row.paymentDate) > overdueDays
-                ? 'bg-danger/5'
+                ? 'bg-[color-mix(in_srgb,var(--danger)_5%,var(--card))]'
                 : undefined
           }
           density={density}

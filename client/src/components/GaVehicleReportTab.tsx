@@ -262,20 +262,18 @@ export default function GaVehicleReportTab({ assetId }: { assetId: string }) {
                   const amount = tco.breakdown[c.key];
                   const pct = tco.totalCost > 0 ? amount / tco.totalCost : 0;
                   return (
-                    <div key={c.key}>
-                      <div className="mb-1 flex items-center justify-between gap-2 text-sm">
-                        <dt className="flex items-center gap-1.5 text-foreground">
-                          <span className="size-2.5 rounded-sm" style={{ background: c.color }} aria-hidden />
-                          {c.label}
-                          <span className="text-xs text-muted-foreground">{t('fleetReport.vehicle.transactions', { count: tco.counts[c.key] })}</span>
-                        </dt>
-                        <dd className="num text-foreground">
-                          {formatRupiah(amount)} <span className="text-muted-foreground">· {formatPercent(pct)}</span>
-                        </dd>
-                      </div>
-                      <div className="h-1.5 overflow-hidden rounded-sm bg-muted" aria-hidden>
-                        <div className="h-full rounded-sm" style={{ width: `${pct * 100}%`, background: c.color }} />
-                      </div>
+                    <div key={c.key} className="relative flex items-center justify-between gap-2 pb-2.5 text-sm">
+                      <dt className="flex items-center gap-1.5 text-foreground">
+                        <span className="size-2.5 rounded-sm" style={{ background: c.color }} aria-hidden />
+                        {c.label}
+                        <span className="text-xs text-muted-foreground">{t('fleetReport.vehicle.transactions', { count: tco.counts[c.key] })}</span>
+                        <span className="absolute inset-x-0 bottom-0 h-1.5 overflow-hidden rounded-sm bg-muted" aria-hidden>
+                          <span className="block h-full rounded-sm" style={{ width: `${pct * 100}%`, background: c.color }} />
+                        </span>
+                      </dt>
+                      <dd className="num text-foreground">
+                        {formatRupiah(amount)} <span className="text-muted-foreground">· {formatPercent(pct)}</span>
+                      </dd>
                     </div>
                   );
                 })}

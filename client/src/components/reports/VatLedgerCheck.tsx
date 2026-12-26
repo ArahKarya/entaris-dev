@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { formatRupiah } from '@/lib/format';
+import { TableScroll } from '@/components/ui/scroll-box';
 import { ReportNotice } from '@/components/report-kit';
 
 interface VatSide {
@@ -39,7 +40,7 @@ export function VatLedgerCheck({ check }: { check: VatLedgerCheckData | null | u
   return (
     <ReportNotice tone="info">
       <p className="font-medium">{t('taxReport.check.title')}</p>
-      <div className="overflow-x-auto">
+      <TableScroll label={t('taxReport.check.title')} onlyWhenScrolling>
         <table className="mt-1 text-xs tabular-nums">
           <thead>
             <tr>
@@ -54,7 +55,7 @@ export function VatLedgerCheck({ check }: { check: VatLedgerCheckData | null | u
             {row(t('taxReport.inputVat'), check.input)}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       <p className="mt-1 text-xs">{t('taxReport.check.inputNote')}</p>
       {check.output.difference !== 0 && <p className="mt-1 text-xs">{t('taxReport.check.outputNote')}</p>}
     </ReportNotice>

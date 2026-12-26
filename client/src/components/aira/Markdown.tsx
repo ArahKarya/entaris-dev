@@ -4,6 +4,7 @@
 
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { TableScroll } from '@/components/ui/scroll-box';
 import { cn } from '@/lib/utils';
 import { parseBlocks, safeHref } from './markdownParse';
 
@@ -59,9 +60,11 @@ export function Markdown({ text, className }: { text: string; className?: string
         if (b.t === 'h') return <p key={key} className="font-semibold text-foreground">{renderInline(b.text, key)}</p>;
         if (b.t === 'code') {
           return (
-            <pre key={key} className="overflow-x-auto rounded-md border border-border bg-neutral-subtle p-3 font-mono text-xs text-neutral-text">
-              <code>{b.text}</code>
-            </pre>
+            <TableScroll key={key} onlyWhenScrolling frameClassName="rounded-md border border-border bg-neutral-subtle">
+              <pre className="w-max min-w-full p-3 font-mono text-xs text-neutral-text">
+                <code>{b.text}</code>
+              </pre>
+            </TableScroll>
           );
         }
         if (b.t === 'ul' || b.t === 'ol') {
@@ -73,7 +76,7 @@ export function Markdown({ text, className }: { text: string; className?: string
           );
         }
         return (
-          <div key={key} className="overflow-x-auto rounded-md border border-border">
+          <TableScroll key={key} onlyWhenScrolling frameClassName="rounded-md border border-border">
             <table className="w-full min-w-max border-collapse text-left text-xs">
               <thead className="bg-neutral-subtle text-neutral-text">
                 <tr>{b.head.map((c, ci) => <th key={ci} scope="col" className="px-2.5 py-1.5 font-medium">{renderInline(c, `${key}-h${ci}`)}</th>)}</tr>
@@ -86,7 +89,7 @@ export function Markdown({ text, className }: { text: string; className?: string
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         );
       })}
     </div>

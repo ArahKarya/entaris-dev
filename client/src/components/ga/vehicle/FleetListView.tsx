@@ -133,7 +133,7 @@ export function FleetListView({ canEdit, onOpen }: FleetListViewProps) {
         id: 'noPlat',
         header: t('fleet.list.columns.vehicle'),
         enableSorting: true,
-        meta: { cellClassName: 'min-w-40' },
+        meta: { phoneFill: true, cellClassName: 'sm:min-w-40' },
         cell: ({ row }) => {
           const v = row.original;
           const model = [v.brand, v.tipe].filter(Boolean).join(' ') || v.name;
@@ -142,7 +142,7 @@ export function FleetListView({ canEdit, onOpen }: FleetListViewProps) {
               <DocumentLink onClick={() => onOpen(v.id)} className="text-sm">
                 {vehicleTitle(v)}
               </DocumentLink>
-              <span className="max-w-56 truncate text-sm text-foreground" title={model}>
+              <span className="max-w-full truncate text-sm sm:max-w-56 text-foreground" title={model}>
                 {model}
               </span>
               <span className="num text-xs text-muted-foreground group-data-[density=compact]/table:hidden">
@@ -180,7 +180,7 @@ export function FleetListView({ canEdit, onOpen }: FleetListViewProps) {
         id: 'nextDue',
         header: t('fleet.list.columns.compliance'),
         enableSorting: true,
-        meta: { cellClassName: 'min-w-36' },
+        meta: { cellClassName: 'sm:min-w-36' },
         cell: ({ row }) => <ComplianceCell row={row.original} />,
       },
       {
@@ -223,7 +223,7 @@ export function FleetListView({ canEdit, onOpen }: FleetListViewProps) {
                   aria-label={t('fleet.list.logServiceFor', { name: vehicleTitle(v) })}
                 >
                   <Wrench className="h-3.5 w-3.5" />
-                  {t('fleet.list.logServiceShort')}
+                  <span className="max-sm:sr-only">{t('fleet.list.logServiceShort')}</span>
                 </Button>
               )}
             <RowActions

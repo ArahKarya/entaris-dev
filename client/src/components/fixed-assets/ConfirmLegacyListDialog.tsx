@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
+import { ScrollBody } from '@/components/ui/scroll-box';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -126,19 +127,21 @@ export function ConfirmLegacyListDialog({ onClose }: { onClose: () => void }) {
         {file && (
           <div className="min-w-0 space-y-2">
             {file.skipped > 0 && <p className="text-sm text-muted-foreground">{t('confirmLegacyListDialog.skipped', { count: file.skipped })}</p>}
-            <ul aria-label={t('confirmLegacyListDialog.preview')} className="max-h-72 divide-y divide-border overflow-y-auto rounded-md border border-border text-sm">
-              {file.rows.map((r) => (
-                <li key={r.line} className={cn('px-3 py-2', r.error && 'bg-danger-subtle/40')}>
-                  <p className="flex flex-wrap justify-between gap-x-3">
-                    <span className="min-w-0 break-words text-foreground"><span className="font-mono">{r.assetNumber}</span> {r.name}</span>
-                    <span className="num text-muted-foreground">
-                      {sourceLabel(t, r.source)} · {r.source === 'LINK_JOURNAL' ? r.journalNumber : formatRupiah(r.openingAccumulated)}
-                    </span>
-                  </p>
-                  {r.error && <p className="text-xs font-medium text-danger-text">{r.error}</p>}
-                </li>
-              ))}
-            </ul>
+            <ScrollBody label={t('confirmLegacyListDialog.preview')} className="max-h-72 flex-none rounded-md border border-border">
+              <ul aria-label={t('confirmLegacyListDialog.preview')} className="divide-y divide-border text-sm">
+                {file.rows.map((r) => (
+                  <li key={r.line} className={cn('px-3 py-2', r.error && 'bg-danger-subtle/40')}>
+                    <p className="flex flex-wrap justify-between gap-x-3">
+                      <span className="min-w-0 break-words text-foreground"><span className="font-mono">{r.assetNumber}</span> {r.name}</span>
+                      <span className="num text-muted-foreground">
+                        {sourceLabel(t, r.source)} · {r.source === 'LINK_JOURNAL' ? r.journalNumber : formatRupiah(r.openingAccumulated)}
+                      </span>
+                    </p>
+                    {r.error && <p className="text-xs font-medium text-danger-text">{r.error}</p>}
+                  </li>
+                ))}
+              </ul>
+            </ScrollBody>
           </div>
         )}
         {error && <ErrorNote>{error}</ErrorNote>}

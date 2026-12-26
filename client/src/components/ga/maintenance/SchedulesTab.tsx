@@ -95,7 +95,7 @@ export function SchedulesTab({ canEdit, onCreate, onCreateWorkOrder }: Schedules
         id: 'asset',
         header: t('schedule.tab.asset'),
         enableSorting: true,
-        meta: { cellClassName: 'min-w-40 max-w-72' },
+        meta: { phoneFill: true, cellClassName: 'sm:min-w-40 sm:max-w-72' },
         cell: ({ row }) => {
           const s = row.original;
           return (
@@ -118,6 +118,7 @@ export function SchedulesTab({ canEdit, onCreate, onCreateWorkOrder }: Schedules
         id: 'nextDueAt',
         header: t('schedule.tab.nextDue'),
         enableSorting: true,
+        meta: { headerClassName: 'max-sm:whitespace-normal' },
         cell: ({ row }) =>
           row.original.nextDueAt ? (
             <DueDate date={row.original.nextDueAt} dueState={scheduleDueState(row.original)} />

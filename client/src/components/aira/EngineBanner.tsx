@@ -32,8 +32,9 @@ export function EngineBanner({ health, checking, isAdmin, onRetry }: EngineBanne
       : t('engineBanner.offline');
   return (
     <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning-subtle px-3 py-2 text-sm text-warning-text">
-      <WifiOff className="size-4 shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1">
+      {/* Phones: the text takes the whole first line, the buttons stand below it. */}
+      <WifiOff className="size-4 shrink-0 max-sm:self-start max-sm:mt-0.5" aria-hidden />
+      <span className="min-w-0 max-sm:basis-[calc(100%-1.5rem)] sm:flex-1">
         {msg} {!disabled && !noAccess && t('engineBanner.keepMessages')}
       </span>
       <Button type="button" size="sm" variant="outline" onClick={onRetry} loading={checking}>
