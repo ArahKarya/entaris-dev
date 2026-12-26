@@ -829,7 +829,8 @@
       "confirm": "Force cancel",
       "reasonLabel": "Reason for forced cancellation",
       "reasonPlaceholder": "Enter a reason (min 10 characters)…"
-    }
+    },
+    "detailAction": "View details"
   },
   "salesReturnModal": {
     "title": "New sales return",
@@ -979,7 +980,9 @@
       "subtotal": "Subtotal",
       "overDeliveredTitle": "Delivered more than ordered",
       "overDelivered": "+{{qty}} over",
-      "fullyDelivered": "Fully delivered"
+      "fullyDelivered": "Fully delivered",
+      "deliveredShort": "Delivered {{qty}}",
+      "remainingShort": "Left"
     },
     "totals": {
       "subtotal": "Subtotal",
@@ -1006,7 +1009,9 @@
       "errors": {
         "amountPositive": "Deposit amount must be > 0.",
         "accountRequired": "Select a cash/bank account."
-      }
+      },
+      "viaProforma": "through {{number}}",
+      "shared": "Deposit {{payments}} was paid through a proforma of the same quotation, and that quotation also has {{orders}}. It is therefore not counted here; apply it to the right invoice under Customer Deposits."
     },
     "fields": {
       "date": "Date"
@@ -2061,5 +2066,30 @@
     "description": "No price yet for: {{items}}. If you save, the customer is not billed for these.",
     "confirm": "Yes, save as free",
     "back": "Go back"
+  },
+  "salesReturnDetail": {
+    "title": "Sales return",
+    "loading": "Loading…",
+    "notFound": "Return not found.",
+    "lines": "Returned goods",
+    "restocked": "back in stock",
+    "notRestocked": "not back in stock",
+    "reason": "Reason",
+    "notes": "Notes",
+    "journal": "Journal",
+    "debit": "Debit",
+    "creditSide": "Credit",
+    "pdf": "Credit note PDF"
+  },
+  "waitingReturns": {
+    "title_one": "{{count}} return waiting for approval",
+    "title_other": "{{count}} returns waiting for approval",
+    "description": "No number yet, and no effect on stock, receivables or the journal.",
+    "requested": "Requested by {{name}}, {{date}}",
+    "requestedAira": "Requested by {{name}} through AIRA, {{date}}",
+    "returnDate": "return date {{date}}",
+    "open": "Open request",
+    "more_one": "{{count}} more request is on the Approvals page.",
+    "more_other": "{{count}} more requests are on the Approvals page."
   }
 }

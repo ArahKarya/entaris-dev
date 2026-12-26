@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
-import { Pencil, Send, Ban, Truck, CheckCircle2, Download, FileText } from 'lucide-react';
+import { Pencil, Send, Ban, Truck, Download, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { can, cap } from '@/lib/permissions';
 import { LOCALE, formatRupiah, formatDate } from '@/lib/format';
@@ -28,7 +28,7 @@ import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import type { AttachmentRef } from '../lib/pdf/mergePdfWithAttachments';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
-import { storedSoTax } from '@/lib/salesOrderTotals';
+import { SalesOrderLines, SalesOrderTotals } from '@/components/sales-a/SalesOrderLines';
 
 interface Props {
   soId: string | null;
@@ -314,81 +314,8 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
                   <StatusBadge status={so.status} docType="sales_order" />
                 </div>
 
-                <TableRegion label={t('salesOrderDetailDrawer.items.label')}>
-                  <table className="min-w-[640px] w-full text-sm">
-                    <thead className="bg-muted/50">
-                      <tr>
-                        <th scope="col" className="px-3 py-2 text-left text-xs">{t('salesOrderDetailDrawer.items.item')}</th>
-                        <th scope="col" className="px-3 py-2 text-right text-xs">{t('salesOrderDetailDrawer.items.qty')}</th>
-                        <th scope="col" className="px-3 py-2 text-right text-xs">{t('salesOrderDetailDrawer.items.delivered')}</th>
-                        <th scope="col" className="px-3 py-2 text-right text-xs">{t('salesOrderDetailDrawer.items.remaining')}</th>
-                        <th scope="col" className="px-3 py-2 text-right text-xs">{t('salesOrderDetailDrawer.items.rate')}</th>
-                        <th scope="col" className="px-3 py-2 text-right text-xs">{t('salesOrderDetailDrawer.items.subtotal')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {so.items?.map((it: any) => {
-                        const remaining = Number(it.quantity) - Number(it.deliveredQty);
-                        const over = remaining < -0.0001;
-                        const fully = Math.abs(remaining) <= 0.0001;
-                        return (
-                          <tr key={it.id} className="border-t border-border">
-                            <td className="px-3 py-2">
-                              <p className="font-medium">{it.itemName}</p>
-                              {it.inventoryItem && <p className="font-mono text-xs text-muted-foreground">{it.inventoryItem.code}</p>}
-                            </td>
-                            <td className="px-3 py-2 text-right tabular-nums">{Number(it.quantity).toLocaleString(LOCALE)} {it.unit}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{Number(it.deliveredQty).toLocaleString(LOCALE)}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">
-                              {over ? (
-                                <span className="font-medium text-info-text" title={t('salesOrderDetailDrawer.items.overDeliveredTitle')}>
-                                  {t('salesOrderDetailDrawer.items.overDelivered', { qty: Math.abs(remaining).toLocaleString(LOCALE) })}
-                                </span>
-                              ) : fully ? (
-                                <span className="text-success-text">
-                                  <CheckCircle2 size={12} className="inline" aria-hidden />
-                                  <span className="sr-only">{t('salesOrderDetailDrawer.items.fullyDelivered')}</span>
-                                </span>
-                              ) : (
-                                <span className="font-medium text-warning-text">{remaining.toLocaleString(LOCALE)}</span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-right tabular-nums">{formatRupiah(Number(it.rate))}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{formatRupiah(Number(it.amount))}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                    <tfoot className="border-t border-border bg-muted/30">
-                      <tr>
-                        <td colSpan={5} className="px-3 py-2 text-right text-sm text-muted-foreground">{t('salesOrderDetailDrawer.totals.subtotal')}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{formatRupiah(Number(so.subtotal))}</td>
-                      </tr>
-                      {Number(so.potongan) > 0 && (
-                        <tr>
-                          <td colSpan={5} className="px-3 py-2 text-right text-sm text-muted-foreground">{t('salesOrderDetailDrawer.totals.discount')}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">-{formatRupiah(Number(so.potongan))}</td>
-                        </tr>
-                      )}
-                      {Number(so.taxPct) > 0 && (
-                        <tr>
-                          <td colSpan={5} className="px-3 py-2 text-right text-sm text-muted-foreground">{t('salesOrderDetailDrawer.totals.tax', { pct: so.taxPct })}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{formatRupiah(storedSoTax(so))}</td>
-                        </tr>
-                      )}
-                      {Number(so.biayaLain) > 0 && (
-                        <tr>
-                          <td colSpan={5} className="px-3 py-2 text-right text-sm text-muted-foreground">{t('salesOrderDetailDrawer.totals.otherCosts')}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{formatRupiah(Number(so.biayaLain))}</td>
-                        </tr>
-                      )}
-                      <tr className="border-t border-border">
-                        <td colSpan={5} className="px-3 py-2 text-right font-semibold">{t('salesOrderDetailDrawer.totals.grandTotal')}</td>
-                        <td className="px-3 py-2 text-right font-semibold tabular-nums text-primary">{formatRupiah(Number(so.grandTotal))}</td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </TableRegion>
+                <SalesOrderLines so={so} />
+                <SalesOrderTotals so={so} />
 
                 {/* Panel Uang Muka (DP) */}
                 {so.depositSummary && so.status !== 'Cancelled' && (
@@ -429,11 +356,23 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
                       <ul className="space-y-0.5 border-t border-success/20 pt-1.5 text-xs">
                         {so.depositPayments.map((p: any) => (
                           <li key={p.id} className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-muted-foreground">{p.paymentNumber} • {formatDate(p.date)}</span>
+                            <span className="text-muted-foreground">
+                              <span className="font-mono">{p.paymentNumber}</span> • {formatDate(p.date)}
+                              {p.proformaInvoice && ` • ${t('salesOrderDetailDrawer.deposit.viaProforma', { number: p.proformaInvoice.proformaNumber })}`}
+                            </span>
                             <span className="tabular-nums">{formatRupiah(Number(p.amount) - Number(p.refundedAmount))}</span>
                           </li>
                         ))}
                       </ul>
+                    )}
+                    {so.sharedProformaDeposits && (
+                      <p role="status" className="rounded border border-warning/30 bg-warning-subtle p-2 text-xs text-warning-text">
+                        {t('salesOrderDetailDrawer.deposit.shared', {
+                          payments: so.sharedProformaDeposits.deposits
+                            .map((p: any) => `${p.paymentNumber} (${formatRupiah(Number(p.amount) - Number(p.refundedAmount))})`).join(', '),
+                          orders: so.sharedProformaDeposits.otherOrders.join(', '),
+                        })}
+                      </p>
                     )}
                     {so.status !== 'Draft' && !dpOpen && can('payment', 'edit') && (
                       <Button variant="secondary" size="sm" className="max-sm:h-11" onClick={() => { setDpOpen(true); setDpError(''); }}>
@@ -535,12 +474,12 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
                       <Input value={genNotes} onChange={(e) => setGenNotes(e.target.value)} placeholder={t('salesOrderDetailDrawer.generateDo.optional')} autoComplete="off" />
                     </Field>
                     <TableRegion label={t('salesOrderDetailDrawer.generateDo.table.label')} className="bg-card">
-                      <table className="min-w-[420px] w-full text-sm">
+                      <table className="w-full text-sm">
                         <thead className="bg-muted/40">
                           <tr>
                             <th scope="col" className="px-2 py-1 text-left text-xs">{t('salesOrderDetailDrawer.generateDo.table.item')}</th>
                             <th scope="col" className="px-2 py-1 text-right text-xs">{t('salesOrderDetailDrawer.generateDo.table.remaining')}</th>
-                            <th scope="col" className="w-36 px-2 py-1 text-right text-xs">{t('salesOrderDetailDrawer.generateDo.table.qty')}</th>
+                            <th scope="col" className="w-28 px-2 py-1 text-right text-xs sm:w-36">{t('salesOrderDetailDrawer.generateDo.table.qty')}</th>
                           </tr>
                         </thead>
                         <tbody>

@@ -91,7 +91,7 @@ describe('resolveDocumentPdf', () => {
 
   const hasBundle = existsSync(pdfBundlePath());
   const hasBundle2 = hasBundle;
-  (hasBundle ? it : it.skip)('merender PDF nyata dari bundel client untuk 4 jenis dokumen penjualan/pembelian', async () => {
+  (hasBundle ? it : it.skip)('merender PDF nyata dari bundel client untuk 5 jenis dokumen penjualan/pembelian', async () => {
     const item = { itemName: 'Pellet Sekam', quantity: 10, unit: 'Ton', rate: 1500000, discount: 0, taxPct: 11, amount: 15000000, estimatedRate: 1500000, estimatedAmount: 15000000 };
     const base = { date: '2026-10-22', validUntil: '2026-11-22', status: 'Submitted', subtotal: 15000000, potongan: 0, biayaLain: 0, grandTotal: 16650000, totalEstimated: 15000000, customer: { name: 'CV Pembeli' }, supplier: { name: 'PT Pemasok' }, items: [item] };
     const bodies: Record<string, unknown> = {
@@ -99,6 +99,7 @@ describe('resolveDocumentPdf', () => {
       proforma_invoice: { ...base, proformaNumber: 'PRO-T-1', displayStatus: 'Terkirim', payment: { paid: 1000 } },
       sales_order: { ...base, soNumber: 'SO-T-1' },
       purchase_order: { ...base, poNumber: 'PO-T-1', displayStatus: 'Submitted' },
+      sales_return: { ...base, returnNumber: 'RN-T-1', taxAmount: 1650000, pphAmount: 0, totalReturn: 16650000, arReducedAmount: 16650000, creditCreatedAmount: 0, salesInvoice: { id: 'i1', invoiceNumber: 'INV-T-1' } },
     };
     const calls: string[] = [];
     const realFetch = globalThis.fetch;
@@ -106,10 +107,10 @@ describe('resolveDocumentPdf', () => {
       if (typeof url !== 'string' || !url.startsWith('http://127.0.0.1:')) return realFetch(url as never, init);
       calls.push(url);
       if (url.includes('/api/settings/company')) return new Response(JSON.stringify({ companyName: 'PT Contoh Pangan' }), { status: 200 });
-      const kind = Object.keys(bodies).find((k) => url.includes({ quotation: '/quotations/', proforma_invoice: '/proforma-invoices/', sales_order: '/sales-orders/', purchase_order: '/purchase-orders/' }[k]!));
+      const kind = Object.keys(bodies).find((k) => url.includes({ quotation: '/quotations/', proforma_invoice: '/proforma-invoices/', sales_order: '/sales-orders/', purchase_order: '/purchase-orders/', sales_return: '/sales-returns/' }[k]!));
       return new Response(JSON.stringify(bodies[kind!]), { status: 200 });
     }));
-    for (const [kind, name] of [['quotation', 'QUO-T-1'], ['proforma_invoice', 'PRO-T-1'], ['sales_order', 'SO-T-1'], ['purchase_order', 'PO-T-1']]) {
+    for (const [kind, name] of [['quotation', 'QUO-T-1'], ['proforma_invoice', 'PRO-T-1'], ['sales_order', 'SO-T-1'], ['purchase_order', 'PO-T-1'], ['sales_return', 'RN-T-1']]) {
       const r = await resolveDocumentPdf({ userId: 'u1', role: 'Admin' }, `${kind}:id-1`);
       expect(r.ok, `${kind}`).toBe(true);
       if (r.ok) {

@@ -829,7 +829,8 @@
       "confirm": "Paksa Batalkan",
       "reasonLabel": "Alasan pembatalan paksa",
       "reasonPlaceholder": "Tuliskan alasan (min 10 karakter)…"
-    }
+    },
+    "detailAction": "Lihat detail"
   },
   "salesReturnModal": {
     "title": "Retur Penjualan Baru",
@@ -979,7 +980,9 @@
       "subtotal": "Subtotal",
       "overDeliveredTitle": "Terkirim melebihi pesanan SO",
       "overDelivered": "+{{qty}} lebih",
-      "fullyDelivered": "Terkirim penuh"
+      "fullyDelivered": "Terkirim penuh",
+      "deliveredShort": "Terkirim {{qty}}",
+      "remainingShort": "Sisa"
     },
     "totals": {
       "subtotal": "Subtotal",
@@ -1006,7 +1009,9 @@
       "errors": {
         "amountPositive": "Jumlah uang muka harus > 0.",
         "accountRequired": "Pilih akun kas/bank."
-      }
+      },
+      "viaProforma": "lewat {{number}}",
+      "shared": "Uang muka {{payments}} dibayar lewat Proforma dari penawaran yang sama, dan penawaran itu juga punya {{orders}}. Karena itu belum dihitung di sini; terapkan ke Invoice yang tepat lewat Uang Muka Customer."
     },
     "fields": {
       "date": "Tanggal"
@@ -2061,5 +2066,30 @@
     "description": "Belum ada harga untuk: {{items}}. Kalau disimpan, barang ini tidak ditagih ke Customer.",
     "confirm": "Ya, simpan gratis",
     "back": "Kembali"
+  },
+  "salesReturnDetail": {
+    "title": "Retur Penjualan",
+    "loading": "Memuat…",
+    "notFound": "Retur tidak ditemukan.",
+    "lines": "Barang yang diretur",
+    "restocked": "masuk stok",
+    "notRestocked": "tidak masuk stok",
+    "reason": "Alasan",
+    "notes": "Catatan",
+    "journal": "Jurnal",
+    "debit": "Debit",
+    "creditSide": "Kredit",
+    "pdf": "Nota Kredit PDF"
+  },
+  "waitingReturns": {
+    "title_one": "{{count}} retur menunggu persetujuan",
+    "title_other": "{{count}} retur menunggu persetujuan",
+    "description": "Belum bernomor dan belum mengubah stok, piutang, atau jurnal.",
+    "requested": "Diajukan {{name}}, {{date}}",
+    "requestedAira": "Diajukan {{name}} lewat AIRA, {{date}}",
+    "returnDate": "tanggal retur {{date}}",
+    "open": "Buka pengajuan",
+    "more_one": "{{count}} pengajuan lain ada di halaman Persetujuan.",
+    "more_other": "{{count}} pengajuan lain ada di halaman Persetujuan."
   }
 }

@@ -852,5 +852,18 @@
     "mergeLabel": "Gabungkan lampiran",
     "print": "Cetak PDF",
     "printSettlement": "PDF Pertanggungjawaban"
+  },
+  "salesReturn": {
+    "docTitle": "Nota Kredit {{number}}",
+    "title": "NOTA KREDIT",
+    "subtitle": "Retur Penjualan",
+    "invoice": "Invoice Asal",
+    "invoiceDate": "Tanggal Invoice",
+    "adjustment": "Porsi potongan/biaya lain Invoice",
+    "total": "TOTAL RETUR",
+    "settlement": "Penyelesaian",
+    "arReduced": "Mengurangi tagihan Invoice {{invoice}}: {{amount}}",
+    "credit": "Menjadi kredit Customer: {{amount}}",
+    "reason": "Alasan Retur"
   }
 }
