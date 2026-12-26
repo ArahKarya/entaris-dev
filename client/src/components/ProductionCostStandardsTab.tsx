@@ -410,11 +410,17 @@ function CostStandardFormSheet({
   const errors = touched ? validateCostStandard(form) : {};
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((f) => ({ ...f, [k]: v }));
 
-  const accounts = useOptions('accounts-flat-for-cost-standard', '/coa', (arr) =>
+  const accounts = useOptions('accounts-flat-for-cost-standard', '/coa/flat', (arr) =>
     arr
       .filter((a) => !a.isGroup)
       .map((a) => ({ value: String(a.id), label: `${a.accountNumber} · ${a.name}` })),
   );
+  // The stored account stays named after it was deactivated: /coa/flat lists active accounts only.
+  const stored = editTarget?.costAccount;
+  const accountOptions = accounts.data ?? [];
+  const costAccountOptions = !stored || accountOptions.some((o) => o.value === stored.id)
+    ? accountOptions
+    : [...accountOptions, { value: stored.id, label: `${stored.accountNumber} · ${stored.name}` }];
   const items = useOptions('inventory-items-for-cost-standards', '/inventory/items?limit=200', (arr) =>
     arr
       .filter((i) => i.isActive !== false)
@@ -589,7 +595,7 @@ function CostStandardFormSheet({
                 label={t('productionCostStandardsTab.form.accountShort')}
                 value={form.costAccountId}
                 onChange={(v) => set('costAccountId', v)}
-                options={accounts.data ?? []}
+                options={costAccountOptions}
                 allLabel={t('productionCostStandardsTab.form.untagged')}
                 searchPlaceholder={t('productionCostStandardsTab.form.searchAccount')}
                 loading={accounts.isLoading}
