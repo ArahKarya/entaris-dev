@@ -89,6 +89,21 @@ describe('ProductionRunModal: Simpan & Posting', () => {
     await waitFor(() => expect(put).toHaveBeenCalled());
     expect(post).not.toHaveBeenCalled();
   });
+
+  it('jam shift yang belum lengkap (dibaca browser sebagai kosong) tidak ikut disimpan sebagai kosong', async () => {
+    put.mockResolvedValue({ data: { draft: { id: 'd1', draftNumber: 'DPR-1' } } });
+    renderModal();
+    fireEvent.click(await screen.findByRole('button', { name: /OEE/ }));
+    const start = document.querySelector('input[type="datetime-local"]') as HTMLInputElement;
+    const validity = vi.spyOn(start, 'validity', 'get').mockReturnValue({ badInput: true } as ValidityState);
+    const save = screen.getByRole('button', { name: /^simpan draft$|^save draft$/i });
+    fireEvent.click(save);
+    expect(start).toHaveFocus();
+    expect(put).not.toHaveBeenCalled();
+    validity.mockRestore();
+    fireEvent.click(save);
+    await waitFor(() => expect(put).toHaveBeenCalledOnce());
+  });
 });
 
 describe('ProductionRunModal: resubmit dengan bypass stok minus tersimpan', () => {

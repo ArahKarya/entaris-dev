@@ -641,7 +641,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && onClose()}>
       <DialogContent size="lg" className={pinnedDialogClass}>
-        <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
+        <form onSubmit={withValidDates((e: React.FormEvent<HTMLFormElement>) => handleSubmit(e))} noValidate className="flex min-h-0 flex-1 flex-col">
           <PinnedHeader>
             <DialogTitle>
               {editRun ? t('productionRunModal.titleEdit', { number: editRun.runNumber }) : draft ? t('productionRunModal.titleEditDraft', { number: draft.draftNumber }) : resubmitRequestId ? t('productionRunModal.titleResubmit') : t('productionRunModal.titleNew')}

@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import type { SyntheticEvent } from 'react';
 
 /** Set by DateInput while the typed text is not a date (it reports '' then, like an emptied field). */
 const INVALID_DATE = 'data-date-invalid';
@@ -21,11 +21,15 @@ export function focusInvalidDate(root: ParentNode): boolean {
 
 /**
  * For a save button outside a form: runs `save` only when every date in the same dialog, page or
- * `data-date-scope` element is a date. A form needs nothing: DateInput stops its submit.
+ * `data-date-scope` element is a date. A form needs nothing for its DateInputs, which stop the submit
+ * themselves; a `noValidate` form with native date fields wraps its onSubmit.
  */
-export function withValidDates(save: (e: MouseEvent<HTMLElement>) => unknown) {
-  return (e: MouseEvent<HTMLElement>) => {
-    if (focusInvalidDate(e.currentTarget.closest(SAVE_SCOPE) ?? document)) return;
+export function withValidDates<E extends SyntheticEvent<HTMLElement>>(save: (e: E) => unknown) {
+  return (e: E) => {
+    if (focusInvalidDate(e.currentTarget.closest(SAVE_SCOPE) ?? document)) {
+      e.preventDefault();
+      return;
+    }
     save(e);
   };
 }
