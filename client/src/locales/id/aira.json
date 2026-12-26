@@ -31,6 +31,8 @@
   },
   "engineBanner": {
     "disabled": "Layanan AIRA sedang dinonaktifkan oleh administrator.",
+    "noAccess": "Akun Anda belum punya akses AIRA, jadi pesan tidak akan dijawab. Minta Admin menyalakannya di Manajemen Pengguna.",
+    "openUsers": "Buka Manajemen Pengguna",
     "notConfigured": "Engine AIRA belum dikonfigurasi di server.",
     "keyRejected": "Kunci engine AIRA ditolak.",
     "offline": "Engine AIRA sedang offline.",

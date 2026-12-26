@@ -156,6 +156,8 @@ export interface EngineHealth {
   online: boolean;
   /** False when an admin switched the AIRA service off (kill switch). */
   agenticEnabled?: boolean;
+  /** False when the user has no AIRA access: every message is refused. */
+  airaAccess?: boolean;
   latencyMs: number | null;
   reason?: string;
   acceptsPdf: boolean;

@@ -31,6 +31,8 @@
   },
   "engineBanner": {
     "disabled": "The AIRA service has been switched off by an administrator.",
+    "noAccess": "Your account has no AIRA access yet, so messages will not be answered. Ask an Admin to turn it on in User Management.",
+    "openUsers": "Open User Management",
     "notConfigured": "The AIRA engine is not configured on the server.",
     "keyRejected": "The AIRA engine key was rejected.",
     "offline": "The AIRA engine is offline.",

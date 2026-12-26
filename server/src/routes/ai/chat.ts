@@ -69,6 +69,8 @@ router.get('/health', async (req: AuthRequest, res) => {
     ...health,
     // The panel shows the kill switch as its own banner; every other chat route answers 403.
     agenticEnabled: await isAiraOn(),
+    // Without AIRA access every message is refused, so the panel says it before one is typed.
+    airaAccess: !!req.user && !!(await prisma.user.findUnique({ where: { id: req.user.userId }, select: { airaEnabled: true } }))?.airaEnabled,
     acceptsPdf: cfg.acceptPdf,
     checkedAt: new Date().toISOString(),
     ...(admin && cfg.baseUrl ? { url: cfg.baseUrl } : {}),
