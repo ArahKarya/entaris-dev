@@ -8,11 +8,17 @@ import { ConfirmDialog } from '@/components/shared';
 
 interface PricedLine { itemName?: string | null; rate?: number | string | null }
 
-export function useFreeItemsConfirm() {
+/** `isOpen`: for a form that stays mounted while closed, so the mark does not carry over to the next Invoice. */
+export function useFreeItemsConfirm(isOpen = true) {
   const { t } = useTranslation('sales');
   const [pending, setPending] = useState<{ names: string[]; save: () => void } | null>(null);
   /** Set once asked, so the form can mark the empty prices. */
   const [asked, setAsked] = useState(false);
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen);
+    setAsked(false);
+  }
 
   const confirmFree = (lines: readonly PricedLine[], save: () => void) => {
     const names = lines.filter((line) => !!line.itemName?.trim() && !(Number(line.rate) > 0)).map((line) => line.itemName!.trim());
@@ -29,7 +35,7 @@ export function useFreeItemsConfirm() {
       description={t('freeItems.description', { items: (pending?.names ?? []).join(', ') })}
       confirmLabel={t('freeItems.confirm')}
       cancelLabel={t('freeItems.back')}
-      onConfirm={() => pending?.save()}
+      onConfirm={() => { setAsked(false); pending?.save(); }}
     />
   );
   return { confirmFree, asked, dialog };

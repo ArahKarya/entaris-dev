@@ -394,7 +394,7 @@ const SalesInvoiceModal: React.FC<{
   const canSubmit = partyId && items.some(i => i.itemName) && grandTotal >= 0 && !mutation.isPending
     && !hasOrphanInventory && lateNotes.length === 0;
 
-  const { confirmFree, asked: freeAsked, dialog: freeItemsDialog } = useFreeItemsConfirm();
+  const { confirmFree, asked: freeAsked, dialog: freeItemsDialog } = useFreeItemsConfirm(isOpen);
   const handleSave = () => confirmFree(items, save);
   const save = () =>
     mutation.mutate({
