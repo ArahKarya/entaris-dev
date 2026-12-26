@@ -77,6 +77,7 @@ Yang dilakukan server (deterministik, bukan LLM):
 - **Pola terpelajari** dipakai bila engine tak memberi akun atau keyakinannya rendah; akun berkeyakinan tinggi dari engine tidak pernah ditimpa diam-diam (hanya dicatat di `reason`). Satu koreksi manusia = keyakinan 0,65 (tetap perlu ditinjau); dua kali 0,75; tiga kali atau lebih 0,85.
 - **Duplikat**: tanggal + nominal + arah + keterangan sama dengan baris di draft/posting lain pada akun kas yang sama (atau baris sebelumnya di draft yang sama) -> `kemungkinan duplikat` + perlu ditinjau.
 - **Sudah di buku besar** (E7-R8): baris yang cocok dengan entri buku besar aktif di akun kas yang sama, pada hari bisnis yang sama, dengan nominal dan arah sama persis (kas masuk = debit kas, kas keluar = kredit kas) mendapat `duplicateRef` = nomor JV (mis. `JV-PAY-...`) atau nomor Payment, alasan `mungkin sudah tercatat di buku besar (...)`, dan perlu ditinjau. Jurnal dari Buku Kas sendiri hanya dihitung bila keterangannya juga sama dan berasal dari draft lain; `duplicateRef`-nya `JV-.../DKB-...` (jurnal dan draft asalnya), kirim utuh saat mengonfirmasi. Posting menolak baris itu `CASH_BOOK_LEDGER_DUPLICATE` sampai pengguna menegaskan bahwa itu transaksi lain (`kas_draft_konfirmasi_duplikat` dengan `duplicateRef` yang ditunjukkan ke pengguna; bila kecocokan sudah berubah ditolak `CASH_BOOK_LEDGER_REF_CHANGED` dengan nomor terkini, tanyakan lagi ke pengguna); bila transaksinya memang sudah tercatat, lewati barisnya (`skip=true`). Kecocokan dihitung ulang saat posting, dan konfirmasi hilang bila tanggal, nominal, arah, keterangan, atau akun kas berubah.
+- **Mirip baris yang sudah diposting**: baris draft lain yang sudah diposting pada akun kas yang sama, dengan tanggal, arah, dan nominal sama tetapi keterangan berbeda, disebut di `similarPosted` (`JV-.../DKB-...`). Ini hanya petunjuk: posting tidak menolaknya, karena belanja lain bernominal sama di hari yang sama memang biasa. Bila hampir semua baris halaman punya `similarPosted` atau `duplicateRef`, kemungkinan besar halaman itu sudah pernah diposting; tanyakan pengguna sebelum memposting.
 - Baris tak valid (nominal <= 0, masuk dan keluar sekaligus, tanggal salah, keterangan kosong, lebih dari 300 baris) membuat **seluruh panggilan ditolak** dengan `rowErrors` berindeks baris; perbaiki dan kirim ulang.
 
 ### Aturan posting
@@ -560,7 +561,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 }
 ```
 
-**Isi hasil:** Draft + rows[] (termasuk duplicateOf = nomor draft lain yang memuat baris yang sama, duplicateRef, duplicateAckAt, duplicateAckByName, employeeId, employeeName, suggestedEmployee{id, fullName} = usulan dari nama di keterangan untuk kasbon tanpa karyawan, paymentRequestId, paymentRequestNumber) + totals + needsReviewCount + duplicateCount + ledgerDuplicateCount (baris cocok buku besar yang belum dikonfirmasi) + balance{checked, ok, difference, warning} + attachments[]{id, rowId, fileName, mimeType, fileSize} (baris yang sudah diposting: lampiran jurnalnya).
+**Isi hasil:** Draft + rows[] (termasuk duplicateOf = nomor draft lain yang memuat baris yang sama, duplicateRef, similarPosted = JV-…/DKB-… baris draft lain yang sudah diposting dengan tanggal, arah, dan nominal sama tetapi keterangan berbeda, duplicateAckAt, duplicateAckByName, employeeId, employeeName, suggestedEmployee{id, fullName} = usulan dari nama di keterangan untuk kasbon tanpa karyawan, paymentRequestId, paymentRequestNumber) + totals + needsReviewCount + duplicateCount + ledgerDuplicateCount (baris cocok buku besar yang belum dikonfirmasi) + balance{checked, ok, difference, warning} + attachments[]{id, rowId, fileName, mimeType, fileSize} (baris yang sudah diposting: lampiran jurnalnya).
 
 **Error umum**
 
@@ -731,6 +732,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - Setiap baris uang_muka/terima_kasbon punya karyawan (employeeId), dan terima_kasbon tidak melebihi sisa kasbon Buku Kas karyawan itu pada tanggal barisnya.
 - Tidak ada baris ke akun kontrol (piutang, hutang, uang muka Customer/Supplier, hutang belum ditagih, persediaan) atau ke kelompok akun Persediaan; baris ke akun PPN hanya untuk pemegang journal.control (Admin).
 - Baris yang cocok dengan entri buku besar (duplicateRef: jurnal atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama; atau baris Buku Kas yang sama persis yang sudah diposting dari draft lain) sudah dikonfirmasi lewat kas_draft_konfirmasi_duplikat.
+- Bila ada baris dengan similarPosted (kas_draft_get), sebutkan nomornya ke pengguna dan tanyakan dulu apakah halaman kas itu sudah pernah diposting; posting tidak menolaknya.
 - Tahun buku terbuka untuk tanggal tiap baris.
 
 **Error umum**

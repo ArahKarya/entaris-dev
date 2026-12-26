@@ -276,7 +276,9 @@
       "ledgerDuplicate_one": "{{count, number}} baris mungkin sudah tercatat ({{refs}}) dan ditolak saat posting. Lewati baris itu, atau tekan \"Bukan duplikat\" pada barisnya bila memang transaksi lain.",
       "ledgerDuplicate_other": "{{count, number}} baris mungkin sudah tercatat ({{refs}}) dan ditolak saat posting. Lewati baris itu, atau tekan \"Bukan duplikat\" pada barisnya bila memang transaksi lain.",
       "duplicateOf_one": "{{count, number}} baris sama dengan baris di {{numbers}}.",
-      "duplicateOf_other": "{{count, number}} baris sama dengan baris di {{numbers}}."
+      "duplicateOf_other": "{{count, number}} baris sama dengan baris di {{numbers}}.",
+      "similarPosted_one": "{{count, number}} baris punya tanggal, arah, dan nominal yang sama dengan baris yang sudah diposting ({{refs}}), hanya keterangannya berbeda. Periksa apakah halaman ini sudah pernah diposting.",
+      "similarPosted_other": "{{count, number}} baris punya tanggal, arah, dan nominal yang sama dengan baris yang sudah diposting ({{refs}}), hanya keterangannya berbeda. Periksa apakah halaman ini sudah pernah diposting."
     },
     "title": "Draft {{number}}",
     "subtitle": "{{title}} · halaman {{date}} · kas {{cash}}",
@@ -2675,7 +2677,8 @@
       "none": "Belum ada lampiran.",
       "close": "Tutup"
     },
-    "duplicateOf": "Duplikat? Sama dengan {{number}}"
+    "duplicateOf": "Duplikat? Sama dengan {{number}}",
+    "similarPosted": "Mirip {{ref}}: tanggal & nominal sama"
   },
   "settleGuaranteeModal": {
     "saved": "Settlement uang jaminan disimpan.",

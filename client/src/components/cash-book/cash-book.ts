@@ -97,6 +97,9 @@ export interface DraftRow {
   /** JV / Payment numbers of a matching ledger entry (E7-R8), JV-…/DKB-… for the same row posted from
    *  another draft; posting needs a confirmation for them. */
   duplicateRef: string | null;
+  /** JV-…/DKB-… of rows posted from another draft with the same day, amount and side but another
+   *  description (61); only a hint. */
+  similarPosted?: string | null;
   duplicateAckAt: string | null;
   duplicateAckByName: string | null;
   /** Advance rows only (uang_muka, terima_kasbon); posting needs an employee (E8-R11). */
@@ -309,6 +312,10 @@ export function liveBalance(opening: number | null, closing: number | null, tota
 
 /** Rows still to be posted (not skipped, no journal yet). */
 export const pendingRows = (rows: readonly DraftRow[]): DraftRow[] => rows.filter((r) => !r.skip && !r.journalEntryId);
+
+/** Refs of posted rows that look like this one, while the row can still be skipped. */
+export const similarPostedOf = (row: Pick<DraftRow, 'similarPosted' | 'skip' | 'journalEntryId'>): string | null =>
+  row.skip || row.journalEntryId ? null : row.similarPosted ?? null;
 
 /** A row to post that matches the ledger and has no confirmation yet: posting refuses it (E7-R8). */
 export const awaitsLedgerAck = (row: Pick<DraftRow, 'duplicateRef' | 'duplicateAckAt' | 'skip' | 'journalEntryId'>): boolean =>

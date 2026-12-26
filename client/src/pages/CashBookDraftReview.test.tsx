@@ -234,4 +234,23 @@ describe('CashBookDraftReview: small things (81) and the same row again (61)', {
     expect(dialog).toHaveTextContent('1 baris sama dengan baris di DKB-7.');
     expect(dialog).toHaveTextContent('mungkin sudah tercatat (JV-5/DKB-8) dan ditolak saat posting');
   });
+
+  it('names a posted row with the same day and amount but another text, on the row and before posting', async () => {
+    renderPage(draft('Draft', [
+      row({ id: 'r1', idx: 1, similarPosted: 'JV-1/DKB-1' }),
+      row({ id: 'r2', idx: 2, similarPosted: 'JV-2/DKB-1', skip: true }),
+    ]));
+    expect(await screen.findByText('Mirip JV-1/DKB-1: tanggal & nominal sama')).toBeInTheDocument();
+    expect(screen.queryByText(/Mirip JV-2/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Posting/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('1 baris punya tanggal, arah, dan nominal yang sama dengan baris yang sudah diposting (JV-1/DKB-1), hanya keterangannya berbeda.');
+  });
+
+  it('names a row dated in the future before posting (28)', async () => {
+    renderPage(draft('Draft', [row({ id: 'r1', idx: 1, rowDate: '2099-12-24' }), row({ id: 'r2', idx: 2, rowDate: '2099-12-24' })]));
+    fireEvent.click(await screen.findByRole('button', { name: /^Posting/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getAllByText(/^Tanggal 24 Des 2099 belum terjadi/)).toHaveLength(1);
+  });
 });

@@ -8,7 +8,9 @@
  * journal_entries.source_type is NULL on most older journals, so it cannot tell them apart) match only
  * when the description is the same too: a petty cash page often has several rows of one amount on a day.
  * The same row posted from another draft is thus asked about again at posting; rows of the draft itself
- * are not. A match is named by its JV number (JV-…/DKB-… for a cash book row, with the draft it was posted from), or
+ * are not. A posted row of another draft that differs only in its description is named to the reader
+ * (loadSimilarPosted), without a refusal: the text is often corrected before posting, but two purchases of
+ * one amount on a day are common too. A match is named by its JV number (JV-…/DKB-… for a cash book row, with the draft it was posted from), or
  * by its Payment number for the older Payment entries that have no journal.
  *
  * Posting refuses a matched row until a user confirms it is a different transaction
@@ -144,12 +146,32 @@ export async function loadLedgerMatches(
   const candidates = await loadCandidates(tx, cashAccountId, rows, draftId);
   if (candidates.length === 0) return result;
   for (const r of rows) {
-    const amount = amountKey(r.amount);
     const key = duplicateKey(r.day, r.amount, r.direction, r.description);
     const refs = candidates
-      .filter((c) => c.day === r.day && (r.direction === 'masuk' ? c.debit === amount : c.credit === amount))
+      .filter((c) => isSameMoney(c, r))
       .filter((c) => c.cashBookKey === null || c.cashBookKey === key)
       .map((c) => c.ref);
+    if (refs.length > 0) result.set(r.key, formatLedgerRefs(refs));
+  }
+  return result;
+}
+
+/** Same day, amount and side. */
+const isSameMoney = (c: Candidate, r: LedgerMatchInput): boolean =>
+  c.day === r.day && (r.direction === 'masuk' ? c.debit : c.credit) === amountKey(r.amount);
+
+/**
+ * Rows posted from another draft with the same day, amount and side as a row but another description:
+ * row key -> refs, for information only. `rows` are all rows of the draft: a posted row that one of them
+ * repeats word for word belongs to that one (loadLedgerMatches) and is not named for the others.
+ */
+export async function loadSimilarPosted(tx: Tx, cashAccountId: string, rows: readonly LedgerMatchInput[], draftId: string): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  if (rows.length === 0) return result;
+  const repeated = new Set(rows.map((r) => duplicateKey(r.day, r.amount, r.direction, r.description)));
+  const candidates = (await loadCandidates(tx, cashAccountId, rows, draftId)).filter((c) => c.cashBookKey !== null && !repeated.has(c.cashBookKey));
+  for (const r of rows) {
+    const refs = candidates.filter((c) => isSameMoney(c, r)).map((c) => c.ref);
     if (refs.length > 0) result.set(r.key, formatLedgerRefs(refs));
   }
   return result;

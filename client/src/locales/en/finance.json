@@ -276,7 +276,9 @@
       "ledgerDuplicate_one": "{{count, number}} row may already be recorded ({{refs}}) and is refused on posting. Skip it, or press \"Not a duplicate\" on the row if it is another transaction.",
       "ledgerDuplicate_other": "{{count, number}} rows may already be recorded ({{refs}}) and are refused on posting. Skip them, or press \"Not a duplicate\" on each row that is another transaction.",
       "duplicateOf_one": "{{count, number}} row is the same as a row in {{numbers}}.",
-      "duplicateOf_other": "{{count, number}} rows are the same as a row in {{numbers}}."
+      "duplicateOf_other": "{{count, number}} rows are the same as a row in {{numbers}}.",
+      "similarPosted_one": "{{count, number}} row has the same date, side and amount as a row already posted ({{refs}}), only the description differs. Check whether this page was posted before.",
+      "similarPosted_other": "{{count, number}} rows have the same date, side and amount as rows already posted ({{refs}}), only the description differs. Check whether this page was posted before."
     },
     "title": "Draft {{number}}",
     "subtitle": "{{title}} · page {{date}} · cash {{cash}}",
@@ -2675,7 +2677,8 @@
       "none": "No attachments yet.",
       "close": "Close"
     },
-    "duplicateOf": "Duplicate? Same as {{number}}"
+    "duplicateOf": "Duplicate? Same as {{number}}",
+    "similarPosted": "Similar to {{ref}}: same date & amount"
   },
   "settleGuaranteeModal": {
     "saved": "Guarantee settlement saved.",

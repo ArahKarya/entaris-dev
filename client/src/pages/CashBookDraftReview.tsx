@@ -29,7 +29,7 @@ import { SourceChip } from '@/components/cash-book/SourceChip';
 import {
   CB_ACCOUNT_RULE,
   CB_ENDPOINT,
-  awaitsLedgerAck,
+  awaitsLedgerAck, similarPostedOf,
   counterAccountOptions,
   errorLines,
   isEditableStatus,
@@ -46,6 +46,7 @@ import {
   type RowEdit,
   type RowEdits,
 } from '@/components/cash-book/cash-book';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { useHeldRows, useUnreadableRows } from '@/hooks/useUnreadableRows';
 
@@ -285,6 +286,9 @@ export const CashBookDraftReview = () => {
   if (sameAsDraft.length > 0) postWarnings.push(t('cashBookDraftReview.warnings.duplicateOf', { count: sameAsDraft.length, numbers: namesOf(sameAsDraft.map((r) => r.duplicateOf)) }));
   if (otherDuplicates > 0) postWarnings.push(t('cashBookDraftReview.warnings.duplicate', { count: otherDuplicates }));
   if (ledgerCount > 0) postWarnings.push(t('cashBookDraftReview.warnings.ledgerDuplicate', { count: ledgerCount, refs: namesOf(rows.filter(awaitsLedgerAck).map((r) => r.duplicateRef)) }));
+  const similar = toPost.map(similarPostedOf).filter((ref): ref is string => ref !== null);
+  if (similar.length > 0) postWarnings.push(t('cashBookDraftReview.warnings.similarPosted', { count: similar.length, refs: namesOf(similar) }));
+  postWarnings.push(...unusualDates(toPost.map((r) => ({ label: t('reviewTable.columns.date'), value: r.rowDate, kind: 'event' }))));
   if (balance.checked && !balance.ok) postWarnings.push(t('cashBookDraftReview.warnings.balance', { amount: rupiah(balance.difference ?? 0) }));
   const cashLabel = draft.cashAccount ? `${draft.cashAccount.accountNumber} ${draft.cashAccount.name}` : '—';
 

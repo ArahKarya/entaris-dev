@@ -20,7 +20,7 @@ import type { UnreadableRows } from '@/hooks/useUnreadableRows';
 import { cn } from '@/lib/utils';
 import { AdvanceEmployeeCell } from './AdvanceEmployeeCell';
 import { AmountInput } from './AmountInput';
-import { TXN_LABEL, awaitsLedgerAck, confidencePercent, isAdvanceType, rowAccountOptions, typesFor, type DraftRow, type RowEdit, type TxnType } from './cash-book';
+import { TXN_LABEL, awaitsLedgerAck, similarPostedOf, confidencePercent, isAdvanceType, rowAccountOptions, typesFor, type DraftRow, type RowEdit, type TxnType } from './cash-book';
 
 /** The row being confirmed and the ledger ref shown on it; the server refuses the confirmation if the match changed. */
 export interface LedgerAckRequest {
@@ -133,6 +133,7 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
   const canEdit = editable && !locked;
   const n = row.idx;
   const advance = isAdvanceType(row.txnType);
+  const similar = similarPostedOf(row);
   const reasonId = `reason-${row.id}`;
   const dim = row.skip && !locked;
   const refusedHint = t('reviewTable.accountRefused');
@@ -175,6 +176,12 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
               <span className="inline-flex items-center gap-1 rounded-sm bg-warning-subtle px-1.5 py-0.5 font-medium text-warning-text">
                 <Copy className="size-3" aria-hidden />
                 {row.duplicateOf ? t('reviewTable.duplicateOf', { number: row.duplicateOf }) : t('reviewTable.duplicate')}
+              </span>
+            )}
+            {similar && (
+              <span className="inline-flex items-center gap-1 rounded-sm bg-warning-subtle px-1.5 py-0.5 font-medium text-warning-text">
+                <Copy className="size-3" aria-hidden />
+                {t('reviewTable.similarPosted', { ref: similar })}
               </span>
             )}
             <LedgerDuplicate row={row} canEdit={canEdit} ledgerAck={ledgerAck} />

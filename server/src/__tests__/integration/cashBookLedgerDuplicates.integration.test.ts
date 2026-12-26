@@ -19,7 +19,9 @@
  *   confirmation is refused (409 CASH_BOOK_LEDGER_REF_CHANGED with the current ref), nothing is
  *   confirmed and posting is still refused;
  * - the same row (day, amount, side and description) already posted from another draft is a match too,
- *   named by its JV and draft number (UI/UX audit 61); the confirmation then lets it be posted.
+ *   named by its JV and draft number (UI/UX audit 61); the confirmation then lets it be posted;
+ * - a posted row of another draft with the same day, amount and side but another description is only
+ *   named (`similarPosted`), also when its text was corrected before posting; posting stays possible.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -307,6 +309,45 @@ d('cash book rows already in the ledger (E7-R8 acceptance)', () => {
 
       expect(await ack(w, together.id, together.rows[0].id, ref)).toMatchObject({ status: 200 });
       expect((await post(w, together.id)).body).toMatchObject({ status: 'Posted', postedCount: 1 });
+    });
+  });
+
+  it('a page pasted again after its texts were corrected names the posted rows, and can still be posted', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx);
+      const t = tag();
+      interface Page { id: string; draftNumber: string; rows: Array<{ id: string; duplicateRef: string | null; similarPosted: string | null }> }
+      const page = async (rows: Array<{ description: string; keluar: number }>, date = OCT10) => {
+        const res = await callRoute(cashBookDraftsRouter, 'post', '/', {
+          ...w.user, body: { entryDate: OCT10, cashAccountId: w.cashId, rows: rows.map((r) => ({ ...r, date, txnType: 'pengeluaran' })) },
+        });
+        expect(res.status, JSON.stringify(res.body)).toBe(201);
+        return res.body as Page;
+      };
+      const pasted = [{ description: `Fotokopi ${t}`, keluar: 35_000 }, { description: `Parkir ${t}`, keluar: 35_000 }];
+      const first = await page(pasted);
+      expect(first.rows.map((r) => r.similarPosted)).toEqual([null, null]);
+      const corrected = await callRoute(cashBookDraftsRouter, 'put', '/:id/rows', {
+        ...w.user, params: { id: first.id }, body: { rows: [{ id: first.rows[0].id, description: `Fotokopi audit dokumen ${t}` }] },
+      });
+      expect(corrected.status, JSON.stringify(corrected.body)).toBe(200);
+      const posted = await post(w, first.id);
+      expect(posted.status, JSON.stringify(posted.body)).toBe(200);
+      const [jv1, jv2] = (posted.body.journals as Array<{ entryNumber: string }>).map((j) => `${j.entryNumber}/${first.draftNumber}`);
+
+      // Parkir is the same row; Fotokopi names only the row that no line of this page repeats.
+      const again = await page(pasted);
+      expect(again.rows[0]).toMatchObject({ duplicateRef: null, similarPosted: jv1 });
+      expect(again.rows[1]).toMatchObject({ duplicateRef: jv2, similarPosted: null });
+
+      // Another day or amount names nothing; a draft does not name its own posted rows.
+      expect((await page([{ description: `Fotokopi ${t}`, keluar: 35_000 }], OCT11)).rows[0].similarPosted).toBeNull();
+      expect((await page([{ description: `Fotokopi ${t}`, keluar: 35_001 }])).rows[0].similarPosted).toBeNull();
+      const own = await callRoute(cashBookDraftsRouter, 'get', '/:id', { ...w.user, params: { id: first.id } });
+      expect((own.body as Page).rows.map((r) => r.similarPosted)).toEqual([null, null]);
+
+      const only = await page([{ description: `Fotokopi ${t}`, keluar: 35_000 }]);
+      expect((await post(w, only.id)).body).toMatchObject({ status: 'Posted', postedCount: 1 });
     });
   });
 });
