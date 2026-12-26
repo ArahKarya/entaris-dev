@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { EmptyState, Field, LoadingState, PageHeader } from '@/components/shared';
+import { DateInput, EmptyState, Field, LoadingState, PageHeader } from '@/components/shared';
 import { WarehouseSelectField } from '@/components/overlays/WarehouseSelectField';
 import { todayLocal } from '@/lib/date';
 import { OpnameCountSheet } from './OpnameCountSheet';
@@ -178,12 +178,11 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
       {/* Header */}
       <div className="grid grid-cols-1 gap-4 rounded-lg border border-border bg-card p-4 md:grid-cols-3">
         <Field label={t('stockOpnameCountForm.fields.date')} required>
-          <Input
-            type="date"
+          <DateInput
             value={date}
-            onChange={(e) => {
+            onChange={(day) => {
               // Counts stay (the physical count does not change); marks were against the old date.
-              setDate(e.target.value);
+              setDate(day);
               setStaleLines({});
             }}
           />

@@ -9,7 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, withValidDates } from '@/components/shared';
 import {
   FooterButton,
   FormDialogBody,
@@ -267,7 +267,7 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
         <FormDialogFooter>
           <FooterButton variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('salesReturnModal.cancel')}</FooterButton>
           <FooterButton
-            onClick={() => mutation.mutate()}
+            onClick={withValidDates(() => mutation.mutate())}
             loading={mutation.isPending}
             disabled={!hasQty || hasInvalidQty || !!preview.error}
           >

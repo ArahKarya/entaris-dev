@@ -46,7 +46,7 @@ Langkah: `payreq_settlement_save` (draf realisasi) → `payreq_settlement_submit
 
 **Saldo uang muka karyawan:** `payreq_advances_ledger` (`asOf`, `search`) menunjukkan siapa memegang uang muka berapa pada akhir suatu hari: uang muka Pengajuan Dana ditambah kasbon Buku Kas dan saldo awal kasbon (`source` `OPENING`), dihitung dari tanggal jurnal, dengan `accounts` yang membandingkannya dengan saldo 1.5.6 di Buku Besar. `payreq_advances_summary` hanya memuat pengajuan yang pertanggungjawabannya masih terbuka sekarang. Contoh: uang muka pengajuan 5 jt dan 3 jt ditambah kasbon Buku Kas 2 jt = `totals.balance` 10 jt. Bila `difference` tidak 0, sebutkan akun, selisih, dan `note`-nya; jangan menyarankan jurnal koreksi (1.5.6 tertutup untuk jurnal manual). Saldo dari sebelum go-live yang belum bernama didaftarkan manusia pemegang `journal.control` sebagai saldo awal kasbon per karyawan, tanpa jurnal dan paling banyak sebesar saldo yang belum terdaftar pada setiap hari sejak tanggalnya; agen tidak punya tool untuk itu (di Entaris: Pengajuan Pembayaran, tab **Saldo Uang Muka**, tombol "Saldo awal karyawan"). Selama saldo awal itu aktif, jurnal yang memuat saldonya tidak bisa dibatalkan dan saldo awal akunnya tidak bisa diturunkan di bawahnya (`ADVANCE_OPENING_UNCOVERED`). Saldo awal dikembalikan lewat `terima_kasbon` seperti kasbon Buku Kas. Pemeriksaan Sistem memuat cek yang sama (`Employee Advances vs GL`).
 
-**Tagihan EAM** (`/payment-requests/eam`, hanya Keuangan): antrean biaya dari modul EAM (jenis `VEHICLE_TAX`, `SERVICE_LOG`, `MATERIAL_REQUEST`). `eambill_list`/`eambill_summary` untuk melihat, `eambill_pay` untuk memposting, `eambill_cancel` untuk membatalkan posting. Servis berasal dari impor (`source='IMPORT'`) tidak masuk antrean karena sudah ada di GL. Satu-satunya jalur posting adalah `services/gaFinance.ts` via `gaBillQueue`; alias lama `/api/ga/finance` dan modul `ga_finance` sudah dihapus.
+**Tagihan EAM** (`/payment-requests/eam`, hanya Keuangan): antrean biaya dari modul EAM (jenis `VEHICLE_TAX`, `SERVICE_LOG`, `MATERIAL_REQUEST`). `eambill_list`/`eambill_summary` untuk melihat, `eambill_pay` untuk memposting (`date` wajib dan harus tanggal kalender yang benar; server tidak lagi memakai tanggal dokumen sebagai pengganti, kecuali `SERVICE_LOG` metode JOURNAL yang selalu bertanggal service log), `eambill_cancel` untuk membatalkan posting. Servis berasal dari impor (`source='IMPORT'`) tidak masuk antrean karena sudah ada di GL. Satu-satunya jalur posting adalah `services/gaFinance.ts` via `gaBillQueue`; alias lama `/api/ga/finance` dan modul `ga_finance` sudah dihapus.
 
 ### Aturan posting
 
@@ -323,7 +323,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 | `creditAccountId` | body | `string` | tidak | Akun kas/bank yang dipetakan ke peran CASH di Akun Sistem (coa_flat rule=payment_account); hanya JOURNAL. Kosong = akun CASH pertama. |
 | `partyId` | body | `string` | tidak | Vendor (wajib untuk PURCHASE_INVOICE). |
 | `amount` | body | `number` | tidak | Override nominal (default dari dokumen EAM). SERVICE_LOG JOURNAL selalu memakai biaya service log; nilai lain ditolak. |
-| `date` | body | `date` | tidak | Tanggal transaksi (default tanggal dokumen). SERVICE_LOG JOURNAL selalu bertanggal service log; tanggal lain ditolak. |
+| `date` | body | `date` | tidak | Tanggal pembayaran/faktur (YYYY-MM-DD), wajib: tanyakan bila belum disebut, jangan memakai tanggal dokumen tanpa konfirmasi. Hanya SERVICE_LOG JOURNAL boleh kosong; jurnalnya selalu bertanggal service log, tanggal lain ditolak. |
 | `dueDate` | body | `date` | tidak | Jatuh tempo faktur. |
 | `notes` | body | `string` | tidak | Catatan. |
 
@@ -368,6 +368,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - 400: Jenis tagihan tidak dikenal
 - 400: akun debit = akun kredit
 - 400: vendor wajib untuk PURCHASE_INVOICE
+- 400: date kosong atau bukan tanggal kalender (mis. 2026-02-31), kecuali SERVICE_LOG JOURNAL; dueDate bukan tanggal kalender
 - 400: sudah diposting
 - 409 GA_TAX_PAID_MANUALLY: pajak PAID yang dicatat manual di keuangan; memposting lagi menggandakan beban
 - 400 ACCOUNT_MAPPING_MISSING: peran AP (PURCHASE_INVOICE) atau CASH (JOURNAL tanpa akun sumber) belum dipetakan di Akun Sistem

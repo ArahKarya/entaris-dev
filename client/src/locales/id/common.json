@@ -219,6 +219,7 @@
     }
   },
   "dateInput": {
+    "invalid": "Tanggal tidak valid. Isi dd/mm/yyyy.",
     "placeholder": "dd/mm/yyyy",
     "openPicker": "Pilih tanggal"
   },

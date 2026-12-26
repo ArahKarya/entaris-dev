@@ -11,7 +11,7 @@ import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, withValidDates } from '@/components/shared';
 import { employeeOptions, useCashBookEmployees } from '@/components/cash-book/cash-book-advance';
 import { ComboField } from '@/components/fixed-assets/ComboField';
 import { apiError } from '@/components/fixed-assets/errors';
@@ -87,7 +87,7 @@ function OpeningForm({ onClose }: { onClose: () => void }) {
       {save.isError && <p role="alert" className="text-sm text-danger-text">{apiError(save.error, t('advanceBalances.opening.failed'))}</p>}
       <DialogFooter>
         <Button variant="outline" onClick={onClose} disabled={save.isPending}>{t('advanceBalances.opening.close')}</Button>
-        <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!employeeId || !amount}>{t('advanceBalances.opening.save')}</Button>
+        <Button onClick={withValidDates(() => save.mutate())} loading={save.isPending} disabled={!employeeId || !amount}>{t('advanceBalances.opening.save')}</Button>
       </DialogFooter>
     </>
   );

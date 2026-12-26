@@ -50,7 +50,6 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
   const { t } = useTranslation(['aira', 'settings']);
   const qc = useQueryClient();
   const [form, setForm] = useState<TokenForm>(() => (row ? formOf(row, limit) : newTokenForm()));
-  const [dateIncomplete, setDateIncomplete] = useState(false);
   const [error, setError] = useState('');
   const set = (change: Partial<TokenForm>) => setForm((f) => ({ ...f, ...change }));
   const one = form.kind === 'satu_orang';
@@ -91,7 +90,6 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
     if (!form.name.trim()) return setError(t('mcp.tokens.nameRequired'));
     if (!schedule && !form.allUsers && form.people.length === 0) return setError(t('mcp.tokens.peopleRequired'));
     if (form.view === 'toolset' && form.viewToolsets.length === 0) return setError(t('mcp.tokens.viewToolsetsRequired'));
-    if (dateIncomplete) return setError(t('mcp.tokens.dateIncomplete'));
     if (one && !form.expires) return setError(t('mcp.tokens.onePersonExpiry', { days: TOKEN_DAYS.satu_orang }));
     setError('');
     save.mutate();
@@ -210,7 +208,7 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t(one ? 'mcp.tokens.expires' : 'mcp.tokens.expiresOptional')} hint={one ? t('mcp.tokens.onePersonExpiry', { days: TOKEN_DAYS.satu_orang }) : t('mcp.tokens.expiresHint')}>
               {(control) => (
-                <DateInput id={control.id} value={form.expires} onChange={(expires) => set({ expires })} onIncompleteChange={setDateIncomplete} min={todayLocal()} max={one ? todayLocal(TOKEN_DAYS.satu_orang) : undefined} />
+                <DateInput id={control.id} value={form.expires} onChange={(expires) => set({ expires })} min={todayLocal()} max={one ? todayLocal(TOKEN_DAYS.satu_orang) : undefined} />
               )}
             </Field>
             <Field label={t('mcp.tokens.rateLimit')}>

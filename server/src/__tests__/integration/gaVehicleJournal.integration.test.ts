@@ -148,7 +148,7 @@ async function invoicedLog(tx: Tx, w: World) {
   const supplier = await tx.party.create({ data: { name: `IT-${YEAR} Bengkel ${tag()}`, partyType: 'Supplier', isActive: true } });
   const log = await serviceLog(tx, w, INVOICE_AMOUNT);
   await payServiceLogViaInvoiceInTx(tx, {
-    kind: 'SERVICE_LOG', id: log.id, method: 'PURCHASE_INVOICE', accountId: w.expense.id, partyId: supplier.id, userId: w.finance.userId,
+    kind: 'SERVICE_LOG', id: log.id, method: 'PURCHASE_INVOICE', date: DAY, accountId: w.expense.id, partyId: supplier.id, userId: w.finance.userId,
   });
   const billed = await tx.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: log.id } });
   return { supplier, log, billed };
@@ -247,7 +247,7 @@ d('GA vehicle service journal (E7-R6)', () => {
       const supplier = await tx.party.create({ data: { name: `IT-${YEAR} Bengkel ${tag()}`, partyType: 'Supplier', isActive: true } });
       const log = await serviceLog(tx, w, INVOICE_AMOUNT);
       await payServiceLogViaInvoiceInTx(tx, {
-        kind: 'SERVICE_LOG', id: log.id, method: 'PURCHASE_INVOICE', accountId: w.expense.id, partyId: supplier.id, userId: w.finance.userId,
+        kind: 'SERVICE_LOG', id: log.id, method: 'PURCHASE_INVOICE', date: DAY, accountId: w.expense.id, partyId: supplier.id, userId: w.finance.userId,
       });
       const billed = await tx.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: log.id } });
       expect(billed.purchaseInvoiceId).not.toBeNull();
@@ -275,7 +275,7 @@ d('GA vehicle service journal (E7-R6)', () => {
       const w = await world(tx);
       const supplier = await tx.party.create({ data: { name: `IT-${YEAR} Bengkel ${tag()}`, partyType: 'Supplier', isActive: true } });
       const log = await serviceLog(tx, w, 500_000);
-      const { status, body } = await billQueuePay(w.finance, log.id, { method: 'PURCHASE_INVOICE', accountId: w.expense.id, partyId: supplier.id, amount: 5_000_000 });
+      const { status, body } = await billQueuePay(w.finance, log.id, { method: 'PURCHASE_INVOICE', date: DAY, accountId: w.expense.id, partyId: supplier.id, amount: 5_000_000 });
       expect(status, JSON.stringify(body)).toBe(200);
       const invoice = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: body.data.purchaseInvoiceId } });
       expect(postedFacts('eambill_pay', {}, status, JSON.parse(JSON.stringify(body))).amount).toBe(invoice.grandTotal.toFixed(2));
@@ -325,7 +325,7 @@ d('GA vehicle service journal (E7-R6)', () => {
       await tx.gaVehicleServiceLog.update({ where: { id: log.id }, data: { journalEntryId: null } });
 
       await expect(payServiceLogViaInvoiceInTx(tx, {
-        kind: 'SERVICE_LOG', id: log.id, method: 'PURCHASE_INVOICE', accountId: w.expense.id, partyId: supplier.id, userId: w.finance.userId,
+        kind: 'SERVICE_LOG', id: log.id, method: 'PURCHASE_INVOICE', date: DAY, accountId: w.expense.id, partyId: supplier.id, userId: w.finance.userId,
       })).rejects.toThrow(/sudah terjurnal/);
 
       const res = await billQueueCancel(w.financeCancel, log.id, { reason: 'Salah bengkel' });

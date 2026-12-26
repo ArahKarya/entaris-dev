@@ -10,7 +10,7 @@ import { formatRupiah, LOCALE } from '@/lib/format';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
-import { ConfirmDialog, LoadingState } from '@/components/shared';
+import { ConfirmDialog, LoadingState, withValidDates } from '@/components/shared';
 import { can, cap } from '@/lib/permissions';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { mergeInvoicePdfWithAttachments } from '../lib/pdf/mergePdfWithAttachments';
@@ -532,7 +532,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                         <Button variant="ghost" className={footBtn} onClick={() => setIsEditing(false)} disabled={editMutation.isPending}>
                           {t('invoiceDetailDrawer.cancel')}
                         </Button>
-                        <Button className={footBtn} onClick={saveEdit} loading={editMutation.isPending}>
+                        <Button className={footBtn} onClick={withValidDates(saveEdit)} loading={editMutation.isPending}>
                           {!editMutation.isPending && <Save aria-hidden />}
                           {editMutation.isPending ? t('invoiceDetailDrawer.saving') : t('invoiceDetailDrawer.save')}
                         </Button>

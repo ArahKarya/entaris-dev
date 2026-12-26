@@ -14,7 +14,7 @@ import { formatDate, formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { DataTable, DateInput, EmptyState, Field, PageHeader, StatusBadge } from '@/components/shared';
+import { DataTable, DateInput, EmptyState, Field, PageHeader, StatusBadge, withValidDates } from '@/components/shared';
 import { AssetPhotoSection } from '@/components/AssetPhotoSection';
 import GaAssetQRModal from '@/components/GaAssetQRModal';
 import { FormNumberInput } from '@/components/inventory/master-data-kit';
@@ -378,7 +378,7 @@ function EquipmentDataSection({ assetId, canEdit, query }: EquipmentDataSectionP
       icon={<ScanLine />}
       actions={
         canEdit && (
-          <Button size="sm" onClick={() => save.mutate()} loading={save.isPending} disabled={!dirty || query.isLoading}>
+          <Button size="sm" onClick={withValidDates(() => save.mutate())} loading={save.isPending} disabled={!dirty || query.isLoading}>
             <Save aria-hidden />
             {t('shared.save')}
           </Button>

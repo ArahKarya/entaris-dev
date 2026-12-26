@@ -1565,8 +1565,9 @@ export const EamPaySchema = z.object({
   creditAccountId: z.string().min(1).optional().nullable(),
   partyId: z.string().min(1).optional().nullable(),
   amount: z.number().positive().optional().nullable(),
-  date: z.string().min(1).optional().nullable(),
-  dueDate: z.string().min(1).optional().nullable(),
+  // gaFinance asks for a real payment date, except for a service journal (dated by its log).
+  date: z.string().optional().nullable(),
+  dueDate: z.string().optional().nullable(),
   notes: z.string().max(1000).optional().nullable(),
 });
 

@@ -26341,7 +26341,7 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Tanggal transaksi (default tanggal dokumen). SERVICE_LOG JOURNAL selalu bertanggal service log; tanggal lain ditolak."
+          "description": "Tanggal pembayaran/faktur (YYYY-MM-DD), wajib: tanyakan bila belum disebut, jangan memakai tanggal dokumen tanpa konfirmasi. Hanya SERVICE_LOG JOURNAL boleh kosong; jurnalnya selalu bertanggal service log, tanggal lain ditolak."
         },
         {
           "name": "dueDate",
@@ -26380,6 +26380,7 @@
         "400: Jenis tagihan tidak dikenal",
         "400: akun debit = akun kredit",
         "400: vendor wajib untuk PURCHASE_INVOICE",
+        "400: date kosong atau bukan tanggal kalender (mis. 2026-02-31), kecuali SERVICE_LOG JOURNAL; dueDate bukan tanggal kalender",
         "400: sudah diposting",
         "409 GA_TAX_PAID_MANUALLY: pajak PAID yang dicatat manual di keuangan; memposting lagi menggandakan beban",
         "400 ACCOUNT_MAPPING_MISSING: peran AP (PURCHASE_INVOICE) atau CASH (JOURNAL tanpa akun sumber) belum dipetakan di Akun Sistem",

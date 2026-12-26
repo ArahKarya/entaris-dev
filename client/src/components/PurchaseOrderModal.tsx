@@ -7,7 +7,7 @@ import api from '../lib/api';
 import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { Callout, ErrorAlert } from './purchase-cash/ErrorAlert';
-import { Field, DateInput } from '@/components/shared';
+import { Field, DateInput, withValidDates } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { NumberInput } from '@/components/ui/number-input';
@@ -318,7 +318,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
             type="button"
             variant="secondary"
             className="h-11 sm:h-9"
-            onClick={() => handleSave('draft')}
+            onClick={withValidDates(() => handleSave('draft'))}
             disabled={mutation.isPending}
             loading={pendingIntent === 'draft'}
           >
@@ -328,7 +328,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
           <Button
             type="button"
             className="h-11 sm:h-9"
-            onClick={() => handleSave('submit')}
+            onClick={withValidDates(() => handleSave('submit'))}
             disabled={mutation.isPending}
             loading={pendingIntent === 'submit'}
           >
@@ -340,7 +340,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
         <Button
           type="button"
           className="h-11 sm:h-9"
-          onClick={() => handleSave('submit')}
+          onClick={withValidDates(() => handleSave('submit'))}
           disabled={mutation.isPending}
           loading={mutation.isPending}
         >

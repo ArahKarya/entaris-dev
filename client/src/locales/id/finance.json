@@ -2424,7 +2424,6 @@
     "errors": {
       "name": "Nama template wajib diisi.",
       "nextRun": "Tanggal berikutnya wajib diisi.",
-      "endDate": "Tanggal akhir belum lengkap atau tidak ada di kalender.",
       "narration": "Keterangan jurnal wajib diisi.",
       "minLines": "Minimal 2 baris jurnal.",
       "unbalanced": "Debit dan Kredit harus seimbang.",

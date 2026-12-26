@@ -8,7 +8,7 @@ import { formatDate, formatDateTime } from '@/lib/format';
 import api from '../../lib/api';
 import { can, cap } from '../../lib/permissions';
 import { cn } from '../../lib/utils';
-import { ConfirmDialog, EmptyState, Field, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, DateInput, EmptyState, Field, LoadingState, StatusBadge } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -84,6 +84,8 @@ export const FiscalYearsTab: React.FC = () => {
   const errors = submitted ? validate(form, t) : {};
   const setField = (key: keyof NewYearForm) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((prev) => ({ ...prev, [key]: e.target.value }));
+
+  const setDay = (key: 'startDate' | 'endDate') => (day: string) => setForm((prev) => ({ ...prev, [key]: day }));
 
   const handleCreate = () => {
     setSubmitted(true);
@@ -197,10 +199,10 @@ export const FiscalYearsTab: React.FC = () => {
             </Field>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label={t('fiscal.form.startDate')} required error={errors.startDate}>
-                <Input type="date" value={form.startDate} onChange={setField('startDate')} />
+                <DateInput value={form.startDate} onChange={setDay('startDate')} />
               </Field>
               <Field label={t('fiscal.form.endDate')} required error={errors.endDate}>
-                <Input type="date" value={form.endDate} onChange={setField('endDate')} />
+                <DateInput value={form.endDate} onChange={setDay('endDate')} />
               </Field>
             </div>
           </form>

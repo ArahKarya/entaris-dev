@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { ConfirmDialog, DateInput, Field, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, DateInput, Field, LoadingState, StatusBadge, withValidDates } from '@/components/shared';
 import {
   FormError,
   TableRegion,
@@ -459,7 +459,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
                         <FormError>{dpError}</FormError>
                         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
                           <Button variant="ghost" className="max-sm:h-11" onClick={() => { setDpOpen(false); setDpError(''); }} disabled={depositMut.isPending}>{t('salesOrderDetailDrawer.cancel')}</Button>
-                          <Button className="max-sm:h-11" onClick={() => depositMut.mutate()} loading={depositMut.isPending}>
+                          <Button className="max-sm:h-11" onClick={withValidDates(() => depositMut.mutate())} loading={depositMut.isPending}>
                             {depositMut.isPending ? t('salesOrderDetailDrawer.saving') : t('salesOrderDetailDrawer.deposit.save')}
                           </Button>
                         </div>
@@ -580,7 +580,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
                     <FormError>{genError}</FormError>
                     <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
                       <Button variant="ghost" className="max-sm:h-11" onClick={() => { setGenDOOpen(false); setGenError(''); }} disabled={genDOMut.isPending}>{t('salesOrderDetailDrawer.cancel')}</Button>
-                      <Button className="max-sm:h-11" onClick={() => genDOMut.mutate()} loading={genDOMut.isPending}>
+                      <Button className="max-sm:h-11" onClick={withValidDates(() => genDOMut.mutate())} loading={genDOMut.isPending}>
                         {genDOMut.isPending ? t('salesOrderDetailDrawer.generateDo.creating') : t('salesOrderDetailDrawer.generateDo.title')}
                       </Button>
                     </div>

@@ -8,11 +8,11 @@ import PDFDownloadButton from '../PDFDownloadButton';
 import ReportTableSkeleton from './ReportTableSkeleton';
 import { useCompanySettings } from '../../contexts/CompanySettingsContext';
 import { todayLocal } from '@/lib/date';
+import { DateInput } from '@/components/shared';
 
 // Date Filters
 
-const dateInputClass =
-  'text-sm border border-border rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-ring';
+const dateInputClass = 'w-36';
 
 type DateFilter =
   | {
@@ -160,19 +160,17 @@ const ReportLayout: React.FC<ReportLayoutProps> = ({
       {dateFilter && dateFilter.mode === 'range' && (
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 no-print" data-no-print>
           <span className="text-xs text-muted-foreground font-medium">{t('reportLayout.periodLabel')}</span>
-          <input
-            type="date"
+          <DateInput
             value={dateFilter.startDate}
             aria-label={t('reportLayout.startDate')}
-            onChange={(e) => dateFilter.onStartDateChange(e.target.value)}
+            onChange={dateFilter.onStartDateChange}
             className={dateInputClass}
           />
           <span className="text-muted-foreground">—</span>
-          <input
-            type="date"
+          <DateInput
             value={dateFilter.endDate}
             aria-label={t('reportLayout.endDate')}
-            onChange={(e) => dateFilter.onEndDateChange(e.target.value)}
+            onChange={dateFilter.onEndDateChange}
             className={dateInputClass}
           />
         </div>
@@ -180,11 +178,10 @@ const ReportLayout: React.FC<ReportLayoutProps> = ({
       {dateFilter && dateFilter.mode === 'single' && (
         <div className="flex items-center gap-3 no-print" data-no-print>
           <span className="text-xs text-muted-foreground font-medium">{dateFilter.label || t('reportLayout.asOfLabel')}</span>
-          <input
-            type="date"
+          <DateInput
             value={dateFilter.date}
             aria-label={dateFilter.label || t('kit.filters.asOfDate')}
-            onChange={(e) => dateFilter.onDateChange(e.target.value)}
+            onChange={dateFilter.onDateChange}
             className={dateInputClass}
           />
         </div>

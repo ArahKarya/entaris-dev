@@ -19,7 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field } from '@/components/shared';
+import { DateInput, Field, withValidDates } from '@/components/shared';
 import { MoneyInput } from '@/components/payment-requests/MoneyInput';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -257,7 +257,7 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
             <Button variant="outline" onClick={onClose} disabled={dispose.isPending}>
               {t('disposeAssetDialog.cancel')}
             </Button>
-            <Button variant="danger" onClick={submit} loading={dispose.isPending} disabled={!upToDate}>
+            <Button variant="danger" onClick={withValidDates(submit)} loading={dispose.isPending} disabled={!upToDate}>
               {t('disposeAssetDialog.submit')}
             </Button>
           </DialogFooter>
