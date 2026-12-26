@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Plus, Trash2 } from 'lucide-react';
 import { formatRupiah } from '@/lib/format';
 import { PickerSelect } from '@/components/sales-a/PickerSelect';
@@ -58,6 +59,7 @@ interface Props {
 
 const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
   const { t } = useTranslation('sales');
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const isEdit = Boolean(editTarget?.id);
   const today = todayLocal();
 
@@ -194,7 +196,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
         const res = await api.put(`/sales-orders/${editTarget.id}`, payload);
         return res.data;
       }
-      const res = await api.post('/sales-orders', payload);
+      const res = await api.post('/sales-orders', payload, { idempotencyKey });
       return res.data;
     },
     onSuccess: () => {

@@ -99,6 +99,7 @@ const CustomerDepositModal: React.FC<CustomerDepositModalProps> = ({ isOpen, onC
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
       queryClient.invalidateQueries({ queryKey: ['journals'] });
       queryClient.invalidateQueries({ queryKey: ['coa'] });
+      setError('');
       setSavedId(res.data?.id || res.data?.payment?.id);
     },
     onError: (err: any) => setError(err.response?.data?.error || t('customerDepositModal.errors.saveFailed')),

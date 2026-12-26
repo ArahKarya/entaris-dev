@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { getStatusLabel } from '@/lib/status';
 import { Input } from '@/components/ui/input';
 import { DateInput, Field } from '@/components/shared';
@@ -49,6 +50,7 @@ interface GaDocumentFormSheetProps {
 /** Mount per open (keyed by document id) so the form starts fresh. */
 export function GaDocumentFormSheet({ doc, docTypes, assets, onClose, onSaved }: GaDocumentFormSheetProps) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const [form, setForm] = useState<FormState>({
     title: doc?.title ?? '',
     typeId: doc?.typeId ?? '',
@@ -91,7 +93,7 @@ export function GaDocumentFormSheet({ doc, docTypes, assets, onClose, onSaved }:
     };
     try {
       if (doc) await api.put(`${DOCUMENTS_ENDPOINT}/${doc.id}`, body);
-      else await api.post(DOCUMENTS_ENDPOINT, body);
+      else await api.post(DOCUMENTS_ENDPOINT, body, { idempotencyKey });
       toast.success(doc ? t('gaDocuments.form.updated') : t('gaDocuments.form.created'));
       onSaved();
       onClose();

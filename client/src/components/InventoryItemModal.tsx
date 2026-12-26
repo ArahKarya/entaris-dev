@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -38,6 +39,7 @@ const NO_ACCOUNT = '__none';
 
 export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemModalProps) {
   const { t } = useTranslation('inventory');
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const [form, setForm] = useState({ ...defaultForm });
   const [error, setError] = useState('');
   const [showErrors, setShowErrors] = useState(false);
@@ -81,7 +83,7 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
     mutationFn: (data: any) =>
       editItem
         ? api.put(`/inventory/items/${editItem.id}`, data)
-        : api.post('/inventory/items', data),
+        : api.post('/inventory/items', data, { idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['inventory-items'] });
       toast.success(t('inventoryItemModal.toast.saved'));

@@ -125,6 +125,7 @@ const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) => {
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
       queryClient.invalidateQueries({ queryKey: ['coa'] });
       queryClient.invalidateQueries({ queryKey: ['parties'] });
+      setError('');
       setSavedId(res.data?.id);
     },
     onError: (err: any) => setError(err.response?.data?.error || t('expenseModal.saveFailed')),

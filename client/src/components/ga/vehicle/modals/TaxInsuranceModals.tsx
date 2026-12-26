@@ -5,6 +5,7 @@ import { FileWarning, Pencil, Send, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import {
   INSURANCE_STATUSES,
   INSURANCE_TYPES,
@@ -55,6 +56,7 @@ const dateOnly = (v: string | null | undefined) => (v ? v.slice(0, 10) : '');
 
 export function TaxModal({ assetId, editRecord, onClose, onSaved }: BaseProps & { editRecord?: TaxRecord | null }) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const isEdit = !!editRecord;
   const posted = !!(editRecord?.journalEntryId || editRecord?.purchaseInvoiceId);
   const settled = posted || editRecord?.status === 'PAID';
@@ -88,7 +90,7 @@ export function TaxModal({ assetId, editRecord, onClose, onSaved }: BaseProps & 
       };
       const res = isEdit
         ? await api.patch(`/ga/vehicle/assets/${assetId}/taxes/${editRecord!.id}`, payload)
-        : await api.post(`/ga/vehicle/assets/${assetId}/taxes`, payload);
+        : await api.post(`/ga/vehicle/assets/${assetId}/taxes`, payload, { idempotencyKey });
       const recordId = isEdit ? editRecord!.id : res.data.id;
       if (file) {
         setUploading(true);
@@ -156,6 +158,7 @@ export function TaxModal({ assetId, editRecord, onClose, onSaved }: BaseProps & 
 /** Tax/STNK request; on approval the server creates a tax record (IN_PROCESS). */
 export function TaxRequestModal({ assetId, onClose, onSaved }: BaseProps) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const [f, setF] = useState({
     type: 'STNK_TAHUNAN',
     periodYear: String(new Date().getFullYear()),
@@ -174,7 +177,7 @@ export function TaxRequestModal({ assetId, onClose, onSaved }: BaseProps) {
         dueDate: f.dueDate,
         deskripsi: f.deskripsi || null,
         urgensi: f.urgensi,
-      }),
+      }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('fleet.taxModals.requestSent'));
       onSaved();
@@ -208,6 +211,7 @@ export function TaxRequestModal({ assetId, onClose, onSaved }: BaseProps) {
 
 export function InsuranceModal({ assetId, editRecord, onClose, onSaved }: BaseProps & { editRecord?: InsuranceRecord | null }) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const isEdit = !!editRecord;
   const [f, setF] = useState(() =>
     editRecord
@@ -243,7 +247,7 @@ export function InsuranceModal({ assetId, editRecord, onClose, onSaved }: BasePr
       };
       const res = isEdit
         ? await api.patch(`/ga/vehicle/assets/${assetId}/insurances/${editRecord!.id}`, payload)
-        : await api.post(`/ga/vehicle/assets/${assetId}/insurances`, payload);
+        : await api.post(`/ga/vehicle/assets/${assetId}/insurances`, payload, { idempotencyKey });
       const recordId = isEdit ? editRecord!.id : res.data.id;
       if (file) {
         setUploading(true);

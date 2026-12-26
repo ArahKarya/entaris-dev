@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Plus, Trash2 } from 'lucide-react';
 import { formatRupiah } from '@/lib/format';
 import { PickerSelect, type PickerOption } from '@/components/sales-a/PickerSelect';
@@ -63,6 +64,7 @@ interface Props {
 
 const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated }) => {
   const { t } = useTranslation('sales');
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const isEdit = Boolean(editTarget?.id);
   const today = todayLocal();
   const defaultValidUntil = todayLocal(30);
@@ -169,7 +171,7 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
     mutationFn: async (data: any) => {
       const url = isEdit ? `/quotations/${editTarget.id}` : '/quotations';
       const method = isEdit ? 'put' : 'post';
-      const res = await api[method](url, data);
+      const res = await api[method](url, data, { idempotencyKey });
       return res.data;
     },
     onSuccess: async (data) => {

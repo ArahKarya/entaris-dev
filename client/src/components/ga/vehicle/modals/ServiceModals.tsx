@@ -139,6 +139,7 @@ export function ServiceLogModal({ assetId, onClose, onSaved }: ModalProps) {
 
 export function ServiceRequestModal({ assetId, onClose, onSaved }: ModalProps) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const [f, setF] = useState({ jenisService: 'PERBAIKAN', odometer: '', deskripsi: '', urgensi: 'MEDIUM' });
   const set = (k: keyof typeof f) => (v: string) => setF((prev) => ({ ...prev, [k]: v }));
   const mut = useMutation({
@@ -148,7 +149,7 @@ export function ServiceRequestModal({ assetId, onClose, onSaved }: ModalProps) {
         odometer: numOrNull(f.odometer),
         deskripsi: f.deskripsi,
         urgensi: f.urgensi,
-      }),
+      }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('fleet.serviceModals.requestSent'));
       onSaved();

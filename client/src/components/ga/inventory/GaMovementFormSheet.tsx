@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { labelMap } from '../eam-i18n';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/shared';
@@ -39,6 +40,7 @@ interface GaMovementFormSheetProps {
 /** Mount per open (keyed) so the form starts fresh. */
 export function GaMovementFormSheet({ open, itemId, onClose }: GaMovementFormSheetProps) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey(open);
   const { data: items = [] } = useGaItemOptions(open);
   const { data: locations = [] } = useGaLocations();
   const invalidate = useInvalidateGaInventory();
@@ -84,7 +86,7 @@ export function GaMovementFormSheet({ open, itemId, onClose }: GaMovementFormShe
         toLocationId: needs.to ? form.toLocationId || null : null,
         referenceNo: form.referenceNo || null,
         notes: form.notes || null,
-      });
+      }, { idempotencyKey });
       toast.success(t('gaInventory.movementForm.saved'));
       invalidate();
       onClose();

@@ -45,6 +45,10 @@ const POSTING_ROUTES: readonly RegExp[] = [
   /^\/payments$/,
   /^\/(customer|vendor)-deposits\/apply$/,
   /^\/(customer|vendor)-deposits\/[^/]+\/refund$/,
+  // Documents without a journal: a double click made two of them (audit 27).
+  /^\/(sales-orders|purchase-orders|quotations|proforma-invoices|payment-requests)$/,
+  /^\/sales-orders\/[^/]+\/generate-do$/,
+  /^\/stock-opname$/,
   /^\/goods-receipts$/,
   /^\/sales\/invoices$/,
   /^\/purchase\/invoices$/,

@@ -226,6 +226,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       queryClient.invalidateQueries({ queryKey: ['invoice-related-attachments'] });
       // A deposit refund answers { cashRefunded, applications, refundPaymentId, ... }: the refund
       // Payment takes the transfer proof like any other payment.
+      setError('');
       setSavedId(res.data?.id || res.data?.payment?.id || res.data?.refundPaymentId || 'success');
       const credit = res.data?.depositCredit;
       if (credit?.paymentNumber) setSavedDeposit({ paymentNumber: credit.paymentNumber, amount: Number(credit.amount) });

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '../lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
@@ -57,6 +58,7 @@ const defaultLine = (): JournalLine => ({ accountId: '', debit: 0, credit: 0, de
 
 const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
   const { t } = useTranslation('finance');
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const queryClient = useQueryClient();
 
   const [name, setName] = useState('');
@@ -116,7 +118,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
 
   const createMutation = useMutation({
     mutationFn: (data: any) =>
-      editTemplate ? api.put(`/recurring/${editTemplate.id}`, data) : api.post('/recurring', data),
+      editTemplate ? api.put(`/recurring/${editTemplate.id}`, data) : api.post('/recurring', data, { idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['recurring-templates'] });
       toast.success(editTemplate ? t('recurringTemplateModal.toast.updated') : t('recurringTemplateModal.toast.created'));

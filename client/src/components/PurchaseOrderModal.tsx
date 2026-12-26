@@ -4,6 +4,7 @@ import { Plus, Trash2, ClipboardList, Save, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { Trans, useTranslation } from 'react-i18next';
 import api from '../lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { Callout, ErrorAlert } from './purchase-cash/ErrorAlert';
@@ -122,6 +123,7 @@ interface SavedPo { poNumber: string; approvalRequestId?: string | null }
 
 const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source = null }) => {
   const { t } = useTranslation('purchasing');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const queryClient = useQueryClient();
   const today = todayLocal();
   const isEdit = mode === 'edit' && !!source;
@@ -223,7 +225,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
 
   const mutation = useMutation({
     mutationFn: async ({ data, intent }: { data: Record<string, unknown>; intent: SaveIntent }): Promise<SavedPo | null> => {
-      if (!isEdit) return (await api.post<SavedPo>('/purchase-orders', { ...data, saveAs: intent })).data;
+      if (!isEdit) return (await api.post<SavedPo>('/purchase-orders', { ...data, saveAs: intent }, { idempotencyKey })).data;
       await api.put(`/purchase-orders/${source!.id}`, data);
       if (isDraftFlow && intent === 'submit') return (await api.post<SavedPo>(`/purchase-orders/${source!.id}/submit`)).data;
       return null;

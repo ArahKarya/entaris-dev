@@ -5,6 +5,7 @@ import { CalendarClock, Camera, ChevronDown, ChevronRight, ClipboardCheck, X } f
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { ComboboxField } from '@/components/overlays/ComboboxField';
 import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -46,6 +47,7 @@ function worstState(cat: InspectionCategory, checklist: Record<string, CheckStat
 
 export function InspectionModal({ assetId, onClose, onSaved }: Props) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const categories = useInspectionCategories();
   const { data: users = [] } = useUserOptions('ga-users-inspector-picker');
 
@@ -98,7 +100,7 @@ export function InspectionModal({ assetId, onClose, onSaved }: Props) {
         fuelLevel: fuelLevel || null,
         intervalDays: numOrNull(intervalDays),
         nextDueDate: nextDueDate || null,
-      });
+      }, { idempotencyKey });
       // Photos need the inspection id, so they upload after it is saved.
       const inspectionId = created.data?.id;
       const entries = Object.entries(photos);

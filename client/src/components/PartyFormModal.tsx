@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { AlertTriangle, Building2, Phone, Mail, MapPin, CreditCard } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { Button } from '@/components/ui/button';
@@ -60,6 +61,7 @@ interface PartyFormModalProps {
 
 const PartyFormModal: React.FC<PartyFormModalProps> = ({ isOpen, onClose, editParty }) => {
   const { t } = useTranslation('sales');
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const [form, setForm] = useState<PartyFormData>(defaultForm());
   const [error, setError] = useState('');
   const queryClient = useQueryClient();
@@ -97,7 +99,7 @@ const PartyFormModal: React.FC<PartyFormModalProps> = ({ isOpen, onClose, editPa
 
   const mutation = useMutation({
     mutationFn: (data: any) =>
-      isEdit ? api.put(`/parties/${editParty.id}`, data) : api.post('/parties', data),
+      isEdit ? api.put(`/parties/${editParty.id}`, data) : api.post('/parties', data, { idempotencyKey }),
     onSuccess: () => {
       invalidateAll();
       setForm(defaultForm());

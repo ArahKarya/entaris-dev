@@ -90,6 +90,7 @@ const VendorDepositModal: React.FC<VendorDepositModalProps> = ({ isOpen, onClose
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
       queryClient.invalidateQueries({ queryKey: ['journals'] });
       queryClient.invalidateQueries({ queryKey: ['coa'] });
+      setError('');
       setSavedId(res.data?.id || res.data?.payment?.id);
     },
     onError: (err: any) => setError(err.response?.data?.error || t('depositForm.errorSave')),

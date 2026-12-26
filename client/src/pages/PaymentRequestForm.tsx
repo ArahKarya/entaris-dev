@@ -10,6 +10,7 @@ import { AlertCircle, AlertTriangle, Paperclip, Save, Send } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -172,6 +173,7 @@ function PaymentRequestFormBody({
   initialMeta: PaymentRequestMeta | undefined;
 }) {
   const { t } = useTranslation('finance');
+  const { key: idempotencyKey } = useIdempotencyKey();
   // The draft exists once its POST succeeds: a retry after a failed upload or submit updates it.
   const [createdId, setCreatedId] = useState<string>();
   const requestId = id ?? createdId;
@@ -303,7 +305,7 @@ function PaymentRequestFormBody({
               : {}),
           })),
       };
-      const res = isEdit ? await api.put(`${PR_ENDPOINT}/${requestId}`, payload) : await api.post(PR_ENDPOINT, payload);
+      const res = isEdit ? await api.put(`${PR_ENDPOINT}/${requestId}`, payload) : await api.post(PR_ENDPOINT, payload, { idempotencyKey });
       const savedId: string = res.data.id;
       if (!isEdit) setCreatedId(savedId);
       if (pending.length) {

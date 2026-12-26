@@ -10,6 +10,7 @@ import { FileUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -39,6 +40,7 @@ export function CashBookImportDialog({ open, onOpenChange, onCreated }: Props) {
 
 function ImportForm({ onOpenChange, onCreated }: Omit<Props, 'open'>) {
   const { t } = useTranslation('finance');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
@@ -74,7 +76,7 @@ function ImportForm({ onOpenChange, onCreated }: Omit<Props, 'open'>) {
           openingBalance: opening,
           closingBalance: closing,
           rows: toCreateRows(parsed.rows),
-        })
+        }, { idempotencyKey })
       ).data,
     onSuccess: (draft) => {
       toast.success(t('cashBookImportDialog.created', { number: draft.draftNumber, count: draft.rows.length }));

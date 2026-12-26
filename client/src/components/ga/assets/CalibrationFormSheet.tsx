@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { tEam } from '../eam-i18n';
 import { Input } from '@/components/ui/input';
 import { DateInput, Field } from '@/components/shared';
@@ -69,6 +70,7 @@ interface CalibrationFormSheetProps {
 
 export function CalibrationFormSheet({ assetId, defaultLembaga, onClose, onSaved }: CalibrationFormSheetProps) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const [form, setForm] = useState<CalForm>({
     tanggal: todayIso(),
     validUntil: '',
@@ -97,7 +99,7 @@ export function CalibrationFormSheet({ assetId, defaultLembaga, onClose, onSaved
         deviasi: form.deviasi.trim() || null,
         rangeTested: form.rangeTested.trim() || null,
         validUntil: form.validUntil,
-      }),
+      }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('assets.calibrationForm.saved'));
       onSaved();

@@ -217,6 +217,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
     onError: (err: any) => toast.error(err?.response?.data?.error || t('salesOrderDetailDrawer.toast.cancelFailed')),
   });
 
+  const { key: genKey } = useIdempotencyKey(genDOOpen);
   const genDOMut = useMutation({
     mutationFn: async () => {
       const items = Object.entries(genItems)
@@ -238,7 +239,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
         allowNegativeStock: genAllowNeg,
         negativeStockReason: genAllowNeg ? genNegReason.trim() : null,
         items,
-      });
+      }, { idempotencyKey: genKey });
       return res.data;
     },
     onSuccess: (data: any) => {

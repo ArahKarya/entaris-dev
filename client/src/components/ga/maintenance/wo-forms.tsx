@@ -4,6 +4,7 @@ import { CalendarClock } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { formatRupiah } from '@/lib/format';
 import { ComboboxField } from '@/components/overlays/ComboboxField';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -33,6 +34,7 @@ const numOrNull = (v: string) => (v.trim() === '' ? null : Number(v));
 
 export function CreateWorkOrderModal({ prefill, onClose }: { prefill?: WoPrefill | null; onClose: () => void }) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const queryClient = useQueryClient();
   const { data: assets, isLoading } = useGaAssetOptions();
   const [submitted, setSubmitted] = useState(false);
@@ -64,7 +66,7 @@ export function CreateWorkOrderModal({ prefill, onClose }: { prefill?: WoPrefill
         component: form.component || null,
         scheduleId: scheduleId ?? null,
         dueAt: form.dueAt ? new Date(form.dueAt).toISOString() : null,
-      }),
+      }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('workOrder.form.created'));
       queryClient.invalidateQueries({ queryKey: ['ga-work-orders'] });
@@ -326,6 +328,7 @@ interface LocationOption {
 
 export function AddPartModal({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const { data: items, isLoading: loadingItems } = useQuery({
     queryKey: ['ga-inventory-items-select'],
     queryFn: async () => {
@@ -356,7 +359,7 @@ export function AddPartModal({ id, onClose, onDone }: { id: string; onClose: () 
         fromLocationId: form.fromLocationId || null,
         quantity: Number(form.quantity),
         unitCost: Number(form.unitCost) || 0,
-      }),
+      }, { idempotencyKey }),
     onSuccess: (res) => {
       if (res.data?.warning) toast.warning(res.data.warning);
       else toast.success(t('workOrder.form.partAdded'));

@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
@@ -44,6 +45,7 @@ const initialForm = (svc: ServiceItemRow | null) =>
 
 export function ServiceItemModal({ editService, onClose }: ServiceItemModalProps) {
   const { t } = useTranslation('inventory');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const queryClient = useQueryClient();
   const [serviceForm, setServiceForm] = useState(() => initialForm(editService));
   const [serviceSaving, setServiceSaving] = useState(false);
@@ -74,7 +76,7 @@ export function ServiceItemModal({ editService, onClose }: ServiceItemModalProps
         await api.patch(`/service-items/${editService.id}`, payload);
         toast.success(t('serviceItemModal.toast.updated'));
       } else {
-        await api.post('/service-items', payload);
+        await api.post('/service-items', payload, { idempotencyKey });
         toast.success(t('serviceItemModal.toast.created'));
       }
       queryClient.invalidateQueries({ queryKey: ['service-items'] });

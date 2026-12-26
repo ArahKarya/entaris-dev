@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { tEam } from '../eam-i18n';
 import { Input } from '@/components/ui/input';
 import { DateInput, Field } from '@/components/shared';
@@ -58,6 +59,7 @@ interface RentalFormSheetProps {
 
 export function RentalFormSheet({ assetId, onClose, onSaved }: RentalFormSheetProps) {
   const { t } = useTranslation('eam');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const [form, setForm] = useState<RentalForm>({
     arah: 'SEWA_MASUK',
     pihak: '',
@@ -84,7 +86,7 @@ export function RentalFormSheet({ assetId, onClose, onSaved }: RentalFormSheetPr
         tanggalMulai: form.tanggalMulai,
         tanggalAkhir: form.tanggalAkhir,
         notes: form.notes.trim() || null,
-      }),
+      }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('assets.rentalForm.saved'));
       onSaved();

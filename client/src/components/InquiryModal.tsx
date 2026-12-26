@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Plus, Trash2 } from 'lucide-react';
 import { ComboboxField } from './overlays/ComboboxField';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -49,6 +50,7 @@ interface Props {
 
 const InquiryModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
   const { t } = useTranslation('sales');
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const isEdit = Boolean(editTarget?.id);
   const today = todayLocal();
 
@@ -139,7 +141,7 @@ const InquiryModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
     mutationFn: async (data: any) => {
       const url = isEdit ? `/inquiries/${editTarget.id}` : '/inquiries';
       const method = isEdit ? 'put' : 'post';
-      const res = await api[method](url, data);
+      const res = await api[method](url, data, { idempotencyKey });
       return res.data;
     },
     onSuccess: () => {

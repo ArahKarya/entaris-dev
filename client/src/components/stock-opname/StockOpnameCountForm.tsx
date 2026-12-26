@@ -10,12 +10,15 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DateInput, EmptyState, Field, LoadingState, PageHeader } from '@/components/shared';
 import { WarehouseSelectField } from '@/components/overlays/WarehouseSelectField';
 import { useUnreadableRows } from '@/hooks/useUnreadableRows';
 import { todayLocal } from '@/lib/date';
+import { subKey } from '@/lib/idempotency';
+import { discardChangesThen, useUnsavedChanges } from '@/lib/unsavedChanges';
 import { OpnameCountSheet } from './OpnameCountSheet';
 import {
   buildDraftLines,
@@ -59,6 +62,7 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
   // Lines whose system stock moved since the user saw it (reload before submit, or a 409).
   const [staleLines, setStaleLines] = useState<Record<string, StaleLine>>({});
   const [busy, setBusy] = useState<'submit' | 'draft' | null>(null);
+  const { key: idempotencyKey } = useIdempotencyKey();
   const submitting = busy === 'submit';
   const counted = Object.values(actualStocks).some((v) => v.trim() !== '') || Object.keys(unreadable).length > 0;
   useUnsavedChanges(counted || notes !== '', { inQuery: true });
@@ -117,7 +121,7 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
     try {
       const { data: draft } = await api.post<{ id: string }>('/stock-opname/drafts', {
         date, warehouseId, notes: notes || null, items: buildDraftLines(rows, actualStocks, staleLines),
-      });
+      }, { idempotencyKey: subKey(idempotencyKey, 'draft') });
       toast.success(t('opnameDraft.toast.saved'));
       onDraft(draft.id);
     } catch (err: unknown) {
@@ -152,7 +156,7 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
         warehouseId,
         notes: notes || null,
         items: buildSubmitLines(rows, actualStocks),
-      });
+      }, { idempotencyKey });
       toast.success(t('stockOpnameCountForm.toast.saved'));
       onSuccess();
     } catch (err: unknown) {

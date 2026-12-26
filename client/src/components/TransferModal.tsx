@@ -64,6 +64,7 @@ const TransferModal: React.FC<TransferModalProps> = ({ isOpen, onClose }) => {
       queryClient.invalidateQueries({ queryKey: ['journals'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
       queryClient.invalidateQueries({ queryKey: ['coa'] });
+      setError('');
       setSavedId(res.data?.id);
     },
     onError: (err: any) => setError(err.response?.data?.error || t('transferModal.errors.saveFailed')),

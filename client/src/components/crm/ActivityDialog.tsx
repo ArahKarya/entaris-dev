@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { ACTIVITY_TYPES, crmKeys, type ActivityType, type PartyContact } from '@/lib/crm';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -53,6 +54,7 @@ function ActivityForm({
   onPendingChange,
 }: ActivityDialogProps & { onPendingChange: (pending: boolean) => void }) {
   const { t } = useTranslation('crm');
+  const { key: idempotencyKey } = useIdempotencyKey();
   const queryClient = useQueryClient();
   const [type, setType] = useState<ActivityType>(defaultType);
   const [contactId, setContactId] = useState(NO_CONTACT);
@@ -79,7 +81,7 @@ function ActivityForm({
           summary: summary.trim(),
           outcome: outcome.trim() || null,
           nextFollowUpDate: nextFollowUpDate || null,
-        })
+        }, { idempotencyKey })
       ).data,
     onMutate: () => onPendingChange(true),
     onSettled: () => onPendingChange(false),
