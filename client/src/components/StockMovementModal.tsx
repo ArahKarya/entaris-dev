@@ -210,7 +210,7 @@ export function StockMovementModal({ isOpen, onClose, editMovement }: StockMovem
               {t('stockMovementModal.description')}
             </DialogDescription>
           </PinnedHeader>
-          <PinnedBody className="grid gap-4">
+          <PinnedBody className="grid grid-cols-1 gap-4">
             {isProductionLinked && (
               <p role="status" className="flex items-center gap-2 rounded-md bg-warning-subtle px-3 py-2 text-sm text-warning-text">
                 <AlertCircle className="size-4 shrink-0" aria-hidden />
@@ -277,7 +277,7 @@ export function StockMovementModal({ isOpen, onClose, editMovement }: StockMovem
               )}
             </Field>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field
                 label={t('stockMovementModal.fields.quantity')}
                 required

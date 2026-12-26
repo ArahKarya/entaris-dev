@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { DateInput, Field, LineCheckAlert, withValidDates, type ComboboxOption } from '@/components/shared';
+import { ConfirmDialog, DateInput, Field, LineCheckAlert, withValidDates, type ComboboxOption } from '@/components/shared';
 import { PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 import { WarehouseSelectField } from '@/components/overlays/WarehouseSelectField';
 import { RunInputsSection, RunOutputsSection } from './production/RunLinesSections';
@@ -38,9 +38,13 @@ import {
 } from './production/run-form-utils';
 import { todayLocal } from '@/lib/date';
 import { toKg } from '@/lib/massUnits';
+import { useSettled } from '@/hooks/useSettled';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { useRowKeys } from '@/hooks/useRowKeys';
 import { subKey } from '@/lib/idempotency';
+
+/** Half the smallest quantity step (3 decimals): a smaller difference is rounding noise of the sums. */
+const KG_TOLERANCE = 0.0005;
 
 interface Props {
   isOpen: boolean;
@@ -441,6 +445,12 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
     ? ((mainOutputKg / inputKg) * 100).toFixed(1)
     : null;
 
+  // Only when every input line counts in kg: otherwise the input side of the comparison is incomplete.
+  const allInputsInKg = inputs.every((r) => !r.itemId || toKg(getItemById(r.itemId)?.unit, 1) != null);
+  const yieldWarnings = allInputsInKg && inputKg > 0 && mainOutputKg - inputKg > KG_TOLERANCE
+    ? [t('productionRunModal.outputAboveInput', { output: mainOutputKg.toLocaleString(LOCALE), input: inputKg.toLocaleString(LOCALE) })]
+    : [];
+
   // Live HPP preview mirrors the server logic: every input at the item average (a picked batch does
   // not change it); the server re-computes authoritatively from the value ledger.
   const totalMaterialCostPreview = inputs.reduce((s, r) => {
@@ -490,7 +500,34 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
 
 
   const { key: idempotencyKey } = useIdempotencyKey(isOpen);
+  // A saved draft with warnings, waiting for the answer whether to post it anyway.
+  const [postQuestion, setPostQuestion] = useState<{ draftId: string; number: string; warnings: string[] } | null>(null);
+  const questionSettled = useSettled(postQuestion !== null);
   const lineChecks = useRunLineChecks({ inputs, outputs, runMachines, downtimes, inputCostRows, outputCostRows, plannedStart, plannedEnd, canAdhoc });
+
+  const refreshLists = () => {
+    for (const key of ['production-runs', 'production-run-detail', 'inventory-items', 'stock-movements', 'approval-requests', 'approval-pending']) {
+      queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  };
+
+  /** Posts a draft that is already saved. A refusal keeps the draft; the lists show its new state either way. */
+  const postDraft = async (draftId: string, number: string) => {
+    try {
+      const posted = await api.post(`${DRAFTS_ENDPOINT}/${draftId}/post`, undefined, { idempotencyKey: subKey(idempotencyKey, `post:${draftId}`) });
+      toast.success(
+        posted.data?.pendingApproval
+          ? t('productionRunModal.toast.postedPending', { number })
+          : t('productionRunModal.toast.posted', { number, run: posted.data?.runNumber ?? '' }),
+      );
+    } catch (postErr) {
+      toast.error(
+        `${t('productionRunModal.toast.draftSavedPostFailed', { number })} ${(postErr as { response?: { data?: { error?: string } } }).response?.data?.error ?? ''}`.trim(),
+      );
+    } finally {
+      refreshLists();
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent, postAfterSave = false) => {
     e.preventDefault();
@@ -601,37 +638,22 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
         if (res.data?.draft) draftSaved = res.data;
         else pendingApproval = res.data?.pendingApproval === true;
       }
-      queryClient.invalidateQueries({ queryKey: ['production-runs'] });
-      queryClient.invalidateQueries({ queryKey: ['production-run-detail'] });
-      queryClient.invalidateQueries({ queryKey: ['inventory-items'] });
-      queryClient.invalidateQueries({ queryKey: ['stock-movements'] });
-      queryClient.invalidateQueries({ queryKey: ['approval-requests'] });
-      queryClient.invalidateQueries({ queryKey: ['approval-pending'] });
+      refreshLists();
+      const warnings = [...(draftSaved?.warnings ?? []), ...yieldWarnings];
       if (draftSaved && postAfterSave) {
         const draftId = draft?.id ?? (draftSaved.draft as { id?: string } | undefined)?.id;
         const number = draftSaved.draft?.draftNumber ?? draft?.draftNumber ?? '';
         if (!draftId) {
           toast.warning(t('productionRunModal.toast.postAfterSaveNoId', { number }));
+        } else if (warnings.length > 0) {
+          setPostQuestion({ draftId, number, warnings });
+          return;
         } else {
-          try {
-            const posted = await api.post(`${DRAFTS_ENDPOINT}/${draftId}/post`, undefined, { idempotencyKey: subKey(idempotencyKey, `post:${draftId}`) });
-            queryClient.invalidateQueries({ queryKey: ['approval-requests'] });
-            queryClient.invalidateQueries({ queryKey: ['approval-pending'] });
-            toast.success(
-              posted.data?.pendingApproval
-                ? t('productionRunModal.toast.postedPending', { number })
-                : t('productionRunModal.toast.posted', { number, run: posted.data?.runNumber ?? '' }),
-            );
-          } catch (postErr) {
-            // Draft sudah tersimpan; hanya posting yang gagal. Jangan hilangkan perubahan user.
-            toast.error(
-              `${t('productionRunModal.toast.draftSavedPostFailed', { number })} ${(postErr as { response?: { data?: { error?: string } } }).response?.data?.error ?? ''}`.trim(),
-            );
-          }
+          await postDraft(draftId, number);
         }
       } else if (draftSaved) {
         toast.success(t('productionRunModal.toast.draftSaved', { number: draftSaved.draft?.draftNumber ?? '' }));
-        for (const w of draftSaved.warnings ?? []) toast.warning(w);
+        for (const w of warnings) toast.warning(w);
       } else if (editPending) {
         // The edit is only queued for approval, so no optimistic update.
         toast.success(t('productionRunModal.toast.editPending'));
@@ -696,7 +718,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               </div>
             )}
 
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Field label={t('productionRunModal.date')} required>
                 <DateInput value={date} onChange={setDate} />
               </Field>
@@ -877,6 +899,25 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
             </Button>
           </PinnedFooter>
         </form>
+        <ConfirmDialog
+          open={postQuestion !== null}
+          onOpenChange={(open) => {
+            // Answered or dismissed: the draft is saved in both cases.
+            if (open) return;
+            setPostQuestion(null);
+            onClose();
+          }}
+          title={t('productionRunModal.postQuestion.title')}
+          description={t('productionRunModal.postQuestion.description', { number: postQuestion?.number ?? '' })}
+          confirmLabel={t('productionRunModal.postQuestion.confirm')}
+          cancelLabel={t('productionRunModal.postQuestion.cancel')}
+          confirmDisabled={!questionSettled}
+          onConfirm={() => (postQuestion ? postDraft(postQuestion.draftId, postQuestion.number) : undefined)}
+        >
+          <ul className="min-w-0 space-y-1.5 rounded-md border border-warning/40 bg-warning-subtle p-3 text-sm text-warning-text">
+            {postQuestion?.warnings.map((w) => <li key={w} className="break-words">{w}</li>)}
+          </ul>
+        </ConfirmDialog>
       </DialogContent>
     </Dialog>
   );

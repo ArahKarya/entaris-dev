@@ -15,6 +15,7 @@ import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import { todayLocal } from '@/lib/date';
+import { itemsForLine } from '@/lib/inventoryItemLists';
 import { poNetPrice, sameUnit } from '@/lib/purchaseOrderCalc';
 import { cap } from '@/lib/permissions';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -269,10 +270,11 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
     })) as SelectOption[]),
   ];
 
-  const itemOptions: Array<{ value: string; label: string; meta: { unit: string; avgCost: number; name: string } }> =
-    ((inventoryItems ?? []) as Array<{ id: string; code: string; name: string; unit: string; averageCost?: number | string | null }>).map((i) => ({
+  const itemOptions: Array<{ value: string; label: string; isActive: boolean; meta: { unit: string; avgCost: number; name: string } }> =
+    ((inventoryItems ?? []) as Array<{ id: string; code: string; name: string; unit: string; averageCost?: number | string | null; isActive?: boolean }>).map((i) => ({
       value: i.id,
       label: `${i.code} · ${i.name}`,
+      isActive: i.isActive !== false,
       meta: { unit: i.unit, avgCost: Number(i.averageCost ?? 0), name: i.name },
     }));
 
@@ -502,7 +504,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
                   <label htmlFor={`gr-item-${it.id}`} className={cellLabel}>{t('receiptForm.columns.item')}</label>
                   <OptionPicker
                     id={`gr-item-${it.id}`}
-                    options={itemOptions}
+                    options={itemsForLine(itemOptions, it.inventoryItemId)}
                     value={it.inventoryItemId}
                     onChange={(v) => onItemPick(idx, v)}
                     placeholder={t('receiptForm.itemPlaceholder')}

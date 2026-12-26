@@ -63,8 +63,18 @@ export function ProductionDraftsTab({ canEdit, canManage, onCreate, onEdit, onPo
     [canEdit, canManage, onEdit, onOpenRun],
   );
 
-  const columns = useMemo<ColumnDef<ProductionDraftRow>[]>(
-    () => [
+  const columns = useMemo<ColumnDef<ProductionDraftRow>[]>(() => {
+    const summaryLine = (s: NonNullable<ProductionDraftRow['summary']>) =>
+      t('productionDraftsTab.summaryLine', { input: formatQty(s.inputQty), output: formatQty(s.outputQty) });
+    const statusCell = (d: ProductionDraftRow) => (
+      <div className="flex flex-col items-start gap-1">
+        <StatusBadge status={d.status} docType="production_draft" />
+        {d.status === 'Posted' && d.postedRunNumber && (
+          <span className="num text-xs text-muted-foreground">{d.postedRunNumber}</span>
+        )}
+      </div>
+    );
+    return [
       {
         id: 'draftNumber',
         header: t('productionDraftsTab.columns.draftNumber'),
@@ -74,6 +84,14 @@ export function ProductionDraftsTab({ canEdit, canManage, onCreate, onEdit, onPo
             <div className="flex flex-col items-start gap-0.5">
               <DocumentLink onClick={() => openRow(d)}>{d.draftNumber}</DocumentLink>
               <span className="num text-xs text-muted-foreground md:hidden">{formatDate(d.date)}</span>
+              {/* Phones: what is produced and the status stacked here because their columns are hidden. */}
+              {d.summary && (
+                <span className="max-w-44 text-xs break-words sm:hidden">
+                  <span className="line-clamp-2 font-medium text-foreground">{d.summary.mainOutput ?? '—'}</span>
+                  <span className="num block text-muted-foreground">{summaryLine(d.summary)}</span>
+                </span>
+              )}
+              <div className="sm:hidden">{statusCell(d)}</div>
               {d.lastError && (
                 <span className="flex max-w-56 items-start gap-1 text-xs break-words text-danger-text">
                   <TriangleAlert className="mt-0.5 size-3 shrink-0" aria-hidden />
@@ -101,7 +119,7 @@ export function ProductionDraftsTab({ canEdit, canManage, onCreate, onEdit, onPo
             <div className="space-y-0.5">
               <div className="truncate font-medium text-foreground">{s.mainOutput ?? '—'}</div>
               <div className="num text-muted-foreground">
-                {t('productionDraftsTab.summaryLine', { input: formatQty(s.inputQty), output: formatQty(s.outputQty) })}
+                {summaryLine(s)}
               </div>
             </div>
           );
@@ -116,17 +134,8 @@ export function ProductionDraftsTab({ canEdit, canManage, onCreate, onEdit, onPo
       {
         id: 'status',
         header: t('productionDraftsTab.columns.status'),
-        cell: ({ row }) => {
-          const d = row.original;
-          return (
-            <div className="flex flex-col items-start gap-1">
-              <StatusBadge status={d.status} docType="production_draft" />
-              {d.status === 'Posted' && d.postedRunNumber && (
-                <span className="num text-xs text-muted-foreground">{d.postedRunNumber}</span>
-              )}
-            </div>
-          );
-        },
+        meta: { hideBelow: 'sm' },
+        cell: ({ row }) => statusCell(row.original),
       },
       {
         id: 'actions',
@@ -168,9 +177,8 @@ export function ProductionDraftsTab({ canEdit, canManage, onCreate, onEdit, onPo
           );
         },
       },
-    ],
-    [canEdit, canManage, openRow, onEdit, onPost, onDelete, onOpenRun, t],
-  );
+    ];
+  }, [canEdit, canManage, openRow, onEdit, onPost, onDelete, onOpenRun, t]);
 
   return (
     <div className="space-y-3">

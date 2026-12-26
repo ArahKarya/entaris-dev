@@ -17,6 +17,8 @@ vi.mock('../lib/permissions', async (orig) => ({
   cap: (name: string) => perms.caps.includes(name),
 }));
 
+vi.mock('@/hooks/useSettled', () => ({ useSettled: () => true }));
+
 import { ProductionRunModal } from './ProductionRunModal';
 
 const items = [
@@ -41,8 +43,9 @@ beforeEach(() => {
   get.mockResolvedValue({ data: [] });
 });
 
-function renderModal(onClose = vi.fn()) {
+function renderModal(onClose = vi.fn(), over: Record<string, unknown> = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidate = vi.spyOn(qc, 'invalidateQueries');
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
@@ -50,13 +53,13 @@ function renderModal(onClose = vi.fn()) {
           isOpen
           onClose={onClose}
           items={items as never}
-          prefillPayload={payload}
+          prefillPayload={{ ...payload, ...over }}
           draft={{ id: 'd1', draftNumber: 'DPR-1' }}
         />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return onClose;
+  return Object.assign(onClose, { invalidate });
 }
 
 describe('ProductionRunModal: Simpan & Posting', () => {
@@ -107,6 +110,78 @@ describe('ProductionRunModal: Simpan & Posting', () => {
     validity.mockRestore();
     fireEvent.click(save);
     await waitFor(() => expect(put).toHaveBeenCalledOnce());
+  });
+});
+
+describe('ProductionRunModal: the draft list after posting (21)', () => {
+  it.each([
+    ['sent', () => post.mockResolvedValue({ data: { pendingApproval: true } })],
+    ['refused', () => post.mockRejectedValue({ response: { data: { error: 'Stok tidak cukup.' } } })],
+  ])('is read again when the post is %s, so the row does not offer Posting any more', async (_name, answer) => {
+    put.mockResolvedValue({ data: { draft: { id: 'd1', draftNumber: 'DPR-1' } } });
+    answer();
+    const onClose = renderModal();
+    fireEvent.click(await screen.findByRole('button', { name: 'Simpan & Posting' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const calls = onClose.invalidate.mock.calls.map(([f], i) => ({ key: f?.queryKey?.[0], order: onClose.invalidate.mock.invocationCallOrder[i] }));
+    expect(Math.max(...calls.filter((c) => c.key === 'production-runs').map((c) => c.order))).toBeGreaterThan(post.mock.invocationCallOrder[0]);
+  });
+});
+
+describe('ProductionRunModal: warnings before posting (79)', () => {
+  const shortage = "Stok 'GKP' di gudang Utama saat ini 1.000 Kg, dibutuhkan 99.999 Kg. Dicek ulang saat posting.";
+  const saveAndPost = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Simpan & Posting' }));
+    return screen.findByRole('alertdialog');
+  };
+
+  it('a shortage is shown before the draft is posted, and posting needs a second yes', async () => {
+    put.mockResolvedValue({ data: { draft: { id: 'd1', draftNumber: 'DPR-1' }, warnings: [shortage] } });
+    post.mockResolvedValue({ data: { pendingApproval: true } });
+    const onClose = renderModal();
+    const dialog = await saveAndPost();
+    expect(dialog).toHaveTextContent(shortage);
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tetap posting' }));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('stopping there keeps the saved draft and posts nothing', async () => {
+    put.mockResolvedValue({ data: { draft: { id: 'd1', draftNumber: 'DPR-1' }, warnings: [shortage] } });
+    const onClose = renderModal();
+    const dialog = await saveAndPost();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan sebagai draft saja' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('more main output than input is a warning too, on saving a draft as well', async () => {
+    put.mockResolvedValue({ data: { draft: { id: 'd1', draftNumber: 'DPR-1' }, warnings: [] } });
+    renderModal(vi.fn(), { outputs: [{ itemId: 'i2', quantity: 600, isByProduct: false }] });
+    const text = 'Hasil utama 600 kg lebih banyak dari bahan 100 kg. Periksa lagi jumlahnya.';
+    expect(await saveAndPost()).toHaveTextContent(text);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['equal weights (100.1 + 200.2 against 300.3) post without a question', 300.3, false],
+    ['one gram more is still a warning', 300.301, true],
+  ])('%s', async (_name, quantity, warned) => {
+    put.mockResolvedValue({ data: { draft: { id: 'd1', draftNumber: 'DPR-1' }, warnings: [] } });
+    post.mockResolvedValue({ data: { pendingApproval: true } });
+    renderModal(vi.fn(), {
+      inputs: [{ itemId: 'i1', quantity: 100.1 }, { itemId: 'i1', quantity: 200.2 }],
+      outputs: [{ itemId: 'i2', quantity, isByProduct: false }],
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Simpan & Posting' }));
+    if (warned) {
+      expect(await screen.findByRole('alertdialog')).toHaveTextContent('Hasil utama 300,301 kg lebih banyak dari bahan 300,3 kg.');
+      expect(post).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(post).toHaveBeenCalledOnce());
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    }
   });
 });
 

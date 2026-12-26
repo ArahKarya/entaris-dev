@@ -387,9 +387,9 @@
   },
   "productionRunModal": {
     "batchLoadFailed": "Gagal mengambil daftar batch.",
-    "batchShortfall": "{{qty}} melebihi total batch tersedia. Baris sisa memakai biaya rata-rata (WAC).",
-    "batchSplit_one": "Dibagi ke {{count}} batch (FIFO).",
-    "batchSplit_other": "Dibagi ke {{count}} batch (FIFO).",
+    "batchShortfall": "{{qty}} melebihi total batch tersedia. Baris sisa memakai harga rata-rata.",
+    "batchSplit_one": "Dibagi ke {{count}} batch, mulai dari yang tertua.",
+    "batchSplit_other": "Dibagi ke {{count}} batch, mulai dari yang tertua.",
     "cancel": "Batal",
     "date": "Tanggal",
     "descriptionDraft": "Isi bahan input, hasil output, biaya, dan data OEE. Disimpan sebagai draft. Stok, jurnal, dan HPP baru terbentuk setelah draft diposting.",
@@ -439,7 +439,14 @@
     },
     "warehouse": "Gudang",
     "warehousePlaceholder": "Pilih gudang produksi…",
-    "saveAndPost": "Simpan & Posting"
+    "saveAndPost": "Simpan & Posting",
+    "outputAboveInput": "Hasil utama {{output}} kg lebih banyak dari bahan {{input}} kg. Periksa lagi jumlahnya.",
+    "postQuestion": {
+      "title": "Tetap posting?",
+      "description": "Draft {{number}} sudah tersimpan, tetapi ada yang perlu diperiksa.",
+      "confirm": "Tetap posting",
+      "cancel": "Simpan sebagai draft saja"
+    }
   },
   "productionRunsTab": {
     "actions": {
@@ -545,13 +552,11 @@
     "byProduct": "Produk Samping",
     "byProductBadge": "Samping",
     "emptyHppPlaceholder": "kosongkan = ikut HPP loaded",
-    "hppPerKg": "HPP/kg (Rp)",
     "inputItemLabel": "Item input {{n}}",
     "inputsHeading": "Bahan Input",
     "notMassBadge": "Bukan satuan massa",
     "notMassHint": "Satuan item ini bukan kg, ton, atau kuintal, jadi barisnya tidak masuk basis biaya per kg dan rendemen.",
-    "nrvPerKg": "NRV/kg (Rp)",
-    "nrvPlaceholder": "Nilai NRV per kg",
+    "nrvPlaceholder": "Nilai NRV per {{unit}}",
     "outputItemLabel": "Item output {{n}}",
     "outputsHeading": "Hasil Output",
     "removeInput": "Hapus input {{n}}",
@@ -560,9 +565,12 @@
     "sourceBatch": "Batch sumber",
     "sourceBatchLabel": "Batch sumber input {{n}}",
     "splitBatch": "Bagi Batch",
-    "splitBatchTitle": "Pecah otomatis jadi beberapa baris sesuai batch tersedia (FIFO, tertua dulu)",
+    "splitBatchTitle": "Pecah otomatis jadi beberapa baris sesuai batch tersedia, mulai dari yang tertua",
     "warehouseStock": "Stok gudang: {{qty}} {{unit}}",
-    "item": "Item"
+    "item": "Item",
+    "hppPerUnit": "HPP/{{unit}} (Rp)",
+    "nrvPerUnit": "NRV/{{unit}} (Rp)",
+    "nrv": "NRV"
   },
   "runOeeSection": {
     "addDowntime": "Tambah Downtime",

@@ -19,6 +19,7 @@ import { formatRupiah, LOCALE } from '@/lib/format';
 import { computePoTotals, PAYMENT_TERM_PRESETS, poDueDate } from '@/lib/purchaseOrderCalc';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { todayLocal } from '@/lib/date';
+import { itemsForLine } from '@/lib/inventoryItemLists';
 import { cn } from '@/lib/utils';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
@@ -169,14 +170,15 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
 
   const partyPicker = usePartyPicker({ type: 'Supplier', selectedId: partyId || null, known: source?.supplier });
   const warehouseOptions: SelectOption[] = (warehouses ?? []).map((w) => ({ value: w.id, label: `${w.code} · ${w.name}` }));
-  const itemOptions = (inventoryItems ?? []).map((i: any) => ({
+  const itemOptions: Array<{ value: string; label: string; isActive: boolean; meta: { unit: string; name: string } }> = (inventoryItems ?? []).map((i: any) => ({
     value: i.id,
     label: `${i.code} · ${i.name}`,
+    isActive: i.isActive !== false,
     meta: { unit: i.unit, name: i.name },
   }));
 
   const onItemPick = (idx: number, invId: string) => {
-    const meta = itemOptions.find((o: any) => o.value === invId)?.meta;
+    const meta = itemOptions.find((o) => o.value === invId)?.meta;
     setItems((prev) =>
       prev.map((it, i) =>
         i === idx
@@ -490,7 +492,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
                         <div className="w-52">
                           <OptionPicker
                             aria-label={t('poForm.row.inventoryItem', { n })}
-                            options={itemOptions}
+                            options={itemsForLine(itemOptions, it.inventoryItemId)}
                             value={it.inventoryItemId}
                             onChange={(v) => onItemPick(idx, v)}
                             placeholder={t('poForm.itemPlaceholder')}

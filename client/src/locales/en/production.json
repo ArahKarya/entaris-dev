@@ -387,9 +387,9 @@
   },
   "productionRunModal": {
     "batchLoadFailed": "Could not load the batch list.",
-    "batchShortfall": "{{qty}} exceeds the total available batches. The remaining row uses the weighted average cost (WAC).",
-    "batchSplit_one": "Split into {{count}} batch (FIFO).",
-    "batchSplit_other": "Split into {{count}} batches (FIFO).",
+    "batchShortfall": "{{qty}} exceeds the total available batches. The remaining row uses the average cost.",
+    "batchSplit_one": "Split into {{count}} batch, oldest first.",
+    "batchSplit_other": "Split into {{count}} batches, oldest first.",
     "cancel": "Cancel",
     "date": "Date",
     "descriptionDraft": "Enter input materials, output, costs, and OEE data. Saved as a draft. Stock, journals, and COGS are created only after the draft is posted.",
@@ -439,7 +439,14 @@
     },
     "warehouse": "Warehouse",
     "warehousePlaceholder": "Select production warehouse…",
-    "saveAndPost": "Save & post"
+    "saveAndPost": "Save & post",
+    "outputAboveInput": "The main output of {{output}} kg is more than the {{input}} kg of input. Check the quantities again.",
+    "postQuestion": {
+      "title": "Post anyway?",
+      "description": "Draft {{number}} is saved, but something needs checking.",
+      "confirm": "Post anyway",
+      "cancel": "Keep as draft"
+    }
   },
   "productionRunsTab": {
     "actions": {
@@ -545,13 +552,11 @@
     "byProduct": "By-product",
     "byProductBadge": "By-product",
     "emptyHppPlaceholder": "leave empty = use loaded COGS",
-    "hppPerKg": "COGS/kg (Rp)",
     "inputItemLabel": "Input item {{n}}",
     "inputsHeading": "Input materials",
     "notMassBadge": "Not a mass unit",
     "notMassHint": "This item's unit is not kg, ton or kuintal, so the line is left out of the per-kg cost basis and the yield.",
-    "nrvPerKg": "NRV/kg (Rp)",
-    "nrvPlaceholder": "NRV per kg",
+    "nrvPlaceholder": "NRV per {{unit}}",
     "outputItemLabel": "Output item {{n}}",
     "outputsHeading": "Output",
     "removeInput": "Remove input {{n}}",
@@ -560,9 +565,12 @@
     "sourceBatch": "Source batch",
     "sourceBatchLabel": "Source batch for input {{n}}",
     "splitBatch": "Split by batch",
-    "splitBatchTitle": "Split automatically into rows by available batch (FIFO, oldest first)",
+    "splitBatchTitle": "Split automatically into rows by available batch, oldest first",
     "warehouseStock": "Warehouse stock: {{qty}} {{unit}}",
-    "item": "Item"
+    "item": "Item",
+    "hppPerUnit": "COGS/{{unit}} (Rp)",
+    "nrvPerUnit": "NRV/{{unit}} (Rp)",
+    "nrv": "NRV"
   },
   "runOeeSection": {
     "addDowntime": "Add downtime",

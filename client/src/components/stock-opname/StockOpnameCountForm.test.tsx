@@ -7,6 +7,9 @@ vi.mock('@/lib/api', () => ({ default: { get, post } }));
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: toastError, info: vi.fn() } }));
 
+// The pause before the confirm button works has its own test (OpnamePostDialog.test.tsx).
+vi.mock('@/hooks/useSettled', () => ({ useSettled: () => true }));
+
 import { StockOpnameCountForm } from './StockOpnameCountForm';
 
 const GKP = { itemId: 'item-gkp', code: 'GKP', name: 'Gabah Kering Panen', unit: 'Kg', systemStock: 10000 };
@@ -49,6 +52,11 @@ function renderForm(onSuccess = vi.fn(), onDraft = vi.fn()) {
 
 const countInput = (name: string) => screen.findByLabelText(`Stok aktual ${name}`);
 const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Simpan & Proses' }));
+/** Submits and answers the question the form asks before it posts. */
+const submitAndConfirm = async () => {
+  submit();
+  fireEvent.click(await screen.findByRole('button', { name: 'Ya, posting' }));
+};
 const rowOf = (name: string) => screen.getByText(name).closest('tr')!;
 
 describe('StockOpnameCountForm: stock as of the count date (E3-R11)', () => {
@@ -73,7 +81,7 @@ describe('StockOpnameCountForm: stock as of the count date (E3-R11)', () => {
   it('sends only the lines the user filled in, each with the system stock the form showed', async () => {
     const { onSuccess } = renderForm();
     fireEvent.change(await countInput(GKP.name), { target: { value: '9990' } });
-    submit();
+    await submitAndConfirm();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     const [url, body] = post.mock.calls[0];
     expect(url).toBe('/stock-opname');
@@ -102,7 +110,7 @@ describe('StockOpnameCountForm: stock as of the count date (E3-R11)', () => {
     expect(post).not.toHaveBeenCalled();
     // The row now shows the reloaded system stock; the next submit sends it as the expected stock.
     expect(within(rowOf(GKP.name)).getByText('8.000')).toBeInTheDocument();
-    submit();
+    await submitAndConfirm();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0][1].items).toEqual([{ itemId: GKP.itemId, actualStock: 9990, expectedSystemStock: 8000 }]);
   });
@@ -122,7 +130,7 @@ describe('StockOpnameCountForm: stock as of the count date (E3-R11)', () => {
     stockAnswers = [[GKP, BRS], [GKP, BRS], [{ ...GKP, systemStock: 8000 }, BRS]];
     const { onSuccess } = renderForm();
     fireEvent.change(await countInput(GKP.name), { target: { value: '9990' } });
-    submit();
+    await submitAndConfirm();
     expect(await screen.findByText('Stok sistem berubah dari 10.000 ke 8.000. Periksa lagi hitungannya.')).toBeInTheDocument();
     expect(toastError).toHaveBeenCalledWith(expect.stringContaining('1 item berubah'));
     await waitFor(() => expect(within(rowOf(GKP.name)).getByText('8.000')).toBeInTheDocument());
@@ -137,7 +145,7 @@ describe('StockOpnameCountForm: stock as of the count date (E3-R11)', () => {
     post.mockRejectedValueOnce({ response: { status: 409, data: { error: 'Ada opname lebih baru.', code: 'OPNAME_LATER_COUNT_EXISTS' } } });
     renderForm();
     fireEvent.change(await countInput(BRS.name), { target: { value: '0' } });
-    submit();
+    await submitAndConfirm();
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('Ada opname lebih baru.'));
     expect(post.mock.calls[0][1].items).toEqual([{ itemId: BRS.itemId, actualStock: 0, expectedSystemStock: 500 }]);
   });
@@ -164,6 +172,37 @@ describe('StockOpnameCountForm: stock as of the count date (E3-R11)', () => {
     expect(await screen.findByText(/masih punya draf terbuka \(DSO-1\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Buka draf' }));
     expect(onDraft).toHaveBeenCalledWith('draft-1');
+  });
+});
+
+describe('StockOpnameCountForm: the question before posting (63)', () => {
+  const typo = async () => {
+    const done = renderForm();
+    fireEvent.change(await countInput(GKP.name), { target: { value: '3' } });
+    fireEvent.change(await countInput(BRS.name), { target: { value: '510' } });
+    submit();
+    return { ...done, dialog: await screen.findByRole('alertdialog') };
+  };
+
+  it('shows what goes up and down, marks the large difference, and posts nothing yet', async () => {
+    const { dialog } = await typo();
+    expect(dialog).toHaveTextContent('2 baris dihitung: 1 lebih, 1 kurang, 0 sesuai.');
+    const [first, second] = within(dialog).getAllByRole('listitem');
+    expect(first).toHaveTextContent('Gabah Kering Panen');
+    expect(first).toHaveTextContent('10.000 → 3 Kg');
+    expect(first).toHaveTextContent('-9.997 Kg');
+    expect(first).toHaveTextContent('Selisih besar');
+    expect(second).toHaveTextContent('+10 Kg');
+    expect(second).not.toHaveTextContent('Selisih besar');
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('back to the count: nothing is posted and the counts are still there', async () => {
+    const { dialog } = await typo();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Periksa lagi' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(post).not.toHaveBeenCalled();
+    expect(await countInput(GKP.name)).toHaveValue('3');
   });
 });
 
@@ -194,7 +233,7 @@ describe('StockOpnameCountForm: a count that cannot be read (2)', () => {
     expect(await countInput(GKP.name)).toHaveValue('1.190');
     search('Bera');
     expect(screen.queryByLabelText(`Stok aktual ${GKP.name}`)).not.toBeInTheDocument();
-    submit();
+    await submitAndConfirm();
     await waitFor(() => expect(post.mock.calls[0]?.[1].items).toEqual([{ itemId: GKP.itemId, actualStock: 1190, expectedSystemStock: 10000 }]));
   });
 

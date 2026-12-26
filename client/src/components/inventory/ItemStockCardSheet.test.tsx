@@ -56,8 +56,20 @@ describe('ItemStockCardSheet', () => {
     expect(url).toBe('/inventory/items/i1/stock-card');
     expect(opts.params).toEqual(defaultStockCardRange());
     const row = screen.getByText('SM-2').closest('tr')!;
-    expect(within(row).getByText(/2\.400\.000\.000|2,400,000,000/)).toBeTruthy();
-    expect(within(row).getByText(/200\.000|200,000/)).toBeTruthy();
+    expect(within(row).getAllByText(/2\.400\.000\.000|2,400,000,000/)).toBeTruthy();
+    expect(within(row).getAllByText(/200\.000|200,000/)).toBeTruthy();
+  });
+
+  it('on a phone each movement still says how much, its value and the balances after it (37)', async () => {
+    get.mockImplementation((url: string) => Promise.resolve({ data: String(url).includes('/stock-card') ? card() : { data: [] } }));
+    renderSheet();
+    const row = (await screen.findByText('SM-2')).closest('tr')!;
+    const phone = within(row).getAllByRole('cell').filter((c) => !/(^| )hidden( |$)/.test(c.className));
+    expect(phone).toHaveLength(2);
+    expect(phone[1]).toHaveTextContent('+100.000 kg');
+    expect(phone[1]).toHaveTextContent('1.400.000.000');
+    expect(phone[1]).toHaveTextContent('Saldo 200.000 kg');
+    expect(phone[1]).toHaveTextContent('2.400.000.000');
   });
 
   it('shows no value balance before the opening value and says from when values exist', async () => {

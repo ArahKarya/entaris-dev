@@ -103,7 +103,7 @@ export function RunOeeSection(p: RunOeeSectionProps) {
       </h3>
       {p.open && (
         <div ref={panel} id="run-oee-panel" className="space-y-4 p-4">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label={t('runOeeSection.shiftStart')}>
               <Input type="datetime-local" value={p.plannedStart} onChange={(e) => p.onPlannedStart(e.target.value)} />
             </Field>
@@ -118,7 +118,7 @@ export function RunOeeSection(p: RunOeeSectionProps) {
             </Field>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Field label={t('runOeeSection.shift')}>
               {(control) => (
                 <Select value={p.shift || NONE} onValueChange={(v) => p.onShift(v === NONE ? '' : v)}>
@@ -179,7 +179,7 @@ export function RunOeeSection(p: RunOeeSectionProps) {
                           <Trash2 aria-hidden />
                         </Button>
                       </div>
-                      <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <Field label={t('runOeeSection.machineStart')}>
                           <Input type="datetime-local" value={m.startAt} onChange={(e) => p.onUpdateMachine(idx, { startAt: e.target.value })} />
                         </Field>
@@ -223,7 +223,7 @@ export function RunOeeSection(p: RunOeeSectionProps) {
             ) : (
               <ul className="space-y-2">
                 {p.downtimes.map((d, idx) => (
-                  <li key={p.downtimeKey(idx)} className={`${rowClass} grid gap-2 sm:grid-cols-2`}>
+                  <li key={p.downtimeKey(idx)} className={`${rowClass} grid grid-cols-1 gap-2 sm:grid-cols-2`}>
                     <Select value={d.machineId || NONE} onValueChange={(v) => p.onUpdateDowntime(idx, { machineId: v === NONE ? '' : v })}>
                       <SelectTrigger aria-label={t('runOeeSection.downtimeMachineAria', { n: idx + 1 })}>
                         <SelectValue />

@@ -71,6 +71,22 @@ export function summarizeCounts(rows: SystemStockRow[], counts: Record<string, s
   return { counted: diffs.length, surplus: diffs.filter((d) => d > 0).length, deficit: diffs.filter((d) => d < 0).length };
 }
 
+/** From this share of the system stock a difference is pointed out: more likely a typing error than a loss. */
+export const LARGE_DIFFERENCE_SHARE = 0.5;
+
+/** Every counted line that differs from the system stock, the largest share of its stock first. */
+export function countDifferences(rows: SystemStockRow[], counts: Record<string, string>) {
+  return rows
+    .flatMap((row) => {
+      const actualStock = parseCount(counts[row.itemId]);
+      const difference = actualStock === null ? 0 : actualStock - row.systemStock;
+      if (actualStock === null || difference === 0) return [];
+      const share = row.systemStock === 0 ? Infinity : Math.abs(difference / row.systemStock);
+      return [{ ...row, actualStock, difference, share, large: share >= LARGE_DIFFERENCE_SHARE }];
+    })
+    .sort((a, b) => (a.share === b.share ? Math.abs(b.difference) - Math.abs(a.difference) : b.share - a.share));
+}
+
 /**
  * Lines of a new draft. A line whose stock moved while the form was open keeps the stock it was counted
  * against, so the draft still marks it.

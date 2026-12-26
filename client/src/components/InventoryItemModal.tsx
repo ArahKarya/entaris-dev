@@ -11,6 +11,7 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Field } from '@/components/shared';
+import { refreshItemLists } from '@/lib/inventoryItemLists';
 import {
   FormError,
   PinnedBody,
@@ -85,7 +86,7 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
         ? api.put(`/inventory/items/${editItem.id}`, data)
         : api.post('/inventory/items', data, { idempotencyKey }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['inventory-items'] });
+      void refreshItemLists(queryClient);
       toast.success(t('inventoryItemModal.toast.saved'));
       onClose();
     },
@@ -127,7 +128,7 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
             <DialogTitle>{editItem ? t('inventoryItemModal.titleEdit') : t('inventoryItemModal.titleCreate')}</DialogTitle>
             <DialogDescription>{t('inventoryItemModal.description')}</DialogDescription>
           </PinnedHeader>
-          <PinnedBody className="grid gap-4">
+          <PinnedBody className="grid grid-cols-1 gap-4">
             <Field label={t('inventoryItemModal.fields.code')} required error={required(form.code)}>
               <Input
                 value={form.code}
@@ -142,7 +143,7 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
                 placeholder={t('inventoryItemModal.placeholders.name')}
               />
             </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label={t('inventoryItemModal.fields.unit')} required error={required(form.unit)}>
                 <Input
                   value={form.unit}

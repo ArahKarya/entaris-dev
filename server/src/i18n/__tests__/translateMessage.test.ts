@@ -24,6 +24,12 @@ describe('translateMessage', () => {
     ).toBe("Not enough stock of 'Beras' in warehouse Utama. Available: 5 kg, required: 10 kg.");
   });
 
+  it('the stock warning of a production draft reads in English (79)', () => {
+    expect(
+      translateMessage("Stok 'Beras' di gudang Utama saat ini 5 kg, dibutuhkan 10 kg. Dicek ulang saat posting.", 'en'),
+    ).toBe("Stock of 'Beras' in warehouse Utama is now 5 kg, needed 10 kg. Checked again when posting.");
+  });
+
   it('allows empty dynamic parts', () => {
     expect(translateMessage('PO-1 ditolak.', 'en')).toBe('PO-1 rejected.');
   });

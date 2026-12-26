@@ -1,13 +1,13 @@
 {
   "batchSelect": {
     "loading": "Memuat batch…",
-    "none": "Tidak ada batch tersedia untuk item ini di gudang terpilih. Sistem akan pakai WAC saat submit.",
-    "option": "{{date}} · {{qty}} Kg tersedia (@ Rp {{cost}}/Kg) · {{ref}}",
+    "none": "Tidak ada batch tersedia untuk item ini di gudang terpilih. Biayanya memakai harga rata-rata.",
+    "option": "{{date}} · {{qty}} {{unit}} tersedia (Rp {{cost}} per {{unit}}) · {{ref}}",
     "pickFirst": "Pilih item & gudang dulu untuk lihat batch.",
     "refreshing": "memuat ulang…",
-    "summary_one": "{{count}} batch · total {{total}} Kg tersedia (FIFO sudah serap outbound legacy)",
-    "summary_other": "{{count}} batch · total {{total}} Kg tersedia (FIFO sudah serap outbound legacy)",
-    "useWac": "Pakai WAC (tidak pilih batch)"
+    "summary_one": "{{count}} batch, total {{total}} {{unit}} tersedia",
+    "summary_other": "{{count}} batch, total {{total}} {{unit}} tersedia",
+    "useWac": "Tidak pilih batch (harga rata-rata)"
   },
   "filters": {
     "allItems": "Semua item",
@@ -62,7 +62,9 @@
       "delete": "Hapus item",
       "edit": "Edit item",
       "history": "Riwayat gerakan",
-      "stockCard": "Kartu stok bernilai"
+      "stockCard": "Kartu stok bernilai",
+      "deactivate": "Nonaktifkan item",
+      "activate": "Aktifkan item"
     },
     "active": "Aktif",
     "activeAndInactive": "Aktif & nonaktif",
@@ -108,7 +110,17 @@
     "searchLabel": "Cari item",
     "searchPlaceholder": "Cari kode atau nama item",
     "stockStatusFilter": "Status stok",
-    "tableLabel": "Daftar item persediaan"
+    "tableLabel": "Daftar item persediaan",
+    "deactivate": {
+      "title": "Nonaktifkan {{name}}?",
+      "description": "Item tidak bisa dipakai lagi di dokumen baru. Riwayatnya tetap ada, dan item bisa diaktifkan lagi.",
+      "confirm": "Ya, nonaktifkan"
+    },
+    "toast": {
+      "activated": "{{name}} aktif lagi.",
+      "deactivated": "{{name}} dinonaktifkan.",
+      "activeFailed": "Gagal mengubah status item."
+    }
   },
   "inventoryPage": {
     "actions": {
@@ -412,7 +424,9 @@
     "other": "Lainnya",
     "rawMaterial": "Bahan Baku",
     "semiFinished": "Barang Setengah Jadi",
-    "supplies": "Perlengkapan"
+    "supplies": "Perlengkapan",
+    "tradingGoods": "Barang Dagang",
+    "packaging": "Kemasan"
   },
   "stockMovementModal": {
     "actions": {
@@ -709,7 +723,7 @@
       "qtyWithUnit": "Qty ({{unit}})",
       "removeRow": "Hapus baris {{n}}",
       "split": "Bagi Batch",
-      "splitHint": "Pecah otomatis jadi beberapa baris sesuai batch tersedia (FIFO, tertua dulu)",
+      "splitHint": "Pecah otomatis jadi beberapa baris sesuai batch tersedia, mulai dari yang tertua",
       "title": "Item",
       "item": "Item"
     },
@@ -729,9 +743,9 @@
       "batchesFailed": "Gagal mengambil daftar batch.",
       "created": "Transfer dibuat. Stok sudah pindah, SJG siap dicetak.",
       "noBatches": "Tidak ada batch tersedia untuk item ini di gudang asal.",
-      "shortfall": "{{qty}} melebihi total batch tersedia. Baris sisa memakai biaya rata-rata (WAC).",
-      "split_one": "Dibagi ke {{count}} batch (FIFO).",
-      "split_other": "Dibagi ke {{count}} batch (FIFO)."
+      "shortfall": "{{qty}} melebihi total batch tersedia. Baris sisa memakai harga rata-rata.",
+      "split_one": "Dibagi ke {{count}} batch, mulai dari yang tertua.",
+      "split_other": "Dibagi ke {{count}} batch, mulai dari yang tertua."
     }
   },
   "stockTransfers": {
@@ -977,8 +991,10 @@
       "qty": "Kuantitas",
       "value": "Nilai",
       "balanceQty": "Saldo ({{unit}})",
-      "balanceValue": "Saldo nilai"
-    }
+      "balanceValue": "Saldo nilai",
+      "phone": "Jumlah dan saldo"
+    },
+    "balance": "Saldo {{qty}} {{unit}}"
   },
   "opnameDraft": {
     "title": "Draf Opname {{number}}",
@@ -1054,5 +1070,15 @@
       "title": "Buang draf {{number}}?",
       "message": "Draf tidak bisa diposting lagi. Hitungannya tetap tersimpan dan draf bisa dibuka lagi dari daftar dengan status Dibuang."
     }
+  },
+  "opnamePostDialog": {
+    "title": "Posting stok opname ini?",
+    "description": "Stok dan jurnal langsung berubah mengikuti hitungan ini.",
+    "summary_one": "{{count}} baris dihitung: {{surplus}} lebih, {{deficit}} kurang, {{equal}} sesuai.",
+    "summary_other": "{{count}} baris dihitung: {{surplus}} lebih, {{deficit}} kurang, {{equal}} sesuai.",
+    "listLabel": "Selisih per item",
+    "large": "Selisih besar, periksa lagi",
+    "confirm": "Ya, posting",
+    "cancel": "Periksa lagi"
   }
 }

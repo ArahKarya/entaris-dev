@@ -28,6 +28,25 @@ const errorMessage = (e: unknown, fallback: string) =>
 const money = (v: number | null) => (v === null ? '—' : formatRupiah(v, { symbol: false }));
 const signedQty = (v: number) => (v > 0 ? `+${formatQty(v)}` : v < 0 ? `−${formatQty(-v)}` : '—');
 
+/** Columns of the full table; a phone shows the movement and one column with every figure. */
+const wide = 'hidden sm:table-cell';
+
+function BalanceRow({ label, balance, unit, strong = false }: { label: string; balance: StockCardResponse['opening']; unit: string; strong?: boolean }) {
+  const figure = cn(wide, 'num text-right', strong && 'font-medium');
+  return (
+    <TableRow className="bg-muted/50">
+      <TableCell className="font-medium sm:hidden">{label}</TableCell>
+      <TableCell colSpan={4} className={cn(wide, 'font-medium')}>{label}</TableCell>
+      <TableCell className={figure}>{formatQty(balance.qty)}</TableCell>
+      <TableCell className={figure}>{money(balance.value)}</TableCell>
+      <TableCell className="num whitespace-nowrap text-right sm:hidden">
+        <div className="font-medium">{formatQty(balance.qty)} {unit}</div>
+        {balance.value !== null && <div className="text-xs text-muted-foreground">{formatRupiah(balance.value)}</div>}
+      </TableCell>
+    </TableRow>
+  );
+}
+
 export function ItemStockCardSheet({ item, onClose }: ItemStockCardSheetProps) {
   const { t } = useTranslation('inventory');
   const [range, setRange] = useState(defaultStockCardRange);
@@ -87,47 +106,48 @@ export function ItemStockCardSheet({ item, onClose }: ItemStockCardSheetProps) {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>{t('stockCardSheet.columns.date')}</TableHead>
+                        <TableHead className={wide}>{t('stockCardSheet.columns.date')}</TableHead>
                         <TableHead>{t('stockCardSheet.columns.movement')}</TableHead>
-                        <TableHead className="text-right">{t('stockCardSheet.columns.qty')}</TableHead>
-                        <TableHead className="text-right">{t('stockCardSheet.columns.value')}</TableHead>
-                        <TableHead className="text-right">{t('stockCardSheet.columns.balanceQty', { unit: item.unit })}</TableHead>
-                        <TableHead className="text-right">{t('stockCardSheet.columns.balanceValue')}</TableHead>
+                        <TableHead className={cn(wide, 'text-right')}>{t('stockCardSheet.columns.qty')}</TableHead>
+                        <TableHead className={cn(wide, 'text-right')}>{t('stockCardSheet.columns.value')}</TableHead>
+                        <TableHead className={cn(wide, 'text-right')}>{t('stockCardSheet.columns.balanceQty', { unit: item.unit })}</TableHead>
+                        <TableHead className={cn(wide, 'text-right')}>{t('stockCardSheet.columns.balanceValue')}</TableHead>
+                        <TableHead className="text-right sm:hidden">{t('stockCardSheet.columns.phone')}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      <TableRow className="bg-muted/50">
-                        <TableCell colSpan={4} className="font-medium">{t('stockCardSheet.opening')}</TableCell>
-                        <TableCell className="num text-right">{formatQty(card.opening.qty)}</TableCell>
-                        <TableCell className="num text-right">{money(card.opening.value)}</TableCell>
-                      </TableRow>
+                      <BalanceRow label={t('stockCardSheet.opening')} balance={card.opening} unit={item.unit} />
                       {card.rows.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={6} className="text-center text-sm text-muted-foreground">{t('stockCardSheet.empty')}</TableCell>
+                          <TableCell className="text-center text-sm text-muted-foreground" colSpan={6}>{t('stockCardSheet.empty')}</TableCell>
                         </TableRow>
                       )}
                       {card.rows.map((r) => (
                         <TableRow key={r.id}>
-                          <TableCell className="whitespace-nowrap">{formatDate(r.date)}</TableCell>
-                          <TableCell className="min-w-[12rem]">
-                            <div className="num font-mono text-xs">{r.movementNumber}</div>
+                          <TableCell className={cn(wide, 'whitespace-nowrap')}>{formatDate(r.date)}</TableCell>
+                          <TableCell className="align-top sm:min-w-[12rem] sm:align-middle">
+                            <div className="num text-xs text-muted-foreground sm:hidden">{formatDate(r.date)}</div>
+                            <div className="num break-words font-mono text-xs">{r.movementNumber}</div>
                             <div className="text-xs text-muted-foreground">
                               {movementTypeLabel(r.movementType)}
                               {r.referenceNumber ? ` · ${referenceTypeLabel(r.referenceType)} ${r.referenceNumber}` : ''}
                               {r.warehouse && !card.warehouseId ? ` · ${r.warehouse.name}` : ''}
                             </div>
                           </TableCell>
-                          <TableCell className={cn('num text-right', r.qty < 0 && 'text-danger-text')}>{signedQty(r.qty)}</TableCell>
-                          <TableCell className="num text-right">{r.valueDelta !== 0 ? money(r.valueDelta) : '—'}</TableCell>
-                          <TableCell className="num text-right">{formatQty(r.balanceQty)}</TableCell>
-                          <TableCell className="num text-right">{money(r.balanceValue)}</TableCell>
+                          <TableCell className={cn(wide, 'num text-right', r.qty < 0 && 'text-danger-text')}>{signedQty(r.qty)}</TableCell>
+                          <TableCell className={cn(wide, 'num text-right')}>{r.valueDelta !== 0 ? money(r.valueDelta) : '—'}</TableCell>
+                          <TableCell className={cn(wide, 'num text-right')}>{formatQty(r.balanceQty)}</TableCell>
+                          <TableCell className={cn(wide, 'num text-right')}>{money(r.balanceValue)}</TableCell>
+                          {/* Phones: the four figures stacked here because their columns are hidden. */}
+                          <TableCell className="num whitespace-nowrap text-right align-top sm:hidden">
+                            <div className={cn('font-medium', r.qty < 0 && 'text-danger-text')}>{signedQty(r.qty)}{r.qty !== 0 && ` ${item.unit}`}</div>
+                            {r.valueDelta !== 0 && <div className="text-xs">{formatRupiah(r.valueDelta)}</div>}
+                            <div className="mt-1 text-xs text-muted-foreground">{t('stockCardSheet.balance', { qty: formatQty(r.balanceQty), unit: item.unit })}</div>
+                            {r.balanceValue !== null && <div className="text-xs text-muted-foreground">{formatRupiah(r.balanceValue)}</div>}
+                          </TableCell>
                         </TableRow>
                       ))}
-                      <TableRow className="bg-muted/50">
-                        <TableCell colSpan={4} className="font-medium">{t('stockCardSheet.closing')}</TableCell>
-                        <TableCell className="num text-right font-medium">{formatQty(card.closing.qty)}</TableCell>
-                        <TableCell className="num text-right font-medium">{money(card.closing.value)}</TableCell>
-                      </TableRow>
+                      <BalanceRow label={t('stockCardSheet.closing')} balance={card.closing} unit={item.unit} strong />
                     </TableBody>
                   </Table>
                 </div>

@@ -232,3 +232,18 @@ describe('GoodsReceiptModal: incomplete lines', () => {
     expect(row(2).getByLabelText('Gudang')).toHaveTextContent('Gudang Utama');
   });
 });
+
+describe('GoodsReceiptModal: an inactive item (64)', () => {
+  it('stays on the PO line that has it, and is not offered on a new line', async () => {
+    const answer = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string) =>
+      url.startsWith('/inventory/items') ? { data: { data: [NEW_ITEM, { ...OLD_ITEM, isActive: false }] } } : answer(url));
+    renderModal(poFor(OLD_ITEM, 6000));
+    const first = within(screen.getByRole('group', { name: 'Item diterima 1' })).getAllByRole('combobox')[0];
+    await waitFor(() => expect(first).toHaveTextContent('BRS-HJT · Beras Hajat'));
+    fireEvent.click(screen.getByRole('button', { name: /Tambah/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Item diterima 2' })).getAllByRole('combobox')[0]);
+    expect(await screen.findByRole('option', { name: /Beras IR/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Beras Hajat/ })).not.toBeInTheDocument();
+  });
+});

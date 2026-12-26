@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DateInput, EmptyState, Field, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
 import { OpnameCountSheet } from './OpnameCountSheet';
+import { OpnamePostDialog } from './OpnamePostDialog';
 import { ViaAiraLabel } from './ViaAiraLabel';
 import { qty, unreadableItems, type SystemStockRow } from './opnameCount';
 import {
@@ -69,6 +70,7 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
   const [state, setState] = useState<DraftState>(() => openDraft(initial));
   const [busy, setBusy] = useState<Busy>(null);
   const [onlyChanged, setOnlyChanged] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const { unreadable, report } = useUnreadableRows();
   const { draft, lines, entries, date, notes, conflicts } = state;
   const editable = draft.status === 'Draft' && canEdit;
@@ -120,13 +122,16 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
     await Promise.all([reload(null), stockQuery.refetch()]).catch(() => toast.error(t('opnameDraft.toast.reloadFailed')));
   };
 
+  /** Says which counts cannot be read; true when there are any. */
+  const hasUnreadable = (): boolean => {
+    const names = unreadableItems(rows, unreadable);
+    if (names) toast.error(t('stockOpnameCountForm.toast.unreadable', { names }));
+    return names !== null;
+  };
+
   /** Saves what changed; the version that holds it, or null when it was refused. */
   const save = async (): Promise<number | null> => {
-    const names = unreadableItems(rows, unreadable);
-    if (names) {
-      toast.error(t('stockOpnameCountForm.toast.unreadable', { names }));
-      return null;
-    }
+    if (hasUnreadable()) return null;
     const patch = draftPatch(state);
     if (!patch) return draft.versi;
     try {
@@ -153,28 +158,32 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
     if ((await save()) !== null) toast.success(t('opnameDraft.toast.saved'));
   });
 
-  const handlePost = () => {
+  /** Asks before posting, once every line is decided and readable. */
+  const askPost = () => {
     if (undecided.size > 0) {
       setOnlyChanged(true);
       toast.error(t('opnameDraft.toast.undecided', { count: undecided.size }));
-      return undefined;
+      return;
     }
+    if (hasUnreadable()) return;
     if (Object.values(entries).every((e) => e.value.trim() === '')) {
       toast.error(t('stockOpnameCountForm.toast.noItems'));
-      return undefined;
+      return;
     }
-    return run('post', async () => {
-      const versi = await save();
-      if (versi === null) return;
-      try {
-        const { data } = await api.post<{ id: string }>(`${DRAFTS}/${id}/post`, { versi });
-        toast.success(t('stockOpnameCountForm.toast.saved'));
-        onPosted(data.id);
-      } catch (err) {
-        await refused(err, t('opnameDraft.toast.postFailed'));
-      }
-    });
+    setConfirming(true);
   };
+
+  const handlePost = () => run('post', async () => {
+    const versi = await save();
+    if (versi === null) return;
+    try {
+      const { data } = await api.post<{ id: string }>(`${DRAFTS}/${id}/post`, { versi });
+      toast.success(t('stockOpnameCountForm.toast.saved'));
+      onPosted(data.id);
+    } catch (err) {
+      await refused(err, t('opnameDraft.toast.postFailed'));
+    }
+  });
 
   /** "Hitungan tetap benar": the server keeps the name of who counted the line. */
   const handleKeep = (itemId: string) => run('recheck', async () => {
@@ -314,12 +323,13 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, onBack, onChanged, onPos
             <Button variant="outline" data-saves onClick={() => void handleSave()} loading={busy === 'save'} disabled={busy !== null || !validDate || !stock}>
               {t('opnameDraft.actions.save')}
             </Button>
-            <Button onClick={() => void handlePost()} loading={busy === 'post'} disabled={busy !== null || !validDate || !stock}>
+            <Button onClick={askPost} loading={busy === 'post'} disabled={busy !== null || !validDate || !stock}>
               {t('opnameDraft.actions.post')}
             </Button>
           </>
         )}
       </div>
+      <OpnamePostDialog open={confirming} onOpenChange={setConfirming} rows={rows} counts={counts} onConfirm={handlePost} />
     </div>
   );
 }

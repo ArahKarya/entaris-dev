@@ -20,6 +20,7 @@ import { todayLocal } from '@/lib/date';
 import { subKey } from '@/lib/idempotency';
 import { discardChangesThen, useUnsavedChanges } from '@/lib/unsavedChanges';
 import { OpnameCountSheet } from './OpnameCountSheet';
+import { OpnamePostDialog } from './OpnamePostDialog';
 import {
   buildDraftLines,
   buildSubmitLines,
@@ -66,6 +67,7 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
   const submitting = busy === 'submit';
   const counted = Object.values(actualStocks).some((v) => v.trim() !== '') || Object.keys(unreadable).length > 0;
   useUnsavedChanges(counted || notes !== '', { inQuery: true });
+  const [confirming, setConfirming] = useState(false);
 
   const validDate = ISO_DATE.test(date);
   const { data, isLoading, isError, refetch } = useQuery({
@@ -132,13 +134,14 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
     }
   };
 
+  /** Reads the stock again and, when no line moved, asks before anything is posted. */
   const handleSubmit = async () => {
     if (!isReady()) return;
 
     setBusy('submit');
     try {
-      // Reload the stock as of the count date right before sending: a line that moved since the form
-      // showed it is marked for the user to check instead of being sent.
+      // A line that moved since the form showed it is marked for the user to check instead of being sent.
+      // Stock that moves while the question is open is refused by the server (409).
       const fresh = await refetch();
       if (fresh.isError || !fresh.data) {
         toast.error(t('stockOpnameCountForm.toast.loadFailed'));
@@ -150,7 +153,15 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
         toast.error(t('stockOpnameCountForm.toast.stockChanged', { count: Object.keys(stale).length }));
         return;
       }
+      setConfirming(true);
+    } finally {
+      setBusy(null);
+    }
+  };
 
+  const handlePost = async () => {
+    setBusy('submit');
+    try {
       await api.post('/stock-opname', {
         date,
         warehouseId,
@@ -277,6 +288,7 @@ export function StockOpnameCountForm({ breadcrumb, onBack, onSuccess, onDraft }:
           {submitting ? t('stockOpnameCountForm.actions.saving') : t('stockOpnameCountForm.actions.submit')}
         </Button>
       </div>
+      <OpnamePostDialog open={confirming} onOpenChange={setConfirming} rows={rows} counts={actualStocks} onConfirm={handlePost} />
     </div>
   );
 }
