@@ -18,6 +18,8 @@ vi.mock('@/lib/api', () => ({ default: api }));
 vi.mock('sonner', () => ({ toast }));
 vi.mock('@/lib/permissions', () => ({ can: () => rights.edit, cap: () => true }));
 
+vi.mock('@/hooks/useSettled', () => ({ useSettled: () => true }));
+
 import { StockOpnamePage } from './StockOpnamePage';
 
 const ITEMS = [
@@ -96,6 +98,10 @@ const openDraft = (over: Partial<Stored> = {}) => {
 const cell = (name: string) => screen.findByLabelText<HTMLInputElement>(`Stok aktual ${name}`);
 const type = async (name: string, value: string) => fireEvent.change(await cell(name), { target: { value } });
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const postAndConfirm = async () => {
+  press('Posting');
+  fireEvent.click(await screen.findByRole('button', { name: 'Ya, posting' }));
+};
 const saved = () => waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('Draf opname disimpan.'));
 const posts = () => api.post.mock.calls.filter(([url]) => url.endsWith('/post'));
 
@@ -122,7 +128,7 @@ describe('stock count drafts', () => {
     expect((await cell('Beras')).value).toBe('0');
     expect(screen.getByLabelText(/Catatan/)).toHaveValue('rak depan');
 
-    press('Posting');
+    await postAndConfirm();
     await waitFor(() => expect(router.state.location.search).toBe('?opname=so-1'));
     expect(posts()).toEqual([['/stock-opname/drafts/d1/post', { versi: 2 }]]);
   });
@@ -143,7 +149,7 @@ describe('stock count drafts', () => {
     await waitFor(() => expect(screen.queryByText(/Dihitung 9.990 saat/)).not.toBeInTheDocument());
     expect(screen.getByText('Dihitung oleh Andi')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Posting' })).toBeEnabled());
-    press('Posting');
+    await postAndConfirm();
     await waitFor(() => expect(posts()).toEqual([['/stock-opname/drafts/d1/post', { versi: 5 }]]));
   });
 
@@ -157,16 +163,28 @@ describe('stock count drafts', () => {
     press('Posting');
     expect(api.post).not.toHaveBeenCalled();
     await type('Gabah Kering Panen', '8995');
-    press('Posting');
+    await postAndConfirm();
     await waitFor(() => expect(posts()).toEqual([['/stock-opname/drafts/d1/post', { versi: 5 }]]));
     expect(api.patch.mock.calls[0][1]).toEqual({ versi: 4, items: [{ itemId: 'gkp', actualStock: 8995, expectedSystemStock: 9000 }] });
+  });
+
+  it('asks before posting, naming what changes (63)', async () => {
+    openDraft();
+    await type('Beras', '5');
+    press('Posting');
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('500 → 5 Kg');
+    expect(dialog).toHaveTextContent('-495 Kg');
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(posts()).toEqual([]);
+    expect((await axe.run(dialog, { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([]);
   });
 
   it('stock that moves while the draft is open stops the posting and marks the line', async () => {
     openDraft();
     await cell('Beras');
     stock = { gkp: 9000, brs: 500 };
-    press('Posting');
+    await postAndConfirm();
     expect(await screen.findByText(/Dihitung 9.990 saat stok sistem 10.000/)).toBeInTheDocument();
     expect(toast.error).toHaveBeenCalledWith('Stok sistem 1 item berubah sejak dihitung.');
     expect(stored!.status).toBe('Draft');
@@ -176,7 +194,7 @@ describe('stock count drafts', () => {
     openDraft();
     await type('Gabah Kering Panen', '9980');
     stored = { ...stored!, versi: 5, lines: [{ itemId: 'gkp', actualStock: 9970, expectedSystemStock: 10000, diubahOleh: 'Budi' }, { itemId: 'brs', actualStock: 498, expectedSystemStock: 500 }] };
-    press('Posting');
+    await postAndConfirm();
     expect(await screen.findByText('Budi mengubah baris ini menjadi 9.970. Isian Anda menggantikannya saat disimpan.')).toBeInTheDocument();
     expect([(await cell('Gabah Kering Panen')).value, (await cell('Beras')).value]).toEqual(['9.980', '498']);
     expect(posts()).toEqual([]);

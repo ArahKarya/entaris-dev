@@ -1054,5 +1054,15 @@
       "title": "Discard draft {{number}}?",
       "message": "The draft can no longer be posted. Its counts stay stored and it can be reopened from the list with status Discarded."
     }
+  },
+  "opnamePostDialog": {
+    "title": "Post this stock count?",
+    "description": "Stock and journals change to match this count at once.",
+    "summary_one": "{{count}} line counted: {{surplus}} over, {{deficit}} short, {{equal}} equal.",
+    "summary_other": "{{count}} lines counted: {{surplus}} over, {{deficit}} short, {{equal}} equal.",
+    "listLabel": "Difference per item",
+    "large": "Large difference, check again",
+    "confirm": "Yes, post",
+    "cancel": "Check again"
   }
 }
