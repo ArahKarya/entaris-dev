@@ -151,6 +151,12 @@ export function formatPercent(value: NumericInput, options: { decimals?: number 
   return nf({ style: 'percent', minimumFractionDigits: 0, maximumFractionDigits: decimals }).format(n);
 }
 
+/** Formats percent points as stored by the server (88 = 88%) with fixed decimals: "88,0%". */
+export function formatPercentPoints(value: NumericInput, decimals = 1): string {
+  const text = formatNumber(value, { decimals });
+  return text === EMPTY_VALUE ? text : `${text}%`;
+}
+
 // Dates
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;

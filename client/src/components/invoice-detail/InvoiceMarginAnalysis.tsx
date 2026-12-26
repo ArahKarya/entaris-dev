@@ -4,7 +4,7 @@
  * line has unitCostLoaded from a batch pick.
  */
 import { cn } from '@/lib/utils';
-import { formatRupiah } from '@/lib/format';
+import { formatPercentPoints, formatRupiah } from '@/lib/format';
 import {
   TableRegion,
 } from '@/components/sales-a/overlay-parts';
@@ -53,7 +53,7 @@ export function InvoiceMarginAnalysis({ items }: { items: any[] }) {
               <td className={cn('px-3 py-1.5 text-right tabular-nums', matMargin >= 0 ? 'text-success-text' : 'text-danger-text')}>
                 {formatRupiah(matMargin)}
               </td>
-              <td className="px-3 py-1.5 text-right tabular-nums">{matPct.toFixed(1)}%</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{formatPercentPoints(matPct)}</td>
             </tr>
             <tr className="bg-success-subtle/50">
               <th scope="row" className="px-3 py-1.5 text-left font-medium text-foreground">Loaded HPP</th>
@@ -62,7 +62,7 @@ export function InvoiceMarginAnalysis({ items }: { items: any[] }) {
               <td className={cn('px-3 py-1.5 text-right font-semibold tabular-nums', loadMargin >= 0 ? 'text-success-text' : 'text-danger-text')}>
                 {formatRupiah(loadMargin)}
               </td>
-              <td className="px-3 py-1.5 text-right font-semibold tabular-nums">{loadPct.toFixed(1)}%</td>
+              <td className="px-3 py-1.5 text-right font-semibold tabular-nums">{formatPercentPoints(loadPct)}</td>
             </tr>
           </tbody>
         </table>

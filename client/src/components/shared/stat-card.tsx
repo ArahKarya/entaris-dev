@@ -40,6 +40,8 @@ export interface StatCardProps {
 /** Characters from which a value no longer fits a narrow card at full size ("Rp 404,03 jt", "Rp 1.287.654.322"). */
 const MEDIUM_VALUE = 10;
 const LONG_VALUE = 15;
+/** From ten billion ("Rp 12.500.000.000"): full size needs a card wider than one of four in a row. */
+const EXTRA_LONG_VALUE = 17;
 
 function DeltaChip({ delta }: { delta: StatDelta }) {
   const { direction, upIsGood = true } = delta;
@@ -69,6 +71,7 @@ function valueSizeClass(value: ReactNode): string {
   const length = typeof content === 'string' || typeof content === 'number' ? String(content).length : 0;
   if (length < MEDIUM_VALUE) return 'text-[28px] leading-[34px]';
   if (length < LONG_VALUE) return 'text-xl leading-7 @[11rem]:text-[28px] @[11rem]:leading-[34px]';
+  if (length >= EXTRA_LONG_VALUE) return 'text-lg leading-6 @[13rem]:text-xl @[13rem]:leading-7 @[21rem]:text-[28px] @[21rem]:leading-[34px]';
   return 'text-lg leading-6 @[13rem]:text-xl @[13rem]:leading-7 @[17rem]:text-[28px] @[17rem]:leading-[34px]';
 }
 

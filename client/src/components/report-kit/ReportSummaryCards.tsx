@@ -50,7 +50,6 @@ export function ReportSummaryCards({ items, loading, label }: ReportSummaryCards
             icon={item.icon}
             hint={item.hint}
             loading={loading}
-            valueTitle={text}
             value={<span className={cn('break-words', toneClass(item))}>{text}</span>}
           />
         );

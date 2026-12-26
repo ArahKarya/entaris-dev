@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Trans, useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import i18n from '@/i18n';
-import { formatNumber } from '@/lib/format';
+import { formatDate, formatNumber, formatPercentPoints } from '@/lib/format';
 import { Activity, Clock, Cog, Gauge, Layers } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import api from '@/lib/api';
@@ -90,7 +90,7 @@ interface OeeReportData {
 
 const WORLD_CLASS = 85;
 
-const fmtPct = (n: number) => `${Number(n).toFixed(1)}%`;
+const fmtPct = (n: number) => formatPercentPoints(n);
 const fmtNum = (n: number, decimals = 1) => formatNumber(Number(n), { maxDecimals: decimals });
 const fmtMinutes = (min: number) => {
   if (min <= 0) return i18n.t('oeeReport.minutes', { ns: 'reports', value: '0' });
@@ -140,7 +140,7 @@ const shiftColumns = (t: T): DataColumn<ShiftRow>[] => [
 ];
 
 const trendColumns = (t: T): DataColumn<TrendRow>[] => [
-  { key: 'date', header: t('reportsShared.date'), rowHeader: true, className: 'whitespace-nowrap', render: (r) => r.date },
+  { key: 'date', header: t('reportsShared.date'), rowHeader: true, className: 'whitespace-nowrap', render: (r) => formatDate(r.date) },
   { key: 'runs', header: t('oeeReport.cols.runs'), numeric: true, render: (r) => fmtNum(r.runs, 0) },
   { key: 'oee', header: 'OEE', numeric: true, render: (r) => fmtPct(r.avgOee) },
   { key: 'av', header: t('oeeReport.availability'), numeric: true, render: (r) => fmtPct(r.avgAvailability) },
@@ -157,9 +157,9 @@ function trendSummary(t: T, trend: ReadonlyArray<TrendRow>): string {
   return t('oeeReport.trendSummary', {
     count: trend.length,
     best: fmtPct(best.avgOee),
-    bestDate: best.date,
+    bestDate: formatDate(best.date),
     worst: fmtPct(worst.avgOee),
-    worstDate: worst.date,
+    worstDate: formatDate(worst.date),
   });
 }
 
@@ -198,7 +198,7 @@ function OeeTrendChart({ trend, summary }: { trend: TrendRow[]; summary: OeeSumm
             tickLine={false}
             axisLine={false}
             minTickGap={24}
-            tickFormatter={(v: string) => (typeof v === 'string' ? v.slice(5) : v)}
+            tickFormatter={(v: string) => formatDate(v, 'short')}
           />
           <YAxis tick={CHART_AXIS_TICK} tickLine={false} axisLine={false} domain={[0, 100]} tickFormatter={(v) => `${v}%`} />
           <ReferenceLine
@@ -209,8 +209,8 @@ function OeeTrendChart({ trend, summary }: { trend: TrendRow[]; summary: OeeSumm
           />
           <Tooltip
             contentStyle={CHART_TOOLTIP_STYLE}
-            formatter={(value, name) => [`${Number(value).toFixed(1)}%`, name]}
-            labelFormatter={(label, payload) => t('oeeReport.tooltipLabel', { label, count: payload?.[0]?.payload?.runs ?? 0 })}
+            formatter={(value, name) => [fmtPct(Number(value)), name]}
+            labelFormatter={(label, payload) => t('oeeReport.tooltipLabel', { label: formatDate(String(label)), count: payload?.[0]?.payload?.runs ?? 0 })}
           />
           <Line type="monotone" dataKey="avgOee" name="OEE" stroke={OEE_STYLE.color} strokeWidth={OEE_STYLE.width} dot={seriesDot(OEE_STYLE)} isAnimationActive={animate} />
           <Line type="monotone" dataKey="avgAvailability" name={names.availability} stroke={AVAIL_STYLE.color} strokeWidth={AVAIL_STYLE.width} strokeDasharray={AVAIL_STYLE.dash} dot={seriesDot(AVAIL_STYLE, 3)} isAnimationActive={animate} />
@@ -237,7 +237,7 @@ function DowntimePareto({ downtime }: { downtime: DowntimeRow[] }) {
           <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3 text-xs">
             <span className="font-medium text-foreground">{d.category}</span>
             <span className="num text-muted-foreground">
-              {t('oeeReport.paretoRow', { minutes: fmtNum(d.totalMin, 0), count: d.count, cumulative: d.cumulativePct })}
+              {t('oeeReport.paretoRow', { minutes: fmtNum(d.totalMin, 0), count: d.count, cumulative: fmtNum(d.cumulativePct, 1) })}
             </span>
           </div>
           <div className="h-2 overflow-hidden rounded-sm bg-muted" aria-hidden>

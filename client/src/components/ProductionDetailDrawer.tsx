@@ -4,7 +4,7 @@ import { usePendingApproval } from '@/hooks/usePendingApproval';
 import { PendingApprovalBadge, PendingApprovalNotice } from './approvals/PendingApprovalNotice';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { LOCALE, formatUnitCost } from '@/lib/format';
+import { LOCALE, formatPercentPoints, formatUnitCost } from '@/lib/format';
 import api from '../lib/api';
 import { cn } from '../lib/utils';
 import { formatRupiah, formatDate } from '../lib/formatters';
@@ -41,7 +41,7 @@ const fmtDateTime = (iso: string | null | undefined): string => {
 };
 
 const fmtPct = (v: number | string | null | undefined): string =>
-  v == null ? '—' : `${Number(v).toFixed(2)}%`;
+  formatPercentPoints(v, 2);
 
 const SHIFT_VALUES = new Set(['1', '2', '3']);
 
@@ -139,7 +139,7 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                 <div className="bg-primary-subtle rounded-lg p-3 text-center">
                   <p className="text-xs font-semibold text-primary-subtle-foreground uppercase">{t('productionDetailDrawer.summary.yield')}</p>
                   <p className="text-lg font-bold text-primary-subtle-foreground">
-                    {run.yieldPct != null ? `${Number(run.yieldPct).toFixed(1)}%` : '—'}
+                    {formatPercentPoints(run.yieldPct)}
                   </p>
                 </div>
               </div>
@@ -170,7 +170,7 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                     <h3 className="text-xs font-bold text-info-text uppercase tracking-wide mb-3 flex items-center gap-2">
                       <Gauge size={13} /> {t('productionDetailDrawer.oee.lineTitle')}
                     </h3>
-                    <div className="grid grid-cols-4 gap-2 text-center">
+                    <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
                       <div className="px-1.5 py-2">
                         <p className="text-xs font-semibold text-info-text uppercase tracking-wide">{t('productionDetailDrawer.oee.availability')}</p>
                         <p className="text-sm font-semibold text-info-text font-mono">{fmtPct(run.availabilityPct)}</p>
@@ -245,7 +245,7 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                     <div>
                       <span className="text-muted-foreground block">{t('productionDetailDrawer.oee.yieldQuality')}</span>
                       <span className="text-success-text font-medium">
-                        {oeeYieldPct != null ? `${oeeYieldPct.toFixed(1)}%` : '—'}
+                        {formatPercentPoints(oeeYieldPct)}
                       </span>
                     </div>
                   </div>
@@ -520,7 +520,7 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                               )}
                             </td>
                             <td className="px-2 py-1.5 text-right font-mono text-foreground">
-                              Rp {formatRupiah(Number(c.totalAmount))}
+                              {formatRupiah(Number(c.totalAmount))}
                             </td>
                           </tr>
                         ))}

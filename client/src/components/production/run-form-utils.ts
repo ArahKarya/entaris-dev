@@ -1,6 +1,5 @@
 /** Types, pure helpers and the OEE preview calculation for the production run form. */
 import i18n from '@/i18n';
-import { LOCALE } from '@/lib/format';
 
 export interface LineItem {
   itemId: string;
@@ -30,8 +29,6 @@ export interface CostStandard {
   costAccountId: string | null;
   itemId: string | null;
 }
-
-export const fmtRupiah = (n: number) => Number(n).toLocaleString(LOCALE, { maximumFractionDigits: 4 });
 
 export interface OutputLineItem {
   itemId: string;

@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Field } from '@/components/shared';
 import { focusInvalidDate } from '@/components/shared/valid-dates';
 import { useTranslation } from 'react-i18next';
-import { LOCALE } from '@/lib/format';
+import { LOCALE, formatPercentPoints } from '@/lib/format';
 import type { LineCheck } from '@/hooks/useLineCheck';
 import { DOWNTIME_CATEGORIES, type DowntimeLine, type MachineLine, type MachineOption, type OeePreview } from './run-form-utils';
 
@@ -65,13 +65,13 @@ function PreviewMetric({ label, pct, highlight }: { label: string; pct: number |
     <div className={highlight ? 'rounded-lg bg-info-subtle px-1.5 py-2' : 'px-1.5 py-2'}>
       <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-info-text">{label}</p>
       <p className={highlight ? 'font-mono text-base font-bold tabular-nums text-info-text' : 'font-mono text-sm font-semibold tabular-nums text-info-text'}>
-        {pct != null ? `${pct.toFixed(1)}%` : '—'}
+        {formatPercentPoints(pct)}
       </p>
     </div>
   );
 }
 
-const pct1 = (v: number | null) => (v != null ? `${v.toFixed(1)}%` : '—');
+const pct1 = (v: number | null) => formatPercentPoints(v);
 
 export function RunOeeSection(p: RunOeeSectionProps) {
   const { t } = useTranslation('production');
@@ -205,7 +205,7 @@ export function RunOeeSection(p: RunOeeSectionProps) {
               <QtyChip label={t('runOeeSection.chipProduct')} value={preview?.summary.produkQty ?? 0} />
               <QtyChip label={t('runOeeSection.chipByProduct')} value={preview?.summary.sampingQty ?? 0} />
               <QtyChip label={t('runOeeSection.chipLoss')} value={preview?.summary.lossQty ?? 0} tone="danger" />
-              <QtyChip label={t('runOeeSection.chipYield')} text={preview?.summary.yieldPct != null ? `${preview.summary.yieldPct.toFixed(1)}%` : '—'} tone="success" />
+              <QtyChip label={t('runOeeSection.chipYield')} text={formatPercentPoints(preview?.summary.yieldPct)} tone="success" />
             </div>
             <p className="mt-1.5 text-xs text-muted-foreground">{t('runOeeSection.qualityHint')}</p>
           </div>

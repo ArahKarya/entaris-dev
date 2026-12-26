@@ -10,9 +10,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Field } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
-import { LOCALE } from '@/lib/format';
+import { LOCALE, formatRupiah, formatUnitCost } from '@/lib/format';
 import type { LineCheck } from '@/hooks/useLineCheck';
-import { fmtRupiah, type CostLine, type CostStandard } from './run-form-utils';
+import { type CostLine, type CostStandard } from './run-form-utils';
 
 const NONE = '__none';
 
@@ -116,14 +116,14 @@ export function RunCostSection({
                     className="h-10 text-right font-mono tabular-nums"
                   />
                   <span className="col-span-2 text-right font-mono text-xs tabular-nums text-muted-foreground">
-                    = Rp {fmtRupiah(computeTotal(c))}
+                    = {formatRupiah(computeTotal(c))}
                   </span>
                 </div>
               </div>
             );
           })}
           <div className="pr-1 text-right font-mono text-xs tabular-nums text-muted-foreground">
-            {t('runCostSections.subtotal')} <span className="font-semibold text-foreground">Rp {fmtRupiah(sectionTotal)}</span>
+            {t('runCostSections.subtotal')} <span className="font-semibold text-foreground">{formatRupiah(sectionTotal)}</span>
           </div>
         </div>
       )}
@@ -160,7 +160,7 @@ export function RunHppSummary(p: HppSummaryProps) {
   const row = (label: string, value: number) => (
     <>
       <span className="text-muted-foreground">{label}</span>
-      <span className="text-right font-mono tabular-nums text-foreground">Rp {fmtRupiah(value)}</span>
+      <span className="text-right font-mono tabular-nums text-foreground">{formatRupiah(value)}</span>
     </>
   );
   return (
@@ -179,7 +179,7 @@ export function RunHppSummary(p: HppSummaryProps) {
         <span className="text-xs text-success-text">
           {t('runCostSections.hppPerKgMain', { qty: p.mainOutputQty.toLocaleString(LOCALE, { maximumFractionDigits: 3 }) })}
         </span>
-        <span className="font-mono text-base font-bold tabular-nums text-success-text">Rp {fmtRupiah(p.previewHpp)}</span>
+        <span className="font-mono text-base font-bold tabular-nums text-success-text">{formatUnitCost(p.previewHpp)}</span>
       </div>
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <div className="flex min-h-9 items-center gap-2">
