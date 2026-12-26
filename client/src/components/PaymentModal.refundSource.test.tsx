@@ -71,6 +71,15 @@ describe('PaymentModal refund source', () => {
     expect(get).toHaveBeenCalledWith('/payments', { params: { partyId: 'c1', paymentType: 'Receive', status: 'Submitted', search: '202501', limit: 50 } });
   });
 
+  it('speaks of a refund, not of a payable (77)', async () => {
+    open();
+    await choose(PARTY, /PT Pelanggan/);
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/parties/c1/open-invoices', expect.anything()));
+    expect(screen.getByLabelText('Jumlah refund (Rp)')).toBeInTheDocument();
+    expect(await screen.findByText('Pilih sumber refund.')).toBeInTheDocument();
+    expect(screen.queryByText(/Tidak ada hutang/)).toBeNull();
+  });
+
   it('forgets the source when the party changes, and says when a party has none', async () => {
     open();
     await choose(PARTY, /PT Pelanggan/);

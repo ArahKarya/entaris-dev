@@ -400,7 +400,8 @@
       "price": "Price cannot be negative.",
       "discount": "Discount must be 0–100%.",
       "vat": "VAT must be 0–100%.",
-      "items": "Add at least one item with a name and qty > 0."
+      "items": "Add at least one item with a name and qty > 0.",
+      "deliveryBeforeDate": "The delivery date cannot be before the PO date."
     },
     "saveAndSubmit": "Save & submit",
     "saveAndOrder": "Save & order",

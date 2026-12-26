@@ -26,6 +26,8 @@ import { KIND_META, type GaBill } from './eam-bills';
 import { useTranslation } from 'react-i18next';
 import { todayLocal } from '@/lib/date';
 import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { isBefore, unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 type Method = 'JOURNAL' | 'PURCHASE_INVOICE';
@@ -163,6 +165,10 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
     onError: (e) => setError(apiError(e, t('eamBills.pay.postFailed'))),
   });
 
+  // The message is about the values it was made for: it goes as soon as one of them is corrected.
+  useEffect(() => setError(''), [method, accountId, creditAccountId, partyId, amount, date, dueDate]);
+
+  const questions = useSaveQuestions();
   const submit = () => {
     setError('');
     if (!accountId) return setError(t('eamBills.pay.expenseRequired'));
@@ -171,7 +177,14 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
     if (!amount || Number(amount) <= 0) return setError(t('eamBills.pay.amountRequired'));
     if (amountDiffers && !amountConfirmed) return setError(t('eamBills.pay.confirmFinalRequired'));
     if (!date) return setError(t('eamBills.pay.dateRequired'));
-    mutation.mutate();
+    const dueOn = method === 'PURCHASE_INVOICE' ? dueDate : '';
+    if (isBefore(dueOn, date)) return setError(t('eamBills.pay.dueBeforeDate'));
+    const dates = unusualDates([
+      // The vehicle journal takes the date of its service log: nothing to correct here.
+      ...(vehicleJournal ? [] : [{ label: t('shared.date'), value: date, kind: 'event' as const }]),
+      { label: t('eamBills.pay.dueDate'), value: dueOn, kind: 'due', from: date },
+    ]);
+    questions.ask(dates, () => mutation.mutate());
   };
 
   const label = (list: readonly FlatAccount[], id: string) => {
@@ -351,6 +364,7 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
                 {method === 'JOURNAL' ? t('eamBills.pay.postJournal') : t('eamBills.pay.createInvoice')}
               </Button>
             </DialogFooter>
+            {questions.dialog}
           </>
         )}
       </DialogContent>

@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -47,6 +47,10 @@ const sent = (n = 0) => post.mock.calls[n][1];
 
 vi.setConfig({ testTimeout: 60_000 });
 beforeAll(stubRadixDom);
+// The fixtures are dated in 2097; a date in the future would be asked about.
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2097-12-01T05:00:00Z') }); });
+afterAll(() => { vi.useRealTimers(); });
+
 beforeEach(() => {
   user.caps = [];
   post.mockReset();
@@ -176,5 +180,20 @@ describe('FixedAssetFormDialog', () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(sent()).toMatchObject({ depreciationMethod: 'none', acquisitionSource: 'OPENING', alreadyInGl: true });
     for (const field of ['usefulLifeMonths', 'depreciationAccountId', 'openingAccumulated']) expect(sent()).not.toHaveProperty(field);
+  });
+
+  it('asks about an acquisition date in the future (28)', async () => {
+    open();
+    await fillMachine();
+    const date = screen.getByLabelText(/^Tanggal perolehan/);
+    fireEvent.change(date, { target: { value: '01/03/2098' } });
+    fireEvent.blur(date);
+    await chooseOption(/Sumber perolehan/, 'Buat jurnal perolehan');
+    await pick(/^Akun lawan/, /1\.1\.1/);
+    fireEvent.click(save());
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(/01 Mar 2098/);
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Sudah benar, simpan' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
   });
 });

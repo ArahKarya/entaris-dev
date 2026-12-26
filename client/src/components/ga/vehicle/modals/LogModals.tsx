@@ -64,6 +64,7 @@ export function FuelModal({ assetId, onClose, onSaved }: BaseProps) {
         onSubmit={() => mut.mutate()}
         submitting={mut.isPending}
         submitDisabled={!f.tanggal || !f.liters || !totalCost}
+        dates={[{ label: t('fleet.field.date'), value: f.tanggal, kind: 'event' }]}
       >
         <FieldRow>
           <TextField label={t('fleet.field.date')} type="date" value={f.tanggal} onChange={set('tanggal')} required />
@@ -157,7 +158,12 @@ function IncidentForm({ assetId, incidentId, existing, onClose, onSaved }: BaseP
 
   return (
     <ModalShell title={isEdit ? t('fleet.logModals.incidentDetail') : t('fleet.logModals.incidentReportTitle')} icon={TriangleAlert} onClose={onClose} wide>
-      <ModalForm onSubmit={() => mut.mutate()} submitting={mut.isPending} submitDisabled={!f.tanggal || !f.description}>
+      <ModalForm
+        onSubmit={() => mut.mutate()}
+        submitting={mut.isPending}
+        submitDisabled={!f.tanggal || !f.description}
+        dates={[{ label: t('fleet.field.date'), value: f.tanggal, kind: isEdit ? 'past' : 'event' }]}
+      >
         <FieldRow>
           <TextField label={t('fleet.field.date')} type="date" value={f.tanggal} onChange={set('tanggal')} required />
           <TextField label={t('fleet.logModals.location')} value={f.location} onChange={set('location')} />
@@ -228,6 +234,7 @@ export function TireModal({ assetId, editRecord, onClose, onSaved }: BaseProps &
         onSubmit={() => mut.mutate()}
         submitting={mut.isPending}
         submitDisabled={!f.serialNumber || !f.brand || !f.installedAt}
+        dates={[{ label: t('fleet.logModals.installedAt'), value: f.installedAt, kind: 'past' }]}
       >
         <TextField label={t('fleet.logModals.tireSerial')} value={f.serialNumber} onChange={set('serialNumber')} required />
         <FieldRow>
@@ -282,6 +289,7 @@ export function OilModal({ assetId, onClose, onSaved }: BaseProps) {
         onSubmit={() => mut.mutate()}
         submitting={mut.isPending}
         submitDisabled={!f.tanggal || !f.odometer || !nextOdometerDue || !f.brand || !f.volume}
+        dates={[{ label: t('fleet.field.date'), value: f.tanggal, kind: 'event' }]}
       >
         <TextField label={t('fleet.field.date')} type="date" value={f.tanggal} onChange={set('tanggal')} required />
         <FieldRow>

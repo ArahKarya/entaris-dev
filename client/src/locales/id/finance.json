@@ -1435,7 +1435,6 @@
     "fillFullAmount": "Isi jumlah lunaskan semua ({{amount}})",
     "noReceivable": "Tidak ada piutang untuk customer ini.",
     "noPayable": "Tidak ada hutang untuk supplier ini.",
-    "amount": "Jumlah Tagihan (Rp)",
     "cashAccount": "Akun Kas/Bank",
     "chooseAccount": "Pilih Akun",
     "split": {
@@ -1495,7 +1494,20 @@
       "depositHintCustomer": "Kelebihan {{amount}} dicatat sebagai Uang Muka Customer bernomor PAY tersendiri, bisa dipakai di Invoice berikutnya atau di-refund.",
       "depositHintSupplier": "Kelebihan {{amount}} dicatat sebagai Uang Muka Supplier bernomor PAY tersendiri, bisa dipakai di Invoice berikutnya atau di-refund."
     },
-    "depositCreated": "Uang Muka {{number}} sebesar {{amount}} dibuat dari kelebihan bayar."
+    "depositCreated": "Uang Muka {{number}} sebesar {{amount}} dibuat dari kelebihan bayar.",
+    "amountReceive": "Jumlah diterima (Rp)",
+    "amountPay": "Jumlah dibayar (Rp)",
+    "amountRefund": "Jumlah refund (Rp)",
+    "missing": {
+      "customer": "Pilih Customer dulu.",
+      "supplier": "Pilih Supplier dulu.",
+      "source": "Pilih sumber refund.",
+      "amount": "Isi jumlahnya.",
+      "refundLimit": "Jumlah melebihi sisa yang bisa direfund.",
+      "account": "Pilih akun kas/bank.",
+      "splits": "Lengkapi baris split sampai selisihnya 0.",
+      "allocation": "Periksa pembagian ke Invoice: ada yang melebihi sisa atau jumlah pembayaran."
+    }
   },
   "paymentRequest": {
     "kind": {

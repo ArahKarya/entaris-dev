@@ -55,6 +55,48 @@ describe('PurchaseOrderModal', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('drops an error as soon as its field is corrected (77)', () => {
+    renderModal();
+    fireEvent.click(screen.getByRole('button', { name: /Simpan Draf/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /PO Umum/ }));
+    expect(screen.queryByText('Pilih supplier atau centang "PO Umum".')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Nama item baris 1'), { target: { value: 'Gabah' } });
+    expect(screen.getAllByRole('alert')[0]).toHaveTextContent(/baris 1/i);
+    fireEvent.change(screen.getByLabelText('Qty baris 1'), { target: { value: '10' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  describe('dates (28)', () => {
+    const setDate = (label: RegExp, value: string) => {
+      const field = screen.getByLabelText(label);
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+    };
+    const fill = () => {
+      post.mockResolvedValue({ data: { poNumber: 'PO-1' } });
+      renderModal();
+      fireEvent.click(screen.getByRole('checkbox', { name: /PO Umum/ }));
+      fireEvent.change(screen.getByLabelText('Nama item baris 1'), { target: { value: 'Gabah' } });
+      fireEvent.change(screen.getByLabelText('Qty baris 1'), { target: { value: '10' } });
+    };
+    const save = () => fireEvent.click(screen.getByRole('button', { name: /Simpan Draf/ }));
+
+    it('refuses a delivery before the order, and asks about an old date', async () => {
+      fill();
+      setDate(/^Tanggal/, '10/02/2020');
+      setDate(/Tgl Kirim|Diharapkan/, '01/02/2020');
+      save();
+      expect(screen.getByText('Tanggal kirim tidak boleh sebelum tanggal PO.')).toBeInTheDocument();
+      setDate(/Tgl Kirim|Diharapkan/, '12/02/2020');
+      expect(screen.queryByText('Tanggal kirim tidak boleh sebelum tanggal PO.')).toBeNull();
+      save();
+      expect(await screen.findByRole('alertdialog')).toHaveTextContent(/10 Feb 2020/);
+      expect(post).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Sudah benar, simpan' }));
+      await waitFor(() => expect(post.mock.calls[0]![1]).toMatchObject({ date: '2020-02-10', expectedDeliveryDate: '2020-02-12' }));
+    });
+  });
+
   describe('an inactive item (64)', () => {
     const items = [
       { id: 'on', code: 'GKP', name: 'Gabah', unit: 'Kg', isActive: true },

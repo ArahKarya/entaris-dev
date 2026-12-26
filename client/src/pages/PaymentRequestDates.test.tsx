@@ -63,6 +63,17 @@ describe('expense date in the request form', () => {
     expect(put.mock.calls[0]![1].lines[0].expenseDate).toBe('2026-09-25');
   });
 
+  it('asks about a purchase date in the future (28)', async () => {
+    open('/payment-requests/pr-1/edit', draftOf('REIMBURSEMENT'));
+    await screen.findByRole('button', { name: 'Ajukan' });
+    typeDate(1, '24/12/2097');
+    await click('Ajukan');
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(/baris 1.*24 Des 2097/);
+    expect(put).not.toHaveBeenCalled();
+    await click('Sudah benar, simpan');
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/payment-requests/pr-1/submit'));
+  });
+
   it('saves a draft without a date', async () => {
     open('/payment-requests/pr-1/edit', draftOf('REIMBURSEMENT'));
     await click('Simpan Draf');

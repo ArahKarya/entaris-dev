@@ -9,7 +9,8 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error, warning: vi.fn() } 
 
 import { INSPECTION_CATEGORY_FALLBACK } from '../constants';
 import { InspectionModal } from './InspectionModal';
-import { TaxModal, TaxRequestModal } from './TaxInsuranceModals';
+import { FuelModal } from './LogModals';
+import { InsuranceModal, TaxModal, TaxRequestModal } from './TaxInsuranceModals';
 
 const onSaved = vi.fn();
 const show = (ui: React.ReactElement) =>
@@ -86,5 +87,38 @@ describe('an inspection that is not complete', { timeout: 20_000 }, () => {
     expect(post).not.toHaveBeenCalled();
     click('Simpan apa adanya');
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('dates (28)', { timeout: 20_000 }, () => {
+  const setDate = (label: RegExp, value: string) => {
+    const field = screen.getByLabelText(label);
+    fireEvent.change(field, { target: { value } });
+    fireEvent.blur(field);
+  };
+  const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  it('a policy does not end before it starts', () => {
+    show(<InsuranceModal assetId="v1" onClose={() => {}} onSaved={onSaved} />);
+    type(/^Penyedia asuransi/, 'Asuransi Uji');
+    setDate(/Tanggal mulai/, '01/01/2027');
+    setDate(/Tanggal berakhir/, '01/01/2026');
+    expect(screen.getByText('Tanggal berakhir tidak boleh sebelum tanggal mulai.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Simpan' })).toBeDisabled();
+    setDate(/Tanggal berakhir/, '01/01/2028');
+    expect(screen.getByRole('button', { name: 'Simpan' })).toBeEnabled();
+  });
+
+  it('a fuel log in the future is asked about, and saved after the answer', async () => {
+    post.mockResolvedValue({ data: {} });
+    show(<FuelModal assetId="v1" onClose={() => {}} onSaved={onSaved} />);
+    setDate(/^Tanggal/, '23/12/2097');
+    type(/^Liter/, '10');
+    type(/^Total/, '100000');
+    click('Simpan');
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(/23 Des 2097/);
+    expect(post).not.toHaveBeenCalled();
+    click('Sudah benar, simpan');
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 });

@@ -1435,7 +1435,6 @@
     "fillFullAmount": "Fill in the full outstanding amount ({{amount}})",
     "noReceivable": "This customer has no receivables.",
     "noPayable": "This supplier has no payables.",
-    "amount": "Amount (Rp)",
     "cashAccount": "Cash/bank account",
     "chooseAccount": "Select account",
     "split": {
@@ -1495,7 +1494,20 @@
       "depositHintCustomer": "The {{amount}} overpayment is recorded as a Customer deposit (Uang Muka) with its own PAY number, to use on a later Invoice or refund.",
       "depositHintSupplier": "The {{amount}} overpayment is recorded as a Supplier deposit (Uang Muka) with its own PAY number, to use on a later Invoice or refund."
     },
-    "depositCreated": "Deposit (Uang Muka) {{number}} of {{amount}} created from the overpayment."
+    "depositCreated": "Deposit (Uang Muka) {{number}} of {{amount}} created from the overpayment.",
+    "amountReceive": "Amount received (Rp)",
+    "amountPay": "Amount paid (Rp)",
+    "amountRefund": "Refund amount (Rp)",
+    "missing": {
+      "customer": "Choose a Customer first.",
+      "supplier": "Choose a Supplier first.",
+      "source": "Choose the source of the refund.",
+      "amount": "Fill in the amount.",
+      "refundLimit": "The amount is above what can be refunded.",
+      "account": "Choose the cash/bank account.",
+      "splits": "Complete the split lines until the difference is 0.",
+      "allocation": "Check the split over the Invoices: something is above what is left or above the payment."
+    }
   },
   "paymentRequest": {
     "kind": {

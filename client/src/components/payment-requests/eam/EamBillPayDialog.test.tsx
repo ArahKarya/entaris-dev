@@ -134,3 +134,14 @@ describe('EamBillPayDialog: nominal lain dari tagihan (14.116)', () => {
     expect(body()).not.toHaveProperty('confirmFinalAmount');
   });
 });
+
+describe('EamBillPayDialog: pesan salah (77)', () => {
+  it('hilang begitu isiannya diperbaiki', async () => {
+    renderDialog('VEHICLE_TAX');
+    await waitFor(() => expect(offered(1)).toEqual(['1.1.1']));
+    fireEvent.click(screen.getByRole('button', { name: 'Posting Jurnal' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/kas\/bank/);
+    fireEvent.click(within(screen.getAllByRole('list')[1]).getByText('1.1.1'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

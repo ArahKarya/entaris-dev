@@ -24,6 +24,8 @@ import { apiError } from '@/components/fixed-assets/errors';
 import { DuplicateBillNotice } from './DuplicateBillNotice';
 import { PR_ENDPOINT, duplicateBillAck, formatMoney, isAdvanceKind, type PaymentRequestDetail } from './payment-request';
 import { storeAnswer } from './requestAnswer';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface PayDialogProps {
@@ -78,6 +80,7 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
   }, [request, cash, total, advanceAccountLabel, t]);
 
   const { key: idempotencyKey } = useIdempotencyKey(request?.id ?? null);
+  const questions = useSaveQuestions();
   const pay = useMutation({
     mutationFn: () => api.post(`${PR_ENDPOINT}/${request!.id}/pay`, {
       cashAccountId, paymentDate, reference: reference.trim() || null, ...duplicateBillAck(duplicateBills, duplicateReason.trim()),
@@ -99,7 +102,7 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
     if (!cashAccountId) return setError(t('payDialog.errors.cashAccount'));
     if (!paymentDate) return setError(t('payDialog.errors.date'));
     if (duplicateBills.length > 0 && duplicateReason.trim().length < 3) return setError(t('duplicateBills.reasonRequired'));
-    pay.mutate();
+    questions.ask(unusualDates([{ label: t('payDialog.date'), value: paymentDate, kind: 'event' }]), () => pay.mutate());
   };
 
   return (
@@ -153,6 +156,7 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
             {t('payDialog.submit')}
           </Button>
         </DialogFooter>
+        {questions.dialog}
       </DialogContent>
     </Dialog>
   );

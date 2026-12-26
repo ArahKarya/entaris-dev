@@ -1068,7 +1068,8 @@
       "coverage": "Sum insured (Rp)",
       "startDate": "Start date",
       "endDate": "End date",
-      "uploadFailedKept": "The record is saved, but its document could not be uploaded: {{reason}} Click Save to try the upload again."
+      "uploadFailedKept": "The record is saved, but its document could not be uploaded: {{reason}} Click Save to try the upload again.",
+      "endBeforeStart": "The end date cannot be before the start date."
     },
     "taxDuplicate": {
       "title": "The same tax already exists",
@@ -2053,7 +2054,8 @@
       "amountDiffers": "The amount of {{amount}} differs from the bill of {{billed}} by {{difference}}. The bill will be settled with this amount.",
       "amountDiffersInstalments": "To pay in parts, choose Purchase invoice with the full amount, then record each payment in Cash & bank transactions.",
       "confirmFinalAmount": "Yes, {{amount}} is the final amount of this bill",
-      "confirmFinalRequired": "Tick that this is really the final amount, or enter the bill amount."
+      "confirmFinalRequired": "Tick that this is really the final amount, or enter the bill amount.",
+      "dueBeforeDate": "The due date cannot be before the date."
     }
   },
   "shared": {

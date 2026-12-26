@@ -5,6 +5,8 @@ import { FileWarning, Pencil, Send, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
+import { todayLocal } from '@/lib/date';
+import { isBefore } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import {
   INSURANCE_STATUSES,
@@ -322,6 +324,7 @@ export function InsuranceModal({ assetId, editRecord, onClose, onSaved }: BasePr
     },
     onError: (e) => toast.error(apiError(e, e instanceof Error && !('response' in e) ? e.message : t('fleet.taxModals.insFailed'))),
   });
+  const endsBeforeStart = isBefore(f.endDate, f.startDate);
   const pending = mut.isPending || uploading;
 
   return (
@@ -329,7 +332,8 @@ export function InsuranceModal({ assetId, editRecord, onClose, onSaved }: BasePr
       <ModalForm
         onSubmit={() => mut.mutate()}
         submitting={pending}
-        submitDisabled={!f.provider || !f.startDate || !f.endDate}
+        submitDisabled={!f.provider || !f.startDate || !f.endDate || endsBeforeStart}
+        dates={[{ label: t('fleet.taxModals.startDate'), value: f.startDate, kind: 'due', from: todayLocal() }]}
         submitLabel={uploading ? t('fleet.taxModals.uploading') : t('fleet.form.save')}
       >
         <FieldRow>
@@ -346,7 +350,7 @@ export function InsuranceModal({ assetId, editRecord, onClose, onSaved }: BasePr
         </FieldRow>
         <FieldRow>
           <TextField label={t('fleet.taxModals.startDate')} type="date" value={f.startDate} onChange={set('startDate')} required />
-          <TextField label={t('fleet.taxModals.endDate')} type="date" value={f.endDate} onChange={set('endDate')} required />
+          <TextField label={t('fleet.taxModals.endDate')} type="date" value={f.endDate} onChange={set('endDate')} required error={endsBeforeStart ? t('fleet.taxModals.endBeforeStart') : undefined} />
         </FieldRow>
         <TextAreaField label={t('fleet.field.notes')} value={f.notes} onChange={set('notes')} />
         <DocumentUploadField file={file} onChange={setFile} hasExisting={isEdit && !!editRecord?.document} />

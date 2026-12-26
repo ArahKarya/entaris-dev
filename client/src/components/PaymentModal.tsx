@@ -24,6 +24,8 @@ import { useDocumentPicker } from '@/hooks/useDocumentPicker';
 import { fetchRefundSources, type RefundSource } from './payments/refundSources';
 import { useRefundable } from '@/hooks/useRefundable';
 import { canRefundDepositCash } from './deposit-settle/access';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
+import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { useRowKeys } from '@/hooks/useRowKeys';
 import {
@@ -68,12 +70,15 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   const [savedId, setSavedId] = useState<string | null>(null);
   // Receive / Pay allocation (PR-8.P7): null = follow the oldest-first proposal; set once the user edits.
   const [manualLines, setManualLines] = useState<AllocationLines | null>(null);
+  /** The amount was empty when Invoices were ticked: it follows their total until it is typed. */
+  const [amountFromLines, setAmountFromLines] = useState(false);
   const [depositChosen, setDepositChosen] = useState(false);
   // Shown after a PAYMENT_OVERPAYMENT refusal even when the form's own estimate saw no excess.
   const [serverOverpayment, setServerOverpayment] = useState(false);
   const [savedDeposit, setSavedDeposit] = useState<{ paymentNumber: string; amount: number } | null>(null);
 
   const queryClient = useQueryClient();
+  const questions = useSaveQuestions();
 
   // Reset form when opened
   useEffect(() => {
@@ -91,15 +96,30 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       setError('');
       setSavedId(null);
       setManualLines(null);
+      setAmountFromLines(false);
       setDepositChosen(false);
       setServerOverpayment(false);
       setSavedDeposit(null);
     }
   }, [isOpen, defaultType]);
 
+  const changeAmount = (value: number | '') => {
+    setAmount(value);
+    setAmountFromLines(false);
+  };
+  const changeLines = (lines: AllocationLines) => {
+    setManualLines(lines);
+    setError('');
+    if (amount !== '' && !amountFromLines) return;
+    const { allocated } = summarizeAllocation({ amount: 0, lines, openingOutstanding: 0 });
+    setAmount(allocated || '');
+    setAmountFromLines(true);
+  };
+
   // A new party or payment type starts again from the proposal.
   const resetAllocation = () => {
     setManualLines(null);
+    if (amountFromLines) changeAmount('');
     setDepositChosen(false);
     setServerOverpayment(false);
   };
@@ -270,6 +290,20 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
     (splitMode ? splitsValid : !!accountId) &&
     allocationValid;
 
+  /** The first thing Save still waits for. */
+  const missingHint = (): string | undefined => {
+    if (canSubmit || mutation.isPending) return undefined;
+    if (!partyId) return isReceiveFlow ? t('paymentModal.missing.customer') : t('paymentModal.missing.supplier');
+    if (isRefund && !refundSourcePaymentId) return t('paymentModal.missing.source');
+    if (!(numAmount > 0)) return t('paymentModal.missing.amount');
+    if (refundExceedsLimit) return t('paymentModal.missing.refundLimit');
+    if (splitMode ? !splitsValid : !accountId) return splitMode ? t('paymentModal.missing.splits') : t('paymentModal.missing.account');
+    return openInvoices ? t('paymentModal.missing.allocation') : undefined;
+  };
+
+  const askAndSubmit = () =>
+    questions.ask(unusualDates([{ label: t('paymentModal.date'), value: date, kind: 'event' }]), handleSubmit);
+
   const handleSubmit = () => {
     // Deposit refund path: send to /vendor-deposits/:id/refund or
     // /customer-deposits/:id/refund. The mutation reads __depositRefund
@@ -363,8 +397,9 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       busy={mutation.isPending}
       saved={!!savedId}
       submitLabel={t('paymentModal.save')}
-      onSubmit={handleSubmit}
+      onSubmit={askAndSubmit}
       submitDisabled={!canSubmit}
+      submitHint={missingHint()}
       footer={
         savedId ? (
           <Button className="h-11 sm:h-9" onClick={onClose}>
@@ -480,10 +515,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
               manual={manualLines !== null}
               summary={allocationSummary}
               side={isReceive ? 'receivable' : 'payable'}
-              onLinesChange={(lines) => {
-                setManualLines(lines);
-                setError('');
-              }}
+              onLinesChange={changeLines}
               onRefill={() => setManualLines(null)}
             />
           )}
@@ -529,19 +561,19 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
             </Callout>
           )}
 
-          {partyOutstanding > 0 && (
+          {!isRefund && partyOutstanding > 0 && (
             <Button
               type="button"
               variant="link"
               size="sm"
               className="min-h-11 sm:min-h-0"
-              onClick={() => setAmount(partyOutstanding)}
+              onClick={() => changeAmount(partyOutstanding)}
             >
               {t('paymentModal.fillFullAmount', { amount: formatRupiah(partyOutstanding) })}
             </Button>
           )}
 
-          {partyOutstanding <= 0 && openInvoices.length === 0 && (
+          {!isRefund && partyOutstanding <= 0 && openInvoices.length === 0 && (
             <Callout tone="neutral" icon={<span className="sr-only">{t('paymentModal.srInfo')}</span>}>
               {isReceive ? t('paymentModal.noReceivable') : t('paymentModal.noPayable')}
             </Callout>
@@ -550,7 +582,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       )}
 
       <Field
-        label={t('paymentModal.amount')}
+        label={isRefund ? t('paymentModal.amountRefund') : isReceive ? t('paymentModal.amountReceive') : t('paymentModal.amountPay')}
         error={refundExceedsLimit && refundable
           ? t('refundLimit.exceeds', { limit: formatRupiah(Number(refundable.total)) })
           : undefined}
@@ -558,7 +590,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
         <NumberInput
           step="0.01"
           value={amount}
-          onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
+          onChange={(e) => changeAmount(e.target.value === '' ? '' : Number(e.target.value))}
           placeholder="0"
           min={0}
           inputMode="decimal"
@@ -722,6 +754,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
           </span>
         </div>
       )}
+      {questions.dialog}
     </FormDialog>
   );
 };

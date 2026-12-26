@@ -400,7 +400,8 @@
       "price": "Harga tidak boleh negatif.",
       "discount": "Diskon 0–100%.",
       "vat": "PPN 0–100%.",
-      "items": "Minimal satu item dengan nama dan qty > 0."
+      "items": "Minimal satu item dengan nama dan qty > 0.",
+      "deliveryBeforeDate": "Tanggal kirim tidak boleh sebelum tanggal PO."
     },
     "saveAndSubmit": "Simpan & Ajukan",
     "saveAndOrder": "Simpan & Pesan",

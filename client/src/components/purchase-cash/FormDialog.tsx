@@ -39,6 +39,8 @@ export interface FormDialogProps {
   busyLabel?: ReactNode;
   onSubmit?: () => void;
   submitDisabled?: boolean;
+  /** What is still missing while the primary action is off, next to it. */
+  submitHint?: string;
   submitVariant?: 'primary' | 'danger';
   cancelLabel?: string;
 }
@@ -58,6 +60,7 @@ export function FormDialog({
   busyLabel,
   onSubmit,
   submitDisabled,
+  submitHint,
   submitVariant = 'primary',
   cancelLabel,
 }: FormDialogProps) {
@@ -90,6 +93,7 @@ export function FormDialog({
         <DialogFooter className="shrink-0 border-t border-border px-4 py-3 sm:px-6">
           {footer ?? (
             <>
+              {submitHint && <p role="status" className="text-xs text-muted-foreground sm:mr-auto sm:self-center">{submitHint}</p>}
               <DialogClose asChild>
                 <Button variant="outline" className="h-11 sm:h-9" disabled={busy}>
                   {cancelLabel ?? t('shared.cancel')}

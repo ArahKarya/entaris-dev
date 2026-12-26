@@ -67,7 +67,7 @@ async function openForm(type: 'Receive' | 'Pay', amount: number) {
   await screen.findByRole('region', { name: tf('paymentModal.openInvoicesList') });
   await waitFor(() => expect(screen.getByRole('option', { name: /1\.1\.2/ })).toBeTruthy());
   fireEvent.change(screen.getByLabelText(tf('paymentModal.chooseAccount')), { target: { value: CASH.id } });
-  fireEvent.change(screen.getByLabelText(tf('paymentModal.amount')), { target: { value: String(amount) } });
+  fireEvent.change(screen.getByLabelText(/^Jumlah (diterima|dibayar)/), { target: { value: String(amount) } });
 }
 
 const saveButton = () => screen.getByRole('button', { name: tf('paymentModal.save') });
@@ -119,6 +119,25 @@ describe('PaymentModal allocation picker', () => {
       paymentType: 'Pay',
       allocations: [{ invoiceType: 'PurchaseInvoice', invoiceId: 'inv-a', amount: 5_000_000 }],
     }));
+  });
+
+  it('ticking Invoices fills an empty amount with their total, a typed amount stays (77)', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><PaymentModal isOpen onClose={vi.fn()} defaultType="Pay" /></QueryClientProvider>);
+    expect(screen.getByText('Pilih Supplier dulu.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(tf('paymentModal.choose')), { target: { value: customer.id } });
+    await screen.findByRole('region', { name: tf('paymentModal.openInvoicesList') });
+    expect(screen.getByText('Isi jumlahnya.')).toBeInTheDocument();
+    const amount = screen.getByLabelText('Jumlah dibayar (Rp)');
+    const tick = (n: string) => fireEvent.click(screen.getByRole('checkbox', { name: tf('paymentModal.allocation.rowSelect', { number: n }) }));
+    tick('INV-B');
+    expect(amount).toHaveValue('5.000.000');
+    expect(screen.getByText('Pilih akun kas/bank.')).toBeInTheDocument();
+    tick('INV-A');
+    expect(amount).toHaveValue('10.000.000');
+    fireEvent.change(amount, { target: { value: '7000000' } });
+    tick('INV-A');
+    expect(amount).toHaveValue('7.000.000');
   });
 
   it('a typed amount above the outstanding blocks saving', async () => {
