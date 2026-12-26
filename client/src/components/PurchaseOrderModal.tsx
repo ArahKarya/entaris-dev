@@ -466,8 +466,8 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
                 <th scope="col" className={`${th} w-32 min-w-[130px] text-right`}>{t('poForm.columns.qty')}</th>
                 <th scope="col" className={`${th} w-24 min-w-[96px] text-center`}>{t('poForm.columns.unit')}</th>
                 <th scope="col" className={`${th} w-32 min-w-[150px] text-right`}>{t('poForm.columns.price')}</th>
-                <th scope="col" className={`${th} w-24 min-w-[96px] text-right`}>{t('poForm.columns.discountPct')}</th>
-                <th scope="col" className={`${th} w-24 min-w-[96px] text-right`}>{t('poForm.columns.vatPct')}</th>
+                <th scope="col" className={`${th} w-[88px] min-w-[88px] text-right`}>{t('poForm.columns.discountPct')}</th>
+                <th scope="col" className={`${th} w-[88px] min-w-[88px] text-right`}>{t('poForm.columns.vatPct')}</th>
                 <th scope="col" className={`${th} w-36 text-right`}>{t('poForm.columns.amount')}</th>
                 <th scope="col" className={`${th} w-12`}><span className="sr-only">{t('poForm.columns.actions')}</span></th>
               </tr>
@@ -482,13 +482,15 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
                     <tr className={lineErr ? 'bg-danger-subtle' : 'border-b border-border last:border-0'}>
                       <td className="px-2 py-2 pt-4 text-center align-top text-xs text-muted-foreground">{n}</td>
                       <td className="px-2 py-2 align-top">
-                        <OptionPicker
-                          aria-label={t('poForm.row.inventoryItem', { n })}
-                          options={itemOptions}
-                          value={it.inventoryItemId}
-                          onChange={(v) => onItemPick(idx, v)}
-                          placeholder={t('poForm.itemPlaceholder')}
-                        />
+                        <div className="w-52">
+                          <OptionPicker
+                            aria-label={t('poForm.row.inventoryItem', { n })}
+                            options={itemOptions}
+                            value={it.inventoryItemId}
+                            onChange={(v) => onItemPick(idx, v)}
+                            placeholder={t('poForm.itemPlaceholder')}
+                          />
+                        </div>
                       </td>
                       <td className="space-y-1 px-2 py-2 align-top">
                         <Input type="text" aria-label={t('poForm.row.itemName', { n })} aria-invalid={lineErr ? true : undefined} value={it.itemName} onChange={(e) => updateItem(idx, { itemName: e.target.value })} className="text-xs" placeholder={t('poForm.itemNamePlaceholder')} />
