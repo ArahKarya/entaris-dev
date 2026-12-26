@@ -194,3 +194,14 @@ describe('PaymentModal allocation picker', () => {
     await waitFor(() => expect(get.mock.calls.filter(([url]) => url === `/parties/${customer.id}/open-invoices`).length).toBeGreaterThan(reads));
   });
 });
+
+it('51: opened from an unpaid Invoice it has the party, the open amount and that Invoice filled in', async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={qc}><PaymentModal isOpen onClose={vi.fn()} forInvoice={{ id: 'inv-b', partyId: customer.id, outstanding: 5_000_000 }} /></QueryClientProvider>);
+  await screen.findByRole('region', { name: tf('paymentModal.openInvoicesList') });
+  await waitFor(() => expect(screen.getByRole('option', { name: /1\.1\.2/ })).toBeTruthy());
+  fireEvent.change(screen.getByLabelText(tf('paymentModal.chooseAccount')), { target: { value: CASH.id } });
+  fireEvent.click(screen.getByRole('button', { name: tf('paymentModal.save') }));
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  expect(post.mock.calls[0]!.slice(0, 2)).toMatchObject(['/payments', { partyId: customer.id, amount: 5_000_000, paymentType: 'Receive', allocations: [{ invoiceId: 'inv-b', amount: 5_000_000 }] }]);
+});

@@ -12,6 +12,7 @@ import { exportToExcel } from '@/lib/exportExcel';
 import { formatDate, formatNumber, formatPercent, formatRupiah, toNumber } from '@/lib/format';
 import { getStatusLabel, statusOptions } from '@/lib/status';
 import { can } from '@/lib/permissions';
+import { todayLocal } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
@@ -73,7 +74,10 @@ interface QuotationSummary {
 interface InquiryPrefill {
   inquiryId: string;
   inquiryNumber: string;
-  partyId: string;
+  /** null: a prospect that becomes a Customer when the quotation is saved. */
+  partyId: string | null;
+  partyName?: string | null;
+  itemsText?: string | null;
   notes?: string | null;
   items?: unknown[];
 }
@@ -93,11 +97,11 @@ const withUnit = (label: string) => (
 const num = (v: Money | null | undefined) => toNumber(v) ?? 0;
 const money = (v: Money | null | undefined) => formatRupiah(v, { symbol: false });
 
-/** Sent and valid for at most 3 more days. */
-function isExpiringSoon(q: QuotationRow, now = Date.now()): boolean {
+/** Sent and valid for at most 3 more days, the last day itself included. */
+function isExpiringSoon(q: QuotationRow): boolean {
   if (q.status !== 'Sent' || !q.validUntil) return false;
-  const days = (new Date(q.validUntil).getTime() - now) / 86_400_000;
-  return days >= 0 && days <= EXPIRING_SOON_DAYS;
+  const lastDay = q.validUntil.slice(0, 10);
+  return lastDay >= todayLocal() && lastDay <= todayLocal(EXPIRING_SOON_DAYS);
 }
 
 type ExportColumn =
@@ -138,7 +142,6 @@ export const Quotations = () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [editTarget, setEditTarget] = useState<any>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [inquiryPrefill, setInquiryPrefill] = useState<InquiryPrefill | null>(null);
   const [exporting, setExporting] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const canEdit = can('quotation', 'edit');
@@ -154,9 +157,9 @@ export const Quotations = () => {
       if (raw) {
         const payload = JSON.parse(raw) as InquiryPrefill;
         sessionStorage.removeItem('inquiry-convert-prefill');
-        setInquiryPrefill(payload);
         setEditTarget({
-          partyId: payload.partyId,
+          inquiry: { id: payload.inquiryId, number: payload.inquiryNumber, customerName: payload.partyName, itemsText: payload.itemsText },
+          partyId: payload.partyId ?? '',
           notes: payload.notes
             ? `${payload.notes}\n\n${t('quotationsPage.fromInquiryNote', { number: payload.inquiryNumber })}`
             : t('quotationsPage.fromInquiryNote', { number: payload.inquiryNumber }),
@@ -442,19 +445,8 @@ export const Quotations = () => {
         onClose={() => {
           setIsModalOpen(false);
           setEditTarget(null);
-          setInquiryPrefill(null);
         }}
         editTarget={editTarget}
-        onCreated={async (q) => {
-          if (inquiryPrefill?.inquiryId && q?.id) {
-            try {
-              await api.post(`/inquiries/${inquiryPrefill.inquiryId}/link`, { salesInvoiceId: undefined, quotationId: q.id });
-            } catch {
-              /* ignore */
-            }
-            setInquiryPrefill(null);
-          }
-        }}
       />
 
       <QuotationDetailDrawer

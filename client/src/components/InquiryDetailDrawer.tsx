@@ -75,7 +75,8 @@ const InquiryDetailDrawer: React.FC<Props> = ({ inquiryId, onClose, onEdit }) =>
 
   const convertMut = useMutation({
     mutationFn: async () => {
-      const res = await api.get(`/inquiries/${inquiryId}/convert-payload`);
+      // Nothing is stored yet: the quotation adds the Customer and links the inquiry when it is saved.
+      const res = await api.get(`/inquiries/${inquiryId}/convert-payload`, { params: { createCustomer: 'false' } });
       return res.data;
     },
     onSuccess: (payload) => {

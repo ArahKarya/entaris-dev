@@ -1201,7 +1201,8 @@
     "totalCredit": "Total Kredit",
     "cancel": "Batal",
     "posting": "Memposting…",
-    "post": "Posting ke Buku Besar"
+    "post": "Posting ke Buku Besar",
+    "saved": "Jurnal {{number}} diposting."
   },
   "journalPreview": {
     "title": "Jurnal yang akan dibuat"

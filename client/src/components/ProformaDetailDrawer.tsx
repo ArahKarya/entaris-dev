@@ -11,7 +11,9 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { cn } from '@/lib/utils';
-import { TableRegion } from '@/components/sales-a/overlay-parts';
+import { SalesDocLines, SalesDocTotals } from '@/components/sales-a/SalesDocLines';
+import { useFreeItemsConfirm } from '@/components/sales-a/useFreeItemsConfirm';
+import { hasStockLine } from '@/lib/stockLines';
 import PDFDownloadButton from './PDFDownloadButton';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { todayLocal } from '@/lib/date';
@@ -109,12 +111,28 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
     onError: (e: ApiErr) => toast.error((e.response?.data?.error ?? t('proformaDetailDrawer.errors.convertFailed'))),
   });
 
+  const { confirmFree, dialog: freeItemsDialog } = useFreeItemsConfirm();
+
   if (!isOpen) return null;
   const footBtn = 'max-sm:h-11';
   const pay = p?.payment as { target: number; paid: number; remaining: number; paidPct: number } | undefined;
   const display: string | undefined = p?.displayStatus;
-  const canConvert = canEdit && p?.status === 'Sent';
+  // Stock goods are billed from their Surat Jalan: the server refuses a direct Invoice.
+  const stockGoods = hasStockLine(p?.items);
+  const canConvert = canEdit && p?.status === 'Sent' && !stockGoods;
   const canCancel = canEdit && p && ['Sent'].includes(p.status);
+
+  const pdfButton = (label: string) => (
+    <PDFDownloadButton
+      build={async () => {
+        const { default: ProformaInvoicePDF } = await import('../lib/pdf/ProformaInvoicePDF');
+        return <ProformaInvoicePDF proforma={{ ...p, status: display ?? p.status, paid: pay?.paid ?? 0 }} company={company} />;
+      }}
+      fileName={`${p.proformaNumber}.pdf`}
+      className={footBtn}
+      label={label}
+    />
+  );
 
   return (
     <>
@@ -177,49 +195,13 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
 
                 <div>
                   <h4 className="mb-2 text-sm font-semibold text-foreground">{t('proformaDetailDrawer.items.title')}</h4>
-                  <TableRegion label={t('proformaDetailDrawer.items.tableLabel')}>
-                    <table className="w-full min-w-[420px] text-xs">
-                      <thead>
-                        <tr className="border-b border-border text-muted-foreground">
-                          <th scope="col" className="px-2 py-1.5 text-left">{t('proformaDetailDrawer.items.item')}</th>
-                          <th scope="col" className="px-2 py-1.5 text-right">{t('proformaDetailDrawer.items.qty')}</th>
-                          <th scope="col" className="px-2 py-1.5 text-right">{t('proformaDetailDrawer.items.price')}</th>
-                          <th scope="col" className="px-2 py-1.5 text-right">{t('proformaDetailDrawer.items.total')}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {((p.items ?? []) as ProformaItemRow[]).map((it) => (
-                          <tr key={it.id} className="border-b border-border/50">
-                            <td className="px-2 py-1.5">
-                              <p className="font-medium text-foreground">{it.itemName}</p>
-                              {it.description && <p className="text-[11px] text-muted-foreground">{it.description}</p>}
-                            </td>
-                            <td className="px-2 text-right tabular-nums">{Number(it.quantity)} {it.unit}</td>
-                            <td className="px-2 text-right tabular-nums">{formatRupiah(Number(it.rate))}</td>
-                            <td className="px-2 text-right font-semibold tabular-nums">{formatRupiah(Number(it.amount))}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </TableRegion>
+                  <SalesDocLines items={p.items ?? []} label={t('proformaDetailDrawer.items.tableLabel')} />
                 </div>
 
-                <div className="space-y-1 rounded-lg bg-muted/40 p-3 text-sm">
-                  <div className="flex justify-between"><span className="text-muted-foreground">{t('proformaDetailDrawer.summary.subtotal')}</span>
-                    <span className="tabular-nums">{formatRupiah(Number(p.subtotal))}</span></div>
-                  {Number(p.potongan) > 0 && (
-                    <div className="flex justify-between"><span className="text-muted-foreground">{p.labelPotongan ?? t('proformaDetailDrawer.summary.discount')}</span>
-                      <span className="tabular-nums">−{formatRupiah(Number(p.potongan))}</span></div>
-                  )}
-                  {Number(p.biayaLain) !== 0 && (
-                    <div className="flex justify-between"><span className="text-muted-foreground">{p.labelBiaya ?? t('proformaDetailDrawer.summary.otherCosts')}</span>
-                      <span className="tabular-nums">{formatRupiah(Number(p.biayaLain))}</span></div>
-                  )}
-                  <div className="flex justify-between border-t border-border pt-1 font-bold">
-                    <span>{t('proformaDetailDrawer.summary.grandTotal')}</span>
-                    <span className="tabular-nums text-primary">{formatRupiah(Number(p.grandTotal))}</span>
-                  </div>
-                </div>
+                <SalesDocTotals doc={p} />
+                {p.status === 'Sent' && stockGoods && (
+                  <p className="text-xs text-muted-foreground">{t('proformaDetailDrawer.stockGoodsNext')}</p>
+                )}
 
                 {pay && (
                   <div className="space-y-1 rounded-lg border border-border p-3 text-sm" data-testid="proforma-payment">
@@ -277,15 +259,7 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:flex-wrap [&>*:only-child]:col-span-2">
-                <PDFDownloadButton
-                  build={async () => {
-                    const { default: ProformaInvoicePDF } = await import('../lib/pdf/ProformaInvoicePDF');
-                    return <ProformaInvoicePDF proforma={{ ...p, status: display ?? p.status, paid: pay?.paid ?? 0 }} company={company} />;
-                  }}
-                  fileName={`${p.proformaNumber}.pdf`}
-                  className={footBtn}
-                  label="PDF"
-                />
+                {pdfButton('PDF')}
 
                 {canEdit && p.status === 'Draft' && (
                   <>
@@ -299,7 +273,7 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
                 )}
 
                 {canConvert && (
-                  <Button className={footBtn} onClick={() => setConfirmAction('convert')} loading={convertMut.isPending}>
+                  <Button className={footBtn} onClick={() => confirmFree(p.items ?? [], () => setConfirmAction('convert'))} loading={convertMut.isPending}>
                     {!convertMut.isPending && <FileCheck2 aria-hidden />}
                     {t('proformaDetailDrawer.actions.convertToInvoice')}
                   </Button>
@@ -318,7 +292,10 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
         confirmLabel={t('proformaDetailDrawer.confirm.send.confirm')}
         loading={sendMut.isPending}
         onConfirm={() => sendMut.mutateAsync()}
-      />
+      >
+        {p && pdfButton(t('salesDoc.downloadForCustomer'))}
+      </ConfirmDialog>
+      {freeItemsDialog}
       <ConfirmDialog
         open={confirmAction === 'convert'}
         onOpenChange={(open) => !open && setConfirmAction(null)}

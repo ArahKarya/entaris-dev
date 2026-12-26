@@ -47,3 +47,20 @@ it('asks on Batal only when the edit changed something', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Buang perubahan' }));
   await waitFor(() => expect(screen.queryByDisplayValue('Catatan baru')).not.toBeInTheDocument());
 }, 20_000);
+
+it('51: an unpaid sales Invoice offers to receive the payment, a cancelled one does not', async () => {
+  const show = () => render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <AppRouter><InvoiceDetailDrawer type="sales" invoiceId="i1" onClose={vi.fn()} /></AppRouter>
+    </QueryClientProvider>,
+  );
+  const { unmount } = show();
+  fireEvent.click(await screen.findByRole('button', { name: 'Terima Pembayaran' }));
+  await waitFor(() => expect(screen.getAllByRole('dialog').length).toBeGreaterThan(0));
+  await screen.findByDisplayValue('1.000');
+  unmount();
+  get.mockImplementation(async (url: string) => ({ data: url === '/sales/invoices/i1' ? { ...INVOICE, status: 'Cancelled' } : [] }));
+  show();
+  await screen.findByText('INV-1');
+  expect(screen.queryByRole('button', { name: 'Terima Pembayaran' })).not.toBeInTheDocument();
+}, 20_000);

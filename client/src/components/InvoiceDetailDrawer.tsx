@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Ban, Download, FileDown, Package, Pencil, Save, Wallet } from 'lucide-react';
+import { Ban, Banknote, Download, FileDown, Package, Pencil, Save, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { discardChangesThen } from '@/lib/unsavedChanges';
 import api from '@/lib/api';
@@ -20,6 +20,7 @@ import { computeDeductions } from '../lib/invoiceDeductions';
 import { NO_INVOICE_TAX, type InvoiceTaxSummary } from '../lib/invoiceTax';
 import { usePendingApproval } from '@/hooks/usePendingApproval';
 import { PendingApprovalBadge, PendingApprovalNotice } from './approvals/PendingApprovalNotice';
+import PaymentModal from './PaymentModal';
 import ApplyDepositModal from './ApplyDepositModal';
 import ApplyCustomerDepositModal from './ApplyCustomerDepositModal';
 import DeliveryOrderFromInvoiceModal from './DeliveryOrderFromInvoiceModal';
@@ -80,6 +81,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const [editDueDate, setEditDueDate] = useState('');
   const [editTerms, setEditTerms] = useState('');
   const [createDOOpen, setCreateDOOpen] = useState(false);
+  const [receiveOpen, setReceiveOpen] = useState(false);
   const [isMerging, setIsMerging] = useState(false);
   const endpoint = isSales ? '/sales/invoices' : '/purchase/invoices';
   const pendingRevise = usePendingApproval('PurchaseInvoiceRevisePrice', isSales ? null : invoiceId);
@@ -295,6 +297,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const canEditModule = can(isSales ? 'sales_invoice' : 'purchase_invoice', 'edit');
   const canUseDeposit = can(isSales ? 'customer_deposit' : 'vendor_deposit', 'edit');
   const canCancel = canEditModule && canCancelDocs && invoice && invoice.status !== 'Cancelled' && (invoice.status !== 'Paid' || grandTotal === 0); // invoice Rp 0 (sumbangan) auto-Paid tapi tetap boleh dibatalkan
+  const canReceive = isSales && can('payment', 'edit') && outstanding > 0 && !['Draft', 'Cancelled'].includes(invoice?.status);
   const canEdit = canEditModule && invoice && invoice.status !== 'Cancelled';
 
   const savedNotes: string = invoice?.notes ?? '';
@@ -620,6 +623,11 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                     label={t('invoiceDetailDrawer.downloadPdf')}
                   />
                 )}
+                {canReceive && !isEditing && (
+                  <Button className={footBtn} onClick={() => setReceiveOpen(true)}>
+                    <Banknote aria-hidden /> {t('invoiceDetailDrawer.receivePayment')}
+                  </Button>
+                )}
               </div>
             </SheetFooter>
           )}
@@ -693,6 +701,14 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
           partyId={invoice.partyId ?? invoice.customer?.id ?? ''}
           invoiceOutstanding={outstanding}
           invoiceDate={invoice.date}
+        />
+      )}
+
+      {receiveOpen && invoice && (
+        <PaymentModal
+          isOpen
+          onClose={() => setReceiveOpen(false)}
+          forInvoice={{ id: invoice.id, partyId: invoice.partyId ?? invoice.customer?.id ?? '', outstanding }}
         />
       )}
 

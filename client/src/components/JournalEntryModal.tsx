@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import api from '../lib/api';
 import { Plus, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { exactRupiah, toCents } from '@/lib/format';
@@ -62,7 +63,8 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
   const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
     mutationFn: (data: any) => api.post('/journals', data, { idempotencyKey }),
-    onSuccess: ({ data }: { data: { warnings?: string[] } }) => {
+    onSuccess: ({ data }: { data: { entryNumber?: string; warnings?: string[] } }) => {
+      toast.success(t('journalEntryModal.saved', { number: data?.entryNumber ?? '' }));
       toastJournalWarnings(data);
       queryClient.invalidateQueries({ queryKey: ['journals'] });
       queryClient.invalidateQueries({ queryKey: ['coa'] });

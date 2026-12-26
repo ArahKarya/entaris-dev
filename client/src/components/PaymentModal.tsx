@@ -45,9 +45,11 @@ interface PaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
   defaultType?: PaymentType;
+  /** Opened from this unpaid Invoice: its party, what is left of it, and the money allocated to it. */
+  forInvoice?: { id: string; partyId: string; outstanding: number } | null;
 }
 
-const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultType = 'Receive' }) => {
+const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultType = 'Receive', forInvoice = null }) => {
   const { t } = useTranslation('finance');
   const today = todayLocal();
 
@@ -80,8 +82,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
     if (isOpen) {
       setPaymentType(defaultType);
       setDate(todayLocal());
-      setPartyId('');
-      setAmount('');
+      setPartyId(forInvoice?.partyId ?? '');
+      setAmount(forInvoice?.outstanding ?? '');
       setAccountId('');
       setSplitMode(false);
       setSplits([{ accountId: '', amount: '', notes: '' }]);
@@ -90,12 +92,14 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       setRefundSourcePaymentId('');
       setError('');
       setSavedId(null);
-      setManualLines(null);
+      setManualLines(forInvoice ? { [forInvoice.id]: forInvoice.outstanding } : null);
       setDepositChosen(false);
       setServerOverpayment(false);
       setSavedDeposit(null);
     }
-  }, [isOpen, defaultType]);
+    // The Invoice as it was when the form opened: a refetch must not undo what was typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, defaultType, forInvoice?.id]);
 
   // A new party or payment type starts again from the proposal.
   const resetAllocation = () => {
@@ -217,6 +221,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['sales-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['purchase-invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['sales-invoice-detail'] });
+      queryClient.invalidateQueries({ queryKey: ['purchase-invoice-detail'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
       queryClient.invalidateQueries({ queryKey: ['parties'] });
       queryClient.invalidateQueries({ queryKey: ['vendor-deposits'] });

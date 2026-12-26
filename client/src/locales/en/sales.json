@@ -88,7 +88,8 @@
     "depositAppErrorHints": {
       "periodClosed": "The fiscal year of this application date is closed; reopen that year first.",
       "periodLocked": "The period of this application date is locked; unlock the period first."
-    }
+    },
+    "receivePayment": "Receive payment"
   },
   "invoiceDOPicker": {
     "fromDO": "From delivery order",
@@ -283,7 +284,8 @@
       "incomplete": "Choose a customer and add at least 1 item to continue"
     },
     "saving": "Saving…",
-    "save": "Save invoice"
+    "save": "Save invoice",
+    "saved": "Invoice {{number}} saved."
   },
   "salesInvoicesPage": {
     "export": {
@@ -1272,7 +1274,7 @@
   "quotationDetailDrawer": {
     "notFound": "Quotation not found.",
     "toast": {
-      "sent": "Quotation sent.",
+      "sent": "Quotation marked as sent.",
       "accepted": "Quotation marked as accepted.",
       "rejected": "Quotation marked as rejected.",
       "cancelled": "Quotation cancelled.",
@@ -1280,7 +1282,7 @@
       "invoiceCreated": "Sales Invoice {{number}} created."
     },
     "errors": {
-      "sendFailed": "Could not send.",
+      "sendFailed": "Could not mark as sent.",
       "acceptFailed": "Could not accept.",
       "rejectFailed": "Could not reject.",
       "cancelFailed": "Could not cancel.",
@@ -1304,23 +1306,13 @@
     },
     "items": {
       "title": "Items",
-      "tableLabel": "Quotation items",
-      "item": "Item",
-      "qty": "Qty",
-      "price": "Price",
-      "total": "Total"
-    },
-    "summary": {
-      "subtotal": "Subtotal",
-      "discount": "Discount",
-      "otherCosts": "Other costs",
-      "grandTotal": "Grand total"
+      "tableLabel": "Quotation items"
     },
     "actions": {
       "delete": "Delete",
       "cancel": "Cancel",
       "edit": "Edit",
-      "send": "Send",
+      "send": "Mark as sent",
       "reject": "Reject",
       "accept": "Accepted",
       "createSalesOrder": "Create Sales Order",
@@ -1329,9 +1321,9 @@
     },
     "confirm": {
       "send": {
-        "title": "Send quotation",
-        "description": "Send quotation {{number}} to the customer? Once sent, the quotation can no longer be edited.",
-        "confirm": "Yes, send"
+        "title": "Mark quotation as sent?",
+        "description": "The app sends nothing to the customer: download the PDF of {{number}} and send it yourself. Once marked, the quotation can no longer be edited.",
+        "confirm": "Mark as sent"
       },
       "accept": {
         "title": "Mark as accepted",
@@ -1355,7 +1347,8 @@
         "reasonLabel": "Rejection reason",
         "reasonPlaceholder": "E.g. customer asked for a lower price, switched to a competitor..."
       }
-    }
+    },
+    "stockGoodsNext": "Stock goods are billed from their delivery note: create a Sales Order first, deliver the goods, then create the invoice from that delivery note."
   },
   "quotationModal": {
     "defaults": {
@@ -1429,6 +1422,12 @@
     "footer": {
       "total": "Total: {{amount}}",
       "incomplete": "Select a customer and add at least 1 item."
+    },
+    "fromInquiry": {
+      "title": "From inquiry {{number}}",
+      "asked": "Asked for: {{text}}",
+      "newCustomer": "{{name}} is not in the partner list yet. The new customer is added when the quotation is saved, or select an existing customer.",
+      "customerPlaceholder": "New customer: {{name}}"
     }
   },
   "quotationsPage": {
@@ -1490,7 +1489,7 @@
       "ofIssued_other": "of {{formatted}} issued"
     },
     "title": "Quotations",
-    "description": "Manage quotations to customers and convert them to sales invoices.",
+    "description": "Manage quotations to customers and continue to a Sales Order, or straight to an invoice for services.",
     "exportExcel": "Export to Excel",
     "create": "New quotation",
     "search": {
@@ -1841,7 +1840,8 @@
     "totalQty": "Total qty",
     "paidPercent": "Percentage paid",
     "payment": "Payment",
-    "arAdjustment": "Receivable adjustment"
+    "arAdjustment": "Receivable adjustment",
+    "free": "Nothing to bill (Rp 0)"
   },
   "proformaModal": {
     "defaults": {
@@ -1981,17 +1981,7 @@
     },
     "items": {
       "title": "Items",
-      "tableLabel": "Proforma items",
-      "item": "Item",
-      "qty": "Qty",
-      "price": "Price",
-      "total": "Total"
-    },
-    "summary": {
-      "subtotal": "Subtotal",
-      "discount": "Discount",
-      "otherCosts": "Other Costs",
-      "grandTotal": "Total"
+      "tableLabel": "Proforma items"
     },
     "payment": {
       "billed": "Amount Billed",
@@ -2001,7 +1991,7 @@
     },
     "actions": {
       "edit": "Edit",
-      "send": "Send",
+      "send": "Mark as sent",
       "cancel": "Cancel",
       "delete": "Delete",
       "convertToInvoice": "Convert to Invoice"
@@ -2014,16 +2004,16 @@
       "applyDeposit": "A deposit of {{amount}} is not applied yet. Apply it to this invoice under Customer Deposits."
     },
     "errors": {
-      "sendFailed": "Failed to send the proforma.",
+      "sendFailed": "Failed to mark the proforma as sent.",
       "cancelFailed": "Failed to cancel the proforma.",
       "deleteFailed": "Failed to delete the proforma.",
       "convertFailed": "Failed to convert the proforma to an invoice."
     },
     "confirm": {
       "send": {
-        "title": "Send proforma?",
-        "description": "Proforma {{number}} is marked as sent to the customer and can no longer be edited.",
-        "confirm": "Send"
+        "title": "Mark proforma as sent?",
+        "description": "The app sends nothing to the customer: download the PDF of {{number}} and send it yourself. Once marked, the proforma can no longer be edited.",
+        "confirm": "Mark as sent"
       },
       "convert": {
         "title": "Convert to Invoice?",
@@ -2041,7 +2031,8 @@
         "description": "The draft proforma is permanently deleted.",
         "confirm": "Delete"
       }
-    }
+    },
+    "stockGoodsNext": "Stock goods are billed from their delivery note: deliver them through a Sales Order, then create the invoice from that delivery note."
   },
   "sourceTotals": {
     "quotation": "Quotation {{number}} total",
@@ -2049,5 +2040,26 @@
     "part": "Part billed here",
     "higher": "{{amount}} higher than the source document.",
     "lower": "{{amount}} lower than the source document."
+  },
+  "salesDoc": {
+    "item": "Item",
+    "qty": "Qty",
+    "price": "Price",
+    "amount": "Total",
+    "priceEach": "@ {{price}}",
+    "totals": "Total breakdown",
+    "subtotal": "Subtotal",
+    "vat": "VAT",
+    "pph": "Income tax (PPh)",
+    "discount": "Discount",
+    "otherCosts": "Other costs",
+    "grandTotal": "Grand total",
+    "downloadForCustomer": "Download the PDF to send"
+  },
+  "freeItems": {
+    "title": "The price is still Rp 0. Save as free goods?",
+    "description": "No price yet for: {{items}}. If you save, the customer is not billed for these.",
+    "confirm": "Yes, save as free",
+    "back": "Go back"
   }
 }

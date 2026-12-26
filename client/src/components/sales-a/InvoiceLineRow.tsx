@@ -45,6 +45,8 @@ interface InvoiceLineRowProps {
   items: InvoiceItem[];
   canRemove: boolean;
   lineAmount: number;
+  /** The user went back from the "free goods?" question: this price is still empty. */
+  rateMissing?: boolean;
   inventoryOptions: PickerOption[];
   serviceOptions: PickerOption[];
   updateItem: (idx: number, field: keyof InvoiceItem, value: any) => void;
@@ -62,6 +64,7 @@ export function InvoiceLineRow({
   items,
   canRemove,
   lineAmount,
+  rateMissing = false,
   inventoryOptions,
   serviceOptions,
   updateItem,
@@ -217,7 +220,8 @@ export function InvoiceLineRow({
           value={item.rate || ''}
           onChange={(e) => updateItem(idx, 'rate', Number(e.target.value))}
           placeholder="0"
-          className={numberInputClass}
+          aria-invalid={rateMissing || undefined}
+          className={cn(numberInputClass, rateMissing && 'border-danger')}
         />
       </td>
       <td className="px-3 py-3">

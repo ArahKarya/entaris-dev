@@ -55,17 +55,18 @@ const defaultItem = (): QuotationItem => ({
 interface Props {
   isOpen: boolean;
   onClose: () => void;
+  /** A quotation to edit, or without an id the start of a new one (`inquiry`: made from that inquiry). */
   editTarget?: any | null;
-  // Called after a NEW quotation is created (not on edit). Receives the
-  // server response so the caller can run side-effects like linking an
-  // inquiry → quotation. Awaited before the modal closes.
-  onCreated?: (quotation: any) => void | Promise<void>;
 }
 
-const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated }) => {
+/** What the form shows and sends about the inquiry it was opened from. */
+interface SourceInquiry { id: string; number: string; customerName?: string | null; itemsText?: string | null }
+
+const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
   const { t } = useTranslation('sales');
   const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const isEdit = Boolean(editTarget?.id);
+  const inquiry: SourceInquiry | null = isEdit ? null : editTarget?.inquiry ?? null;
   const today = todayLocal();
   const defaultValidUntil = todayLocal(30);
 
@@ -106,18 +107,19 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
   // Hydrate form when editTarget changes
   useEffect(() => {
     if (!isOpen) return;
-    if (editTarget?.id) {
+    if (editTarget?.id || editTarget?.inquiry) {
       setDate(editTarget.date ? new Date(editTarget.date).toISOString().split('T')[0] : today);
       setValidUntil(editTarget.validUntil ? new Date(editTarget.validUntil).toISOString().split('T')[0] : defaultValidUntil);
-      setPartyId(editTarget.partyId);
+      setPartyId(editTarget.partyId ?? '');
       setNotes(editTarget.notes ?? '');
-      setTerms(editTarget.terms ?? '');
+      setTerms(editTarget.terms ?? (editTarget.id ? '' : t('quotationModal.defaults.terms')));
       setPotongan(Number(editTarget.potongan ?? 0));
       setBiayaLain(Number(editTarget.biayaLain ?? 0));
       setLabelPotongan(editTarget.labelPotongan ?? t('quotationModal.defaults.discountLabel'));
       setLabelBiaya(editTarget.labelBiaya ?? t('quotationModal.defaults.otherCostLabel'));
+      const lines = editTarget.items ?? [];
       setItems(
-        (editTarget.items ?? []).map((it: any) => ({
+        lines.length === 0 ? [defaultItem()] : lines.map((it: any) => ({
           id: crypto.randomUUID(),
           itemName: it.itemName ?? '',
           itemType: it.itemType ?? (it.serviceItemId ? 'service' : 'product'),
@@ -147,7 +149,7 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
     setError('');
     // Reset only on open or when a different record is edited; other editTarget fields are a snapshot.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, editTarget?.id]);
+  }, [isOpen, editTarget?.id, editTarget?.inquiry?.id]);
 
   const inventoryOptions = useMemo<PickerOption[]>(
     () =>
@@ -174,11 +176,12 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
       const res = await api[method](url, data, { idempotencyKey });
       return res.data;
     },
-    onSuccess: async (data) => {
+    onSuccess: () => {
       toast.success(isEdit ? t('quotationModal.toast.updated') : t('quotationModal.toast.created'));
       queryClient.invalidateQueries({ queryKey: ['quotations'] });
-      if (!isEdit && onCreated) {
-        try { await onCreated(data); } catch { /* caller handles its own toast */ }
+      if (inquiry) {
+        // The server linked the inquiry, and may have added its prospect as a Customer.
+        ['inquiries', 'inquiry', 'parties'].forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
       }
       onClose();
     },
@@ -256,19 +259,21 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
     missing: (it) => [!it.itemName.trim() && 'item'],
     labels: { item: t('quotationModal.items.item') },
   });
-  const canSubmit = partyId && items.some((i) => i.itemName) && grandTotal >= 0 && !mutation.isPending;
+  const hasCustomer = !!partyId || !!inquiry;
+  const canSubmit = hasCustomer && items.some((i) => i.itemName) && grandTotal >= 0 && !mutation.isPending;
 
   const handleSubmit = () => {
     setError('');
     if (lineCheck.refuses()) return;
     const validItems = lineCheck.filled;
     if (validItems.length === 0) { setError(t('quotationModal.errors.noItems')); return; }
-    if (!partyId) { setError(t('quotationModal.errors.noCustomer')); return; }
+    if (!hasCustomer) { setError(t('quotationModal.errors.noCustomer')); return; }
     if (new Date(validUntil) < new Date(date)) { setError(t('quotationModal.errors.validUntilBeforeDate')); return; }
     mutation.mutate({
       date,
       validUntil,
-      partyId,
+      partyId: partyId || null,
+      ...(inquiry ? { inquiryId: inquiry.id } : {}),
       notes: notes || null,
       terms: terms || null,
       potongan,
@@ -308,6 +313,13 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
           </FormDialogHeader>
 
           <FormDialogBody className="space-y-5">
+            {inquiry && (
+              <div role="status" className="space-y-1 rounded-lg border border-info/30 bg-info-subtle p-3 text-sm text-info-text">
+                <p className="font-medium">{t('quotationModal.fromInquiry.title', { number: inquiry.number })}</p>
+                {inquiry.itemsText && <p className="whitespace-pre-line">{t('quotationModal.fromInquiry.asked', { text: inquiry.itemsText })}</p>}
+                {!partyId && <p>{t('quotationModal.fromInquiry.newCustomer', { name: inquiry.customerName ?? '' })}</p>}
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Field label={t('quotationModal.fields.date')}>
                 {(c) => <DateInput id={c.id} value={date} onChange={setDate} />}
@@ -315,14 +327,14 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
               <Field label={t('quotationModal.fields.validUntil')}>
                 {(c) => <DateInput id={c.id} value={validUntil} onChange={setValidUntil} />}
               </Field>
-              <Field label={t('quotationModal.fields.customer')} required>
+              <Field label={t('quotationModal.fields.customer')} required={!inquiry}>
                 {() => (
                   <PickerSelect
                     aria-label={t('quotationModal.fields.customer')}
                     {...partyPicker.pickerProps}
                     value={partyId}
                     onChange={(v) => setPartyId(v)}
-                    placeholder={t('quotationModal.placeholders.customer')}
+                    placeholder={inquiry?.customerName ? t('quotationModal.fromInquiry.customerPlaceholder', { name: inquiry.customerName }) : t('quotationModal.placeholders.customer')}
                   />
                 )}
               </Field>

@@ -6,14 +6,14 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { can, cap } from '@/lib/permissions';
-import { formatRupiah, formatDate } from '@/lib/format';
+import { formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { cn } from '@/lib/utils';
-import {
-  TableRegion,
-} from '@/components/sales-a/overlay-parts';
+import { SalesDocLines, SalesDocTotals } from '@/components/sales-a/SalesDocLines';
+import { useFreeItemsConfirm } from '@/components/sales-a/useFreeItemsConfirm';
+import { hasStockLine } from '@/lib/stockLines';
 import PDFDownloadButton from './PDFDownloadButton';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { canCreateSalesOrderFromQuotation } from './sales/so-from-quotation';
@@ -130,14 +130,30 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
     onError: (e: any) => toast.error(e.response?.data?.error ?? t('quotationDetailDrawer.errors.convertFailed')),
   });
 
+  const { confirmFree, dialog: freeItemsDialog } = useFreeItemsConfirm();
+
   if (!isOpen) return null;
 
   // An SO already made from it means billing goes through the SO, not a direct invoice.
   const canEdit = can('quotation', 'edit');
-  const canConvert = canEdit && can('sales_invoice', 'edit') && q && q.status === 'Accepted' && !q.salesInvoice && !(q.salesOrders ?? []).length;
+  // Stock goods are billed from their Surat Jalan, so this quotation goes on as a Sales Order.
+  const stockGoods = hasStockLine(q?.items);
+  const canConvert = canEdit && !stockGoods && can('sales_invoice', 'edit') && q && q.status === 'Accepted' && !q.salesInvoice && !(q.salesOrders ?? []).length;
   const canCreateSo = can('sales_order', 'edit') && canCreateSalesOrderFromQuotation(q);
   const canCancel = canEdit && cap('doc.cancel') && q && ['Sent', 'Accepted', 'Rejected', 'Expired'].includes(q.status) && !q.convertedAt;
   const footBtn = 'max-sm:h-11';
+
+  const pdfButton = (label: string) => (
+    <PDFDownloadButton
+      build={async () => {
+        const { default: QuotationPDF } = await import('../lib/pdf/QuotationPDF');
+        return <QuotationPDF quotation={q} company={company} />;
+      }}
+      fileName={`${q.quotationNumber}.pdf`}
+      className={footBtn}
+      label={label}
+    />
+  );
 
   return (
     <>
@@ -196,49 +212,13 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
 
                 <div>
                   <h4 className="mb-2 text-sm font-semibold text-foreground">{t('quotationDetailDrawer.items.title')}</h4>
-                  <TableRegion label={t('quotationDetailDrawer.items.tableLabel')}>
-                    <table className="w-full min-w-[420px] text-xs">
-                      <thead>
-                        <tr className="border-b border-border text-muted-foreground">
-                          <th scope="col" className="px-2 py-1.5 text-left">{t('quotationDetailDrawer.items.item')}</th>
-                          <th scope="col" className="px-2 py-1.5 text-right">{t('quotationDetailDrawer.items.qty')}</th>
-                          <th scope="col" className="px-2 py-1.5 text-right">{t('quotationDetailDrawer.items.price')}</th>
-                          <th scope="col" className="px-2 py-1.5 text-right">{t('quotationDetailDrawer.items.total')}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(q.items ?? []).map((it: any) => (
-                          <tr key={it.id} className="border-b border-border/50">
-                            <td className="px-2 py-1.5">
-                              <p className="font-medium text-foreground">{it.itemName}</p>
-                              {it.description && <p className="text-[11px] text-muted-foreground">{it.description}</p>}
-                            </td>
-                            <td className="px-2 text-right tabular-nums">{Number(it.quantity)} {it.unit}</td>
-                            <td className="px-2 text-right tabular-nums">{formatRupiah(Number(it.rate))}</td>
-                            <td className="px-2 text-right font-semibold tabular-nums">{formatRupiah(Number(it.amount))}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </TableRegion>
+                  <SalesDocLines items={q.items ?? []} label={t('quotationDetailDrawer.items.tableLabel')} />
                 </div>
 
-                <div className="space-y-1 rounded-lg bg-muted/40 p-3 text-sm">
-                  <div className="flex justify-between"><span className="text-muted-foreground">{t('quotationDetailDrawer.summary.subtotal')}</span>
-                    <span className="tabular-nums">{formatRupiah(Number(q.subtotal))}</span></div>
-                  {Number(q.potongan) > 0 && (
-                    <div className="flex justify-between"><span className="text-muted-foreground">{q.labelPotongan ?? t('quotationDetailDrawer.summary.discount')}</span>
-                      <span className="tabular-nums">−{formatRupiah(Number(q.potongan))}</span></div>
-                  )}
-                  {Number(q.biayaLain) !== 0 && (
-                    <div className="flex justify-between"><span className="text-muted-foreground">{q.labelBiaya ?? t('quotationDetailDrawer.summary.otherCosts')}</span>
-                      <span className="tabular-nums">{formatRupiah(Number(q.biayaLain))}</span></div>
-                  )}
-                  <div className="flex justify-between border-t border-border pt-1 font-bold">
-                    <span>{t('quotationDetailDrawer.summary.grandTotal')}</span>
-                    <span className="tabular-nums text-primary">{formatRupiah(Number(q.grandTotal))}</span>
-                  </div>
-                </div>
+                <SalesDocTotals doc={q} />
+                {q.status === 'Accepted' && stockGoods && !q.salesInvoice && !(q.salesOrders ?? []).length && (
+                  <p className="text-xs text-muted-foreground">{t('quotationDetailDrawer.stockGoodsNext')}</p>
+                )}
 
                 {(q.notes || q.terms) && (
                   <div className="space-y-2 text-xs">
@@ -275,15 +255,7 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:flex-wrap [&>*:only-child]:col-span-2">
-                <PDFDownloadButton
-                  build={async () => {
-                    const { default: QuotationPDF } = await import('../lib/pdf/QuotationPDF');
-                    return <QuotationPDF quotation={q} company={company} />;
-                  }}
-                  fileName={`${q.quotationNumber}.pdf`}
-                  className={footBtn}
-                  label="PDF"
-                />
+                {pdfButton('PDF')}
 
                 {canEdit && q.status === 'Draft' && (
                   <>
@@ -309,7 +281,7 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
 
                 {canCreateSo && (
                   <Button
-                    variant="outline"
+                    variant={canConvert ? 'outline' : 'primary'}
                     className={footBtn}
                     onClick={() => navigate(`/sales-orders?fromQuotation=${encodeURIComponent(q.id)}`)}
                   >
@@ -328,7 +300,7 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
                 )}
 
                 {canConvert && (
-                  <Button className={footBtn} onClick={() => convertMut.mutate()} loading={convertMut.isPending}>
+                  <Button className={footBtn} onClick={() => confirmFree(q.items ?? [], () => convertMut.mutate())} loading={convertMut.isPending}>
                     {!convertMut.isPending && <FileCheck2 aria-hidden />}
                     {t('quotationDetailDrawer.actions.convertToInvoice')}
                   </Button>
@@ -347,7 +319,10 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
         confirmLabel={t('quotationDetailDrawer.confirm.send.confirm')}
         loading={sendMut.isPending}
         onConfirm={() => sendMut.mutateAsync()}
-      />
+      >
+        {q && pdfButton(t('salesDoc.downloadForCustomer'))}
+      </ConfirmDialog>
+      {freeItemsDialog}
       <ConfirmDialog
         open={confirmAction === 'accept'}
         onOpenChange={(open) => !open && setConfirmAction(null)}

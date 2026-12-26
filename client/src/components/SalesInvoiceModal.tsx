@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { AlertCircle, FileText, Image as ImageIcon, Paperclip, Plus, Truck, X, AlertTriangle } from 'lucide-react';
 import { useTranslation, Trans } from 'react-i18next';
+import { toast } from 'sonner';
 import { formatRupiah, LOCALE } from '@/lib/format';
 import { PickerSelect, type PickerOption } from '@/components/sales-a/PickerSelect';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -27,6 +28,7 @@ import { InvoiceLineRow, type InvoiceItem } from '@/components/sales-a/InvoiceLi
 import { InvoiceDOPicker, type PendingDO } from '@/components/sales-a/InvoiceDOPicker';
 import { notesDatedAfter } from '@/components/sales-a/invoice-delivery-billing';
 import { cents, headerOfNotes } from '@/components/sales-a/sales-order-share';
+import { useFreeItemsConfirm } from '@/components/sales-a/useFreeItemsConfirm';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
@@ -167,7 +169,8 @@ const SalesInvoiceModal: React.FC<{
       }
       return invoice;
     },
-    onSuccess: () => {
+    onSuccess: (invoice: { invoiceNumber?: string }) => {
+      toast.success(t('salesInvoiceModal.saved', { number: invoice?.invoiceNumber ?? '' }));
       queryClient.invalidateQueries({ queryKey: ['sales-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
       queryClient.invalidateQueries({ queryKey: ['parties'] });
@@ -390,7 +393,9 @@ const SalesInvoiceModal: React.FC<{
   const canSubmit = partyId && items.some(i => i.itemName) && grandTotal >= 0 && !mutation.isPending
     && !hasOrphanInventory && lateNotes.length === 0;
 
-  const handleSave = () =>
+  const { confirmFree, asked: freeAsked, dialog: freeItemsDialog } = useFreeItemsConfirm();
+  const handleSave = () => confirmFree(items, save);
+  const save = () =>
     mutation.mutate({
       date: invoiceDate, dueDate, partyId, notes, terms,
       customerRefNo: customerRefNo || null,
@@ -413,6 +418,8 @@ const SalesInvoiceModal: React.FC<{
   const sectionLabel = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
 
   return (
+    <>
+    {freeItemsDialog}
     <Dialog open={isOpen} onOpenChange={(open) => !open && !mutation.isPending && onClose()}>
       <DialogContent className={`${formDialogClass} sm:max-w-5xl`}>
         <form
@@ -563,6 +570,7 @@ const SalesInvoiceModal: React.FC<{
                         items={items}
                         canRemove={items.length > 1}
                         lineAmount={lineTotal(item)}
+                        rateMissing={freeAsked && !!item.itemName && !(item.rate > 0)}
                         inventoryOptions={inventoryOptions}
                         serviceOptions={serviceOptions}
                         updateItem={updateItem}
@@ -757,6 +765,7 @@ const SalesInvoiceModal: React.FC<{
         </form>
       </DialogContent>
     </Dialog>
+    </>
   );
 };
 
