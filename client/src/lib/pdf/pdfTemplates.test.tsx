@@ -479,6 +479,38 @@ describe('pdfFormat', () => {
   });
 });
 
+describe('ProductionRunPDF pages (95)', () => {
+  const line = (code: string, name: string, qty: number, unitCost: number) => ({ code, name, qty, unit: 'Kg', unitCost });
+  const build = (inputs: number) => (
+    <ProductionRunPDF
+      runNumber="PR-202612-0007" date={day} yieldPct={40} processes={['Pengeringan', 'Penggilingan', 'Penyosohan', 'Pengemasan']} notes="Giling gabah GKP menjadi beras" createdByName="Administrator"
+      company={{ name: 'PT Contoh Pangan Nusantara', address: 'Jl. Raya Industri No. 88, Kawasan Pergudangan Blok D, Karawang', phone: '0267', taxId: '01.234' }}
+      warehouseName="Gudang Pabrik"
+      inputs={Array.from({ length: inputs }, () => line('DEMO-GKP', 'Gabah Kering Panen (GKP)', 6000, 6796.15))}
+      outputs={[line('DEMO-BRS-PRM', 'Beras Premium', 2400, 11680.37)]}
+      byproducts={[line('DEMO-BRS-MED', 'Beras Medium', 1320, 10200), line('DEMO-DDK', 'Dedak', 600, 2500)]}
+      costs={['Upah giling', 'Listrik mesin'].map((description) => ({ description, costSide: 'InputSide' as const, basis: 'InputQty' as const, rate: 250, qtyBasis: 6000, totalAmount: 1500000 }))}
+      totals={{ totalMaterialCost: 40776877, totalCostInputSide: 2220000, totalCostOutputSide: 0, totalByproductValue: 14964000, computedHpp: 11680.37, hppManualOverride: false, mainOutputQty: 2400 }}
+    />
+  );
+  const pages = async (inputs: number) => ((await renderToBuffer(build(inputs) as never)).toString('latin1').match(/\/Type \/Page\b/g) ?? []).length;
+
+  it('a run with by-products and costs fits on one page, signatures included', async () => {
+    expect(await pages(1)).toBe(1);
+  }, 30000);
+});
+
+describe('PDF texts and the built-in fonts (95)', () => {
+  // Helvetica in a PDF only has the WinAnsi characters: anything else, such as the real minus sign, prints as a blank.
+  const winAnsi = /^[\x20-\x7e\xa0-\xff\n\u20ac\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u017d\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u017e\u0178]*$/;
+  const texts = (node: unknown, path = ''): [string, string][] =>
+    typeof node === 'string' ? [[path, node]] : Object.entries(node as object).flatMap(([k, v]) => texts(v, `${path}.${k}`));
+
+  it.each(['id', 'en'])('has no character the font lacks (%s)', (language) => {
+    expect(texts(i18n.getResourceBundle(language, 'pdf')).filter(([, text]) => !winAnsi.test(text))).toEqual([]);
+  });
+});
+
 describe('PDF language follows the printing user', () => {
   afterAll(async () => {
     await i18n.changeLanguage('id');

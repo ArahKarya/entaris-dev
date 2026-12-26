@@ -304,7 +304,7 @@
     "materialCost": "Biaya Material",
     "inputSideCost": "+ Biaya Sisi Input",
     "outputSideCost": "+ Biaya Sisi Output",
-    "byproductValue": "− Nilai Produk Samping (NRV)",
+    "byproductValue": "– Nilai Produk Samping (NRV)",
     "hppPerKg": "HPP / Kg main output ({{qty}} kg)",
     "signatures": {
       "staff": "STAFF PRODUKSI",

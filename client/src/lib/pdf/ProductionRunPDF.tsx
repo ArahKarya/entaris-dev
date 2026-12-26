@@ -6,8 +6,8 @@ import { PdfFooter, PdfHeader, PdfMetaField, PdfMetaRow, PdfSignatureBlock, PdfT
 import { NcrNotes } from './ncrParts';
 
 const S = StyleSheet.create({
-  sectionTitle: { fontSize: 11, fontFamily: F.bold, marginTop: 10, marginBottom: 4, paddingBottom: 2, borderBottomWidth: 1, borderBottomColor: C.black },
-  hppBox: { marginTop: 12, padding: 8, borderWidth: 1.2, borderColor: C.black },
+  sectionTitle: { fontSize: 11, fontFamily: F.bold, marginTop: 7, marginBottom: 3, paddingBottom: 2, borderBottomWidth: 1, borderBottomColor: C.black },
+  hppBox: { marginTop: 9, padding: 8, borderWidth: 1.2, borderColor: C.black },
   hppHeader: { fontSize: 10, fontFamily: F.bold, marginBottom: 6 },
   hppRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 1.5 },
   hppLabel: { fontSize: 9.5 },
@@ -172,32 +172,36 @@ const ProductionRunPDF: React.FC<ProductionRunPDFProps> = ({
           </>
         )}
 
-        {totals.computedHpp != null && (
-          <View style={S.hppBox} wrap={false}>
-            <Text style={S.hppHeader}>
-              {t('production.hppTitle', { mode: totals.hppManualOverride ? t('production.hppManual') : t('production.hppAuto') })}
-            </Text>
-            <View style={S.hppRow}><Text style={S.hppLabel}>{t('production.materialCost')}</Text><Text style={S.hppVal}>{fmtRp(totals.totalMaterialCost, 0)}</Text></View>
-            <View style={S.hppRow}><Text style={S.hppLabel}>{t('production.inputSideCost')}</Text><Text style={S.hppVal}>{fmtRp(totals.totalCostInputSide, 0)}</Text></View>
-            <View style={S.hppRow}><Text style={S.hppLabel}>{t('production.outputSideCost')}</Text><Text style={S.hppVal}>{fmtRp(totals.totalCostOutputSide, 0)}</Text></View>
-            <View style={S.hppRow}><Text style={S.hppLabel}>{t('production.byproductValue')}</Text><Text style={S.hppVal}>{fmtRp(totals.totalByproductValue, 0)}</Text></View>
-            <View style={S.hppFinalRow}>
-              <Text style={S.hppFinalLabel}>{t('production.hppPerKg', { qty: fmtNum(totals.mainOutputQty) })}</Text>
-              <Text style={S.hppFinalVal}>{fmtRp(totals.computedHpp, 2)}</Text>
+        {/* One piece, so the signatures never stand alone on an empty page. */}
+        <View wrap={false}>
+          {totals.computedHpp != null && (
+            <View style={S.hppBox} wrap={false}>
+              <Text style={S.hppHeader}>
+                {t('production.hppTitle', { mode: totals.hppManualOverride ? t('production.hppManual') : t('production.hppAuto') })}
+              </Text>
+              <View style={S.hppRow}><Text style={S.hppLabel}>{t('production.materialCost')}</Text><Text style={S.hppVal}>{fmtRp(totals.totalMaterialCost, 0)}</Text></View>
+              <View style={S.hppRow}><Text style={S.hppLabel}>{t('production.inputSideCost')}</Text><Text style={S.hppVal}>{fmtRp(totals.totalCostInputSide, 0)}</Text></View>
+              <View style={S.hppRow}><Text style={S.hppLabel}>{t('production.outputSideCost')}</Text><Text style={S.hppVal}>{fmtRp(totals.totalCostOutputSide, 0)}</Text></View>
+              <View style={S.hppRow}><Text style={S.hppLabel}>{t('production.byproductValue')}</Text><Text style={S.hppVal}>{fmtRp(totals.totalByproductValue, 0)}</Text></View>
+              <View style={S.hppFinalRow}>
+                <Text style={S.hppFinalLabel}>{t('production.hppPerKg', { qty: fmtNum(totals.mainOutputQty) })}</Text>
+                <Text style={S.hppFinalVal}>{fmtRp(totals.computedHpp, 2)}</Text>
+              </View>
             </View>
-          </View>
-        )}
+          )}
 
-        <NcrNotes notes={notes} />
+          <NcrNotes notes={notes} />
 
-        <PdfSignatureBlock
-          tone="mono"
-          signatures={[
-            { label: t('production.signatures.staff'), name: createdByName },
-            { label: t('production.signatures.supervisor') },
-            { label: t('production.signatures.manager') },
-          ]}
-        />
+          <PdfSignatureBlock
+            tone="mono"
+            gapAbove={34}
+            signatures={[
+              { label: t('production.signatures.staff'), name: createdByName },
+              { label: t('production.signatures.supervisor') },
+              { label: t('production.signatures.manager') },
+            ]}
+          />
+        </View>
 
         <PdfFooter tone="mono" company={company.name} docRef={runNumber} />
       </Page>

@@ -304,7 +304,7 @@
     "materialCost": "Material Cost",
     "inputSideCost": "+ Input-Side Costs",
     "outputSideCost": "+ Output-Side Costs",
-    "byproductValue": "− By-product Value (NRV)",
+    "byproductValue": "– By-product Value (NRV)",
     "hppPerKg": "COGS / kg main output ({{qty}} kg)",
     "signatures": {
       "staff": "PRODUCTION STAFF",
