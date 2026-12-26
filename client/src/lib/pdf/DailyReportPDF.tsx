@@ -6,6 +6,7 @@ import { pdfDateWeekday, pdfNum, pdfRp, pdfDate, pdfT, type PdfT } from './pdfFo
 import { PdfFooter, PdfHeader } from './kit';
 import { runKgText, runLinesText } from './dailyProductionCells';
 import { salesSummaryCells, signedRp } from './dailySalesCells';
+import { topBalances } from './topBalances';
 
 const S = StyleSheet.create({
   page: { fontFamily: 'Helvetica', fontSize: 7.5, color: C.dark, paddingTop: 30, paddingBottom: FOOTER_SPACE, paddingHorizontal: 30, backgroundColor: C.white },
@@ -97,6 +98,62 @@ function AgingHead({ t, partyLabel }: { t: PdfT; partyLabel: string }) {
   );
 }
 
+const AGING_COLUMNS = ['current', 'd1_30', 'd31_60', 'd61_90', 'd91_plus'] as const;
+type AgingRow = Record<(typeof AGING_COLUMNS)[number] | 'total', number> & { unaged?: number };
+
+function AgingBalanceRow({ name, row, alt }: { name: string; row: AgingRow; alt: boolean }) {
+  return (
+    <View style={[S.row, alt ? S.rowAlt : {}]} wrap={false}>
+      <Text style={[S.cell, { flex: 1 }]}>{name}</Text>
+      {AGING_COLUMNS.map((key) => (
+        <Text key={key} style={[S.cellRight, { width: 95 }, key === 'd91_plus' ? { color: row[key] > 0 ? C.red : C.faint } : {}]}>
+          {row[key] > 0 ? signedRp(row[key]) : '—'}
+        </Text>
+      ))}
+      <Text style={[S.cellRight, { width: 95 }]}>{signedIdr(row.unaged ?? 0)}</Text>
+      <Text style={[S.cellRightBold, { width: 110 }]}>{signedIdr(row.total)}</Text>
+    </View>
+  );
+}
+
+const sumOf = <T,>(rows: readonly T[], amountOf: (row: T) => number): number => rows.reduce((sum, row) => sum + amountOf(row), 0);
+
+function sumAging(rows: readonly AgingRow[]): AgingRow {
+  const column = (key: keyof AgingRow) => sumOf(rows, (r) => r[key] ?? 0);
+  return {
+    current: column('current'), d1_30: column('d1_30'), d31_60: column('d31_60'), d61_90: column('d61_90'), d91_plus: column('d91_plus'),
+    unaged: column('unaged'), total: column('total'),
+  };
+}
+
+interface AgingTableProps<T extends AgingRow> {
+  rows: readonly T[];
+  partyLabel: string;
+  nameOf: (row: T) => string;
+  empty: string;
+  /** Where the full list is, printed when rows are left out. */
+  fullListNote: string;
+}
+
+/** The largest balances of one side, the rest in one row. */
+function AgingTable<T extends AgingRow>({ rows, partyLabel, nameOf, empty, fullListNote }: AgingTableProps<T>) {
+  const t = pdfT();
+  if (rows.length === 0) return <View style={S.empty}><Text style={S.emptyText}>{empty}</Text></View>;
+  const { shown, rest } = topBalances(rows, (r) => r.total);
+  return (
+    <>
+      <AgingHead t={t} partyLabel={partyLabel} />
+      {shown.map((row, i) => <AgingBalanceRow key={i} name={nameOf(row)} row={row} alt={i % 2 === 1} />)}
+      {rest.length > 0 && (
+        <>
+          <AgingBalanceRow name={t('daily.others', { count: rest.length })} row={sumAging(rest)} alt={shown.length % 2 === 1} />
+          <Text style={S.emptyText}>{fullListNote}</Text>
+        </>
+      )}
+    </>
+  );
+}
+
 interface PdfDepositRow { partyId: string | null; supplierName?: string; customerName?: string; remaining: number }
 interface PdfDepositBlock {
   summary: { totalDeposits: number; totalApplied: number; totalRefunded?: number; totalRemaining: number };
@@ -114,6 +171,7 @@ interface DepositsBlockProps {
 /** Supplier or Customer deposits: each party's balance at the end of the report day (ledger). */
 function DepositsBlock({ title, empty, partyLabel, block, nameOf }: DepositsBlockProps) {
   const t = pdfT();
+  const { shown, rest } = topBalances(block.deposits, (d) => d.remaining);
   return (
     <>
       <SectionTitle title={title} />
@@ -129,12 +187,18 @@ function DepositsBlock({ title, empty, partyLabel, block, nameOf }: DepositsBloc
             <Text style={[S.th, { flex: 1 }]}>{partyLabel}</Text>
             <Text style={[S.th, { width: 110, textAlign: 'right' }]}>{t('common.remaining')}</Text>
           </View>
-          {block.deposits.map((d, i) => (
+          {shown.map((d, i) => (
             <View key={i} style={[S.row, i % 2 === 1 ? S.rowAlt : {}]} wrap={false}>
               <Text style={[S.cell, { flex: 1 }]}>{nameOf(d)}</Text>
               <Text style={[S.cellRightBold, { width: 110 }]}>{signedIdr(d.remaining)}</Text>
             </View>
           ))}
+          {rest.length > 0 && (
+            <View style={[S.row, shown.length % 2 === 1 ? S.rowAlt : {}]} wrap={false}>
+              <Text style={[S.cell, { flex: 1 }]}>{t('daily.others', { count: rest.length })}</Text>
+              <Text style={[S.cellRightBold, { width: 110 }]}>{signedIdr(sumOf(rest, (d) => d.remaining))}</Text>
+            </View>
+          )}
         </>
       ) : (
         <View style={S.empty}><Text style={S.emptyText}>{empty}</Text></View>
@@ -349,25 +413,13 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
           { label: t('daily.aging.overdue'), value: signedRp(data.receivables.summary.totalOverdue) },
           { label: t('common.customer'), value: String(data.receivables.summary.totalCustomers) },
         ]} />
-        {data.receivables.byCustomer.length > 0 ? (
-          <>
-            <AgingHead t={t} partyLabel={t('common.customer')} />
-            {data.receivables.byCustomer.map((c: any, i: number) => (
-              <View key={i} style={[S.row, i % 2 === 1 ? S.rowAlt : {}]} wrap={false}>
-                <Text style={[S.cell, { flex: 1 }]}>{c.customerName}</Text>
-                <Text style={[S.cellRight, { width: 95 }]}>{c.current > 0 ? signedRp(c.current) : '—'}</Text>
-                <Text style={[S.cellRight, { width: 95 }]}>{c.d1_30 > 0 ? signedRp(c.d1_30) : '—'}</Text>
-                <Text style={[S.cellRight, { width: 95 }]}>{c.d31_60 > 0 ? signedRp(c.d31_60) : '—'}</Text>
-                <Text style={[S.cellRight, { width: 95 }]}>{c.d61_90 > 0 ? signedRp(c.d61_90) : '—'}</Text>
-                <Text style={[S.cellRight, { width: 95, color: c.d91_plus > 0 ? C.red : C.faint }]}>{c.d91_plus > 0 ? signedRp(c.d91_plus) : '—'}</Text>
-                <Text style={[S.cellRight, { width: 95 }]}>{signedIdr(c.unaged ?? 0)}</Text>
-                <Text style={[S.cellRightBold, { width: 110 }]}>{signedIdr(c.total)}</Text>
-              </View>
-            ))}
-          </>
-        ) : (
-          <View style={S.empty}><Text style={S.emptyText}>{t('daily.receivables.empty')}</Text></View>
-        )}
+        <AgingTable
+          rows={data.receivables.byCustomer}
+          partyLabel={t('common.customer')}
+          nameOf={(r: AgingRow & { customerName: string }) => r.customerName}
+          empty={t('daily.receivables.empty')}
+          fullListNote={t('daily.receivables.fullList')}
+        />
 
         {/* Payables */}
         <SectionTitle title={t('daily.payables.title')} />
@@ -376,25 +428,13 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
           { label: t('daily.aging.overdue'), value: signedRp(data.payables.summary.totalOverdue) },
           { label: t('common.supplier'), value: String(data.payables.summary.totalSuppliers) },
         ]} />
-        {data.payables.bySupplier.length > 0 ? (
-          <>
-            <AgingHead t={t} partyLabel={t('common.supplier')} />
-            {data.payables.bySupplier.map((s: any, i: number) => (
-              <View key={i} style={[S.row, i % 2 === 1 ? S.rowAlt : {}]} wrap={false}>
-                <Text style={[S.cell, { flex: 1 }]}>{s.supplierName}</Text>
-                <Text style={[S.cellRight, { width: 95 }]}>{s.current > 0 ? signedRp(s.current) : '—'}</Text>
-                <Text style={[S.cellRight, { width: 95 }]}>{s.d1_30 > 0 ? signedRp(s.d1_30) : '—'}</Text>
-                <Text style={[S.cellRight, { width: 95 }]}>{s.d31_60 > 0 ? signedRp(s.d31_60) : '—'}</Text>
-                <Text style={[S.cellRight, { width: 95 }]}>{s.d61_90 > 0 ? signedRp(s.d61_90) : '—'}</Text>
-                <Text style={[S.cellRight, { width: 95, color: s.d91_plus > 0 ? C.red : C.faint }]}>{s.d91_plus > 0 ? signedRp(s.d91_plus) : '—'}</Text>
-                <Text style={[S.cellRight, { width: 95 }]}>{signedIdr(s.unaged ?? 0)}</Text>
-                <Text style={[S.cellRightBold, { width: 110 }]}>{signedIdr(s.total)}</Text>
-              </View>
-            ))}
-          </>
-        ) : (
-          <View style={S.empty}><Text style={S.emptyText}>{t('daily.payables.empty')}</Text></View>
-        )}
+        <AgingTable
+          rows={data.payables.bySupplier}
+          partyLabel={t('common.supplier')}
+          nameOf={(r: AgingRow & { supplierName: string }) => r.supplierName}
+          empty={t('daily.payables.empty')}
+          fullListNote={t('daily.payables.fullList')}
+        />
 
         <DepositsBlock title={t('daily.deposits.title')} empty={t('daily.deposits.empty')} partyLabel={t('common.supplier')} block={data.vendorDeposits} nameOf={(d) => d.supplierName} />
         {data.customerDeposits && (

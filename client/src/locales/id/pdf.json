@@ -496,12 +496,14 @@
     "receivables": {
       "title": "PIUTANG USAHA",
       "total": "Total Piutang",
-      "empty": "Tidak ada piutang"
+      "empty": "Tidak ada piutang",
+      "fullList": "Hanya saldo terbesar yang dicetak. Daftar lengkap: Laporan > Umur Piutang."
     },
     "payables": {
       "title": "HUTANG USAHA",
       "total": "Total Hutang",
-      "empty": "Tidak ada hutang"
+      "empty": "Tidak ada hutang",
+      "fullList": "Hanya saldo terbesar yang dicetak. Daftar lengkap: Laporan > Umur Utang."
     },
     "aging": {
       "overdue": "Jatuh Tempo",
@@ -523,7 +525,9 @@
     "customerDeposits": {
       "title": "UANG MUKA CUSTOMER",
       "empty": "Tidak ada uang muka customer"
-    }
+    },
+    "others_one": "{{count}} lainnya",
+    "others_other": "{{count}} lainnya"
   },
   "inspection": {
     "docTitle": "Inspeksi {{vehicle}} {{date}}",

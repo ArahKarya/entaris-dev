@@ -496,12 +496,14 @@
     "receivables": {
       "title": "ACCOUNTS RECEIVABLE",
       "total": "Total Receivables",
-      "empty": "No receivables"
+      "empty": "No receivables",
+      "fullList": "Only the largest balances are printed. Full list: Reports > Receivables Aging."
     },
     "payables": {
       "title": "ACCOUNTS PAYABLE",
       "total": "Total Payables",
-      "empty": "No payables"
+      "empty": "No payables",
+      "fullList": "Only the largest balances are printed. Full list: Reports > Payables Aging."
     },
     "aging": {
       "overdue": "Overdue",
@@ -523,7 +525,9 @@
     "customerDeposits": {
       "title": "CUSTOMER DEPOSITS",
       "empty": "No customer deposits"
-    }
+    },
+    "others_one": "{{count}} other",
+    "others_other": "{{count}} others"
   },
   "inspection": {
     "docTitle": "Inspection {{vehicle}} {{date}}",
