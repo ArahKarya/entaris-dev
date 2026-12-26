@@ -1,31 +1,11 @@
 /**
- * Pure helpers for the fixed asset pages: CSV export / import (the export
- * columns double as the import template), depreciation-run month handling and
+ * Pure helpers for the fixed asset pages: CSV import, depreciation-run month handling and
  * preview grouping. Unit-tested in fixed-asset-utils.test.ts.
  */
-import { LOCALE, toNumber } from '@/lib/format';
+import { LOCALE } from '@/lib/format';
 import i18n from '@/i18n';
 import { CLOSED_MONTHS_DECISIONS, isOneOf, type ClosedMonthsDecision } from './acquisition';
-import type { FixedAssetRow } from './types';
 import type { RoleAccounts } from './useRoleAccounts';
-
-export const EXPORT_COLUMNS = [
-  'asset_number',
-  'name',
-  'category',
-  'description',
-  'acquisition_date',
-  'acquisition_cost',
-  'useful_life_months',
-  'salvage_value',
-  'accumulated_depreciation',
-  'book_value',
-  'status',
-  'asset_account',
-  'depreciation_account',
-  'accumulated_dep_account',
-  'acquisition_source',
-] as const;
 
 export const IMPORT_REQUIRED_COLUMNS = [
   'name',
@@ -61,36 +41,6 @@ export function escapeCsv(value: unknown): string {
 
 /** Number and name; empty for an asset without depreciation, which has no depreciation accounts. */
 export const accountText = (a: { accountNumber: string; name: string } | null) => (a ? `${a.accountNumber} ${a.name}` : '');
-const num = (v: unknown) => toNumber(v as string | number | null) ?? 0;
-
-/** CSV text (with BOM, for Excel) — same columns as the legacy export. */
-export function toFixedAssetCsv(assets: readonly FixedAssetRow[]): string {
-  const lines = [
-    EXPORT_COLUMNS.join(','),
-    ...assets.map((a) =>
-      [
-        a.assetNumber,
-        a.name,
-        a.category,
-        a.description ?? '',
-        a.acquisitionDate?.substring(0, 10) ?? '',
-        num(a.acquisitionCost),
-        a.usefulLifeMonths,
-        num(a.salvageValue),
-        num(a.accumulatedDepreciation),
-        num(a.bookValue),
-        a.status,
-        accountText(a.assetAccount),
-        accountText(a.depreciationAccount),
-        accountText(a.accumulatedDepAccount),
-        a.acquisitionSource,
-      ]
-        .map(escapeCsv)
-        .join(','),
-    ),
-  ];
-  return BOM + lines.join('\n');
-}
 
 /** Template with one sample row using real account ids when their roles are mapped. */
 export function importTemplateCsv(roles: RoleAccounts): string {

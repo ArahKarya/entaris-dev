@@ -23,82 +23,22 @@ import {
   cancelGuaranteeInTx, createGuaranteeInTx, recomputeGuaranteeStatusInTx, settleGuaranteeInTx, sumSettled,
 } from '../services/guarantees/guaranteePosting';
 import { registerExistingGuaranteeInTx } from '../services/guarantees/guaranteeOpening';
-import { guaranteeHoldingAccount, type GuaranteeStanding } from '../services/guarantees/guaranteeAsOf';
+import { guaranteeHoldingAccount } from '../services/guarantees/guaranteeAsOf';
 import { loadGuaranteesAsOf, parseGuaranteeAsOf, summarizeGuaranteesAsOf } from '../services/guarantees/guaranteeListAsOf';
 import { hasCap } from '../services/permissionService';
 import { holdRemaps } from '../services/systemAccountRemap';
 import { logger } from '../lib/logger';
-import { parseListPaging, parseSort } from '../utils/listQuery';
+import { parseListPaging } from '../utils/listQuery';
+import { DEFAULT_LANGUAGE } from '../utils/language';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { sendExcel } from '../services/exports/excelFile';
+import { guaranteeExport } from '../services/exports/guaranteeExport';
 import {
-  buildProjectGuaranteeWhere,
-  DEFAULT_PROJECT_GUARANTEE_SORT,
-  dueBoundaries,
-  guaranteeFigures,
-  pageGuarantees,
-  PROJECT_GUARANTEE_SORT_FIELDS,
-  summarizeProjectGuarantees,
-  toGuaranteeLightRow,
-} from '../services/projectGuaranteeList';
+  enrichGuarantee, findGuarantees, findGuaranteesAsOf, GUARANTEE_LIST_INCLUDE, loadAccountMap, loadGuaranteeLightRows,
+} from '../services/guarantees/guaranteeRows';
+import { buildProjectGuaranteeWhere, summarizeProjectGuarantees } from '../services/projectGuaranteeList';
 
 const router = Router();
-
-const GUARANTEE_LIST_INCLUDE = {
-  party: { select: { id: true, name: true } },
-  settlements: { orderBy: { createdAt: 'asc' } },
-} satisfies Prisma.ProjectGuaranteeInclude;
-
-type GuaranteeWithSettlements = Prisma.ProjectGuaranteeGetPayload<{ include: typeof GUARANTEE_LIST_INCLUDE }>;
-
-/** Account names (plain-scalar FKs) for the guarantees and their settlements (and `more` ids), in one query. */
-async function loadAccountMap(guarantees: GuaranteeWithSettlements[], more: readonly (string | null)[] = []) {
-  const accountIds = [
-    ...new Set(
-      guarantees.flatMap((g) => [
-        g.accountId,
-        ...g.settlements.flatMap((s) => [s.returnAccountId, s.forfeitAccountId]),
-      ]).concat(more).filter((id): id is string => !!id),
-    ),
-  ];
-  const accounts = await prisma.account.findMany({
-    where: { id: { in: accountIds } },
-    select: { id: true, accountNumber: true, name: true },
-  });
-  return new Map(accounts.map((a) => [a.id, a]));
-}
-
-type AccountMap = Awaited<ReturnType<typeof loadAccountMap>>;
-
-/** Row shape returned by both list modes: the guarantee + account names + computed figures. */
-function enrichGuarantee(g: GuaranteeWithSettlements, accountMap: AccountMap) {
-  return {
-    ...g,
-    account: g.accountId ? accountMap.get(g.accountId) ?? null : null,
-    settlements: g.settlements.map((s) => ({
-      ...s,
-      returnAccount: s.returnAccountId ? accountMap.get(s.returnAccountId) ?? null : null,
-      forfeitAccount: s.forfeitAccountId ? accountMap.get(s.forfeitAccountId) ?? null : null,
-    })),
-    ...guaranteeFigures(g.amount, g.status, g.settlements),
-  };
-}
-
-/**
- * The row as it stood on the as-of day: figures and settlements of that day, `statusAsOf` beside the
- * stored `status`, and the account that held the remainder.
- */
-function enrichAsOf(g: GuaranteeWithSettlements, accountMap: AccountMap, standing: GuaranteeStanding) {
-  const row = enrichGuarantee(g, accountMap);
-  return {
-    ...row,
-    settlements: row.settlements.filter((s) => standing.settlementIds.has(s.id)),
-    totalReturned: standing.returned.toNumber(),
-    totalForfeited: standing.forfeited.toNumber(),
-    outstanding: standing.outstanding.toNumber(),
-    statusAsOf: standing.status,
-    guaranteeAccount: standing.holdingAccountId ? accountMap.get(standing.holdingAccountId) ?? null : null,
-    comparedToGl: standing.comparedToGl,
-  };
-}
 
 // GET /api/project-guarantees — list uang jaminan.
 //
@@ -136,7 +76,7 @@ router.get('/', async (req, res) => {
       include: GUARANTEE_LIST_INCLUDE,
       orderBy: { date: 'desc' },
     });
-    const accountMap = await loadAccountMap(guarantees);
+    const accountMap = await loadAccountMap(prisma, guarantees);
 
     let totalActive = new Decimal(0);
     let totalReturnedAll = new Decimal(0);
@@ -170,72 +110,31 @@ router.get('/', async (req, res) => {
   }
 });
 
-/** Light projection for paging / summary (see services/projectGuaranteeList). */
-async function loadGuaranteeLightRows(where: Prisma.ProjectGuaranteeWhereInput, now: Date) {
-  const rows = await prisma.projectGuarantee.findMany({
-    where,
-    select: {
-      id: true,
-      guaranteeNumber: true,
-      date: true,
-      expectedReturnDate: true,
-      status: true,
-      amount: true,
-      projectName: true,
-      party: { select: { name: true } },
-      settlements: { select: { returnAmount: true, forfeitAmount: true, isCancelled: true } },
-    },
-  });
-  const bounds = dueBoundaries(now);
-  return rows.map((r) => toGuaranteeLightRow(r, bounds));
-}
-
 async function listGuaranteesPaged(query: Record<string, unknown>, res: Response) {
-  const now = new Date();
   const { page, limit, skip } = parseListPaging(query, { defaultLimit: 25, maxLimit: 200 });
-  const filter = buildProjectGuaranteeWhere(query, now);
-  if (!filter.ok) return res.status(400).json({ error: filter.error });
-  const sort = parseSort(query.sort, PROJECT_GUARANTEE_SORT_FIELDS, DEFAULT_PROJECT_GUARANTEE_SORT);
-
-  const light = await loadGuaranteeLightRows(filter.where, now);
-  const { ids, total } = pageGuarantees(light, { sort, skip, limit });
-  const dueById = new Map(light.map((r) => [r.id, r.dueState]));
-
-  const rows = ids.length
-    ? await prisma.projectGuarantee.findMany({ where: { id: { in: ids } }, include: GUARANTEE_LIST_INCLUDE })
-    : [];
-  const accountMap = await loadAccountMap(rows);
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  const data = ids.flatMap((id) => {
-    const row = byId.get(id);
-    return row ? [{ ...enrichGuarantee(row, accountMap), dueState: dueById.get(id) ?? null }] : [];
-  });
-
-  return res.json({ data, total, page, limit });
+  const found = await findGuarantees(prisma, query, new Date());
+  if (!found.ok) return res.status(400).json({ error: found.error });
+  return res.json({ data: await found.load(found.ids.slice(skip, skip + limit)), total: found.ids.length, page, limit });
 }
 
 async function listGuaranteesAsOf(query: Record<string, unknown>, asOf: string, res: Response) {
-  const loaded = await loadGuaranteesAsOf(prisma, query, asOf);
-  if (!loaded.ok) return res.status(400).json({ error: loaded.error });
-  const { rows: light, standings } = loaded.view;
-  const paged = query.page !== undefined;
+  const found = await findGuaranteesAsOf(prisma, query, asOf);
+  if (!found.ok) return res.status(400).json({ error: found.error });
+  if (query.page === undefined) {
+    return res.json({ data: await found.load(found.ids), summary: await summarizeGuaranteesAsOf(prisma, found.view), asOf });
+  }
   const { page, limit, skip } = parseListPaging(query, { defaultLimit: 25, maxLimit: 200 });
-  const sort = parseSort(query.sort, PROJECT_GUARANTEE_SORT_FIELDS, DEFAULT_PROJECT_GUARANTEE_SORT);
-  const { ids, total } = pageGuarantees(light, paged ? { sort, skip, limit } : { sort, skip: 0, limit: light.length });
-  const dueById = new Map(light.map((r) => [r.id, r.dueState]));
-
-  const rows = await prisma.projectGuarantee.findMany({ where: { id: { in: ids } }, include: GUARANTEE_LIST_INCLUDE });
-  const accountMap = await loadAccountMap(rows, ids.map((id) => standings.get(id)?.holdingAccountId ?? null));
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  const data = ids.flatMap((id) => {
-    const row = byId.get(id);
-    const standing = standings.get(id);
-    return row && standing ? [{ ...enrichAsOf(row, accountMap, standing), dueState: dueById.get(id) ?? null }] : [];
-  });
-  return res.json(paged
-    ? { data, total, page, limit, asOf }
-    : { data, summary: await summarizeGuaranteesAsOf(prisma, loaded.view), asOf });
+  return res.json({ data: await found.load(found.ids.slice(skip, skip + limit)), total: found.ids.length, page, limit, asOf });
 }
+
+// Excel file of every row matching the filters of the list, `asOf` included, built here without a row limit (finding 73).
+router.get('/export', async (req, res) => {
+  try {
+    return await sendExcel(res, prisma, guaranteeExport(req.query as Record<string, unknown>, requestLanguage(req) ?? DEFAULT_LANGUAGE));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /project-guarantees/export', 'Gagal mengekspor data.');
+  }
+});
 
 // GET /api/project-guarantees/summary — KPI totals for the same filters as the
 // paged list; with `asOf` also the balance per account holding it. Declared before '/:id'; same module
@@ -253,7 +152,7 @@ router.get('/summary', async (req, res) => {
     const now = new Date();
     const filter = buildProjectGuaranteeWhere(query, now);
     if (!filter.ok) return res.status(400).json({ error: filter.error });
-    return res.json(summarizeProjectGuarantees(await loadGuaranteeLightRows(filter.where, now)));
+    return res.json(summarizeProjectGuarantees(await loadGuaranteeLightRows(prisma, filter.where, now)));
   } catch (error) {
     logger.error({ error }, 'GET /project-guarantees/summary error');
     return res.status(500).json({ error: 'Gagal menghitung ringkasan uang jaminan.' });

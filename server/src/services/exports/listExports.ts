@@ -14,7 +14,7 @@ import type { Language } from '../../utils/language';
 import { sumMoney } from '../../utils/sumMoney';
 import { offsetPages, type Cell, type ExcelExport, type Pages, type Row } from './excelFile';
 import { auditActionText, auditDocumentNumber, auditEntityText } from './auditText';
-import { exportText, fillText, labelOf } from './exportText';
+import { dateText, exportText, fillText, labelOf } from './exportText';
 
 type DecimalLike = Prisma.Decimal | number | string | null | undefined;
 const num = (v: DecimalLike): number => Number(v ?? 0);
@@ -23,22 +23,6 @@ const optional = (v: DecimalLike): Cell => (v === null || v === undefined ? '' :
 
 /** Reads the cash ledger in larger pages: each one runs the whole union again. */
 const CASH_PAGE_SIZE = 5_000;
-
-interface DateText {
-  date: (value: Date | string | null | undefined) => string;
-  dateTime: (value: Date) => string;
-}
-
-/** Dates as the screens show them ("03 Okt 2026"), on the business day. */
-function dateText(lang: Language): DateText {
-  const locale = lang === 'en' ? 'en-US' : 'id-ID';
-  const offsetMs = startOfBusinessDay('2000-01-01').getTime() - Date.UTC(2000, 0, 1);
-  const day = new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
-  const local = (value: Date | string) => new Date(new Date(value).getTime() - offsetMs);
-  const date: DateText['date'] = (value) => (value ? day.format(local(value)) : '');
-  return { date, dateTime: (value) => `${date(value)} ${time.format(local(value))}` };
-}
 
 async function* mapPages<T>(pages: Pages<T>, toRows: (item: T) => readonly Row[]): Pages<Row> {
   for await (const page of pages) yield page.flatMap(toRows);
@@ -249,3 +233,27 @@ export function scheduleExport(rows: readonly ScheduleRow[], side: AgingSide, la
 }
 
 
+
+const FIXED_ASSET_INCLUDE = {
+  assetAccount: { select: { accountNumber: true, name: true } },
+  depreciationAccount: { select: { accountNumber: true, name: true } },
+  accumulatedDepAccount: { select: { accountNumber: true, name: true } },
+} satisfies Prisma.FixedAssetInclude;
+
+/** Field names as headers, the same columns as the register file always had. */
+export function fixedAssetExport(where: Prisma.FixedAssetWhereInput, orderBy: Prisma.FixedAssetOrderByWithRelationInput[]): ExcelExport {
+  // Empty for an asset without depreciation, which has no depreciation accounts.
+  const account = (a: { accountNumber: string; name: string } | null): string => (a ? `${a.accountNumber} ${a.name}` : '');
+  return {
+    fileName: 'fixed-assets',
+    headers: [
+      'asset_number', 'name', 'category', 'description', 'acquisition_date', 'acquisition_cost', 'useful_life_months', 'salvage_value',
+      'accumulated_depreciation', 'book_value', 'status', 'asset_account', 'depreciation_account', 'accumulated_dep_account', 'acquisition_source',
+    ],
+    rows: (tx) => mapPages(offsetPages((skip, take) => tx.fixedAsset.findMany({ where, orderBy, skip, take, include: FIXED_ASSET_INCLUDE })), (a): Row[] => [[
+      a.assetNumber, a.name, a.category, a.description ?? '', a.acquisitionDate.toISOString().slice(0, 10), num(a.acquisitionCost), a.usefulLifeMonths,
+      num(a.salvageValue), num(a.accumulatedDepreciation), num(a.bookValue), a.status, account(a.assetAccount), account(a.depreciationAccount),
+      account(a.accumulatedDepAccount), a.acquisitionSource,
+    ]]),
+  };
+}

@@ -1,8 +1,7 @@
-/** Project guarantee rules shared by the list, the settlement form and the export. Pure functions. */
+/** Project guarantee rules shared by the list and the settlement form. Pure functions. */
 import i18n from '@/i18n';
 import { toLocalIsoDate } from '@/lib/date';
-import { formatDate, toCents, toNumber } from '@/lib/format';
-import { getStatusLabel } from '@/lib/status';
+import { toCents } from '@/lib/format';
 import type { ProjectGuaranteeRow } from './ProjectGuaranteeDetailSheet';
 
 /** Largest remainder (Rp) a settlement may round off (server: guaranteePosting.ts GUARANTEE_ROUNDING_LIMIT). */
@@ -76,30 +75,4 @@ export function settlementFigures(input: {
     problem,
     valid: problem === null && (total > 0 || rounded),
   };
-}
-
-const col = (key: 'number' | 'date' | 'party' | 'type' | 'project' | 'reference' | 'due' | 'amount' | 'returned'
-  | 'forfeited' | 'outstanding' | 'status' | 'account' | 'inLedger' | 'yes' | 'no' | 'notes') => i18n.t(`finance:projectGuarantees.export.${key}`);
-
-/** Excel rows of the list; with an as-of date also the account holding the remainder that day. */
-export function toGuaranteeExportRows(rows: readonly ProjectGuaranteeRow[], asOf: string): Record<string, unknown>[] {
-  return rows.map((g) => ({
-    [col('number')]: g.guaranteeNumber,
-    [col('date')]: formatDate(g.date),
-    [col('party')]: g.party?.name ?? '',
-    [col('type')]: guaranteeTypeLabel(g.guaranteeType),
-    [col('project')]: g.projectName,
-    [col('reference')]: g.referenceNo ?? '',
-    [col('due')]: g.expectedReturnDate ? formatDate(g.expectedReturnDate) : '',
-    [col('amount')]: toNumber(g.amount) ?? 0,
-    [col('returned')]: g.totalReturned,
-    [col('forfeited')]: g.totalForfeited,
-    [col('outstanding')]: g.outstanding,
-    [col('status')]: getStatusLabel(g.statusAsOf ?? g.status, 'project_guarantee'),
-    ...(asOf ? {
-      [col('account')]: accountLabel(g.guaranteeAccount),
-      [col('inLedger')]: g.comparedToGl === false ? col('no') : col('yes'),
-    } : {}),
-    [col('notes')]: g.notes ?? '',
-  }));
 }

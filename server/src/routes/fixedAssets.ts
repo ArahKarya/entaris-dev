@@ -49,6 +49,8 @@ import {
 import {
   cancelDisposalInTx, disposeFixedAssetInTx, neverChargedMessage, planDisposal, type DisposalPlan,
 } from '../services/assets/fixedAssetDisposal';
+import { sendExcel } from '../services/exports/excelFile';
+import { fixedAssetExport } from '../services/exports/listExports';
 import type { PostingDay } from '../services/ledger/postingDay';
 
 const router = Router();
@@ -150,6 +152,19 @@ router.get('/', async (req, res) => {
   } catch (error) {
     logger.error(error, 'GET /fixed-assets error');
     return res.status(500).json({ error: 'Gagal mengambil data aset tetap.' });
+  }
+});
+
+// Excel file of every asset matching the filters of the paged register, built here without a row limit (finding 73).
+router.get('/export', async (req, res) => {
+  try {
+    const query = req.query as Record<string, unknown>;
+    const filter = buildFixedAssetWhere(query);
+    if (!filter.ok) return res.status(400).json({ error: filter.error });
+    const sort = parseSort(query.sort, FIXED_ASSET_SORT_FIELDS, DEFAULT_FIXED_ASSET_SORT);
+    return await sendExcel(res, prisma, fixedAssetExport(filter.where, fixedAssetOrderBy(sort)));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /fixed-assets/export', 'Gagal mengekspor data.');
   }
 });
 

@@ -18,12 +18,16 @@ import partiesRouter from '../../routes/parties';
 import itemsRouter from '../../routes/inventory/items';
 import auditRouter from '../../routes/audit';
 import reportsRouter from '../../routes/reports';
-import { auditLogExport, cashLedgerExport, purchaseInvoiceExport, salesInvoiceExport } from '../../services/exports/listExports';
+import fixedAssetsRouter from '../../routes/fixedAssets';
+import projectGuaranteesRouter from '../../routes/projectGuarantees';
+import { auditLogExport, cashLedgerExport, fixedAssetExport, purchaseInvoiceExport, salesInvoiceExport } from '../../services/exports/listExports';
+import { guaranteeExport } from '../../services/exports/guaranteeExport';
 import { ledgerBookExport } from '../../services/exports/ledgerBookExport';
 import { offsetPages, type ExcelExport, type Row } from '../../services/exports/excelFile';
 import { cashLedgerPage } from '../../services/paymentList';
 import { systemAccounts } from '../../services/systemAccounts';
 import { ledgerLines } from '../../services/ledger/ledgerQueries';
+import { startOfBusinessDay } from '../../utils/businessDate';
 import { createPaymentFlowWorld, pay, purchaseInvoice, receive, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -42,7 +46,8 @@ beforeAll(async () => {
   prisma = new PrismaClient({ adapter: new PrismaPg(pool as never) });
   const app = express();
   app.use('/payments', paymentsRouter).use('/sales/invoices', salesRouter).use('/purchase/invoices', purchaseRouter).use('/quotations', quotationsRouter)
-    .use('/parties', partiesRouter).use('/items', itemsRouter).use('/audit', auditRouter).use('/reports', reportsRouter);
+    .use('/parties', partiesRouter).use('/items', itemsRouter).use('/audit', auditRouter).use('/reports', reportsRouter)
+    .use('/fixed-assets', fixedAssetsRouter).use('/project-guarantees', projectGuaranteesRouter);
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -152,10 +157,54 @@ d('list exports', () => {
     });
   }, 120_000);
 
+  it('project guarantees: the list of today, and the figures and the account of an earlier day', async () => {
+    await inRollback(async (tx, w) => {
+      const account = await tx.account.findUniqueOrThrow({ where: { id: w.accounts.cash.id } });
+      const g = await tx.projectGuarantee.create({
+        data: {
+          guaranteeNumber: `UJ-IT-${Y}`, date: startOfBusinessDay(`${Y}-02-01`), partyId: w.customerA.id, guaranteeType: 'Pelaksanaan', projectName: 'Proyek IT',
+          amount: 1_000, status: 'Selesai', guaranteeAccountId: account.id, accountId: account.id, fiscalYearId: w.fyId, createdBy: w.userId,
+          settlements: { create: { date: startOfBusinessDay(`${Y}-04-01`), returnAmount: 900, forfeitAmount: 100, returnAccountId: account.id, createdBy: w.userId } },
+        },
+      });
+      const [today] = await records(tx, guaranteeExport({ search: g.guaranteeNumber }, 'id'));
+      expect(today).toMatchObject({
+        Nomor: g.guaranteeNumber, 'Tanggal setor': `01 Feb ${Y}`, 'Pemberi proyek': w.customerA.name, Jenis: 'Pelaksanaan',
+        'Jumlah disetor': 1_000, Dikembalikan: 900, Hangus: 100, Sisa: 0, Status: 'Selesai',
+      });
+      expect(today).not.toHaveProperty('Akun pemegang saldo');
+      const [then] = await records(tx, guaranteeExport({ search: g.guaranteeNumber, asOf: `${Y}-03-31` }, 'en'));
+      expect(then).toMatchObject({ Returned: 0, Outstanding: 1_000, Status: 'Deposited', Type: 'Performance', 'In the General Ledger': 'Yes' });
+      expect(then['Account holding the balance']).toBe(`${account.accountNumber} · ${account.name}`);
+      expect(await records(tx, guaranteeExport({ search: g.guaranteeNumber, status: 'Selesai', asOf: `${Y}-03-31` }, 'id'))).toEqual([]);
+    });
+  }, 120_000);
+
+  it('fixed assets: the columns of the register file, numbers as numbers', async () => {
+    await inRollback(async (tx, w) => {
+      const { id, accountNumber, name } = await tx.account.findUniqueOrThrow({ where: { id: w.accounts.cash.id } });
+      const asset = (n: number) => tx.fixedAsset.create({
+        data: {
+          assetNumber: `FA-IT-${Y}-${n}`, name: `Tanah ${n}`, category: 'Tanah IT', acquisitionDate: new Date(`${Y}-02-15T00:00:00.000Z`), acquisitionCost: 1_000.5,
+          usefulLifeMonths: 0, salvageValue: 0, bookValue: 1_000.5, depreciationMethod: 'none', assetAccountId: id, fiscalYearId: w.fyId, createdBy: w.userId,
+        },
+      });
+      await asset(2);
+      await asset(1);
+      const rows = await records(tx, fixedAssetExport({ category: 'Tanah IT' }, [{ assetNumber: 'asc' }]));
+      expect(rows.map((r) => r.asset_number)).toEqual([`FA-IT-${Y}-1`, `FA-IT-${Y}-2`]);
+      expect(rows[0]).toMatchObject({
+        name: 'Tanah 1', acquisition_date: `${Y}-02-15`, acquisition_cost: 1_000.5, book_value: 1_000.5, status: 'Active',
+        asset_account: `${accountNumber} ${name}`, depreciation_account: '', accumulated_dep_account: '',
+      });
+    });
+  }, 120_000);
+
   it('the routes answer an Excel file with headers in the language of the user', async () => {
     const paths = [
       '/payments/ledger/export', '/sales/invoices/export', '/purchase/invoices/export', '/quotations/export', '/parties/export', '/items/export',
       '/audit/export', '/reports/ledger-book/export', '/reports/receivable-schedule/export', '/reports/payable-schedule/export',
+      '/fixed-assets/export', '/project-guarantees/export', '/project-guarantees/export?asOf=2413-03-31',
     ];
     for (const path of paths) {
       const r = await fetch(`${base}${path}`, { headers: { 'X-Entaris-Lang': 'en' } });
@@ -172,5 +221,8 @@ d('list exports', () => {
     const r = await fetch(`${base}/payments/ledger/export?startDate=x`);
     expect(r.status).toBe(400);
     expect(await r.json()).toHaveProperty('error');
+    for (const path of ['/fixed-assets/export?status=x', '/project-guarantees/export?due=x', '/project-guarantees/export?asOf=x', '/project-guarantees/export?asOf=2413-03-31&status=x']) {
+      expect((await fetch(`${base}${path}`)).status, path).toBe(400);
+    }
   });
 });

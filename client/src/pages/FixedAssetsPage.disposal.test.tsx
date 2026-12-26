@@ -3,8 +3,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const { get, post, user } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), user: { caps: [] as string[], edit: true } }));
+const { get, post, downloadExcel, user } = vi.hoisted(() => ({ downloadExcel: vi.fn(), get: vi.fn(), post: vi.fn(), user: { caps: [] as string[], edit: true } }));
 vi.mock('@/lib/api', () => ({ default: { get, post } }));
+vi.mock('@/lib/exportExcel', () => ({ downloadExcel }));
 vi.mock('@/lib/permissions', () => ({
   can: (_module: string, action = 'view') => action === 'view' || user.edit,
   canImport: () => user.edit,
@@ -33,7 +34,7 @@ const years = [
   { id: 'fy-21', name: '2021', startDate: '2021-01-01T00:00:00.000Z', endDate: '2021-12-31T00:00:00.000Z', isClosed: false },
 ];
 
-function open(asset: object, caps: string[], edit = true) {
+function open(asset: object, caps: string[], edit = true, params = '') {
   Object.assign(user, { caps, edit });
   get.mockImplementation((url: string) => {
     if (url === '/fixed-assets/fa-1') return Promise.resolve({ data: asset });
@@ -42,7 +43,7 @@ function open(asset: object, caps: string[], edit = true) {
   });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={['/fixed-assets?asset=fa-1']}>
+      <MemoryRouter initialEntries={[`/fixed-assets?asset=fa-1${params}`]}>
         <FixedAssetsPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -107,5 +108,16 @@ describe('FixedAssetsPage: pelepasan', () => {
     await open({ ...disposed, disposalJournalEntry: null }, ['doc.cancel']);
     expect(screen.getByText(/dilepas tanpa jurnal/)).toBeInTheDocument();
     expect(cancelDisposal()).toBeNull();
+  });
+});
+
+describe('FixedAssetsPage: ekspor', () => {
+  it('asks the server for the file with the filters and the order of the list (73)', async () => {
+    await open(active, [], true, '&category=Mesin&sort=-bookValue');
+    fireEvent.click(screen.getByRole('button', { name: 'Ekspor Excel', hidden: true }));
+    await waitFor(() => expect(downloadExcel).toHaveBeenCalledWith(
+      '/fixed-assets/export', { category: 'Mesin', sort: '-bookValue' }, expect.stringMatching(/^fixed-assets-\d{4}-\d\d-\d\d$/),
+    ));
+    expect(get).not.toHaveBeenCalledWith('/fixed-assets', expect.anything());
   });
 });

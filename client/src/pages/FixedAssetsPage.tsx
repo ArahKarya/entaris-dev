@@ -13,13 +13,15 @@ import { Download, Plus, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { todayLocal } from '@/lib/date';
+import { downloadExcel } from '@/lib/exportExcel';
 import { formatDate, formatRupiah } from '@/lib/format';
 import { can, canImport, cap } from '@/lib/permissions';
 import { LIST_PARAM, useListState } from '@/hooks/useListState';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { ConfirmDialog, Field, PageHeader, fetchAllPages } from '@/components/shared';
+import { ConfirmDialog, Field, PageHeader, type Paginated } from '@/components/shared';
 import { FixedAssetRegister } from '@/components/fixed-assets/FixedAssetRegister';
 import { FixedAssetDetailSheet } from '@/components/fixed-assets/FixedAssetDetailSheet';
 import { FixedAssetFormDialog } from '@/components/fixed-assets/FixedAssetFormDialog';
@@ -35,7 +37,7 @@ import { DepreciationArrearsDialog } from '@/components/fixed-assets/Depreciatio
 import type { DepreciationMonth } from '@/components/fixed-assets/disposal';
 import { JournalPreview } from '@/components/fixed-assets/JournalPreview';
 import { apiError } from '@/components/fixed-assets/errors';
-import { MONTH_PATTERN, downloadCsv, previousMonth, toFixedAssetCsv } from '@/components/fixed-assets/fixed-asset-utils';
+import { MONTH_PATTERN, previousMonth } from '@/components/fixed-assets/fixed-asset-utils';
 import {
   FIXED_ASSET_ENDPOINT,
   FIXED_ASSET_FILTER_KEYS,
@@ -153,16 +155,14 @@ export default function FixedAssetsPage() {
   };
 
   const handleExport = async () => {
+    if (qc.getQueryData<Paginated<FixedAssetRow>>(['fixed-assets', 'list', list.params])?.total === 0) {
+      toast.error(t('fixedAssetsPage.toast.nothingToExport'));
+      return;
+    }
     setExporting(true);
     try {
       const params = { ...list.filterParams, ...(list.params.sort ? { sort: list.params.sort } : {}) };
-      const { rows } = await fetchAllPages<FixedAssetRow>(FIXED_ASSET_ENDPOINT, params, { maxRows: Infinity });
-      if (rows.length === 0) {
-        toast.error(t('fixedAssetsPage.toast.nothingToExport'));
-        return;
-      }
-      downloadCsv(toFixedAssetCsv(rows), `fixed-assets-${new Date().toISOString().substring(0, 10)}.csv`);
-      toast.success(t('fixedAssetsPage.toast.exported', { count: rows.length }));
+      await downloadExcel(`${FIXED_ASSET_ENDPOINT}/export`, params, `fixed-assets-${todayLocal()}`);
     } catch {
       toast.error(t('fixedAssetsPage.toast.exportFailed'));
     } finally {
@@ -181,7 +181,7 @@ export default function FixedAssetsPage() {
             <>
               <Button variant="outline" onClick={handleExport} loading={exporting}>
                 <Download aria-hidden />
-                <span className="sr-only sm:not-sr-only">{t('fixedAssetsPage.exportCsv')}</span>
+                <span className="sr-only sm:not-sr-only">{t('fixedAssetsPage.exportExcel')}</span>
               </Button>
               {canImport() && (
                 <Button variant="outline" onClick={() => setImportOpen(true)}>

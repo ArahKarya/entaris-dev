@@ -10,7 +10,7 @@ import { AlertTriangle, CheckCircle2, Download, Eye, Flame, ShieldCheck, Undo2, 
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
-import { exportToExcel } from '@/lib/exportExcel';
+import { downloadExcel } from '@/lib/exportExcel';
 import { todayLocal } from '@/lib/date';
 import { can, cap } from '@/lib/permissions';
 import { exactRupiah, formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
@@ -30,7 +30,6 @@ import {
   RowActions,
   StatCard,
   StatusBadge,
-  fetchAllPages,
   listTableProps,
   type Paginated,
 } from '@/components/shared';
@@ -43,9 +42,7 @@ import {
 } from '@/components/ProjectGuaranteeDetailSheet';
 import { DueDate } from '@/components/ProjectGuaranteeDueDate';
 import { ProjectGuaranteeAsOfPanel, type GuaranteeAsOfSummary } from '@/components/ProjectGuaranteeAsOfPanel';
-import {
-  GUARANTEE_TYPES, earliestSettlementDay, guaranteeTypeLabel, toGuaranteeExportRows,
-} from '@/components/project-guarantee-utils';
+import { GUARANTEE_TYPES, earliestSettlementDay, guaranteeTypeLabel } from '@/components/project-guarantee-utils';
 
 /** The as-of fields are there only when the summary was asked for a day. */
 interface ProjectGuaranteeSummary extends Partial<GuaranteeAsOfSummary> {
@@ -67,8 +64,6 @@ const ENDPOINT = '/project-guarantees';
 const FILTER_KEYS = ['status', 'partyId', 'guaranteeType', 'due', 'startDate', 'endDate', 'asOf'] as const;
 const STATUS_FILTER = statusOptions(['Disetor', 'Selesai', 'Dibatalkan'], 'project_guarantee');
 const DUE_FILTER_VALUES = ['overdue', 'dueSoon'] as const;
-/** Largest page the list endpoint returns; a larger `limit` is cut to this, which would end the export early. */
-const EXPORT_PAGE_SIZE = 200;
 const FILTER_CLASS = 'w-[calc(50%-0.25rem)] sm:w-48';
 
 const withUnit = (label: string) => (
@@ -160,13 +155,12 @@ export const ProjectGuarantees = () => {
     setExporting(true);
     try {
       const params = { ...list.filterParams, ...(list.params.sort ? { sort: list.params.sort } : {}) };
-      const all = await fetchAllPages<ProjectGuaranteeRow>(ENDPOINT, params, { pageSize: EXPORT_PAGE_SIZE, maxRows: Infinity });
       const fileName = asOf
         ? t('projectGuarantees.export.fileNameAsOf', { day: asOf })
         : t('projectGuarantees.export.fileName', { day: todayLocal() });
-      await exportToExcel(toGuaranteeExportRows(all.rows, asOf), fileName);
-    } catch (err: unknown) {
-      toast.error(errorMessage(err, t('projectGuarantees.export.failed')));
+      await downloadExcel(`${ENDPOINT}/export`, params, fileName);
+    } catch {
+      toast.error(t('projectGuarantees.export.failed'));
     } finally {
       setExporting(false);
     }

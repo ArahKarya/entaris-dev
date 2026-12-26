@@ -3,9 +3,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const { get, post, exportToExcel } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), exportToExcel: vi.fn() }));
+const { get, post, downloadExcel } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), downloadExcel: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post, patch: vi.fn() } }));
-vi.mock('@/lib/exportExcel', () => ({ exportToExcel }));
+vi.mock('@/lib/exportExcel', () => ({ downloadExcel }));
 vi.mock('@/lib/permissions', () => ({ can: () => true, cap: () => true }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock('@/lib/date', async (orig) => ({ ...(await orig<typeof import('@/lib/date')>()), todayLocal: () => '2026-03-31' }));
@@ -43,7 +43,7 @@ let current: object;
 beforeEach(() => {
   current = row;
   get.mockReset();
-  exportToExcel.mockReset();
+  downloadExcel.mockReset();
   get.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
     const asOf = config?.params?.asOf;
     if (url.endsWith('/summary')) return { data: asOf ? summaryAsOf : summary };
@@ -87,14 +87,14 @@ describe('ProjectGuarantees: per tanggal', () => {
     expect(screen.getByLabelText('Per tanggal')).toHaveValue('');
   });
 
-  it('exports the day shown, in pages the endpoint can return', async () => {
+  it('exports the day shown through the server, without reading pages here (73)', async () => {
     await open('/project-guarantees?asOf=2025-12-31&status=Disetor');
+    const before = listCalls().length;
     fireEvent.click(screen.getByRole('button', { name: 'Ekspor Excel' }));
-    await waitFor(() => expect(exportToExcel).toHaveBeenCalled());
-    expect(listCalls().at(-1)).toEqual({ asOf: '2025-12-31', status: 'Disetor', sort: '-date', page: 1, limit: 200 });
-    const [rows, fileName] = exportToExcel.mock.calls[0];
-    expect(fileName).toBe('uang-jaminan-per-2025-12-31');
-    expect(rows[0]).toMatchObject({ Nomor: 'UJ-202511-0001', Sisa: 50_000_000, Status: 'Disetor' });
+    await waitFor(() => expect(downloadExcel).toHaveBeenCalledWith(
+      '/project-guarantees/export', { asOf: '2025-12-31', status: 'Disetor', sort: '-date' }, 'uang-jaminan-per-2025-12-31',
+    ));
+    expect(listCalls()).toHaveLength(before);
   });
 });
 

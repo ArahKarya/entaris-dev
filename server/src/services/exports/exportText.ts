@@ -2,6 +2,7 @@
  * Texts of the Excel files the server builds (id / en): headers and value labels, the same words the
  * screens use (client/src/locales, client/src/lib/status.ts). `{0}` is filled in by fillText().
  */
+import { startOfBusinessDay } from '../../utils/businessDate';
 import type { Language } from '../../utils/language';
 
 const ID = {
@@ -76,6 +77,13 @@ const ID = {
   ledger: {
     number: 'No. Akun', name: 'Nama Akun', date: 'Tanggal', journal: 'No. Jurnal', description: 'Keterangan', debit: 'Debit (Rp)', credit: 'Kredit (Rp)',
     balance: 'Saldo (Rp)', opening: '── SALDO AWAL ──', total: '── TOTAL ──',
+  },
+  guarantee: {
+    number: 'Nomor', date: 'Tanggal setor', party: 'Pemberi proyek', type: 'Jenis', project: 'Nama proyek', reference: 'No. referensi',
+    due: 'Jatuh tempo kembali', amount: 'Jumlah disetor', returned: 'Dikembalikan', forfeited: 'Hangus', outstanding: 'Sisa', status: 'Status',
+    account: 'Akun pemegang saldo', inLedger: 'Dihitung di buku besar', yes: 'Ya', no: 'Belum', notes: 'Catatan',
+    types: { Penawaran: 'Penawaran', Pelaksanaan: 'Pelaksanaan', Pemeliharaan: 'Pemeliharaan', Lainnya: 'Lainnya' },
+    statuses: { Disetor: 'Disetor', Selesai: 'Selesai', Dibatalkan: 'Dibatalkan' },
   },
   schedule: {
     number: 'No. Invoice', customer: 'Customer', supplier: 'Supplier', date: 'Tanggal', dueDate: 'Jatuh Tempo',
@@ -158,6 +166,13 @@ const EN: ExportText = {
     number: 'Account No.', name: 'Account Name', date: 'Date', journal: 'Journal No.', description: 'Description', debit: 'Debit (Rp)', credit: 'Credit (Rp)',
     balance: 'Balance (Rp)', opening: '── OPENING BALANCE ──', total: '── TOTAL ──',
   },
+  guarantee: {
+    number: 'Number', date: 'Deposit date', party: 'Project owner', type: 'Type', project: 'Project name', reference: 'Reference no.',
+    due: 'Expected return date', amount: 'Amount deposited', returned: 'Returned', forfeited: 'Forfeited', outstanding: 'Outstanding', status: 'Status',
+    account: 'Account holding the balance', inLedger: 'In the General Ledger', yes: 'Yes', no: 'Not yet', notes: 'Notes',
+    types: { Penawaran: 'Bid', Pelaksanaan: 'Performance', Pemeliharaan: 'Maintenance', Lainnya: 'Other' },
+    statuses: { Disetor: 'Deposited', Selesai: 'Completed', Dibatalkan: 'Cancelled' },
+  },
   schedule: {
     number: 'Invoice No.', customer: 'Customer', supplier: 'Supplier', date: 'Date', dueDate: 'Due Date', invoiceTotal: 'Invoice total',
     outstanding: 'Outstanding (Rp)', daysLeft: 'Days Left', status: 'Status',
@@ -174,3 +189,19 @@ export const fillText = (template: string, value: string | number): string => te
 /** The label of a stored value; one this table does not know is shown as stored. */
 export const labelOf = (labels: Readonly<Record<string, string>>, value: string | null | undefined): string =>
   value ? labels[value] ?? value : '';
+
+interface DateText {
+  date: (value: Date | string | null | undefined) => string;
+  dateTime: (value: Date) => string;
+}
+
+/** Dates as the screens show them ("03 Okt 2026"), on the business day. */
+export function dateText(lang: Language): DateText {
+  const locale = lang === 'en' ? 'en-US' : 'id-ID';
+  const offsetMs = startOfBusinessDay('2000-01-01').getTime() - Date.UTC(2000, 0, 1);
+  const day = new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+  const local = (value: Date | string) => new Date(new Date(value).getTime() - offsetMs);
+  const date: DateText['date'] = (value) => (value ? day.format(local(value)) : '');
+  return { date, dateTime: (value) => `${date(value)} ${time.format(local(value))}` };
+}

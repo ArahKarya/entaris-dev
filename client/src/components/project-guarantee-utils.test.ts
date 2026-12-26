@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectGuaranteeRow } from './ProjectGuaranteeDetailSheet';
 import { exactRupiah } from '@/lib/format';
-import { documentDay, earliestSettlementDay, settlementFigures, toGuaranteeExportRows } from './project-guarantee-utils';
+import { documentDay, earliestSettlementDay, settlementFigures } from './project-guarantee-utils';
 
 const settlement = (day: string, isCancelled = false) => ({ id: day, date: `${day}T00:00:00.000Z`, returnAmount: '1', forfeitAmount: '0', isCancelled });
 const row: ProjectGuaranteeRow = {
@@ -47,20 +47,9 @@ describe('earliestSettlementDay', () => {
   });
 });
 
-describe('figures on screen and in Excel', () => {
+describe('figures on screen', () => {
   it('shows cents only when there are any', () => {
     expect(exactRupiah('50000000.00')).toMatch(/Rp\s50\.000\.000$/);
     expect(exactRupiah(0.01)).toMatch(/Rp\s0,01$/);
-  });
-
-  it('adds the holding account and the status of the day only for an as-of export', () => {
-    const [today] = toGuaranteeExportRows([row], '');
-    expect(today).toMatchObject({ Nomor: 'UJ-202602-0001', Sisa: 50_000_000, Status: 'Selesai' });
-    expect(today).not.toHaveProperty('Akun pemegang saldo');
-
-    const [then] = toGuaranteeExportRows([{
-      ...row, statusAsOf: 'Disetor', comparedToGl: false, guaranteeAccount: { id: 'a', accountNumber: '1.8', name: 'Uang Jaminan' },
-    }], '2026-03-31');
-    expect(then).toMatchObject({ Status: 'Disetor', 'Akun pemegang saldo': '1.8 · Uang Jaminan', 'Dihitung di buku besar': 'Belum' });
   });
 });

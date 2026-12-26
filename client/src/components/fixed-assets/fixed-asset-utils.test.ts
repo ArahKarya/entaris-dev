@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   checkImportSource,
   csvAmount,
-  EXPORT_COLUMNS,
   escapeCsv,
   groupPreviewByCategory,
   importTemplateCsv,
@@ -10,10 +9,8 @@ import {
   parseFixedAssetImport,
   previousMonth,
   splitCsvLine,
-  toFixedAssetCsv,
   toImportPayload,
 } from './fixed-asset-utils';
-import type { FixedAssetRow } from './types';
 import type { RoleAccounts } from './useRoleAccounts';
 
 const roles: RoleAccounts = {
@@ -22,48 +19,12 @@ const roles: RoleAccounts = {
   expense: [{ id: 'a-6', accountNumber: '6.22', name: 'Beban Penyusutan Kendaraan' }],
 };
 
-const asset = (patch: Partial<FixedAssetRow> = {}): FixedAssetRow => ({
-  id: 'fa1',
-  assetNumber: 'FA-0001',
-  name: 'Toyota "Hilux", B 1',
-  category: 'Kendaraan',
-  description: null,
-  acquisitionDate: '2026-02-15T00:00:00.000Z',
-  acquisitionCost: '485000000',
-  usefulLifeMonths: 96,
-  salvageValue: '50000000',
-  depreciationMethod: 'straight_line',
-  accumulatedDepreciation: '4531250.5',
-  bookValue: '480468749.5',
-  status: 'Active',
-  acquisitionSource: 'NEW_JOURNAL',
-  assetAccount: { accountNumber: '1.6.3', name: 'Kendaraan' },
-  depreciationAccount: { accountNumber: '6.22', name: 'Beban Penyusutan Kendaraan' },
-  accumulatedDepAccount: { accountNumber: '1.7.2', name: 'Akm Kendaraan' },
-  ...patch,
-});
-
-describe('CSV export', () => {
+describe('CSV template', () => {
   it('escapes commas, quotes and newlines', () => {
     expect(escapeCsv('plain')).toBe('plain');
     expect(escapeCsv('a,b')).toBe('"a,b"');
     expect(escapeCsv('say "hi"')).toBe('"say ""hi"""');
     expect(escapeCsv(null)).toBe('');
-  });
-
-  it('keeps the legacy columns and converts decimals to numbers', () => {
-    const csv = toFixedAssetCsv([asset()]);
-    expect(csv.startsWith('\uFEFF')).toBe(true);
-    const [header, row] = csv.slice(1).split('\n');
-    expect(header).toBe(EXPORT_COLUMNS.join(','));
-    expect(row).toBe(
-      'FA-0001,"Toyota ""Hilux"", B 1",Kendaraan,,2026-02-15,485000000,96,50000000,4531250.5,480468749.5,Active,1.6.3 Kendaraan,6.22 Beban Penyusutan Kendaraan,1.7.2 Akm Kendaraan,NEW_JOURNAL',
-    );
-  });
-
-  it('leaves the depreciation accounts of land empty', () => {
-    const csv = toFixedAssetCsv([asset({ depreciationMethod: 'none', depreciationAccount: null, accumulatedDepAccount: null })]);
-    expect(csv.split('\n')[1]).toMatch(/,Active,1\.6\.3 Kendaraan,,,NEW_JOURNAL$/);
   });
 
   it('builds the import template from real account ids', () => {
