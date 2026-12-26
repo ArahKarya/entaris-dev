@@ -100,6 +100,10 @@ describe('ProductionRunModal: Simpan & Posting', () => {
     fireEvent.click(save);
     expect(start).toHaveFocus();
     expect(put).not.toHaveBeenCalled();
+    save.focus();
+    fireEvent.click(screen.getByRole('button', { name: /OEE/ })); // closing the panel would drop the field
+    expect(start).toBeInTheDocument();
+    expect(start).toHaveFocus();
     validity.mockRestore();
     fireEvent.click(save);
     await waitFor(() => expect(put).toHaveBeenCalledOnce());

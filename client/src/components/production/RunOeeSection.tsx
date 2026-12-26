@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Field } from '@/components/shared';
+import { focusInvalidDate } from '@/components/shared/valid-dates';
 import { useTranslation } from 'react-i18next';
 import { LOCALE } from '@/lib/format';
 import type { LineCheck } from '@/hooks/useLineCheck';
@@ -76,8 +77,9 @@ export function RunOeeSection(p: RunOeeSectionProps) {
   const { t } = useTranslation('production');
   const { preview } = p;
   const panel = useRef<HTMLDivElement>(null);
-  /** Closing the panel removes its fields, so it stays open over a number that cannot be read. */
+  /** Closing the panel removes its fields, so it stays open over a number or a time that cannot be read. */
   const toggle = () => {
+    if (panel.current && focusInvalidDate(panel.current)) return;
     const unreadable = panel.current?.querySelector<HTMLInputElement>('[data-unreadable]');
     if (unreadable) unreadable.focus();
     else p.onToggle();
