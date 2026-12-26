@@ -182,7 +182,9 @@
       "cost": "Cost (Rp)",
       "range": "Range tested",
       "rangePlaceholder": "E.g. 0–3000 kg",
-      "deviation": "Deviation"
+      "deviation": "Deviation",
+      "editTitle": "Edit calibration log",
+      "updated": "Calibration log updated."
     },
     "rentalForm": {
       "partyRequired": "Party name is required.",
@@ -204,7 +206,9 @@
       "amount": "Rent (Rp)",
       "period": "Payment period",
       "start": "Start date",
-      "end": "End date"
+      "end": "End date",
+      "editTitle": "Edit rental contract",
+      "updated": "Rental contract updated."
     },
     "eamPicker": {
       "noAccess": "Requires access to EAM Assets to choose.",
@@ -245,7 +249,55 @@
       "emptyDescription": "Register the company’s physical assets (vehicles, buildings, equipment, IT devices) with their photos and QR codes.",
       "addFirst": "Add the first asset",
       "deleteTitle": "Delete asset?",
-      "deleteDescription": "Delete asset {{code}} · {{name}}? Its photos and QR code are deleted too. This cannot be undone."
+      "deleteDescription": "Delete asset {{code}} · {{name}}? Its QR code and whole history are deleted too. This cannot be undone."
+    },
+    "linked": {
+      "vehicleServiceLogs_one": "{{n}} service log",
+      "vehicleServiceLogs_other": "{{n}} service logs",
+      "vehicleServiceRequests_one": "{{n}} service request",
+      "vehicleServiceRequests_other": "{{n}} service requests",
+      "vehicleTaxes_one": "{{n}} tax/STNK/KIR record",
+      "vehicleTaxes_other": "{{n}} tax/STNK/KIR records",
+      "vehicleTaxRequests_one": "{{n}} tax request",
+      "vehicleTaxRequests_other": "{{n}} tax requests",
+      "vehicleInsurances_one": "{{n}} insurance record",
+      "vehicleInsurances_other": "{{n}} insurance records",
+      "vehicleFuelLogs_one": "{{n}} fuel log",
+      "vehicleFuelLogs_other": "{{n}} fuel logs",
+      "vehicleInspections_one": "{{n}} inspection",
+      "vehicleInspections_other": "{{n}} inspections",
+      "vehicleIncidents_one": "{{n}} incident",
+      "vehicleIncidents_other": "{{n}} incidents",
+      "vehicleTires_one": "{{n}} tire record",
+      "vehicleTires_other": "{{n}} tire records",
+      "vehicleOilLogs_one": "{{n}} oil log",
+      "vehicleOilLogs_other": "{{n}} oil logs",
+      "buildingRentals_one": "{{n}} rental contract",
+      "buildingRentals_other": "{{n}} rental contracts",
+      "calibrationLogs_one": "{{n}} calibration log",
+      "calibrationLogs_other": "{{n}} calibration logs",
+      "workOrders_one": "{{n}} work order",
+      "workOrders_other": "{{n}} work orders",
+      "maintenanceSchedules_one": "{{n}} maintenance schedule",
+      "maintenanceSchedules_other": "{{n}} maintenance schedules",
+      "photos_one": "{{n}} photo",
+      "photos_other": "{{n}} photos",
+      "documents_one": "{{n}} document",
+      "documents_other": "{{n}} documents",
+      "materialRequests_one": "{{n}} material request",
+      "materialRequests_other": "{{n}} material requests",
+      "loading": "Checking linked records…",
+      "unknown": "The linked records could not be counted. The whole history of this asset is deleted with it.",
+      "deletedTitle": "Deleted with it:",
+      "kept": "Kept, but no longer linked to an asset: {{list}}.",
+      "retireHint": "If the asset is only out of use, set its status to Retired with Edit instead. Its history is kept.",
+      "fixedAsset": "fixed asset {{code}}"
+    },
+    "addLink": {
+      "vehicle": "Add vehicle",
+      "building": "Add building",
+      "equipment": "Add equipment",
+      "hint": "Opens the new asset form in the asset register. Choose the matching category."
     }
   },
   "master": {
@@ -397,7 +449,7 @@
     },
     "upload": {
       "noId": "The document was created but no ID was returned.",
-      "uploadFailed": "The document was created but the file could not be uploaded. Open the document and upload the file again.",
+      "uploadFailed": "The document was created, but its file could not be uploaded. Click Upload to try again; the document is not created twice.",
       "saved": "Document and file uploaded.",
       "saveFailed": "Could not save the document.",
       "tooLarge": "The file is larger than 20 MB.",
@@ -716,7 +768,10 @@
       "notUsed": "Not used by this type",
       "locationPlaceholder": "Select location…",
       "sectionRemarks": "Remarks",
-      "reference": "Reference no."
+      "reference": "Reference no.",
+      "available": "System stock: {{qty}} {{uom}}",
+      "overStock": "Only {{qty}} {{uom}} in stock at this location.",
+      "sameLocation": "Choose a destination other than the source location."
     },
     "movements": {
       "type": "Type",
@@ -788,7 +843,7 @@
       "dueFilter": {
         "attention": "Needs action",
         "overdue": "Overdue",
-        "dueSoon": "Due soon (30 days)"
+        "dueSoon": "Due soon (30 days, inspections 7 days)"
       },
       "columns": {
         "vehicle": "Vehicle",
@@ -892,7 +947,11 @@
       "removePhoto": "Remove {{name}} photo",
       "photoAfterSave": "The photo is uploaded after the inspection is saved.",
       "photoPick": "{{name}} evidence photo (optional, max 5 MB)",
-      "overall": "Overall result:"
+      "overall": "Overall result:",
+      "incompleteTitle": "Inspection not complete",
+      "incompleteText": "Only {{filled}} of {{total}} points are checked. The others are saved as not checked. Save now?",
+      "saveIncomplete": "Save as is",
+      "continueChecking": "Continue checking"
     },
     "field": {
       "date": "Date",
@@ -1008,7 +1067,12 @@
       "premium": "Premium (Rp)",
       "coverage": "Sum insured (Rp)",
       "startDate": "Start date",
-      "endDate": "End date"
+      "endDate": "End date",
+      "uploadFailedKept": "The record is saved, but its document could not be uploaded: {{reason}} Click Save to try the upload again."
+    },
+    "taxDuplicate": {
+      "title": "The same tax already exists",
+      "confirm": "Yes, this is another bill"
     }
   },
   "fleetReport": {
@@ -1166,7 +1230,8 @@
       "emptyTitle": "No vehicles yet",
       "emptyDescription": "Vehicles with vehicle data filled in appear here.",
       "footerTotal_one": "Total {{n}} vehicle",
-      "footerTotal_other": "Total {{n}} vehicles"
+      "footerTotal_other": "Total {{n}} vehicles",
+      "noActiveDocs": "No active documents"
     },
     "cost": {
       "service": "Service",
@@ -1563,7 +1628,13 @@
       "city": "City / regency",
       "province": "Province",
       "postalCode": "Postal code"
-    }
+    },
+    "editRental": "Edit contract",
+    "deleteRental": "Delete contract",
+    "deleteTitle": "Delete rental contract?",
+    "deleteDescription": "Delete the rental contract with {{name}}? Use this for a contract entered by mistake; end a contract that is over. This cannot be undone.",
+    "rentalDeleted": "Rental contract deleted.",
+    "rentalDeleteFailed": "Could not delete the rental contract."
   },
   "equipment": {
     "lab": "Calibration body",
@@ -1605,7 +1676,12 @@
       "interval": "Calibration interval (months)",
       "lastCalibrated": "Last calibrated",
       "lastCalibratedHint": "Due date = this date plus the interval. If a calibration log is on the same day or newer, its date and validity are used."
-    }
+    },
+    "logActionsFor": "Actions for calibration {{date}}",
+    "deleteTitle": "Delete calibration log?",
+    "deleteDescription": "Delete the calibration log of {{date}} (certificate {{cert}})? The calibration status and due date follow the newest log that is left. This cannot be undone.",
+    "logDeleted": "Calibration log deleted.",
+    "logDeleteFailed": "Could not delete the calibration log."
   },
   "gaDashboard": {
     "viewAll": "View all",
@@ -1830,7 +1906,7 @@
         "SERVICE": "Service",
         "TAX": "Tax / STNK / KIR"
       },
-      "approvedWo": "Request approved; a work order was created.",
+      "approvedWo": "Request approved. Work order {{code}} was created.",
       "approved": "Request approved.",
       "approveFailed": "Could not approve the request.",
       "rejected": "Request rejected.",
@@ -1872,7 +1948,9 @@
       "reject": "Reject",
       "rejectReason": "Reason for rejection",
       "cancelTitle": "Cancel request?",
-      "back": "Back"
+      "back": "Back",
+      "openWo": "Open work order {{code}}",
+      "openWoShort": "Open work order"
     }
   },
   "eamBills": {
@@ -1970,7 +2048,12 @@
       "pickCash": "(select cash/bank)",
       "payables": "Accounts payable (mapped account)",
       "postJournal": "Post journal",
-      "createInvoice": "Create invoice"
+      "createInvoice": "Create invoice",
+      "billDueDate": "Tax due date: {{date}}",
+      "amountDiffers": "The amount of {{amount}} differs from the bill of {{billed}} by {{difference}}. The bill will be settled with this amount.",
+      "amountDiffersInstalments": "To pay in parts, choose Purchase invoice with the full amount, then record each payment in Cash & bank transactions.",
+      "confirmFinalAmount": "Yes, {{amount}} is the final amount of this bill",
+      "confirmFinalRequired": "Tick that this is really the final amount, or enter the bill amount."
     }
   },
   "shared": {
@@ -2195,7 +2278,7 @@
       "itemLabel": "fill-ups",
       "empty": "No fuel logs yet",
       "deleteTitle": "Delete fuel log",
-      "deleteConfirm": "Delete fuel log \"{{name}}\"?"
+      "deleteConfirm": "Delete fuel log \"{{name}}\"? If the vehicle odometer came from this record, it goes down to the highest reading that is left, or stays when there is no other reading."
     },
     "incidents": {
       "event": "Incident",
@@ -2272,7 +2355,13 @@
       "emptyTitle": "No inspections yet",
       "emptyDescription": "Periodic inspections keep vehicles roadworthy.",
       "deleteTitle": "Delete inspection",
-      "deleteConfirm": "Delete inspection \"{{name}}\"?"
+      "deleteConfirm": "Delete inspection \"{{name}}\"? If the vehicle odometer came from this record, it goes down to the highest reading that is left, or stays when there is no other reading.",
+      "checked": "{{filled}}/{{total}} checked",
+      "checkedLegacy": "{{filled}} points checked"
+    },
+    "odometer": {
+      "lowered": "The vehicle odometer changed from {{before}} km to {{after}} km. Check it and correct it in Vehicle data if it is wrong.",
+      "kept": "The vehicle odometer stays at {{after}} km. Check it and correct it in Vehicle data if it is wrong."
     },
     "overview": {
       "driverUpdated": "Vehicle driver updated.",
@@ -2361,9 +2450,11 @@
       "requestsItem": "requests",
       "requestsEmpty": "No service requests yet",
       "deleteTitle": "Delete service log",
-      "deleteConfirm": "Delete service log \"{{name}}\"?",
+      "deleteConfirm": "Delete service log \"{{name}}\"? If the vehicle odometer came from this record, it goes down to the highest reading that is left, or stays when there is no other reading.",
       "rejectTitle": "Reject service request",
-      "rejectReason": "Reason for rejection"
+      "rejectReason": "Reason for rejection",
+      "approvedWo": "Request approved. Work order {{code}} was created.",
+      "openWo": "Open work order"
     },
     "tax": {
       "viewDocument": "View document",
@@ -2447,7 +2538,7 @@
       "deleteTireTitle": "Delete tire",
       "deleteTireConfirm": "Delete tire \"{{name}}\"?",
       "deleteOilTitle": "Delete oil log",
-      "deleteOilConfirm": "Delete oil change log \"{{name}}\"?",
+      "deleteOilConfirm": "Delete oil change log \"{{name}}\"? If the vehicle odometer came from this record, it goes down to the highest reading that is left, or stays when there is no other reading.",
       "slot": {
         "frontLeft": "Front left",
         "frontRight": "Front right",

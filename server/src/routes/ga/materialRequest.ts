@@ -9,7 +9,7 @@ import Decimal from 'decimal.js';
 import { prisma } from '../../lib/prisma';
 import { AuthRequest } from '../../middleware/auth';
 import { humanOnlyWhen } from '../../middleware/humanOnly';
-import { validateBody } from '../../utils/validate';
+import { validateGaBody } from './inputMessages';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { logger } from '../../lib/logger';
 import { parseListPaging, parseSort } from '../../utils/listQuery';
@@ -270,7 +270,7 @@ async function createMaterialRequest(
 
 // POST /material-requests — buat MR standalone atau ter-link WO
 router.post('/', async (req: AuthRequest, res) => {
-  const input = validateBody(CreateMrSchema, req.body, res);
+  const input = validateGaBody(CreateMrSchema, req.body, res);
   if (!input) return;
   try {
     const created = await createMaterialRequest(req.user!.userId, input);
@@ -288,7 +288,7 @@ const FromWoSchema = z.object({
   items: z.array(MrItemInputSchema).min(1, 'Minimal satu item.'),
 });
 router.post('/from-work-order/:workOrderId', async (req: AuthRequest, res) => {
-  const input = validateBody(FromWoSchema, req.body, res);
+  const input = validateGaBody(FromWoSchema, req.body, res);
   if (!input) return;
   try {
     const wo = await prisma.gaWorkOrder.findUnique({
@@ -313,7 +313,7 @@ router.post('/from-work-order/:workOrderId', async (req: AuthRequest, res) => {
 
 // PUT /material-requests/:id — edit header + ganti seluruh items (hanya DRAFT)
 router.put('/:id', async (req: AuthRequest, res) => {
-  const input = validateBody(UpdateMrSchema, req.body, res);
+  const input = validateGaBody(UpdateMrSchema, req.body, res);
   if (!input) return;
   try {
     await prisma.$transaction(async (tx) => {
@@ -416,7 +416,7 @@ router.patch('/:id/approve', humanOnlyWhen('putusan_oleh_orang'), async (req: Au
 
 // PATCH /:id/reject — SUBMITTED → REJECTED
 router.patch('/:id/reject', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
-  const input = validateBody(RejectSchema, req.body, res);
+  const input = validateGaBody(RejectSchema, req.body, res);
   if (!input) return;
   try {
     const out = await transitionStatus(
@@ -450,7 +450,7 @@ router.patch('/:id/cancel', async (req: AuthRequest, res) => {
 
 // PATCH /:id/items/:itemId/procurement — update vendor/harga/PO/status (non-stok)
 router.patch('/:id/items/:itemId/procurement', async (req: AuthRequest, res) => {
-  const input = validateBody(ProcurementUpdateSchema, req.body, res);
+  const input = validateGaBody(ProcurementUpdateSchema, req.body, res);
   if (!input) return;
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -495,7 +495,7 @@ router.patch('/:id/items/:itemId/procurement', async (req: AuthRequest, res) => 
 // One transaction: resolve or create the item, atomic upsert into GaStockByLocation, IN movement (referenceNo MR_<code>).
 // The MR becomes FULFILLED once every item is RECEIVED or CANCELLED.
 router.patch('/:id/items/:itemId/receive', async (req: AuthRequest, res) => {
-  const input = validateBody(ReceiveSchema, req.body, res);
+  const input = validateGaBody(ReceiveSchema, req.body, res);
   if (!input) return;
   try {
     const result = await prisma.$transaction(async (tx) => {

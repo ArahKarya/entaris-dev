@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { AuthRequest } from '../../middleware/auth';
-import { validateBody } from '../../utils/validate';
+import { validateGaBody } from './inputMessages';
 import { handleRouteError } from '../../utils/errors';
 import { isCalendarDate } from '../../utils/calendarDay';
 import { businessToday } from '../../utils/businessDate';
@@ -51,6 +51,9 @@ const CalibrationLogSchema = z.object({
   workOrderId: z.string().optional().nullable(),
 });
 
+/** A correction sends only what changes; partial() alone would keep the mode default. */
+const CalibrationLogUpdateSchema = CalibrationLogSchema.partial().extend({ mode: z.enum(CALIB_MODES).optional() });
+
 // Equipment data (1-1 with Asset, category ALAT_TIMBANG)
 
 /** Equipment with calibrations but no data row: logs entered before a log made the row. */
@@ -72,7 +75,7 @@ router.get('/assets/:id', async (req, res) => {
 });
 
 router.put('/assets/:id', async (req, res) => {
-  const input = validateBody(EquipmentDataSchema, req.body, res);
+  const input = validateGaBody(EquipmentDataSchema, req.body, res);
   if (!input) return;
 
   const assetId = String(req.params.id);
@@ -131,7 +134,7 @@ router.get('/assets/:id/calibration-logs', async (req, res) => {
 });
 
 router.post('/assets/:id/calibration-logs', async (req: AuthRequest, res) => {
-  const input = validateBody(CalibrationLogSchema, req.body, res);
+  const input = validateGaBody(CalibrationLogSchema, req.body, res);
   if (!input) return;
 
   const assetId = String(req.params.id);
@@ -168,6 +171,38 @@ router.post('/assets/:id/calibration-logs', async (req: AuthRequest, res) => {
     return res.status(201).json(result);
   } catch (error) {
     return handleRouteError(res, error, 'POST /ga/equipment/assets/:id/calibration-logs', 'Gagal simpan log kalibrasi.');
+  }
+});
+
+// Corrects a log (14.69). The equipment's calibration dates follow, as after a delete and a new entry.
+router.patch('/assets/:id/calibration-logs/:lid', async (req, res) => {
+  const input = validateGaBody(CalibrationLogUpdateSchema, req.body, res);
+  if (!input) return;
+
+  const assetId = String(req.params.id);
+  try {
+    const updated = await prisma.$transaction(async (tx) => {
+      const before = await tx.gaCalibrationLog.findFirst({ where: { id: String(req.params.lid), assetId } });
+      if (!before) return null;
+      const { tanggal, validUntil, ...rest } = input;
+      const log = await tx.gaCalibrationLog.update({
+        where: { id: before.id },
+        data: {
+          ...rest,
+          tanggal: tanggal ? new Date(tanggal) : undefined,
+          validUntil: validUntil ? new Date(validUntil) : undefined,
+        },
+      });
+      const newest = await newestCalibration(tx, assetId);
+      const stored = await tx.gaEquipmentData.findUnique({ where: { assetId } });
+      const calibration = stored ? calibrationAfterDelete(stored, before.tanggal, newest) : calibrationDates(null, newest);
+      await tx.gaEquipmentData.upsert({ where: { assetId }, create: { assetId, ...calibration }, update: calibration });
+      return log;
+    });
+    if (!updated) return res.status(404).json({ error: 'Log kalibrasi tidak ditemukan.' });
+    return res.json(updated);
+  } catch (error) {
+    return handleRouteError(res, error, 'PATCH /ga/equipment/assets/:id/calibration-logs/:lid', 'Gagal simpan log kalibrasi.');
   }
 });
 

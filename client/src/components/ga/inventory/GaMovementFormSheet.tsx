@@ -12,8 +12,8 @@ import { Field } from '@/components/shared';
 import { FormSection, FormSheet } from '@/components/inventory/master-data-kit';
 import { FormNumberInput } from '@/components/ui/number-input';
 import { FormSelect } from './form-select';
-import { MOVEMENT_LABEL, MOVEMENT_TYPES, errorMessage, movementNeeds, type GaMovementType } from './ga-inventory-model';
-import { useGaItemOptions, useGaLocations, useInvalidateGaInventory } from './queries';
+import { MOVEMENT_LABEL, MOVEMENT_TYPES, errorMessage, formatQty, movementNeeds, type GaMovementType } from './ga-inventory-model';
+import { useGaItemOptions, useGaItemStocks, useGaLocations, useInvalidateGaInventory } from './queries';
 import { useTranslation } from 'react-i18next';
 
 interface FormState {
@@ -60,6 +60,15 @@ export function GaMovementFormSheet({ open, itemId, onClose }: GaMovementFormShe
   const item = items.find((i) => i.id === form.itemId);
   const locationOptions = locations.map((l) => ({ value: l.id, label: `${l.code} · ${l.name}` }));
 
+  const stocks = useGaItemStocks(form.itemId, open);
+  /** System stock at a location; undefined until it is known. */
+  const stockAt = (locationId: string) =>
+    item && locationId && stocks.data ? Number(stocks.data.find((s) => s.location?.id === locationId)?.quantity ?? 0) : undefined;
+  const stockHint = (locationId: string) => {
+    const qty = stockAt(locationId);
+    return qty === undefined || !item ? undefined : t('gaInventory.movementForm.available', { qty: formatQty(qty), uom: item.uom });
+  };
+
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
@@ -72,6 +81,11 @@ export function GaMovementFormSheet({ open, itemId, onClose }: GaMovementFormShe
     if (!qty || qty <= 0) e.quantity = t('gaInventory.movementForm.qtyRequired');
     if (needs.from && !form.fromLocationId) e.fromLocationId = t('gaInventory.movementForm.fromRequired');
     if (needs.to && !form.toLocationId) e.toLocationId = t('gaInventory.movementForm.toRequired');
+    if (needs.from && needs.to && form.toLocationId && form.fromLocationId === form.toLocationId) e.toLocationId = t('gaInventory.movementForm.sameLocation');
+    const available = needs.from ? stockAt(form.fromLocationId) : undefined;
+    if (!e.quantity && available !== undefined && qty > available) {
+      e.quantity = t('gaInventory.movementForm.overStock', { qty: formatQty(available), uom: item?.uom });
+    }
     setErrors(e);
     if (Object.keys(e).length > 0) return;
     setSaving(true);
@@ -139,7 +153,7 @@ export function GaMovementFormSheet({ open, itemId, onClose }: GaMovementFormShe
 
       <FormSection title={t('gaInventory.movementForm.sectionLocation')}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label={t('gaInventory.movementForm.from')} required={needs.from} error={errors.fromLocationId} hint={needs.from ? undefined : t('gaInventory.movementForm.notUsed')}>
+          <Field label={t('gaInventory.movementForm.from')} required={needs.from} error={errors.fromLocationId} hint={needs.from ? stockHint(form.fromLocationId) : t('gaInventory.movementForm.notUsed')}>
             <FormSelect
               value={needs.from ? form.fromLocationId : ''}
               onChange={(v) => set('fromLocationId', v)}
@@ -148,7 +162,7 @@ export function GaMovementFormSheet({ open, itemId, onClose }: GaMovementFormShe
               disabled={!needs.from}
             />
           </Field>
-          <Field label={t('gaInventory.movementForm.to')} required={needs.to} error={errors.toLocationId} hint={needs.to ? undefined : t('gaInventory.movementForm.notUsed')}>
+          <Field label={t('gaInventory.movementForm.to')} required={needs.to} error={errors.toLocationId} hint={needs.to ? stockHint(form.toLocationId) : t('gaInventory.movementForm.notUsed')}>
             <FormSelect
               value={needs.to ? form.toLocationId : ''}
               onChange={(v) => set('toLocationId', v)}

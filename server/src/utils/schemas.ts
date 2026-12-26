@@ -1565,6 +1565,8 @@ export const EamPaySchema = z.object({
   creditAccountId: z.string().min(1).optional().nullable(),
   partyId: z.string().min(1).optional().nullable(),
   amount: z.number().positive().optional().nullable(),
+  /** An amount other than the bill's is its final one; refused without (GA_BILL_AMOUNT_DIFFERS). */
+  confirmFinalAmount: z.boolean().optional(),
   // gaFinance asks for a real payment date, except for a service journal (dated by its log).
   date: z.string().optional().nullable(),
   dueDate: z.string().optional().nullable(),

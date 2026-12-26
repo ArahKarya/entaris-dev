@@ -10,10 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/shared';
+import { pdfProblem } from '../pdf-file';
 import { DOCUMENTS_ENDPOINT, errorMessage, formatFileSize, type GaDocumentRow } from './ga-document-model';
 import { useTranslation } from 'react-i18next';
-
-const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
 interface UploadVersionDialogProps {
   doc: Pick<GaDocumentRow, 'id' | 'code' | 'title'> | null;
@@ -47,17 +46,12 @@ function UploadForm({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const pick = (f: File | null) => {
+  const pick = async (f: File | null) => {
     setError(null);
-    if (f && f.type !== 'application/pdf') {
-      setFile(null);
-      return setError(t('gaDocuments.upload.pdfOnly'));
-    }
-    if (f && f.size > MAX_PDF_BYTES) {
-      setFile(null);
-      return setError(t('gaDocuments.upload.tooLarge'));
-    }
-    setFile(f);
+    setFile(null);
+    const problem = f && (await pdfProblem(f));
+    if (problem) setError(t(`gaDocuments.upload.${problem === 'notPdf' ? 'pdfOnly' : 'tooLarge'}`));
+    else setFile(f);
   };
 
   const submit = async (e: FormEvent) => {

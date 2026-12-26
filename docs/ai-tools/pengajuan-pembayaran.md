@@ -303,7 +303,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 ### eambill_pay
 
-**Ringkasan:** Memposting satu Tagihan EAM ke akuntansi lewat services/gaFinance: method JOURNAL = jurnal langsung lunas dari kas/bank; method PURCHASE_INVOICE = faktur pembelian ke vendor (dilunasi lewat modul Pembayaran).
+**Ringkasan:** Memposting satu Tagihan EAM ke akuntansi lewat services/gaFinance: method JOURNAL = jurnal langsung lunas dari kas/bank; method PURCHASE_INVOICE = faktur pembelian ke vendor (dilunasi lewat modul Pembayaran). Tagihan dibayar sekali penuh, tidak bisa sebagian; untuk bayar bertahap pakai PURCHASE_INVOICE dengan nilai penuh lalu pay_record.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -322,7 +322,8 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 | `accountId` | body | `string` | tidak | Akun beban atau biaya dibayar dimuka (coa_flat rule=purchase_line); SERVICE_LOG JOURNAL hanya akun beban. Default per jenis bila kosong. |
 | `creditAccountId` | body | `string` | tidak | Akun kas/bank yang dipetakan ke peran CASH di Akun Sistem (coa_flat rule=payment_account); hanya JOURNAL. Kosong = akun CASH pertama. |
 | `partyId` | body | `string` | tidak | Vendor (wajib untuk PURCHASE_INVOICE). |
-| `amount` | body | `number` | tidak | Override nominal (default dari dokumen EAM). SERVICE_LOG JOURNAL selalu memakai biaya service log; nilai lain ditolak. |
+| `amount` | body | `number` | tidak | Nominal yang benar-benar dibayar (default: nilai dokumen EAM). Tagihan langsung selesai dengan nominal ini, jadi nominal lain ditolak tanpa confirmFinalAmount. SERVICE_LOG JOURNAL selalu memakai biaya service log; nilai lain ditolak. |
+| `confirmFinalAmount` | body | `boolean` | tidak | Hanya bila amount berbeda dari nilai tagihan: true = pengguna memastikan amount adalah nilai akhir dan selisihnya tidak ditagih lagi. Tanyakan dulu, jangan diisi tanpa penegasan pengguna. Bukan untuk bayar sebagian. |
 | `date` | body | `date` | tidak | Tanggal pembayaran/faktur (YYYY-MM-DD), wajib: tanyakan bila belum disebut, jangan memakai tanggal dokumen tanpa konfirmasi. Hanya SERVICE_LOG JOURNAL boleh kosong; jurnalnya selalu bertanggal service log, tanggal lain ditolak. |
 | `dueDate` | body | `date` | tidak | Jatuh tempo faktur. |
 | `notes` | body | `string` | tidak | Catatan. |
@@ -377,6 +378,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - 400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND / PURCHASE_LINE_INVENTORY: accountId bukan akun beban atau biaya dibayar dimuka yang aktif dan rinci. Aset tetap, akumulasi penyusutan, uang jaminan, uang muka, hutang reimburse, pajak, dan akun kontrol ditolak; pilih dari coa_flat rule=purchase_line. SERVICE_LOG JOURNAL hanya akun beban (EXPENSE)
 - 400 ACCOUNT_ROLE_REQUIRED: JOURNAL dengan creditAccountId yang tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem; pilih dari coa_flat rule=payment_account
 - 400 GA_VEHICLE_JOURNAL_VALUE_FIXED: SERVICE_LOG JOURNAL dengan amount/date selain biaya/tanggal service log; ubah service log-nya atau pakai PURCHASE_INVOICE
+- 409 GA_BILL_AMOUNT_DIFFERS: amount berbeda dari nilai tagihan (pesan menyebut keduanya dan selisihnya); tidak ada yang diposting. Tanyakan ke pengguna apakah itu nilai akhir, lalu kirim ulang dengan confirmFinalAmount: true; bila bayar bertahap, pakai PURCHASE_INVOICE dengan nilai penuh
 
 **Tool terkait:** [`eambill_list`](#eambill_list), [`eambill_cancel`](#eambill_cancel)
 

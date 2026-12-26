@@ -1,4 +1,4 @@
-/** New rental contract for a building asset (POST /ga/building/assets/:id/rentals). */
+/** New or corrected rental contract of a building asset (POST and PATCH /ga/building/assets/:id/rentals). */
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -53,22 +53,24 @@ function validateRental(f: RentalForm): Partial<Record<ErrorKey, string>> {
 
 interface RentalFormSheetProps {
   assetId: string;
+  /** Set to edit; absent = new. */
+  rental?: BuildingRental;
   onClose: () => void;
   onSaved: () => void;
 }
 
-export function RentalFormSheet({ assetId, onClose, onSaved }: RentalFormSheetProps) {
+export function RentalFormSheet({ assetId, rental, onClose, onSaved }: RentalFormSheetProps) {
   const { t } = useTranslation('eam');
   const { key: idempotencyKey } = useIdempotencyKey();
   const [form, setForm] = useState<RentalForm>({
-    arah: 'SEWA_MASUK',
-    pihak: '',
-    kontak: '',
-    nilaiSewa: '',
-    periode: 'BULANAN',
-    tanggalMulai: '',
-    tanggalAkhir: '',
-    notes: '',
+    arah: rental?.arah === 'SEWA_KELUAR' ? 'SEWA_KELUAR' : 'SEWA_MASUK',
+    pihak: rental?.pihak ?? '',
+    kontak: rental?.kontak ?? '',
+    nilaiSewa: rental ? String(Number(rental.nilaiSewa)) : '',
+    periode: rental?.periode ?? 'BULANAN',
+    tanggalMulai: rental?.tanggalMulai.slice(0, 10) ?? '',
+    tanggalAkhir: rental?.tanggalAkhir.slice(0, 10) ?? '',
+    notes: rental?.notes ?? '',
   });
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -76,8 +78,8 @@ export function RentalFormSheet({ assetId, onClose, onSaved }: RentalFormSheetPr
   const set = <K extends keyof RentalForm>(k: K, v: RentalForm[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   const save = useMutation({
-    mutationFn: () =>
-      api.post(`/ga/building/assets/${assetId}/rentals`, {
+    mutationFn: () => {
+      const payload = {
         arah: form.arah,
         pihak: form.pihak.trim(),
         kontak: form.kontak.trim() || null,
@@ -86,9 +88,12 @@ export function RentalFormSheet({ assetId, onClose, onSaved }: RentalFormSheetPr
         tanggalMulai: form.tanggalMulai,
         tanggalAkhir: form.tanggalAkhir,
         notes: form.notes.trim() || null,
-      }, { idempotencyKey }),
+      };
+      const url = `/ga/building/assets/${assetId}/rentals`;
+      return rental ? api.patch(`${url}/${rental.id}`, payload) : api.post(url, payload, { idempotencyKey });
+    },
     onSuccess: () => {
-      toast.success(t('assets.rentalForm.saved'));
+      toast.success(rental ? t('assets.rentalForm.updated') : t('assets.rentalForm.saved'));
       onSaved();
     },
     onError: (e) => setServerError(apiErrorMessage(e, t('assets.rentalForm.saveFailed'))),
@@ -107,7 +112,7 @@ export function RentalFormSheet({ assetId, onClose, onSaved }: RentalFormSheetPr
     <FormSheet
       open
       onOpenChange={(open) => !open && onClose()}
-      title={t('assets.rentalForm.title')}
+      title={rental ? t('assets.rentalForm.editTitle') : t('assets.rentalForm.title')}
       description={t('assets.rentalForm.description')}
       error={serverError}
       saving={save.isPending}

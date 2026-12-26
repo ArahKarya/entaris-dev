@@ -13,7 +13,7 @@ import { prisma } from '../../lib/prisma';
 import { bumpVehicleOdometer } from '../../services/gaVehicleOdometer';
 import { buildWorkOrderServiceLogData } from '../../services/gaWorkOrderServiceLog';
 import { AuthRequest } from '../../middleware/auth';
-import { validateBody } from '../../utils/validate';
+import { validateGaBody } from './inputMessages';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { logger } from '../../lib/logger';
 import { parseListPaging, parseSort } from '../../utils/listQuery';
@@ -184,7 +184,7 @@ router.get('/schedules', async (req: AuthRequest, res) => {
 
 // POST /schedules — create preventive schedule
 router.post('/schedules', async (req: AuthRequest, res) => {
-  const input = validateBody(MaintenanceScheduleSchema, req.body, res);
+  const input = validateGaBody(MaintenanceScheduleSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -211,7 +211,7 @@ router.post('/schedules', async (req: AuthRequest, res) => {
 
 // PUT /schedules/:id — update schedule
 router.put('/schedules/:id', async (req: AuthRequest, res) => {
-  const input = validateBody(UpdateScheduleSchema, req.body, res);
+  const input = validateGaBody(UpdateScheduleSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -371,7 +371,7 @@ router.get('/work-orders/:id', async (req: AuthRequest, res) => {
 
 // POST /work-orders — create WO (corrective or preventive), auto code
 router.post('/work-orders', async (req: AuthRequest, res) => {
-  const input = validateBody(CreateWorkOrderSchema, req.body, res);
+  const input = validateGaBody(CreateWorkOrderSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -414,7 +414,7 @@ router.post('/work-orders', async (req: AuthRequest, res) => {
 
 // PATCH /work-orders/:id/assign — OPEN/ASSIGNED → ASSIGNED
 router.patch('/work-orders/:id/assign', async (req: AuthRequest, res) => {
-  const input = validateBody(AssignWoSchema, req.body, res);
+  const input = validateGaBody(AssignWoSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -470,7 +470,7 @@ router.patch('/work-orders/:id/start', async (req: AuthRequest, res) => {
 
 // PATCH /work-orders/:id/complete — ASSIGNED/IN_PROGRESS → DONE (assignee only)
 router.patch('/work-orders/:id/complete', async (req: AuthRequest, res) => {
-  const input = validateBody(CompleteWoSchema, req.body, res);
+  const input = validateGaBody(CompleteWoSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -593,7 +593,7 @@ router.patch('/work-orders/:id/close', async (req: AuthRequest, res) => {
 
 // PATCH /work-orders/:id/cancel — any non-terminal status → CANCELLED
 router.patch('/work-orders/:id/cancel', async (req: AuthRequest, res) => {
-  const input = validateBody(CancelWoSchema, req.body, res);
+  const input = validateGaBody(CancelWoSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -673,7 +673,7 @@ router.post('/work-orders/:id/photos', upload.single('photo'), async (req: AuthR
 // Creates a GaInventoryMovement (OUT), decrements GaStockByLocation atomically,
 // and links the movement to the new GaWorkOrderPart.
 router.post('/work-orders/:id/parts', async (req: AuthRequest, res) => {
-  const input = validateBody(PartInputSchema, req.body, res);
+  const input = validateGaBody(PartInputSchema, req.body, res);
   if (!input) return;
 
   try {

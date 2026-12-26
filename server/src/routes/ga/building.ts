@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { AuthRequest } from '../../middleware/auth';
-import { validateBody } from '../../utils/validate';
+import { validateGaBody } from './inputMessages';
 import { handleRouteError } from '../../utils/errors';
 
 const router = Router();
@@ -64,7 +64,7 @@ router.get('/assets/:id', async (req, res) => {
 });
 
 router.put('/assets/:id', async (req, res) => {
-  const input = validateBody(BuildingDataSchema, req.body, res);
+  const input = validateGaBody(BuildingDataSchema, req.body, res);
   if (!input) return;
 
   const assetId = String(req.params.id);
@@ -119,7 +119,7 @@ router.get('/assets/:id/rentals', async (req, res) => {
 });
 
 router.post('/assets/:id/rentals', async (req: AuthRequest, res) => {
-  const input = validateBody(BuildingRentalSchema, req.body, res);
+  const input = validateGaBody(BuildingRentalSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -145,7 +145,7 @@ router.post('/assets/:id/rentals', async (req: AuthRequest, res) => {
 });
 
 router.patch('/assets/:id/rentals/:rid', async (req, res) => {
-  const input = validateBody(BuildingRentalSchema.partial(), req.body, res);
+  const input = validateGaBody(BuildingRentalSchema.partial(), req.body, res);
   if (!input) return;
 
   try {

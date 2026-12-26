@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AlertCircle, Upload } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../../lib/api';
@@ -19,14 +19,13 @@ import { Field } from '@/components/shared/field';
 import { DateInput } from '@/components/shared/date-input';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
+import { pdfProblem } from '@/components/ga/pdf-file';
 
 // Modal buat dokumen baru untuk sebuah aset lalu unggah file versi pertama.
 // Alur 2 langkah: (a) POST /ga/documents {..., assetId} -> dapat doc.id,
 // (b) POST /ga/documents/<id>/versions FormData 'file' -> upload file.
 // Backend (server/src/routes/ga/documents.ts) hanya menerima PDF (fileFilter
 // application/pdf) dengan batas 20 MB, jadi FE membatasi ke PDF <= 20 MB.
-
-const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20 MB — samakan dengan multer backend
 
 interface DocType {
   id: string;
@@ -55,6 +54,15 @@ export const UploadAssetDocumentModal = ({ assetId, assetLabel, onClose }: Props
   const [expiryDate, setExpiryDate] = useState('');
   const [file, setFile] = useState<File | null>(null);
 
+  // The document of an earlier try whose file did not arrive: the next try continues with it (14.67).
+  const createdId = useRef<string | null>(null);
+
+  /** The list shows a created document even when its file did not arrive: it can be uploaded there too. */
+  const close = () => {
+    if (createdId.current) queryClient.invalidateQueries({ queryKey: ['ga-asset-documents', assetId] });
+    onClose();
+  };
+
   const { data: docTypes = [] } = useQuery<DocType[]>({
     queryKey: ['ga-document-types'],
     queryFn: async () => (await api.get('/ga/master/document-types')).data,
@@ -62,8 +70,8 @@ export const UploadAssetDocumentModal = ({ assetId, assetLabel, onClose }: Props
 
   const mutation = useMutation({
     mutationFn: async () => {
-      // Langkah (a): buat dokumen tertaut aset.
-      const createRes = await api.post('/ga/documents', {
+      // Langkah (a): buat dokumen tertaut aset, atau perbarui yang sudah dibuat.
+      const fields = {
         title: title.trim(),
         typeId,
         assetId,
@@ -71,8 +79,10 @@ export const UploadAssetDocumentModal = ({ assetId, assetLabel, onClose }: Props
         issuedBy: issuedBy.trim() || null,
         effectiveDate: effectiveDate || null,
         expiryDate: expiryDate || null,
-      }, { idempotencyKey });
-      const docId: string = createRes.data?.id;
+      };
+      if (createdId.current) await api.put(`/ga/documents/${createdId.current}`, fields);
+      else createdId.current = (await api.post('/ga/documents', fields, { idempotencyKey })).data?.id ?? null;
+      const docId = createdId.current;
       if (!docId) throw new Error(t('assetDocuments.upload.noId'));
 
       // Langkah (b): unggah file versi pertama. FormData 'file' — jangan set
@@ -82,19 +92,13 @@ export const UploadAssetDocumentModal = ({ assetId, assetLabel, onClose }: Props
         fd.append('file', file as File);
         await api.post(`/ga/documents/${docId}/versions`, fd);
       } catch (uploadErr) {
-        // Dokumen sudah dibuat namun file gagal — beri tahu jelas agar user
-        // bisa mengunggah ulang lewat drawer.
-        const e = uploadErr as { response?: { data?: { error?: string } } };
-        throw new Error(
-          e.response?.data?.error ||
-            t('assetDocuments.upload.uploadFailed'),
-        );
+        const reason = (uploadErr as { response?: { data?: { error?: string } } }).response?.data?.error;
+        throw new Error([reason, t('assetDocuments.upload.uploadFailed')].filter(Boolean).join(' '));
       }
     },
     onSuccess: () => {
       toast.success(t('assetDocuments.upload.saved'));
-      queryClient.invalidateQueries({ queryKey: ['ga-asset-documents', assetId] });
-      onClose();
+      close();
     },
     onError: (err: unknown) => {
       const e = err as { response?: { data?: { error?: string } }; message?: string };
@@ -102,16 +106,15 @@ export const UploadAssetDocumentModal = ({ assetId, assetLabel, onClose }: Props
     },
   });
 
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0] ?? null;
-    if (f && f.size > MAX_FILE_BYTES) {
-      setError(t('assetDocuments.upload.tooLarge'));
-      setFile(null);
-      e.target.value = '';
-      return;
-    }
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const f = input.files?.[0] ?? null;
+    setFile(null);
     setError('');
-    setFile(f);
+    const problem = f && (await pdfProblem(f));
+    if (problem) input.value = '';
+    else setFile(f);
+    setFieldErrors((prev) => ({ ...prev, file: problem ? t(`gaDocuments.upload.${problem === 'notPdf' ? 'pdfOnly' : 'tooLarge'}`) : undefined }));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -130,7 +133,7 @@ export const UploadAssetDocumentModal = ({ assetId, assetLabel, onClose }: Props
   const busy = mutation.isPending;
 
   return (
-    <Dialog open onOpenChange={(next) => !next && !busy && onClose()}>
+    <Dialog open onOpenChange={(next) => !next && !busy && close()}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg" hideClose={busy}>
         <DialogHeader className="border-b border-border px-6 py-4">
           <DialogTitle>{t('assetDocuments.upload.title')}</DialogTitle>

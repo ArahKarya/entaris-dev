@@ -247,3 +247,6 @@ export function apiErrorMessage(err: unknown, fallback: string): string {
   const data = (err as { response?: { data?: { error?: unknown } } } | null)?.response?.data;
   return typeof data?.error === 'string' && data.error.trim() ? data.error : fallback;
 }
+
+/** Search param of Daftar Aset that opens the new asset form. */
+export const NEW_ASSET_PARAM = 'new';

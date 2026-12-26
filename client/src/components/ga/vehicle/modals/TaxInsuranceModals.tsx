@@ -1,5 +1,5 @@
 /** Tax/STNK/KIR record, tax request (approval flow) and insurance policy forms. */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { FileWarning, Pencil, Send, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -18,6 +18,9 @@ import {
   URGENCY_LABELS,
 } from '../constants';
 import { uploadSupportingDocument } from '../documents-api';
+import { pdfProblem } from '../../pdf-file';
+import { TaxDuplicateDialog } from '../TaxDuplicateDialog';
+import { taxDuplicateMessage } from '../tax-duplicate';
 import type { InsuranceRecord, TaxRecord } from '../types';
 import { apiError, numOrNull } from '../vehicle-model';
 import { FieldRow, ModalForm, ModalShell, SelectField, TextAreaField, TextField } from './form-kit';
@@ -33,6 +36,13 @@ const TAX_DOC_TYPE: Record<string, string> = { STNK_TAHUNAN: 'STNK', STNK_5_TAHU
 
 function DocumentUploadField({ file, onChange, hasExisting }: { file: File | null; onChange: (f: File | null) => void; hasExisting?: boolean }) {
   const { t } = useTranslation('eam');
+  const [problem, setProblem] = useState<'notPdf' | 'tooLarge' | null>(null);
+  const pick = async (f: File | null) => {
+    onChange(null);
+    const found = f && (await pdfProblem(f));
+    setProblem(found);
+    if (!found) onChange(f);
+  };
   return (
     <div className="flex flex-col gap-1.5">
       <label className="text-sm font-medium text-foreground">
@@ -40,10 +50,15 @@ function DocumentUploadField({ file, onChange, hasExisting }: { file: File | nul
         <input
           type="file"
           accept="application/pdf"
-          onChange={(e) => onChange(e.target.files?.[0] ?? null)}
+          onChange={(e) => pick(e.target.files?.[0] ?? null)}
           className="mt-1.5 block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-primary-subtle file:px-3 file:py-2 file:text-sm file:font-medium file:text-primary-subtle-foreground hover:file:bg-accent"
         />
       </label>
+      {problem && (
+        <span role="alert" className="text-xs font-medium text-danger-text">
+          {t(`gaDocuments.upload.${problem === 'notPdf' ? 'pdfOnly' : 'tooLarge'}`)}
+        </span>
+      )}
       {file && <span className="text-xs text-muted-foreground">{file.name}</span>}
       {hasExisting && !file && (
         <span className="text-xs text-muted-foreground">{t('fleet.taxModals.scanExisting')}</span>
@@ -53,6 +68,18 @@ function DocumentUploadField({ file, onChange, hasExisting }: { file: File | nul
 }
 
 const dateOnly = (v: string | null | undefined) => (v ? v.slice(0, 10) : '');
+
+/**
+ * Saving a record with a scan takes three calls. When a later one fails, the next try continues: the record
+ * and the document that were already created are not created again (14.67).
+ */
+function useSavedWithScan(editId: string | undefined) {
+  const recordId = useRef<string | null>(editId ?? null);
+  const documentId = useRef<string | null>(null);
+  /** True as soon as the record itself is stored, even when its scan is not. */
+  const stored = useRef(false);
+  return { recordId, documentId, stored };
+}
 
 export function TaxModal({ assetId, editRecord, onClose, onSaved }: BaseProps & { editRecord?: TaxRecord | null }) {
   const { t } = useTranslation('eam');
@@ -76,9 +103,13 @@ export function TaxModal({ assetId, editRecord, onClose, onSaved }: BaseProps & 
   const set = (k: keyof typeof f) => (v: string) => setF((prev) => ({ ...prev, [k]: v }));
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const saved = useSavedWithScan(editRecord?.id);
+  /** A record saved without its scan has changed the list already, so closing refreshes it. */
+  const close = () => (saved.stored.current ? onSaved() : onClose());
 
+  const [duplicate, setDuplicate] = useState<string | null>(null);
   const mut = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (confirmDuplicate: boolean) => {
       const payload = {
         type: f.type,
         periodYear: Number(f.periodYear),
@@ -87,11 +118,12 @@ export function TaxModal({ assetId, editRecord, onClose, onSaved }: BaseProps & 
         dueDate: f.dueDate,
         status: f.status,
         notes: f.notes || null,
+        ...(confirmDuplicate ? { confirmDuplicate } : {}),
       };
-      const res = isEdit
-        ? await api.patch(`/ga/vehicle/assets/${assetId}/taxes/${editRecord!.id}`, payload)
-        : await api.post(`/ga/vehicle/assets/${assetId}/taxes`, payload, { idempotencyKey });
-      const recordId = isEdit ? editRecord!.id : res.data.id;
+      const url = `/ga/vehicle/assets/${assetId}/taxes`;
+      if (saved.recordId.current) await api.patch(`${url}/${saved.recordId.current}`, payload);
+      else saved.recordId.current = (await api.post<{ id: string }>(url, payload, { idempotencyKey })).data.id;
+      saved.stored.current = true;
       if (file) {
         setUploading(true);
         try {
@@ -100,26 +132,32 @@ export function TaxModal({ assetId, editRecord, onClose, onSaved }: BaseProps & 
             title: `${TAX_TYPE_LABELS[f.type]} ${f.periodYear}`,
             typeCode: TAX_DOC_TYPE[f.type] ?? 'STNK',
             assetId,
+            created: saved.documentId,
           });
-          await api.patch(`/ga/vehicle/assets/${assetId}/taxes/${recordId}`, { documentId });
+          await api.patch(`${url}/${saved.recordId.current}`, { documentId });
+        } catch (e) {
+          throw new Error(t('fleet.taxModals.uploadFailedKept', { reason: apiError(e, '') }));
         } finally {
           setUploading(false);
         }
       }
-      return res;
     },
     onSuccess: () => {
       toast.success(file ? t('fleet.taxModals.taxSavedWithDoc') : isEdit ? t('fleet.taxModals.taxUpdated') : t('fleet.taxModals.taxAdded'));
       onSaved();
     },
-    onError: (e) => toast.error(apiError(e, t('fleet.taxModals.taxFailed'))),
+    onError: (e) => {
+      const repeated = taxDuplicateMessage(e);
+      if (repeated !== null) setDuplicate(repeated);
+      else toast.error(apiError(e, e instanceof Error && !('response' in e) ? e.message : t('fleet.taxModals.taxFailed')));
+    },
   });
   const pending = mut.isPending || uploading;
 
   return (
-    <ModalShell title={isEdit ? t('fleet.taxModals.taxEditTitle') : t('fleet.taxModals.taxNewTitle')} icon={isEdit ? Pencil : FileWarning} onClose={onClose}>
+    <ModalShell title={isEdit ? t('fleet.taxModals.taxEditTitle') : t('fleet.taxModals.taxNewTitle')} icon={isEdit ? Pencil : FileWarning} onClose={close}>
       <ModalForm
-        onSubmit={() => mut.mutate()}
+        onSubmit={() => mut.mutate(false)}
         submitting={pending}
         submitDisabled={!f.dueDate}
         submitLabel={uploading ? t('fleet.taxModals.uploading') : t('fleet.form.save')}
@@ -151,6 +189,7 @@ export function TaxModal({ assetId, editRecord, onClose, onSaved }: BaseProps & 
         <TextAreaField label={t('fleet.field.notes')} value={f.notes} onChange={set('notes')} />
         <DocumentUploadField file={file} onChange={setFile} hasExisting={isEdit && !!editRecord?.document} />
       </ModalForm>
+      <TaxDuplicateDialog message={duplicate} onClose={() => setDuplicate(null)} onConfirm={() => mut.mutate(true)} />
     </ModalShell>
   );
 }
@@ -168,8 +207,9 @@ export function TaxRequestModal({ assetId, onClose, onSaved }: BaseProps) {
     urgensi: 'MEDIUM',
   });
   const set = (k: keyof typeof f) => (v: string) => setF((prev) => ({ ...prev, [k]: v }));
+  const [duplicate, setDuplicate] = useState<string | null>(null);
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (confirmDuplicate: boolean) =>
       api.post(`/ga/vehicle/assets/${assetId}/tax-requests`, {
         type: f.type,
         periodYear: Number(f.periodYear),
@@ -177,19 +217,24 @@ export function TaxRequestModal({ assetId, onClose, onSaved }: BaseProps) {
         dueDate: f.dueDate,
         deskripsi: f.deskripsi || null,
         urgensi: f.urgensi,
+        ...(confirmDuplicate ? { confirmDuplicate } : {}),
       }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('fleet.taxModals.requestSent'));
       onSaved();
     },
-    onError: (e) => toast.error(apiError(e, t('fleet.taxModals.requestFailed'))),
+    onError: (e) => {
+      const repeated = taxDuplicateMessage(e);
+      if (repeated !== null) setDuplicate(repeated);
+      else toast.error(apiError(e, t('fleet.taxModals.requestFailed')));
+    },
   });
   const submit = () => {
     if (!f.dueDate) {
       toast.error(t('fleet.taxModals.dueRequired'));
       return;
     }
-    save.mutate();
+    save.mutate(false);
   };
   return (
     <ModalShell title={t('fleet.taxModals.requestTitle')} icon={FileWarning} onClose={onClose} description={t('fleet.taxModals.requestDescription')}>
@@ -205,6 +250,7 @@ export function TaxRequestModal({ assetId, onClose, onSaved }: BaseProps) {
         <SelectField label={t('fleet.taxModals.urgency')} value={f.urgensi} onChange={set('urgensi')} options={URGENCIES} labels={URGENCY_LABELS} />
         <TextAreaField label={t('fleet.taxModals.remarks')} value={f.deskripsi} onChange={set('deskripsi')} />
       </ModalForm>
+      <TaxDuplicateDialog message={duplicate} onClose={() => setDuplicate(null)} onConfirm={() => save.mutate(true)} />
     </ModalShell>
   );
 }
@@ -231,6 +277,9 @@ export function InsuranceModal({ assetId, editRecord, onClose, onSaved }: BasePr
   const set = (k: keyof typeof f) => (v: string) => setF((prev) => ({ ...prev, [k]: v }));
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const saved = useSavedWithScan(editRecord?.id);
+  /** A record saved without its scan has changed the list already, so closing refreshes it. */
+  const close = () => (saved.stored.current ? onSaved() : onClose());
 
   const mut = useMutation({
     mutationFn: async () => {
@@ -245,10 +294,10 @@ export function InsuranceModal({ assetId, editRecord, onClose, onSaved }: BasePr
         status: f.status,
         notes: f.notes || null,
       };
-      const res = isEdit
-        ? await api.patch(`/ga/vehicle/assets/${assetId}/insurances/${editRecord!.id}`, payload)
-        : await api.post(`/ga/vehicle/assets/${assetId}/insurances`, payload, { idempotencyKey });
-      const recordId = isEdit ? editRecord!.id : res.data.id;
+      const url = `/ga/vehicle/assets/${assetId}/insurances`;
+      if (saved.recordId.current) await api.patch(`${url}/${saved.recordId.current}`, payload);
+      else saved.recordId.current = (await api.post<{ id: string }>(url, payload, { idempotencyKey })).data.id;
+      saved.stored.current = true;
       if (file) {
         setUploading(true);
         try {
@@ -257,24 +306,26 @@ export function InsuranceModal({ assetId, editRecord, onClose, onSaved }: BasePr
             title: t('fleet.taxModals.policyDocTitle', { provider: f.provider, ref: f.policyNumber || INSURANCE_TYPE_LABELS[f.type] }),
             typeCode: 'ASURANSI_KENDARAAN',
             assetId,
+            created: saved.documentId,
           });
-          await api.patch(`/ga/vehicle/assets/${assetId}/insurances/${recordId}`, { documentId });
+          await api.patch(`${url}/${saved.recordId.current}`, { documentId });
+        } catch (e) {
+          throw new Error(t('fleet.taxModals.uploadFailedKept', { reason: apiError(e, '') }));
         } finally {
           setUploading(false);
         }
       }
-      return res;
     },
     onSuccess: () => {
       toast.success(file ? t('fleet.taxModals.insSavedWithDoc') : isEdit ? t('fleet.taxModals.insUpdated') : t('fleet.taxModals.insAdded'));
       onSaved();
     },
-    onError: (e) => toast.error(apiError(e, t('fleet.taxModals.insFailed'))),
+    onError: (e) => toast.error(apiError(e, e instanceof Error && !('response' in e) ? e.message : t('fleet.taxModals.insFailed'))),
   });
   const pending = mut.isPending || uploading;
 
   return (
-    <ModalShell title={isEdit ? t('fleet.taxModals.insEditTitle') : t('fleet.taxModals.insNewTitle')} icon={isEdit ? Pencil : ShieldCheck} onClose={onClose} wide>
+    <ModalShell title={isEdit ? t('fleet.taxModals.insEditTitle') : t('fleet.taxModals.insNewTitle')} icon={isEdit ? Pencil : ShieldCheck} onClose={close} wide>
       <ModalForm
         onSubmit={() => mut.mutate()}
         submitting={pending}

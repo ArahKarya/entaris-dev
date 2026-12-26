@@ -2,6 +2,7 @@
 // bill is posted, its journal or purchase invoice holds the values: the record keeps them, and stays,
 // until the bill is cancelled in the EAM bill queue (services/gaFinance.ts).
 import { Prisma } from '@prisma/client';
+import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 
 type Tx = Prisma.TransactionClient;
@@ -25,6 +26,31 @@ export function assertTaxNotPaidManually(tax: BillLinks & { status: string }): v
   throw new BusinessError(
     'Pajak ini sudah dibayar dan dicatat manual di keuangan, jadi jenis, tahun, nominal, tanggal bayar, dan statusnya tidak bisa diubah, dan datanya tidak bisa dihapus atau diposting lagi. Koreksi lewat jurnal manual di keuangan.',
     GA_TAX_PAID_MANUALLY,
+    409,
+  );
+}
+
+/** Error code (409): the amount is not the bill's, and nobody confirmed that it is the final one. */
+export const GA_BILL_AMOUNT_DIFFERS = 'GA_BILL_AMOUNT_DIFFERS';
+
+const rupiah = (v: Decimal): string => `Rp ${v.toNumber().toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
+
+/**
+ * The amount a bill is posted with: `sent`, or the bill's own. Posting settles the whole bill, so another
+ * amount than the bill's is refused until it is confirmed as the final one (14.116). A bill without an
+ * amount has nothing to differ from.
+ */
+export function billAmountOf(sent: number | null | undefined, billed: Decimal.Value, confirmed: boolean | undefined): number {
+  const bill = new Decimal(billed).toDecimalPlaces(2);
+  const amount = new Decimal(sent ?? bill).toDecimalPlaces(2);
+  if (confirmed || !bill.gt(0) || amount.equals(bill)) return amount.toNumber();
+  const difference = amount.minus(bill);
+  const consequence = difference.lt(0)
+    ? `selisih ${rupiah(difference.abs())} tidak ditagih lagi`
+    : `selisih lebih ${rupiah(difference)} ikut dibebankan`;
+  throw new BusinessError(
+    `Nominal ${rupiah(amount)} berbeda dari nilai tagihan ${rupiah(bill)}. Tagihan akan selesai dengan nominal itu dan ${consequence}. Konfirmasi dulu bahwa ini memang nilai akhirnya. Untuk bayar bertahap, pakai metode Invoice Pembelian dengan nilai penuh, lalu catat tiap pembayarannya di menu Transaksi Kas & Bank.`,
+    GA_BILL_AMOUNT_DIFFERS,
     409,
   );
 }

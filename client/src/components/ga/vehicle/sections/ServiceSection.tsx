@@ -13,6 +13,7 @@ import { Panel } from '@/components/inventory/dashboard-kit';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SERVICE_TYPE_LABELS, URGENCY_LABELS } from '../constants';
 import { ServiceLogModal, ServiceRequestModal } from '../modals/ServiceModals';
+import { warnOdometerChange, type OdometerReply } from '../odometer-change';
 import type { ServiceLog, ServiceRequest, VehicleContext } from '../types';
 import { useInvalidateVehicle, vehicleKeys } from '../vehicle-queries';
 import {
@@ -22,9 +23,11 @@ import {
   filterServiceLogs,
   type ServiceBucket,
 } from '../vehicle-model';
+import { workOrderPath } from '../../maintenance/wo-meta';
 import { UnitHeader } from '../vehicle-ui';
 import { FLUSH_TABLE } from '../ui-classes';
 import { useTranslation } from 'react-i18next';
+import { Link, useNavigate } from 'react-router-dom';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { subKey } from '@/lib/idempotency';
 
@@ -33,6 +36,8 @@ const money = (v: string | number | null | undefined) => formatRupiah(toNumber(v
 
 export function ServiceSection({ assetId, canEdit, canApprove }: VehicleContext) {
   const invalidate = useInvalidateVehicle(assetId);
+  const navigate = useNavigate();
+  const canViewWorkOrders = can('ga_maintenance', 'view');
   const { t } = useTranslation('eam');
   const [showLogModal, setShowLogModal] = useState(false);
   const [showRequestModal, setShowRequestModal] = useState(false);
@@ -68,17 +73,20 @@ export function ServiceSection({ assetId, canEdit, canApprove }: VehicleContext)
     onError: (e) => toast.error(apiError(e, t('vehicleSections.service.journalFailed'))),
   });
   const deleteMut = useMutation({
-    mutationFn: (id: string) => api.delete(`/ga/vehicle/assets/${assetId}/services/${id}`),
-    onSuccess: () => {
+    mutationFn: (id: string) => api.delete<OdometerReply>(`/ga/vehicle/assets/${assetId}/services/${id}`),
+    onSuccess: ({ data }) => {
       toast.success(t('vehicleSections.service.logDeleted'));
-      invalidate(['services']);
+      warnOdometerChange(data);
+      invalidate(['services', 'vehicle']);
     },
     onError: (e) => toast.error(apiError(e, t('vehicleSections.service.logDeleteFailed'))),
   });
   const approveReq = useMutation({
-    mutationFn: (id: string) => api.patch(`/ga/vehicle/service-requests/${id}/approve`),
-    onSuccess: () => {
-      toast.success(t('vehicleSections.service.approved'));
+    mutationFn: (id: string) => api.patch<{ workOrderId: string; workOrderCode: string }>(`/ga/vehicle/service-requests/${id}/approve`),
+    onSuccess: ({ data }) => {
+      toast.success(t('vehicleSections.service.approvedWo', { code: data.workOrderCode }), canViewWorkOrders ? {
+        action: { label: t('vehicleSections.service.openWo'), onClick: () => navigate(workOrderPath(data.workOrderId)) },
+      } : undefined);
       invalidate(['requests'], { fleet: false });
     },
     onError: (e) => toast.error(apiError(e, t('vehicleSections.service.approveFailed'))),
@@ -186,6 +194,13 @@ export function ServiceSection({ assetId, canEdit, canApprove }: VehicleContext)
           <div className="min-w-0">
             <p className="text-foreground">{row.original.deskripsi}</p>
             <p className="text-xs text-muted-foreground">{SERVICE_TYPE_LABELS[row.original.jenisService] ?? row.original.jenisService}</p>
+            {row.original.workOrder && (canViewWorkOrders ? (
+              <Link to={workOrderPath(row.original.workOrder.id)} className="num text-xs font-medium text-primary hover:underline">
+                {row.original.workOrder.code}
+              </Link>
+            ) : (
+              <span className="num text-xs text-muted-foreground">{row.original.workOrder.code}</span>
+            ))}
           </div>
         ),
       },
@@ -227,7 +242,7 @@ export function ServiceSection({ assetId, canEdit, canApprove }: VehicleContext)
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canEdit, canApprove, t],
+    [canEdit, canApprove, canViewWorkOrders, t],
   );
 
   const bucketKeys = Object.keys(SERVICE_BUCKET_LABELS) as ServiceBucket[];

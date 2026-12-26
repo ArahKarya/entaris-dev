@@ -601,7 +601,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak GL).",
+      "desc": "Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).",
       "risk": "write",
       "roles": [
         "Admin"
@@ -629,7 +629,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "HTTP 204 tanpa isi.",
+      "outputSummary": "{vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.",
       "handler": "DELETE /api/ga/vehicle/assets/:id/fuel-logs/:fid",
       "permAction": "edit",
       "enabled": true,
@@ -687,7 +687,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Menghapus satu inspeksi beserta seluruh foto fisiknya (file ikut terhapus).",
+      "desc": "Menghapus satu inspeksi beserta seluruh foto fisiknya (file ikut terhapus). Bila odometer terakhir kendaraan berasal dari inspeksi ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).",
       "risk": "write",
       "roles": [
         "Admin"
@@ -715,7 +715,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "HTTP 204 tanpa isi.",
+      "outputSummary": "{vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.",
       "handler": "DELETE /api/ga/vehicle/assets/:id/inspections/:iid",
       "permAction": "edit",
       "enabled": true,
@@ -824,7 +824,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak GL).",
+      "desc": "Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).",
       "risk": "write",
       "roles": [
         "Admin"
@@ -852,7 +852,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "HTTP 204 tanpa isi.",
+      "outputSummary": "{vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.",
       "handler": "DELETE /api/ga/vehicle/assets/:id/oil-logs/:oid",
       "permAction": "edit",
       "enabled": true,
@@ -867,7 +867,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Menghapus permanen satu log servis yang belum diposting. Log yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM (eambill_cancel). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM.",
+      "desc": "Menghapus permanen satu log servis yang belum diposting. Log yang sudah terjurnal/berfaktur ditolak (409 GA_BILL_POSTED): batalkan dulu tagihannya lewat Pengajuan Pembayaran > Tagihan EAM (eambill_cancel). Bila log berasal dari EAM dan belum dibayar, tagihannya hilang dari antrian Tagihan EAM. Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -893,7 +893,7 @@
         }
       ],
       "output": {},
-      "outputSummary": "HTTP 204 tanpa isi.",
+      "outputSummary": "{vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.",
       "handler": "DELETE /api/ga/vehicle/assets/:id/services/:sid",
       "permAction": "edit",
       "enabled": true,
@@ -4147,7 +4147,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_assets",
-      "desc": "Detail satu aset EAM: kategori, cabang, cost center, QR, daftar foto, PIC, dan profil aset tetap (keuangan/penyusutan) bila ada.",
+      "desc": "Detail satu aset EAM: kategori, cabang, cost center, QR, daftar foto, PIC, dan profil aset tetap (keuangan/penyusutan) bila ada. _count berisi jumlah catatan terkait (dokumen, work order, pajak, log kendaraan, sewa, kalibrasi, dan lain-lain).",
       "risk": "read",
       "roles": [
         "Admin"
@@ -5964,7 +5964,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Objek laporan kendaraan.",
+      "outputSummary": "Objek laporan kendaraan. condition.lastInspection memuat checkedPoints dan totalPoints (null untuk checklist lama): hasil dengan titik yang belum lengkap bukan pemeriksaan penuh.",
       "handler": "GET /api/ga/vehicle/assets/:id/report",
       "permAction": "view",
       "enabled": true,
@@ -6246,7 +6246,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Ringkasan armada: jumlah kendaraan, pajak/asuransi yang jatuh tempo atau segera jatuh tempo (30 hari), insiden terbuka, inspeksi belum pernah dilakukan, serta biaya servis dan BBM bulan berjalan.",
+      "desc": "Ringkasan armada: jumlah kendaraan, pajak/asuransi yang jatuh tempo atau segera jatuh tempo (30 hari), insiden terbuka, inspeksi terlambat atau jatuh tempo dalam 7 hari, inspeksi belum pernah dilakukan, serta biaya servis dan BBM bulan berjalan.",
       "risk": "read",
       "roles": [
         "Admin"
@@ -15726,7 +15726,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Log yang sudah terjurnal/berfaktur: tanggal, biaya, dan deskripsi tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; nilai yang sama boleh dikirim ulang.",
+      "desc": "Mengubah log servis (tanggal, odometer, jenis, deskripsi, bengkel, biaya). Log yang sudah terjurnal/berfaktur: tanggal, biaya, dan deskripsi tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; nilai yang sama boleh dikirim ulang. Bila odometer terakhir kendaraan berasal dari log ini dan bacaannya dikoreksi, jawaban memuat vehicleOdometer (nilai lama dan baru): sampaikan kepada pengguna untuk diperiksa.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -15808,7 +15808,7 @@
         }
       ],
       "output": {},
-      "outputSummary": "Log servis setelah diubah.",
+      "outputSummary": "Log servis setelah diubah, ditambah {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.",
       "handler": "PATCH /api/ga/vehicle/assets/:id/services/:sid",
       "permAction": "edit",
       "enabled": true,
@@ -15826,7 +15826,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Mengubah data pajak kendaraan. Record yang sudah terjurnal/berfaktur: jenis, tahun, nominal, tanggal bayar, dan status tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; catatan, jatuh tempo, dan dokumen tetap bisa. Pajak PAID yang dicatat manual di keuangan juga begitu (409 GA_TAX_PAID_MANUALLY, dikoreksi di keuangan). Status IN_PROCESS tidak bisa diubah (409). Status yang tidak dikirim tidak berubah.",
+      "desc": "Mengubah data pajak kendaraan. Record yang sudah terjurnal/berfaktur: jenis, tahun, nominal, tanggal bayar, dan status tidak bisa diubah (409 GA_BILL_POSTED) sampai tagihannya dibatalkan; catatan, jatuh tempo, dan dokumen tetap bisa. Pajak PAID yang dicatat manual di keuangan juga begitu (409 GA_TAX_PAID_MANUALLY, dikoreksi di keuangan). Status IN_PROCESS tidak bisa diubah (409). Status yang tidak dikirim tidak berubah. Jenis dan tahun yang sama untuk kendaraan yang sama ditolak (409 GA_VEHICLE_TAX_DUPLICATE) sampai pengguna memastikan ini memang tagihan lain.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -15841,7 +15841,8 @@
         "dueDate": "date",
         "status": "enum",
         "documentId": "string",
-        "notes": "string"
+        "notes": "string",
+        "confirmDuplicate": "boolean"
       },
       "params": [
         {
@@ -15925,6 +15926,13 @@
           "required": false,
           "nullable": true,
           "description": "Catatan bebas."
+        },
+        {
+          "name": "confirmDuplicate",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "true hanya setelah pengguna memastikan bahwa ini memang tagihan lain untuk jenis dan tahun yang sama. Jangan diisi sendiri."
         }
       ],
       "output": {
@@ -15940,7 +15948,8 @@
       "postingEffect": "Tidak ada jurnal GL. Mengubah nominal memengaruhi tagihan di antrian EAM bila belum diposting.",
       "confirm_template": "Ubah data pajak {tid} kendaraan {id}. Setujui?",
       "errors": [
-        "409: GA_BILL_POSTED (sudah terjurnal/berfaktur), GA_TAX_PAID_MANUALLY (PAID dan dicatat manual di keuangan), atau status masih IN_PROCESS di antrian Tagihan EAM"
+        "409: GA_BILL_POSTED (sudah terjurnal/berfaktur), GA_TAX_PAID_MANUALLY (PAID dan dicatat manual di keuangan), atau status masih IN_PROCESS di antrian Tagihan EAM",
+        "409: GA_VEHICLE_TAX_DUPLICATE: jenis dan tahun yang sama sudah tercatat atau sudah diajukan; tanyakan ke pengguna, lalu kirim ulang dengan confirmDuplicate"
       ]
     },
     {
@@ -20725,7 +20734,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_assets",
-      "desc": "Menghapus permanen maksimal 200 aset beserta foto (file di disk) dan QR-nya. Gagal bila ada aset yang masih dirujuk (work order, dokumen, MR, kendaraan, dsb). Tidak bisa dibatalkan.",
+      "desc": "Menghapus permanen maksimal 200 aset beserta foto (file di disk), QR, dan seluruh riwayatnya: jadwal dan work order pemeliharaan, data dan log kendaraan (servis, pajak, asuransi, BBM, inspeksi, insiden, ban, oli), data gedung dan kontrak sewa, serta data peralatan dan log kalibrasi. Dokumen, permintaan barang, dan aset tetap (keuangan) tetap ada tetapi tidak lagi terkait aset. Tidak bisa dibatalkan. Sebelum menghapus, sebutkan jumlah catatan yang ikut hilang (ga_asset_get, _count) dan tawarkan status RETIRED lewat ga_asset_update bila asetnya hanya berhenti dipakai.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -20757,8 +20766,7 @@
       "errors": [
         "400: ids kosong / >200.",
         "409: GA_BILL_POSTED: aset punya pajak atau service log yang sudah diposting; batalkan dulu tagihannya di Tagihan EAM.",
-        "409: GA_TAX_PAID_MANUALLY: aset punya pajak PAID yang dicatat manual di keuangan; ubah status asetnya saja.",
-        "500: aset masih dirujuk data lain (batasan relasi)."
+        "409: GA_TAX_PAID_MANUALLY: aset punya pajak PAID yang dicatat manual di keuangan; ubah status asetnya saja."
       ]
     },
     {
@@ -21112,6 +21120,148 @@
       "confirm_template": "Catat kalibrasi {tanggal} oleh {lembaga} (sertifikat {noSertifikat}, hasil {hasil}) untuk equipment {id}. Setujui?"
     },
     {
+      "name": "ga_eqp_update_calibration",
+      "group": "EAM",
+      "toolset": "aset-umum",
+      "module": "ga_equipment",
+      "desc": "Memperbaiki log kalibrasi yang salah isi (tanggal, lembaga, nomor sertifikat, hasil, masa berlaku, biaya). Kirim hanya kolom yang berubah. Status dan jatuh tempo kalibrasi alat ikut mengikuti log terbaru.",
+      "risk": "write",
+      "roles": [
+        "Admin"
+      ],
+      "input": {
+        "id": "string",
+        "lid": "string",
+        "tanggal": "date",
+        "lembaga": "string",
+        "noSertifikat": "string",
+        "mode": "enum",
+        "biaya": "number",
+        "hasil": "enum",
+        "deviasi": "string",
+        "rangeTested": "string",
+        "validUntil": "string",
+        "documentId": "string",
+        "workOrderId": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID aset equipment (GaAsset.id)."
+        },
+        {
+          "name": "lid",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID log kalibrasi (dari ga_eqp_calibration_logs)."
+        },
+        {
+          "name": "tanggal",
+          "in": "body",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal kalibrasi (YYYY-MM-DD, tanggal kalender yang benar, tidak boleh setelah hari ini)."
+        },
+        {
+          "name": "lembaga",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Lembaga kalibrasi."
+        },
+        {
+          "name": "noSertifikat",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Nomor sertifikat."
+        },
+        {
+          "name": "mode",
+          "in": "body",
+          "type": "enum",
+          "required": false,
+          "description": "ON_SITE atau SHIPPED."
+        },
+        {
+          "name": "biaya",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "nullable": true,
+          "description": "Biaya (Rp)."
+        },
+        {
+          "name": "hasil",
+          "in": "body",
+          "type": "enum",
+          "required": false,
+          "description": "PASS, FAIL, CONDITIONAL."
+        },
+        {
+          "name": "deviasi",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "rangeTested",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "validUntil",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Masa berlaku sertifikat (YYYY-MM-DD)."
+        },
+        {
+          "name": "documentId",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "description": "ID dokumen sertifikat (opsional)."
+        },
+        {
+          "name": "workOrderId",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "description": "ID WO terkait (opsional)."
+        }
+      ],
+      "output": {
+        "id": "string"
+      },
+      "outputSummary": "Log kalibrasi setelah diubah.",
+      "handler": "PATCH /api/ga/equipment/assets/:id/calibration-logs/:lid",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": false,
+      "postingEffect": "Tidak ada efek GL/stok. GaEquipmentData dibuat bila belum ada; lastCalibratedAt dan nextCalibrationDue mengikuti log bertanggal terbaru.",
+      "confirm_template": "Perbaiki log kalibrasi {lid} equipment {id}. Setujui?",
+      "errors": [
+        "404: log kalibrasi tidak ditemukan pada aset ini."
+      ],
+      "related": [
+        "ga_eqp_calibration_logs",
+        "ga_eqp_add_calibration",
+        "ga_eqp_delete_calibration"
+      ]
+    },
+    {
       "name": "gi_item_create",
       "group": "EAM",
       "toolset": "aset-umum",
@@ -21286,7 +21436,8 @@
       ],
       "errors": [
         "400: lokasi wajib sesuai tipe.",
-        "500: \"Stok tidak mencukupi.\" bila stok akan minus."
+        "400: stok di lokasi asal kurang; pesan menyebut sisa stoknya",
+        "400: TRANSFER dengan lokasi asal dan tujuan yang sama"
       ],
       "related": [
         "gi_stock_set",
@@ -23014,7 +23165,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Mengajukan pembayaran pajak/STNK/KIR kendaraan (status SUBMITTED) untuk disetujui; belum masuk antrian Tagihan EAM sampai disetujui.",
+      "desc": "Mengajukan pembayaran pajak/STNK/KIR kendaraan (status SUBMITTED) untuk disetujui; belum masuk antrian Tagihan EAM sampai disetujui. Jenis dan tahun yang sama untuk kendaraan yang sama ditolak (409 GA_VEHICLE_TAX_DUPLICATE) sampai pengguna memastikan ini memang tagihan lain.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -23026,7 +23177,8 @@
         "estimatedAmount": "number",
         "dueDate": "date",
         "deskripsi": "string",
-        "urgensi": "enum"
+        "urgensi": "enum",
+        "confirmDuplicate": "boolean"
       },
       "params": [
         {
@@ -23076,6 +23228,13 @@
           "type": "enum",
           "required": false,
           "description": "LOW/MEDIUM/HIGH/URGENT."
+        },
+        {
+          "name": "confirmDuplicate",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "true hanya setelah pengguna memastikan bahwa ini memang tagihan lain untuk jenis dan tahun yang sama. Jangan diisi sendiri."
         }
       ],
       "output": {
@@ -23092,6 +23251,9 @@
       "confirm_template": "Ajukan {type} tahun {periodYear} kendaraan {id}, jatuh tempo {dueDate}, estimasi Rp {estimatedAmount}. Setujui?",
       "related": [
         "ga_veh_approve_tax_request"
+      ],
+      "errors": [
+        "409: GA_VEHICLE_TAX_DUPLICATE: jenis dan tahun yang sama sudah tercatat atau sudah diajukan; tanyakan ke pengguna, lalu kirim ulang dengan confirmDuplicate"
       ]
     },
     {
@@ -23099,7 +23261,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Mencatat data pajak/STNK/KIR kendaraan. Status IN_PROCESS (atau tagihan yang disetujui) membuat record masuk antrian Tagihan EAM untuk dibayar Keuangan; tidak ada jurnal di sini.",
+      "desc": "Mencatat data pajak/STNK/KIR kendaraan. Status IN_PROCESS (atau tagihan yang disetujui) membuat record masuk antrian Tagihan EAM untuk dibayar Keuangan; tidak ada jurnal di sini. Jenis dan tahun yang sama untuk kendaraan yang sama ditolak (409 GA_VEHICLE_TAX_DUPLICATE) sampai pengguna memastikan ini memang tagihan lain.",
       "risk": "write",
       "roles": [
         "Admin"
@@ -23113,7 +23275,8 @@
         "dueDate": "date",
         "status": "enum",
         "documentId": "string",
-        "notes": "string"
+        "notes": "string",
+        "confirmDuplicate": "boolean"
       },
       "params": [
         {
@@ -23178,6 +23341,13 @@
           "type": "string",
           "required": false,
           "description": "Catatan bebas."
+        },
+        {
+          "name": "confirmDuplicate",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "true hanya setelah pengguna memastikan bahwa ini memang tagihan lain untuk jenis dan tahun yang sama. Jangan diisi sendiri."
         }
       ],
       "output": {
@@ -23194,6 +23364,9 @@
       "confirm_template": "Catat {type} tahun {periodYear} kendaraan {id}, jatuh tempo {dueDate}, nominal Rp {amount}. Setujui?",
       "related": [
         "ga_veh_create_tax_request"
+      ],
+      "errors": [
+        "409: GA_VEHICLE_TAX_DUPLICATE: jenis dan tahun yang sama sudah tercatat atau sudah diajukan; tanyakan ke pengguna, lalu kirim ulang dengan confirmDuplicate"
       ]
     },
     {
@@ -26372,7 +26545,7 @@
       "group": "EAM",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Memposting satu Tagihan EAM ke akuntansi lewat services/gaFinance: method JOURNAL = jurnal langsung lunas dari kas/bank; method PURCHASE_INVOICE = faktur pembelian ke vendor (dilunasi lewat modul Pembayaran).",
+      "desc": "Memposting satu Tagihan EAM ke akuntansi lewat services/gaFinance: method JOURNAL = jurnal langsung lunas dari kas/bank; method PURCHASE_INVOICE = faktur pembelian ke vendor (dilunasi lewat modul Pembayaran). Tagihan dibayar sekali penuh, tidak bisa sebagian; untuk bayar bertahap pakai PURCHASE_INVOICE dengan nilai penuh lalu pay_record.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -26386,6 +26559,7 @@
         "creditAccountId": "string",
         "partyId": "string",
         "amount": "number",
+        "confirmFinalAmount": "boolean",
         "date": "date",
         "dueDate": "date",
         "notes": "string"
@@ -26442,7 +26616,14 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Override nominal (default dari dokumen EAM). SERVICE_LOG JOURNAL selalu memakai biaya service log; nilai lain ditolak."
+          "description": "Nominal yang benar-benar dibayar (default: nilai dokumen EAM). Tagihan langsung selesai dengan nominal ini, jadi nominal lain ditolak tanpa confirmFinalAmount. SERVICE_LOG JOURNAL selalu memakai biaya service log; nilai lain ditolak."
+        },
+        {
+          "name": "confirmFinalAmount",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "Hanya bila amount berbeda dari nilai tagihan: true = pengguna memastikan amount adalah nilai akhir dan selisihnya tidak ditagih lagi. Tanyakan dulu, jangan diisi tanpa penegasan pengguna. Bukan untuk bayar sebagian."
         },
         {
           "name": "date",
@@ -26496,7 +26677,8 @@
         "400 PARTY_TYPE_MISMATCH: vendor PURCHASE_INVOICE bertipe Customer tidak punya sisi Hutang; pilih Supplier atau Both",
         "400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND / PURCHASE_LINE_INVENTORY: accountId bukan akun beban atau biaya dibayar dimuka yang aktif dan rinci. Aset tetap, akumulasi penyusutan, uang jaminan, uang muka, hutang reimburse, pajak, dan akun kontrol ditolak; pilih dari coa_flat rule=purchase_line. SERVICE_LOG JOURNAL hanya akun beban (EXPENSE)",
         "400 ACCOUNT_ROLE_REQUIRED: JOURNAL dengan creditAccountId yang tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem; pilih dari coa_flat rule=payment_account",
-        "400 GA_VEHICLE_JOURNAL_VALUE_FIXED: SERVICE_LOG JOURNAL dengan amount/date selain biaya/tanggal service log; ubah service log-nya atau pakai PURCHASE_INVOICE"
+        "400 GA_VEHICLE_JOURNAL_VALUE_FIXED: SERVICE_LOG JOURNAL dengan amount/date selain biaya/tanggal service log; ubah service log-nya atau pakai PURCHASE_INVOICE",
+        "409 GA_BILL_AMOUNT_DIFFERS: amount berbeda dari nilai tagihan (pesan menyebut keduanya dan selisihnya); tidak ada yang diposting. Tanyakan ke pengguna apakah itu nilai akhir, lalu kirim ulang dengan confirmFinalAmount: true; bila bayar bertahap, pakai PURCHASE_INVOICE dengan nilai penuh"
       ],
       "related": [
         "eambill_list",

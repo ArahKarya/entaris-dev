@@ -63,7 +63,7 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 - **Update parsial**: `gd_update`, `ga_asset_update`, `gi_item_update`, dan update master (`gam_*_update`) hanya mengubah field yang dikirim; field opsional dikosongkan lewat argumen `kosongkan`. `ga_bld_update`, `ga_eqp_update`, dan `ga_veh_update` menyimpan seluruh isian: field yang tidak dikirim menjadi kosong.
 - **Dua mode daftar**: `gd_list`, `gi_items`, `gi_movements`, `gmr_list` mengembalikan array biasa bila tidak ada `page`/`paginated=1`, dan `{data,total,page,limit}` bila ada. Filter lanjutan (`search`, `expiry`, `stockStatus`, `locationId`, tanggal, `sort`) hanya berlaku di mode berhalaman; mode lama punya filter lebih sedikit (mis. `q`, `expiringSoon`).
 - **`ADJUSTMENT` pada `gi_movement_create` hanya menambah** (qty harus > 0). Untuk menurunkan stok pakai `OUT` atau `gi_stock_set`.
-- **Stok tidak boleh minus** pada IN/OUT/TRANSFER ("Stok tidak mencukupi."), tetapi `gi_stock_set` boleh menghasilkan selisih negatif.
+- **Stok tidak boleh minus** pada IN/OUT/TRANSFER (ditolak dengan sisa stoknya), tetapi `gi_stock_set` boleh menghasilkan selisih negatif.
 - **Receive MR hanya saat APPROVED**; Pembatalan MR tidak mengembalikan stok yang telah diterima, dan MR yang sudah FULFILLED/PAID tidak bisa dibatalkan.
 - **Status RECEIVED tidak bisa diset manual** lewat `gmr_procurement_update`; harga satuan tidak bisa diubah setelah MR diposting (409 `GA_BILL_POSTED`).
 - **Hapus aset massal** membatalkan seluruh batch bila satu aset masih dirujuk (work order, dokumen, MR, data kendaraan, dst.) atau punya pajak/service log yang sudah diposting (409 `GA_BILL_POSTED`), atau pajak `PAID` yang dicatat manual di keuangan (409 `GA_TAX_PAID_MANUALLY`).

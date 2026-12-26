@@ -1,5 +1,5 @@
 /**
- * New calibration log for an equipment asset; the server syncs
+ * New or corrected calibration log for an equipment asset; the server syncs
  * lastCalibratedAt / nextCalibrationDue from it.
  */
 import { useState } from 'react';
@@ -62,25 +62,27 @@ const todayIso = () => {
 
 interface CalibrationFormSheetProps {
   assetId: string;
+  /** Set to edit; absent = new. */
+  log?: CalibrationLog;
   /** Prefills the calibration body (equipment default calibrator). */
   defaultLembaga?: string | null;
   onClose: () => void;
   onSaved: () => void;
 }
 
-export function CalibrationFormSheet({ assetId, defaultLembaga, onClose, onSaved }: CalibrationFormSheetProps) {
+export function CalibrationFormSheet({ assetId, log, defaultLembaga, onClose, onSaved }: CalibrationFormSheetProps) {
   const { t } = useTranslation('eam');
   const { key: idempotencyKey } = useIdempotencyKey();
   const [form, setForm] = useState<CalForm>({
-    tanggal: todayIso(),
-    validUntil: '',
-    lembaga: defaultLembaga ?? '',
-    noSertifikat: '',
-    mode: 'ON_SITE',
-    hasil: 'PASS',
-    biaya: '',
-    rangeTested: '',
-    deviasi: '',
+    tanggal: log?.tanggal.slice(0, 10) ?? todayIso(),
+    validUntil: log?.validUntil.slice(0, 10) ?? '',
+    lembaga: log?.lembaga ?? defaultLembaga ?? '',
+    noSertifikat: log?.noSertifikat ?? '',
+    mode: log?.mode ?? 'ON_SITE',
+    hasil: log?.hasil ?? 'PASS',
+    biaya: log?.biaya != null ? String(Number(log.biaya)) : '',
+    rangeTested: log?.rangeTested ?? '',
+    deviasi: log?.deviasi ?? '',
   });
   const [touched, setTouched] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -88,8 +90,8 @@ export function CalibrationFormSheet({ assetId, defaultLembaga, onClose, onSaved
   const set = <K extends keyof CalForm>(k: K, v: CalForm[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   const save = useMutation({
-    mutationFn: () =>
-      api.post(`/ga/equipment/assets/${assetId}/calibration-logs`, {
+    mutationFn: () => {
+      const payload = {
         tanggal: form.tanggal,
         lembaga: form.lembaga.trim(),
         noSertifikat: form.noSertifikat.trim(),
@@ -99,9 +101,12 @@ export function CalibrationFormSheet({ assetId, defaultLembaga, onClose, onSaved
         deviasi: form.deviasi.trim() || null,
         rangeTested: form.rangeTested.trim() || null,
         validUntil: form.validUntil,
-      }, { idempotencyKey }),
+      };
+      const url = `/ga/equipment/assets/${assetId}/calibration-logs`;
+      return log ? api.patch(`${url}/${log.id}`, payload) : api.post(url, payload, { idempotencyKey });
+    },
     onSuccess: () => {
-      toast.success(t('assets.calibrationForm.saved'));
+      toast.success(log ? t('assets.calibrationForm.updated') : t('assets.calibrationForm.saved'));
       onSaved();
     },
     onError: (e) => setServerError(apiErrorMessage(e, t('assets.calibrationForm.saveFailed'))),
@@ -118,7 +123,7 @@ export function CalibrationFormSheet({ assetId, defaultLembaga, onClose, onSaved
     <FormSheet
       open
       onOpenChange={(open) => !open && onClose()}
-      title={t('assets.calibrationForm.title')}
+      title={log ? t('assets.calibrationForm.editTitle') : t('assets.calibrationForm.title')}
       description={t('assets.calibrationForm.description')}
       error={serverError}
       saving={save.isPending}

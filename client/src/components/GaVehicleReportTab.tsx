@@ -23,7 +23,7 @@ import { ReportPeriodToolbar } from '@/components/ga/vehicle/ReportPeriodToolbar
 import { useReportPeriod } from '@/components/ga/vehicle/useReportPeriod';
 import { monthLabel } from '@/components/ga/vehicle/fleet-report-model';
 import { INCIDENT_SEVERITY_META, INSPECTION_RESULT_META, INSURANCE_TYPE_LABELS, TAX_TYPE_LABELS, TIRE_POSITION_LABELS } from '@/components/ga/vehicle/constants';
-import { DetailItem, DueMarker, ToneBadge, UnitHeader } from '@/components/ga/vehicle/vehicle-ui';
+import { CheckedPoints, DetailItem, DueMarker, ToneBadge, UnitHeader } from '@/components/ga/vehicle/vehicle-ui';
 import { downloadBlob } from '@/components/ga/vehicle/documents-api';
 import { FLUSH_TABLE } from '@/components/ga/vehicle/ui-classes';
 import { useChartAnimation } from '@/contexts/motion-context';
@@ -53,7 +53,7 @@ export interface VehicleReport {
     issueCount: number;
   };
   condition: {
-    lastInspection: { tanggal: string; overallResult: string; odometer: number | null; notes: string | null } | null;
+    lastInspection: { tanggal: string; overallResult: string; odometer: number | null; notes: string | null; checkedPoints: number; totalPoints: number | null } | null;
     activeTires: { position: string; brand: string | null; serialNumber: string | null; installedAt: string; installedOdometer: number | null; usageKm: number | null }[];
     activeTireCount: number;
     lastOil: { tanggal: string; odometer: number; nextOdometerDue: number; brand: string | null; volume: number; remainingKm: number | null; isDue: boolean | null } | null;
@@ -203,6 +203,8 @@ export default function GaVehicleReportTab({ assetId }: { assetId: string }) {
     );
   }
   const tco = report?.tco;
+  // No active tax or insurance: nothing was checked, so "in order" would be wrong (14.109).
+  const noActiveDocs = !!report && report.compliance.taxes.length === 0 && report.compliance.insurances.length === 0;
   const cond = report?.condition;
   const insp = cond?.lastInspection ? INSPECTION_RESULT_META[cond.lastInspection.overallResult] : undefined;
 
@@ -246,8 +248,8 @@ export default function GaVehicleReportTab({ assetId }: { assetId: string }) {
           label={t('fleetReport.vehicle.complianceIssues')}
           icon={AlertTriangle}
           loading={loading}
-          value={report ? formatNumber(report.compliance.issueCount) : '—'}
-          hint={report ? (report.compliance.issueCount > 0 ? t('fleetReport.vehicle.needsFollowUp') : t('fleetReport.vehicle.allDocsOk')) : undefined}
+          value={report && !(noActiveDocs && report.compliance.issueCount === 0) ? formatNumber(report.compliance.issueCount) : '—'}
+          hint={report ? (report.compliance.issueCount > 0 ? t('fleetReport.vehicle.needsFollowUp') : noActiveDocs ? t('fleetReport.vehicle.noActiveDocs') : t('fleetReport.vehicle.allDocsOk')) : undefined}
         />
       </section>
 
@@ -378,6 +380,7 @@ export default function GaVehicleReportTab({ assetId }: { assetId: string }) {
                   <span className="inline-flex flex-wrap items-center gap-2">
                     <span className="num">{formatDate(cond.lastInspection.tanggal)}</span>
                     {insp && <ToneBadge label={insp.label} tone={insp.tone} />}
+                    <CheckedPoints filled={cond.lastInspection.checkedPoints} total={cond.lastInspection.totalPoints} />
                   </span>
                 ) : (
                   t('fleetReport.vehicle.none')

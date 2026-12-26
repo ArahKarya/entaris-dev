@@ -373,7 +373,7 @@ d('unposted service log', () => {
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       const log = await prisma.gaVehicleServiceLog.findUniqueOrThrow({ where: { id } });
       expect([Number(log.biaya), log.tanggal.toISOString().slice(0, 10), log.deskripsi]).toEqual([5, `${YEAR}-04-01`, 'Tune up']);
-      expect((await callLog(f, 'delete', id)).status).toBe(204);
+      expect((await callLog(f, 'delete', id)).status).toBe(200);
       expect(await prisma.gaVehicleServiceLog.count({ where: { id } })).toBe(0);
     });
   }, 60_000);

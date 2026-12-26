@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { GaBill } from './eam-bills';
 
@@ -26,13 +26,15 @@ vi.mock('../../../lib/api', () => ({
 }));
 // The picker's popover is not under test: list what it offers.
 vi.mock('../../fixed-assets/AccountPicker', () => ({
-  AccountPicker: ({ label, accounts }: { label: string; accounts: { accountNumber: string }[] }) => (
+  AccountPicker: ({ label, accounts, onChange }: { label: string; accounts: { id: string; accountNumber: string }[]; onChange: (id: string) => void }) => (
     <ul aria-label={label}>
-      {accounts.map((a) => <li key={a.accountNumber}>{a.accountNumber}</li>)}
+      {accounts.map((a) => <li key={a.accountNumber} onClick={() => onChange(a.id)}>{a.accountNumber}</li>)}
     </ul>
   ),
 }));
 
+import api from '../../../lib/api';
+import { todayLocal } from '../../../lib/date';
 import { EamBillPayDialog } from './EamBillPayDialog';
 
 const bill = (kind: GaBill['kind']): GaBill => ({
@@ -77,5 +79,58 @@ describe('EamBillPayDialog: akun jurnal service kendaraan (E7-R6)', () => {
     renderDialog('MATERIAL_REQUEST');
     await waitFor(() => expect(offered(0)).toEqual(['6.7', '1.5.2']));
     await waitFor(() => expect(offered(1)).toEqual(['1.1.1']));
+  });
+});
+
+const isoToTyped = (iso: string) => iso.split('-').reverse().join('/');
+const amountInput = () => document.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
+const body = () => vi.mocked(api.post).mock.calls[0][1];
+
+describe('EamBillPayDialog: tanggal bayar (14.29)', () => {
+  it.each(['VEHICLE_TAX', 'MATERIAL_REQUEST'] as const)('%s terisi hari ini, bukan tanggal dokumennya', async (kind) => {
+    renderDialog(kind);
+    expect(await screen.findByDisplayValue(isoToTyped(todayLocal()))).toBeTruthy();
+    expect(screen.queryByDisplayValue('10/03/2328')).toBeNull();
+  });
+
+  it('jatuh tempo pajak tampil sebagai keterangan', async () => {
+    renderDialog('VEHICLE_TAX');
+    expect((await screen.findByText(/Jatuh tempo pajak/)).textContent).toMatch(/10 Mar 2328/);
+  });
+});
+
+describe('EamBillPayDialog: nominal lain dari tagihan (14.116)', () => {
+  it('minta konfirmasi untuk nominal itu, dan mengirimnya ke server', async () => {
+    vi.mocked(api.post).mockResolvedValue({ data: {} });
+    renderDialog('VEHICLE_TAX');
+    await waitFor(() => expect(offered(1)).toEqual(['1.1.1']));
+    fireEvent.click(within(screen.getAllByRole('list')[1]).getByText('1.1.1'));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+
+    fireEvent.change(amountInput(), { target: { value: '1350000' } });
+    expect(screen.getByRole('status').textContent).toMatch(/1\.350\.000.*3\.000\.000.*1\.650\.000/);
+    fireEvent.click(screen.getByRole('button', { name: 'Posting Jurnal' }));
+    expect(screen.getByRole('alert').textContent).toMatch(/nilai akhir/);
+    expect(api.post).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('checkbox'));
+    // Another amount has to be confirmed again.
+    fireEvent.change(amountInput(), { target: { value: '1400000' } });
+    expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Posting Jurnal' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(body()).toMatchObject({ amount: 1_400_000, confirmFinalAmount: true });
+  });
+
+  it('tidak bertanya bila nominalnya sama', async () => {
+    vi.mocked(api.post).mockClear();
+    renderDialog('VEHICLE_TAX');
+    await waitFor(() => expect(offered(1)).toEqual(['1.1.1']));
+    fireEvent.click(within(screen.getAllByRole('list')[1]).getByText('1.1.1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Posting Jurnal' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(body()).toMatchObject({ amount: 3_000_000 });
+    expect(body()).not.toHaveProperty('confirmFinalAmount');
   });
 });

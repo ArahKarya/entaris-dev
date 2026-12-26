@@ -32,7 +32,7 @@ const WRITES = {
   `),
   biasa: names(`
     crm_activity_delete crm_contact_delete crm_party_bulk_owner do_patch fa_update ga_asset_bulk_update ga_asset_create ga_asset_delete_photo ga_asset_set_condition ga_asset_update ga_bld_add_rental
-    ga_bld_end_rental ga_bld_update ga_bld_update_rental ga_eqp_add_calibration ga_eqp_update ga_veh_add_fuel_log ga_veh_add_incident ga_veh_add_inspection ga_veh_add_insurance ga_veh_add_oil_log
+    ga_bld_end_rental ga_bld_update ga_bld_update_rental ga_eqp_add_calibration ga_eqp_update ga_eqp_update_calibration ga_veh_add_fuel_log ga_veh_add_incident ga_veh_add_inspection ga_veh_add_insurance ga_veh_add_oil_log
     ga_veh_add_tire ga_veh_assign_driver ga_veh_delete_fuel_log ga_veh_delete_incident ga_veh_delete_inspection ga_veh_delete_inspection_photo ga_veh_delete_oil_log ga_veh_delete_tire ga_veh_update
     ga_veh_update_incident ga_veh_update_insurance ga_veh_update_tire gam_asset_cat_create gam_asset_cat_delete gam_asset_cat_update gam_branch_create gam_branch_delete gam_branch_update gam_cc_delete
     gam_cc_update gam_cost_center_create gam_doctype_create gam_doctype_delete gam_doctype_update gam_invcat_create gam_invcat_delete gam_invcat_update gam_location_create gam_location_delete
@@ -55,7 +55,7 @@ describe('tool classes', () => {
     for (const t of writes) got[toolClass(t)].push(t.name);
     for (const cls of ['bebas', 'biasa', 'uang'] as const) expect(got[cls].sort(), cls).toEqual(WRITES[cls]);
     expect(got.kendali).toEqual([]);
-    expect(writes).toHaveLength(173);
+    expect(writes).toHaveLength(174);
   });
 
   it('has 24 control tools, all critical; every other critical tool is uang', () => {

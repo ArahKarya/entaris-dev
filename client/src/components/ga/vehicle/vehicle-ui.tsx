@@ -10,6 +10,7 @@ import type { StatusTone } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import type { DueState } from './vehicle-model';
 import i18n from '@/i18n';
+import { tEam } from '../eam-i18n';
 
 const DUE_META: Record<DueState, { readonly label: string; readonly short: string; icon: typeof Clock; className: string }> = {
   overdue: { get label() { return i18n.t('dueState.overdue'); }, get short() { return i18n.t('dueState.overdueShort'); }, icon: AlertTriangle, className: 'text-danger-text' },
@@ -57,6 +58,15 @@ export function DueDateCell({ date, state, hideOk = true }: { date?: string | nu
 /** Chip for enum values that are not document statuses (severity, result…). */
 export function ToneBadge({ label, tone, className }: { label: string; tone: StatusTone; className?: string }) {
   return <StatusBadge label={label} tone={tone} className={className} />;
+}
+
+/** "5/33 checked" next to an inspection result (14.70); `total` is null for an old checklist with other points. */
+export function CheckedPoints({ filled, total }: { filled: number; total: number | null }) {
+  return (
+    <span className={cn('num whitespace-nowrap text-xs', total !== null && filled < total ? 'font-medium text-warning-text' : 'text-muted-foreground')}>
+      {total === null ? tEam('vehicleSections.inspections.checkedLegacy', { filled }) : tEam('vehicleSections.inspections.checked', { filled, total })}
+    </span>
+  );
 }
 
 export function DetailItem({ label, children, className }: { label: string; children: ReactNode; className?: string }) {

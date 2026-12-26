@@ -42,6 +42,7 @@ import {
   listTableProps,
   type Paginated,
 } from '@/components/shared';
+import { AddAssetLink } from '../assets/AddAssetLink';
 import { ASSET_STATUSES, type VehicleSection } from './constants';
 import { FuelModal, IncidentModal } from './modals/LogModals';
 import { ServiceLogModal } from './modals/ServiceModals';
@@ -254,12 +255,15 @@ export function FleetListView({ canEdit, onOpen }: FleetListViewProps) {
         title={t('fleet.list.title')}
         description={t('fleet.list.description')}
         actions={
-          <Button variant="outline" asChild>
-            <Link to="/ga/vehicle/report">
-              <BarChart3 aria-hidden />
-              {t('fleet.list.fleetReport')}
-            </Link>
-          </Button>
+          <>
+            <Button variant="outline" asChild>
+              <Link to="/ga/vehicle/report">
+                <BarChart3 aria-hidden />
+                {t('fleet.list.fleetReport')}
+              </Link>
+            </Button>
+            <AddAssetLink kind="vehicle" />
+          </>
         }
       />
 

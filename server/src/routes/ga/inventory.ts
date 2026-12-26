@@ -11,8 +11,8 @@ import path from 'path';
 import { promises as fs } from 'fs';
 import { prisma } from '../../lib/prisma';
 import { AuthRequest } from '../../middleware/auth';
-import { validateBody } from '../../utils/validate';
-import { handleRouteError } from '../../utils/errors';
+import { BusinessError } from '../../utils/errors';
+import { handleGaError, validateGaBody } from './inputMessages';
 import { logger } from '../../lib/logger';
 import { parseListPaging, parseSort } from '../../utils/listQuery';
 import {
@@ -130,7 +130,7 @@ router.get('/items', async (req: AuthRequest, res) => {
 
     return res.json(enriched);
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/inventory/items', 'Gagal mengambil data item.');
+    return handleGaError(res, error, 'GET /ga/inventory/items', 'Gagal mengambil data item.');
   }
 });
 
@@ -167,7 +167,7 @@ router.get('/items/summary', async (req, res) => {
     if (!filter.ok) return res.status(400).json({ error: filter.error });
     return res.json(summarizeGaItems(await loadFilteredItems(filter)));
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/inventory/items/summary', 'Gagal menghitung ringkasan item.');
+    return handleGaError(res, error, 'GET /ga/inventory/items/summary', 'Gagal menghitung ringkasan item.');
   }
 });
 
@@ -194,25 +194,25 @@ router.get('/items/:id', async (req, res) => {
       })),
     });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/inventory/items/:id', 'Gagal mengambil detail item.');
+    return handleGaError(res, error, 'GET /ga/inventory/items/:id', 'Gagal mengambil detail item.');
   }
 });
 
 // POST /api/ga/inventory/items — create item.
 router.post('/items', async (req: AuthRequest, res) => {
-  const input = validateBody(InventoryItemSchema, req.body, res);
+  const input = validateGaBody(InventoryItemSchema, req.body, res);
   if (!input) return;
   try {
     const created = await prisma.gaInventoryItem.create({ data: input });
     return res.status(201).json({ id: created.id });
   } catch (error) {
-    return handleRouteError(res, error, 'POST /ga/inventory/items', 'Gagal membuat item.');
+    return handleGaError(res, error, 'POST /ga/inventory/items', 'Gagal membuat item.');
   }
 });
 
 // PUT /api/ga/inventory/items/:id — update item (partial).
 router.put('/items/:id', async (req: AuthRequest, res) => {
-  const input = validateBody(InventoryItemUpdateSchema, req.body, res);
+  const input = validateGaBody(InventoryItemUpdateSchema, req.body, res);
   if (!input) return;
   try {
     const updated = await prisma.gaInventoryItem.update({
@@ -221,7 +221,7 @@ router.put('/items/:id', async (req: AuthRequest, res) => {
     });
     return res.json({ id: updated.id });
   } catch (error) {
-    return handleRouteError(res, error, 'PUT /ga/inventory/items/:id', 'Gagal update item.');
+    return handleGaError(res, error, 'PUT /ga/inventory/items/:id', 'Gagal update item.');
   }
 });
 
@@ -252,7 +252,7 @@ router.post('/items/:id/image', upload.single('image'), async (req: AuthRequest,
     });
     return res.status(201).json({ id: item.id, imagePath });
   } catch (error) {
-    return handleRouteError(res, error, 'POST /ga/inventory/items/:id/image', 'Gagal upload gambar item.');
+    return handleGaError(res, error, 'POST /ga/inventory/items/:id/image', 'Gagal upload gambar item.');
   }
 });
 
@@ -278,7 +278,7 @@ router.get('/items/:id/image', async (req, res) => {
     res.setHeader('Cache-Control', 'private, max-age=300');
     return res.sendFile(full);
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/inventory/items/:id/image', 'Gagal mengambil gambar item.');
+    return handleGaError(res, error, 'GET /ga/inventory/items/:id/image', 'Gagal mengambil gambar item.');
   }
 });
 
@@ -296,7 +296,7 @@ router.delete('/items/:id/image', async (req: AuthRequest, res) => {
     }
     return res.status(204).end();
   } catch (error) {
-    return handleRouteError(res, error, 'DELETE /ga/inventory/items/:id/image', 'Gagal menghapus gambar item.');
+    return handleGaError(res, error, 'DELETE /ga/inventory/items/:id/image', 'Gagal menghapus gambar item.');
   }
 });
 
@@ -326,7 +326,7 @@ router.get('/movements', async (req: AuthRequest, res) => {
       movements.map((m) => ({ ...m, quantity: new Decimal(m.quantity.toString()).toNumber() })),
     );
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/inventory/movements', 'Gagal mengambil data movement.');
+    return handleGaError(res, error, 'GET /ga/inventory/movements', 'Gagal mengambil data movement.');
   }
 });
 
@@ -355,10 +355,23 @@ async function listMovementsPaged(query: Record<string, unknown>, res: Response)
   return res.json({ data, total, page, limit });
 }
 
+const formatQty = (qty: Decimal): string => qty.toNumber().toLocaleString('id-ID', { maximumFractionDigits: 4 });
+
+/** The refusal of taking `wanted` out of a location that has `available`. */
+async function stockShort(tx: Prisma.TransactionClient, itemId: string, locationId: string, available: Decimal, wanted: Decimal) {
+  const item = await tx.gaInventoryItem.findUnique({ where: { id: itemId }, select: { name: true, uom: true } });
+  const location = await tx.gaLocation.findUnique({ where: { id: locationId }, select: { name: true } });
+  if (!item) return new BusinessError('Item tidak ditemukan.', undefined, 404);
+  if (!location) return new BusinessError('Lokasi tidak ditemukan.', undefined, 404);
+  return new BusinessError(
+    `Stok ${item.name} di ${location.name} tinggal ${formatQty(available)} ${item.uom}, tidak cukup untuk mengeluarkan ${formatQty(wanted)} ${item.uom}.`,
+  );
+}
+
 // POST /api/ga/inventory/movements: IN adds to toLocation, OUT takes from fromLocation (never below zero),
-// TRANSFER does both, ADJUSTMENT applies a delta to toLocation.
+// TRANSFER does both (between two different locations), ADJUSTMENT applies a delta to toLocation.
 router.post('/movements', async (req: AuthRequest, res) => {
-  const input = validateBody(MovementSchema, req.body, res);
+  const input = validateGaBody(MovementSchema, req.body, res);
   if (!input) return;
 
   if (input.type === 'IN' && !input.toLocationId) {
@@ -373,6 +386,9 @@ router.post('/movements', async (req: AuthRequest, res) => {
   if (input.type === 'ADJUSTMENT' && !input.toLocationId) {
     return res.status(400).json({ error: 'ADJUSTMENT butuh toLocation.' });
   }
+  if (input.type === 'TRANSFER' && input.fromLocationId === input.toLocationId) {
+    return res.status(400).json({ error: 'Lokasi asal dan tujuan transfer sama. Pilih lokasi tujuan yang lain.' });
+  }
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -383,15 +399,14 @@ router.post('/movements', async (req: AuthRequest, res) => {
         const existing = await tx.gaStockByLocation.findUnique({
           where: { itemId_locationId: { itemId: input.itemId, locationId } },
         });
+        const next = new Decimal(existing?.quantity.toString() ?? 0).plus(delta);
+        if (next.lessThan(0)) throw await stockShort(tx, input.itemId, locationId, next.minus(delta), delta.negated());
         if (existing) {
-          const next = new Decimal(existing.quantity.toString()).plus(delta);
-          if (next.lessThan(0)) throw new Error('Stok tidak mencukupi.');
           await tx.gaStockByLocation.update({
             where: { id: existing.id },
             data: { quantity: next.toString() },
           });
         } else {
-          if (delta.lessThan(0)) throw new Error('Stok tidak mencukupi.');
           await tx.gaStockByLocation.create({
             data: { itemId: input.itemId, locationId, quantity: delta.toString() },
           });
@@ -445,7 +460,7 @@ router.post('/movements', async (req: AuthRequest, res) => {
 
     return res.status(201).json({ id: result.id });
   } catch (error) {
-    return handleRouteError(res, error, 'POST /ga/inventory/movements', 'Gagal mencatat movement.');
+    return handleGaError(res, error, 'POST /ga/inventory/movements', 'Gagal mencatat movement.');
   }
 });
 
@@ -482,7 +497,7 @@ router.get('/low-stock', async (_req, res) => {
 
     return res.json(low);
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/inventory/low-stock', 'Gagal mengambil laporan stok rendah.');
+    return handleGaError(res, error, 'GET /ga/inventory/low-stock', 'Gagal mengambil laporan stok rendah.');
   }
 });
 
@@ -622,7 +637,7 @@ router.get('/dashboard', async (_req, res) => {
       })),
     });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/inventory/dashboard', 'Gagal mengambil ringkasan stok.');
+    return handleGaError(res, error, 'GET /ga/inventory/dashboard', 'Gagal mengambil ringkasan stok.');
   }
 });
 
@@ -697,7 +712,7 @@ router.get('/export', async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="${filename}-${stamp}.csv"`);
     return res.send(csv);
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/inventory/export', 'Gagal mengekspor data.');
+    return handleGaError(res, error, 'GET /ga/inventory/export', 'Gagal mengekspor data.');
   }
 });
 
@@ -712,7 +727,7 @@ const StockSetSchema = z.object({
 });
 
 router.post('/stock-set', async (req: AuthRequest, res) => {
-  const input = validateBody(StockSetSchema, req.body, res);
+  const input = validateGaBody(StockSetSchema, req.body, res);
   if (!input) return;
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -752,7 +767,7 @@ router.post('/stock-set', async (req: AuthRequest, res) => {
 
     return res.status(201).json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /ga/inventory/stock-set', 'Gagal menyimpan hasil opname.');
+    return handleGaError(res, error, 'POST /ga/inventory/stock-set', 'Gagal menyimpan hasil opname.');
   }
 });
 

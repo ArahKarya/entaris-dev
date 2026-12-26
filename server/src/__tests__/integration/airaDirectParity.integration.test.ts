@@ -131,7 +131,7 @@ d.each([
         }
       }
       expect(wrong).toEqual([]);
-      expect(checked).toBe(541 * 3 * 3 * 2 * 2);
+      expect(checked).toBe(542 * 3 * 3 * 2 * 2);
     });
   }, 120_000);
 

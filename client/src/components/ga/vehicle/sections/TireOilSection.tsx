@@ -12,6 +12,7 @@ import { ConfirmDialog, DataTable, RowActions, StatusBadge } from '@/components/
 import { Panel, PanelState } from '@/components/inventory/dashboard-kit';
 import { TIRE_POSITION_LABELS, TIRE_STATUS_LABELS } from '../constants';
 import { OilModal, TireModal } from '../modals/LogModals';
+import { warnOdometerChange, type OdometerReply } from '../odometer-change';
 import type { OilLog, Tire, VehicleContext } from '../types';
 import { FLUSH_TABLE } from '../ui-classes';
 import { useInvalidateVehicle, vehicleKeys } from '../vehicle-queries';
@@ -81,10 +82,11 @@ export function TireOilSection({ assetId, canEdit, odometer }: TireOilSectionPro
     onError: (e) => toast.error(apiError(e, t('vehicleSections.tireOil.tireDeleteFailed'))),
   });
   const deleteOilMut = useMutation({
-    mutationFn: (id: string) => api.delete(`/ga/vehicle/assets/${assetId}/oil-logs/${id}`),
-    onSuccess: () => {
+    mutationFn: (id: string) => api.delete<OdometerReply>(`/ga/vehicle/assets/${assetId}/oil-logs/${id}`),
+    onSuccess: ({ data }) => {
       toast.success(t('vehicleSections.tireOil.oilDeleted'));
-      invalidate(['oil'], { fleet: false });
+      warnOdometerChange(data);
+      invalidate(['oil', 'vehicle']);
     },
     onError: (e) => toast.error(apiError(e, t('vehicleSections.tireOil.oilDeleteFailed'))),
   });

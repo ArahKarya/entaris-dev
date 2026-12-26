@@ -4,8 +4,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
-const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
-vi.mock('@/lib/api', () => ({ default: { get, post, put, defaults: {} } }));
+const { get, post, put, patch, remove } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), remove: vi.fn() }));
+vi.mock('@/lib/api', () => ({ default: { get, post, put, patch, delete: remove, defaults: {} } }));
 vi.mock('@/lib/permissions', () => ({ can: () => true, cap: () => true }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock('@/components/AssetPhotoSection', () => ({ AssetPhotoSection: () => null }));
@@ -21,13 +21,14 @@ const afterLog = {
   lastCalibratedAt: '2026-11-10T00:00:00.000Z', nextCalibrationDue: '2027-11-10T00:00:00.000Z', lastCalibrationResult: 'PASS',
 };
 let equipment: object | null;
+let logs: object[];
 
 function renderPage() {
   const asset = { id: 'a-1', code: 'ALT-1', name: 'Timbangan 1' };
   get.mockImplementation(async (url: string) => {
     if (url === '/ga/assets') return { data: [asset] };
     if (url === URL) return { data: equipment };
-    return { data: url.endsWith('/calibration-logs') ? [] : asset };
+    return { data: url.endsWith('/calibration-logs') ? logs : asset };
   });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -56,8 +57,9 @@ async function addLog() {
 }
 
 beforeEach(() => {
-  [get, post, put].forEach((fn) => fn.mockReset());
+  [get, post, put, patch, remove].forEach((fn) => fn.mockReset());
   equipment = null;
+  logs = [];
 });
 
 describe('GaEquipmentPage: Data Peralatan and a new calibration log', { timeout: 20_000 }, () => {
@@ -98,5 +100,38 @@ describe('GaEquipmentPage: Data Peralatan and a new calibration log', { timeout:
     fireEvent.click(saveButton());
     await waitFor(() => expect(screen.getByLabelText('Terakhir dikalibrasi')).toHaveValue('10/11/2026'), SLOW);
     expect(saveButton()).toBeDisabled();
+  });
+});
+
+describe('GaEquipmentPage: a wrong calibration log (14.69)', { timeout: 30_000 }, () => {
+  const log = { id: 'l-1', tanggal: '2026-11-10T00:00:00.000Z', validUntil: '2027-11-10T00:00:00.000Z', lembaga: 'Metrologi', noSertifikat: 'S-1', mode: 'SHIPPED', biaya: '250000', hasil: 'PASS', deviasi: null, rangeTested: null };
+  const act = async (name: string) => {
+    fireEvent.keyDown(await screen.findByRole('button', { name: /Aksi untuk kalibrasi/ }, SLOW), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name }));
+  };
+
+  it('can be edited, starting from what was entered', async () => {
+    logs = [log];
+    patch.mockResolvedValue({ data: {} });
+    renderPage();
+    await act('Edit');
+    const sheet = within(await screen.findByRole('dialog', { name: 'Edit log kalibrasi' }));
+    expect(sheet.getByLabelText(/Tanggal kalibrasi/)).toHaveValue('10/11/2026');
+    fireEvent.change(sheet.getByLabelText(/No\. sertifikat/), { target: { value: 'S-2' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Simpan log' }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(`${URL}/calibration-logs/l-1`, expect.objectContaining({ noSertifikat: 'S-2', mode: 'SHIPPED', biaya: 250000, tanggal: '2026-11-10' })));
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('can be deleted after a question', async () => {
+    logs = [log];
+    remove.mockResolvedValue({});
+    renderPage();
+    await act('Hapus');
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText(/sertifikat S-1/)).toBeInTheDocument();
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: /hapus/i }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith(`${URL}/calibration-logs/l-1`));
   });
 });

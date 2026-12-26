@@ -90,7 +90,10 @@ function describeLastInspection(t: PdfT, ins: Condition['lastInspection']): stri
   if (!ins) return t('vehicle.noInspection');
   const at = ins.odometer != null ? t('vehicle.atKm', { km: num(ins.odometer) }) : '';
   const notes = ins.notes ? `. ${ins.notes}` : '';
-  return `${t('vehicle.lastInspectionValue', { date: dt(ins.tanggal), result: lbl(t, ins.overallResult) })}${at}${notes}`;
+  const checked = ins.totalPoints === null
+    ? t('vehicle.checkedLegacy', { filled: ins.checkedPoints })
+    : t('vehicle.checked', { filled: ins.checkedPoints, total: ins.totalPoints });
+  return `${t('vehicle.lastInspectionValue', { date: dt(ins.tanggal), result: lbl(t, ins.overallResult) })}${checked}${at}${notes}`;
 }
 
 function describeLastOil(t: PdfT, oil: Condition['lastOil']): string {
@@ -115,6 +118,7 @@ export default function VehicleReportPDF({ report, company, generatedAt }: Props
   const lastInspectionText = describeLastInspection(t, condition.lastInspection);
   const lastOilText = describeLastOil(t, condition.lastOil);
 
+  const noActiveDocs = compliance.taxes.length === 0 && compliance.insurances.length === 0;
   return (
     <Document title={t('vehicle.docTitle', { code: asset.code })}>
       <Page size="A4" style={S.page}>
@@ -146,11 +150,11 @@ export default function VehicleReportPDF({ report, company, generatedAt }: Props
           </View>
           <View style={S.summaryBox}>
             <Text style={S.summaryLabel}>{t('vehicle.complianceIssues')}</Text>
-            <Text style={[S.summaryValue, { color: compliance.issueCount > 0 ? C.red : C.green }]}>
-              {compliance.issueCount}
+            <Text style={[S.summaryValue, compliance.issueCount > 0 ? { color: C.red } : noActiveDocs ? {} : { color: C.green }]}>
+              {compliance.issueCount === 0 && noActiveDocs ? '—' : compliance.issueCount}
             </Text>
             <Text style={S.summarySub}>
-              {compliance.issueCount > 0 ? t('vehicle.needsFollowUp') : t('vehicle.allDocsOk')}
+              {compliance.issueCount > 0 ? t('vehicle.needsFollowUp') : noActiveDocs ? t('vehicle.noActiveDocs') : t('vehicle.allDocsOk')}
             </Text>
           </View>
         </View>

@@ -1,6 +1,6 @@
 /**
  * Fleet list, filtered and paged in memory (fleets are small). Due state per obligation:
- * overdue (before today), dueSoon (within DUE_SOON_DAYS), ok, null (no active record).
+ * overdue (before today), dueSoon (within DUE_SOON_DAYS, an inspection within INSPECTION_SOON_DAYS), ok, null (no active record).
  * Per tax type the latest ACTIVE record is current; a document group takes its worst state.
  */
 import { firstString, parseSort, type ListPaging, type SortSpec } from '../utils/listQuery';
@@ -30,6 +30,9 @@ export type FleetDueFilter = (typeof FLEET_DUE_FILTERS)[number];
 export const FLEET_SORT_FIELDS = ['code', 'noPlat', 'name', 'odometer', 'nextDue', 'status'] as const;
 export type FleetSortField = (typeof FLEET_SORT_FIELDS)[number];
 export const DEFAULT_FLEET_SORT: SortSpec<FleetSortField> = { field: 'code', dir: 'asc' };
+
+/** An inspection comes round every few weeks (30 days by default), so it is "due soon" only in its last week (14.70). */
+export const INSPECTION_SOON_DAYS = 7;
 
 export interface FleetDueInfo {
   dueDate: string | null;
@@ -123,6 +126,9 @@ function latestByKey<T>(rows: readonly T[], key: (r: T) => string, date: (r: T) 
 
 /** Builds one row per asset from batch-loaded sources (no per-asset queries). */
 export function buildFleetRows(src: FleetSources, bounds: DueBoundaries): FleetRow[] {
+  const inspectionBounds: DueBoundaries = {
+    ...bounds, soonEnd: new Date(bounds.todayStart.getTime() + (INSPECTION_SOON_DAYS + 1) * 24 * 3600 * 1000),
+  };
   // Latest ACTIVE record per (asset, tax type) = current coverage of that type.
   const latestTax = latestByKey(src.taxes, (t) => `${t.assetId}|${t.type}`, (t) => t.dueDate);
   const taxDue = new Map<string, Partial<Record<FleetDoc, FleetDueInfo>>>();
@@ -149,7 +155,7 @@ export function buildFleetRows(src: FleetSources, bounds: DueBoundaries): FleetR
       stnk: t.stnk ?? NONE,
       kir: t.kir ?? NONE,
       insurance: info(latestInsurance.get(a.id), bounds),
-      inspection: info(latestInspection.get(a.id), bounds),
+      inspection: info(latestInspection.get(a.id), inspectionBounds),
     };
     const worst = FLEET_DOCS.reduce<FleetDueInfo>((acc, d) => worse(acc, due[d]), NONE);
     const attention = worst.state === 'overdue' || worst.state === 'dueSoon' ? worst.state : null;

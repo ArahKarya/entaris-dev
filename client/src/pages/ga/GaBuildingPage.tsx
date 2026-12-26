@@ -6,7 +6,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Building2, KeyRound, Plus, QrCode, Save, StopCircle } from 'lucide-react';
+import { Building2, KeyRound, Pencil, Plus, QrCode, Save, StopCircle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { can } from '@/lib/permissions';
@@ -30,6 +30,7 @@ import {
   type AssetRow,
 } from '@/components/ga/assets/asset-model';
 import { DueMarker, Section, TableSection } from '@/components/ga/assets/asset-ui';
+import { AddAssetLink } from '@/components/ga/assets/AddAssetLink';
 import { AssetPickerList } from '@/components/ga/assets/AssetPickerList';
 import { OptionSelect } from '@/components/ga/assets/OptionSelect';
 import { RentalFormSheet, type BuildingRental } from '@/components/ga/assets/RentalFormSheet';
@@ -100,7 +101,8 @@ export const GaBuildingPage = () => {
   const canEditAssets = can('ga_assets', 'edit');
   const detailRef = useRef<HTMLDivElement>(null);
 
-  const [showRentalSheet, setShowRentalSheet] = useState(false);
+  const [rentalSheet, setRentalSheet] = useState<{ rental?: BuildingRental } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BuildingRental | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [endTarget, setEndTarget] = useState<BuildingRental | null>(null);
 
@@ -145,6 +147,15 @@ export const GaBuildingPage = () => {
       queryClient.invalidateQueries({ queryKey: rentalsKey(selectedId) });
     },
     onError: (e) => toast.error(apiErrorMessage(e, t('building.rentalEndFailed'))),
+  });
+
+  const deleteRental = useMutation({
+    mutationFn: (rid: string) => api.delete(`/ga/building/assets/${selectedId}/rentals/${rid}`),
+    onSuccess: () => {
+      toast.success(t('building.rentalDeleted'));
+      queryClient.invalidateQueries({ queryKey: rentalsKey(selectedId) });
+    },
+    onError: (e) => toast.error(apiErrorMessage(e, t('building.rentalDeleteFailed'))),
   });
 
   const onSelect = (a: AssetRow) => {
@@ -224,6 +235,7 @@ export const GaBuildingPage = () => {
           <RowActions
             label={t('building.rentalActionsFor', { name: row.original.pihak })}
             actions={[
+              { label: t('building.editRental'), icon: Pencil, hidden: !canEdit, onSelect: () => setRentalSheet({ rental: row.original }) },
               {
                 label: t('building.endRental'),
                 icon: StopCircle,
@@ -231,6 +243,7 @@ export const GaBuildingPage = () => {
                 hidden: !canEdit || row.original.status !== 'AKTIF',
                 onSelect: () => setEndTarget(row.original),
               },
+              { label: t('building.deleteRental'), icon: Trash2, tone: 'danger', hidden: !canEdit, onSelect: () => setDeleteTarget(row.original) },
             ]}
           />
         ),
@@ -246,6 +259,7 @@ export const GaBuildingPage = () => {
       <PageHeader
         title={t('building.title')}
         description={t('building.description')}
+        actions={<AddAssetLink kind="building" />}
       />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
@@ -311,7 +325,7 @@ export const GaBuildingPage = () => {
                 icon={<KeyRound />}
                 actions={
                   canEdit && (
-                    <Button size="sm" onClick={() => setShowRentalSheet(true)}>
+                    <Button size="sm" onClick={() => setRentalSheet({})}>
                       <Plus aria-hidden />
                       {t('building.addRental')}
                     </Button>
@@ -344,12 +358,13 @@ export const GaBuildingPage = () => {
         </div>
       </div>
 
-      {showRentalSheet && selectedId && (
+      {rentalSheet && selectedId && (
         <RentalFormSheet
           assetId={selectedId}
-          onClose={() => setShowRentalSheet(false)}
+          rental={rentalSheet.rental}
+          onClose={() => setRentalSheet(null)}
           onSaved={() => {
-            setShowRentalSheet(false);
+            setRentalSheet(null);
             queryClient.invalidateQueries({ queryKey: rentalsKey(selectedId) });
           }}
         />
@@ -368,6 +383,17 @@ export const GaBuildingPage = () => {
           await endRental.mutateAsync(endTarget.id);
           setEndTarget(null);
         }}
+      />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        tone="danger"
+        title={t('building.deleteTitle')}
+        description={t('building.deleteDescription', { name: deleteTarget?.pihak ?? '' })}
+        confirmLabel={t('shared.confirmDelete')}
+        loading={deleteRental.isPending}
+        onConfirm={() => (deleteTarget ? deleteRental.mutateAsync(deleteTarget.id) : undefined)}
       />
 
       <GaAssetQRModal isOpen={showQr} onClose={() => setShowQr(false)} asset={assetDetail.data ?? null} />

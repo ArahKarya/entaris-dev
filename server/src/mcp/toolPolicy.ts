@@ -85,7 +85,7 @@ const FREE_TOOLS: ReadonlySet<string> = new Set([...DRAFT_TOOLS, ...LIGHT_STEPS,
 const PLAIN_TOOLS: ReadonlySet<string> = new Set(names(`
   crm_activity_delete crm_contact_delete crm_party_bulk_owner do_patch fa_update
   ga_asset_bulk_update ga_asset_create ga_asset_delete_photo ga_asset_set_condition ga_asset_update
-  ga_bld_add_rental ga_bld_end_rental ga_bld_update ga_bld_update_rental ga_eqp_add_calibration ga_eqp_update
+  ga_bld_add_rental ga_bld_end_rental ga_bld_update ga_bld_update_rental ga_eqp_add_calibration ga_eqp_update_calibration ga_eqp_update
   ga_veh_add_fuel_log ga_veh_add_incident ga_veh_add_inspection ga_veh_add_insurance ga_veh_add_oil_log ga_veh_add_tire ga_veh_assign_driver
   ga_veh_delete_fuel_log ga_veh_delete_incident ga_veh_delete_inspection ga_veh_delete_inspection_photo ga_veh_delete_oil_log ga_veh_delete_tire
   ga_veh_update ga_veh_update_incident ga_veh_update_insurance ga_veh_update_tire

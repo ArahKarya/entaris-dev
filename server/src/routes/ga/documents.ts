@@ -10,8 +10,8 @@ import multer from 'multer';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { AuthRequest } from '../../middleware/auth';
-import { validateBody } from '../../utils/validate';
-import { handleRouteError } from '../../utils/errors';
+import { BusinessError } from '../../utils/errors';
+import { handleGaError, validateGaBody } from './inputMessages';
 import { parseListPaging, parseSort } from '../../utils/listQuery';
 import {
   buildGaDocumentWhere,
@@ -139,7 +139,7 @@ router.get('/', async (req, res) => {
 
     return res.json(enriched);
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/documents', 'Gagal mengambil daftar dokumen.');
+    return handleGaError(res, error, 'GET /ga/documents', 'Gagal mengambil daftar dokumen.');
   }
 });
 
@@ -193,7 +193,7 @@ router.get('/summary', async (req, res) => {
     const summary: GaDocumentSummary = { count, expiredCount, expiringCount, validCount };
     return res.json(summary);
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/documents/summary', 'Gagal menghitung ringkasan dokumen.');
+    return handleGaError(res, error, 'GET /ga/documents/summary', 'Gagal menghitung ringkasan dokumen.');
   }
 });
 
@@ -211,13 +211,13 @@ router.get('/:id', async (req, res) => {
     if (!doc) return res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
     return res.json(doc);
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/documents/:id', 'Gagal mengambil detail dokumen.');
+    return handleGaError(res, error, 'GET /ga/documents/:id', 'Gagal mengambil detail dokumen.');
   }
 });
 
 // POST /api/ga/documents — buat dokumen (auto-generate code bila kosong)
 router.post('/', async (req: AuthRequest, res) => {
-  const input = validateBody(DocumentSchema, req.body, res);
+  const input = validateGaBody(DocumentSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -225,7 +225,7 @@ router.post('/', async (req: AuthRequest, res) => {
       let code = input.code?.trim() ?? '';
       if (!code) {
         const prefix = await resolveDocCodePrefix(tx, input.typeId);
-        if (!prefix) throw new Error('Tipe dokumen tidak ditemukan untuk auto-generate kode.');
+        if (!prefix) throw new BusinessError('Tipe dokumen tidak ditemukan untuk auto-generate kode.');
         code = await nextDocCodeInTx(tx, prefix);
       }
       return tx.gaDocument.create({
@@ -246,13 +246,13 @@ router.post('/', async (req: AuthRequest, res) => {
     });
     return res.status(201).json({ id: doc.id, code: doc.code });
   } catch (error) {
-    return handleRouteError(res, error, 'POST /ga/documents', 'Gagal membuat dokumen.');
+    return handleGaError(res, error, 'POST /ga/documents', 'Gagal membuat dokumen.');
   }
 });
 
 // PUT /api/ga/documents/:id: only the fields sent change; null clears an optional one.
 router.put('/:id', async (req, res) => {
-  const input = validateBody(DocumentUpdateSchema, req.body, res);
+  const input = validateGaBody(DocumentUpdateSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -273,7 +273,7 @@ router.put('/:id', async (req, res) => {
     });
     return res.json({ id: updated.id });
   } catch (error) {
-    return handleRouteError(res, error, 'PUT /ga/documents/:id', 'Gagal memperbarui dokumen.');
+    return handleGaError(res, error, 'PUT /ga/documents/:id', 'Gagal memperbarui dokumen.');
   }
 });
 
@@ -284,7 +284,7 @@ router.delete('/:id', async (req, res) => {
     await prisma.gaDocument.delete({ where: { id: String(req.params.id) } });
     return res.json({ message: 'Dokumen dihapus.' });
   } catch (error) {
-    return handleRouteError(res, error, 'DELETE /ga/documents/:id', 'Gagal menghapus dokumen.');
+    return handleGaError(res, error, 'DELETE /ga/documents/:id', 'Gagal menghapus dokumen.');
   }
 });
 
@@ -327,7 +327,7 @@ router.post('/:id/versions', upload.single('file'), async (req: AuthRequest, res
 
     return res.status(201).json(version);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /ga/documents/:id/versions', 'Gagal mengupload versi dokumen.');
+    return handleGaError(res, error, 'POST /ga/documents/:id/versions', 'Gagal mengupload versi dokumen.');
   }
 });
 
@@ -358,7 +358,7 @@ router.get('/:id/versions/:vid/file', async (req, res) => {
     );
     return res.sendFile(safe);
   } catch (error) {
-    return handleRouteError(res, error, 'GET /ga/documents/:id/versions/:vid/file', 'Gagal mengambil file.');
+    return handleGaError(res, error, 'GET /ga/documents/:id/versions/:vid/file', 'Gagal mengambil file.');
   }
 });
 

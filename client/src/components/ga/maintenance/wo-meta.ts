@@ -33,6 +33,9 @@ export const PRIORITY_TONE: Record<WoPriority, StatusTone> = {
 export const TYPE_LABELS: Record<WoType, string> = labelMap(['CORRECTIVE', 'PREVENTIVE'], 'workOrder.type');
 
 export const DUE_SOON_DAYS = 7;
+
+/** Opens one work order in Pemeliharaan. */
+export const workOrderPath = (id: string): string => `/ga/maintenance?wo=${encodeURIComponent(id)}`;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type Money = string | number | null | undefined;

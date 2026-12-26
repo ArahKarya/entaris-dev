@@ -22,16 +22,16 @@ const isPlainObject = (v: unknown): v is Args => !!v && typeof v === 'object' &&
 export const CLEARED_LABELS: Readonly<Record<string, string>> = {
   accountId: 'akun', acquisitionCost: 'nilai perolehan', acquisitionDate: 'tanggal perolehan', actualCost: 'biaya aktual', address: 'alamat',
   amount: 'nominal', assetId: 'aset EAM', bengkel: 'bengkel', biaya: 'biaya', cashFlowCategory: 'kategori arus kas', category: 'kategori', closingBalance: 'saldo akhir',
-  costAccountId: 'akun biaya', costCenterId: 'cost center', coverageValue: 'nilai pertanggungan', dayOfMonth: 'tanggal bulanan', defaultExpenseAccountId: 'akun biaya default',
+  costAccountId: 'akun biaya', costCenterId: 'cost center', coverageValue: 'nilai pertanggungan', deviasi: 'deviasi', dayOfMonth: 'tanggal bulanan', defaultExpenseAccountId: 'akun biaya default',
   description: 'keterangan', documentId: 'dokumen', driverName: 'nama supir', dueDate: 'jatuh tempo', effectiveDate: 'tanggal berlaku', email: 'email', endDate: 'tanggal akhir',
   estimatedCost: 'perkiraan biaya', expiryDate: 'tanggal kedaluwarsa', gaAssetId: 'aset EAM', idealRatePerHour: 'kapasitas ideal', installedOdometer: 'odometer pemasangan',
   insuranceClaimNo: 'nomor klaim asuransi', intervalDays: 'interval hari', intervalHours: 'interval jam', intervalKm: 'interval km', issuedBy: 'penerbit',
   issuedNumber: 'nomor dokumen', itemId: 'barang',
   kontak: 'kontak', location: 'lokasi', model: 'model', nomorMobil: 'nomor mobil', notes: 'catatan', odometer: 'odometer', openingBalance: 'saldo awal',
   paidAt: 'tanggal bayar', phone: 'telepon', picUserId: 'PIC', poNumber: 'nomor PO', policyNumber: 'nomor polis', premium: 'premi',
-  recipientName: 'nama penerima', reorderCycleDays: 'siklus order', reorderSnoozedUntil: 'jeda radar', reportGroup: 'kelompok laporan',
+  rangeTested: 'rentang uji', recipientName: 'nama penerima', reorderCycleDays: 'siklus order', reorderSnoozedUntil: 'jeda radar', reportGroup: 'kelompok laporan',
   salesOwnerId: 'PIC sales', serialNumber: 'nomor seri', size: 'ukuran', sourceNote: 'catatan sumber', statementDate: 'tanggal mutasi', statementDesc: 'keterangan mutasi', taxId: 'NPWP', terms: 'syarat pembayaran',
-  vendorName: 'nama vendor', warehouseId: 'gudang',
+  vendorName: 'nama vendor', warehouseId: 'gudang', workOrderId: 'work order',
 };
 
 /** Names agents tend to use for a param that is called something else. */

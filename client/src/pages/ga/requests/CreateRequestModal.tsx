@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/button';
 import { FormNumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field } from '@/components/shared';
+import { TaxDuplicateDialog } from '@/components/ga/vehicle/TaxDuplicateDialog';
+import { taxDuplicateMessage } from '@/components/ga/vehicle/tax-duplicate';
 import { useTranslation } from 'react-i18next';
 import {
   VEHICLE_SERVICE_TYPES,
@@ -66,8 +68,9 @@ export function CreateRequestModal({ mode, onClose }: { mode: Mode; onClose: () 
   }));
 
   const { key: idempotencyKey } = useIdempotencyKey();
+  const [duplicate, setDuplicate] = useState<string | null>(null);
   const mutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (confirmDuplicate: boolean) => {
       if (isService) {
         return api.post(`/ga/vehicle/assets/${assetId}/service-requests`, {
           jenisService,
@@ -83,6 +86,7 @@ export function CreateRequestModal({ mode, onClose }: { mode: Mode; onClose: () 
         dueDate,
         deskripsi: deskripsi || null,
         urgensi,
+        ...(confirmDuplicate ? { confirmDuplicate } : {}),
       }, { idempotencyKey });
     },
     onSuccess: () => {
@@ -91,7 +95,11 @@ export function CreateRequestModal({ mode, onClose }: { mode: Mode; onClose: () 
       queryClient.invalidateQueries({ queryKey: ['ga-tax-requests'] });
       onClose();
     },
-    onError: (err) => toast.error(apiErrorMessage(err, t('gaRequests.create.sendFailed'))),
+    onError: (err) => {
+      const repeated = taxDuplicateMessage(err);
+      if (repeated !== null) setDuplicate(repeated);
+      else toast.error(apiErrorMessage(err, t('gaRequests.create.sendFailed')));
+    },
   });
 
   const valid =
@@ -100,7 +108,7 @@ export function CreateRequestModal({ mode, onClose }: { mode: Mode; onClose: () 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid || mutation.isPending) return;
-    mutation.mutate();
+    mutation.mutate(false);
   };
 
   const TitleIcon = isService ? Wrench : ReceiptText;
@@ -250,6 +258,7 @@ export function CreateRequestModal({ mode, onClose }: { mode: Mode; onClose: () 
             </Button>
           </OverlayFooter>
         </form>
+        <TaxDuplicateDialog message={duplicate} onClose={() => setDuplicate(null)} onConfirm={() => mutation.mutate(true)} />
       </DialogContent>
     </Dialog>
   );

@@ -3,6 +3,7 @@
  * every request, so the lists are merged and filtered/paged in memory; KPIs count all requests.
  */
 import { useCallback, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { toast } from 'sonner';
@@ -25,6 +26,7 @@ import {
   listTableProps,
 } from '@/components/shared';
 import { compareNullable, includesText, pageRows, sortRows, type Comparators } from '@/components/ga/maintenance/local-list';
+import { workOrderPath } from '@/components/ga/maintenance/wo-meta';
 import { useTranslation } from 'react-i18next';
 import {
   REQUEST_FILTER_KEYS,
@@ -85,6 +87,7 @@ function toUnified(svc: ServiceRequestRow[] = [], tax: TaxRequestRow[] = [], lan
       : r.rejectedReason
         ? tr('gaRequests.followUp.rejected', { reason: r.rejectedReason })
         : null,
+    workOrder: r.workOrder ?? null,
   }));
   const taxRows: UnifiedRow[] = tax.map((r) => ({
     kind: 'TAX',
@@ -101,6 +104,7 @@ function toUnified(svc: ServiceRequestRow[] = [], tax: TaxRequestRow[] = [], lan
       : r.rejectedReason
         ? tr('gaRequests.followUp.rejected', { reason: r.rejectedReason })
         : null,
+    workOrder: null,
   }));
   return [...s, ...taxRows].sort(inboxOrder);
 }
@@ -126,6 +130,7 @@ export function RequestsTab({ canEdit, onCreate }: RequestsTabProps) {
     [t],
   );
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const list = useListState({ filters: REQUEST_FILTER_KEYS });
   const [density, setDensity] = useTableDensity();
   const [rejectTarget, setRejectTarget] = useState<UnifiedRow | null>(null);
@@ -177,9 +182,14 @@ export function RequestsTab({ canEdit, onCreate }: RequestsTabProps) {
   };
 
   const approve = useMutation({
-    mutationFn: (r: UnifiedRow) => api.patch(`${basePath(r)}/${r.id}/approve`),
-    onSuccess: (_res, r) => {
-      toast.success(r.kind === 'SERVICE' ? t('gaRequests.tab.approvedWo') : t('gaRequests.tab.approved'));
+    mutationFn: (r: UnifiedRow) => api.patch<{ workOrderId?: string; workOrderCode?: string }>(`${basePath(r)}/${r.id}/approve`),
+    onSuccess: ({ data }) => {
+      const { workOrderId, workOrderCode } = data;
+      if (workOrderId) {
+        toast.success(t('gaRequests.tab.approvedWo', { code: workOrderCode }), {
+          action: { label: t('gaRequests.tab.openWoShort'), onClick: () => navigate(workOrderPath(workOrderId)) },
+        });
+      } else toast.success(t('gaRequests.tab.approved'));
       refresh();
     },
     onError: (e) => toast.error(apiErrorMessage(e, t('gaRequests.tab.approveFailed'))),
@@ -205,6 +215,12 @@ export function RequestsTab({ canEdit, onCreate }: RequestsTabProps) {
   const approveRow = approve.mutate;
   const actionsFor = useCallback(
     (r: UnifiedRow) => [
+      {
+        label: t('gaRequests.tab.openWo', { code: r.workOrder?.code }),
+        icon: Wrench,
+        hidden: !r.workOrder,
+        onSelect: () => r.workOrder && navigate(workOrderPath(r.workOrder.id)),
+      },
       { label: t('gaRequests.tab.approve'), icon: Check, hidden: !canEdit || r.status !== 'SUBMITTED', onSelect: () => approveRow(r) },
       { label: t('gaRequests.tab.rejectEllipsis'), icon: X, hidden: !canEdit || r.status !== 'SUBMITTED', onSelect: () => setRejectTarget(r) },
       {
@@ -215,7 +231,7 @@ export function RequestsTab({ canEdit, onCreate }: RequestsTabProps) {
         onSelect: () => setCancelTarget(r),
       },
     ],
-    [canEdit, approveRow, t],
+    [canEdit, approveRow, navigate, t],
   );
 
   const columns = useMemo<ColumnDef<UnifiedRow>[]>(
@@ -294,7 +310,11 @@ export function RequestsTab({ canEdit, onCreate }: RequestsTabProps) {
         id: 'tindakLanjut',
         header: t('gaRequests.tab.followUp'),
         meta: { hideBelow: 'xl', cellClassName: 'max-w-52' },
-        cell: ({ row }) => (
+        cell: ({ row }) => row.original.workOrder ? (
+          <Link to={workOrderPath(row.original.workOrder.id)} className="block truncate font-medium text-primary hover:underline">
+            {row.original.tindakLanjut}
+          </Link>
+        ) : (
           <span className="block truncate text-muted-foreground" title={row.original.tindakLanjut ?? ''}>
             {row.original.tindakLanjut ?? '—'}
           </span>

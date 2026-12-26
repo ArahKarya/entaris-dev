@@ -24,16 +24,18 @@ import {
   parseFleetFilters,
   parseFleetSort,
   sortFleetRows,
+  INSPECTION_SOON_DAYS,
 } from '../../services/gaFleetList';
 import { dueBoundaries } from '../../services/projectGuaranteeList';
-import { bumpVehicleOdometer } from '../../services/gaVehicleOdometer';
+import { bumpVehicleOdometer, odometerChangeReply, removeVehicleOdometerReading } from '../../services/gaVehicleOdometer';
+import { assertTaxNotRepeated } from '../../services/gaVehicleTaxDuplicate';
 import { effectiveTaxCost } from '../../services/gaVehicleTaxCost';
 import { deleteServiceLogInTx, updateServiceLogInTx } from '../../services/gaVehicleServiceLogEdit';
 import { deleteVehicleTaxInTx, updateVehicleTaxInTx } from '../../services/gaVehicleTaxEdit';
 import { approveServiceRequestInTx, cancelServiceRequestInTx, rejectServiceRequestInTx } from '../../services/gaVehicleServiceRequest';
 import { approveTaxRequestInTx, cancelTaxRequestInTx, rejectTaxRequestInTx } from '../../services/gaVehicleTaxRequest';
 import { parseListPaging } from '../../utils/listQuery';
-import { validateBody } from '../../utils/validate';
+import { handleGaError, validateGaBody } from './inputMessages';
 import { handleRouteError } from '../../utils/errors';
 
 const router = Router();
@@ -126,6 +128,7 @@ const VehicleTaxSchema = z.object({
   status: z.enum(VEHICLE_TAX_STATUSES).default('ACTIVE'),
   documentId: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
+  confirmDuplicate: z.boolean().optional(),
 });
 
 // The update schemas have no status default (partial() keeps it): an edit that does not send a status
@@ -142,6 +145,7 @@ const VehicleTaxRequestSchema = z.object({
   dueDate: z.string().min(1, 'Jatuh tempo wajib diisi.'),
   deskripsi: z.string().max(1000).optional().nullable(),
   urgensi: z.enum(WORK_ORDER_PRIORITIES).default('MEDIUM'),
+  confirmDuplicate: z.boolean().optional(),
 });
 
 const VehicleInsuranceSchema = z.object({
@@ -255,6 +259,14 @@ const VEHICLE_INSPECTION_CHECKPOINTS = [
   'ac', 'aki', 'radiator', 'kelengkapan_p3k_apar',
 ] as const;
 
+const INSPECTION_POINTS: ReadonlySet<string> = new Set(VEHICLE_INSPECTION_CATEGORIES.flatMap((c) => c.items.map((i) => i.key)));
+
+/** How many points of an inspection were checked (14.70); an old checklist has other points, so no total. */
+function inspectionProgress(checklist: Prisma.JsonValue): { checkedPoints: number; totalPoints: number | null } {
+  const keys = Object.keys(checklist && typeof checklist === 'object' ? checklist : {});
+  return { checkedPoints: keys.length, totalPoints: keys.every((k) => INSPECTION_POINTS.has(k)) ? INSPECTION_POINTS.size : null };
+}
+
 const VEHICLE_FUEL_LEVELS = ['KOSONG', 'SEPEREMPAT', 'SETENGAH', 'TIGA_PEREMPAT', 'PENUH'] as const;
 
 /** Interval default jadwal inspeksi berikutnya (hari). */
@@ -331,7 +343,7 @@ router.get('/assets/:id', async (req, res) => {
 });
 
 router.put('/assets/:id', async (req, res) => {
-  const input = validateBody(VehicleDataSchema, req.body, res);
+  const input = validateGaBody(VehicleDataSchema, req.body, res);
   if (!input) return;
 
   const assetId = String(req.params.id);
@@ -359,7 +371,7 @@ router.put('/assets/:id', async (req, res) => {
     });
     return res.json(result);
   } catch (error) {
-    return handleRouteError(res, error, 'PUT /ga/vehicle/assets/:id', 'Gagal simpan data kendaraan.');
+    return handleGaError(res, error, 'PUT /ga/vehicle/assets/:id', 'Gagal simpan data kendaraan.');
   }
 });
 
@@ -384,7 +396,7 @@ router.get('/assets/:id/services', async (req, res) => {
 });
 
 router.post('/assets/:id/services', async (req: AuthRequest, res) => {
-  const input = validateBody(VehicleServiceLogSchema, req.body, res);
+  const input = validateGaBody(VehicleServiceLogSchema, req.body, res);
   if (!input) return;
 
   const assetId = String(req.params.id);
@@ -441,7 +453,7 @@ router.post('/assets/:id/services', async (req: AuthRequest, res) => {
 
 // POST /ga/vehicle/assets/:id/services/:sid/journal — posting menyusul untuk log yang belum berjurnal
 router.post('/assets/:id/services/:sid/journal', async (req: AuthRequest, res) => {
-  const body = validateBody(VehicleServiceJournalSchema, req.body ?? {}, res);
+  const body = validateGaBody(VehicleServiceJournalSchema, req.body ?? {}, res);
   if (!body) return;
   try {
     await assertCanPostVehicleJournal(req.user?.role);
@@ -473,14 +485,14 @@ router.delete('/assets/:id/services/:sid/journal', async (req: AuthRequest, res)
 });
 
 router.patch('/assets/:id/services/:sid', async (req, res) => {
-  const input = validateBody(VehicleServiceLogSchema.partial(), req.body, res);
+  const input = validateGaBody(VehicleServiceLogSchema.partial(), req.body, res);
   if (!input) return;
 
   try {
-    const updated = await prisma.$transaction(
+    const { log, odometer } = await prisma.$transaction(
       (tx) => updateServiceLogInTx(tx, String(req.params.sid), input), { timeout: 20000 },
     );
-    return res.json(updated);
+    return res.json({ ...log, ...odometerChangeReply(odometer) });
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/services/:sid', 'Gagal update service log.');
   }
@@ -488,8 +500,8 @@ router.patch('/assets/:id/services/:sid', async (req, res) => {
 
 router.delete('/assets/:id/services/:sid', async (req, res) => {
   try {
-    await prisma.$transaction((tx) => deleteServiceLogInTx(tx, String(req.params.sid)), { timeout: 20000 });
-    return res.status(204).end();
+    const odometer = await prisma.$transaction((tx) => deleteServiceLogInTx(tx, String(req.params.sid)), { timeout: 20000 });
+    return res.json(odometerChangeReply(odometer));
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/vehicle/assets/:id/services/:sid', 'Gagal hapus service log.');
   }
@@ -499,7 +511,7 @@ router.delete('/assets/:id/services/:sid', async (req, res) => {
 
 // Submit pengajuan
 router.post('/assets/:id/service-requests', async (req: AuthRequest, res) => {
-  const input = validateBody(VehicleServiceRequestSchema, req.body, res);
+  const input = validateGaBody(VehicleServiceRequestSchema, req.body, res);
   if (!input) return;
 
   const assetId = String(req.params.id);
@@ -580,7 +592,7 @@ router.patch('/service-requests/:id/approve', humanOnlyWhen('putusan_oleh_orang'
 });
 
 router.patch('/service-requests/:id/reject', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
-  const input = validateBody(RejectServiceRequestSchema, req.body, res);
+  const input = validateGaBody(RejectServiceRequestSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -608,7 +620,7 @@ router.patch('/service-requests/:id/cancel', async (req: AuthRequest, res) => {
 // Driver assignment: stored in the generic GaAsset.picUserId, exposed here because the driver is a vehicle concept.
 
 router.patch('/assets/:id/driver', async (req: AuthRequest, res) => {
-  const input = validateBody(DriverAssignSchema, req.body, res);
+  const input = validateGaBody(DriverAssignSchema, req.body, res);
   if (!input) return;
 
   const assetId = String(req.params.id);
@@ -645,22 +657,26 @@ router.get('/assets/:id/taxes', async (req, res) => {
 });
 
 router.post('/assets/:id/taxes', async (req: AuthRequest, res) => {
-  const input = validateBody(VehicleTaxSchema, req.body, res);
+  const input = validateGaBody(VehicleTaxSchema, req.body, res);
   if (!input) return;
   try {
-    const created = await prisma.gaVehicleTax.create({
-      data: {
-        assetId: String(req.params.id),
-        type: input.type,
-        periodYear: input.periodYear,
-        amount: input.amount != null ? new Prisma.Decimal(input.amount) : null,
-        paidAt: input.paidAt ? new Date(input.paidAt) : null,
-        dueDate: new Date(input.dueDate),
-        status: input.status,
-        documentId: input.documentId ?? null,
-        notes: input.notes ?? null,
-        createdById: req.user!.userId,
-      },
+    const assetId = String(req.params.id);
+    const created = await prisma.$transaction(async (tx) => {
+      await assertTaxNotRepeated(tx, { assetId, type: input.type, periodYear: input.periodYear, confirmed: input.confirmDuplicate });
+      return tx.gaVehicleTax.create({
+        data: {
+          assetId,
+          type: input.type,
+          periodYear: input.periodYear,
+          amount: input.amount != null ? new Prisma.Decimal(input.amount) : null,
+          paidAt: input.paidAt ? new Date(input.paidAt) : null,
+          dueDate: new Date(input.dueDate),
+          status: input.status,
+          documentId: input.documentId ?? null,
+          notes: input.notes ?? null,
+          createdById: req.user!.userId,
+        },
+      });
     });
     return res.status(201).json(created);
   } catch (error) {
@@ -669,7 +685,7 @@ router.post('/assets/:id/taxes', async (req: AuthRequest, res) => {
 });
 
 router.patch('/assets/:id/taxes/:tid', async (req, res) => {
-  const input = validateBody(VehicleTaxUpdateSchema, req.body, res);
+  const input = validateGaBody(VehicleTaxUpdateSchema, req.body, res);
   if (!input) return;
   try {
     const updated = await prisma.$transaction(
@@ -696,22 +712,26 @@ router.delete('/assets/:id/taxes/:tid', async (req, res) => {
 // Approve => otomatis membuat record GaVehicleTax status IN_PROCESS.
 
 router.post('/assets/:id/tax-requests', async (req: AuthRequest, res) => {
-  const input = validateBody(VehicleTaxRequestSchema, req.body, res);
+  const input = validateGaBody(VehicleTaxRequestSchema, req.body, res);
   if (!input) return;
 
   try {
-    const created = await prisma.gaVehicleTaxRequest.create({
-      data: {
-        assetId: String(req.params.id),
-        requestedById: req.user!.userId,
-        type: input.type,
-        periodYear: input.periodYear,
-        estimatedAmount: input.estimatedAmount ?? null,
-        dueDate: new Date(input.dueDate),
-        deskripsi: input.deskripsi ?? null,
-        urgensi: input.urgensi,
-        status: 'SUBMITTED',
-      },
+    const assetId = String(req.params.id);
+    const created = await prisma.$transaction(async (tx) => {
+      await assertTaxNotRepeated(tx, { assetId, type: input.type, periodYear: input.periodYear, confirmed: input.confirmDuplicate });
+      return tx.gaVehicleTaxRequest.create({
+        data: {
+          assetId,
+          requestedById: req.user!.userId,
+          type: input.type,
+          periodYear: input.periodYear,
+          estimatedAmount: input.estimatedAmount ?? null,
+          dueDate: new Date(input.dueDate),
+          deskripsi: input.deskripsi ?? null,
+          urgensi: input.urgensi,
+          status: 'SUBMITTED',
+        },
+      });
     });
     return res.status(201).json({ id: created.id, status: created.status });
   } catch (error) {
@@ -773,7 +793,7 @@ router.patch('/tax-requests/:id/approve', humanOnlyWhen('putusan_oleh_orang'), a
 });
 
 router.patch('/tax-requests/:id/reject', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
-  const input = validateBody(RejectServiceRequestSchema, req.body, res);
+  const input = validateGaBody(RejectServiceRequestSchema, req.body, res);
   if (!input) return;
 
   try {
@@ -813,7 +833,7 @@ router.get('/assets/:id/insurances', async (req, res) => {
 });
 
 router.post('/assets/:id/insurances', async (req: AuthRequest, res) => {
-  const input = validateBody(VehicleInsuranceSchema, req.body, res);
+  const input = validateGaBody(VehicleInsuranceSchema, req.body, res);
   if (!input) return;
   try {
     const created = await prisma.gaVehicleInsurance.create({
@@ -839,7 +859,7 @@ router.post('/assets/:id/insurances', async (req: AuthRequest, res) => {
 });
 
 router.patch('/assets/:id/insurances/:iid', async (req, res) => {
-  const input = validateBody(VehicleInsuranceUpdateSchema, req.body, res);
+  const input = validateGaBody(VehicleInsuranceUpdateSchema, req.body, res);
   if (!input) return;
   try {
     const data: Prisma.GaVehicleInsuranceUpdateInput = {};
@@ -885,7 +905,7 @@ router.get('/assets/:id/fuel-logs', async (req, res) => {
 });
 
 router.post('/assets/:id/fuel-logs', async (req: AuthRequest, res) => {
-  const input = validateBody(VehicleFuelLogSchema, req.body, res);
+  const input = validateGaBody(VehicleFuelLogSchema, req.body, res);
   if (!input) return;
   const assetId = String(req.params.id);
   try {
@@ -914,8 +934,11 @@ router.post('/assets/:id/fuel-logs', async (req: AuthRequest, res) => {
 
 router.delete('/assets/:id/fuel-logs/:fid', async (req, res) => {
   try {
-    await prisma.gaVehicleFuelLog.delete({ where: { id: String(req.params.fid) } });
-    return res.status(204).end();
+    const odometer = await prisma.$transaction(async (tx) => {
+      const log = await tx.gaVehicleFuelLog.delete({ where: { id: String(req.params.fid) } });
+      return removeVehicleOdometerReading(tx, log.assetId, log.odometer);
+    });
+    return res.json(odometerChangeReply(odometer));
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/vehicle/assets/:id/fuel-logs/:fid', 'Gagal hapus log BBM.');
   }
@@ -946,7 +969,7 @@ router.get('/assets/:id/inspections', async (req, res) => {
 });
 
 router.post('/assets/:id/inspections', async (req: AuthRequest, res) => {
-  const input = validateBody(VehicleInspectionSchema, req.body, res);
+  const input = validateGaBody(VehicleInspectionSchema, req.body, res);
   if (!input) return;
   try {
     const tanggal = new Date(input.tanggal);
@@ -995,8 +1018,11 @@ router.delete('/assets/:id/inspections/:iid', async (req, res) => {
     await Promise.all(
       photos.map((p) => fs.unlink(path.join(UPLOADS_DIR, p.filePath)).catch(() => undefined)),
     );
-    await prisma.gaVehicleInspection.delete({ where: { id: String(req.params.iid) } });
-    return res.status(204).end();
+    const odometer = await prisma.$transaction(async (tx) => {
+      const inspection = await tx.gaVehicleInspection.delete({ where: { id: String(req.params.iid) } });
+      return removeVehicleOdometerReading(tx, inspection.assetId, inspection.odometer);
+    });
+    return res.json(odometerChangeReply(odometer));
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/vehicle/assets/:id/inspections/:iid', 'Gagal hapus data inspeksi.');
   }
@@ -1097,7 +1123,7 @@ router.get('/assets/:id/incidents', async (req, res) => {
 });
 
 router.post('/assets/:id/incidents', async (req: AuthRequest, res) => {
-  const input = validateBody(VehicleIncidentSchema, req.body, res);
+  const input = validateGaBody(VehicleIncidentSchema, req.body, res);
   if (!input) return;
   try {
     const created = await prisma.gaVehicleIncident.create({
@@ -1122,7 +1148,7 @@ router.post('/assets/:id/incidents', async (req: AuthRequest, res) => {
 });
 
 router.patch('/assets/:id/incidents/:iid', async (req, res) => {
-  const input = validateBody(VehicleIncidentUpdateSchema, req.body, res);
+  const input = validateGaBody(VehicleIncidentUpdateSchema, req.body, res);
   if (!input) return;
   try {
     const data: Prisma.GaVehicleIncidentUpdateInput = {};
@@ -1167,7 +1193,7 @@ router.get('/assets/:id/tires', async (req, res) => {
 });
 
 router.post('/assets/:id/tires', async (req: AuthRequest, res) => {
-  const input = validateBody(VehicleTireSchema, req.body, res);
+  const input = validateGaBody(VehicleTireSchema, req.body, res);
   if (!input) return;
   const assetId = String(req.params.id);
   try {
@@ -1205,7 +1231,7 @@ router.post('/assets/:id/tires', async (req: AuthRequest, res) => {
 });
 
 router.patch('/assets/:id/tires/:tid', async (req, res) => {
-  const input = validateBody(VehicleTireUpdateSchema, req.body, res);
+  const input = validateGaBody(VehicleTireUpdateSchema, req.body, res);
   if (!input) return;
   const assetId = String(req.params.id);
   const tireId = String(req.params.tid);
@@ -1272,7 +1298,7 @@ router.get('/assets/:id/oil-logs', async (req, res) => {
 });
 
 router.post('/assets/:id/oil-logs', async (req: AuthRequest, res) => {
-  const input = validateBody(VehicleOilLogSchema, req.body, res);
+  const input = validateGaBody(VehicleOilLogSchema, req.body, res);
   if (!input) return;
   const assetId = String(req.params.id);
   try {
@@ -1299,8 +1325,11 @@ router.post('/assets/:id/oil-logs', async (req: AuthRequest, res) => {
 
 router.delete('/assets/:id/oil-logs/:oid', async (req, res) => {
   try {
-    await prisma.gaVehicleOilLog.delete({ where: { id: String(req.params.oid) } });
-    return res.status(204).end();
+    const odometer = await prisma.$transaction(async (tx) => {
+      const log = await tx.gaVehicleOilLog.delete({ where: { id: String(req.params.oid) } });
+      return removeVehicleOdometerReading(tx, log.assetId, log.odometer);
+    });
+    return res.json(odometerChangeReply(odometer));
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/vehicle/assets/:id/oil-logs/:oid', 'Gagal hapus log oli.');
   }
@@ -1395,6 +1424,7 @@ router.get('/fleet-summary', async (req: AuthRequest, res) => {
         : {};
     const now = new Date();
     const soon = new Date(now.getTime() + 30 * 24 * 3600 * 1000); // 30 hari ke depan
+    const inspectionSoon = new Date(now.getTime() + INSPECTION_SOON_DAYS * 24 * 3600 * 1000);
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
 
     const [totalVehicles, taxExpiringSoon, taxExpired, insuranceExpiringSoon, insuranceExpired,
@@ -1427,7 +1457,7 @@ router.get('/fleet-summary', async (req: AuthRequest, res) => {
     let inspectionDueSoon = 0;
     for (const due of latestPerAsset.values()) {
       if (due < now) inspectionOverdue += 1;
-      else if (due <= soon) inspectionDueSoon += 1;
+      else if (due <= inspectionSoon) inspectionDueSoon += 1;
     }
 
     return res.json({
@@ -1560,7 +1590,7 @@ router.get('/assets/:id/report', async (req: AuthRequest, res) => {
       prisma.gaVehicleInspection.findFirst({
         where: { assetId },
         orderBy: { tanggal: 'desc' },
-        select: { tanggal: true, overallResult: true, odometer: true, notes: true },
+        select: { tanggal: true, overallResult: true, odometer: true, notes: true, checklist: true },
       }),
       prisma.gaVehicleTire.findMany({
         where: { assetId, status: 'ACTIVE' },
@@ -1704,6 +1734,7 @@ router.get('/assets/:id/report', async (req: AuthRequest, res) => {
               overallResult: lastInspection.overallResult,
               odometer: lastInspection.odometer,
               notes: lastInspection.notes,
+              ...inspectionProgress(lastInspection.checklist),
             }
           : null,
         activeTires: activeTires.map((t) => ({
