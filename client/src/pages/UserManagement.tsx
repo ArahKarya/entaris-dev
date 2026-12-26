@@ -225,7 +225,7 @@ export const UserManagement = () => {
         id: 'fullName',
         header: t('users.columns.name'),
         enableSorting: true,
-        meta: { cellClassName: 'min-w-0 max-w-72' },
+        meta: { phoneFill: true, cellClassName: 'sm:max-w-72' },
         cell: ({ row }) => {
           const u = row.original;
           return (

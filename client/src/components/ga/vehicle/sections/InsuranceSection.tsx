@@ -45,7 +45,7 @@ export function InsuranceSection({ assetId, canEdit }: VehicleContext) {
       {
         id: 'provider',
         header: t('vehicleSections.insurance.policy'),
-        meta: { cellClassName: 'min-w-40' },
+        meta: { phoneFill: true, cellClassName: 'sm:min-w-40' },
         cell: ({ row }) => {
           const i = row.original;
           return (

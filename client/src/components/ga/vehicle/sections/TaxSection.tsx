@@ -138,6 +138,7 @@ export function TaxSection({ assetId, canEdit, canApprove }: VehicleContext) {
       {
         id: 'type',
         header: t('vehicleSections.tax.type'),
+        meta: { phoneFill: true },
         cell: ({ row }) => (
           <div>
             <p className="font-medium text-foreground">{TAX_TYPE_LABELS[row.original.type] ?? row.original.type}</p>

@@ -42,7 +42,7 @@ export function DocumentsSection({ assetId }: VehicleContext) {
       {
         id: 'title',
         header: t('vehicleSections.documents.document'),
-        meta: { cellClassName: 'min-w-48' },
+        meta: { phoneFill: true, cellClassName: 'sm:min-w-48' },
         cell: ({ row }) => (
           <div className="min-w-0">
             <p className="font-medium text-foreground">{row.original.title}</p>

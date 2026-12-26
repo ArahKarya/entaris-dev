@@ -88,7 +88,7 @@ export function GaMovementsTab({ onCreate }: GaMovementsTabProps) {
       {
         id: 'item',
         header: t('gaInventory.movements.item'),
-        meta: { cellClassName: 'min-w-36 max-w-72' },
+        meta: { phoneFill: true, cellClassName: 'sm:min-w-36 sm:max-w-72' },
         cell: ({ row }) => {
           const m = row.original;
           return (
