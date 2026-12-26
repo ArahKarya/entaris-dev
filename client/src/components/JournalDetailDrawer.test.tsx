@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }));
+const { get, user } = vi.hoisted(() => ({ get: vi.fn(), user: { sales: true } }));
 vi.mock('../lib/api', () => ({ default: { get } }));
+vi.mock('@/lib/routeAccess', () => ({ canOpen: (href: string) => user.sales || !href.startsWith('/sales') }));
 
 import JournalDetailDrawer from './JournalDetailDrawer';
 
@@ -50,6 +52,31 @@ describe('JournalDetailDrawer', () => {
       expect(screen.getByText('Diposting')).toBeInTheDocument();
     },
   );
+
+  it('48: links to the document it was posted for, and closes on the way there', async () => {
+    user.sales = true;
+    get.mockImplementation(async (url?: string) => ({
+      data: String(url).startsWith('/attachments') ? [] : { ...journal(null), sourceDocument: { type: 'SalesInvoice', id: 'si-1', number: 'INV-209901-0007' } },
+    }));
+    const onClose = vi.fn();
+    const drawer = (
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter><JournalDetailDrawer journalEntryId="je-1" onClose={onClose} /></MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { unmount } = render(drawer);
+    const link = await screen.findByRole('link', { name: 'INV-209901-0007' });
+    expect(link).toHaveAttribute('href', '/sales?q=INV-209901-0007');
+    expect(link.parentElement).toHaveTextContent('Dokumen asal: INV-209901-0007');
+    fireEvent.click(link);
+    expect(onClose).toHaveBeenCalled();
+    unmount();
+
+    user.sales = false;
+    render(drawer);
+    expect(await screen.findByText('INV-209901-0007')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'INV-209901-0007' })).toBeNull();
+  });
 
   it('names its attachments', async () => {
     renderDrawer(journal(null), [{ id: 'f-1', fileName: 'nota bensin.jpg', mimeType: 'image/webp', fileSize: 2048 }]);

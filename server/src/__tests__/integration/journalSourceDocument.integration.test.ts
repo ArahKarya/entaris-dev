@@ -18,6 +18,7 @@ import type { Tx } from '../helpers/routeHarness';
 import { createAsset, createAssetAccounts } from '../helpers/registerFixture';
 import { createReportWorld } from '../helpers/reportFixture';
 import { sourceKeys } from '../../services/ledger/journalSource';
+import { journalSourceLink } from '../../services/ledger/journalSourceLink';
 import { findJournalSourceDocuments, type JournalSourceDocument } from '../../services/repair/journalSourceDocument';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -343,6 +344,32 @@ d('findJournalSourceDocuments (PR-11.L0)', () => {
       expect(await one(tx, await w.journal({ sourceType: null }))).toEqual(UNKNOWN);
       expect(await findJournalSourceDocuments(tx, [])).toEqual(new Map());
       expect(await findJournalSourceDocuments(tx, ['no-such-journal'])).toEqual(new Map());
+    });
+  });
+});
+
+d('journalSourceLink (finding 48)', () => {
+  it('names the document a reader can open, the invoice for a small balance write-off', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx);
+      const si = await w.salesInvoice();
+      const invoiceJournal = await w.journal({ entryNumber: `JV-COGS-${si.invoiceNumber}` });
+      expect(await journalSourceLink(tx, invoiceJournal)).toEqual({ type: 'SalesInvoice', id: si.id, number: si.invoiceNumber });
+
+      const je = await w.journal();
+      await tx.arAdjustment.create({
+        data: { ...w.own, adjustmentNumber: w.number('ARJ'), salesInvoiceId: si.id, partyId: w.customer.id, amount: 1, accountId: w.accounts.expense.id, journalEntryId: je, createdBy: w.userId },
+      });
+      expect(await journalSourceLink(tx, je)).toEqual({ type: 'SalesInvoice', id: si.id, number: si.invoiceNumber });
+    });
+  });
+
+  it('names nothing for a manual journal, one that cannot be told and a document that is gone', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx);
+      expect(await journalSourceLink(tx, await w.journal({ sourceType: 'MANUAL' }))).toBeNull();
+      expect(await journalSourceLink(tx, await w.journal({ sourceType: null }))).toBeNull();
+      expect(await journalSourceLink(tx, await w.journal({ sourceKey: sourceKeys.guarantee('gone') }))).toBeNull();
     });
   });
 });

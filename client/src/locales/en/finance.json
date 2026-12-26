@@ -1138,6 +1138,7 @@
     "notFound": "Journal not found.",
     "date": "Date",
     "createdBy": "Created by",
+    "sourceDocument": "Source document:",
     "lines": "Account lines",
     "linesTable": "Journal account lines",
     "columns": {

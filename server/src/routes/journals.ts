@@ -19,6 +19,7 @@ import {
 } from '../services/journalCancelGuard';
 import { assertCashBookAdvanceCancellable } from '../services/cashBookEmployee';
 import { assertOpeningsCovered, lockLoweredAdvances } from '../services/employeeAdvanceCover';
+import { journalSourceLink } from '../services/ledger/journalSourceLink';
 import { isMenuCancellableSource } from '../services/ledger/journalSource';
 import {
   DEPOSIT_REFUND_MENU_MESSAGE,
@@ -122,7 +123,7 @@ router.get('/:id', async (req: AuthRequest, res) => {
       },
     });
     if (!entry) return res.status(404).json({ error: 'Jurnal tidak ditemukan.' });
-    return res.json(entry);
+    return res.json({ ...entry, sourceDocument: await journalSourceLink(prisma, id) });
   } catch (error) {
     logger.error({ error }, 'GET /journals/:id error');
     return res.status(500).json({ error: 'Gagal mengambil data jurnal.' });

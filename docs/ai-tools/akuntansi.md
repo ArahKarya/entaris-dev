@@ -2175,7 +2175,7 @@ Lewat AIRA, tool tulis di toolset ini menunggu persetujuan manusia di level Stan
 }
 ```
 
-**Isi hasil:** Jurnal lengkap (entryNumber, date, narration, status, items[], reversedBy { id, entryNumber } atau null: jurnal pembalik; jurnal Submitted yang dibalik bernilai nol bersama pembaliknya).
+**Isi hasil:** Jurnal lengkap (entryNumber, date, narration, status, items[], reversedBy { id, entryNumber } atau null: jurnal pembalik; jurnal Submitted yang dibalik bernilai nol bersama pembaliknya; sourceDocument { type, id, number } atau null: dokumen asal jurnal).
 
 **Tool terkait:** [`je_list`](#je_list), [`je_cancel`](#je_cancel)
 

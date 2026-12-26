@@ -1138,6 +1138,7 @@
     "notFound": "Jurnal tidak ditemukan.",
     "date": "Tanggal",
     "createdBy": "Dibuat oleh",
+    "sourceDocument": "Dokumen asal:",
     "lines": "Detail Akun",
     "linesTable": "Detail akun jurnal",
     "columns": {

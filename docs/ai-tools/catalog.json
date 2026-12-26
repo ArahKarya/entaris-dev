@@ -23099,7 +23099,7 @@
       "output": {
         "journal": "object"
       },
-      "outputSummary": "Jurnal lengkap (entryNumber, date, narration, status, items[], reversedBy { id, entryNumber } atau null: jurnal pembalik; jurnal Submitted yang dibalik bernilai nol bersama pembaliknya).",
+      "outputSummary": "Jurnal lengkap (entryNumber, date, narration, status, items[], reversedBy { id, entryNumber } atau null: jurnal pembalik; jurnal Submitted yang dibalik bernilai nol bersama pembaliknya; sourceDocument { type, id, number } atau null: dokumen asal jurnal).",
       "handler": "GET /api/journals/:id",
       "permAction": "view",
       "enabled": true,
@@ -23109,7 +23109,7 @@
         "je_list",
         "je_cancel"
       ],
-      "doc": "### je_get\n\n**Ringkasan:** Detail satu jurnal beserta baris debit/kredit per akun, pihak, dan status.\n\n- **Risk:** `read`, dijalankan langsung\n- **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)\n- **Handler:** `GET /api/journals/:id` (src/routes/journals.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID dokumen/rekaman (UUID). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"je_get\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<Jurnal lengkap (entryNumber, date, narration, status, items[], reversedBy { id, entryNumbe>\"\n}\n```\n\n**Isi hasil:** Jurnal lengkap (entryNumber, date, narration, status, items[], reversedBy { id, entryNumber } atau null: jurnal pembalik; jurnal Submitted yang dibalik bernilai nol bersama pembaliknya).\n\n**Tool terkait:** [`je_list`](#je_list), [`je_cancel`](#je_cancel)\n",
+      "doc": "### je_get\n\n**Ringkasan:** Detail satu jurnal beserta baris debit/kredit per akun, pihak, dan status.\n\n- **Risk:** `read`, dijalankan langsung\n- **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)\n- **Handler:** `GET /api/journals/:id` (src/routes/journals.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID dokumen/rekaman (UUID). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"je_get\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<Jurnal lengkap (entryNumber, date, narration, status, items[], reversedBy { id, entryNumbe>\"\n}\n```\n\n**Isi hasil:** Jurnal lengkap (entryNumber, date, narration, status, items[], reversedBy { id, entryNumber } atau null: jurnal pembalik; jurnal Submitted yang dibalik bernilai nol bersama pembaliknya; sourceDocument { type, id, number } atau null: dokumen asal jurnal).\n\n**Tool terkait:** [`je_list`](#je_list), [`je_cancel`](#je_cancel)\n",
       "example": {
         "tool": "je_get",
         "args": {

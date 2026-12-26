@@ -1,9 +1,11 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { FileText, Calendar, User, Paperclip, Image as ImageIcon, Download } from 'lucide-react';
 import api from '../lib/api';
 import { formatRupiah, formatDate } from '@/lib/format';
+import { openableDocumentLink, type DocumentRef } from '@/lib/documentLink';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -72,6 +74,7 @@ const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
                   <FileText className="size-4 text-primary" aria-hidden /> {t(`journalDetailDrawer.source.${sourceKey(journal.sourceType)}`)}
                 </h3>
                 <p className="text-sm leading-relaxed text-muted-foreground">{journal.narration || '—'}</p>
+                {journal.sourceDocument && <SourceDocument source={journal.sourceDocument} onOpen={onClose} />}
               </section>
 
               <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -154,6 +157,22 @@ const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
     </Sheet>
   );
 };
+
+/** The document the journal was posted for; a link for a user who may open its page. */
+function SourceDocument({ source, onOpen }: { source: DocumentRef; onOpen: () => void }) {
+  const { t } = useTranslation('finance');
+  const href = openableDocumentLink(source);
+  return (
+    <p className="mt-2 text-sm text-muted-foreground">
+      {t('journalDetailDrawer.sourceDocument')}{' '}
+      {href ? (
+        <Link to={href} onClick={onOpen} className="font-medium text-primary hover:underline">{source.number}</Link>
+      ) : (
+        <span className="font-medium text-foreground">{source.number}</span>
+      )}
+    </p>
+  );
+}
 
 function InfoItem({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return (
