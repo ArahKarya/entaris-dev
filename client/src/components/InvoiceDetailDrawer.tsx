@@ -18,6 +18,9 @@ import { renderPdfBlob } from '../lib/pdf/renderPdf';
 import type { AttachmentRef } from '../lib/pdf/mergePdfWithAttachments';
 import { computeDeductions } from '../lib/invoiceDeductions';
 import { NO_INVOICE_TAX, type InvoiceTaxSummary } from '../lib/invoiceTax';
+import { isBefore, unusualDates } from '@/lib/unusual-dates';
+import { isDayTerm, termForDueDate } from '@/lib/payment-terms';
+import { useSaveQuestions } from '@/hooks/useSaveQuestions';
 import { usePendingApproval } from '@/hooks/usePendingApproval';
 import { PendingApprovalBadge, PendingApprovalNotice } from './approvals/PendingApprovalNotice';
 import ApplyDepositModal from './ApplyDepositModal';
@@ -65,6 +68,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const { t } = useTranslation('sales');
   const company = useCompanyPDF();
   const queryClient = useQueryClient();
+  const questions = useSaveQuestions();
   const isSales = type === 'sales';
   const [isApplyDepositOpen, setIsApplyDepositOpen] = useState(false);
   const [isApplyCustomerDepositOpen, setIsApplyCustomerDepositOpen] = useState(false);
@@ -308,6 +312,20 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   };
   const editChanged = editNotes !== savedNotes || editDueDate !== savedDueDate || editTerms !== savedTerms;
 
+  const invoiceDay = String(invoice?.date ?? '').slice(0, 10);
+  // Only a changed due date is checked, as on the server: an old wrong one does not stop another edit.
+  const dueChanged = editDueDate !== savedDueDate;
+  const dueBeforeInvoice = dueChanged && isBefore(editDueDate, invoiceDay);
+  /** A term in days follows the due date, so the Invoice never prints another term than it has. */
+  const changeDueDate = (date: string) => {
+    setEditDueDate(date);
+    const term = isDayTerm(editTerms) ? termForDueDate(invoiceDay, date) : null;
+    if (term) setEditTerms(term);
+  };
+
+  const askAndSaveEdit = () =>
+    questions.ask(dueChanged ? unusualDates([{ label: t('invoiceInfoGrid.dueDate'), value: editDueDate, kind: 'due', from: invoiceDay }]) : [], saveEdit);
+
   const saveEdit = () => {
     editMutation.mutate({
       notes: editNotes,
@@ -425,7 +443,8 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   isEditing={isEditing}
                   editDueDate={editDueDate}
                   editTerms={editTerms}
-                  onEditDueDate={setEditDueDate}
+                  onEditDueDate={changeDueDate}
+                  dueDateError={dueBeforeInvoice ? t('salesInvoiceModal.dueBeforeInvoice') : undefined}
                   onEditTerms={setEditTerms}
                 />
 
@@ -554,7 +573,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                         <Button variant="ghost" className={footBtn} onClick={() => discardChangesThen(editChanged, () => setIsEditing(false))} disabled={editMutation.isPending}>
                           {t('invoiceDetailDrawer.cancel')}
                         </Button>
-                        <Button className={footBtn} onClick={withValidDates(saveEdit)} loading={editMutation.isPending}>
+                        <Button className={footBtn} onClick={withValidDates(askAndSaveEdit)} loading={editMutation.isPending} disabled={dueBeforeInvoice}>
                           {!editMutation.isPending && <Save aria-hidden />}
                           {editMutation.isPending ? t('invoiceDetailDrawer.saving') : t('invoiceDetailDrawer.save')}
                         </Button>
@@ -712,6 +731,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
           onClose={() => setCreateDOOpen(false)}
         />
       )}
+      {questions.dialog}
     </>
   );
 };

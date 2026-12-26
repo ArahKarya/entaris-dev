@@ -28,6 +28,7 @@ import { InvoiceDOPicker, type PendingDO } from '@/components/sales-a/InvoiceDOP
 import { notesDatedAfter } from '@/components/sales-a/invoice-delivery-billing';
 import { cents, headerOfNotes } from '@/components/sales-a/sales-order-share';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
+import { termForDueDate } from '@/lib/payment-terms';
 import { isBefore, unusualDates } from '@/lib/unusual-dates';
 import { useSaveQuestions } from '@/hooks/useSaveQuestions';
 import { todayLocal } from '@/lib/date';
@@ -43,7 +44,6 @@ const defaultItem = (): InvoiceItem => ({
 });
 
 const TERMS = ['Cash', 'Net 7', 'Net 14', 'Net 30', 'Net 60'];
-const DAY_MS = 86_400_000;
 
 const customerOption = (p: PartyRecord) => ({ value: p.id, label: p.phone ? `${p.name} · ${p.phone}` : p.name });
 
@@ -69,8 +69,8 @@ const SalesInvoiceModal: React.FC<{
   /** The term follows a due date typed by hand, so the Invoice never prints another term than it has. */
   const changeDueDate = (date: string) => {
     setDueDate(date);
-    const days = Math.round((Date.parse(date) - Date.parse(invoiceDate)) / DAY_MS);
-    if (days >= 0) setTerms(days === 0 ? 'Cash' : `Net ${days}`);
+    const term = termForDueDate(invoiceDate, date);
+    if (term) setTerms(term);
   };
   const [potongan, setPotongan] = useState(0);     // deduction amount
   const [biayaLain, setBiayaLain] = useState(0);   // extra charge amount

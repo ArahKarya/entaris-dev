@@ -16,6 +16,7 @@ interface InvoiceInfoGridProps {
   editDueDate: string;
   editTerms: string;
   onEditDueDate: (v: string) => void;
+  dueDateError?: string;
   onEditTerms: (v: string) => void;
 }
 
@@ -30,6 +31,7 @@ export function InvoiceInfoGrid({
   editDueDate,
   editTerms,
   onEditDueDate,
+  dueDateError,
   onEditTerms,
 }: InvoiceInfoGridProps) {
   const { t } = useTranslation('sales');
@@ -48,8 +50,8 @@ export function InvoiceInfoGrid({
         <h3 className={sectionTitle}><Calendar size={10} aria-hidden /> {t('invoiceInfoGrid.title')}</h3>
         {isEditing ? (
           <div className="space-y-3">
-            <Field label={t('invoiceInfoGrid.dueDate')}>
-              {(c) => <DateInput id={c.id} value={editDueDate} onChange={onEditDueDate} />}
+            <Field label={t('invoiceInfoGrid.dueDate')} error={dueDateError}>
+              {(c) => <DateInput id={c.id} aria-invalid={!!dueDateError || undefined} aria-describedby={c['aria-describedby']} value={editDueDate} onChange={onEditDueDate} />}
             </Field>
             <Field label={t('invoiceInfoGrid.terms')}>
               <Input value={editTerms} onChange={(e) => onEditTerms(e.target.value)} placeholder="Net 30" autoComplete="off" />
