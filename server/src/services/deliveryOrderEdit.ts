@@ -47,6 +47,21 @@ async function assertCustomerChangeable(tx: Tx, doc: { id: string; partyId: stri
   }
 }
 
+/**
+ * The Sales Order lines the note delivers must be in the stock unit: delivered qty and the Invoice
+ * read the note's quantity against the order's quantity and price, so 2.000 kg on an order line of
+ * 2 Ton would be billed 2.000 times the price per ton.
+ */
+async function assertOrderUnits(tx: Tx, soLinks: readonly (string | null)[]) {
+  const ids = soLinks.filter((id): id is string => !!id);
+  if (ids.length === 0) return;
+  const soItems = await tx.salesOrderItem.findMany({
+    where: { id: { in: ids } },
+    select: { inventoryItemId: true, unit: true, salesOrder: { select: { soNumber: true } } },
+  });
+  for (const line of soItems) await assertStockUnits(tx, [line], { soNumber: line.salesOrder.soNumber, noteExists: true });
+}
+
 /** Old lines whose movement is an active Out on a warehouse, for planDeliveryOrderEdit. */
 function oldStockLines(lines: readonly DeliveryOrderItem[], movements: readonly StockMovement[]): EditOldLine[] {
   const active = new Map(movements.map((m) => [m.id, m]));
@@ -134,9 +149,10 @@ export async function editDeliveryOrderInTx(
 
   // Customer may change on a standalone note, as long as the party is Customer/Both (same rule as
   // submit). Each line's Sales Order link is settled before any stock write.
-  await assertStockUnits(tx, body.items);
   await assertCustomerChangeable(tx, oldDo, body.partyId);
   const soLinks = await resolveSoLinksInTx(tx, oldDo.salesOrderId, body.items, oldDo.items);
+  await assertOrderUnits(tx, soLinks);
+  await assertStockUnits(tx, body.items);
   const party = await tx.party.findUnique({ where: { id: body.partyId } });
   if (!party) throw new BusinessError('Data customer tidak ditemukan.');
   if (!party.isActive) throw new BusinessError('Customer sudah tidak aktif.');

@@ -15,6 +15,11 @@ export interface StockUnitFieldProps {
   stockItems?: readonly { id: string; unit?: string | null }[] | null;
   unit: string;
   onChange: (unit: string) => void;
+  /**
+   * Id of the text that says why the unit cannot go to the stock unit here (the source document is in
+   * another unit, see sourceUnitConflict): the field points at it and offers no stock unit.
+   */
+  blockedBy?: string;
   className?: string;
   /** Free unit picker for a line without a stock item. */
   children: React.ReactNode;
@@ -25,7 +30,7 @@ export interface StockUnitFieldProps {
  * another one, stock is not converted), so the unit is shown and cannot be changed. An older line in
  * another unit says so and offers the stock unit; its quantity and price stay for the user to correct.
  */
-export function StockUnitField({ id, 'aria-label': ariaLabel, inventoryItemId, stockItems, unit, onChange, className, children }: StockUnitFieldProps) {
+export function StockUnitField({ id, 'aria-label': ariaLabel, inventoryItemId, stockItems, unit, onChange, blockedBy, className, children }: StockUnitFieldProps) {
   const { t } = useTranslation('common');
   const autoId = React.useId();
   if (!inventoryItemId) return <>{children}</>;
@@ -38,14 +43,14 @@ export function StockUnitField({ id, 'aria-label': ariaLabel, inventoryItemId, s
       <Input
         id={id}
         aria-label={ariaLabel}
-        aria-describedby={differs ? hintId : undefined}
-        aria-invalid={differs || undefined}
+        aria-describedby={blockedBy ?? (differs ? hintId : undefined)}
+        aria-invalid={differs || !!blockedBy || undefined}
         value={differs || !stockUnit ? unit : stockUnit}
         readOnly
         title={differs ? undefined : t('stockUnit.locked')}
         className={cn('cursor-not-allowed bg-muted text-muted-foreground', className)}
       />
-      {differs && (
+      {differs && !blockedBy && (
         <div id={hintId} className="space-y-1 text-xs text-warning-text">
           <p>{t('stockUnit.differs', { unit: stockUnit })}</p>
           <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={() => onChange(stockUnit)}>

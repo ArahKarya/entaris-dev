@@ -524,6 +524,8 @@
       "warehouse": "Source warehouse row {{row}}",
       "loadingStock": "Loading warehouse stock…",
       "stockHere": "Stock in this warehouse: {{qty}} {{unit}}",
+      "orderUnit": "The Sales Order uses {{unit}}, stock is kept in {{stockUnit}}. Create a new Sales Order in {{stockUnit}} and deliver from there.",
+      "orderUnitEdit": "The Sales Order uses {{unit}}, stock is kept in {{stockUnit}}. To change the goods, cancel this delivery order, then create a new Sales Order in {{stockUnit}}.",
       "qty": "Qty row {{row}}",
       "unit": "Unit row {{row}}",
       "description": "Description row {{row}}",

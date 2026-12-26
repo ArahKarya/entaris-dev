@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
-import { DateInput, Field, StockUnitField } from '@/components/shared';
+import { DateInput, Field, StockUnitField, sourceUnitConflict } from '@/components/shared';
 import {
   FooterButton,
   FormDialogBody,
@@ -44,6 +44,8 @@ interface DOItem {
   // Diisi saat baris ditarik dari SO → submit lewat endpoint generate-do
   // (otomatis kurangi SO + update status). Kosong = baris manual/standalone.
   salesOrderItemId?: string;
+  /** Unit of that Sales Order line. */
+  salesOrderUnit?: string;
   // Diisi saat baris datang dari Surat Jalan Sementara yang dicentang (ditarik lagi saat centang dilepas).
   fromNoteId?: string;
 }
@@ -82,6 +84,7 @@ interface Props {
       unit: string;
       description: string | null;
       salesOrderItemId?: string | null;
+      salesOrderUnit?: string | null;
     }>;
   };
 }
@@ -108,6 +111,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
           unit: it.unit,
           description: it.description ?? '',
           salesOrderItemId: it.salesOrderItemId ?? undefined,
+          salesOrderUnit: it.salesOrderUnit ?? undefined,
         }))
       : [defaultItem()],
   );
@@ -253,6 +257,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
           unit: it.unit,
           description: it.description ?? '',
           salesOrderItemId: it.id,
+          salesOrderUnit: it.unit,
         };
       });
       setItems(rows.length > 0 ? rows : [defaultItem()]);
@@ -584,7 +589,12 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                     </tr>
                   </thead>
                   <tbody>
-                    {items.map((item, idx) => (
+                    {items.map((item, idx) => {
+                      const orderStockUnit = item.salesOrderItemId
+                        ? sourceUnitConflict(item.salesOrderUnit, item.inventoryItemId, inventoryItems)
+                        : '';
+                      const orderUnitId = `do-order-unit-${item.id}`;
+                      return (
                       <tr key={item.id} className="border-b border-border last:border-0">
                         <td className="px-4 py-3 text-center text-xs font-medium text-muted-foreground">{idx + 1}</td>
                         <td className="space-y-1.5 px-4 py-3">
@@ -627,6 +637,13 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                               })()}
                             </div>
                           )}
+                          {orderStockUnit && (
+                            <p id={orderUnitId} className="text-xs text-warning-text">
+                              {t(isEdit ? 'deliveryOrderModal.rows.orderUnitEdit' : 'deliveryOrderModal.rows.orderUnit', {
+                                unit: item.salesOrderUnit, stockUnit: orderStockUnit,
+                              })}
+                            </p>
+                          )}
                         </td>
                         <td className="px-3 py-3">
                           <NumberInput
@@ -644,6 +661,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                             stockItems={inventoryItems}
                             unit={item.unit}
                             onChange={(v) => updateItem(idx, 'unit', v)}
+                            blockedBy={orderStockUnit ? orderUnitId : undefined}
                           >
                             <OptionSelect
                               aria-label={t('deliveryOrderModal.rows.unit', { row: idx + 1 })}
@@ -677,7 +695,8 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                           )}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </TableRegion>

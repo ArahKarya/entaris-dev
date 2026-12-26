@@ -125,6 +125,8 @@ router.get('/:id', async (req, res) => {
             inventoryItem: true,
             warehouse: true,
             stockMovement: true,
+            // Unit of the Sales Order line, for the edit form (a line cannot leave it).
+            salesOrderItem: { select: { unit: true } },
           },
         },
         customer: true,

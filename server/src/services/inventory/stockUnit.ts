@@ -21,17 +21,31 @@ interface StockItem {
   unit: string;
 }
 
-async function stockItems(tx: Tx, lines: readonly UnitLine[]): Promise<Map<string, StockItem>> {
+/** Name and stock unit of the lines' items, by item id. */
+export async function stockItems(tx: Tx, lines: readonly UnitLine[]): Promise<Map<string, StockItem>> {
   const ids = [...new Set(lines.flatMap((l) => (l.inventoryItemId ? [l.inventoryItemId] : [])))];
   if (ids.length === 0) return new Map();
   const items = await tx.inventoryItem.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, unit: true } });
   return new Map(items.map((i) => [i.id, i]));
 }
 
-function mismatch(unit: string, item: StockItem, orderNumber?: string): BusinessError {
-  if (orderNumber) {
+/** The Sales Order whose lines are checked; `noteExists`: for a delivery note already made from it. */
+interface SourceOrder {
+  soNumber: string;
+  noteExists?: boolean;
+}
+
+function mismatch(unit: string, item: StockItem, order?: SourceOrder): BusinessError {
+  if (order?.noteExists) {
     return new BusinessError(
-      `Sales Order ${orderNumber} memakai satuan ${unit} untuk '${item.name}', padahal stoknya dalam ${item.unit}. ` +
+      `Sales Order ${order.soNumber} memakai satuan ${unit} untuk '${item.name}', padahal stoknya dalam ${item.unit}. ` +
+        'Stok tidak dikonversi otomatis. Batalkan surat jalan ini, buat Sales Order baru dengan satuan stok, lalu kirim dari sana.',
+      STOCK_UNIT_MISMATCH,
+    );
+  }
+  if (order) {
+    return new BusinessError(
+      `Sales Order ${order.soNumber} memakai satuan ${unit} untuk '${item.name}', padahal stoknya dalam ${item.unit}. ` +
         'Stok tidak dikonversi otomatis. Buat Sales Order baru dengan satuan stok, lalu kirim dari sana.',
       STOCK_UNIT_MISMATCH,
     );
@@ -45,13 +59,13 @@ function mismatch(unit: string, item: StockItem, orderNumber?: string): Business
 
 /**
  * Refuses a stock line in another unit than the item's (case and outer spaces ignored). Lines without
- * a stock item keep their free unit. `orderNumber`: the lines come from this Sales Order as they are.
+ * a stock item keep their free unit. `order`: the lines are the ones of this Sales Order.
  */
-export async function assertStockUnits(tx: Tx, lines: readonly UnitLine[], orderNumber?: string): Promise<void> {
+export async function assertStockUnits(tx: Tx, lines: readonly UnitLine[], order?: SourceOrder): Promise<void> {
   const items = await stockItems(tx, lines);
   for (const line of lines) {
     const item = line.inventoryItemId ? items.get(line.inventoryItemId) : undefined;
-    if (item && line.unit && !sameUnit(line.unit, item.unit)) throw mismatch(line.unit, item, orderNumber);
+    if (item && line.unit && !sameUnit(line.unit, item.unit)) throw mismatch(line.unit, item, order);
   }
 }
 

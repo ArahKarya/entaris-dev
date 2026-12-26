@@ -368,6 +368,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
               unit: it.unit,
               description: it.description ?? null,
               salesOrderItemId: it.salesOrderItemId ?? null,
+              salesOrderUnit: it.salesOrderItem?.unit ?? null,
             })),
           }}
         />

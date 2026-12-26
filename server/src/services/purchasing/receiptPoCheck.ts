@@ -21,7 +21,7 @@ export const GR_OVER_RECEIPT = 'GR_OVER_RECEIPT';
 export const GR_OVER_RECEIPT_FORBIDDEN = 'GR_OVER_RECEIPT_FORBIDDEN';
 /** Error code (400): the STT line is for another item than its PO line. */
 export const GR_PO_ITEM_MISMATCH = 'GR_PO_ITEM_MISMATCH';
-/** Error code (400): the STT line is in another unit than its PO line. */
+/** Error code (400): the STT line is in another unit than its PO line, or the PO line itself is not in the stock unit. */
 export const GR_PO_UNIT_MISMATCH = 'GR_PO_UNIT_MISMATCH';
 /** Error code (400): a line of an STT against a PO that resolves to no PO line (an item outside the PO). */
 export const GR_PO_LINE_REQUIRED = 'GR_PO_LINE_REQUIRED';
@@ -66,8 +66,18 @@ export interface ReceiptOverage {
 
 const dec = (v: Num) => new Decimal(v.toString());
 
-/** Throws when the STT line is for another item than its PO line, or in another unit. */
-export function assertReceiptLineMatchesPo(line: ReceiptLineRef, poLine: ReceiptPoLine): void {
+/** The PO of the line and the stock unit of the received item, for the unit check. */
+export interface ReceiptPoUnitRef {
+  poNumber: string;
+  stockUnit?: string;
+}
+
+/**
+ * Throws when the STT line is for another item than its PO line, or in another unit. A PO line that is
+ * itself not in the stock unit (an older PO) can be received in no unit, so its message names the PO
+ * and the way out instead of asking for one unit and then the other.
+ */
+export function assertReceiptLineMatchesPo(line: ReceiptLineRef, poLine: ReceiptPoLine, po: ReceiptPoUnitRef): void {
   if (poLine.inventoryItemId && poLine.inventoryItemId !== line.inventoryItemId) {
     throw new BusinessError(
       `Baris STT '${line.itemName}' terhubung ke baris PO untuk barang lain ('${poLine.itemName}'). ` +
@@ -75,10 +85,18 @@ export function assertReceiptLineMatchesPo(line: ReceiptLineRef, poLine: Receipt
       GR_PO_ITEM_MISMATCH,
     );
   }
+  if (po.stockUnit && !sameUnit(poLine.unit, po.stockUnit)) {
+    throw new BusinessError(
+      `PO ${po.poNumber} memakai satuan ${poLine.unit} untuk '${line.itemName}', padahal stoknya dalam ${po.stockUnit}. ` +
+        'Stok tidak dikonversi otomatis. Bila PO ini belum punya STT, ubah PO ke satuan stok. ' +
+        'Bila sudah, tutup PO ini lalu buat PO baru dengan satuan stok untuk sisanya.',
+      GR_PO_UNIT_MISMATCH,
+    );
+  }
   if (!sameUnit(line.unit, poLine.unit)) {
     throw new BusinessError(
       `Satuan baris STT '${line.itemName}' (${line.unit}) berbeda dengan satuan baris PO (${poLine.unit}). ` +
-        'Sistem tidak mengonversi satuan; ubah PO agar memakai satuan stok.',
+        'Pakai satuan PO dan sesuaikan jumlahnya; sistem tidak mengonversi satuan.',
       GR_PO_UNIT_MISMATCH,
     );
   }

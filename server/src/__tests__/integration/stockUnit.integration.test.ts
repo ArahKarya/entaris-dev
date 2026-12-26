@@ -8,6 +8,9 @@
  * is queued for the negative stock approval), temporary note, Purchase Order (create, edit, submit
  * of an older draft) and goods receipt. The same unit in another case passes; a line without a stock
  * item keeps its free unit; an offer line without a unit gets the item's.
+ *
+ * An older order in another unit fixes the unit of what comes from it: the edit of its delivery note
+ * and the receipt of its goods are refused in either unit, with the way out in the message.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { Router } from 'express';
@@ -29,6 +32,7 @@ import goodsReceiptsRouter from '../../routes/goodsReceipts';
 import { translateMessage } from '../../i18n/translateMessage';
 import { systemAccounts } from '../../services/systemAccounts';
 import { STOCK_UNIT_MISMATCH } from '../../services/inventory/stockUnit';
+import { GR_PO_UNIT_MISMATCH } from '../../services/purchasing/receiptPoCheck';
 import { bookOf, createSalesFlowWorld, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 
@@ -148,6 +152,72 @@ d('a stock item is written in its stock unit', () => {
     });
     expectRefused(queued, w);
     expect(await tx.approvalRequest.count()).toBe(requests);
+  }));
+
+  it('edit of a delivery note whose Sales Order is in another unit: refused in both units, the order keeps its delivered qty', () => inWorld(async (tx, w) => {
+    await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 5_000, avg: 4_000, day: DAY });
+    const so = await post(w, salesOrdersRouter, { ...order(w, 'kg'), items: [stockLine(w, 'kg', { quantity: 2 })] });
+    const params = { id: so.body.id as string };
+    expect((await post(w, salesOrdersRouter, {}, '/:id/submit', params)).status).toBe(200);
+    const soLine = so.body.items[0].id as string;
+    const made = await post(w, salesOrdersRouter, {
+      date: DAY, items: [{ salesOrderItemId: soLine, quantity: 2, warehouseId: w.warehouseA.id }],
+    }, '/:id/generate-do', params);
+    expect(made.status).toBe(201);
+    // Both documents as an older version stored them.
+    await tx.salesOrderItem.update({ where: { id: soLine }, data: { unit: 'Ton' } });
+    await tx.deliveryOrderItem.updateMany({ where: { deliveryOrderId: made.body.id }, data: { unit: 'Ton' } });
+    const before = await bookOf(tx, w.item.id);
+    const editor = await createCapUser(tx, ['doc.cancel']);
+    const edit = (unit: string, quantity: number, link: Record<string, unknown>) => callRoute(deliveryOrdersRouter, 'put', '/:id', {
+      ...editor, params: { id: made.body.id },
+      body: { date: DAY, partyId: w.customer.id, items: [stockLine(w, unit, { quantity, warehouseId: w.warehouseA.id, ...link })] },
+    });
+
+    for (const res of [
+      await edit('kg', 2_000, { salesOrderItemId: soLine }), await edit('kg', 2_000, {}), await edit('Ton', 3, { salesOrderItemId: soLine }),
+    ]) {
+      expectRefused(res, w);
+      expect(res.body.error).toContain(so.body.soNumber);
+      expect(res.body.error).toContain('Batalkan surat jalan ini');
+    }
+    expect((await tx.salesOrderItem.findUniqueOrThrow({ where: { id: soLine } })).deliveredQty.toNumber()).toBe(2);
+    expect(await bookOf(tx, w.item.id)).toEqual(before);
+
+    // The order is in the stock unit, only the note is not: correcting the note is right.
+    await tx.salesOrderItem.update({ where: { id: soLine }, data: { unit: 'kg' } });
+    const detail = await callRoute(deliveryOrdersRouter, 'get', '/:id', { userId: w.userId, params: { id: made.body.id } });
+    expect(detail.body.items[0].salesOrderItem).toEqual({ unit: 'kg' });
+    const fixed = await edit('kg', 1, { salesOrderItemId: soLine });
+    expect(fixed.status, JSON.stringify(fixed.body)).toBe(200);
+  }));
+
+  it('goods receipt on a Purchase Order in another unit: one message naming the PO, whatever unit the line has', () => inWorld(async (tx, w) => {
+    const made = await post(w, purchaseOrdersRouter, po(w, 'kg'));
+    expect(made.status).toBe(201);
+    const poLine = await tx.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: made.body.id } });
+    const receive = (unit: string, link: Record<string, unknown>) => post(w, goodsReceiptsRouter, {
+      ...stt(w, unit), purchaseOrderId: made.body.id, items: [{ ...stt(w, unit).items[0], ...link }],
+    });
+    const wrongLine = await receive('Ton', { purchaseOrderItemId: poLine.id });
+    expect(wrongLine.body).toMatchObject({ code: GR_PO_UNIT_MISMATCH });
+    expect(wrongLine.body.error).toContain('Pakai satuan PO');
+
+    for (const inventoryItemId of [w.item.id, null]) {
+      await tx.purchaseOrderItem.update({ where: { id: poLine.id }, data: { unit: 'Ton', inventoryItemId } });
+      const answers = [await receive('Ton', { purchaseOrderItemId: poLine.id }), await receive('kg', { purchaseOrderItemId: poLine.id })];
+      if (inventoryItemId) answers.push(await receive('kg', {}));
+      for (const res of answers) {
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe(GR_PO_UNIT_MISMATCH);
+        expect(res.body.error).toBe(answers[0].body.error);
+        expect(res.body.error).toContain(made.body.poNumber);
+        expect(res.body.error).toContain('tutup PO ini');
+        expect(translateMessage(res.body.error, 'en')).toContain('close this purchase order');
+      }
+    }
+    expect(await tx.goodsReceipt.count({ where: { purchaseOrderId: made.body.id } })).toBe(0);
+    expect((await bookOf(tx, w.item.id)).stock).toBe('0.000');
   }));
 
   it('temporary delivery note: create and edit', () => inWorld(async (_tx, w) => {

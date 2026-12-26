@@ -524,6 +524,8 @@
       "warehouse": "Gudang sumber baris {{row}}",
       "loadingStock": "Memuat stok gudang…",
       "stockHere": "Stok di gudang ini: {{qty}} {{unit}}",
+      "orderUnit": "Sales Order memakai {{unit}}, stok dicatat dalam {{stockUnit}}. Buat Sales Order baru dalam {{stockUnit}}, lalu kirim dari sana.",
+      "orderUnitEdit": "Sales Order memakai {{unit}}, stok dicatat dalam {{stockUnit}}. Untuk mengubah barang, batalkan surat jalan ini, lalu buat Sales Order baru dalam {{stockUnit}}.",
       "qty": "Qty baris {{row}}",
       "unit": "Satuan baris {{row}}",
       "description": "Keterangan baris {{row}}",

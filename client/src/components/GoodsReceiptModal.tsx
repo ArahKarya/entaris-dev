@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import { NumberInput } from '@/components/ui/number-input';
-import { Field, DateInput, ConfirmDialog, StockUnitField } from '@/components/shared';
+import { Field, DateInput, ConfirmDialog, StockUnitField, sourceUnitConflict } from '@/components/shared';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -479,6 +479,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
             const poRef = poRefOf(it);
             const over = isOverPo(poRef);
             const offPo = isOffPo(it);
+            const poStockUnit = sourceUnitConflict(poRef?.unit, it.inventoryItemId, inventoryItems);
             return (
               <div
                 key={it.id}
@@ -537,6 +538,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
                     stockItems={inventoryItems}
                     unit={it.unit}
                     onChange={(v) => updateItem(idx, { unit: v })}
+                    blockedBy={poStockUnit ? `gr-po-unit-${it.id}` : undefined}
                   >
                     <OptionPicker
                       id={`gr-unit-${it.id}`}
@@ -556,6 +558,11 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
                     placeholder={t('receiptForm.descriptionPlaceholder')}
                   />
                 </div>
+                {poRef && poStockUnit && (
+                  <p id={`gr-po-unit-${it.id}`} className="rounded-md bg-warning-subtle px-2 py-2 text-xs text-warning-text md:col-span-12">
+                    {t('receiptForm.poUnitConflict', { unit: poRef.unit, stockUnit: poStockUnit })}
+                  </p>
+                )}
                 {(required || priced) && (
                   <div
                     className={`flex flex-col gap-1 rounded-md px-2 py-2 md:col-span-12 md:flex-row md:items-center md:gap-3 ${

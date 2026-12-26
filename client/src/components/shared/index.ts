@@ -20,6 +20,7 @@ export { listTableProps, fetchAllPages, type Paginated, type FetchAllResult } fr
 export { DateInput } from './date-input';
 export { Field, type FieldProps, type FieldControlProps } from './field';
 export { StockUnitField, type StockUnitFieldProps } from './stock-unit-field';
+export { sourceUnitConflict } from './source-unit-conflict';
 export { ConfirmDialog, type ConfirmDialogProps, type ReasonOptions } from './confirm-dialog';
 export {
   BrandMark,

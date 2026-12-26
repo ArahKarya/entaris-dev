@@ -6,7 +6,7 @@ import { StockUnitField } from './stock-unit-field';
 
 const stockItems = [{ id: 'padi', unit: 'kg' }];
 
-function show(props: { inventoryItemId?: string; unit: string }) {
+function show(props: { inventoryItemId?: string; unit: string; blockedBy?: string }) {
   const onChange = vi.fn();
   render(
     <StockUnitField aria-label="Satuan" stockItems={stockItems} onChange={onChange} {...props}>
@@ -38,6 +38,16 @@ describe('StockUnitField', () => {
     expect(unit).toHaveAccessibleDescription(/kg/);
     fireEvent.click(screen.getByRole('button', { name: 'Pakai kg' }));
     expect(onChange).toHaveBeenCalledWith('kg');
+  });
+
+  it('offers no stock unit when the source document fixes the unit, and points at the explanation', () => {
+    render(<p id="why">Sales Order memakai Ton</p>);
+    show({ inventoryItemId: 'padi', unit: 'Ton', blockedBy: 'why' });
+    const unit = screen.getByRole('textbox', { name: 'Satuan' });
+    expect(unit).toHaveValue('Ton');
+    expect(unit).toBeInvalid();
+    expect(unit).toHaveAccessibleDescription('Sales Order memakai Ton');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('keeps the unit of an item the form does not list, locked', () => {

@@ -333,7 +333,7 @@ router.post('/:id/generate-do', async (req: AuthRequest, res) => {
         }
       }
 
-      await assertStockUnits(tx, body.items.map((bIt) => soItemMap.get(bIt.salesOrderItemId)!), so.soNumber);
+      await assertStockUnits(tx, body.items.map((bIt) => soItemMap.get(bIt.salesOrderItemId)!), so);
 
       // Build DO body for the existing submitDeliveryOrder service.
       const doBody = {

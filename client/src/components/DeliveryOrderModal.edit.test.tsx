@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -47,7 +48,7 @@ const EDIT_SO_DO = {
   ],
 };
 
-function renderEdit(editDO: typeof EDIT_DO | typeof EDIT_SO_DO = EDIT_DO) {
+function renderEdit(editDO: ComponentProps<typeof DeliveryOrderModal>['editDO'] = EDIT_DO) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -121,5 +122,23 @@ describe('DeliveryOrderModal — edit', () => {
     await submit();
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0]![1].items[0]).toMatchObject({ quantity: 20, unit: 'Kg' });
+  });
+
+  const tonLine = (salesOrderUnit: string) => ({
+    ...EDIT_SO_DO, items: [{ ...EDIT_DO.items[0]!, quantity: 2, unit: 'Ton', salesOrderItemId: 'soi-1', salesOrderUnit }],
+  });
+
+  it('a line of a Sales Order in another unit explains the way out and offers no stock unit', async () => {
+    renderEdit(tonLine('Ton'));
+    const unit = await screen.findByRole('textbox', { name: /satuan/i });
+    await waitFor(() => expect(unit).toHaveAccessibleDescription(/batalkan surat jalan ini, lalu buat Sales Order baru dalam Kg/i));
+    expect(unit).toHaveValue('Ton');
+    expect(screen.queryByRole('button', { name: 'Pakai Kg' })).not.toBeInTheDocument();
+  });
+
+  it('a line in another unit than its Sales Order can still go to the stock unit', async () => {
+    renderEdit(tonLine('Kg'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pakai Kg' }));
+    expect(screen.getByRole('textbox', { name: /satuan/i })).toHaveValue('Kg');
   });
 });

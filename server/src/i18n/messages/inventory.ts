@@ -319,4 +319,5 @@ export const INVENTORY_MESSAGES: MessageDictionary = {
   // unit of a stock item in a document: services/inventory/stockUnit.ts
   "Satuan '{0}' harus {1} (satuan stok), bukan {2}. Stok tidak dikonversi otomatis, jadi sesuaikan juga jumlah dan harganya.": "The unit of '{0}' must be {1} (its stock unit), not {2}. Stock is not converted automatically, so adjust the quantity and price too.",
   "Sales Order {0} memakai satuan {1} untuk '{2}', padahal stoknya dalam {3}. Stok tidak dikonversi otomatis. Buat Sales Order baru dengan satuan stok, lalu kirim dari sana.": "Sales Order {0} uses the unit {1} for '{2}', but its stock is kept in {3}. Stock is not converted automatically. Create a new Sales Order in the stock unit and deliver from there.",
+  "Sales Order {0} memakai satuan {1} untuk '{2}', padahal stoknya dalam {3}. Stok tidak dikonversi otomatis. Batalkan surat jalan ini, buat Sales Order baru dengan satuan stok, lalu kirim dari sana.": "Sales Order {0} uses the unit {1} for '{2}', but its stock is kept in {3}. Stock is not converted automatically. Cancel this delivery order, create a new Sales Order in the stock unit and deliver from there.",
 };
