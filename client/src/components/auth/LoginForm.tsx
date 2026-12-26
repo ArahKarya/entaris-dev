@@ -251,20 +251,11 @@ export function LoginForm({ product = 'ERP', tenant, sessionExpired = false, onF
           {errors.username && <FieldError id={usernameErrorId}>{errors.username}</FieldError>}
         </div>
 
-        <div>
-          <div className="mb-1.5 flex items-center justify-between gap-3">
-            <label htmlFor="login-password" className="block text-sm font-medium leading-5 text-(--text)">
-              {t('login.password')}
-            </label>
-            <button
-              type="button"
-              onClick={onForgotPassword}
-              className={`rounded-sm text-[13px] font-medium leading-5 text-(--primary) underline-offset-4 hover:underline ${focusRing}`}
-            >
-              {t('login.forgot')}
-            </button>
-          </div>
-          <div className="relative">
+        <div className="grid grid-cols-[1fr_auto] items-center gap-x-3">
+          <label htmlFor="login-password" className="mb-1.5 block text-sm font-medium leading-5 text-(--text)">
+            {t('login.password')}
+          </label>
+          <div className="relative col-span-2">
             <input
               ref={passwordRef}
               id="login-password"
@@ -295,9 +286,21 @@ export function LoginForm({ product = 'ERP', tenant, sessionExpired = false, onF
               {showPassword ? t('login.hide') : t('login.show')}
             </button>
           </div>
-          {errors.password && <FieldError id={passwordErrorId}>{errors.password}</FieldError>}
+          {/* After the field in the markup, so Tab goes from the username straight to the password; shown above it. */}
+          <button
+            type="button"
+            onClick={onForgotPassword}
+            className={`col-start-2 row-start-1 mb-1.5 rounded-sm text-[13px] font-medium leading-5 text-(--primary) underline-offset-4 hover:underline ${focusRing}`}
+          >
+            {t('login.forgot')}
+          </button>
+          {errors.password && (
+            <div className="col-span-2">
+              <FieldError id={passwordErrorId}>{errors.password}</FieldError>
+            </div>
+          )}
           {capsLock && (
-            <p id={capsId} className="mt-1.5 flex items-center gap-1 text-[13px] font-medium leading-5 text-(--warning-text)">
+            <p id={capsId} className="col-span-2 mt-1.5 flex items-center gap-1 text-[13px] font-medium leading-5 text-(--warning-text)">
               <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
               {t('login.capsLock')}
             </p>
