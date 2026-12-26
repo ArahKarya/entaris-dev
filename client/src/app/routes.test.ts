@@ -163,7 +163,7 @@ describe('language', () => {
   it('finds pages by their label in either language', async () => {
     expect(searchRoutes('sales invoices', ALL)[0].path).toBe('/sales');
     await i18n.changeLanguage('en');
-    expect(searchRoutes('invoice penjualan', ALL)[0].path).toBe('/sales');
+    expect(searchRoutes('Invoice penjualan', ALL)[0].path).toBe('/sales');
   });
 });
 
@@ -192,7 +192,7 @@ describe('document title and search', () => {
 
   it('finds pages by label, abbreviation and old names, respecting permissions', () => {
     expect(searchRoutes('SO', ALL)[0].path).toBe('/sales-orders');
-    expect(searchRoutes('invoice penjualan', ALL)[0].path).toBe('/sales');
+    expect(searchRoutes('Invoice penjualan', ALL)[0].path).toBe('/sales');
     expect(searchRoutes('laba', ALL)[0].path).toBe('/reports/profit-loss');
     expect(searchRoutes('laba', () => false)).toEqual([]);
   });

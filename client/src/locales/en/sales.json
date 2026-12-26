@@ -69,9 +69,9 @@
     "downloadPdfPlus": "Download PDF +{{count}}",
     "downloadPdf": "Download PDF",
     "confirmCancel": {
-      "title": "Cancel invoice",
-      "description": "Cancel this invoice? All related journals, stock and balances will be reversed. Payments and deposit allocations on the invoice must be cancelled first.",
-      "confirm": "Cancel invoice"
+      "title": "Cancel Invoice {{number}}?",
+      "description": "Invoice {{number}} for {{amount}} will be cancelled. Its journals, stock and balances are reversed. If the Invoice has payments or deposits applied, cancel that payment or allocation first.",
+      "confirm": "Yes, cancel Invoice"
     },
     "confirmCancelDeposit": {
       "title": "Cancel deposit allocation",
@@ -122,7 +122,7 @@
     "manualProductAria": "Line {{n}} manual item name",
     "manualProductPlaceholder": "Or type an item name...",
     "warehouseAria": "Line {{n}} source warehouse",
-    "batchLabel": "Batch (optional, defaults to WAC)",
+    "batchLabel": "Batch (optional, defaults to average cost)",
     "batchAria": "Line {{n}} batch",
     "serviceAria": "Line {{n}} service",
     "servicePlaceholder": "Select service",
@@ -161,7 +161,7 @@
     },
     "confirmCancel": {
       "title": "Cancel the receivable adjustment?",
-      "description": "The adjustment journal is voided and the Invoice owes the remainder again.",
+      "description": "The adjustment journal is cancelled and the Invoice owes the remainder again.",
       "confirm": "Cancel adjustment"
     },
     "toast": {
@@ -178,7 +178,7 @@
     "fields": {
       "rate": "Price",
       "discount": "Discount %",
-      "taxPct": "PPN %",
+      "taxPct": "VAT %",
       "pphPct": "PPh %",
       "potonganItem": "Deduction (Rp)"
     },
@@ -266,7 +266,7 @@
     "total": "Total",
     "orphan": {
       "title": "Inventory items must go through a delivery order",
-      "body": "Since 20 May 2026, outgoing stock must go through a delivery order (DO). The invoice is only the bill. These items are still direct sales on this invoice:",
+      "body": "Since 20 May 2026, outgoing stock must go through a delivery order. The invoice is only the bill. These items are still direct sales on this invoice:",
       "notLinked": ": not linked to a delivery order",
       "solution": "<strong>Fix:</strong> create a <b>delivery order</b> first under Sales → Delivery Orders, then come back and pick it from the <b>Pending delivery orders</b> list above. Or remove the inventory item lines here and use a service or a free account instead."
     },
@@ -381,7 +381,7 @@
     "noNotes": "No notes",
     "attachments": "Attachments (weighbridge slip / photo)",
     "cancelledNotice": "This delivery order has been cancelled. Stock was returned to the warehouse. The document is kept for the audit trail.",
-    "cancelTitle": "Only an admin can cancel a delivery order",
+    "cancelTitle": "Only roles with permission to cancel documents can cancel a delivery order",
     "cancel": "Cancel",
     "generating": "Generating…",
     "printPdf": "Print PDF",
@@ -456,7 +456,7 @@
       "customer": "Select a customer.",
       "minItem": "Add at least one item with qty > 0.",
       "warehouse": "Select a source warehouse for every stock item line.",
-      "reasonMin": "A negative stock bypass reason is required (at least 10 characters).",
+      "reasonMin": "A negative stock reason is required (at least 10 characters).",
       "noSoLines": "No lines were pulled from the SO.",
       "notFromSo": "Line {{rows}} is not from this Sales Order, so it would not be saved. Remove it, or make a separate Delivery Order without an SO."
     },
@@ -520,14 +520,14 @@
       "title": "Insufficient stock for:",
       "line": "available {{available}} {{unit}}, needed {{needed}} {{unit}}",
       "short": "(short {{qty}})",
-      "adminOverride": "Admin override:",
-      "adminOverrideText": "allow negative stock (production/receipt will follow). This is recorded in the audit log.",
+      "adminOverride": "Admin permission:",
+      "adminOverrideText": "allow negative stock (production/receipt will follow). This is recorded in the audit trail.",
       "requestApproval": "Request negative stock approval:",
       "requestApprovalText": "create the delivery order anyway (e.g. goods ship while production is running). The delivery order is created once",
       "managerApproved": "approved by a manager",
-      "reasonBypass": "Negative stock bypass reason",
+      "reasonBypass": "Negative stock reason",
       "reasonRequest": "Negative stock request reason",
-      "reasonBypassPlaceholder": "Bypass reason (min 10 characters): e.g. 'Production of 50 tons is running, will be entered this afternoon'",
+      "reasonBypassPlaceholder": "Reason (min 10 characters): e.g. 'Production of 50 tons is running, will be entered this afternoon'",
       "reasonPlaceholder": "Reason (min 10 characters): e.g. 'Production of 50 tons is running, will be entered this afternoon'"
     },
     "footer": {
@@ -555,7 +555,7 @@
       "createInvoice": "Create invoice"
     },
     "searchLabel": "Search delivery orders",
-    "searchPlaceholder": "Search DO, SO, PO number, customer, vehicle no.",
+    "searchPlaceholder": "Search delivery order, SO, PO number, customer, vehicle no.",
     "tableLabel": "Official delivery orders",
     "itemLabel": "delivery orders",
     "empty": {
@@ -617,7 +617,7 @@
     "notesLabel": "Notes:",
     "cancel": "Cancel",
     "edit": "Edit",
-    "linkToDo": "Link to DO",
+    "linkToDo": "Link to delivery order",
     "generating": "Generating...",
     "printPdf": "Print PDF",
     "linkDialog": {
@@ -691,7 +691,7 @@
       "vehicle": "Vehicle no.",
       "items": "Items",
       "status": "Status",
-      "officialDo": "Official DO",
+      "officialDo": "Official Delivery Order",
       "actions": "Actions"
     },
     "ageDays_one": "{{days}} day",
@@ -752,7 +752,7 @@
       "total": "Total",
       "status": "Status",
       "deliveryOrdersTitle": "Number of delivery orders",
-      "deliveryOrdersAbbr": "DO",
+      "deliveryOrdersAbbr": "Deliveries",
       "actions": "Actions"
     },
     "refPrefix": "Ref: {{ref}}",
@@ -869,7 +869,7 @@
   "salesOrderModal": {
     "titleCreate": "New sales order",
     "titleEdit": "Edit sales order",
-    "description": "Sales commitment to a customer (Draft → Submitted)",
+    "description": "A customer order to deliver and bill",
     "fromQuotation": "From quotation",
     "fields": {
       "date": "Date",
@@ -1016,7 +1016,7 @@
         "max": "max {{qty}}"
       },
       "override": {
-        "label": "Admin override:",
+        "label": "Admin permission:",
         "text": "allow negative stock (production or receipt to follow). This is recorded in the audit trail.",
         "reason": "Reason for allowing negative stock",
         "reasonPlaceholder": "Reason (at least 10 characters)"
@@ -1029,7 +1029,7 @@
     },
     "cancelSo": "Cancel SO",
     "edit": "Edit",
-    "submit": "Submit",
+    "submit": "Confirm",
     "confirmCancel": {
       "title": "Cancel this sales order?",
       "description": "{{number}} will be cancelled and cannot be processed further.",
@@ -1039,8 +1039,8 @@
       "pdfFailed": "Could not create the PDF.",
       "depositReceived": "Deposit received.",
       "depositFailed": "Could not record the deposit.",
-      "submitted": "Sales order submitted.",
-      "submitFailed": "Could not submit.",
+      "submitted": "Sales order confirmed.",
+      "submitFailed": "Could not confirm the order.",
       "cancelled": "Sales order cancelled.",
       "cancelFailed": "Could not cancel.",
       "doCreated": "Delivery order {{number}} created.",
@@ -1098,7 +1098,7 @@
     "actions": {
       "delete": "Delete",
       "edit": "Edit",
-      "close": "Close",
+      "close": "End inquiry",
       "markLost": "Mark as lost",
       "process": "In progress",
       "createQuotation": "Create quotation",
@@ -1110,8 +1110,8 @@
         "description": "Mark this inquiry as in progress?"
       },
       "close": {
-        "title": "Close inquiry",
-        "description": "Close this inquiry? It will not be followed up any further."
+        "title": "End inquiry",
+        "description": "End this inquiry? Its status becomes Closed and it is not followed up any further."
       },
       "delete": {
         "title": "Delete inquiry",
@@ -1329,7 +1329,7 @@
         "reasonPlaceholder": "E.g. customer asked for a lower price, switched to a competitor..."
       }
     },
-    "stockGoodsNext": "Stock goods are billed from their delivery note: create a Sales Order first, deliver the goods, then create the invoice from that delivery note."
+    "stockGoodsNext": "Stock goods are billed from their delivery order: create a Sales Order first, deliver the goods, then create the invoice from that delivery order."
   },
   "quotationModal": {
     "defaults": {
@@ -1561,7 +1561,7 @@
       "hint": "Record the deposit without affecting cash (offset to Opening Balance Equity)",
       "journal": "Journal: <mono>DR Opening Balance Equity / CR Customer Deposits</mono>",
       "note": "Cash and bank are not affected. Use this for deposits received before the system was in use. The amount replaces this Customer's earlier opening deposit instead of adding to it.",
-      "cutover": "The date follows the opening balance cut-over date: {{date}}."
+      "cutover": "The date follows the opening balance date: {{date}}."
     },
     "summary": "Deposit of <amount>{{amount}}</amount> from the customer",
     "saved": "Saved",
@@ -1797,6 +1797,24 @@
     "cashNoRight": "A cash refund needs edit on Payments and the deposit refund right; only the offset is available here."
   },
   "invoiceExtras": {
+    "taxPerItem": "VAT (per item)",
+    "tax": "VAT {{pct}}%",
+    "withholdingPerItem": "Withholding tax (per item)",
+    "deduction": "Deduction",
+    "otherCost": "Other cost",
+    "subtotal": "Subtotal",
+    "grandTotal": "Total",
+    "netAfterDeductions": "Total after deductions",
+    "marginTracked": "Margin analysis ({{tracked}} of {{total}} lines have full COGS)",
+    "margin": {
+      "basis": "Basis",
+      "revenue": "Revenue (products)",
+      "cogs": "COGS",
+      "margin": "Margin",
+      "material": "Material (average cost)",
+      "full": "Full COGS",
+      "note": "The material row uses today's average cost. The full COGS row uses the cost per batch, production costs included."
+    },
     "returned": "Returned",
     "marginAnalysis": "Margin analysis",
     "totalQty": "Total qty",
@@ -1824,7 +1842,7 @@
     },
     "titleEdit": "Edit Proforma Invoice {{number}}",
     "titleCreate": "Create Proforma Invoice",
-    "description": "A preliminary bill to the customer (e.g. down payment) before the formal invoice. No effect on stock, journals, or receivables.",
+    "description": "A preliminary bill to the customer (e.g. deposit) before the formal invoice. No effect on stock, journals, or receivables.",
     "fields": {
       "date": "Date",
       "validUntil": "Valid until",
@@ -1832,7 +1850,7 @@
       "notes": "Notes",
       "terms": "Terms & conditions",
       "customerRef": "PO / Reference No.",
-      "requestedAmount": "Amount Billed (DP)"
+      "requestedAmount": "Amount Billed (Deposit)"
     },
     "placeholders": {
       "customer": "Select customer...",
@@ -1887,7 +1905,7 @@
   },
   "proformaPage": {
     "title": "Proforma Invoice",
-    "description": "A preliminary bill to the customer (e.g. down payment) before the formal invoice. No effect on stock, journals, or receivables.",
+    "description": "A preliminary bill to the customer (e.g. deposit) before the formal invoice. No effect on stock, journals, or receivables.",
     "create": "Create Proforma",
     "columns": {
       "number": "Proforma No.",
@@ -1916,7 +1934,7 @@
     },
     "empty": {
       "title": "No proforma invoices yet",
-      "description": "Create a proforma to bill a down payment to the customer before the formal invoice.",
+      "description": "Create a proforma to bill a deposit to the customer before the formal invoice.",
       "action": "Create first proforma"
     },
     "errors": {
@@ -1994,7 +2012,7 @@
         "confirm": "Delete"
       }
     },
-    "stockGoodsNext": "Stock goods are billed from their delivery note: deliver them through a Sales Order, then create the invoice from that delivery note."
+    "stockGoodsNext": "Stock goods are billed from their delivery order: deliver them through a Sales Order, then create the invoice from that delivery order."
   },
   "sourceTotals": {
     "quotation": "Quotation {{number}} total",

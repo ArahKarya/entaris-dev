@@ -140,7 +140,7 @@
     "documentDate": "dated {{date}}"
   },
   "detail": {
-    "title": "{{type}} request details",
+    "title": "Details: {{type}}",
     "requestedBy": "by {{name}} ({{role}})",
     "minutes": "{{value}} min",
     "fields": {

@@ -39,19 +39,19 @@ beforeEach(() => {
 describe('PartiesDashboardTab aging', () => {
   it('heads the receivable bar with the GL total and lists adjustments and GL difference as one row', async () => {
     renderTab();
-    const heading = await screen.findByRole('heading', { name: /aging piutang|receivable aging/i });
+    const heading = await screen.findByRole('heading', { name: /umur piutang|receivable aging/i });
     const panel = heading.parentElement!.parentElement!;
     expect(within(heading.parentElement!).getByText(/^Rp\s?13\.000\.000$/)).toBeInTheDocument();
-    const unaged = within(panel).getByText(/penyesuaian & selisih gl|adjustments & gl difference/i);
+    const unaged = within(panel).getByText(/penyesuaian & selisih buku besar|adjustments & ledger difference/i);
     expect(within(unaged.parentElement!).getByText(/^Rp\s?7\.000\.000$/)).toBeInTheDocument();
     expect(get).toHaveBeenCalledWith('/parties/dashboard');
   });
 
   it('has no adjustments row and shows no open balance when the side is all zero', async () => {
     renderTab();
-    const heading = await screen.findByRole('heading', { name: /aging hutang|payable aging/i });
+    const heading = await screen.findByRole('heading', { name: /umur utang|payable aging/i });
     const panel = heading.parentElement!.parentElement!;
-    expect(within(panel).queryByText(/penyesuaian & selisih gl|adjustments & gl difference/i)).toBeNull();
+    expect(within(panel).queryByText(/penyesuaian & selisih buku besar|adjustments & ledger difference/i)).toBeNull();
     expect(within(panel).getByText(/tidak ada saldo terbuka|no open balance/i)).toBeInTheDocument();
   });
 });

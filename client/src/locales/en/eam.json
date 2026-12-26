@@ -460,8 +460,8 @@
       "docTitle": "Title",
       "docTitlePlaceholder": "e.g. Certificate, Manual, BPKB, Invoice",
       "type": "Document type",
-      "typePlaceholder": "Select document type",
-      "number": "Document no.",
+      "typePlaceholder": "Select type…",
+      "number": "Issue number",
       "issuedBy": "Issued by",
       "effective": "Effective date",
       "expiry": "Expiry date",
@@ -667,7 +667,7 @@
         "total": "<strong>Total stock</strong> = the sum of stock across all locations, derived only from movements. It cannot be typed in the item form.",
         "minimum": "<strong>Minimum stock</strong> is only a warning threshold; filling it in does not add stock.",
         "first": "Initial stock: <strong>Movements</strong> tab → Record movement → type In.",
-        "noGl": "Office inventory does <strong>not</strong> create journals/GL entries; it is separate from accounting inventory."
+        "noGl": "Office inventory does <strong>not</strong> create journals; it is separate from accounting inventory."
       }
     },
     "itemForm": {
@@ -1416,7 +1416,7 @@
       "photoAfterAlt": "Photo after repair",
       "before": "Before",
       "after": "After",
-      "mrTitle": "Material requests (MR)",
+      "mrTitle": "Material requests",
       "requestParts": "Request spare parts",
       "noMr": "No material requests for this work order yet.",
       "mrItems_one": "{{count}} item",
@@ -1732,8 +1732,8 @@
       "createFailed": "Could not create the material request.",
       "titleFromWo": "Request spare parts for WO {{code}}",
       "title": "Create material request",
-      "description": "The request is saved as a Draft; submit it from the MR details for approval.",
-      "submit": "Save MR",
+      "description": "The request is saved as a Draft; submit it from the material request details for approval.",
+      "submit": "Save material request",
       "asset": "Target asset",
       "optional": "Optional",
       "loading": "Loading…",
@@ -1822,7 +1822,7 @@
       "rejectDescription": "{{code}} will be rejected and can no longer be processed.",
       "cancelTitle": "Cancel material request?",
       "cancelDescription": "{{code}} will be cancelled.",
-      "cancelMr": "Cancel MR",
+      "cancelMr": "Cancel material request",
       "back": "Back",
       "procSaved": "Procurement details saved.",
       "procFailed": "Could not save the procurement details.",
@@ -1965,8 +1965,8 @@
         "short": "Service"
       },
       "MATERIAL_REQUEST": {
-        "label": "Spare-part request (MR)",
-        "short": "Spare parts (MR)"
+        "label": "Spare-part request",
+        "short": "Spare parts"
       }
     },
     "posting": {
@@ -2019,7 +2019,7 @@
         },
         "PURCHASE_INVOICE": {
           "title": "Purchase invoice",
-          "description": "Billed by the supplier, recorded as accounts payable"
+          "description": "Billed by the Supplier, recorded as a payable"
         }
       },
       "journalPosted": "Journal posted.",
@@ -2047,7 +2047,7 @@
       "preview": "Journal preview",
       "pickExpense": "(select expense account)",
       "pickCash": "(select cash/bank)",
-      "payables": "Accounts payable (mapped account)",
+      "payables": "Payables (mapped account)",
       "postJournal": "Post journal",
       "createInvoice": "Create invoice",
       "billDueDate": "Tax due date: {{date}}",

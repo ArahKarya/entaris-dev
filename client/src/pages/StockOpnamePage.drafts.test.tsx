@@ -103,7 +103,7 @@ const postAndConfirm = async () => {
   press('Posting');
   fireEvent.click(await screen.findByRole('button', { name: 'Ya, posting' }));
 };
-const saved = () => waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('Draf opname disimpan.'));
+const saved = () => waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('Draft opname disimpan.'));
 const posts = () => api.post.mock.calls.filter(([url]) => url.endsWith('/post'));
 
 describe('stock count drafts', () => {
@@ -111,13 +111,13 @@ describe('stock count drafts', () => {
     const { router } = open('/stock-opname?opname=new');
     await type('Gabah Kering Panen', '9990.5');
     fireEvent.change(screen.getByLabelText(/Catatan/), { target: { value: 'rak depan' } });
-    press('Simpan Draf');
+    press('Simpan Draft');
     await waitFor(() => expect(router.state.location.search).toBe('?tab=drafts&draft=d1'));
 
-    await screen.findByRole('heading', { name: 'Draf Opname DSO-262603-0001' });
+    await screen.findByRole('heading', { name: 'Draft Opname DSO-262603-0001' });
     await type('Beras', '0');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Simpan Draf' })).toBeEnabled());
-    press('Simpan Draf');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Simpan Draft' })).toBeEnabled());
+    press('Simpan Draft');
     await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1));
     expect(api.patch.mock.calls[0][1]).toEqual({ versi: 1, items: [{ itemId: 'brs', actualStock: 0, expectedSystemStock: 500 }] });
     await saved();
@@ -137,17 +137,17 @@ describe('stock count drafts', () => {
   it('a role with only the draft right saves a count as a draft and never sees posting or the posted counts (32)', async () => {
     rights.draftOnly = true;
     const { router } = open('/stock-opname');
-    expect(await screen.findByRole('tab', { name: 'Draf' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: 'Draft' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByRole('tab')).toHaveLength(1);
     fireEvent.click(screen.getAllByRole('button', { name: /Buat|Opname Baru|Mulai/ })[0]);
     await type('Gabah Kering Panen', '9990');
     expect(screen.queryByRole('button', { name: /Posting/ })).toBeNull();
     expect(screen.getByText(/disimpan sebagai draf/)).toBeInTheDocument();
-    press('Simpan Draf');
+    press('Simpan Draft');
     await waitFor(() => expect(router.state.location.search).toBe('?tab=drafts&draft=d1'));
-    await screen.findByRole('heading', { name: 'Draf Opname DSO-262603-0001' });
+    await screen.findByRole('heading', { name: 'Draft Opname DSO-262603-0001' });
     expect(screen.queryByRole('button', { name: /Posting/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Simpan Draf' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Simpan Draft' })).toBeInTheDocument();
     expect(api.get.mock.calls.map(([url]) => url)).not.toContain('/stock-opname');
   });
 
@@ -216,8 +216,8 @@ describe('stock count drafts', () => {
     expect(await screen.findByText('Budi mengubah baris ini menjadi 9.970. Isian Anda menggantikannya saat disimpan.')).toBeInTheDocument();
     expect([(await cell('Gabah Kering Panen')).value, (await cell('Beras')).value]).toEqual(['9.980', '498']);
     expect(posts()).toEqual([]);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Simpan Draf' })).toBeEnabled());
-    press('Simpan Draf');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Simpan Draft' })).toBeEnabled());
+    press('Simpan Draft');
     await saved();
     expect(stored!.lines.map((l) => l.actualStock).sort()).toEqual([498, 9980]);
   });
@@ -226,7 +226,7 @@ describe('stock count drafts', () => {
     rights.edit = false;
     openDraft();
     expect(await screen.findByText('Gabah Kering Panen')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Simpan Draf' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Simpan Draft' })).not.toBeInTheDocument();
     cleanup();
     rights.edit = true;
     openDraft({ status: 'Posted', postedOpnameId: 'so-1' });
@@ -240,11 +240,11 @@ describe('stock count drafts', () => {
     expect(await screen.findByText('diisi lewat AIRA')).toBeInTheDocument();
     expect((await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([]);
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Aksi untuk DSO-262603-0001' }), { button: 0, ctrlKey: false });
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Buang draf' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Buang draft' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(api.delete).not.toHaveBeenCalled();
     api.delete.mockResolvedValue({ data: {} });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Buang draf' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Buang draft' }));
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/stock-opname/drafts/d1', { params: { versi: 4 } }));
   });
 
@@ -271,7 +271,7 @@ describe('stock count drafts: a count that cannot be read (2)', () => {
     await type('Gabah Kering Panen', '1.190.5');
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Beras' } });
     await type('Beras', '490');
-    press('Simpan Draf');
+    press('Simpan Draft');
     press('Posting');
     await stillThere();
     expect(await cell('Gabah Kering Panen')).toHaveValue('1.190.5');

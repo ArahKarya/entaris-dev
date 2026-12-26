@@ -226,7 +226,7 @@
   },
   "cancelDisposalDialog": {
     "title": "Cancel the asset disposal?",
-    "description": "Disposal journal {{journal}} is voided and asset \"{{name}}\" becomes active again. The depreciation posted with the disposal stays.",
+    "description": "Disposal journal {{journal}} is cancelled and asset \"{{name}}\" becomes active again. The depreciation posted with the disposal stays.",
     "confirm": "Cancel disposal",
     "reason": "Reason (optional)",
     "reasonPlaceholder": "E.g. wrong proceeds or wrong date",
@@ -612,7 +612,7 @@
     "close": "Close",
     "cancelDialog": {
       "title": "Cancel refund {{number}}?",
-      "message": "The {{amount}} refund is cancelled: its journal is voided, the deposit's refunded total drops and the remaining deposit grows back by the refund.",
+      "message": "The {{amount}} refund and its journal are cancelled. The deposit's refunded total drops and the remaining deposit grows back by the refund.",
       "reason": "Reason (optional)",
       "reasonPlaceholder": "E.g. wrong amount or cash account",
       "confirm": "Cancel refund"
@@ -853,8 +853,8 @@
       "noJournal": "This asset was disposed of without a journal, so the disposal cannot be cancelled here."
     },
     "arrears": {
-      "summary_one": "{{count, number}} month was never charged: its fiscal year is closed or missing, or it lies before the cut-over date.",
-      "summary_other": "{{count, number}} months were never charged: their fiscal year is closed or missing, or they lie before the cut-over date.",
+      "summary_one": "{{count, number}} month was never charged: its fiscal year is closed or missing, or it lies before the opening balance date.",
+      "summary_other": "{{count, number}} months were never charged: their fiscal year is closed or missing, or they lie before the opening balance date.",
       "action": "Catch up against retained earnings",
       "failed": "Months never charged could not be checked. Reload the page."
     },
@@ -878,7 +878,7 @@
     "name": "Name",
     "category": "Category",
     "description": "Description",
-    "lockedNote": "Only the name, category, description and linked EAM asset can be changed. Acquisition cost, useful life and GL accounts are locked. To correct a typing error, cancel the registration from the asset details while no depreciation is posted, then register the asset again. Do not dispose of an asset to correct it, because a disposal posts a gain or loss.",
+    "lockedNote": "Only the name, category, description and linked EAM asset can be changed. Acquisition cost, useful life and ledger accounts are locked. To correct a typing error, cancel the registration from the asset details while no depreciation is posted, then register the asset again. Do not dispose of an asset to correct it, because a disposal posts a gain or loss.",
     "cancel": "Cancel",
     "save": "Save changes"
   },
@@ -1064,7 +1064,7 @@
     },
     "cancelPosting": {
       "title": "Cancel the depreciation posting?",
-      "description": "This period's depreciation journal is voided; accumulated depreciation goes down and the asset's book value goes back up by the amount. The period can be posted again later.",
+      "description": "This period's depreciation journal is cancelled; accumulated depreciation goes down and the asset's book value goes back up by the amount. The period can be posted again later.",
       "confirm": "Cancel posting",
       "reason": "Reason (optional)",
       "reasonPlaceholder": "E.g. wrong period or wrong account"
@@ -1228,13 +1228,13 @@
   "openingBalanceDialog": {
     "recorded": "Recorded opening balance",
     "none": "None yet",
-    "cutover": "Cut-over date",
+    "cutover": "Opening balance date",
     "loading": "Loading the opening balance...",
     "loadFailed": "Could not load the account opening balance.",
-    "cutoverDerived": "The cut-over date is not stored yet; the start of the earliest open fiscal year ({{date}}) is used and stored when the first opening balance is posted.",
+    "cutoverDerived": "The opening balance date is not stored yet; the start of the earliest open fiscal year ({{date}}) is used and stored when the first opening balance is posted.",
     "legacy": "This account still has old opening balance journals without a key. Ask the accountant to run the opening balance audit; the opening balance cannot change before that.",
     "blocked": "This account cannot take an opening balance here ({{code}}). Receivable, payable and deposit openings are entered per party; inventory through the opening stock import.",
-    "sameDay": "An opening balance recorded another way already exists on the cut-over date ({{journals}}); it is counted.",
+    "sameDay": "An opening balance recorded another way already exists on the opening balance date ({{journals}}); it is counted.",
     "throughLock": "Post through the period lock",
     "lockReason": "Reason",
     "lockReasonHint": "Required, at least 10 characters; recorded in the audit trail.",
@@ -1276,7 +1276,7 @@
     "payFrom": "From {{date}}, the day the reimbursement payable was booked.",
     "cancel": "Cancel",
     "submit": "Pay & post",
-    "payable": "Accounts payable · {{number}}"
+    "payable": "Payables · {{number}}"
   },
   "duplicateBills": {
     "title": "Possible duplicate bill",
@@ -1390,7 +1390,7 @@
     "cancelRefund": {
       "button": "Cancel refund",
       "title": "Cancel refund {{number}}?",
-      "description": "The refund journal is voided, the Invoices it reopened are settled again, and the opening balance it gave back is taken again. Refused when such an Invoice has been settled by another payment.",
+      "description": "The refund journal is cancelled, the Invoices it reopened are settled again, and the opening balance it gave back is taken again. Refused when such an Invoice has been settled by another payment.",
       "confirm": "Yes, cancel refund",
       "done": "Refund cancelled.",
       "failed": "Could not cancel the refund."
@@ -1417,8 +1417,8 @@
       "labelDeposit": "Source payment (deposit)",
       "label": "Source payment",
       "depositHint": "Deposit refund. Remaining deposit: <b>{{remaining}}</b>. The deposit balance is reduced automatically; journal: DR Bank / CR Deposit.",
-      "hintSupplier": "Required: choose the Supplier payment being returned, or a deposit row to refund a down payment. The refund gives back the unallocated rest of the payment first, then reopens the remaining Invoice balance.",
-      "hintCustomer": "Required: choose the Customer receipt being returned, or a deposit row to refund a down payment. The refund gives back the unallocated rest of the receipt first, then reopens the remaining Invoice balance.",
+      "hintSupplier": "Required: choose the Supplier payment being returned, or a deposit row to refund a deposit. The refund gives back the unallocated rest of the payment first, then reopens the remaining Invoice balance.",
+      "hintCustomer": "Required: choose the Customer receipt being returned, or a deposit row to refund a deposit. The refund gives back the unallocated rest of the receipt first, then reopens the remaining Invoice balance.",
       "choose": "Choose the source payment",
       "depositOption": "DEPOSIT · {{number}} • {{date}} • {{remaining}} remaining",
       "none": "This party has no payment to refund yet."
@@ -1493,12 +1493,12 @@
       "titleServer": "The server refused the unallocated rest of the payment. Choose how to handle it.",
       "reject": "Change the amount or the Invoices",
       "rejectHint": "The payment cannot be saved while there is an overpayment.",
-      "depositCustomer": "Make it a Customer deposit (Uang Muka)",
-      "depositSupplier": "Make it a Supplier deposit (Uang Muka)",
-      "depositHintCustomer": "The {{amount}} overpayment is recorded as a Customer deposit (Uang Muka) with its own PAY number, to use on a later Invoice or refund.",
-      "depositHintSupplier": "The {{amount}} overpayment is recorded as a Supplier deposit (Uang Muka) with its own PAY number, to use on a later Invoice or refund."
+      "depositCustomer": "Make it a Customer deposit",
+      "depositSupplier": "Make it a Supplier deposit",
+      "depositHintCustomer": "The {{amount}} overpayment is recorded as a Customer deposit with its own PAY number, to use on a later Invoice or refund.",
+      "depositHintSupplier": "The {{amount}} overpayment is recorded as a Supplier deposit with its own PAY number, to use on a later Invoice or refund."
     },
-    "depositCreated": "Deposit (Uang Muka) {{number}} of {{amount}} created from the overpayment.",
+    "depositCreated": "Deposit {{number}} of {{amount}} created from the overpayment.",
     "amountReceive": "Amount received (Rp)",
     "amountPay": "Amount paid (Rp)",
     "amountRefund": "Refund amount (Rp)",
@@ -1563,10 +1563,10 @@
       "return": "Request returned for revision.",
       "cancel": "Request cancelled.",
       "submit": "Request submitted.",
-      "cancelPayment": "Payment cancelled; journal voided.",
+      "cancelPayment": "Payment and its journal cancelled.",
       "settleApprove": "Settlement approved and sent to Finance.",
       "settleReturn": "Settlement returned for revision.",
-      "settleCancelPosting": "Posting cancelled; settlement journal voided.",
+      "settleCancelPosting": "Posting and the settlement journal cancelled.",
       "actionFailed": "Could not process the request.",
       "accountsSaved": "Expense accounts saved.",
       "accountsFailed": "Could not save the expense accounts."
@@ -1669,7 +1669,7 @@
       "cancelReason": "Reason for cancelling",
       "settleCancelPosting": {
         "title": "Cancel the settlement posting for {{number}}?",
-        "description": "Every journal of the settlement is voided; the status returns to Finance verification and the advance is open again.",
+        "description": "Every journal of the settlement is cancelled; the status returns to Finance verification and the advance is open again.",
         "confirm": "Cancel posting"
       },
       "submit": {
@@ -1690,12 +1690,12 @@
       "cancel": {
         "title": "Cancel {{number}}?",
         "description": "A cancelled request cannot be processed any further.",
-        "accruedDescription": "The expense of this request was booked on approval. Its journals are voided too, and the request cannot be processed any further.",
+        "accruedDescription": "The expense of this request was booked on approval. Its journals are cancelled too, and the request cannot be processed any further.",
         "confirm": "Yes, cancel"
       },
       "cancelPayment": {
         "title": "Cancel the payment for {{number}}?",
-        "description": "The payment journal is voided and the request goes back to Ready to pay.",
+        "description": "The payment journal is cancelled and the request goes back to Ready to pay.",
         "confirm": "Cancel payment",
         "invoiceDescription": "The payment and its journal are cancelled, the purchase Invoice is open again, and the request goes back to Ready to pay."
       }
@@ -2128,9 +2128,9 @@
     "submit": "Deposit guarantee",
     "registerOnly": {
       "label": "Already in the General Ledger",
-      "hint": "For a guarantee deposited before the cut-over date whose amount is part of the opening balance.",
-      "dateHint": "Before the cut-over date {{date}}.",
-      "dateError": "The deposit date must be before the cut-over date {{date}}.",
+      "hint": "For a guarantee deposited before the opening balance date whose amount is part of the opening balance.",
+      "dateHint": "Before the opening balance date {{date}}.",
+      "dateError": "The deposit date must be before the opening balance date {{date}}.",
       "summary": "Register guarantee <b>{{amount}}</b>",
       "noJournal": "No journal; cash does not change. Refused when the unregistered balance of the guarantee account is less than this amount.",
       "submit": "Register guarantee"
@@ -2370,9 +2370,9 @@
       "noItems": "Add statement items before completing the reconciliation.",
       "unbalanced": "It can be completed only at a 0.00 difference as of the statement date. Match statement items to book transactions, or add the missing bank lines."
     },
-    "matchVoided": "Book entry voided",
-    "matchVoidedHint": "The matched book entry was voided. Remove the match, then match its replacement.",
-    "matchVoidedNote": "The matched book entry was voided.",
+    "matchVoided": "Book entry cancelled",
+    "matchVoidedHint": "The matched book entry was cancelled. Remove the match, then match its replacement.",
+    "matchVoidedNote": "The matched book entry was cancelled.",
     "breakdown": {
       "label": "Difference breakdown",
       "title": "Difference breakdown as of the statement date",
@@ -2761,7 +2761,7 @@
       "retry": "Try again"
     },
     "title": "System Accounts",
-    "description": "Configure the Chart of Accounts entries the system uses for automatic GL posting.",
+    "description": "The accounts the system uses for automatic journals.",
     "save": "Save changes",
     "stats": {
       "total": "Total roles",
@@ -2773,7 +2773,7 @@
     },
     "search": "Search account roles...",
     "required": "Required",
-    "multi": "Multi",
+    "multi": "More than one account allowed",
     "accountFor": "Account for {{role}} {{n}}",
     "accountForSingle": "Account for {{role}}",
     "chooseAccount": "-- Choose account --",
@@ -2975,14 +2975,14 @@
       "NEW_JOURNAL": "Posts: DR asset account, CR counter account, on the acquisition date.",
       "LINK_JOURNAL": "The purchase is in the ledger already. No new acquisition journal is posted.",
       "LINK_PI": "No new acquisition journal is posted. Several assets may be registered from the same Invoice.",
-      "OPENING": "An asset owned before the cut-over date."
+      "OPENING": "An asset owned before the opening balance date."
     },
     "confirmHints": {
-      "LINK_JOURNAL": "Bought after the cut-over date. Choose the journal that recorded the purchase.",
-      "OPENING": "Owned before the cut-over date, with its cost and accumulated depreciation in the ledger already. No new journal is posted."
+      "LINK_JOURNAL": "Bought after the opening balance date. Choose the journal that recorded the purchase.",
+      "OPENING": "Owned before the opening balance date, with its cost and accumulated depreciation in the ledger already. No new journal is posted."
     },
     "counterAccount": "Counter account",
-    "counterHint": "Cash, bank, or a lease or bank loan. Accounts payable cannot be used.",
+    "counterHint": "Cash, bank, or a lease or bank loan. Payables cannot be used.",
     "costVatHint": "Enter the cost without VAT when the VAT is credited, with VAT when it cannot be credited.",
     "invoiceCostHint": "At most {{amount}}, what the Invoice booked and is not registered yet.",
     "purchaseInvoice": "Purchase Invoice",
@@ -2999,9 +2999,9 @@
     "openingInGl": "Already there, post nothing",
     "openingPost": "Not yet, post an opening journal",
     "openingAccumulated": "Opening accumulated depreciation",
-    "openingAccumulatedHint": "Up to the day before the cut-over date. If that year is closed, up to the day before the earliest open fiscal year. Enter 0 if never depreciated.",
+    "openingAccumulatedHint": "Up to the day before the opening balance date. If that year is closed, up to the day before the earliest open fiscal year. Enter 0 if never depreciated.",
     "remainingMonths": "Months left",
-    "remainingMonthsHint": "Counted from the cut-over date.",
+    "remainingMonthsHint": "Counted from the opening balance date.",
     "method": "Depreciation method",
     "methodNoneHint": "For land: no schedule and no depreciation accounts.",
     "roleEmpty": "No account has this role yet. Map one in Settings, System Accounts.",
@@ -3031,7 +3031,7 @@
     "description": "{{number}} · {{name}}",
     "posted": "Depreciation posted so far",
     "bookValue": "Book value once confirmed",
-    "accumulatedHintPosted": "Up to the day before the cut-over date, without the {{amount}} posted from this asset's own schedule. Enter 0 if there is none.",
+    "accumulatedHintPosted": "Up to the day before the opening balance date, without the {{amount}} posted from this asset's own schedule. Enter 0 if there is none.",
     "confirmed": "Acquisition of {{number}} confirmed.",
     "failed": "Could not confirm the old asset.",
     "cancel": "Cancel",
@@ -3041,7 +3041,7 @@
     "title": "Confirm old assets by CSV",
     "description": "Download the list, fill in the source and the opening figures, then upload it. All rows are saved or none.",
     "help": "Rows with an empty acquisition_source are skipped. Fill that column with:",
-    "helpOpening": "OPENING and opening_accumulated (without posted_depreciation) for assets owned before the cut-over date. remaining_months only when the schedule has run out.",
+    "helpOpening": "OPENING and opening_accumulated (without posted_depreciation) for assets owned before the opening balance date. remaining_months only when the schedule has run out.",
     "helpLink": "LINK_JOURNAL and journal_number for assets bought after it. closed_months is IN_OPENING or ARREARS when some months are in a closed fiscal year.",
     "download_one": "Download list ({{count, number}} asset)",
     "download_other": "Download list ({{count, number}} assets)",
@@ -3063,7 +3063,7 @@
   "cancelRegistrationDialog": {
     "title": "Cancel this registration?",
     "description": "{{number}} · {{name}}. Only for typing errors; dispose of an asset that was sold or broken. This cannot be undone, but the asset can be registered again.",
-    "effectVoid": "Journal {{journal}} is voided and the depreciation schedule removed.",
+    "effectVoid": "Journal {{journal}} is cancelled and the depreciation schedule removed.",
     "effectKeep": "The depreciation schedule is removed. The journals in the ledger do not change.",
     "effectNone": "The depreciation schedule is removed. This old asset has no acquisition journal, so the ledger does not change.",
     "reason": "Reason (optional)",
@@ -3181,7 +3181,7 @@
       "employee": "Employee",
       "amount": "Amount (Rp)",
       "day": "As of",
-      "dayHint": "Empty: the cut-over date.",
+      "dayHint": "Empty: the opening balance date.",
       "notes": "Notes",
       "close": "Cancel",
       "save": "Save",

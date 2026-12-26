@@ -168,9 +168,9 @@
         "restore_belum_selesai": "pengamanan sesudah pemulihan backup belum selesai; mulai ulang aplikasi",
         "alamat_https": "alamat publik https belum diisi (PUBLIC_BASE_URL)",
         "kunci_rahasia": "MCP_SECRET_KEY belum diisi",
-        "tanggal_cut_over": "belum ada tanggal cut-over saldo awal",
-        "tahun_buku": "tahun buku tanggal cut-over tidak terbuka",
-        "bulan_terkunci": "bulan tanggal cut-over sudah dikunci"
+        "tanggal_cut_over": "belum ada tanggal saldo awal",
+        "tahun_buku": "tahun buku tanggal saldo awal tidak terbuka",
+        "bulan_terkunci": "bulan tanggal saldo awal sudah dikunci"
       },
       "loading": "Memuat pilihan pengaman…",
       "loadFailed": "Gagal memuat pilihan pengaman.",
@@ -199,7 +199,7 @@
         },
         "tahan_sesudah_tak_pasti": {
           "name": "Tahan transaksi berikutnya sesudah hasil tak pasti",
-          "effect": "Selama seseorang masih punya panggilan berstatus Belum pasti, panggilan berikutnya ke tool yang sama menunggu persetujuan orang, juga di level Langsung. Ini berlaku untuk tool yang mengubah atau mengendalikan pembukuan, termasuk yang memutus persetujuan; bacaan, draf, langkah ringan, dan data yang tidak memengaruhi angka tetap jalan. Tutup panggilan itu di Riwayat panggilan, atau di Persetujuan bila berstatus Perlu Cek, untuk melepasnya."
+          "effect": "Selama seseorang masih punya panggilan berstatus Belum pasti, panggilan berikutnya ke tool yang sama menunggu persetujuan orang, juga di level Langsung. Ini berlaku untuk tool yang mengubah atau mengendalikan pembukuan, termasuk yang memutus persetujuan; bacaan, draft, langkah ringan, dan data yang tidak memengaruhi angka tetap jalan. Tutup panggilan itu di Riwayat panggilan, atau di Persetujuan bila berstatus Perlu Cek, untuk melepasnya."
         },
         "putusan_oleh_orang": {
           "name": "Persetujuan hanya diputus orang di Entaris",
@@ -223,7 +223,7 @@
         },
         "konfirmasi_sendiri": {
           "name": "Pengguna Langsung menekan Jalankan sendiri",
-          "effect": "Agen milik pengguna level Langsung tidak lagi memposting sendiri: tiap panggilan tulis, selain draf dan langkah ringan, menunggu orang itu menekan Jalankan: di menu Persetujuan, di chat AIRA, atau di Telegram pribadinya. Orang lain tidak bisa menekannya, hanya menolaknya. Di chat grup panggilan seperti itu diputus orang lain, juga bila tool-nya disetel otomatis. Permintaan yang tidak ditekan dalam 24 jam tidak dijalankan. Penggunanya butuh hak ubah Approval pada perannya. Level pengguna tidak berubah."
+          "effect": "Agen milik pengguna level Langsung tidak lagi memposting sendiri: tiap panggilan tulis, selain draft dan langkah ringan, menunggu orang itu menekan Jalankan: di menu Persetujuan, di chat AIRA, atau di Telegram pribadinya. Orang lain tidak bisa menekannya, hanya menolaknya. Di chat grup panggilan seperti itu diputus orang lain, juga bila tool-nya disetel otomatis. Permintaan yang tidak ditekan dalam 24 jam tidak dijalankan. Penggunanya butuh hak ubah Persetujuan pada perannya. Level pengguna tidak berubah."
         },
         "grup_ringkas": {
           "name": "Chat grup hanya stok dan status dokumen",
@@ -306,7 +306,7 @@
       "serviceOn": "Menyala",
       "personServed": "Dilayani token ini",
       "mustSign": "Panggilan atas nama orang ini wajib bertanda tangan",
-      "unsigned": "Orang ini aktor default: panggilan tanpa tanda tangan juga diterima",
+      "unsigned": "Orang ini aktor bawaan: panggilan tanpa tanda tangan juga diterima",
       "levelLimited": "{{level}} (level orangnya {{own}}, dibatasi token)",
       "toolCounts": "{{total}} tool: {{read}} baca, {{direct}} langsung, {{approval}} menunggu persetujuan",
       "toolCountsReadOnly": "{{read}} tool baca; tool tulis belum bisa dijalankan",
@@ -471,7 +471,7 @@
       "rateLimit": "Batas panggilan / menit",
       "cancel": "Batal",
       "create": "Buat token",
-      "defaultActor": "Aktor default",
+      "defaultActor": "Aktor bawaan",
       "expires": "Kedaluwarsa",
       "none": "Tidak ada",
       "lastUsed": "Terakhir dipakai",
@@ -502,6 +502,7 @@
       "revokedSomeWait": "Token dicabut. {{rejected}} permintaan ditolak, {{failed}} tidak bisa ditolak dan masih menunggu: {{reason}}",
       "edit": "Ubah",
       "editTitle": "Ubah token \"{{name}}\"",
+      "editDescription": "Ubah nama, orang, dan batas token ini. Nilai token dan signing secret tidak berubah dan tidak ditampilkan lagi.",
       "limitToken": "Batasi token ini",
       "limitTitle": "Batasi token \"{{name}}\"",
       "limitDescription": "Token ini dibuat sebelum ada batas, jadi berlaku untuk semua pengguna AIRA. Pilih orangnya. Batas berlaku pada panggilan berikutnya; orang di luar pilihan ditolak.",
@@ -614,7 +615,7 @@
     "moreLines_other": "dan {{count}} baris lain",
     "byAgent": "Ditulis oleh agen, bukan oleh Entaris",
     "readFirst": "Nilainya tidak diketahui. Baca isinya di Persetujuan, lalu tekan Jalankan di sana.",
-    "noRight": "Peran Anda tidak punya hak ubah Approval, jadi tidak bisa menekan Jalankan. Minta administrator menambahkannya.",
+    "noRight": "Peran Anda tidak punya hak ubah Persetujuan, jadi tidak bisa menekan Jalankan. Minta administrator menambahkannya.",
     "failed": "Tidak ada jawaban dari server. Statusnya di sini diperbarui sendiri; periksa sebelum menekan lagi.",
     "ran": "Sudah dijalankan{{number}}.",
     "forwarded": "Sudah dijalankan dan diteruskan ke persetujuan dokumen. Belum tercatat sampai pengajuan dokumennya disetujui.",

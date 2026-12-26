@@ -118,7 +118,7 @@ describe('SystemAccountsTab role usage', () => {
   it('leaves roles not used yet out of the totals', async () => {
     renderTab();
     await screen.findByTestId('role-usage-AR');
-    const totalCard = screen.getByText('Total Role').closest('div')!;
+    const totalCard = screen.getByText('Total Peran').closest('div')!;
     expect(within(totalCard).getByText('1')).toBeInTheDocument();
   });
 

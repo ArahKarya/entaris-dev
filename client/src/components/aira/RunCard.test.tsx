@@ -91,7 +91,7 @@ describe('RunCard', () => {
 
   it.each([
     ['expired', request({ expiresAt: '2026-01-05T00:00:00Z' }), {}, /^Kedaluwarsa/],
-    ['a role without the approvals right', request(), { edit: false }, /tidak punya hak ubah Approval/],
+    ['a role without the approvals right', request(), { edit: false }, /tidak punya hak ubah Persetujuan/],
     ['a value nobody knows', request({ amountState: 'tidak_diketahui' }), {}, /Baca isinya di Persetujuan/],
     ['Perlu Cek', request({ status: 'NeedsCheck' }), {}, /mungkin sudah tercatat/],
     ['running', request({ status: 'Executing' }), {}, 'Sedang dijalankan.'],

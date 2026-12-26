@@ -40,7 +40,7 @@ async function openMenu(over: Partial<typeof item> = {}, canEdit = true) {
     </QueryClientProvider>,
   );
   fireEvent.pointerDown(await screen.findByRole('button', { name: 'Aksi untuk GKP' }, { timeout: 5000 }), { button: 0, ctrlKey: false });
-  await screen.findByRole('menuitem', { name: 'Riwayat gerakan' });
+  await screen.findByRole('menuitem', { name: 'Riwayat mutasi' });
   return qc;
 }
 const choose = (name: string) => fireEvent.click(screen.getByRole('menuitem', { name }));

@@ -57,13 +57,13 @@ function renderDialog(request: ApprovalRequest, detailCtx: unknown = null, decis
 describe('ApprovalDetailDialog: production run negative-stock bypass', () => {
   it('shows the bypass and its reason', () => {
     renderDialog(run({ allowNegativeStock: true, negativeStockReason: 'Stok fisik sudah dihitung ulang' }));
-    expect(screen.getByText(/Bypass stok minus/)).toBeInTheDocument();
+    expect(screen.getByText(/Izin stok minus/)).toBeInTheDocument();
     expect(screen.getByText('Stok fisik sudah dihitung ulang')).toBeInTheDocument();
   });
 
   it('shows nothing when the run does not ask for it', () => {
     renderDialog(run({ allowNegativeStock: false, negativeStockReason: 'tidak dipakai' }));
-    expect(screen.queryByText(/Bypass stok minus/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Izin stok minus/)).not.toBeInTheDocument();
     expect(screen.queryByText('tidak dipakai')).not.toBeInTheDocument();
   });
 });
@@ -200,7 +200,7 @@ describe('ApprovalDetailDialog: who decides (E7-R2)', () => {
   it('names the role a request waits for', () => {
     renderDialog(po, null, { kind: 'otherRole', requiredRole: 'Direktur' });
     expect(screen.queryByRole('button', { name: /Setuju/ })).not.toBeInTheDocument();
-    expect(screen.getByText('Menunggu keputusan role Direktur.')).toBeInTheDocument();
+    expect(screen.getByText('Menunggu keputusan peran Direktur.')).toBeInTheDocument();
   });
 
   it('lets a super-admin approve their own request only with a reason of >= 10 characters', () => {
@@ -237,7 +237,7 @@ describe('ApprovalDetailDialog: sales return', () => {
     expect(screen.getAllByText(/77\.920/).length).toBeGreaterThan(0);
     // The value moved since it was submitted.
     expect(screen.getByText(/Nilai saat diajukan: .*71\.920/)).toBeInTheDocument();
-    expect(screen.queryByText(/Hutang Berjalan Supplier|Item Invoice/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Utang Berjalan Supplier|Item Invoice/)).not.toBeInTheDocument();
   });
 
   it('names the warehouse the goods go back into, and warns when they left another one', () => {

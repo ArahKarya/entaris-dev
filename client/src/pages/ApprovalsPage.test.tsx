@@ -68,12 +68,12 @@ describe('ApprovalsPage rules tab', () => {
     const docTypes = (await screen.findAllByRole('option')).map((o) => o.textContent);
     expect(docTypes).toEqual([
       'Purchase Order', 'Pengajuan Pembayaran (tahap Direktur)', 'Invoice Pembelian', 'Revisi Harga Invoice Pembelian',
-      'Retur Pembelian', 'Data Produksi', 'Edit Data Produksi', 'Surat Jalan', 'Retur Penjualan', 'Permintaan AIRA',
+      'Retur Pembelian', 'Data Produksi', 'Ubah Data Produksi', 'Surat Jalan', 'Retur Penjualan', 'Permintaan AIRA',
     ]);
     fireEvent.click(screen.getByRole('option', { name: 'Purchase Order' }));
 
     fireEvent.change(within(dialog).getByPlaceholderText('Mis: 10000000'), { target: { value: '50000000' } });
-    fireEvent.click(within(dialog).getByRole('combobox', { name: /Role yang Dibutuhkan/ }));
+    fireEvent.click(within(dialog).getByRole('combobox', { name: /Peran yang Dibutuhkan/ }));
     const roles = (await screen.findAllByRole('option')).map((o) => o.textContent);
     expect(roles).toEqual(['Admin', 'Direktur Utama (Direktur)']);
     fireEvent.click(screen.getByRole('option', { name: 'Direktur Utama (Direktur)' }));
@@ -96,7 +96,7 @@ describe('ApprovalsPage rules tab', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Permintaan AIRA' }));
     expect(within(dialog).getByText(hint)).toBeInTheDocument();
     fireEvent.change(within(dialog).getByPlaceholderText('Mis: 10000000'), { target: { value: '0' } });
-    fireEvent.click(within(dialog).getByRole('combobox', { name: /Role yang Dibutuhkan/ }));
+    fireEvent.click(within(dialog).getByRole('combobox', { name: /Peran yang Dibutuhkan/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'Direktur Utama (Direktur)' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
     await vi.waitFor(() =>
@@ -111,7 +111,7 @@ describe('ApprovalsPage rules tab', () => {
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByPlaceholderText('Mis: 10000000'), { target: { value: '1000' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
-    expect(await within(dialog).findByText('Pilih role penyetuju.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Pilih peran penyetuju.')).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
   });
 
@@ -160,7 +160,7 @@ describe('a request sent back for revision (42)', () => {
 
   it('goes to the approval tab of its module, opened on the request', async () => {
     show({ purchase_invoice: { view: true }, inventory: { view: true } });
-    const buttons = await screen.findAllByRole('button', { name: 'Edit & Ajukan Ulang' });
+    const buttons = await screen.findAllByRole('button', { name: 'Ubah & Ajukan Ulang' });
     expect(buttons).toHaveLength(3);
     fireEvent.click(buttons[0]);
     expect(screen.getByText('/purchase?tab=approval&request=pi')).toBeInTheDocument();
@@ -168,7 +168,7 @@ describe('a request sent back for revision (42)', () => {
 
   it('is offered only for modules the requester may open', async () => {
     show({});
-    expect(await screen.findAllByRole('button', { name: 'Edit & Ajukan Ulang' })).toHaveLength(1);
+    expect(await screen.findAllByRole('button', { name: 'Ubah & Ajukan Ulang' })).toHaveLength(1);
   });
 });
 
@@ -205,7 +205,7 @@ describe('a sent-back request without a form of its own (42)', () => {
 
   it('a production run whose draft came back leads to the drafts', async () => {
     show(draftRun, PRODUCTION, '/approvals?request=r1');
-    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('link', { name: 'Buka draf produksi' }));
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('link', { name: 'Buka draft produksi' }));
     expect(screen.getByText('/inventory?tab=production&view=draft')).toBeInTheDocument();
   });
 
@@ -234,7 +234,7 @@ describe('ApprovalsPage: an approver who cannot approve, and changing a rule (10
     fireEvent.click(await screen.findByRole('menuitem', { name: item }, WAIT));
   };
   const options = async (dialog: HTMLElement) => {
-    const roles = within(dialog).getByRole('combobox', { name: /Role yang Dibutuhkan/ });
+    const roles = within(dialog).getByRole('combobox', { name: /Peran yang Dibutuhkan/ });
     await vi.waitFor(() => expect(roles).toBeEnabled(), WAIT);
     fireEvent.click(roles);
     return (await screen.findAllByRole('option', {}, WAIT)).map((option) => option.textContent);

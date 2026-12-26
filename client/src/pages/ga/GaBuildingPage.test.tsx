@@ -47,8 +47,8 @@ describe('GaBuildingPage', { timeout: 30_000 }, () => {
   it('edits a contract, starting from what was entered', async () => {
     patch.mockResolvedValue({ data: {} });
     renderPage();
-    await act('Edit kontrak');
-    const sheet = within(await screen.findByRole('dialog', { name: 'Edit kontrak sewa' }));
+    await act('Ubah kontrak');
+    const sheet = within(await screen.findByRole('dialog', { name: 'Ubah kontrak sewa' }));
     fireEvent.change(sheet.getByLabelText(/Penyewa/), { target: { value: 'Pak Budiman' } });
     fireEvent.click(sheet.getByRole('button', { name: 'Simpan kontrak' }));
     await waitFor(() => expect(patch).toHaveBeenCalledWith(`${URL}/r-1`, {

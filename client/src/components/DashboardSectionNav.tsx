@@ -69,7 +69,7 @@ export default function DashboardSectionNav({ sections, scrollRootId = 'main-con
       {/* Anchor-scroll nav rendered with the shared Tabs (underline). Manual activation:
           arrow keys move focus, Enter/Space scrolls to the section. */}
       <Tabs value={active} onValueChange={handleClick} activationMode="manual">
-        <TabsList variant="underline" aria-label="Bagian dasbor" className="no-scrollbar h-11 gap-5 border-b-0 sm:h-10">
+        <TabsList variant="underline" aria-label={i18n.t('dashboard:sectionNav.label')} className="no-scrollbar h-11 gap-5 border-b-0 sm:h-10">
           {sections.map((s) => {
             const Icon = s.icon;
             return (

@@ -79,8 +79,8 @@ describe('FixedAssetsPage: aset lama', () => {
       await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
       return names;
     };
-    expect(await items('FA-lama')).toEqual(['Lihat detail & jadwal', 'Edit data', 'Pastikan aset lama']);
-    expect(await items('FA-baru')).toEqual(['Lihat detail & jadwal', 'Edit data', 'Lepas aset']);
+    expect(await items('FA-lama')).toEqual(['Lihat detail & jadwal', 'Ubah data', 'Pastikan aset lama']);
+    expect(await items('FA-baru')).toEqual(['Lihat detail & jadwal', 'Ubah data', 'Lepas aset']);
   });
 });
 
@@ -90,7 +90,7 @@ describe('FixedAssetsPage: batal pendaftaran', () => {
     expect(await screen.findByText('Buat jurnal perolehan')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Batalkan pendaftaran' }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText(/Jurnal JV-209703-0001 di-void/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Jurnal JV-209703-0001 dibatalkan/)).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(/Alasan/), { target: { value: 'Salah harga' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Batalkan pendaftaran' }));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/fixed-assets/baru/cancel-registration', { reason: 'Salah harga' }));

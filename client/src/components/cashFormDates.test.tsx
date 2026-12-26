@@ -108,11 +108,11 @@ const FORMS: Array<{ name: string; ui: ReactElement; fill: () => Promise<void>; 
     fill: async () => { await pick('Pilih Akun Asal', 'cash'); await pick('Pilih Akun Tujuan', 'bank'); await type('0', '1000'); },
   },
   {
-    name: 'supplier deposit', ui: <VendorDepositModal isOpen onClose={vi.fn()} />, save: 'Simpan Deposit',
+    name: 'supplier deposit', ui: <VendorDepositModal isOpen onClose={vi.fn()} />, save: 'Simpan Uang Muka',
     fill: async () => { await pick('Pilih Supplier', 'p1'); await pick('Pilih Akun', 'cash'); await type('0', '1000'); },
   },
   {
-    name: 'customer deposit', ui: <CustomerDepositModal isOpen onClose={vi.fn()} />, save: 'Simpan Deposit',
+    name: 'customer deposit', ui: <CustomerDepositModal isOpen onClose={vi.fn()} />, save: 'Simpan Uang Muka',
     fill: async () => {
       await pick('Pilih Customer', 'p1');
       await type('0', '1000');
@@ -167,7 +167,7 @@ describe('unusual dates in the cash and purchase forms (28)', { timeout: 30_000 
     await type('0', '1000');
     fireEvent.click(screen.getByRole('checkbox'));
     await screen.findByDisplayValue('01/01/2025');
-    press('Simpan Deposit');
+    press('Simpan Uang Muka');
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0][1]).toMatchObject({ date: '2025-01-01', isOpeningBalance: true });
   });

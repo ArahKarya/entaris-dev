@@ -76,7 +76,7 @@ describe('expense date in the request form', () => {
 
   it('saves a draft without a date', async () => {
     open('/payment-requests/pr-1/edit', draftOf('REIMBURSEMENT'));
-    await click('Simpan Draf');
+    await click('Simpan Draft');
     await waitFor(() => expect(put).toHaveBeenCalled());
     expect(post).not.toHaveBeenCalled();
   });
@@ -106,7 +106,7 @@ describe('supplier invoice number', () => {
   it('a vendor payment to an employee is refused in the form', async () => {
     open('/payment-requests/pr-1/edit', advanceDetail({ ...draftOf('VENDOR_PAYMENT'), payeeKind: 'EMPLOYEE', party: null }));
     await click('Ajukan');
-    expect(screen.getByText('Pembayaran supplier harus dibayarkan ke Supplier.')).toBeInTheDocument();
+    expect(screen.getByText('Pembayaran Supplier harus dibayarkan ke Supplier.')).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: /Nomor tagihan Supplier/ })).not.toBeInTheDocument();
     expect(put).not.toHaveBeenCalled();
   });

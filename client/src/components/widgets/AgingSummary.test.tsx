@@ -37,8 +37,8 @@ describe('AgingSummary widget', () => {
       data: {
         asOf: '2026-03-31',
         // AR: 6 jt aged + 1 jt without age = GL 7 jt; AP: 2 jt aged, nothing without age.
-        receivable: [...aged([4_000_000, 2_000_000]), bucket('Penyesuaian & selisih GL', 1_000_000)],
-        payable: [...aged([2_000_000]), bucket('Penyesuaian & selisih GL', 0)],
+        receivable: [...aged([4_000_000, 2_000_000]), bucket('Penyesuaian & selisih buku besar', 1_000_000)],
+        payable: [...aged([2_000_000]), bucket('Penyesuaian & selisih buku besar', 0)],
         totalReceivable: 7_000_000,
         totalPayable: 2_000_000,
         differenceReceivable: 1_000_000,
@@ -48,7 +48,7 @@ describe('AgingSummary widget', () => {
       },
     });
     renderWidget();
-    const row = await screen.findByRole('row', { name: /penyesuaian & selisih gl/i });
+    const row = await screen.findByRole('row', { name: /penyesuaian & selisih buku besar/i });
     expect(within(row).getByLabelText(NEEDS_REVIEW)).toBeInTheDocument();
     expect(within(row).getByText(/Rp\s?1(,0)?\s?jt|Rp\s?1\.000\.000/i)).toBeInTheDocument();
     expect(screen.getByText(/31 Mar.* 2026/)).toBeInTheDocument();
@@ -60,8 +60,8 @@ describe('AgingSummary widget', () => {
     get.mockResolvedValue({
       data: {
         asOf: '2026-03-31',
-        receivable: [...aged([4_000_000]), bucket('Penyesuaian & selisih GL', 1_000_000)],
-        payable: [...aged([2_000_000]), bucket('Penyesuaian & selisih GL', 0)],
+        receivable: [...aged([4_000_000]), bucket('Penyesuaian & selisih buku besar', 1_000_000)],
+        payable: [...aged([2_000_000]), bucket('Penyesuaian & selisih buku besar', 0)],
         totalReceivable: 5_000_000,
         totalPayable: 2_000_000,
         differenceReceivable: 0,
@@ -71,7 +71,7 @@ describe('AgingSummary widget', () => {
       },
     });
     renderWidget();
-    const row = await screen.findByRole('row', { name: /penyesuaian & selisih gl/i });
+    const row = await screen.findByRole('row', { name: /penyesuaian & selisih buku besar/i });
     expect(within(row).getByText(/Rp\s?1(,0)?\s?jt|Rp\s?1\.000\.000/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(NEEDS_REVIEW)).toBeNull();
   });
@@ -80,8 +80,8 @@ describe('AgingSummary widget', () => {
     get.mockResolvedValue({
       data: {
         asOf: '2026-03-31',
-        receivable: [...aged([1_000_000]), bucket('Penyesuaian & selisih GL', 0)],
-        payable: [...aged([]), bucket('Penyesuaian & selisih GL', 0)],
+        receivable: [...aged([1_000_000]), bucket('Penyesuaian & selisih buku besar', 0)],
+        payable: [...aged([]), bucket('Penyesuaian & selisih buku besar', 0)],
         totalReceivable: 1_000_000,
         totalPayable: 0,
         differenceReceivable: 0,
@@ -91,7 +91,7 @@ describe('AgingSummary widget', () => {
       },
     });
     renderWidget();
-    const row = await screen.findByRole('row', { name: /penyesuaian & selisih gl/i });
+    const row = await screen.findByRole('row', { name: /penyesuaian & selisih buku besar/i });
     expect(within(row).getByLabelText(NEEDS_REVIEW)).toBeInTheDocument();
   });
 

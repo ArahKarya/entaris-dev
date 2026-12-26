@@ -59,7 +59,7 @@ function open(path: string) {
   );
   return screen.findByText('UJ-202511-0001');
 }
-const settleButton = () => screen.queryByRole('button', { name: 'Settlement' });
+const settleButton = () => screen.queryByRole('button', { name: 'Penyelesaian' });
 const listCalls = () => get.mock.calls.filter(([url]) => url === '/project-guarantees').map(([, config]) => config.params);
 
 describe('ProjectGuarantees: per tanggal', () => {
@@ -105,7 +105,7 @@ describe('ProjectGuarantees: tampilan sekarang', () => {
       settlements: [{ id: 's1', date: '2026-01-15T00:00:00.000Z', returnAmount: '49999999.99', forfeitAmount: '0', isCancelled: false }],
     };
     fireEvent.click(await open('/project-guarantees'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Settlement' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Penyelesaian' }));
     expect(await screen.findByText('Paling awal 15 Jan 2026.')).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: /Bulatkan sisa Rp\s0,01/ })).toBeInTheDocument();
   });

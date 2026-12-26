@@ -57,7 +57,7 @@ describe('ApprovalPanel resubmitTypes', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Perlu Revisi' }));
 
-    const buttons = await screen.findAllByRole('button', { name: /Edit & Ajukan Ulang/ });
+    const buttons = await screen.findAllByRole('button', { name: /Ubah & Ajukan Ulang/ });
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]);
     expect(onResubmit).toHaveBeenCalledWith(expect.objectContaining({ id: 'req-ret' }));
@@ -97,7 +97,7 @@ describe('ApprovalPanel decision buttons', () => {
     stubUser(decider);
     renderPanel([pending('own', 'u-acc'), pending('dir', 'u-staff', 'Direktur'), pending('mine', 'u-staff', 'Accountant')]);
     await screen.findByText('Pengajuan Anda: diputus oleh orang lain.');
-    expect(screen.getByText('Menunggu keputusan role Direktur.')).toBeInTheDocument();
+    expect(screen.getByText('Menunggu keputusan peran Direktur.')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Setuju/ })).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: /Tolak/ })).toHaveLength(1);
   });
@@ -263,19 +263,19 @@ describe('ApprovalPanel decision buttons', () => {
 
   // PR-13.A2: asking for an edit always leads somewhere. A type that cannot be sent in again is closed.
   it.each([
-    ['PurchaseInvoice', /Pengajuan dikembalikan agar staff/, {}, 'Dikembalikan ke staff untuk revisi.'],
+    ['PurchaseInvoice', /Pengajuan dikembalikan agar staf/, {}, 'Dikembalikan ke staf untuk revisi.'],
     ...['ai_tool:pay_record', 'SalesReturn', 'DeliveryOrder', 'ProductionRunEdit', 'PurchaseInvoiceRevisePrice', 'SalesInvoiceCloseRemainder'].map(
       (type) => [type, /ditutup sebagai Ditolak dengan alasan Anda/, { newRequestNeeded: true }, 'Pengajuan ditutup sebagai Ditolak. Pengaju diberi tahu alasannya untuk mengajukan yang baru.'] as const,
     ),
-  ] as const)('Minta Edit on %s says what will happen', async (documentType, description, answer, told) => {
+  ] as const)('Minta Revisi on %s says what will happen', async (documentType, description, answer, told) => {
     stubUser(decider);
     renderPanel([{ ...pending('r1', 'u-staff'), documentType }]);
     post.mockResolvedValue({ data: { ok: true, ...answer } });
     const toasted = vi.spyOn(toast, 'success');
-    fireEvent.click(await screen.findByRole('button', { name: /Minta Edit/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Minta Revisi/ }));
     expect(await screen.findByText(description)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Alasan/), { target: { value: 'Alamat keliru' } });
-    fireEvent.click(screen.getAllByRole('button', { name: /Minta Edit/ }).at(-1)!);
+    fireEvent.click(screen.getAllByRole('button', { name: /Minta Revisi/ }).at(-1)!);
     await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/r1/request-revision', { notes: 'Alamat keliru' }));
     await waitFor(() => expect(toasted).toHaveBeenCalledWith(told));
     toasted.mockRestore();
@@ -413,7 +413,7 @@ describe('ApprovalPanel: a request its requester runs', () => {
     show(boss, [own('siap'), own('lewat', { expiresAt: '2026-01-05T00:00:00Z' })]);
     expect(await screen.findByText(/^Menunggu Staf Gudang menekan Jalankan sendiri/)).toBeInTheDocument();
     expect(screen.getByText(/^Kedaluwarsa .*Staf Gudang tidak bisa menjalankannya lagi/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Setuju|Minta Edit|^Jalankan/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Setuju|Minta Revisi|^Jalankan/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Tolak/ })).toHaveLength(2);
     fireEvent.click(screen.getAllByRole('button', { name: /Detail pengajuan/ })[1]);
     await screen.findByRole('dialog');

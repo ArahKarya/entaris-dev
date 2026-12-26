@@ -23,7 +23,7 @@ describe('StockMovementModal', () => {
   it('marks a missing item and warehouse, and asks the server for the accounts a movement accepts', async () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><StockMovementModal isOpen onClose={vi.fn()} /></QueryClientProvider>);
     expect(await screen.findByText('Pilih gudang')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan Gerakan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Mutasi' }));
     expect(screen.getByText('Pilih item.')).toBeInTheDocument();
     expect(screen.getByText('Pilih gudang.')).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();

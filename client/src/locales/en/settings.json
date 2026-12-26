@@ -238,7 +238,7 @@
     "detailTitle": "Audit Entry Details",
     "loadingEntry": "Loading entry…",
     "bodyLabel": "Audit entry contents",
-    "loading": "Loading audit log…",
+    "loading": "Loading audit trail…",
     "notFound": "Audit entry not found or could not be loaded.",
     "fields": {
       "action": "Action",
@@ -558,16 +558,16 @@
           "hint": "This document has ledger rows of its own next to its journal's rows, so this year's profit counts it twice. Old differences reviewed by the accountant are in the baseline."
         },
         "legacy-stt-cancel": {
-          "title": "STTs cancelled the old way",
-          "hint": "This STT journal was cancelled with a -CXL reversing journal and is not paired yet. Class B (its ledger rows were cancelled too) leaves Inventory and the uninvoiced payable off by the STT amount. Run the e1-stt-cancel-model script once the accountant has approved its CSV."
+          "title": "Goods receipts cancelled the old way",
+          "hint": "This goods receipt journal was cancelled with a -CXL reversing journal and is not paired yet. Class B (its ledger rows were cancelled too) leaves Inventory and the uninvoiced payable off by the goods receipt amount. Run the e1-stt-cancel-model script once the accountant has approved its CSV."
         },
         "system-accounts": {
           "title": "Year-close system accounts",
           "hint": "Map Current Year Profit and Retained Earnings to active detail accounts in Settings > System Accounts."
         },
         "do-uninvoiced": {
-          "title": "Uninvoiced delivery notes",
-          "hint": "Delivery notes up to this year end have no invoice yet."
+          "title": "Uninvoiced delivery orders",
+          "hint": "Delivery orders up to this year end have no invoice yet."
         },
         "ar-subledger": {
           "title": "Receivables match invoices",
@@ -583,7 +583,7 @@
         },
         "inventory-vs-gl": {
           "title": "Inventory matches the General Ledger",
-          "hint": "The balance of this inventory account in the General Ledger at year end differs from the inventory book value (delivery notes not invoiced by year end are taken into account). The System Check shows the details; old differences are in the baseline. When an inventory account was moved after year end, only the total is checked."
+          "hint": "The balance of this inventory account in the General Ledger at year end differs from the inventory book value (delivery orders not invoiced by year end are taken into account). The System Check shows the details; old differences are in the baseline. When an inventory account was moved after year end, only the total is checked."
         },
         "inventory-vs-gl-notes": {
           "title": "Inventory vs General Ledger: notes",

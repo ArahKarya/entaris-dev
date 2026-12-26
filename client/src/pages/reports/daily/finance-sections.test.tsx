@@ -35,7 +35,7 @@ describe('daily report finance sections (E2-R24)', () => {
         { partyId: null, customerName: 'Tanpa pihak', current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d91_plus: 0, unaged: 400_000, total: 400_000 },
       ],
     }} />);
-    expect(screen.getByText('Penyesuaian & Selisih GL')).toBeTruthy();
+    expect(screen.getByText('Penyesuaian & Selisih Buku Besar')).toBeTruthy();
     expect(screen.getByText('Tanpa pihak').closest('tr')?.textContent).toMatch(/400[.,]000/);
   });
 

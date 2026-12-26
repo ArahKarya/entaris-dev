@@ -459,8 +459,8 @@ export const SystemAccountsTab: React.FC = () => {
                                 {t('systemAccountsTab.multi')}
                               </span>
                             )}
-                            <span className="text-xs font-mono text-muted-foreground uppercase">
-                              {meta.expectedRootType}
+                            <span className="text-xs text-muted-foreground">
+                              {t(`coaTree.rootType.${meta.expectedRootType as 'ASSET'}`)}
                             </span>
                           </div>
                           <p className="text-xs text-muted-foreground mt-0.5 ml-5.5">{meta.description}</p>

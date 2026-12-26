@@ -41,7 +41,7 @@ describe('PurchaseReturnDetailDrawer', () => {
     renderDrawer();
     expect(await screen.findByText('PI-202611-0001')).toBeInTheDocument();
     expect(get).toHaveBeenCalledWith('/purchase/returns/ret-1');
-    expect(screen.getByText('Mengurangi hutang Invoice').nextSibling).toHaveTextContent(/2\.500\.000/);
+    expect(screen.getByText('Mengurangi utang Invoice').nextSibling).toHaveTextContent(/2\.500\.000/);
     expect(screen.getByText('Nilai persediaan keluar').nextSibling).toHaveTextContent(/2\.600\.000/);
     expect(screen.getByText('Selisih Harga Pembelian').nextSibling).toHaveTextContent(/100\.000/);
     // Zero parts are not listed.

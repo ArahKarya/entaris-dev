@@ -103,7 +103,7 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
         <form onSubmit={submit} noValidate className="grid gap-4">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{t(limit ? 'mcp.tokens.limitDescription' : 'mcp.tokens.createDescription')}</DialogDescription>
+            <DialogDescription>{t(limit ? 'mcp.tokens.limitDescription' : row ? 'mcp.tokens.editDescription' : 'mcp.tokens.createDescription')}</DialogDescription>
           </DialogHeader>
           <Field label={t('mcp.tokens.nameLabel')} required hint={t('mcp.tokens.nameHint')}>
             <Input value={form.name} onChange={(e) => set({ name: e.target.value })} maxLength={80} autoComplete="off" />

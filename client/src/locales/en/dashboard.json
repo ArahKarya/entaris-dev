@@ -117,6 +117,9 @@
   },
   "financialRatios": {
     "title": "Financial Ratios",
+    "currentRatio": "Current ratio",
+    "debtToEquity": "Debt to equity",
+    "debtToAsset": "Debt to assets",
     "balanceSheet": "Balance sheet",
     "healthy": ", healthy",
     "attention": ", needs attention",
@@ -199,7 +202,7 @@
     "title": "Active Negative Stock",
     "stock": "Stock",
     "empty": "No negative stock",
-    "notice": "Admin bypass is on. Enter production or receipts soon so stock goes back above zero.",
+    "notice": "Admin allows negative stock. Enter production or receipts soon so stock goes back above zero.",
     "listLabel": "Negative stock list"
   },
   "overdueInvoices": {
@@ -213,14 +216,14 @@
   "pendingDo": {
     "title": "Delivery Orders Not Yet Invoiced",
     "deliveryOrders": "Delivery orders",
-    "count_one": "{{count}} DO",
-    "count_other": "{{count}} DOs",
+    "count_one": "{{count}} delivery order",
+    "count_other": "{{count}} delivery orders",
     "empty": "All delivery orders are invoiced",
-    "notice_one": "<b>{{count}} DO</b> has gone {{days}} days or more without an invoice. Bill the customer soon.",
-    "notice_other": "<b>{{count}} DOs</b> have gone {{days}} days or more without an invoice. Bill the customers soon.",
+    "notice_one": "<b>{{count}} delivery order</b> has gone {{days}} days or more without an invoice. Bill the customer soon.",
+    "notice_other": "<b>{{count}} delivery orders</b> have gone {{days}} days or more without an invoice. Bill the customers soon.",
     "listLabel": "Delivery orders not yet invoiced",
-    "more_one": "+ {{count}} more DO",
-    "more_other": "+ {{count}} more DOs"
+    "more_one": "+ {{count}} more delivery order",
+    "more_other": "+ {{count}} more delivery orders"
   },
   "productionDeepDive": {
     "topEmpty": "No data for this period. Change the date range above.",
@@ -250,7 +253,7 @@
     "topOutputHint": "Most-produced products this period",
     "bestYield": "Best Yield",
     "worstYield": "Lowest Yield",
-    "loadedTitle": "Loaded COGS Breakdown",
+    "loadedTitle": "Full COGS Breakdown",
     "loadedDescription_one": "{{count}} run with calculated COGS in the period",
     "loadedDescription_other": "{{count}} runs with calculated COGS in the period",
     "material": "Material",
@@ -497,11 +500,11 @@
     },
     "profitabilityPerSku": {
       "name": "Profitability per SKU",
-      "description": "Top 10 SKUs with material vs loaded COGS margin"
+      "description": "Top 10 SKUs with material vs full COGS margin"
     },
     "productionDeepDive": {
       "name": "Production Deep Dive",
-      "description": "Run KPIs + yield trend + top inputs/outputs + best/worst + loaded COGS"
+      "description": "Run KPIs + yield trend + top inputs/outputs + best/worst + full COGS"
     }
   },
   "periodFilter": {
@@ -609,7 +612,7 @@
       "d60": "31-60 days",
       "d90": "61-90 days",
       "over90": "> 90 days",
-      "unaged": "Adjustments & GL difference"
+      "unaged": "Adjustments & ledger difference"
     },
     "noOpenBalance": "No open balance right now.",
     "loading": "Loading partner summary…",

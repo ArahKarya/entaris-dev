@@ -55,7 +55,7 @@
     "rejected": "Ditolak",
     "assigned": "Ditugaskan",
     "closed": "Ditutup",
-    "draft": "Draf",
+    "draft": "Draft",
     "draftDoc": "Draft",
     "failed": "Gagal",
     "outOfStock": "Habis",
@@ -222,13 +222,13 @@
   "partyFilter": {
     "customer": {
       "label": "Customer",
-      "all": "Semua customer",
-      "search": "Cari customer…"
+      "all": "Semua Customer",
+      "search": "Cari Customer…"
     },
     "supplier": {
       "label": "Supplier",
-      "all": "Semua supplier",
-      "search": "Cari supplier…"
+      "all": "Semua Supplier",
+      "search": "Cari Supplier…"
     }
   },
   "dateInput": {
@@ -262,7 +262,7 @@
       "approve": "Setujui",
       "reject": "Tolak",
       "return": "Kembalikan",
-      "requestRevision": "Minta edit",
+      "requestRevision": "Minta revisi",
       "resubmit": "Ajukan ulang",
       "withdraw": "Tarik pengajuan",
       "resolveCheck": "Hasil dicek",
@@ -274,7 +274,7 @@
       "post": "Posting",
       "airaSwitch": "Ubah pengaman AIRA",
       "selfDecision": "Putuskan pengajuan sendiri",
-      "setCutover": "Tetapkan tanggal cut-over",
+      "setCutover": "Tetapkan tanggal saldo awal",
       "openingThroughLock": "Saldo awal melewati kunci periode",
       "cancelAsset": "Batalkan pendaftaran aset",
       "confirmLegacyAsset": "Konfirmasi aset lama",
@@ -292,7 +292,7 @@
       "attachments": "Lampiran",
       "auth": "Akun dan masuk",
       "backup": "Cadangan data",
-      "cash_book_drafts": "Draf buku kas",
+      "cash_book_drafts": "Draft buku kas",
       "chat": "Percakapan AIRA",
       "coa": "Bagan akun",
       "crm": "CRM",
@@ -306,10 +306,10 @@
       "goods_receipts": "Penerimaan barang",
       "health_check": "Pemeriksaan data",
       "import": "Impor data",
-      "inquiries": "Permintaan pelanggan",
+      "inquiries": "Pertanyaan Customer",
       "inventory": "Persediaan dan produksi",
       "item": "Barang",
-      "stock_movement": "Pergerakan stok",
+      "stock_movement": "Mutasi stok",
       "production": "Produksi",
       "journals": "Jurnal",
       "notifications": "Notifikasi",

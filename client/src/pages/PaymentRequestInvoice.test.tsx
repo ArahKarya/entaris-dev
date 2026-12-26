@@ -98,7 +98,7 @@ it('a draft reopens on its invoice and can go back to expense lines', async () =
   expect(await screen.findByRole('textbox', { name: /Nominal dibayar/ })).toHaveValue('2.000.000');
   fireEvent.click(screen.getByRole('button', { name: 'Biaya baru' }));
   expect(screen.getByRole('textbox', { name: /Uraian baris 1/ })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Simpan Draf' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Simpan Draft' }));
   await waitFor(() => expect(put).toHaveBeenCalledWith(`${LIST}/pr-1`, expect.objectContaining({ purchaseInvoiceId: null, invoiceAmount: null })));
 }, SLOW);
 

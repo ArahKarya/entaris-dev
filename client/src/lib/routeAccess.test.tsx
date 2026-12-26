@@ -46,7 +46,7 @@ describe('access to pages', () => {
     signInAs({ view: ['reports'] });
     render(
       <MemoryRouter>
-        <StatCard label="Deposit Supplier" value="Rp 5" href="/vendor-deposits" />
+        <StatCard label="Uang Muka Supplier" value="Rp 5" href="/vendor-deposits" />
         <StatCard label="Laba" value="Rp 7" href="/reports/profit-loss" />
         <PermRowLink to="/purchase" className="row">PI-1</PermRowLink>
       </MemoryRouter>,

@@ -41,7 +41,7 @@ describe('GaMovementFormSheet', () => {
     await pick(/Lokasi asal/, /Rak A/);
     expect(await screen.findByText('Stok sistem: 7 Liter')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: /Qty/ }), { target: { value: '12' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan Pergerakan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Mutasi' }));
     expect(await screen.findByText('Stok di lokasi ini hanya 7 Liter.')).toBeInTheDocument();
     expect(m.post).not.toHaveBeenCalled();
   });
@@ -51,11 +51,11 @@ describe('GaMovementFormSheet', () => {
     await pick(/Lokasi asal/, /Rak A/);
     await pick(/Lokasi tujuan/, /Rak A/);
     fireEvent.change(screen.getByRole('textbox', { name: /Qty/ }), { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan Pergerakan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Mutasi' }));
     expect(await screen.findByText('Pilih lokasi tujuan yang berbeda dari lokasi asal.')).toBeInTheDocument();
     expect(m.post).not.toHaveBeenCalled();
     await pick(/Lokasi tujuan/, /Rak B/);
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan Pergerakan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Mutasi' }));
     await waitFor(() => expect(m.post).toHaveBeenCalledWith('/ga/inventory/movements', expect.objectContaining({ fromLocationId: 'l1', toLocationId: 'l2', quantity: 2 }), { idempotencyKey: expect.any(String) }));
   });
 });

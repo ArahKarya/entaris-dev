@@ -1,6 +1,6 @@
 {
   "batchSelect": {
-    "loadFailed": "Batch gagal dimuat. Bila dilanjutkan, sistem memakai WAC.",
+    "loadFailed": "Batch gagal dimuat. Bila dilanjutkan, sistem memakai HPP rata-rata.",
     "loading": "Memuat batch…",
     "none": "Tidak ada batch tersedia untuk item ini di gudang terpilih. Biayanya memakai harga rata-rata.",
     "option": "{{date}} · {{qty}} {{unit}} tersedia (Rp {{cost}} per {{unit}}) · {{ref}}",
@@ -52,7 +52,7 @@
       "unit": "kg, sak, pcs, ton"
     },
     "titleCreate": "Tambah Item Stok",
-    "titleEdit": "Edit Item Stok",
+    "titleEdit": "Ubah Item Stok",
     "toast": {
       "saveFailed": "Gagal menyimpan item.",
       "saved": "Item disimpan."
@@ -61,8 +61,8 @@
   "inventoryItemsTab": {
     "actions": {
       "delete": "Hapus item",
-      "edit": "Edit item",
-      "history": "Riwayat gerakan",
+      "edit": "Ubah item",
+      "history": "Riwayat mutasi",
       "stockCard": "Kartu stok bernilai",
       "deactivate": "Nonaktifkan item",
       "activate": "Aktifkan item"
@@ -128,15 +128,15 @@
       "addService": "Tambah Layanan",
       "import": "Impor",
       "productionDraft": "Draft Produksi",
-      "recordMovement": "Catat Gerakan"
+      "recordMovement": "Catat Mutasi"
     },
     "cancelMovement": {
       "description": "Batalkan {{number}}? Stok item akan dikembalikan.",
-      "fallbackName": "gerakan stok ini",
-      "title": "Batalkan gerakan stok?"
+      "fallbackName": "mutasi stok ini",
+      "title": "Batalkan mutasi stok?"
     },
     "cancelRun": {
-      "description": "Semua gerakan stok terkait akan dibalik.",
+      "description": "Semua mutasi stok terkait akan dibalik.",
       "title": "Batalkan proses produksi?"
     },
     "confirm": {
@@ -150,16 +150,16 @@
       "title": "Hapus {{number}}?"
     },
     "deleteItem": {
-      "description": "Hapus {{name}}? Item yang sudah memiliki mutasi stok atau digunakan di invoice tidak bisa dihapus.",
+      "description": "Hapus {{name}}? Item yang sudah memiliki mutasi stok atau digunakan di Invoice tidak bisa dihapus.",
       "fallbackName": "item ini",
       "title": "Hapus item stok?"
     },
     "description": {
-      "dashboard": "Ringkasan stok, gerakan, dan produksi.",
+      "dashboard": "Ringkasan stok, mutasi, dan produksi.",
       "items": "Kelola master item dan pantau stok per gudang.",
-      "movements": "Riwayat semua gerakan stok masuk, keluar, penyesuaian, dan transfer.",
+      "movements": "Riwayat semua mutasi stok masuk, keluar, penyesuaian, dan transfer.",
       "production": "Catat proses produksi, persetujuan, standar biaya, proses, dan mesin.",
-      "services": "Daftar layanan (jasa) untuk invoice penjualan dan penawaran."
+      "services": "Daftar layanan (jasa) untuk Invoice penjualan dan penawaran."
     },
     "draftFallback": "draft",
     "openDraftsSr_one": ", {{count}} draft belum diposting",
@@ -172,9 +172,9 @@
       "title": "Posting {{number}}?"
     },
     "prodViews": {
-      "approval": "Approval & Pengajuan",
+      "approval": "Persetujuan & Pengajuan",
       "costStandards": "Standar Biaya",
-      "dashboard": "Dashboard",
+      "dashboard": "Dasbor",
       "data": "Data Produksi",
       "draft": "Draft",
       "machines": "Mesin",
@@ -183,16 +183,16 @@
     "prodViewsLabel": "Bagian proses produksi",
     "productionRunFallback": "proses produksi",
     "tabs": {
-      "dashboard": "Dashboard",
+      "dashboard": "Dasbor",
       "items": "Master Item",
-      "movements": "Gerakan Stok",
+      "movements": "Mutasi Stok",
       "production": "Proses Produksi",
       "services": "Layanan"
     },
     "tabsLabel": "Bagian stok & produksi",
     "title": "Stok & Produksi",
     "toast": {
-      "cancelMovementFailed": "Gagal membatalkan gerakan stok.",
+      "cancelMovementFailed": "Gagal membatalkan mutasi stok.",
       "cancelRunFailed": "Gagal membatalkan proses produksi.",
       "deactivateServiceFailed": "Gagal menonaktifkan layanan.",
       "deleteDraftFailed": "Gagal menghapus draft produksi.",
@@ -202,7 +202,7 @@
       "draftSentForApproval": "{{number}} dikirim untuk persetujuan. Stok dan jurnal terbentuk setelah disetujui.",
       "editPending": "Menunggu persetujuan: sudah ada perubahan yang diajukan untuk proses produksi ini.",
       "itemDeleted": "Item stok dihapus.",
-      "movementCancelled": "Gerakan stok dibatalkan.",
+      "movementCancelled": "Mutasi stok dibatalkan.",
       "openDraftFailed": "Gagal membuka draft produksi.",
       "postDraftFailed": "Gagal memposting draft produksi.",
       "runCancelled": "Proses produksi dibatalkan.",
@@ -211,8 +211,8 @@
   },
   "inventoryRows": {
     "block": {
-      "cancelFromDocument": "Gerakan dari {{doc}} hanya bisa dibatalkan lewat halaman {{page}}.",
-      "cancelled": "Gerakan sudah dibatalkan.",
+      "cancelFromDocument": "Mutasi dari {{doc}} hanya bisa dibatalkan lewat halaman {{page}}.",
+      "cancelled": "Mutasi sudah dibatalkan.",
       "doc": {
         "GoodsReceipt": "STT",
         "DeliveryOrder": "surat jalan",
@@ -220,14 +220,14 @@
         "ProductionRun": "proses produksi",
         "StockOpname": "stok opname",
         "StockTransfer": "transfer stok",
-        "PurchaseInvoice": "invoice pembelian",
-        "SalesInvoice": "invoice penjualan",
+        "PurchaseInvoice": "Invoice pembelian",
+        "SalesInvoice": "Invoice penjualan",
         "PurchaseReturn": "retur pembelian"
       },
-      "editFromDocument": "Gerakan dari {{doc}} hanya bisa diubah atau dibatalkan lewat halaman {{page}}.",
-      "openingBalance": "Gerakan saldo awal tidak bisa diubah per baris. Koreksi stok awal lewat Penyesuaian Stok.",
-      "stockDriftRepair": "Gerakan perbaikan selisih gudang tidak bisa diubah per baris. Koreksi lewat Penyesuaian Stok.",
-      "revaluation": "Gerakan revaluasi nilai tidak bisa diubah per baris. Nilainya bagian dari buku nilai persediaan.",
+      "editFromDocument": "Mutasi dari {{doc}} hanya bisa diubah atau dibatalkan lewat halaman {{page}}.",
+      "openingBalance": "Mutasi saldo awal tidak bisa diubah per baris. Koreksi stok awal lewat Penyesuaian Stok.",
+      "stockDriftRepair": "Mutasi perbaikan selisih gudang tidak bisa diubah per baris. Koreksi lewat Penyesuaian Stok.",
+      "revaluation": "Mutasi revaluasi nilai tidak bisa diubah per baris. Nilainya bagian dari buku nilai persediaan.",
       "page": {
         "GoodsReceipt": "STT",
         "DeliveryOrder": "Surat Jalan",
@@ -287,11 +287,11 @@
       "vehicle": "Mobil"
     },
     "noDeliveryOrder": "Invoice ini belum punya Surat Jalan.",
-    "receivedFromGrs_one": "Barang diterima dari {{count}} STT/BPB",
-    "receivedFromGrs_other": "Barang diterima dari {{count}} STT/BPB",
-    "receivedFromOneGr": "Barang diterima dari STT/BPB",
+    "receivedFromGrs_one": "Barang diterima dari {{count}} STT",
+    "receivedFromGrs_other": "Barang diterima dari {{count}} STT",
+    "receivedFromOneGr": "Barang diterima dari STT",
     "serviceBadge": "Jasa",
-    "tableLabel": "Daftar barang dan jasa invoice",
+    "tableLabel": "Daftar barang dan jasa Invoice",
     "title_one": "Daftar Barang / Jasa ({{count}} item)",
     "title_other": "Daftar Barang / Jasa ({{count}} item)"
   },
@@ -329,7 +329,7 @@
   "movementDetailSheet": {
     "actions": {
       "cancel": "Batalkan",
-      "edit": "Edit",
+      "edit": "Ubah",
       "openProductionRun": "Lihat proses produksi"
     },
     "fields": {
@@ -353,14 +353,14 @@
       "saveChanges": "Simpan Perubahan",
       "saving": "Menyimpan…"
     },
-    "description": "Layanan jasa yang dapat ditagihkan pada invoice penjualan.",
+    "description": "Layanan jasa yang dapat ditagihkan pada Invoice penjualan.",
     "errors": {
       "required": "Wajib diisi."
     },
     "fields": {
       "account": "Akun Pendapatan",
       "code": "Kode",
-      "defaultRate": "Tarif Default (Rp)",
+      "defaultRate": "Tarif Bawaan (Rp)",
       "description": "Deskripsi",
       "name": "Nama Layanan",
       "unit": "Satuan"
@@ -373,7 +373,7 @@
       "unit": "Jasa"
     },
     "titleCreate": "Tambah Layanan",
-    "titleEdit": "Edit Layanan",
+    "titleEdit": "Ubah Layanan",
     "toast": {
       "created": "Layanan ditambahkan.",
       "missingFields": "Kode, nama, dan akun pendapatan wajib diisi.",
@@ -384,21 +384,21 @@
   "serviceItemsTab": {
     "actions": {
       "deactivate": "Nonaktifkan",
-      "edit": "Edit layanan",
+      "edit": "Ubah layanan",
       "menuLabel": "Aksi untuk {{name}}"
     },
     "columns": {
       "account": "Akun Pendapatan",
       "actions": "Aksi",
       "code": "Kode",
-      "defaultRate": "Tarif Default",
+      "defaultRate": "Tarif Bawaan",
       "name": "Nama Layanan",
       "status": "Status",
       "unit": "Satuan"
     },
     "empty": {
       "action": "Tambah layanan",
-      "description": "Layanan (jasa) dipakai di invoice penjualan dan penawaran.",
+      "description": "Layanan (jasa) dipakai di Invoice penjualan dan penawaran.",
       "title": "Belum ada layanan"
     },
     "filters": {
@@ -431,11 +431,11 @@
   "stockMovementModal": {
     "actions": {
       "cancel": "Batal",
-      "save": "Simpan Gerakan",
+      "save": "Simpan Mutasi",
       "saveChanges": "Simpan Perubahan",
       "saving": "Menyimpan…"
     },
-    "description": "Pergerakan stok masuk, keluar, atau penyesuaian beserta posting ke COA.",
+    "description": "Mutasi stok masuk, keluar, atau penyesuaian beserta jurnalnya.",
     "errors": {
       "dateRequired": "Tanggal wajib diisi.",
       "offsetRequired": "Akun lawan wajib dipilih untuk stok masuk.",
@@ -447,7 +447,7 @@
     "fields": {
       "date": "Tanggal",
       "item": "Item",
-      "movementType": "Tipe Gerakan",
+      "movementType": "Tipe Mutasi",
       "notes": "Catatan",
       "offsetAccount": "Akun Lawan",
       "offsetAccountVariance": "Akun Lawan (kosong = Selisih Persediaan)",
@@ -465,22 +465,22 @@
       "offsetVariance": "Kosongkan untuk membukukan ke akun Selisih Persediaan.",
       "stockCurrent": "Stok saat ini: {{qty}} {{unit}}",
       "stockInWarehouse": "Stok di gudang ini: {{qty}} {{unit}}",
-      "warehouseLocked": "Gudang tidak dapat dipindah lewat edit."
+      "warehouseLocked": "Gudang tidak bisa diganti saat mengubah mutasi."
     },
     "placeholders": {
       "item": "Pilih Item",
-      "notes": "Catatan opsional tentang gerakan stok ini",
+      "notes": "Catatan opsional tentang mutasi stok ini",
       "offsetAccount": "Pilih Akun Lawan",
       "referenceNumber": "Nomor dokumen referensi"
     },
-    "productionLinked": "Gerakan stok dari proses produksi tidak dapat diedit langsung.",
-    "titleCreate": "Catat Gerakan Stok",
-    "titleEdit": "Edit Gerakan Stok",
+    "productionLinked": "Mutasi stok dari proses produksi tidak dapat diubah langsung.",
+    "titleCreate": "Catat Mutasi Stok",
+    "titleEdit": "Ubah Mutasi Stok",
     "toast": {
-      "createFailed": "Gagal mencatat gerakan stok.",
-      "created": "Gerakan stok dicatat.",
-      "updateFailed": "Gagal mengupdate gerakan stok.",
-      "updated": "Gerakan stok diperbarui."
+      "createFailed": "Gagal mencatat mutasi stok.",
+      "created": "Mutasi stok dicatat.",
+      "updateFailed": "Gagal mengubah mutasi stok.",
+      "updated": "Mutasi stok diperbarui."
     },
     "types": {
       "adjustmentIn": "Penyesuaian Naik (AdjustmentIn)",
@@ -491,9 +491,9 @@
   },
   "stockMovementsTab": {
     "actions": {
-      "cancel": "Batalkan gerakan",
-      "edit": "Edit gerakan",
-      "fallbackName": "gerakan stok",
+      "cancel": "Batalkan mutasi",
+      "edit": "Ubah mutasi",
+      "fallbackName": "mutasi stok",
       "menuLabel": "Aksi untuk {{name}}",
       "view": "Lihat detail"
     },
@@ -513,32 +513,32 @@
       "out": "Keluar"
     },
     "empty": {
-      "action": "Catat gerakan",
-      "description": "Gerakan dari STT, surat jalan, produksi, opname, dan input manual muncul di sini.",
-      "title": "Belum ada gerakan stok"
+      "action": "Catat mutasi",
+      "description": "Mutasi dari STT, surat jalan, produksi, opname, dan input manual muncul di sini.",
+      "title": "Belum ada mutasi stok"
     },
     "filters": {
       "allStatuses": "Semua status",
       "allTypes": "Semua tipe",
-      "status": "Status gerakan",
-      "type": "Tipe gerakan"
+      "status": "Status mutasi",
+      "type": "Tipe mutasi"
     },
     "kpi": {
       "cancelled": "Dibatalkan",
       "cancelledHint": "tidak dihitung di nilai",
-      "count": "Jumlah Gerakan",
+      "count": "Jumlah Mutasi",
       "inValue": "Nilai Masuk",
-      "movementCount_one": "{{formatted}} gerakan",
-      "movementCount_other": "{{formatted}} gerakan",
+      "movementCount_one": "{{formatted}} mutasi",
+      "movementCount_other": "{{formatted}} mutasi",
       "outValue": "Nilai Keluar",
       "posted_one": "{{formatted}} diposting",
       "posted_other": "{{formatted}} diposting",
-      "sectionLabel": "Ringkasan gerakan stok sesuai filter",
+      "sectionLabel": "Ringkasan mutasi stok sesuai filter",
       "transfers_one": "{{formatted}} transfer antargudang, di luar nilai masuk/keluar",
       "transfers_other": "{{formatted}} transfer antargudang, di luar nilai masuk/keluar"
     },
     "search": {
-      "label": "Cari gerakan stok",
+      "label": "Cari mutasi stok",
       "placeholder": "Cari nomor, item, referensi, catatan"
     },
     "statusFilter": {
@@ -546,8 +546,8 @@
       "cancelled": "Dibatalkan"
     },
     "table": {
-      "itemLabel": "gerakan",
-      "label": "Riwayat gerakan stok"
+      "itemLabel": "mutasi",
+      "label": "Riwayat mutasi stok"
     }
   },
   "stockOpnameCountForm": {
@@ -604,8 +604,8 @@
       "unreadable": "Hitungan {{names}} tidak terbaca. Perbaiki angkanya dulu.",
       "warehouseRequired": "Pilih gudang opname terlebih dahulu."
     },
-    "openDraftHint": "Gudang ini masih punya draf terbuka ({{number}}). Lanjutkan draf itu supaya tidak dihitung dua kali.",
-    "openDraft": "Buka draf"
+    "openDraftHint": "Gudang ini masih punya draft terbuka ({{number}}). Lanjutkan draft itu supaya tidak dihitung dua kali.",
+    "openDraft": "Buka draft"
   },
   "stockOpnameDetailView": {
     "cancel": "Batalkan",
@@ -694,12 +694,12 @@
     "tabs": {
       "label": "Bagian stok opname",
       "counts": "Stok Opname",
-      "drafts": "Draf"
+      "drafts": "Draft"
     }
   },
   "stockTransferModal": {
     "cancel": "Batal",
-    "description": "Stok pindah antar gudang + cetak SJG untuk supir.",
+    "description": "Stok pindah antar gudang + cetak SJG untuk sopir.",
     "errors": {
       "createFailed": "Gagal buat transfer.",
       "fromRequired": "Pilih gudang asal.",
@@ -732,15 +732,15 @@
     },
     "saving": "Menyimpan…",
     "shipping": {
-      "driver": "Supir",
-      "driverPlaceholder": "Nama supir",
+      "driver": "Sopir",
+      "driverPlaceholder": "Nama sopir",
       "hint": "Field-field ini opsional, tetapi muncul di cetakan SJG untuk verifikasi waktu serah-terima.",
       "recipient": "Penerima (Gudang Tujuan)",
-      "recipientPlaceholder": "Nama PIC penerima",
+      "recipientPlaceholder": "Nama penerima",
       "title": "Info Pengiriman (untuk SJG)",
       "vehicle": "No. Mobil"
     },
-    "submit": "Submit Transfer",
+    "submit": "Simpan Transfer",
     "title": "Buat Transfer Stok",
     "toast": {
       "batchesFailed": "Gagal mengambil daftar batch.",
@@ -760,7 +760,7 @@
     "columns": {
       "actions": "Aksi",
       "date": "Tanggal",
-      "driver": "Supir",
+      "driver": "Sopir",
       "items": "Item",
       "notPrinted": "belum dicetak",
       "number": "Nomor",
@@ -771,7 +771,7 @@
       "vehicle": "No. Mobil"
     },
     "create": "Buat Transfer",
-    "description": "Pindahkan stok antar gudang dan cetak Surat Jalan Antar Gudang (SJG) untuk supir. Stok pindah saat transfer disimpan.",
+    "description": "Pindahkan stok antar gudang dan cetak Surat Jalan Antar Gudang (SJG) untuk sopir. Stok pindah saat transfer disimpan.",
     "empty": {
       "action": "Buat transfer pertama",
       "description": "Transfer antar gudang yang Anda buat akan muncul di sini.",
@@ -780,7 +780,7 @@
     "filters": {
       "allWarehouses": "Semua gudang",
       "searchLabel": "Cari transfer",
-      "searchPlaceholder": "Cari nomor, gudang, atau supir",
+      "searchPlaceholder": "Cari nomor, gudang, atau sopir",
       "searchWarehouse": "Cari gudang…",
       "warehouse": "Gudang (asal atau tujuan)"
     },
@@ -883,7 +883,7 @@
     },
     "shipping": {
       "date": "Tanggal",
-      "driver": "Supir",
+      "driver": "Sopir",
       "recipient": "Penerima",
       "title": "Info Pengiriman",
       "vehicle": "No. Mobil"
@@ -906,11 +906,11 @@
     "create": "Tambah Gudang",
     "deactivateDialog": {
       "confirm": "Ya, nonaktifkan",
-      "defaultNote": "Gudang ini adalah gudang default. Tetapkan gudang lain sebagai default terlebih dahulu.",
-      "description": "Gudang <strong>{{name}}</strong> tidak akan muncul lagi di pilihan gudang dan dashboard stok. Saldo dan riwayat transaksinya tetap tersimpan, dan gudang bisa diaktifkan kembali kapan saja.",
+      "defaultNote": "Gudang ini adalah gudang bawaan. Tetapkan gudang lain sebagai bawaan terlebih dahulu.",
+      "description": "Gudang <strong>{{name}}</strong> tidak akan muncul lagi di pilihan gudang dan dasbor stok. Saldo dan riwayat transaksinya tetap tersimpan, dan gudang bisa diaktifkan kembali kapan saja.",
       "title": "Nonaktifkan gudang?"
     },
-    "defaultMark": "Default",
+    "defaultMark": "Bawaan",
     "deleteDialog": {
       "confirm": "Ya, hapus",
       "description": "Yakin hapus gudang <strong>{{name}}</strong>? Hanya bisa dihapus kalau tidak ada stok & belum pernah dipakai transaksi.",
@@ -933,7 +933,7 @@
       "cancel": "Batal",
       "createTitle": "Tambah Gudang",
       "description": "Kode dipakai sebagai pengenal singkat gudang di dokumen stok.",
-      "editTitle": "Edit Gudang",
+      "editTitle": "Ubah Gudang",
       "errors": {
         "codeRequired": "Kode wajib diisi.",
         "nameRequired": "Nama wajib diisi."
@@ -944,7 +944,7 @@
         "codeHint": "Huruf, angka, tanda hubung, garis bawah.",
         "codePlaceholder": "Mis: UTAMA, TRANSIT",
         "description": "Deskripsi",
-        "isDefault": "Jadikan gudang default",
+        "isDefault": "Jadikan gudang bawaan",
         "location": "Lokasi",
         "locationPlaceholder": "Alamat / area",
         "name": "Nama",
@@ -961,7 +961,7 @@
       "activate": "Aktifkan",
       "deactivate": "Nonaktifkan",
       "delete": "Hapus",
-      "edit": "Edit",
+      "edit": "Ubah",
       "label": "Aksi untuk {{name}}"
     },
     "table": {
@@ -984,13 +984,13 @@
     "loadError": "Gagal mengambil kartu stok.",
     "loading": "Memuat kartu stok…",
     "valueFrom": "Nilai tersedia mulai {{date}} (nilai awal buku nilai persediaan); sebelum itu hanya kuantitas yang ditampilkan.",
-    "warehouseNote": "Kartu per gudang menampilkan kuantitas gudang ini dan nilai tiap gerakan. Saldo nilai dicatat per barang, jadi tidak ditampilkan per gudang.",
+    "warehouseNote": "Kartu per gudang menampilkan kuantitas gudang ini dan nilai tiap mutasi. Saldo nilai dicatat per barang, jadi tidak ditampilkan per gudang.",
     "opening": "Saldo awal",
     "closing": "Saldo akhir",
-    "empty": "Tidak ada gerakan stok pada rentang ini.",
+    "empty": "Tidak ada mutasi stok pada rentang ini.",
     "columns": {
       "date": "Tanggal",
-      "movement": "Gerakan",
+      "movement": "Mutasi",
       "qty": "Kuantitas",
       "value": "Nilai",
       "balanceQty": "Saldo ({{unit}})",
@@ -1000,10 +1000,10 @@
     "balance": "Saldo {{qty}} {{unit}}"
   },
   "opnameDraft": {
-    "draftOnly": "Hitungan Anda disimpan sebagai draf. Memposting ke stok dilakukan oleh pemegang hak Stok Opname.",
-    "title": "Draf Opname {{number}}",
+    "draftOnly": "Hitungan Anda disimpan sebagai draft. Memposting ke stok dilakukan oleh pemegang hak Stok Opname.",
+    "title": "Draft Opname {{number}}",
     "description": "Hitungan yang belum diposting: stok dan jurnal belum berubah. Simpan kapan saja, lalu lanjutkan nanti.",
-    "listInfo": "Hitungan yang belum selesai. Stok dan jurnal baru berubah sesudah draf diposting.",
+    "listInfo": "Hitungan yang belum selesai. Stok dan jurnal baru berubah sesudah draft diposting.",
     "viaAira": "diisi lewat AIRA",
     "version": "Versi {{versi}}",
     "createdBy": "Dibuat oleh {{name}}",
@@ -1019,17 +1019,17 @@
     "undecided_other": "Stok sistem {{count, number}} baris berubah sejak dihitung. Pilih untuk tiap baris: hitungannya tetap benar, atau hitung ulang.",
     "someConflicts": "Ada baris yang juga diubah orang lain. Periksa sebelum menyimpan.",
     "allDecided": "Semua baris yang stoknya berubah sudah dipilih.",
-    "posted": "Draf ini sudah diposting.",
+    "posted": "Draft ini sudah diposting.",
     "openPosted": "Buka stok opname",
-    "discarded": "Draf ini sudah dibuang. Hitungannya masih tersimpan; buka lagi dari daftar draf untuk melanjutkannya.",
+    "discarded": "Draft ini sudah dibuang. Hitungannya masih tersimpan; buka lagi dari daftar draft untuk melanjutkannya.",
     "lastError": "Posting terakhir ditolak: {{reason}}",
-    "loading": "Memuat draf opname…",
+    "loading": "Memuat draft opname…",
     "loadError": {
-      "title": "Draf opname tidak dapat dimuat",
+      "title": "Draft opname tidak dapat dimuat",
       "description": "Periksa tautannya atau koneksi Anda, lalu coba lagi."
     },
     "actions": {
-      "save": "Simpan Draf",
+      "save": "Simpan Draft",
       "post": "Posting",
       "back": "Kembali",
       "keep": "Hitungan tetap benar",
@@ -1038,21 +1038,21 @@
       "recountAria": "Hitung ulang {{name}}",
       "showChanged": "Tampilkan baris itu saja",
       "showAll": "Tampilkan semua baris",
-      "view": "Lihat draf",
+      "view": "Lihat draft",
       "reopen": "Buka lagi",
-      "discard": "Buang draf",
+      "discard": "Buang draft",
       "continue": "Lanjutkan"
     },
     "toast": {
-      "saved": "Draf opname disimpan.",
-      "saveFailed": "Gagal menyimpan draf opname.",
-      "postFailed": "Gagal memposting draf opname.",
-      "changed": "Draf ini sudah diubah orang lain. Isian Anda tetap ada; periksa lalu simpan lagi.",
+      "saved": "Draft opname disimpan.",
+      "saveFailed": "Gagal menyimpan draft opname.",
+      "postFailed": "Gagal memposting draft opname.",
+      "changed": "Draft ini sudah diubah orang lain. Isian Anda tetap ada; periksa lalu simpan lagi.",
       "undecided_one": "Belum bisa diposting: {{count, number}} baris yang stoknya berubah belum dipilih.",
       "undecided_other": "Belum bisa diposting: {{count, number}} baris yang stoknya berubah belum dipilih.",
-      "reloadFailed": "Draf gagal dimuat ulang. Buka lagi draf ini sebelum melanjutkan.",
-      "reopened": "Draf opname dibuka lagi.",
-      "discarded": "Draf opname dibuang."
+      "reloadFailed": "Draft gagal dimuat ulang. Buka lagi draft ini sebelum melanjutkan.",
+      "reopened": "Draft opname dibuka lagi.",
+      "discarded": "Draft opname dibuang."
     },
     "columns": {
       "number": "Nomor",
@@ -1064,15 +1064,15 @@
       "actions": "Aksi"
     },
     "allStatuses": "Draft dan diposting",
-    "tableLabel": "Daftar draf opname",
-    "itemLabel": "draf opname",
+    "tableLabel": "Daftar draft opname",
+    "itemLabel": "draft opname",
     "empty": {
-      "title": "Tidak ada draf opname",
-      "description": "Isi hitungan di Buat Stok Opname, lalu pilih Simpan Draf untuk melanjutkannya nanti."
+      "title": "Tidak ada draft opname",
+      "description": "Isi hitungan di Buat Stok Opname, lalu pilih Simpan Draft untuk melanjutkannya nanti."
     },
     "discardDialog": {
-      "title": "Buang draf {{number}}?",
-      "message": "Draf tidak bisa diposting lagi. Hitungannya tetap tersimpan dan draf bisa dibuka lagi dari daftar dengan status Dibuang."
+      "title": "Buang draft {{number}}?",
+      "message": "Draft tidak bisa diposting lagi. Hitungannya tetap tersimpan dan draft bisa dibuka lagi dari daftar dengan status Dibuang."
     }
   },
   "opnamePostDialog": {

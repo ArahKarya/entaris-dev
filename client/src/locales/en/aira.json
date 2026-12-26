@@ -168,9 +168,9 @@
         "restore_belum_selesai": "the safeguards after a backup restore are not saved yet; restart the application",
         "alamat_https": "the public https address is not set (PUBLIC_BASE_URL)",
         "kunci_rahasia": "MCP_SECRET_KEY is not set",
-        "tanggal_cut_over": "there is no opening balance cut-over date",
-        "tahun_buku": "the fiscal year of the cut-over date is not open",
-        "bulan_terkunci": "the month of the cut-over date is locked"
+        "tanggal_cut_over": "there is no opening balance date",
+        "tahun_buku": "the fiscal year of the opening balance date is not open",
+        "bulan_terkunci": "the month of the opening balance date is locked"
       },
       "loading": "Loading guard options…",
       "loadFailed": "Failed to load the guard options.",
@@ -502,6 +502,7 @@
       "revokedSomeWait": "Token revoked. Requests rejected: {{rejected}}. Could not be rejected and still wait: {{failed}}. {{reason}}",
       "edit": "Edit",
       "editTitle": "Edit token \"{{name}}\"",
+      "editDescription": "Change this token's name, people and limits. The token and signing secret stay the same and are not shown again.",
       "limitToken": "Limit this token",
       "limitTitle": "Limit token \"{{name}}\"",
       "limitDescription": "This token was created before limits existed, so it works for all AIRA users. Choose the people. The limit counts from the next call; anyone else is refused.",

@@ -70,9 +70,9 @@ describe('names on the audit trail (45)', () => {
       auditActionLabel('APPROVE'), auditActionLabel('SET_CUTOVER_DATE'), auditActionLabel('BARU'),
       ...['fixed-assets', 'ga', 'ai', 'user', 'users', 'CompanySettings', 'it-lain', 'constructor'].map(auditEntityLabel),
     ];
-    expect(shown()).toEqual(['Setujui', 'Tetapkan tanggal cut-over', 'BARU', 'Aset tetap', 'Aset dan pemeliharaan', 'AIRA', 'Pengguna', 'Pengguna', 'Pengaturan', 'it-lain', 'constructor']);
+    expect(shown()).toEqual(['Setujui', 'Tetapkan tanggal saldo awal', 'BARU', 'Aset tetap', 'Aset dan pemeliharaan', 'AIRA', 'Pengguna', 'Pengguna', 'Pengaturan', 'it-lain', 'constructor']);
     await i18n.changeLanguage('en');
-    expect(shown().slice(0, 5)).toEqual(['Approve', 'Set cut-over date', 'BARU', 'Fixed assets', 'Assets and maintenance']);
+    expect(shown().slice(0, 5)).toEqual(['Approve', 'Set opening balance date', 'BARU', 'Fixed assets', 'Assets and maintenance']);
     await i18n.changeLanguage('id');
   });
 

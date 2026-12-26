@@ -55,7 +55,7 @@ describe('toPurchaseInvoicePrefill', () => {
     { itemName: 'Jasa angkut', quantity: '2', rate: '50000' },
   ];
 
-  it('maps an invoice for "Edit lengkap" without warehouse/STT links', () => {
+  it('maps an invoice for "Ubah lengkap" without warehouse/STT links', () => {
     const prefill = toPurchaseInvoicePrefill(invoice({ items }), { keepLinks: false, newId: () => 'x' });
     expect(prefill).toMatchObject({
       date: '2026-09-01',
@@ -123,7 +123,7 @@ describe('toPurchaseInvoicePrefill', () => {
     expect(edit.items[0]).not.toHaveProperty('landedTargets');
   });
 
-  it('"Edit lengkap" brings a voucher line\'s targets back from its active allocations (E5-R14)', () => {
+  it('"Ubah lengkap" brings a voucher line\'s targets back from its active allocations (E5-R14)', () => {
     const alloc = (line: string, target: string, patch: { basis?: string; isCancelled?: boolean } = {}) => ({
       purchaseInvoiceItemId: line, basis: patch.basis ?? 'QTY', isCancelled: patch.isCancelled ?? false, goodsReceiptItem: { id: target },
     });

@@ -30,20 +30,20 @@
   "agingSummary": {
     "title": "Umur Piutang & Utang",
     "ar": "Piutang (AR)",
-    "ap": "Hutang (AP)",
+    "ap": "Utang (AP)",
     "detailLabel": "Rincian umur piutang dan utang",
     "caption": "Umur piutang dan utang per kelompok hari",
     "age": "Umur",
     "receivable": "Piutang",
-    "payable": "Hutang",
+    "payable": "Utang",
     "asOf": "Per {{date}}",
     "needsReview": "Perlu diperiksa"
   },
   "attentionList": {
-    "arOverdue_one": "{{count}} invoice penjualan jatuh tempo",
-    "arOverdue_other": "{{count}} invoice penjualan jatuh tempo",
-    "apOverdue_one": "{{count}} invoice pembelian jatuh tempo",
-    "apOverdue_other": "{{count}} invoice pembelian jatuh tempo",
+    "arOverdue_one": "{{count}} Invoice penjualan jatuh tempo",
+    "arOverdue_other": "{{count}} Invoice penjualan jatuh tempo",
+    "apOverdue_one": "{{count}} Invoice pembelian jatuh tempo",
+    "apOverdue_other": "{{count}} Invoice pembelian jatuh tempo",
     "overdueDetail_one": "{{amount}}, terlama {{count}} hari",
     "overdueDetail_other": "{{amount}}, terlama {{count}} hari",
     "stockCritical_one": "{{count}} item stok kritis",
@@ -85,12 +85,12 @@
     "listLabel": "Distribusi stok per kategori"
   },
   "cogsBackfill": {
-    "title": "COGS Pending Settle",
-    "description": "Penjualan saat stok minus, otomatis settle saat barang masuk",
-    "empty": "Tidak ada COGS pending. Semua penjualan tercover stok.",
-    "pendingItems": "Item Pending",
+    "title": "HPP menunggu dihitung",
+    "description": "Penjualan saat stok minus; HPP-nya dihitung otomatis saat barang masuk",
+    "empty": "Tidak ada HPP yang menunggu. Stok cukup untuk semua penjualan.",
+    "pendingItems": "Item menunggu",
     "estimatedValue": "Estimasi Nilai",
-    "listLabel": "Rincian COGS pending per item"
+    "listLabel": "Rincian HPP yang menunggu per item"
   },
   "depreciationDue": {
     "title": "Penyusutan Aset",
@@ -117,6 +117,9 @@
   },
   "financialRatios": {
     "title": "Rasio Keuangan",
+    "currentRatio": "Rasio lancar",
+    "debtToEquity": "Utang terhadap ekuitas",
+    "debtToAsset": "Utang terhadap aset",
     "balanceSheet": "Neraca",
     "healthy": ", sehat",
     "attention": ", perlu perhatian",
@@ -166,9 +169,9 @@
     "cashBank": "Kas & Bank",
     "periodEndBalance": "saldo akhir periode, paling lambat hari ini",
     "receivables": "Piutang Usaha",
-    "payables": "Hutang Usaha",
+    "payables": "Utang Usaha",
     "inventoryValue": "Persediaan (Buku Besar)",
-    "supplierDeposit": "Deposit Supplier",
+    "supplierDeposit": "Uang Muka Supplier",
     "inventoryValueHint": "saldo akhir periode, termasuk barang terkirim yang belum ditagih"
   },
   "monthlyProfit": {
@@ -190,44 +193,44 @@
     "net": "Net",
     "title": "Stok masuk vs keluar per bulan",
     "description": "6 bulan terakhir",
-    "empty": "Tidak ada pergerakan stok dalam 6 bulan terakhir.",
+    "empty": "Tidak ada mutasi stok dalam 6 bulan terakhir.",
     "summary_one": "Grafik batang kuantitas stok masuk dan keluar per bulan dengan garis perubahan bersih, {{count}} bulan.",
     "summary_other": "Grafik batang kuantitas stok masuk dan keluar per bulan dengan garis perubahan bersih, {{count}} bulan.",
-    "caption": "Pergerakan stok per bulan"
+    "caption": "Mutasi stok per bulan"
   },
   "negativeStock": {
     "title": "Stok Minus Aktif",
     "stock": "Stok",
     "empty": "Tidak ada stok minus",
-    "notice": "Bypass Admin aktif. Pastikan produksi/penerimaan segera diinput supaya stok kembali positif.",
+    "notice": "Admin mengizinkan stok minus. Segera catat produksi atau penerimaan supaya stok kembali di atas nol.",
     "listLabel": "Daftar stok minus"
   },
   "overdueInvoices": {
     "title": "Invoice Jatuh Tempo",
     "description": "Terlama lebih dulu, maksimal 10",
-    "empty": "Tidak ada invoice jatuh tempo",
-    "listLabel": "Daftar invoice jatuh tempo",
+    "empty": "Tidak ada Invoice jatuh tempo",
+    "listLabel": "Daftar Invoice jatuh tempo",
     "receivable": "Piutang",
     "payable": "Utang"
   },
   "pendingDo": {
     "title": "Surat Jalan Belum Difakturkan",
     "deliveryOrders": "Surat jalan",
-    "count_one": "{{count}} DO",
-    "count_other": "{{count}} DO",
+    "count_one": "{{count}} Surat Jalan",
+    "count_other": "{{count}} Surat Jalan",
     "empty": "Semua surat jalan sudah difakturkan",
-    "notice_one": "<b>{{count}} DO</b> sudah {{days}} hari atau lebih belum difakturkan. Segera tagih ke customer.",
-    "notice_other": "<b>{{count}} DO</b> sudah {{days}} hari atau lebih belum difakturkan. Segera tagih ke customer.",
+    "notice_one": "<b>{{count}} Surat Jalan</b> sudah {{days}} hari atau lebih belum ditagih. Segera buat Invoice-nya.",
+    "notice_other": "<b>{{count}} Surat Jalan</b> sudah {{days}} hari atau lebih belum ditagih. Segera buat Invoice-nya.",
     "listLabel": "Daftar surat jalan belum difakturkan",
-    "more_one": "+ {{count}} DO lain",
-    "more_other": "+ {{count}} DO lain"
+    "more_one": "+ {{count}} Surat Jalan lain",
+    "more_other": "+ {{count}} Surat Jalan lain"
   },
   "productionDeepDive": {
     "topEmpty": "Tidak ada data pada periode ini. Ubah rentang tanggal di atas.",
-    "yieldEmpty": "Belum ada run dengan yield",
+    "yieldEmpty": "Belum ada produksi dengan yield",
     "title": "Produksi pada Periode",
     "vsPrevious": "vs periode lalu",
-    "periodRuns": "Run periode",
+    "periodRuns": "Produksi periode ini",
     "noPrevious": "belum ada periode lalu",
     "inputQty": "Input qty",
     "inputHint": "total bahan baku masuk",
@@ -238,21 +241,21 @@
     "historical": "historis {{value}}%",
     "trendTitle": "Tren Yield Periode",
     "trendDescription": "Rata-rata yield per hari produksi",
-    "trendEmpty": "Belum ada run dengan yield pada periode ini.",
+    "trendEmpty": "Belum ada produksi dengan yield pada periode ini.",
     "trendSummary_one": "Grafik garis yield produksi per hari, {{count}} titik. Rata-rata periode {{avg}} persen.",
     "trendSummary_other": "Grafik garis yield produksi per hari, {{count}} titik. Rata-rata periode {{avg}} persen.",
     "trendCaption": "Yield produksi per hari",
     "yieldPct": "Yield (%)",
-    "runCount": "Jumlah run",
+    "runCount": "Jumlah produksi",
     "topInput": "Top Input",
     "topInputHint": "Bahan baku terbanyak periode",
     "topOutput": "Top Output",
     "topOutputHint": "Produk terbanyak periode",
     "bestYield": "Yield Terbaik",
     "worstYield": "Yield Terendah",
-    "loadedTitle": "Rincian Loaded HPP",
-    "loadedDescription_one": "{{count}} run dengan HPP terhitung pada periode",
-    "loadedDescription_other": "{{count}} run dengan HPP terhitung pada periode",
+    "loadedTitle": "Rincian HPP lengkap",
+    "loadedDescription_one": "{{count}} produksi dengan HPP terhitung pada periode ini",
+    "loadedDescription_other": "{{count}} produksi dengan HPP terhitung pada periode ini",
     "material": "Material",
     "inputCost": "Biaya Input",
     "outputCost": "Biaya Output",
@@ -263,8 +266,8 @@
     "outputQtyCol": "Qty Output",
     "avgHppKg": "Rata-rata HPP/Kg",
     "lastHpp": "HPP Terakhir",
-    "runs_one": "{{count}} run",
-    "runs_other": "{{count}} run"
+    "runs_one": "{{count}} produksi",
+    "runs_other": "{{count}} produksi"
   },
   "productionStats": {
     "total": "Total Produksi",
@@ -272,7 +275,7 @@
     "avgYield": "Rata-rata Yield",
     "title": "Statistik Produksi",
     "production": "Produksi",
-    "empty": "Belum ada produksi yang diposting. Draf produksi belum dihitung sampai diposting."
+    "empty": "Belum ada produksi yang diposting. Draft produksi belum dihitung sampai diposting."
   },
   "profitabilityPerSku": {
     "title": "Profitabilitas per SKU",
@@ -294,12 +297,12 @@
     "empty": "Belum ada transaksi"
   },
   "recentMovements": {
-    "adjIn": "Adj+",
-    "adjOut": "Adj-",
-    "revaluation": "Reval",
-    "title": "Gerakan Stok Terkini",
-    "empty": "Belum ada gerakan stok",
-    "caption": "Gerakan stok terkini",
+    "adjIn": "Sesuai +",
+    "adjOut": "Sesuai -",
+    "revaluation": "Nilai stok",
+    "title": "Mutasi Stok Terkini",
+    "empty": "Belum ada mutasi stok",
+    "caption": "Mutasi stok terkini",
     "type": "Tipe"
   },
   "revenueChart": {
@@ -331,7 +334,7 @@
     "title": "Customer Teratas",
     "description": "DPP penjualan dikurangi retur, pada periode terpilih",
     "customers": "Customer",
-    "empty": "Tidak ada invoice penjualan pada periode ini."
+    "empty": "Tidak ada Invoice penjualan pada periode ini."
   },
   "topItemsByStock": {
     "level": {
@@ -343,7 +346,7 @@
     "title": "Daftar Stok Item",
     "titleCount_one": "Daftar Stok Item ({{count}})",
     "titleCount_other": "Daftar Stok Item ({{count}})",
-    "empty": "Belum ada item persediaan. Tambahkan item di Inventori.",
+    "empty": "Belum ada item persediaan. Tambahkan item di Persediaan.",
     "caption": "Daftar stok item",
     "min": "Min"
   },
@@ -351,13 +354,13 @@
     "title": "Supplier Teratas",
     "description": "Invoice pembelian dikurangi retur, pada periode terpilih",
     "suppliers": "Supplier",
-    "empty": "Tidak ada invoice pembelian pada periode ini."
+    "empty": "Tidak ada Invoice pembelian pada periode ini."
   },
   "upcomingDue": {
     "title": "Segera Jatuh Tempo",
     "description": "Invoice yang jatuh tempo dalam 14 hari",
-    "empty": "Tidak ada invoice yang jatuh tempo dalam 14 hari",
-    "listLabel": "Daftar invoice segera jatuh tempo",
+    "empty": "Tidak ada Invoice yang jatuh tempo dalam 14 hari",
+    "listLabel": "Daftar Invoice segera jatuh tempo",
     "daysLeft_one": "{{count}} hari lagi",
     "daysLeft_other": "{{count}} hari lagi"
   },
@@ -367,7 +370,7 @@
     "activeItems": "Item Aktif",
     "lowStock": "Stok Menipis",
     "needRestock": "Perlu restock",
-    "movementsThisMonth": "Gerakan Bulan Ini",
+    "movementsThisMonth": "Mutasi Bulan Ini",
     "inactiveWithStock_one": "termasuk {{count}} item nonaktif bersaldo",
     "inactiveWithStock_other": "termasuk {{count}} item nonaktif bersaldo",
     "stockValue": "Nilai Stok Gudang"
@@ -382,8 +385,8 @@
     "summary_other": "Grafik garis yield produksi per bulan, {{count}} bulan. Bulan ini {{latest}} persen, rata-rata {{avg}} persen.",
     "caption": "Yield produksi per bulan",
     "yield": "Yield",
-    "tooltipLabel_one": "{{label}} - {{count}} run",
-    "tooltipLabel_other": "{{label}} - {{count}} run",
+    "tooltipLabel_one": "{{label}} - {{count}} produksi",
+    "tooltipLabel_other": "{{label}} - {{count}} produksi",
     "avgLine": "avg {{value}}%"
   },
   "widgetCatalog": {
@@ -401,18 +404,18 @@
     },
     "topCustomers": {
       "name": "Customer Teratas",
-      "description": "Top 5 customer berdasarkan total penjualan"
+      "description": "Top 5 Customer berdasarkan total penjualan"
     },
     "overdueInvoices": {
       "name": "Invoice Jatuh Tempo",
-      "description": "Daftar invoice yang sudah melewati tanggal jatuh tempo"
+      "description": "Daftar Invoice yang sudah melewati tanggal jatuh tempo"
     },
     "expenseBreakdown": {
-      "name": "Breakdown Beban",
+      "name": "Rincian Beban",
       "description": "Distribusi beban bulan ini dalam bentuk pie chart"
     },
     "stockAlert": {
-      "name": "Stok Alert",
+      "name": "Stok Menipis",
       "description": "Item dengan stok di bawah batas minimum"
     },
     "warehouseKpi": {
@@ -420,7 +423,7 @@
       "description": "Ringkasan total item, stok aktif, dan peringatan"
     },
     "movementTrend": {
-      "name": "Tren Pergerakan Stok",
+      "name": "Tren Mutasi Stok",
       "description": "Grafik masuk/keluar stok 6 bulan terakhir"
     },
     "categoryDistribution": {
@@ -432,8 +435,8 @@
       "description": "Top 10 item dengan stok terbanyak"
     },
     "recentMovements": {
-      "name": "Gerakan Stok Terkini",
-      "description": "10 gerakan stok terakhir"
+      "name": "Mutasi Stok Terkini",
+      "description": "10 mutasi stok terakhir"
     },
     "productionStats": {
       "name": "Statistik Produksi",
@@ -441,7 +444,7 @@
     },
     "financialRatios": {
       "name": "Rasio Keuangan",
-      "description": "Current ratio, debt-to-equity, dan debt-to-asset"
+      "description": "Rasio lancar, utang terhadap ekuitas, dan utang terhadap aset"
     },
     "monthlyProfit": {
       "name": "Tren Laba Bulanan",
@@ -452,8 +455,8 @@
       "description": "Kas masuk, keluar, dan arus bersih bulan ini"
     },
     "agingSummary": {
-      "name": "Ringkasan Aging",
-      "description": "Aging piutang dan hutang per bucket"
+      "name": "Ringkasan Umur Piutang & Utang",
+      "description": "Umur piutang dan utang per kelompok hari"
     },
     "cashPosition": {
       "name": "Posisi Kas & Bank",
@@ -461,15 +464,15 @@
     },
     "topVendors": {
       "name": "Supplier Teratas",
-      "description": "Top 5 supplier berdasarkan total pembelian"
+      "description": "Top 5 Supplier berdasarkan total pembelian"
     },
     "yieldTrend": {
       "name": "Tren Yield",
       "description": "Rata-rata yield produksi 6 bulan terakhir"
     },
     "cogsBackfill": {
-      "name": "COGS Pending Settle",
-      "description": "Sales stok minus yang menunggu auto-koreksi COGS"
+      "name": "HPP menunggu dihitung",
+      "description": "Penjualan dari stok minus yang HPP-nya dihitung otomatis setelah stok masuk"
     },
     "maintenance": {
       "name": "Pemeliharaan",
@@ -497,11 +500,11 @@
     },
     "profitabilityPerSku": {
       "name": "Profitabilitas per SKU",
-      "description": "Top 10 SKU dengan margin material vs loaded HPP"
+      "description": "10 SKU teratas dengan margin bahan dan margin HPP lengkap"
     },
     "productionDeepDive": {
-      "name": "Production Deep Dive",
-      "description": "KPI run + tren yield + top input/output + best/worst + loaded HPP"
+      "name": "Rincian Produksi",
+      "description": "Angka utama produksi, tren yield, input dan output terbesar, terbaik dan terburuk, serta HPP lengkap"
     }
   },
   "periodFilter": {
@@ -530,7 +533,7 @@
     },
     "vsPrevious": "vs periode sebelumnya",
     "points": "{{value}} poin",
-    "groupLabel": "Periode dashboard",
+    "groupLabel": "Periode dasbor",
     "period": "Periode",
     "dateRange": "Rentang tanggal",
     "loadingChart": "Memuat grafik",
@@ -556,7 +559,7 @@
       "finance": "Laba, arus kas & rasio",
       "sales": "Customer & aktivitas pembayaran",
       "stockTitle": "Stok & Gudang",
-      "stock": "Inventori, pergerakan & peringatan stok",
+      "stock": "Persediaan, mutasi & peringatan stok",
       "production": "Statistik produksi & yield",
       "assetsTitle": "Aset Tetap",
       "assets": "Nilai aset, distribusi, dan jadwal penyusutan"
@@ -570,7 +573,7 @@
     "outHint": "stok nol atau minus",
     "belowMin": "Di Bawah Minimum",
     "belowMinHint": "perlu dipesan ulang",
-    "movements": "Gerakan Stok",
+    "movements": "Mutasi Stok",
     "movementsHint": "{{in}} masuk · {{out}} keluar",
     "summaryError": "Ringkasan persediaan gagal dimuat.",
     "stockMin": "Stok / Min.",
@@ -578,7 +581,7 @@
     "actions": "Aksi",
     "actionsFor": "Aksi untuk {{code}}",
     "viewItem": "Lihat item",
-    "movementHistory": "Riwayat gerakan",
+    "movementHistory": "Riwayat mutasi",
     "attentionTitle": "Perlu tindakan",
     "attentionDescription": "Item aktif yang stoknya habis atau di bawah minimum.",
     "viewAll": "Lihat semua ({{count}})",
@@ -594,13 +597,13 @@
     "valueEmptyTitle": "Belum ada nilai stok",
     "valueEmptyDescription": "Nilai muncul setelah item memiliki stok dan harga rata-rata.",
     "itemsWithStock": "Item berstok",
-    "movementNo": "No. Gerakan",
-    "itemMovementHistory": "Riwayat gerakan item",
+    "movementNo": "No. Mutasi",
+    "itemMovementHistory": "Riwayat mutasi item",
     "quantity": "Kuantitas",
-    "recentTitle": "Gerakan stok terbaru",
-    "allMovements": "Semua gerakan",
-    "recentEmptyTitle": "Belum ada gerakan",
-    "recentEmptyDescription": "Tidak ada gerakan stok pada periode ini."
+    "recentTitle": "Mutasi stok terbaru",
+    "allMovements": "Semua mutasi",
+    "recentEmptyTitle": "Belum ada mutasi",
+    "recentEmptyDescription": "Tidak ada mutasi stok pada periode ini."
   },
   "partiesTab": {
     "aging": {
@@ -609,7 +612,7 @@
       "d60": "31-60 hari",
       "d90": "61-90 hari",
       "over90": "> 90 hari",
-      "unaged": "Penyesuaian & selisih GL"
+      "unaged": "Penyesuaian & selisih buku besar"
     },
     "noOpenBalance": "Tidak ada saldo terbuka saat ini.",
     "loading": "Memuat ringkasan mitra…",
@@ -618,15 +621,15 @@
     "activeCustomers": "Customer Aktif",
     "activeSuppliers": "Supplier Aktif",
     "totalReceivables": "Total Piutang",
-    "totalPayables": "Total Hutang",
+    "totalPayables": "Total Utang",
     "customerDeposit": "UM Customer",
     "supplierDeposit": "UM Supplier",
-    "agingAr": "Aging Piutang",
-    "agingAp": "Aging Hutang",
+    "agingAr": "Umur Piutang",
+    "agingAp": "Umur Utang",
     "topAr": "Top 10 Piutang Customer",
-    "topAp": "Top 10 Hutang Supplier",
+    "topAp": "Top 10 Utang Supplier",
     "overdueAr": "Invoice Piutang Jatuh Tempo",
-    "overdueAp": "Invoice Hutang Jatuh Tempo",
+    "overdueAp": "Invoice Utang Jatuh Tempo",
     "recentPayments": "Pembayaran Terakhir",
     "noPayments": "Belum ada pembayaran.",
     "paymentNo": "No. Pembayaran",
@@ -634,9 +637,9 @@
     "account": "Akun",
     "receive": "Terima",
     "pay": "Bayar",
-    "noOverdue": "Tidak ada invoice jatuh tempo.",
+    "noOverdue": "Tidak ada Invoice jatuh tempo.",
     "invoice": "Invoice",
-    "outstanding": "Outstanding",
+    "outstanding": "Sisa tagihan",
     "days": "Hari",
     "daysShort_one": "{{count}}h",
     "daysShort_other": "{{count}}h"
@@ -695,7 +698,7 @@
     "negativeStock": "Stok negatif",
     "positiveStock": "Stok positif",
     "valueFrom": "Nilai tersedia mulai {{date}} (nilai awal buku nilai persediaan)",
-    "default": "(default)",
+    "default": "(bawaan)",
     "avgCost": "Avg. Cost (Rp)",
     "valueRp": "Nilai (Rp)",
     "companyFallback": "Perusahaan",
@@ -729,7 +732,7 @@
     "openWarehouses": "Buka Daftar Gudang",
     "emptyTitle": "Belum ada stok",
     "emptyTitleAsOf": "Tidak ada stok per {{date}}",
-    "emptyDescription": "Saldo stok akan muncul setelah ada penerimaan barang atau pergerakan stok.",
+    "emptyDescription": "Saldo stok akan muncul setelah ada penerimaan barang atau mutasi stok.",
     "historicalNote": "Posisi historis dihitung mundur dari stok terkini.",
     "activeWarehouses_one": "{{formatted}} gudang aktif",
     "activeWarehouses_other": "{{formatted}} gudang aktif"

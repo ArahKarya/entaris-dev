@@ -23,7 +23,7 @@ describe('PostedCogsCheck (E3-R14)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Cek terhadap akun HPP');
     expect(screen.getByText('Lainnya (jurnal manual, dll.)')).toBeInTheDocument();
     expect(screen.getByText('Penjualan (Invoice)')).toBeInTheDocument();
-    expect(screen.getByText('Koreksi nilai saat batal/edit dokumen')).toBeInTheDocument();
+    expect(screen.getByText('Koreksi nilai saat batal/ubah dokumen')).toBeInTheDocument();
     // An origin without its own label gets a translated generic label with its code.
     expect(screen.getByText('Asal lain (SomethingNew)')).toBeInTheDocument();
     expect(screen.getByText('Selisih (akun HPP − laporan)').nextElementSibling).toHaveTextContent('15.000');

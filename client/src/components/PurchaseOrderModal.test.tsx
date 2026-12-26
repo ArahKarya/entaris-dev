@@ -50,7 +50,7 @@ describe('PurchaseOrderModal', () => {
   it('shows field errors instead of submitting an empty PO', () => {
     renderModal();
     fireEvent.click(screen.getByRole('button', { name: /Simpan Draf/ }));
-    expect(screen.getByText('Pilih supplier atau centang "PO Umum".')).toBeTruthy();
+    expect(screen.getByText('Pilih Supplier atau centang "PO Umum".')).toBeTruthy();
     expect(screen.getByText('Minimal satu item dengan nama dan qty > 0.')).toBeTruthy();
     expect(post).not.toHaveBeenCalled();
   });
@@ -59,7 +59,7 @@ describe('PurchaseOrderModal', () => {
     renderModal();
     fireEvent.click(screen.getByRole('button', { name: /Simpan Draf/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /PO Umum/ }));
-    expect(screen.queryByText('Pilih supplier atau centang "PO Umum".')).toBeNull();
+    expect(screen.queryByText('Pilih Supplier atau centang "PO Umum".')).toBeNull();
     fireEvent.change(screen.getByLabelText('Nama item baris 1'), { target: { value: 'Gabah' } });
     expect(screen.getAllByRole('alert')[0]).toHaveTextContent(/baris 1/i);
     fireEvent.change(screen.getByLabelText('Qty baris 1'), { target: { value: '10' } });
@@ -110,7 +110,7 @@ describe('PurchaseOrderModal', () => {
     beforeEach(() => {
       get.mockImplementation(async (url: string) => ({ data: url.startsWith('/inventory/items') ? items : url.startsWith('/approvals/check') ? { required: false } : [] }));
     });
-    const open = (n: number) => fireEvent.click(screen.getByRole('combobox', { name: `Item inventori baris ${n}` }));
+    const open = (n: number) => fireEvent.click(screen.getByRole('combobox', { name: `Item persediaan baris ${n}` }));
 
     it('is not offered on a new line', async () => {
       renderModal();
@@ -121,7 +121,7 @@ describe('PurchaseOrderModal', () => {
 
     it('stays on the saved line that has it, and is not offered on the others', async () => {
       renderModal(draft);
-      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Item inventori baris 1' })).toHaveTextContent('OLD · Karung lama'));
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Item persediaan baris 1' })).toHaveTextContent('OLD · Karung lama'));
       open(2);
       expect(await screen.findByRole('option', { name: /Gabah/ })).toBeInTheDocument();
       expect(screen.queryByRole('option', { name: /Karung lama/ })).not.toBeInTheDocument();

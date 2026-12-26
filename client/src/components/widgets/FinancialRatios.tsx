@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2, Scale, TriangleAlert } from 'lucide-react';
 import api from '../../lib/api';
-import { formatRupiah } from '@/lib/format';
+import { formatNumber, formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { WidgetCard } from '../dashboard-kit/WidgetCard';
 
@@ -26,9 +26,9 @@ export default function FinancialRatios() {
 
   const ratios = data
     ? [
-        { label: 'Current Ratio', value: data.currentRatio, good: data.currentRatio >= 1.5 },
-        { label: 'Debt to Equity', value: data.debtToEquity, good: data.debtToEquity <= 2 },
-        { label: 'Debt to Asset', value: data.debtToAsset, good: data.debtToAsset <= 0.5 },
+        { label: t('financialRatios.currentRatio'), value: data.currentRatio, good: data.currentRatio >= 1.5 },
+        { label: t('financialRatios.debtToEquity'), value: data.debtToEquity, good: data.debtToEquity <= 2 },
+        { label: t('financialRatios.debtToAsset'), value: data.debtToAsset, good: data.debtToAsset <= 0.5 },
       ]
     : [];
 
@@ -53,7 +53,7 @@ export default function FinancialRatios() {
                   <span className="text-xs font-medium text-muted-foreground">{r.label}</span>
                   <span className={cn('flex items-center gap-1.5 num text-sm font-semibold', r.good ? 'text-success-text' : 'text-warning-text')}>
                     <Icon className="size-4" aria-hidden />
-                    {r.value}x
+                    {formatNumber(r.value, { decimals: 2 })}x
                     <span className="sr-only">{r.good ? t('financialRatios.healthy') : t('financialRatios.attention')}</span>
                   </span>
                 </li>

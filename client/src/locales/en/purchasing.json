@@ -150,7 +150,7 @@
     "journalLabel": "Journal:",
     "journalEntry": "DR Purchase Advances / CR Opening Balance Equity",
     "openingBalanceNote": "Cash/bank is not affected. Use this for deposits paid out before the system was in use. The amount replaces this Supplier's earlier opening deposit instead of adding to it.",
-    "openingCutover": "The date follows the opening balance cut-over date: {{date}}.",
+    "openingCutover": "The date follows the opening balance date: {{date}}.",
     "amount": "Amount (Rp)",
     "cashAccount": "Cash/bank account",
     "cashAccountPlaceholder": "Select account",
@@ -169,7 +169,7 @@
     "fallbackTitle": "Goods receipt",
     "description": "Goods receipt",
     "customerOwned": "Customer-owned",
-    "legacy": "Legacy",
+    "legacy": "Old data",
     "cancel": "Cancel",
     "loading": "Loading goods receipt…",
     "notFound": "Goods receipt not found.",
@@ -197,7 +197,7 @@
     "noNotes": "No notes",
     "attachments": "Attachments (weighbridge slip / photo)",
     "cancelledNotice": "This goods receipt is cancelled. Stock was returned and the journal reversed.",
-    "legacyNotice": "This goods receipt is an <strong>automatic backfill from PI {{number}}</strong>. The original stock was recorded through the PI in the old flow. To cancel it, cancel the PI.",
+    "legacyNotice": "This goods receipt was <strong>created automatically from purchase Invoice {{number}}</strong>. Its stock was recorded through that Invoice, the old way. To cancel it, cancel the Invoice.",
     "confirmCancel": {
       "title": "Cancel goods receipt",
       "description": "Cancel goods receipt {{number}}? Stock will be returned and the journal reversed. This is recorded in the audit trail.",
@@ -215,7 +215,7 @@
   "receiptForm": {
     "toastFullyReceived": "All lines of {{number}} are fully received.",
     "errorLoadPO": "Could not load the PO lines. Try selecting it again.",
-    "noPOStandalone": "No PO (standalone)",
+    "noPOStandalone": "Without a PO",
     "generalPOOption": "{{number}} (general PO)",
     "toastSaved": "Goods receipt saved. Stock added to the warehouse.",
     "errorSave": "Could not save the goods receipt.",
@@ -224,7 +224,7 @@
     "errorItems": "Add at least one item with qty > 0 and a warehouse.",
     "errorEstimatedCost": "Enter an Estimated price for '{{name}}' — this new item has no average cost yet.",
     "estimatedCost": "Estimated price / unit",
-    "poUnitConflict": "This PO uses {{unit}}, stock is kept in {{stockUnit}}. If the PO has no STT yet, change it to {{stockUnit}}. If it has, close this PO and create a new one in {{stockUnit}} for the rest.",
+    "poUnitConflict": "This PO uses {{unit}}, stock is kept in {{stockUnit}}. If the PO has no goods receipt yet, change it to {{stockUnit}}. If it has, close this PO and create a new one in {{stockUnit}} for the rest.",
     "estimatedCostHint": "New item (no stock received yet). This price per {{unit}} is provisional — corrected automatically when the purchase invoice is created.",
     "poCost": "PO price / unit (after discount)",
     "poCostHint": "PO price per {{unit}} after discount, before VAT. This provisional price is corrected automatically when the purchase invoice is created.",
@@ -780,23 +780,23 @@
   },
   "purchaseReturnForm": {
     "title": "Purchase Return",
-    "description": "Send goods back to the Supplier from a purchase Invoice, or from a receipt (STT) not billed yet.",
+    "description": "Send goods back to the Supplier from a purchase Invoice, or from a goods receipt not billed yet.",
     "kind": {
       "invoice": "From an Invoice",
-      "receipt": "From an unbilled STT"
+      "receipt": "From an unbilled goods receipt"
     },
     "fields": {
       "sourceKind": "Return source",
       "invoice": "Purchase Invoice",
       "invoicePlaceholder": "Choose an Invoice",
-      "receipt": "STT",
-      "receiptPlaceholder": "Choose an STT",
+      "receipt": "Goods receipt",
+      "receiptPlaceholder": "Choose a goods receipt",
       "date": "Return date",
       "dateHint": "Earliest {{date}} (the source document date).",
       "reason": "Reason",
       "reasonPlaceholder": "E.g. damaged goods, quality not as agreed",
       "invoiceNone": "There is no Invoice to return yet.",
-      "receiptNone": "No STT has anything left to bill."
+      "receiptNone": "No goods receipt has anything left to bill."
     },
     "supplier": "Supplier:",
     "outstanding": "Invoice outstanding:",
@@ -830,7 +830,7 @@
       "note": "Goods leave at the average cost when posted; the difference from the payable value goes to Purchase Price Variance."
     },
     "errors": {
-      "noSource": "Choose an Invoice or an STT first.",
+      "noSource": "Choose an Invoice or a goods receipt first.",
       "noLines": "Enter a return qty on at least one line.",
       "beforeSource": "The return date cannot be before {{date}}.",
       "loadFailed": "Could not load the returnable lines."
@@ -850,7 +850,7 @@
     "description": "Goods sent back to Suppliers: they lower stock and the payable, or become a Supplier credit.",
     "create": "New Return",
     "searchLabel": "Search purchase returns",
-    "searchPlaceholder": "Search return number, Supplier, Invoice or STT",
+    "searchPlaceholder": "Search return number, Supplier, Invoice or goods receipt",
     "tableLabel": "Purchase return list",
     "itemLabel": "return",
     "columns": {
@@ -916,7 +916,7 @@
       "credit": "Credit"
     },
     "journalTitle": "Journal {{number}}",
-    "journalVoid": "(void)",
+    "journalVoid": "(cancelled)",
     "journalTable": "Return journal lines",
     "reason": "Reason",
     "cancel": "Cancel Return",

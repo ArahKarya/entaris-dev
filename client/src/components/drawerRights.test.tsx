@@ -48,11 +48,11 @@ beforeAll(stubRadixDom);
 afterEach(() => { vi.unstubAllGlobals(); });
 
 const cases: { name: string; ui: ReactElement; doc: object; module: string; caps?: string[]; actions: RegExp[] }[] = [
-  { name: 'quotation, draft', ui: <QuotationDetailDrawer quotationId="d-1" onClose={noop} onEdit={noop} />, doc: { ...base, quotationNumber: 'QO-1', status: 'Draft', validUntil: base.date }, module: 'quotation', actions: [/^Edit/, /^Tandai terkirim/, /^Hapus/] },
+  { name: 'quotation, draft', ui: <QuotationDetailDrawer quotationId="d-1" onClose={noop} onEdit={noop} />, doc: { ...base, quotationNumber: 'QO-1', status: 'Draft', validUntil: base.date }, module: 'quotation', actions: [/^Ubah/, /^Tandai terkirim/, /^Hapus/] },
   { name: 'quotation, sent', ui: <QuotationDetailDrawer quotationId="d-1" onClose={noop} onEdit={noop} />, doc: { ...base, quotationNumber: 'QO-1', status: 'Sent', validUntil: base.date }, module: 'quotation', caps: ['doc.cancel'], actions: [/^Tolak|^Ditolak/, /^Setuju|^Diterima|^Terima/, /^Batalkan/] },
-  { name: 'inquiry', ui: <InquiryDetailDrawer inquiryId="d-1" onClose={noop} onEdit={noop} />, doc: { ...base, inquiryNumber: 'INQ-1', status: 'Baru', contactName: 'Uji', items: [] }, module: 'quotation', actions: [/^Edit/, /^Hapus/, /^Diproses/, /^Tutup/, /^Tandai Hilang/, /^Buat Penawaran/] },
-  { name: 'sales order', ui: <SalesOrderDetailDrawer soId="d-1" onClose={noop} onEdit={noop} />, doc: { ...base, soNumber: 'SO-1', status: 'Draft', deliveryOrders: [], depositPayments: [] }, module: 'sales_order', actions: [/^Edit/, /^Submit/, /^Batalkan/] },
-  { name: 'sales invoice', ui: <InvoiceDetailDrawer type="sales" invoiceId="d-1" onClose={noop} />, doc: invoice, module: 'sales_invoice', caps: ['doc.cancel'], actions: [/^Edit/, /^Batalkan/] },
+  { name: 'inquiry', ui: <InquiryDetailDrawer inquiryId="d-1" onClose={noop} onEdit={noop} />, doc: { ...base, inquiryNumber: 'INQ-1', status: 'Baru', contactName: 'Uji', items: [] }, module: 'quotation', actions: [/^Ubah/, /^Hapus/, /^Diproses/, /^Tutup/, /^Tandai Hilang/, /^Buat Penawaran/] },
+  { name: 'sales order', ui: <SalesOrderDetailDrawer soId="d-1" onClose={noop} onEdit={noop} />, doc: { ...base, soNumber: 'SO-1', status: 'Draft', deliveryOrders: [], depositPayments: [] }, module: 'sales_order', actions: [/^Ubah/, /^Konfirmasi/, /^Batalkan/] },
+  { name: 'sales invoice', ui: <InvoiceDetailDrawer type="sales" invoiceId="d-1" onClose={noop} />, doc: invoice, module: 'sales_invoice', caps: ['doc.cancel'], actions: [/^Ubah/, /^Batalkan/] },
 ];
 
 describe('detail panels (31)', () => {
@@ -75,7 +75,7 @@ describe('detail panels (31)', () => {
     signInAs({ view: VIEW, edit: ['purchase_invoice'] });
     open(<InvoiceDetailDrawer type="purchase" invoiceId="d-1" onClose={noop} />, invoice);
     await screen.findAllByText('INV-1');
-    expect(names().some((n) => /^Edit/.test(n!))).toBe(true);
+    expect(names().some((n) => /^Ubah/.test(n!))).toBe(true);
     expect(names().some((n) => /Uang Muka/.test(n!))).toBe(false);
     cleanup();
     signInAs({ view: VIEW, edit: ['vendor_deposit'] });

@@ -15,26 +15,26 @@
     "groups": {
       "finance": "Keuangan",
       "sales": "Penjualan & Piutang",
-      "purchasing": "Pembelian & Hutang",
+      "purchasing": "Pembelian & Utang",
       "production": "Produksi & Persediaan"
     },
     "descriptions": {
-      "daily": "Ringkasan lengkap aktivitas penjualan, pembelian, produksi, keuangan, piutang, hutang, dan deposit.",
+      "daily": "Ringkasan lengkap aktivitas penjualan, pembelian, produksi, keuangan, piutang, utang, dan uang muka.",
       "trialBalance": "Verifikasi keseimbangan saldo debit dan kredit per akun.",
       "profitLoss": "Ringkasan pendapatan dan beban untuk menghitung laba bersih.",
       "balanceSheet": "Posisi keuangan aset, liabilitas, dan ekuitas perusahaan.",
-      "cashFlow": "Pergerakan kas dari aktivitas operasi, investasi, dan pendanaan.",
+      "cashFlow": "Arus kas dari aktivitas operasi, investasi, dan pendanaan.",
       "ledgerBook": "Detail mutasi per akun dengan saldo berjalan (debit, kredit, saldo).",
       "tax": "Ringkasan PPN Keluaran, PPN Masukan, dan PPh berdasarkan periode.",
-      "agingAr": "Analisis umur piutang customer berdasarkan tanggal jatuh tempo.",
+      "agingAr": "Analisis umur piutang Customer berdasarkan tanggal jatuh tempo.",
       "receivableSchedule": "Daftar piutang berdasarkan jatuh tempo dan status penagihan.",
       "profitabilityPerSku": "Margin per produk dari HPP yang diposting (nilai barang keluar Surat Jalan), dengan HPP rata-rata sekarang sebagai pembanding.",
-      "agingAp": "Analisis umur hutang ke supplier berdasarkan tanggal jatuh tempo.",
-      "payableSchedule": "Daftar hutang berdasarkan jatuh tempo, status, dan prioritas pembayaran.",
+      "agingAp": "Analisis umur utang ke Supplier berdasarkan tanggal jatuh tempo.",
+      "payableSchedule": "Daftar utang berdasarkan jatuh tempo, status, dan prioritas pembayaran.",
       "poOutstanding": "Sisa Purchase Order yang belum diterima per item, nilai sisa, dan PO terlambat.",
-      "supplierPerformance": "Ketepatan kirim, lead time, fill rate, dan selisih harga invoice vs PO per supplier.",
+      "supplierPerformance": "Ketepatan kirim, waktu tunggu, pemenuhan pesanan, dan selisih harga Invoice terhadap PO per Supplier.",
       "hpp": "HPP diposting, pendapatan DPP neto, dan margin kotor per produk, neto retur.",
-      "productionCostSummary": "Modal bahan baku murni/kg (angka real pembelian) vs HPP GL/kg per jenis output & gudang, lengkap yield dan produk samping.",
+      "productionCostSummary": "Biaya bahan baku per kg (dari harga beli) dibanding HPP buku besar per kg, per jenis output dan gudang, lengkap dengan yield dan produk samping.",
       "oee": "Overall Equipment Effectiveness: Availability, Performance, Quality per mesin & shift, tren harian, dan Pareto downtime."
     }
   },
@@ -49,8 +49,8 @@
     "openingBalance": "Saldo Awal",
     "closingBalance": "Saldo Akhir",
     "totalUpper": "TOTAL",
-    "invoiceCount_one": "{{count}} invoice",
-    "invoiceCount_other": "{{count}} invoice",
+    "invoiceCount_one": "{{count}} Invoice",
+    "invoiceCount_other": "{{count}} Invoice",
     "balanceRp": "Saldo (Rp)",
     "amountRp": "Jumlah (Rp)",
     "debitRp": "Debit (Rp)",
@@ -93,8 +93,8 @@
     "asOf": "Per tanggal: {{date}}",
     "printed": "Dicetak: {{date}}",
     "back": "Kembali ke Laporan",
-    "exportPdf": "Export PDF",
-    "exportExcel": "Export Excel",
+    "exportPdf": "Ekspor PDF",
+    "exportExcel": "Ekspor Excel",
     "periodLabel": "Periode:",
     "startDate": "Tanggal mulai",
     "endDate": "Tanggal akhir",
@@ -105,7 +105,7 @@
     "status": {
       "overdue": "Jatuh Tempo",
       "due_soon": "Segera",
-      "on_track": "On Track"
+      "on_track": "Belum jatuh tempo"
     },
     "daysOverdue_one": "{{count}} hari lewat",
     "daysOverdue_other": "{{count}} hari lewat",
@@ -115,32 +115,32 @@
     "columns": {
       "invoiceNumber": "No. Invoice",
       "dueDate": "Jatuh Tempo",
-      "outstanding": "Outstanding (Rp)",
+      "outstanding": "Sisa Tagihan (Rp)",
       "timeLeft": "Sisa Waktu"
     },
-    "searchPlaceholder": "Cari nomor invoice atau nama",
+    "searchPlaceholder": "Cari nomor Invoice atau nama",
     "allStatuses": "Semua status",
     "dueRange": "Rentang jatuh tempo",
-    "itemLabel": "invoice"
+    "itemLabel": "Invoice"
   },
   "payableSchedule": {
     "title": "Jadwal Utang",
     "description": "Daftar utang berdasarkan jatuh tempo, status, dan prioritas pembayaran.",
     "partyHeader": "Supplier",
-    "caption": "Jadwal utang per invoice pembelian",
-    "empty": "Tidak ada utang outstanding.",
+    "caption": "Jadwal utang per Invoice pembelian",
+    "empty": "Tidak ada utang yang belum dibayar.",
     "summary": {
       "total": "Total Utang",
       "dueSoon": "Segera (7 hari)"
     },
-    "fileName": "jadwal-hutang"
+    "fileName": "jadwal-utang"
   },
   "receivableSchedule": {
     "title": "Jadwal Piutang",
     "description": "Daftar piutang berdasarkan jatuh tempo dan status penagihan.",
     "partyHeader": "Customer",
-    "caption": "Jadwal piutang per invoice penjualan",
-    "empty": "Tidak ada piutang outstanding.",
+    "caption": "Jadwal piutang per Invoice penjualan",
+    "empty": "Tidak ada piutang yang belum dibayar.",
     "summary": {
       "total": "Total Piutang"
     },
@@ -153,13 +153,13 @@
       "d31": "31-60 Hari",
       "d61": "61-90 Hari",
       "d91": ">90 Hari",
-      "unaged": "Penyesuaian & Selisih GL",
+      "unaged": "Penyesuaian & Selisih Buku Besar",
       "total": "Total"
     },
     "titleAr": "Umur Piutang",
     "titleAp": "Umur Utang",
-    "descriptionAr": "Analisis saldo tak tertagih per customer",
-    "descriptionAp": "Analisis kewajiban pembayaran per supplier",
+    "descriptionAr": "Analisis saldo tak tertagih per Customer",
+    "descriptionAp": "Analisis utang per Supplier",
     "excel": {
       "name": "Nama Mitra",
       "current": "Belum Jatuh Tempo (Rp)",
@@ -169,27 +169,27 @@
       "d91": ">90 Hari (Rp)",
       "opening": "Di antaranya Saldo Awal (Rp)",
       "adjustments": "Penyesuaian Manual (Rp)",
-      "difference": "Selisih terhadap GL (Rp)",
+      "difference": "Selisih terhadap buku besar (Rp)",
       "total": "Total (Rp)"
     },
     "empty": "Tidak ada saldo terbuka per tanggal ini.",
     "criticalNotice": "Terdapat tagihan kritis yang menunggak lebih dari 90 hari. Mohon lakukan tindakan penagihan intensif.",
-    "differenceNotice": "Aging per {{date}} berbeda {{amount}} dari GL: dokumen tidak menjelaskan seluruh saldo pihak yang ditandai. Periksa jurnal manual atau saldo awalnya.",
-    "offsetDifferenceNotice": "Aging per {{date}} sama dengan GL secara total, tetapi {{count}} pihak yang ditandai memiliki selisih yang saling meniadakan: dokumen tidak menjelaskan saldo masing-masing pihak itu. Periksa jurnal manual atau saldo awalnya.",
+    "differenceNotice": "Umur saldo per {{date}} berbeda {{amount}} dari buku besar: dokumen tidak menjelaskan seluruh saldo pihak yang ditandai. Periksa jurnal manual atau saldo awalnya.",
+    "offsetDifferenceNotice": "Umur saldo per {{date}} sama dengan buku besar secara total, tetapi {{count}} pihak yang ditandai memiliki selisih yang saling meniadakan: dokumen tidak menjelaskan saldo masing-masing pihak itu. Periksa jurnal manual atau saldo awalnya.",
     "summary": {
-      "total": "Total Outstanding",
+      "total": "Total Belum Dibayar",
       "current": "Belum Jatuh Tempo",
       "overdue": "Menunggak 31-90 Hari",
       "critical": "Kritis (>90 Hari)"
     },
-    "captionAr": "{{title}} per customer",
-    "captionAp": "{{title}} per supplier",
+    "captionAr": "{{title}} per Customer",
+    "captionAp": "{{title}} per Supplier",
     "rows": {
       "agedTotal": "Total umur",
       "opening": "Di antaranya saldo awal",
       "adjustments": "Penyesuaian manual",
-      "difference": "Selisih terhadap GL",
-      "glTotal": "Total = saldo GL"
+      "difference": "Selisih terhadap buku besar",
+      "glTotal": "Total = saldo buku besar"
     }
   },
   "balanceSheet": {
@@ -236,12 +236,12 @@
   },
   "cashFlow": {
     "title": "Arus Kas",
-    "description": "Pergerakan kas masuk dan keluar perusahaan",
+    "description": "Arus kas masuk dan keluar perusahaan",
     "operating": "Aktivitas Operasi",
     "investing": "Aktivitas Investasi",
     "financing": "Aktivitas Pendanaan",
     "subtotal": "Subtotal {{label}}",
-    "noMovement": "Tidak ada pergerakan kas",
+    "noMovement": "Tidak ada arus kas",
     "openingCash": "Saldo Kas Awal",
     "closingCash": "Saldo Kas Akhir",
     "difference": "Selisih (saldo awal + perubahan - saldo akhir)",
@@ -308,7 +308,7 @@
   },
   "taxReport": {
     "title": "Laporan Pajak",
-    "description": "Ringkasan PPN berdasarkan transaksi invoice. PPh belum dihitung di laporan ini.",
+    "description": "Ringkasan PPN berdasarkan transaksi Invoice. PPh belum dihitung di laporan ini.",
     "outputVat": "PPN Keluaran",
     "inputVat": "PPN Masukan",
     "vatDiff": "Selisih PPN",
@@ -383,8 +383,8 @@
       "item": "Item",
       "qty": "Qty",
       "remainingAr": "Sisa Piutang",
-      "remainingAp": "Sisa Hutang",
-      "unaged": "Penyesuaian & Selisih GL",
+      "remainingAp": "Sisa Utang",
+      "unaged": "Penyesuaian & Selisih Buku Besar",
       "dpp": "DPP"
     },
     "finance": {
@@ -406,35 +406,35 @@
       "title": "Piutang Usaha",
       "summary": "Ringkasan piutang",
       "count": "Jumlah Customer",
-      "caption": "Umur piutang per customer",
+      "caption": "Umur piutang per Customer",
       "empty": "Tidak ada piutang"
     },
     "payables": {
-      "title": "Hutang Usaha",
-      "summary": "Ringkasan hutang",
-      "total": "Total Hutang",
+      "title": "Utang Usaha",
+      "summary": "Ringkasan utang",
+      "total": "Total Utang",
       "count": "Jumlah Supplier",
-      "caption": "Umur hutang per supplier",
-      "empty": "Tidak ada hutang"
+      "caption": "Umur utang per Supplier",
+      "empty": "Tidak ada utang"
     },
     "deposits": {
-      "title": "Deposit Supplier",
-      "summary": "Ringkasan deposit supplier",
-      "total": "Total Deposit",
+      "title": "Uang Muka Supplier",
+      "summary": "Ringkasan uang muka Supplier",
+      "total": "Total Uang Muka",
       "applied": "Sudah Dialokasi",
       "refunded": "Sudah Direfund",
       "remaining": "Sisa Belum Dialokasi",
-      "caption": "Saldo deposit per supplier pada akhir hari",
-      "empty": "Tidak ada deposit supplier",
+      "caption": "Saldo uang muka per Supplier pada akhir hari",
+      "empty": "Tidak ada uang muka Supplier",
       "cols": {
         "remaining": "Sisa"
       }
     },
     "customerDeposits": {
       "title": "Uang Muka Customer",
-      "summary": "Ringkasan uang muka customer",
-      "caption": "Saldo uang muka per customer pada akhir hari",
-      "empty": "Tidak ada uang muka customer"
+      "summary": "Ringkasan uang muka Customer",
+      "caption": "Saldo uang muka per Customer pada akhir hari",
+      "empty": "Tidak ada uang muka Customer"
     },
     "sales": {
       "title": "Penjualan",
@@ -449,14 +449,14 @@
       "title": "Pembelian",
       "summary": "Ringkasan pembelian",
       "spend": "Total Belanja",
-      "newAp": "Hutang Baru",
+      "newAp": "Utang Baru",
       "caption": "Invoice pembelian hari ini",
       "empty": "Tidak ada pembelian hari ini"
     },
     "production": {
       "title": "Produksi",
       "summary": "Ringkasan produksi",
-      "runCount": "Jumlah Run",
+      "runCount": "Jumlah Produksi",
       "totalInput": "Total Input",
       "totalOutput": "Total Output",
       "totalByProduct": "Produk Samping",
@@ -466,7 +466,7 @@
       "byProductNote": "* = produk samping",
       "basisNote": "Jumlah dalam kg (kg, ton, kuintal); karung/pcs tidak dihitung. Total output = hasil utama tanpa produk samping. Yield rata-rata = total kg hasil utama ÷ total kg bahan dari {{count}} produksi berbasis kg; produksi tanpa yield tidak dihitung 0%.",
       "cols": {
-        "runNo": "No. Run",
+        "runNo": "No. Produksi",
         "input": "Input",
         "output": "Output",
         "yield": "Yield"
@@ -481,7 +481,7 @@
       "totalValue": "Total Nilai Stok",
       "unassignedValue": "Nilai di Luar Gudang",
       "empty": "Tidak ada stok pada tanggal ini.",
-      "default": "(default)",
+      "default": "(bawaan)",
       "itemCount_one": "{{count}} item",
       "itemCount_other": "{{count}} item",
       "caption": "Stok gudang {{code}} {{name}}",
@@ -525,7 +525,7 @@
     },
     "cols": {
       "name": "Nama",
-      "runs": "Run",
+      "runs": "Produksi",
       "availShort": "Avail.",
       "perfShort": "Perf.",
       "qualShort": "Qual.",
@@ -544,25 +544,25 @@
     "trendTitle": "Tren OEE harian",
     "trendCaption": "Data tren OEE harian",
     "worldClassLine": "Kelas dunia 85%",
-    "tooltipLabel_one": "{{label}} · {{count}} run",
-    "tooltipLabel_other": "{{label}} · {{count}} run",
+    "tooltipLabel_one": "{{label}} · {{count}} produksi",
+    "tooltipLabel_other": "{{label}} · {{count}} produksi",
     "paretoLabel": "Downtime per kategori, urut dari terbesar",
     "paretoRow": "{{minutes}} mnt · {{count}}x · kum {{cumulative}}%",
-    "totalRuns": "Total Run",
-    "runsWithOee_one": "{{count}} run dengan OEE",
-    "runsWithOee_other": "{{count}} run dengan OEE",
+    "totalRuns": "Total Produksi",
+    "runsWithOee_one": "{{count}} produksi dengan OEE",
+    "runsWithOee_other": "{{count}} produksi dengan OEE",
     "totalDowntime": "Total Downtime",
     "machinesUsed": "Mesin Dipakai",
-    "notice": "<b>OEE (Overall Equipment Effectiveness)</b> = Availability × Performance × Quality. Semua angka adalah <b>rata-rata</b> dari nilai per run yang tercatat dalam periode. Patokan kelas dunia 85% mengikuti Nakajima (JIPM).",
+    "notice": "<b>OEE (Overall Equipment Effectiveness)</b> = Availability × Performance × Quality. Semua angka adalah <b>rata-rata</b> dari nilai per produksi yang tercatat dalam periode. Patokan kelas dunia 85% mengikuti Nakajima (JIPM).",
     "summaryOee": "Ringkasan OEE",
     "trendSection": "Tren OEE Harian",
-    "trendSectionEmpty": "Tidak ada run produksi dengan data OEE pada periode ini. Ubah periode di atas.",
+    "trendSectionEmpty": "Tidak ada produksi dengan data OEE pada periode ini. Ubah periode di atas.",
     "perMachine": "Per Mesin",
     "perMachineCaption": "OEE per mesin",
-    "perMachineEmpty": "Tidak ada run yang tercatat per mesin pada periode ini.",
+    "perMachineEmpty": "Tidak ada produksi yang tercatat per mesin pada periode ini.",
     "perShift": "Per Shift",
     "perShiftCaption": "OEE per shift",
-    "perShiftEmpty": "Tidak ada run yang tercatat per shift pada periode ini.",
+    "perShiftEmpty": "Tidak ada produksi yang tercatat per shift pada periode ini.",
     "downtimeSection": "Downtime per Kategori (Pareto)",
     "downtimeEmpty": "Tidak ada downtime yang dicatat pada periode ini."
   },
@@ -606,12 +606,12 @@
       "lines": "Baris Item",
       "latePo": "PO Terlambat"
     },
-    "caption": "PO outstanding per item",
-    "empty": "Tidak ada PO outstanding untuk filter ini."
+    "caption": "Sisa PO per item",
+    "empty": "Tidak ada sisa PO untuk filter ini."
   },
   "productionCostSummary": {
     "title": "Modal Produksi per Periode",
-    "description": "Nilai bahan keluar dan HPP GL per kg output dari nilai yang diposting, per jenis dan gudang",
+    "description": "Nilai bahan keluar dan HPP buku besar per kg output dari nilai yang diposting, per jenis dan gudang",
     "noByproductSr": "(tanpa produk samping tercatat)",
     "cols": {
       "inputKg": "Bahan (kg)",
@@ -620,7 +620,7 @@
       "outputKg": "Output (kg)",
       "yield": "Yield",
       "rawPerKg": "Nilai Bahan Keluar/kg",
-      "glPerKg": "HPP GL/kg",
+      "glPerKg": "HPP buku besar/kg",
       "diffPerKg": "Selisih/kg",
       "byproductKg": "Produk Samping (kg)",
       "output": "Jenis Output",
@@ -636,8 +636,8 @@
       "outputKg": "Output (kg)",
       "yield": "Yield (%)",
       "rawPerKg": "Nilai Bahan Keluar per kg",
-      "glPerKg": "HPP GL/kg",
-      "diffPerKg": "Selisih GL − Bahan/kg",
+      "glPerKg": "HPP buku besar/kg",
+      "diffPerKg": "Selisih Buku Besar − Bahan/kg",
       "byproductKg": "Produk Samping (kg)",
       "byproductRp": "Nilai Produk Samping (Rp)",
       "conversionRp": "Biaya Konversi (kredit akun konversi, Rp)",
@@ -648,21 +648,21 @@
     "notice": {
       "title": "Cara baca modal",
       "raw": "<b>Nilai bahan keluar per kg</b> = nilai bahan bersatuan kg, ton, atau kuintal yang diposting keluar dari persediaan, dibagi kg output utama. Kemasan (karung, pcs) dihitung terpisah per kg. Laporan manajemen, tidak membuat jurnal.",
-      "gl": "<b>HPP GL/kg</b> = nilai output utama yang diposting ke persediaan = bahan + kemasan − NRV produk samping + biaya konversi (kredit akun biaya konversi di jurnal produksi).",
-      "diff": "Selisih bertanda <b>+</b> = HPP GL lebih tinggi dari nilai bahan (kemasan dan biaya konversi lebih besar dari nilai produk samping); <b>−</b> = sebaliknya."
+      "gl": "<b>HPP buku besar/kg</b> = nilai output utama yang diposting ke persediaan = bahan + kemasan − NRV produk samping + biaya konversi (kredit akun biaya konversi di jurnal produksi).",
+      "diff": "Selisih bertanda <b>+</b> = HPP buku besar lebih tinggi dari nilai bahan (kemasan dan biaya konversi lebih besar dari nilai produk samping); <b>−</b> = sebaliknya."
     },
     "warehouseFilter": "Gudang output",
     "allWarehouses": "Semua gudang",
     "searchWarehouse": "Cari gudang…",
     "summary": {
       "production": "Produksi",
-      "runs_one": "{{count}} run",
-      "runs_other": "{{count}} run",
+      "runs_one": "{{count}} produksi",
+      "runs_other": "{{count}} produksi",
       "productionHint": "{{input}} kg bahan → {{output}} kg",
       "raw": "Nilai Bahan Keluar",
       "perKg": "{{value}}/kg",
       "yieldHint": "yield {{value}}% (campuran)",
-      "gl": "HPP GL",
+      "gl": "HPP buku besar",
       "glHint": "selisih <diff/>/kg dari nilai bahan keluar",
       "materialHint": "{{perKg}}/kg bahan, kemasan {{packaging}}"
     },
@@ -687,7 +687,7 @@
       "loaded": "<b>Diposting</b> = nilai barang yang keluar lewat Surat Jalan (Invoice lama: barang keluar milik Invoice), sama dengan jurnal HPP Invoice, dikurangi nilai barang retur periode ini. Laporan bulan yang sudah lewat tidak berubah lagi.",
       "coverage": "<b>Cakupan</b> = persentase baris Invoice yang mutasi barang keluarnya ditemukan. Di bawah 100% berarti ada baris tanpa HPP diposting."
     },
-    "basis": "Basis margin",
+    "basis": "Dasar margin",
     "basisOptions": {
       "both": "Diposting + rata-rata sekarang (berdampingan)",
       "material": "Rata-rata sekarang saja",
@@ -697,12 +697,12 @@
   },
   "supplierPerformance": {
     "title": "Kinerja Supplier",
-    "description": "Ketepatan kirim, lead time, fill rate, dan selisih harga per supplier (berdasarkan tanggal PO)",
+    "description": "Ketepatan kirim, waktu tunggu, pemenuhan pesanan, dan selisih harga per Supplier (berdasarkan tanggal PO)",
     "cols": {
       "poCount": "Jumlah PO",
       "onTime": "Tepat Waktu",
-      "leadTime": "Lead Time",
-      "fillRate": "Fill Rate",
+      "leadTime": "Waktu Tunggu",
+      "fillRate": "Pemenuhan",
       "priceVariance": "Selisih Harga"
     },
     "ofPo_one": "dari {{formatted}} PO",
@@ -712,13 +712,13 @@
       "evaluated": "PO Dinilai",
       "onTime": "Tepat Waktu (%)",
       "firstOnTime": "Kiriman Pertama Tepat Waktu (%)",
-      "leadTime": "Rata-rata Lead Time (hari)",
-      "fillRate": "Fill Rate (%)",
+      "leadTime": "Rata-rata Waktu Tunggu (hari)",
+      "fillRate": "Pemenuhan (%)",
       "variancePct": "Selisih Harga Invoice vs PO (%)",
       "varianceRp": "Selisih Harga (Rp)"
     },
-    "notice": "Tepat waktu = STT terakhir pada/sebelum target terima (PO bertarget yang sudah ada STT). Lead time = tanggal PO sampai STT pertama. Fill rate = qty diterima dibagi qty dipesan. Selisih harga = harga invoice vs harga PO setelah diskon.",
-    "caption": "Kinerja supplier, {{period}}"
+    "notice": "Tepat waktu = STT terakhir pada/sebelum target terima (PO bertarget yang sudah ada STT). Lead time = tanggal PO sampai STT pertama. Fill rate = qty diterima dibagi qty dipesan. Selisih harga = harga Invoice vs harga PO setelah diskon.",
+    "caption": "Kinerja Supplier, {{period}}"
   },
   "kit": {
     "state": {
@@ -790,7 +790,7 @@
     "reportCogs": "HPP di laporan ini",
     "glCogs": "Mutasi akun HPP periode ini",
     "difference": "Selisih (akun HPP − laporan)",
-    "explain": "Selisih berasal dari HPP yang bukan penjualan, misalnya sisa produksi, true-up, opname, atau jurnal manual.",
+    "explain": "Selisih berasal dari HPP yang bukan penjualan, misalnya sisa produksi, koreksi stok minus, opname, atau jurnal manual.",
     "salesDifference": "Jurnal HPP penjualan dan retur berbeda {{amount}} dari nilai barang keluar yang dibaca laporan. Periksa posting dokumen di periode ini.",
     "mismatch": "Total Invoice berikut tidak sama dengan jumlah barisnya, pendapatannya dibagi apa adanya: {{invoices}}",
     "headerTax": "Invoice lama berikut memposting PPN header sebagai pendapatan; laporan ini hanya memuat DPP-nya, jadi pendapatan laporan lebih kecil dari akun pendapatan sebesar PPN itu: {{invoices}}",
@@ -798,15 +798,15 @@
     "sources": {
       "SalesInvoice": "Penjualan (Invoice)",
       "SalesReturn": "Retur penjualan",
-      "InventoryTrueUp": "Koreksi nilai saat batal/edit dokumen",
+      "InventoryTrueUp": "Koreksi nilai saat batal/ubah dokumen",
       "ProductionRun": "Produksi",
-      "StockOpname": "Stock opname",
-      "NegativeStockSettle": "True-up stok minus",
+      "StockOpname": "Stok opname",
+      "NegativeStockSettle": "Koreksi HPP stok minus",
       "LegacyCogsSettle": "Penyelesaian HPP data lama",
       "PurchaseRevision": "Revisi harga pembelian",
       "PurchaseLandedCost": "Biaya perolehan pembelian",
       "PurchaseInvoice": "Invoice pembelian",
-      "GoodsReceipt": "STT/BPB",
+      "GoodsReceipt": "STT",
       "StockTransfer": "Transfer stok",
       "OpeningBalance": "Saldo awal persediaan",
       "DeliveryOrder": "Surat Jalan",

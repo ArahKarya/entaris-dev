@@ -265,7 +265,7 @@ describe('ProductionRunModal: tarif dari master standar biaya (E6-R6)', () => {
       </QueryClientProvider>,
     );
   }
-  const rateInput = (n: number) => screen.findByLabelText(new RegExp(`(Rate biaya .* baris ${n}|cost rate, row ${n})$`, 'i'));
+  const rateInput = (n: number) => screen.findByLabelText(new RegExp(`(Tarif biaya .* baris ${n}|cost rate, row ${n})$`, 'i'));
 
   it('tarif baris berstandar tidak bisa diubah; baris ad-hoc terkunci tanpa hak production.cost_adhoc', async () => {
     renderCosts();
@@ -323,7 +323,7 @@ describe('ProductionRunModal: HPP manual (E6-R7)', () => {
 
   it('without production.hpp_override the override cannot be ticked', async () => {
     renderWith({});
-    const box = await screen.findByRole('checkbox', { name: /override manual hpp|override cogs manually/i });
+    const box = await screen.findByRole('checkbox', { name: /isi hpp manual|enter cogs by hand/i });
     expect(box.hasAttribute('disabled') || box.getAttribute('data-disabled') !== null).toBe(true);
   });
 
@@ -347,7 +347,7 @@ describe('ProductionRunModal: HPP manual (E6-R7)', () => {
         </QueryClientProvider>,
       );
     }
-    const overrideBox = () => screen.findByRole('checkbox', { name: /override manual hpp|override cogs manually/i });
+    const overrideBox = () => screen.findByRole('checkbox', { name: /isi hpp manual|enter cogs by hand/i });
 
     it('a run with only typed main prices opens with the override unticked', async () => {
       perms.caps = ['production.hpp_override'];
@@ -430,10 +430,10 @@ describe('ProductionRunModal: incomplete lines', () => {
     ] });
     await screen.findByRole('dialog');
     save();
-    expect(await screen.findByText(/baris 1: isi Rate\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/baris 1: isi Tarif\.$/)).toBeInTheDocument();
     expect(screen.queryByText(/baris 2: isi/)).toBeNull();
     expect(put).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText(/^Rate biaya .* baris 1$/), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText(/^Tarif biaya .* baris 1$/), { target: { value: '0' } });
     save();
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0][1].costs).toHaveLength(2);
@@ -492,8 +492,8 @@ describe('ProductionRunModal: a number that cannot be read (2)', () => {
     const section = add.closest('section')!;
     fireEvent.click(add);
     fireEvent.click(add);
-    fireEvent.change(within(section).getAllByLabelText(/^Rate biaya/)[1], { target: { value: '1.190.5' } });
+    fireEvent.change(within(section).getAllByLabelText(/^Tarif biaya/)[1], { target: { value: '1.190.5' } });
     fireEvent.click(within(section).getAllByRole('button', { name: /Hapus/ })[0]);
-    expect(within(section).getByLabelText(/^Rate biaya/)).toHaveValue('1.190.5');
+    expect(within(section).getByLabelText(/^Tarif biaya/)).toHaveValue('1.190.5');
   });
 });

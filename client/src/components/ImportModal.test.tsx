@@ -22,7 +22,7 @@ function renderModal(importType: 'coa' | 'parties' | 'journals' = 'coa') {
 }
 
 async function choose() {
-  const input = screen.getByLabelText('Pilih file import');
+  const input = screen.getByLabelText('Pilih file impor');
   fireEvent.change(input, { target: { files: [new File(['x'], 'coa.csv')] } });
 }
 
@@ -42,7 +42,7 @@ describe('ImportModal COA opening balance preview', () => {
 
     expect(await screen.findByText('Mengganti saldo awal tercatat 500000.00')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: /Import 1 Data/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Impor 1 Data/ }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(sentConfirm()).toEqual(['1.1.1']);
   });
@@ -59,7 +59,7 @@ describe('ImportModal COA opening balance preview', () => {
     const replace = await screen.findByRole('checkbox', { name: /1\.1\.1 Kas: ganti saldo awal tercatat 500000\.00/ });
     expect(screen.getByRole('checkbox', { name: /1\.1\.24 Kas: 700000 sama dengan saldo berjalan/ })).not.toBeChecked();
     fireEvent.click(replace);
-    fireEvent.click(screen.getByRole('button', { name: /Import 25 Data/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Impor 25 Data/ }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(sentConfirm()).toEqual(['1.1.1']);
   });
@@ -72,7 +72,7 @@ describe('ImportModal COA opening balance preview', () => {
 
     expect(await screen.findByText('Saldo awal tidak berubah')).toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Import 1 Data/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Impor 1 Data/ }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(sentConfirm()).toEqual([]);
   });
@@ -85,7 +85,7 @@ describe('ImportModal journals', () => {
     post.mockResolvedValueOnce({ data: { success: 1, failed: 0, errors: [], warnings: [warning] } });
     renderModal('journals');
     await choose();
-    fireEvent.click(await screen.findByRole('button', { name: /Import 1 Data/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Impor 1 Data/ }));
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(warning, { id: warning }));
     expect(toast.warning).toHaveBeenCalledTimes(1);
   });
@@ -109,7 +109,7 @@ describe('ImportModal party opening balance preview', () => {
     const second = await screen.findByRole('checkbox', { name: /Baris 3 Sari: ganti saldo awal tercatat \(Uang muka Customer 100000\.00 → 300000\.00\)/ });
     expect(screen.getAllByRole('checkbox')).toHaveLength(2);
     fireEvent.click(second);
-    fireEvent.click(screen.getByRole('button', { name: /Import 2 Data/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Impor 2 Data/ }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(sentConfirm()).toEqual(['3']);
   });

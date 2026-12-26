@@ -26,7 +26,7 @@ async function open() {
     </QueryClientProvider>,
   );
   fireEvent.change(screen.getByLabelText(/Judul/), { target: { value: 'Manual' } });
-  fireEvent.keyDown(screen.getByRole('combobox', { name: /Tipe/ }), { key: 'Enter' });
+  fireEvent.keyDown(screen.getByRole('combobox', { name: /Jenis/ }), { key: 'Enter' });
   fireEvent.keyDown(await screen.findByRole('option', { name: 'Manual alat' }), { key: 'Enter' });
 }
 

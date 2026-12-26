@@ -43,7 +43,7 @@ describe('dashboard widgets read the ledger figures (E2-R23)', () => {
     get.mockResolvedValue({ data: [] });
     renderWidget(<TopVendors {...period} />);
     await waitFor(() => expect(get).toHaveBeenCalledWith('/dashboard/top-vendors', { params: period }));
-    expect(await screen.findByText('Tidak ada invoice pembelian pada periode ini.')).toBeInTheDocument();
+    expect(await screen.findByText('Tidak ada Invoice pembelian pada periode ini.')).toBeInTheDocument();
   });
 
   it('expense breakdown leaves a net-credit account out of the donut and names it below', async () => {
@@ -65,6 +65,6 @@ describe('dashboard widgets read the ledger figures (E2-R23)', () => {
     } });
     renderWidget(<FinancialRatios />);
     expect(await screen.findByText('2 akun belum diklasifikasi lancar/tidak lancar')).toBeInTheDocument();
-    expect(screen.getByText('1.5x')).toBeInTheDocument();
+    expect(screen.getByText('1,50x')).toBeInTheDocument();
   });
 });

@@ -58,7 +58,7 @@
   },
   "status": {
     "Draft": "Draft",
-    "Submitted": "Submitted",
+    "Submitted": "Confirmed",
     "PartiallyDelivered": "Partially Delivered",
     "FullyDelivered": "Completed",
     "Cancelled": "Cancelled",
@@ -298,8 +298,8 @@
     "outputs": "Main Outputs ({{count}})",
     "byproducts": "By-products ({{count}})",
     "costs": "Production Cost Components ({{count}})",
-    "hppTitle": "LOADED COGS {{mode}}",
-    "hppManual": "(Manual Override)",
+    "hppTitle": "FULL COGS {{mode}}",
+    "hppManual": "(Entered by hand)",
     "hppAuto": "(Auto-Calculated)",
     "materialCost": "Material Cost",
     "inputSideCost": "+ Input-Side Costs",
@@ -419,16 +419,16 @@
       "docRefSupplier": "Payables Aging",
       "partner": "Partner Name",
       "current": "Not Due",
-      "unaged": "Adjustments & GL Difference",
+      "unaged": "Adjustments & Ledger Difference",
       "rows": {
         "agedTotal": "Aged total",
         "opening": "Of which opening balances",
         "adjustments": "Manual adjustments",
-        "difference": "Difference against the GL",
-        "glTotal": "Total = GL balance"
+        "difference": "Difference against the ledger",
+        "glTotal": "Total = ledger balance"
       },
-      "reviewNotice": "The aging as of {{date}} differs from the GL by {{amount}}: the documents do not explain the whole balance of the parties marked (!). Check their manual journals or opening balances.",
-      "offsetReviewNotice": "The aging as of {{date}} matches the GL in total, but {{count}} parties marked (!) have differences that offset each other: the documents do not explain each of their balances. Check their manual journals or opening balances."
+      "reviewNotice": "The aging as of {{date}} differs from the ledger by {{amount}}: the documents do not explain the whole balance of the parties marked (!). Check their manual journals or opening balances.",
+      "offsetReviewNotice": "The aging as of {{date}} matches the ledger in total, but {{count}} parties marked (!) have differences that offset each other: the documents do not explain each of their balances. Check their manual journals or opening balances."
     }
   },
   "daily": {
@@ -500,7 +500,7 @@
       "fullList": "Only the largest balances are printed. Full list: Reports > Receivables Aging."
     },
     "payables": {
-      "title": "ACCOUNTS PAYABLE",
+      "title": "PAYABLES",
       "total": "Total Payables",
       "empty": "No payables",
       "fullList": "Only the largest balances are printed. Full list: Reports > Payables Aging."
@@ -512,7 +512,7 @@
       "d31_60": "31-60 days",
       "d61_90": "61-90 days",
       "d90plus": ">90 days",
-      "unaged": "Adjustments & GL Difference"
+      "unaged": "Adjustments & Ledger Difference"
     },
     "deposits": {
       "title": "SUPPLIER DEPOSITS",

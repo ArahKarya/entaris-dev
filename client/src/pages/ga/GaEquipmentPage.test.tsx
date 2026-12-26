@@ -114,8 +114,8 @@ describe('GaEquipmentPage: a wrong calibration log (14.69)', { timeout: 30_000 }
     logs = [log];
     patch.mockResolvedValue({ data: {} });
     renderPage();
-    await act('Edit');
-    const sheet = within(await screen.findByRole('dialog', { name: 'Edit log kalibrasi' }));
+    await act('Ubah');
+    const sheet = within(await screen.findByRole('dialog', { name: 'Ubah log kalibrasi' }));
     expect(sheet.getByLabelText(/Tanggal kalibrasi/)).toHaveValue('10/11/2026');
     fireEvent.change(sheet.getByLabelText(/No\. sertifikat/), { target: { value: 'S-2' } });
     fireEvent.click(sheet.getByRole('button', { name: 'Simpan log' }));

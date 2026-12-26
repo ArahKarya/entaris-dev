@@ -5,7 +5,7 @@
     "SalesReturn": "Retur Penjualan",
     "DeliveryOrder": "Surat Jalan",
     "PurchaseOrder": "Purchase Order",
-    "ProductionRunEdit": "Edit Data Produksi",
+    "ProductionRunEdit": "Ubah Data Produksi",
     "PurchaseInvoiceRevisePrice": "Revisi Harga Invoice Pembelian",
     "aiTool": "Permintaan AIRA",
     "PurchaseReturn": "Retur Pembelian",
@@ -21,7 +21,7 @@
     "JournalEntry": "Jurnal Umum",
     "PurchaseInvoiceRevisePrice": "Revisi Harga Invoice Pembelian",
     "PurchaseReturn": "Retur Pembelian",
-    "ProductionRunEdit": "Edit Data Produksi",
+    "ProductionRunEdit": "Ubah Data Produksi",
     "DeliveryOrder": "Surat Jalan",
     "SalesReturn": "Retur Penjualan",
     "AiraRequest": "Permintaan AIRA"
@@ -43,9 +43,9 @@
     "detail": "Detail",
     "approve": "Setuju",
     "run": "Jalankan",
-    "requestEdit": "Minta Edit",
+    "requestEdit": "Minta Revisi",
     "reject": "Tolak",
-    "editResubmit": "Edit & Ajukan Ulang",
+    "editResubmit": "Ubah & Ajukan Ulang",
     "alreadyRecorded": "Sudah Tercatat",
     "notRecorded": "Belum Tercatat",
     "withdraw": "Tarik",
@@ -54,7 +54,7 @@
     "cancel": "Batal",
     "save": "Simpan",
     "openPurchaseOrder": "Buka PO",
-    "openProductionDraft": "Buka draf produksi"
+    "openProductionDraft": "Buka draft produksi"
   },
   "reason": {
     "rejected": "Alasan tolak:",
@@ -74,14 +74,14 @@
       "withdrawFailed": "Gagal menarik pengajuan.",
       "approvedWithDocument": "Disetujui. {{number}} dibuat.",
       "approved": "Disetujui.",
-      "approveFailed": "Gagal approve.",
+      "approveFailed": "Gagal menyetujui.",
       "ran": "Dijalankan.",
       "ranWithDocument": "Dijalankan. {{number}} dibuat.",
       "runForwarded": "Dijalankan dan diteruskan ke persetujuan dokumen. Belum tercatat sampai pengajuan dokumennya disetujui.",
       "runFailed": "Gagal menjalankan.",
       "rejected": "Pengajuan ditolak.",
-      "rejectFailed": "Gagal reject.",
-      "revisionRequested": "Dikembalikan ke staff untuk revisi.",
+      "rejectFailed": "Gagal menolak.",
+      "revisionRequested": "Dikembalikan ke staf untuk revisi.",
       "revisionFailed": "Gagal minta revisi.",
       "needsCheck": "Eksekusi AIRA terputus tanpa jawaban pasti. Pengajuan dipindah ke tab Perlu Cek.",
       "resolvedRecorded": "Ditandai sudah tercatat; tidak dijalankan ulang.",
@@ -96,12 +96,12 @@
       "description": "Pengajuan {{type}} ditutup dan tidak bisa disetujui lagi. Belum ada yang tercatat darinya. Bila masih diperlukan, ajukan yang baru."
     },
     "reasonDialog": {
-      "revisionTitle": "Minta Edit (Kembalikan ke Staff)",
+      "revisionTitle": "Minta Revisi (Kembalikan ke Staf)",
       "rejectTitle": "Tolak Pengajuan",
-      "revisionDescription": "Pengajuan dikembalikan agar staff memperbaiki & mengajukan ulang.",
-      "rejectDescription": "Pengajuan ditolak permanen. Staff perlu mengajukan baru jika ingin lanjut.",
+      "revisionDescription": "Pengajuan dikembalikan agar staf memperbaiki & mengajukan ulang.",
+      "rejectDescription": "Pengajuan ditolak permanen. Staf perlu mengajukan baru jika ingin lanjut.",
       "reasonLabel": "Alasan (min 5 karakter)",
-      "revisionPlaceholder": "contoh: Harga rate salah, perbaiki sesuai PO",
+      "revisionPlaceholder": "contoh: Harga satuan salah, sesuaikan dengan PO",
       "rejectPlaceholder": "contoh: Supplier tidak valid",
       "approveTitle": "Setujui Pengajuan Sendiri",
       "approveDescription": "Pengajuan disetujui dan dokumennya diproses.",
@@ -114,12 +114,12 @@
       "notRecordedPlaceholder": "contoh: Pembayarannya tidak ada di daftar",
       "selfDescription": "Ini pengajuan Anda sendiri. Alasan minimal {{min}} karakter wajib diisi dan tercatat di jejak audit.",
       "selfReasonLabel": "Alasan memutus pengajuan sendiri (min {{min}} karakter)",
-      "revisionClosesTitle": "Minta Edit (Tutup Pengajuan Ini)",
+      "revisionClosesTitle": "Minta Revisi (Tutup Pengajuan Ini)",
       "revisionClosesDescription": "Jenis pengajuan ini tidak bisa diajukan ulang. Pengajuannya ditutup sebagai Ditolak dengan alasan Anda, lalu pengaju membuat yang baru."
     },
     "decision": {
       "own": "Pengajuan Anda: diputus oleh orang lain.",
-      "otherRole": "Menunggu keputusan role {{role}}."
+      "otherRole": "Menunggu keputusan peran {{role}}."
     },
     "closedTypeHint": "Jenis pengajuan ini tidak bisa diajukan ulang. Buat pengajuan baru.",
     "approveDialog": {
@@ -154,7 +154,7 @@
       "shift": "Shift:",
       "shiftLead": "Kepala Shift:",
       "manpower": "Jml Orang:",
-      "shiftWindow": "Jendela Shift:",
+      "shiftWindow": "Jam shift:",
       "break": "Istirahat:",
       "notes": "Catatan:"
     },
@@ -164,7 +164,7 @@
       "warehouseFallback": "gudang"
     },
     "production": {
-      "negativeStockBypass": "Bypass stok minus: stok bahan baku boleh minus saat disetujui.",
+      "negativeStockBypass": "Izin stok minus: stok bahan baku boleh minus saat disetujui.",
       "negativeStockReason": "Alasan:",
       "inputs": "Bahan Baku (Input)",
       "outputs": "Hasil Produksi (Output)",
@@ -200,10 +200,10 @@
       "truckRefaksi": "truk {{truck}} · refaksi {{refaksi}}",
       "avgPrice": "Harga Rata² / kg",
       "avgPriceHint": "grand total ÷ kg diterima",
-      "supplierPayables": "Hutang Berjalan Supplier",
-      "unpaidInvoices_one": "{{count}} invoice belum lunas",
-      "unpaidInvoices_other": "{{count}} invoice belum lunas",
-      "deposit": "Deposit / Uang Muka",
+      "supplierPayables": "Utang Berjalan Supplier",
+      "unpaidInvoices_one": "{{count}} Invoice belum lunas",
+      "unpaidInvoices_other": "{{count}} Invoice belum lunas",
+      "deposit": "Uang muka",
       "depositHint": "bisa dipotongkan",
       "needsCheck": "Perlu dicek",
       "itemsTitle_one": "Item Invoice ({{count}} baris)",
@@ -230,14 +230,14 @@
       "taxDiscount": "disk {{value}}%",
       "taxPpn": "PPN {{value}}%",
       "taxPph": "PPh {{value}}%",
-      "thisSupplier": "supplier ini",
+      "thisSupplier": "Supplier ini",
       "otherSupplier": "lain",
       "alreadyIn": "sudah di {{invoice}}",
-      "lastPriceNote": "Harga Lalu = harga beli item sama pada invoice terakhir (supplier ini bila ada). Arahkan kursor untuk lihat 5 riwayat. ▲ merah = lebih mahal.",
+      "lastPriceNote": "Harga Lalu = harga beli item sama pada Invoice terakhir (Supplier ini bila ada). Arahkan kursor untuk lihat 5 riwayat. ▲ merah = lebih mahal.",
       "attachments": "Lampiran",
       "loadingAttachments": "Memuat lampiran…",
       "fromRequest": "Dari pengajuan ({{n}})",
-      "driver": "supir {{name}}",
+      "driver": "sopir {{name}}",
       "sttCancelled": "(STT dibatalkan)",
       "noSttAttachments": "Tidak ada lampiran di STT ini.",
       "noAttachments": "Tidak ada lampiran (pengajuan tidak terhubung ke STT & tidak ada file diunggah).",
@@ -346,8 +346,8 @@
     "attachmentCount_other": "{{count}} lampiran",
     "source": {
       "paymentRequest": "Buka pengajuan pembayaran",
-      "cashBookDraft": "Buka draf buku kas",
-      "stockCountDraft": "Buka draf opname"
+      "cashBookDraft": "Buka draft buku kas",
+      "stockCountDraft": "Buka draft opname"
     },
     "listUnknown": "Nilai tidak diketahui. Buka Detail sebelum memutus.",
     "listWarnings_one": "{{count}} peringatan di Detail",
@@ -373,8 +373,8 @@
       "boleh_sebagian": "Baris yang bermasalah dilewati, jadi yang tercatat bisa kurang dari total ini.",
       "tanpa_jurnal": "Hanya dicatat di daftarnya: tidak ada jurnal yang dibuat.",
       "posting_berkala": "Nilai ini dicatat lagi pada setiap jatuh tempo, tanpa persetujuan baru.",
-      "templat_nonaktif": "Templat ini sudah dinonaktifkan. Bila disetujui, jurnalnya tetap dicatat.",
-      "baris_orang_lain": "Sebagian baris draf diisi atau diubah orang lain, bukan pengaju. Namanya ada di tiap baris draf opname.",
+      "templat_nonaktif": "Template ini sudah dinonaktifkan. Bila disetujui, jurnalnya tetap dicatat.",
+      "baris_orang_lain": "Sebagian baris draft diisi atau diubah orang lain, bukan pengaju. Namanya ada di tiap baris draft opname.",
       "hitungan_dipastikan": "Stok sebagian baris bergerak sesudah dihitung. Hitungannya hanya dipastikan masih benar, tidak dihitung ulang."
     },
     "reference": {
@@ -385,7 +385,7 @@
       "Pembayaran yang dikembalikan": "Pembayaran yang dikembalikan",
       "Pengajuan Pembayaran": "Pengajuan Pembayaran",
       "Invoice yang mungkin sama": "Invoice yang mungkin sama",
-      "Draf opname": "Draf opname",
+      "Draf opname": "Draft opname",
       "STT": "STT",
       "Penawaran": "Penawaran",
       "Proforma Invoice": "Proforma Invoice",
@@ -402,7 +402,7 @@
       "Jatuh tempo": "Jatuh tempo",
       "Frekuensi": "Frekuensi",
       "Jatuh tempo terakhir": "Jatuh tempo terakhir",
-      "Gerakan stok yang diganti": "Gerakan stok yang diganti",
+      "Gerakan stok yang diganti": "Mutasi stok yang diganti",
       "Permintaan AIRA": "Permintaan AIRA",
       "Pertanggungjawaban": "Pertanggungjawaban",
       "Pengajuan": "Pengajuan",
@@ -410,7 +410,7 @@
       "Data Produksi": "Data Produksi",
       "Retur Penjualan": "Retur Penjualan",
       "Retur Pembelian": "Retur Pembelian",
-      "Edit Data Produksi": "Edit Data Produksi",
+      "Edit Data Produksi": "Ubah Data Produksi",
       "Revisi Harga Invoice Pembelian": "Revisi Harga Invoice Pembelian",
       "Tutup Sisa Invoice Penjualan": "Tutup Sisa Invoice Penjualan"
     },
@@ -600,7 +600,7 @@
   },
   "page": {
     "title": "Persetujuan",
-    "description": "Tinjau pengajuan dokumen yang menunggu keputusan dan atur role yang memutus pengajuan bernominal besar.",
+    "description": "Tinjau pengajuan dokumen yang menunggu keputusan dan atur peran yang memutus pengajuan bernominal besar.",
     "addRule": "Tambah Aturan",
     "tabsLabel": "Tampilan persetujuan",
     "tabs": {
@@ -619,7 +619,7 @@
       "byRole": "Oleh {{role}}",
       "minAmount": "Min. Nominal",
       "minAmountUnit": "(Rp)",
-      "approverRole": "Role Penyetuju",
+      "approverRole": "Peran Penyetuju",
       "status": "Status",
       "actions": "Aksi",
       "unusedType": "Tidak dipakai: tipe ini tidak pernah membuat pengajuan."
@@ -633,27 +633,27 @@
     "emptyDescription": "Tanpa aturan, pengajuan diputus oleh siapa saja yang berhak menyetujui, dan Purchase Order langsung diproses.",
     "emptyAction": "Tambah aturan",
     "deleteDialog": {
-      "title": "Hapus Aturan Approval",
+      "title": "Hapus Aturan Persetujuan",
       "description": "Hapus aturan {{type}} mulai {{amount}} oleh peran {{role}}? Tindakan ini tidak bisa dibatalkan.",
       "confirm": "Ya, Hapus"
     },
     "form": {
-      "title": "Tambah Aturan Approval",
-      "description": "Pengajuan dengan nominal sama atau di atas batas ini hanya bisa diputus oleh role yang dipilih. Purchase Order dengan nominal itu juga wajib disetujui sebelum diproses.",
+      "title": "Tambah Aturan Persetujuan",
+      "description": "Pengajuan dengan nominal sama atau di atas batas ini hanya bisa diputus oleh peran yang dipilih. Purchase Order dengan nominal itu juga wajib disetujui sebelum diproses.",
       "documentType": "Tipe Dokumen",
       "airaHint": "Untuk semua permintaan AIRA yang menunggu persetujuan, apa pun dokumennya. Panggilan yang berjalan langsung, seperti pada level Langsung, tidak menunggu dan tidak terkena aturan ini. Bila nilainya tidak diketahui, dipakai aturan dengan batas tertinggi; permintaan tanpa nilai (mis. Surat Jalan atau data master) memakai aturan dengan batas 0. Yang dibandingkan adalah total di permintaannya: Invoice Penjualan sesudah potongan, penerimaan barang dengan harga yang ditulis di sana. Nilai stok barangnya bisa jauh lebih besar.",
       "minAmount": "Min. Nominal (Rp)",
       "minAmountPlaceholder": "Mis: 10000000",
       "minAmountError": "Isi nominal minimal (0 atau lebih).",
-      "requiredRole": "Role yang Dibutuhkan",
-      "requiredRoleHint": "Role yang dipilih saat pengajuan dibuat tetap berlaku, walau aturan diubah kemudian.",
-      "requiredRolePlaceholder": "Pilih role",
-      "editTitle": "Ubah Aturan Approval",
+      "requiredRole": "Peran yang Dibutuhkan",
+      "requiredRoleHint": "Peran yang dipilih saat pengajuan dibuat tetap berlaku, walau aturan diubah kemudian.",
+      "requiredRolePlaceholder": "Pilih peran",
+      "editTitle": "Ubah Aturan Persetujuan",
       "active": "Aturan aktif",
       "roleCannotDecide": "Peran {{role}} tidak berhak memutus pengajuan. Pilih peran lain.",
-      "requiredRoleError": "Pilih role penyetuju.",
-      "rolesLoading": "Memuat role…",
-      "rolesLoadError": "Daftar role tidak bisa dimuat. Coba buka ulang form ini."
+      "requiredRoleError": "Pilih peran penyetuju.",
+      "rolesLoading": "Memuat peran…",
+      "rolesLoadError": "Daftar peran tidak bisa dimuat. Coba buka ulang form ini."
     }
   },
   "revisePreview": {

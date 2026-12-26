@@ -157,7 +157,7 @@ describe('StockOpnameCountForm: stock as of the count date (E3-R11)', () => {
     submit();
     await screen.findByText('Stok sistem berubah dari 10.000 ke 8.000. Periksa lagi hitungannya.');
     post.mockResolvedValueOnce({ data: { id: 'draft-1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan Draf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Draft' }));
     await waitFor(() => expect(onDraft).toHaveBeenCalledWith('draft-1'));
     const [url, body] = post.mock.calls[0];
     expect(url).toBe('/stock-opname/drafts');
@@ -169,8 +169,8 @@ describe('StockOpnameCountForm: stock as of the count date (E3-R11)', () => {
     const answer = get.getMockImplementation()!;
     get.mockImplementation(async (url: string, config) => (url === '/stock-opname/drafts' ? { data: { data: [{ id: 'draft-1', draftNumber: 'DSO-1' }] } } : answer(url, config)));
     const { onDraft } = renderForm();
-    expect(await screen.findByText(/masih punya draf terbuka \(DSO-1\)/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Buka draf' }));
+    expect(await screen.findByText(/masih punya draft terbuka \(DSO-1\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Buka draft' }));
     expect(onDraft).toHaveBeenCalledWith('draft-1');
   });
 });
@@ -220,7 +220,7 @@ describe('StockOpnameCountForm: a count that cannot be read (2)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('tidak terbaca');
     fireEvent.change(await countInput(BRS.name), { target: { value: '490' } });
     submit();
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan Draf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Draft' }));
     await new Promise((r) => setTimeout(r, 20));
     expect(post).not.toHaveBeenCalled();
     expect(await countInput(GKP.name)).toHaveFocus();

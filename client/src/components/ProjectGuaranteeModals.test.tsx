@@ -55,7 +55,7 @@ describe('SettleGuaranteeModal', () => {
     type(/Hangus/, '1000');
     expect(submit()).toBeEnabled();
     type(/^Tanggal/, '31/01/2026');
-    expect(screen.getByText('Tanggal settlement paling awal 20 Feb 2026.')).toBeInTheDocument();
+    expect(screen.getByText('Tanggal penyelesaian paling awal 20 Feb 2026.')).toBeInTheDocument();
     expect(submit()).toBeDisabled();
     type(/^Tanggal/, '20/02/2026');
     expect(submit()).toBeEnabled();
@@ -129,7 +129,7 @@ describe('ProjectGuaranteeModal', () => {
     fireEvent.click(inLedger()!);
     expect(screen.queryByLabelText(/Akun Sumber Dana/)).toBeNull();
     expect(screen.getByLabelText(/Tanggal Setor/)).toHaveValue('');
-    expect(await screen.findByText('Sebelum tanggal cut-over 01 Jan 2026.')).toBeInTheDocument();
+    expect(await screen.findByText('Sebelum tanggal saldo awal 01 Jan 2026.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Pemberi Proyek' }));
     type(/Nama Proyek/, 'Proyek Lama');
@@ -137,7 +137,7 @@ describe('ProjectGuaranteeModal', () => {
     const submit = screen.getByRole('button', { name: 'Daftarkan Jaminan' });
     expect(submit).toBeDisabled();
     type(/Tanggal Setor/, '01/01/2026');
-    expect(screen.getByText('Tanggal setor harus sebelum tanggal cut-over 01 Jan 2026.')).toBeInTheDocument();
+    expect(screen.getByText('Tanggal setor harus sebelum tanggal saldo awal 01 Jan 2026.')).toBeInTheDocument();
     expect(submit).toBeDisabled();
 
     type(/Tanggal Setor/, '15/06/2025');

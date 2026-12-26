@@ -74,11 +74,11 @@ describe('list of repairs', () => {
     for (const text of ['Selesai', 'Akuntan Uji', 'MEMO-UJI-1', 'Operator Uji', 'Perbaikan 4 · Tahun tertutup 2']) expect(done.getByText(text)).toBeInTheDocument();
     expect(done.queryByText(/di-undo/i)).toBeNull();
     const partly = await rowOf('e11-uji-undo');
-    expect(partly.getByText('Di-undo sebagian')).toBeInTheDocument();
-    expect(partly.queryByText('Sudah di-undo')).toBeNull();
+    expect(partly.getByText('Diurungkan sebagian')).toBeInTheDocument();
+    expect(partly.queryByText('Sudah diurungkan')).toBeNull();
     const fully = await rowOf('e11-uji-undo-penuh');
-    expect(fully.getByText('Sudah di-undo')).toBeInTheDocument();
-    expect(fully.queryByText('Di-undo sebagian')).toBeNull();
+    expect(fully.getByText('Sudah diurungkan')).toBeInTheDocument();
+    expect(fully.queryByText('Diurungkan sebagian')).toBeNull();
     expect((await rowOf('e11-uji-putus')).getByText('Terputus')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /undo|setujui|jalankan|ekspor/i })).toBeNull();
   });
@@ -108,9 +108,9 @@ describe('one repair', () => {
     fireEvent.click(await screen.findByText('e11-uji-undo'));
     expect(url()).toBe('?tab=repairs&run=run-2');
     const table = await screen.findByRole('table', { name: 'Rincian perubahan' });
-    for (const text of ['MEMO-UJI-1', 'MEMO-UJI-2', 'abcdef123456', 'planhash0001', 'JE-9', 'Di-undo sebagian', 'Baris diproses']) expect(screen.getByText(text)).toBeInTheDocument();
-    expect(screen.queryByText('Sudah di-undo')).toBeNull();
-    expect(within(table).getAllByText('Tidak bisa di-undo')).toHaveLength(1);
+    for (const text of ['MEMO-UJI-1', 'MEMO-UJI-2', 'abcdef123456', 'planhash0001', 'JE-9', 'Diurungkan sebagian', 'Baris diproses']) expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText('Sudah diurungkan')).toBeNull();
+    expect(within(table).getAllByText('Tidak bisa diurungkan')).toHaveLength(1);
     expect(within(within(table).getByText('JE-c').closest('tr')!).getByText('leave')).toBeInTheDocument();
 
     fireEvent.click(within(table).getByText('JE-a'));

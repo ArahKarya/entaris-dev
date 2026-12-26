@@ -657,8 +657,8 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
         open={confirmCancel}
         onOpenChange={setConfirmCancel}
         tone="danger"
-        title={t('invoiceDetailDrawer.confirmCancel.title')}
-        description={t('invoiceDetailDrawer.confirmCancel.description')}
+        title={t('invoiceDetailDrawer.confirmCancel.title', { number: invoice?.invoiceNumber ?? '' })}
+        description={t('invoiceDetailDrawer.confirmCancel.description', { number: invoice?.invoiceNumber ?? '', amount: formatRupiah(Number(invoice?.grandTotal ?? 0)) })}
         confirmLabel={t('invoiceDetailDrawer.confirmCancel.confirm')}
         loading={cancelMutation.isPending}
         onConfirm={() => cancelMutation.mutateAsync(undefined)}

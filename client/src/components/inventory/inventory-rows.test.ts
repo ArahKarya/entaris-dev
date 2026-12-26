@@ -36,7 +36,7 @@ describe('movement rules', () => {
     expect(movementCancelBlock(row('SalesReturn', 'sr-1'))).toMatch(/retur penjualan/);
     expect(movementCancelBlock(row('PurchaseReturn', 'pr-1'))).toMatch(/retur pembelian .*halaman Retur Pembelian/);
     expect(referenceTypeLabel('PurchaseReturn')).toBe('Retur Pembelian');
-    expect(movementCancelBlock(row('SalesInvoice', 'si-1'))).toMatch(/invoice penjualan/);
+    expect(movementCancelBlock(row('SalesInvoice', 'si-1'))).toMatch(/Invoice penjualan/);
   });
 
   it('opens the edit form read-only only for a production row that names its run', () => {
@@ -59,7 +59,7 @@ describe('movement rules', () => {
   it('always blocks a Revaluation without a document (valuation baseline); one of a document points to it', () => {
     expect(movementCancelBlock(row('ValuationBaseline', null, 'Revaluation'))).toMatch(/revaluasi nilai/);
     expect(movementEditBlock(row(null, null, 'Revaluation'))).toMatch(/buku nilai/);
-    expect(movementCancelBlock(row('PurchaseInvoice', 'pi-1', 'Revaluation'))).toMatch(/invoice pembelian/);
+    expect(movementCancelBlock(row('PurchaseInvoice', 'pi-1', 'Revaluation'))).toMatch(/Invoice pembelian/);
     expect(referenceTypeLabel('ValuationBaseline')).toBe('Nilai Awal Buku Nilai');
   });
 

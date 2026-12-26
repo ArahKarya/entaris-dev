@@ -1,7 +1,7 @@
 {
   "page": {
     "title": "Tindak Lanjut",
-    "description": "Siapa yang perlu dihubungi hari ini: follow-up yang jatuh tempo, Quotation tanpa jawaban, dan Customer yang telat order.",
+    "description": "Siapa yang perlu dihubungi hari ini: follow-up yang jatuh tempo, Penawaran tanpa jawaban, dan Customer yang terlambat order.",
     "tabs": {
       "label": "Bagian tindak lanjut",
       "followups": "Hari ini",
@@ -16,10 +16,10 @@
     "none": "Tanpa PIC"
   },
   "kinds": {
-    "inquiry": "Inquiry",
+    "inquiry": "Pertanyaan Customer",
     "party": "Follow-up Customer",
-    "quotation": "Quotation tanpa jawaban",
-    "reorder": "Telat order"
+    "quotation": "Penawaran tanpa jawaban",
+    "reorder": "Terlambat order"
   },
   "kindHints": {
     "inquiry": "Tanggal follow-up hari ini atau lewat",
@@ -44,8 +44,8 @@
       "done": "Tandai selesai",
       "snooze": "Tunda",
       "pauseRadar": "Jeda radar 30 hari",
-      "openInquiry": "Buka Inquiry",
-      "openQuotation": "Buka Quotation",
+      "openInquiry": "Buka Pertanyaan Customer",
+      "openQuotation": "Buka Penawaran",
       "openCustomer": "Buka Customer",
       "more": "Aksi lain untuk {{name}}"
     },
@@ -57,7 +57,7 @@
     },
     "empty": {
       "title": "Tidak ada yang perlu ditindaklanjuti",
-      "description": "Follow-up baru muncul sendiri dari Inquiry, Quotation terkirim, dan riwayat order Customer."
+      "description": "Follow-up baru muncul sendiri dari Pertanyaan Customer, Penawaran terkirim, dan riwayat order Customer."
     },
     "error": "Daftar tindak lanjut gagal dimuat.",
     "retry": "Coba lagi",
@@ -69,7 +69,7 @@
     }
   },
   "radar": {
-    "intro": "Customer dengan pola order berulang. Siklus memakai angka yang diatur per Customer, atau rata-rata jarak invoice bila minimal {{min}} invoice. Telat bila lewat siklus x {{factor}}.",
+    "intro": "Customer dengan pola order berulang. Siklus memakai angka yang diatur per Customer, atau rata-rata jarak Invoice bila minimal {{min}} Invoice. Terlambat bila lewat siklus x {{factor}}.",
     "tableLabel": "Radar pesan ulang",
     "itemLabel": "Customer",
     "stateFilter": "Status radar",
@@ -77,14 +77,14 @@
       "customer": "Customer",
       "lastOrder": "Order terakhir",
       "cycle": "Siklus",
-      "lateAfter": "Telat setelah",
+      "lateAfter": "Terlambat setelah",
       "state": "Status",
       "avgOrder": "Rata-rata order",
       "actions": "Aksi"
     },
     "states": {
       "all": "Semua",
-      "late": "Telat",
+      "late": "Terlambat",
       "ok": "Sesuai siklus",
       "snoozed": "Dijeda",
       "insufficient": "Data kurang"
@@ -101,7 +101,7 @@
     },
     "empty": {
       "title": "Belum ada Customer dengan pola order",
-      "description": "Radar butuh riwayat invoice. Customer muncul di sini setelah order berulang."
+      "description": "Radar butuh riwayat Invoice. Customer muncul di sini setelah order berulang."
     },
     "error": "Radar pesan ulang gagal dimuat."
   },
@@ -159,7 +159,7 @@
     "by": "{{name}}",
     "viaAira": "lewat AIRA",
     "contact": "dengan {{name}}",
-    "inquiry": "Inquiry {{number}}",
+    "inquiry": "Pertanyaan Customer {{number}}",
     "loadMore": "Muat lebih banyak",
     "delete": "Hapus aktivitas",
     "deleteConfirmTitle": "Hapus aktivitas ini?",
@@ -178,7 +178,7 @@
     "stats": {
       "label": "Ringkasan Customer",
       "purchases": "Pembelian 12 bulan",
-      "purchasesHint": "{{count}} invoice",
+      "purchasesHint": "{{count}} Invoice",
       "lastOrder": "Order terakhir",
       "lastOrderHint": "{{days}} hari lalu",
       "receivable": "Piutang",
@@ -188,12 +188,12 @@
     },
     "sections": {
       "activities": "Riwayat aktivitas",
-      "openDeals": "Inquiry dan Quotation terbuka",
+      "openDeals": "Pertanyaan Customer dan Penawaran terbuka",
       "contacts": "Kontak",
       "profile": "Profil sales"
     },
     "openDeals": {
-      "empty": "Tidak ada Inquiry atau Quotation terbuka.",
+      "empty": "Tidak ada Pertanyaan Customer atau Penawaran terbuka.",
       "followUp": "Follow-up {{date}}",
       "quotationSent": "Dikirim {{date}}",
       "quotationDraft": "Draft"
@@ -201,7 +201,7 @@
     "profile": {
       "owner": "PIC sales",
       "cycle": "Siklus order (hari)",
-      "cycleHint": "Kosongkan untuk memakai rata-rata riwayat invoice{{average}}.",
+      "cycleHint": "Kosongkan untuk memakai rata-rata riwayat Invoice{{average}}.",
       "cycleAverage": " ({{days}} hari)",
       "snooze": "Jeda radar sampai",
       "snoozeHint": "Customer tidak muncul di radar sampai tanggal ini.",
@@ -213,7 +213,7 @@
   },
   "contacts": {
     "add": "Tambah kontak",
-    "empty": "Belum ada kontak PIC. Tambahkan nomor WA orang yang biasa order.",
+    "empty": "Belum ada kontak. Tambahkan nomor WA orang yang biasa memesan.",
     "primary": "Utama",
     "edit": "Ubah kontak",
     "delete": "Hapus kontak",
@@ -268,10 +268,10 @@
     },
     "thresholds": {
       "title": "Ambang tindak lanjut",
-      "noReplyDays": "Quotation tanpa jawaban setelah (hari)",
-      "tolerance": "Faktor toleransi telat order",
-      "toleranceHint": "Customer dianggap telat bila hari sejak order terakhir melewati siklus dikali angka ini.",
-      "minInvoices": "Minimal invoice untuk menghitung siklus"
+      "noReplyDays": "Penawaran tanpa jawaban setelah (hari)",
+      "tolerance": "Faktor toleransi terlambat order",
+      "toleranceHint": "Customer dianggap terlambat bila hari sejak order terakhir melewati siklus dikali angka ini.",
+      "minInvoices": "Minimal Invoice untuk menghitung siklus"
     },
     "save": "Simpan pengaturan",
     "saved": "Pengaturan CRM tersimpan.",

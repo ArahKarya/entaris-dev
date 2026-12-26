@@ -489,10 +489,10 @@
     "importing": "Importing…",
     "importCount_one": "Import {{count}} row",
     "importCount_other": "Import {{count}} rows",
-    "confirmTitle": "Confirm per account: tick only the accounts whose opening balance really is replaced or posted with the value in the file (the balance at the cut-over date, not the running balance).",
+    "confirmTitle": "Confirm per account: tick only the accounts whose opening balance really is replaced or posted with the value in the file (the balance on the opening balance date, not today's balance).",
     "confirmReplaceRow": "{{account}} {{name}}: replace the recorded opening balance {{recorded}} with {{amount}}",
     "confirmRunningRow": "{{account}} {{name}}: {{amount}} equals the running balance; post it as the opening balance anyway",
-    "confirmPartyTitle": "Confirm per row: tick only the rows whose opening balance really is replaced with the value in the file (the balance at the cut-over date).",
+    "confirmPartyTitle": "Confirm per row: tick only the rows whose opening balance really is replaced with the value in the file (the balance on the opening balance date).",
     "confirmReplacePartyRow": "Row {{row}} {{name}}: replace the recorded opening balance ({{changes}})",
     "throughLock": "Post through the period lock",
     "lockReason": "Reason",
@@ -506,7 +506,7 @@
       "kept": "Has transactions: opening balance unchanged",
       "refused": "This account takes no opening balance here",
       "runningBalance": "equals the running balance",
-      "dateMismatch": "The date is not the cut-over date {{date}}"
+      "dateMismatch": "The date is not the opening balance date {{date}}"
     }
   },
   "userForm": {

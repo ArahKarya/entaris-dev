@@ -25,7 +25,7 @@ describe('PaymentRequests cards (82)', { timeout: 30_000 }, () => {
   it.each([
     ['approvals', 'Perlu Persetujuan', ['Dalam Persetujuan', 'Pertanggungjawaban Menunggu']],
     ['payable', 'Siap Dibayar', ['Siap Dibayar']],
-    ['mine', 'Pengajuan Saya', ['Dalam Persetujuan', 'Siap Dibayar', 'Sudah Dibayar', 'Draf & Perlu Revisi']],
+    ['mine', 'Pengajuan Saya', ['Dalam Persetujuan', 'Siap Dibayar', 'Sudah Dibayar', 'Draft & Perlu Revisi']],
   ])('on tab %s shows what can occur there and says what it counts', async (tab, name, cards) => {
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -34,7 +34,7 @@ describe('PaymentRequests cards (82)', { timeout: 30_000 }, () => {
     );
     expect(await screen.findByText(`Dihitung dari tab ${name} sesuai saringan.`, {}, { timeout: 10_000 })).toBeInTheDocument();
     const box = within(screen.getByRole('region', { name: 'Ringkasan pengajuan sesuai filter' }));
-    for (const label of ['Dalam Persetujuan', 'Siap Dibayar', 'Sudah Dibayar', 'Draf & Perlu Revisi', 'Pertanggungjawaban Menunggu']) {
+    for (const label of ['Dalam Persetujuan', 'Siap Dibayar', 'Sudah Dibayar', 'Draft & Perlu Revisi', 'Pertanggungjawaban Menunggu']) {
       expect(box.queryAllByText(label), label).toHaveLength(cards.includes(label) ? 1 : 0);
     }
   });

@@ -150,7 +150,7 @@ describe('a form that cannot be loaded', () => {
 describe('the page after "Ajukan"', () => {
   const submitButtons = () => screen.queryAllByRole('button', { name: 'Ajukan' });
 
-  it('new request: a read of the draft that is still under way does not put "Draf" back', async () => {
+  it('new request: a read of the draft that is still under way does not put "Draft" back', async () => {
     let release = () => {};
     const slowDraft = new Promise<void>((resolve) => { release = resolve; });
     let submitted = false;
@@ -199,7 +199,7 @@ describe('the page after "Ajukan"', () => {
     expect(await screen.findByText(/Diajukan/)).toBeInTheDocument();
     await waitFor(() => expect(submitButtons()).toHaveLength(0));
     expect(screen.queryByText('Belum diajukan')).not.toBeInTheDocument();
-    expect(screen.queryByText('Draf')).not.toBeInTheDocument();
+    expect(screen.queryByText('Draft')).not.toBeInTheDocument();
   }, SLOW);
 
   it('says whose request it is when it is not the user\'s own, and the status otherwise (89)', async () => {

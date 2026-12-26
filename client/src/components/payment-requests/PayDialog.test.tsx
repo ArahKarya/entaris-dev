@@ -23,7 +23,7 @@ describe('PayDialog of a reimbursement', () => {
     open(advanceDetail(accruedReimbursement));
     expect(screen.getByText('2.2.8 · Hutang Reimburse Karyawan')).toBeInTheDocument();
     expect(screen.queryByText('6.1 · Perjalanan Dinas')).not.toBeInTheDocument();
-    expect(screen.getByText('Mulai 30 Sep 2026, tanggal hutang reimburse dibukukan.')).toBeInTheDocument();
+    expect(screen.getByText('Mulai 30 Sep 2026, tanggal utang reimburse dibukukan.')).toBeInTheDocument();
   });
 
   it('not booked yet: debits the expense account', () => {
@@ -35,7 +35,7 @@ describe('PayDialog of a reimbursement', () => {
 
 it('PayDialog of a purchase invoice debits the payable, not an expense', () => {
   open(advanceDetail(invoicePayment));
-  expect(screen.getByText('Hutang Usaha · PI-202609-0003')).toBeInTheDocument();
+  expect(screen.getByText('Utang Usaha · PI-202609-0003')).toBeInTheDocument();
   expect(screen.queryByText('Akun biaya belum diisi')).not.toBeInTheDocument();
 });
 

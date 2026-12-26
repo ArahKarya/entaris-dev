@@ -83,6 +83,6 @@ describe('due-date schedule on a phone', () => {
     const onPhone = others.filter((cell) => !cell.classList.contains('hidden'));
     expect(onPhone.map((cell) => cell.textContent)).toEqual(['2.500.000']);
     const headers = screen.getAllByRole('columnheader').filter((h) => !h.classList.contains('hidden'));
-    expect(headers.map((h) => h.textContent)).toEqual(['No. Invoice', 'Outstanding (Rp)']);
+    expect(headers.map((h) => h.textContent)).toEqual(['No. Invoice', 'Sisa Tagihan (Rp)']);
   });
 });

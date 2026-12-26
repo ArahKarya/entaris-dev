@@ -3,7 +3,7 @@
     "toast": {
       "updated": "Akun diperbarui.",
       "created": "Akun ditambahkan.",
-      "updateFailed": "Gagal mengupdate akun.",
+      "updateFailed": "Gagal mengubah akun.",
       "createFailed": "Gagal membuat akun."
     },
     "errors": {
@@ -13,7 +13,7 @@
       "prefixLocked": "Akun ini sudah punya transaksi; digit pertama nomor tidak dapat diubah."
     },
     "title": {
-      "edit": "Edit Akun",
+      "edit": "Ubah Akun",
       "createChild": "Tambah Sub-akun",
       "create": "Tambah Akun"
     },
@@ -85,13 +85,13 @@
   "applyDepositModal": {
     "applyFailed": "Gagal mengaplikasikan uang muka.",
     "title": "Gunakan Uang Muka",
-    "description": "Aplikasikan deposit ke invoice ini",
+    "description": "Aplikasikan uang muka ke Invoice ini",
     "submit": "Aplikasikan",
     "busy": "Memproses…",
-    "outstanding": "Sisa tagihan invoice: <num>{{amount}}</num>",
-    "loading": "Memuat deposit…",
-    "empty": "Tidak ada deposit aktif untuk supplier ini.",
-    "choose": "Pilih Deposit",
+    "outstanding": "Sisa tagihan Invoice: <num>{{amount}}</num>",
+    "loading": "Memuat uang muka…",
+    "empty": "Tidak ada uang muka aktif untuk Supplier ini.",
+    "choose": "Pilih Uang Muka",
     "ofAmount": "dari {{amount}}",
     "amount": "Jumlah yang diaplikasikan (Rp)",
     "date": "Tanggal aplikasi",
@@ -125,10 +125,10 @@
     },
     "columns": {
       "account": "Akun",
-      "statementDate": "Tanggal Statement",
-      "bookBalance": "Saldo Buku per Tgl Statement",
-      "statementBalance": "Saldo Statement",
-      "difference": "Statement − Buku",
+      "statementDate": "Tanggal Rekening Koran",
+      "bookBalance": "Saldo Buku per Tgl Rekening Koran",
+      "statementBalance": "Saldo Rekening Koran",
+      "difference": "Rekening koran − Buku",
       "matched": "Tercocokkan",
       "status": "Status",
       "actions": "Aksi"
@@ -145,7 +145,7 @@
     "filters": {
       "searchLabel": "Cari rekonsiliasi",
       "searchPlaceholder": "Cari nama/nomor akun atau catatan",
-      "dateRange": "Rentang tanggal statement",
+      "dateRange": "Rentang tanggal rekening koran",
       "account": "Filter akun bank",
       "allAccounts": "Semua akun bank",
       "accountSearch": "Cari akun…"
@@ -168,7 +168,7 @@
   "bulkExpenseModal": {
     "accountType": {
       "EXPENSE": "Beban / Biaya",
-      "LIABILITY": "Hutang",
+      "LIABILITY": "Utang",
       "ASSET": "Aset",
       "EQUITY": "Ekuitas",
       "REVENUE": "Pendapatan"
@@ -178,7 +178,7 @@
     "errors": {
       "noJournalId": "Server tidak mengembalikan ID jurnal.",
       "uploadFailed": "Jurnal tersimpan, tapi lampiran gagal: {{reason}}",
-      "uploadError": "Upload error",
+      "uploadError": "Gagal mengunggah",
       "saveFailed": "Gagal menyimpan jurnal."
     },
     "footer": {
@@ -215,7 +215,7 @@
       "amount": "Jumlah (Rp)",
       "attachments": "Lampiran baris {{n}}: {{files}}",
       "upload": "Unggah lampiran baris {{n}}",
-      "uploadTitle": "Upload lampiran",
+      "uploadTitle": "Unggah lampiran",
       "fileInput": "Berkas lampiran baris {{n}}",
       "saving": "Menyimpan baris {{n}}",
       "saved": "Baris {{n}} tersimpan",
@@ -226,7 +226,7 @@
   },
   "cancelDisposalDialog": {
     "title": "Batalkan pelepasan aset?",
-    "description": "Jurnal pelepasan {{journal}} di-void dan aset \"{{name}}\" kembali aktif. Penyusutan yang ikut diposting saat pelepasan tetap ada.",
+    "description": "Jurnal pelepasan {{journal}} dibatalkan dan aset \"{{name}}\" kembali aktif. Penyusutan yang ikut diposting saat pelepasan tetap ada.",
     "confirm": "Batalkan pelepasan",
     "reason": "Alasan (opsional)",
     "reasonPlaceholder": "Mis. salah nilai jual atau salah tanggal",
@@ -260,7 +260,7 @@
       "ackFailed": "Gagal mengonfirmasi baris."
     },
     "rowProblem": "Baris {{n}}: {{error}}",
-    "loading": "Memuat draf buku kas…",
+    "loading": "Memuat draft buku kas…",
     "fallbackTitle": "Draft Buku Kas",
     "notFound": {
       "title": "Draft tidak ditemukan",
@@ -579,7 +579,7 @@
     "actions": {
       "addChild": "Tambah sub-akun",
       "setBalance": "Atur saldo awal",
-      "edit": "Edit akun",
+      "edit": "Ubah akun",
       "deleteBlocked": "Hapus ({{reason}})",
       "delete": "Hapus"
     },
@@ -612,7 +612,7 @@
     "close": "Tutup",
     "cancelDialog": {
       "title": "Batalkan refund {{number}}?",
-      "message": "Refund {{amount}} dibatalkan: jurnalnya di-void, total refund uang muka turun, dan sisa uang muka bertambah lagi sebesar refund.",
+      "message": "Refund {{amount}} dan jurnalnya dibatalkan. Total refund uang muka turun, dan sisa uang muka bertambah lagi sebesar refund.",
       "reason": "Alasan (opsional)",
       "reasonPlaceholder": "Mis. salah input jumlah atau akun kas",
       "confirm": "Batalkan refund"
@@ -670,7 +670,7 @@
     },
     "error": {
       "title": "Pratinjau gagal dimuat",
-      "description": "Gagal mengambil preview depresiasi.",
+      "description": "Gagal mengambil pratinjau depresiasi.",
       "retry": "Coba lagi"
     },
     "empty": {
@@ -761,7 +761,7 @@
   "expenseModal": {
     "accountType": {
       "EXPENSE": "Beban / Biaya",
-      "LIABILITY": "Hutang",
+      "LIABILITY": "Utang",
       "ASSET": "Aset",
       "EQUITY": "Ekuitas",
       "REVENUE": "Pendapatan"
@@ -778,7 +778,7 @@
     "done": "Selesai",
     "date": "Tanggal",
     "debitAccount": "Akun Pengeluaran (Debit)",
-    "debitAccountHint": "Contoh: Beban Listrik, Beban Gaji, Hutang Usaha, dll.",
+    "debitAccountHint": "Contoh: Beban Listrik, Beban Gaji, Utang Usaha, dll.",
     "debitPlaceholder": "Pilih Akun Pengeluaran",
     "creditAccount": "Dibayar Dari (Kredit)",
     "creditPlaceholder": "Pilih Akun Kas/Bank",
@@ -846,15 +846,15 @@
       "cancelPostingLabel": "Batalkan posting penyusutan {{date}}"
     },
     "dispose": "Lepas aset",
-    "edit": "Edit data",
+    "edit": "Ubah data",
     "disposal": {
       "title": "Pelepasan",
       "journal": "Jurnal pelepasan",
       "noJournal": "Aset ini dilepas tanpa jurnal, jadi pelepasannya tidak bisa dibatalkan di sini."
     },
     "arrears": {
-      "summary_one": "{{count, number}} bulan tidak pernah dibebankan: tahun bukunya sudah ditutup atau belum ada, atau bulannya sebelum cut-over.",
-      "summary_other": "{{count, number}} bulan tidak pernah dibebankan: tahun bukunya sudah ditutup atau belum ada, atau bulannya sebelum cut-over.",
+      "summary_one": "{{count, number}} bulan tidak pernah dibebankan: tahun bukunya sudah ditutup atau belum ada, atau bulannya sebelum tanggal saldo awal.",
+      "summary_other": "{{count, number}} bulan tidak pernah dibebankan: tahun bukunya sudah ditutup atau belum ada, atau bulannya sebelum tanggal saldo awal.",
       "action": "Susulkan ke Laba Ditahan",
       "failed": "Bulan yang belum dibebankan tidak bisa diperiksa. Muat ulang halaman."
     },
@@ -869,16 +869,16 @@
   },
   "fixedAssetEditDialog": {
     "updated": "Aset diperbarui.",
-    "updateFailed": "Gagal mengupdate aset",
+    "updateFailed": "Gagal mengubah aset",
     "errors": {
       "name": "Nama wajib diisi.",
       "category": "Kategori wajib diisi."
     },
-    "title": "Edit Data Aset",
+    "title": "Ubah Data Aset",
     "name": "Nama",
     "category": "Kategori",
     "description": "Keterangan",
-    "lockedNote": "Hanya nama, kategori, keterangan, dan aset EAM terkait yang bisa diubah. Harga perolehan, masa manfaat, dan akun GL terkunci. Bila salah ketik, batalkan pendaftarannya dari detail aset selama belum ada penyusutan yang diposting, lalu daftarkan ulang. Jangan melepas aset untuk mengoreksinya, karena pelepasan memposting laba/rugi.",
+    "lockedNote": "Hanya nama, kategori, keterangan, dan aset EAM terkait yang bisa diubah. Harga perolehan, masa manfaat, dan akun buku besar terkunci. Bila salah ketik, batalkan pendaftarannya dari detail aset selama belum ada penyusutan yang diposting, lalu daftarkan ulang. Jangan melepas aset untuk mengoreksinya, karena pelepasan memposting laba/rugi.",
     "cancel": "Batal",
     "save": "Simpan perubahan"
   },
@@ -917,7 +917,7 @@
     "save": "Simpan aset"
   },
   "fixedAssetImportDialog": {
-    "importFailed": "Gagal import.",
+    "importFailed": "Gagal mengimpor.",
     "readFailed": "Gagal membaca berkas CSV: {{reason}}",
     "title": "Impor Aset Tetap (CSV)",
     "description": "Daftarkan banyak aset sekaligus dengan satu sumber perolehan. Semua baris tersimpan atau tidak sama sekali.",
@@ -943,7 +943,7 @@
       "status": "Status"
     },
     "ok": "OK",
-    "errorRows": "Baris dengan error:",
+    "errorRows": "Baris yang salah:",
     "cancel": "Batal",
     "imported_one": "{{count}} aset diimpor ({{schedules}} jadwal depresiasi).",
     "imported_other": "{{count}} aset diimpor ({{schedules}} jadwal depresiasi).",
@@ -951,8 +951,8 @@
     "maxRows_other": "Maks. {{count, number}} baris per impor",
     "rowsRead_one": "{{count, number}} baris terbaca",
     "rowsRead_other": "{{count, number}} baris terbaca",
-    "errorCount_one": "({{count, number}} error)",
-    "errorCount_other": "({{count, number}} error)",
+    "errorCount_one": "({{count, number}} kesalahan)",
+    "errorCount_other": "({{count, number}} kesalahan)",
     "overLimit_one": "(melebihi batas {{count, number}} baris)",
     "overLimit_other": "(melebihi batas {{count, number}} baris)",
     "monthsShort_one": "{{count}} bln",
@@ -974,7 +974,7 @@
     "rowActions": "Aksi untuk {{number}}",
     "actions": {
       "view": "Lihat detail & jadwal",
-      "edit": "Edit data",
+      "edit": "Ubah data",
       "dispose": "Lepas aset"
     },
     "summary": {
@@ -1037,7 +1037,7 @@
     "toast": {
       "depreciationPosted": "Depresiasi diposting.",
       "depreciationFailed": "Gagal posting depresiasi",
-      "nothingToExport": "Tidak ada aset untuk di-export",
+      "nothingToExport": "Tidak ada aset untuk diekspor",
       "exportFailed": "Gagal mengekspor aset. Coba lagi.",
       "postingCancelled": "Posting penyusutan dibatalkan.",
       "cancelPostingFailed": "Gagal membatalkan posting penyusutan."
@@ -1064,7 +1064,7 @@
     },
     "cancelPosting": {
       "title": "Batalkan posting penyusutan?",
-      "description": "Jurnal penyusutan periode ini di-void, akumulasi penyusutan turun dan nilai buku aset naik lagi sebesar jumlahnya. Periode ini bisa diposting ulang nanti.",
+      "description": "Jurnal penyusutan periode ini dibatalkan, akumulasi penyusutan turun dan nilai buku aset naik lagi sebesar jumlahnya. Periode ini bisa diposting ulang nanti.",
       "confirm": "Batalkan posting",
       "reason": "Alasan (opsional)",
       "reasonPlaceholder": "Mis. salah periode atau salah akun"
@@ -1108,7 +1108,7 @@
     "create": "Buat Jurnal",
     "help": {
       "label": "Cara kerja pembatalan jurnal",
-      "body": "Hanya jurnal yang dibuat manual (input langsung, impor, jurnal berulang, atau Buku Kas) yang bisa dibatalkan di sini. Jurnal dari modul lain (mis. <num>JV-PAY</num>, <num>JV-SI</num>, <num>JV-STT</num>, uang muka, tutup buku, penyusutan) dibatalkan dari dokumen asalnya agar invoice, pembayaran, dan saldo ikut diperbarui. Jurnal lama yang asalnya tidak tercatat dikoreksi dengan jurnal balik manual."
+      "body": "Hanya jurnal yang dibuat manual (input langsung, impor, jurnal berulang, atau Buku Kas) yang bisa dibatalkan di sini. Jurnal dari modul lain (mis. <num>JV-PAY</num>, <num>JV-SI</num>, <num>JV-STT</num>, uang muka, tutup buku, penyusutan) dibatalkan dari dokumen asalnya agar Invoice, pembayaran, dan saldo ikut diperbarui. Jurnal lama yang asalnya tidak tercatat dikoreksi dengan jurnal balik manual."
     },
     "filters": {
       "searchLabel": "Cari jurnal",
@@ -1218,7 +1218,7 @@
     "amount": "Nominal (Rp)",
     "remove": "Hapus",
     "rowDescription": "Uraian baris {{n}}",
-    "descriptionPlaceholder": "mis. Taksi ke kantor customer",
+    "descriptionPlaceholder": "mis. Taksi ke kantor Customer",
     "rowDate": "Tanggal belanja baris {{n}}",
     "rowAmount": "Nominal baris {{n}}",
     "rowRemove": "Hapus baris {{n}}",
@@ -1228,16 +1228,16 @@
   "openingBalanceDialog": {
     "recorded": "Saldo awal tercatat",
     "none": "Belum ada",
-    "cutover": "Tanggal cut-over",
+    "cutover": "Tanggal saldo awal",
     "loading": "Memuat saldo awal...",
     "loadFailed": "Gagal memuat saldo awal akun.",
-    "cutoverDerived": "Tanggal cut-over belum tersimpan; dipakai awal tahun buku terbuka paling awal ({{date}}) dan tersimpan saat saldo awal pertama diposting.",
+    "cutoverDerived": "Tanggal saldo awal belum tersimpan; dipakai awal tahun buku terbuka paling awal ({{date}}) dan tersimpan saat saldo awal pertama diposting.",
     "legacy": "Akun ini masih punya jurnal saldo awal lama tanpa kunci. Minta akuntan menjalankan audit saldo awal; saldo awal belum bisa diubah sebelum itu.",
-    "blocked": "Akun ini tidak bisa diberi saldo awal di sini ({{code}}). Saldo awal piutang, hutang, dan uang muka diisi per pihak; persediaan lewat impor stok awal.",
-    "sameDay": "Pada tanggal cut-over sudah ada saldo awal yang dicatat dengan cara lain ({{journals}}); nilainya ikut dihitung.",
+    "blocked": "Akun ini tidak bisa diberi saldo awal di sini ({{code}}). Saldo awal piutang, utang, dan uang muka diisi per pihak; persediaan lewat impor stok awal.",
+    "sameDay": "Pada tanggal saldo awal sudah ada saldo awal yang dicatat dengan cara lain ({{journals}}); nilainya ikut dihitung.",
     "throughLock": "Tembus kunci periode",
     "lockReason": "Alasan",
-    "lockReasonHint": "Wajib, minimal 10 karakter; dicatat di audit trail.",
+    "lockReasonHint": "Wajib, minimal 10 karakter; dicatat di jejak audit.",
     "reasonShort": "Alasan menembus kunci periode minimal 10 karakter.",
     "debit": "Debit",
     "credit": "Kredit",
@@ -1273,10 +1273,10 @@
     "reference": "Referensi transfer",
     "referenceHint": "Opsional, mis. no. bukti transfer.",
     "closedYearNote": "Tanggal di tahun buku yang sudah ditutup akan ditolak.",
-    "payFrom": "Mulai {{date}}, tanggal hutang reimburse dibukukan.",
+    "payFrom": "Mulai {{date}}, tanggal utang reimburse dibukukan.",
     "cancel": "Batal",
     "submit": "Bayar & Posting",
-    "payable": "Hutang Usaha · {{number}}"
+    "payable": "Utang Usaha · {{number}}"
   },
   "duplicateBills": {
     "title": "Mungkin tagihan ganda",
@@ -1292,7 +1292,7 @@
       "invoice": "Invoice Pembelian"
     },
     "title": "Invoice Pembelian",
-    "hint": "Bebannya sudah dicatat di Invoice, jadi pengajuan ini hanya melunasi hutang.",
+    "hint": "Bebannya sudah dicatat di Invoice, jadi pengajuan ini hanya melunasi utang.",
     "invoice": "Invoice yang dibayar",
     "option": "{{date}} · sisa {{outstanding}}",
     "placeholder": "Pilih Invoice…",
@@ -1311,7 +1311,7 @@
   "paymentDetailDrawer": {
     "type": {
       "Receive": "Terima Pembayaran",
-      "Pay": "Bayar Hutang",
+      "Pay": "Bayar Utang",
       "VendorDeposit": "Uang Muka Supplier",
       "Expense": "Pengeluaran",
       "Transfer": "Pemindahbukuan",
@@ -1363,7 +1363,7 @@
       "salesInvoice": "Invoice Penjualan",
       "purchaseInvoice": "Invoice Pembelian",
       "openingReceivable": "Saldo awal piutang",
-      "openingPayable": "Saldo awal hutang",
+      "openingPayable": "Saldo awal utang",
       "openingUnassigned": "Saldo awal (belum diarahkan)"
     },
     "journal": {
@@ -1390,7 +1390,7 @@
     "cancelRefund": {
       "button": "Batalkan refund",
       "title": "Batalkan refund {{number}}?",
-      "description": "Jurnal refund di-void, Invoice yang dibuka kembali oleh refund ini dilunasi lagi, dan saldo awal yang dikembalikan diambil lagi. Ditolak bila Invoice itu sudah dilunasi pembayaran lain.",
+      "description": "Jurnal refund dibatalkan, Invoice yang dibuka kembali oleh refund ini dilunasi lagi, dan saldo awal yang dikembalikan diambil lagi. Ditolak bila Invoice itu sudah dilunasi pembayaran lain.",
       "confirm": "Ya, batalkan refund",
       "done": "Refund dibatalkan.",
       "failed": "Gagal membatalkan refund."
@@ -1407,7 +1407,7 @@
     },
     "title": {
       "receive": "Terima Pembayaran",
-      "pay": "Bayar Hutang"
+      "pay": "Bayar Utang"
     },
     "draftUnsaved": "Draft • belum disimpan",
     "save": "Simpan",
@@ -1417,8 +1417,8 @@
       "labelDeposit": "Pembayaran Asal (Uang Muka)",
       "label": "Pembayaran Asal",
       "depositHint": "Pengembalian uang muka. Sisa uang muka: <b>{{remaining}}</b>. Saldo uang muka otomatis berkurang, jurnal: DR Bank / CR Uang Muka.",
-      "hintSupplier": "Wajib: pilih pembayaran ke Supplier yang dikembalikan, atau baris uang muka untuk refund DP. Refund mengembalikan sisa pembayaran yang belum teralokasi lebih dulu, lalu membuka kembali sisa tagihan Invoice.",
-      "hintCustomer": "Wajib: pilih penerimaan dari Customer yang dikembalikan, atau baris uang muka untuk refund DP. Refund mengembalikan sisa penerimaan yang belum teralokasi lebih dulu, lalu membuka kembali sisa tagihan Invoice.",
+      "hintSupplier": "Wajib: pilih pembayaran ke Supplier yang dikembalikan, atau baris uang muka untuk refund uang muka. Refund mengembalikan sisa pembayaran yang belum teralokasi lebih dulu, lalu membuka kembali sisa tagihan Invoice.",
+      "hintCustomer": "Wajib: pilih penerimaan dari Customer yang dikembalikan, atau baris uang muka untuk refund uang muka. Refund mengembalikan sisa penerimaan yang belum teralokasi lebih dulu, lalu membuka kembali sisa tagihan Invoice.",
       "choose": "Pilih pembayaran asal",
       "depositOption": "UANG MUKA · {{number}} • {{date}} • sisa {{remaining}}",
       "none": "Belum ada pembayaran yang bisa dikembalikan untuk pihak ini."
@@ -1430,14 +1430,14 @@
     "srInfo": "Info:",
     "srWarning": "Perhatian:",
     "srSummary": "Ringkasan:",
-    "openInvoices_one": "{{count}} invoice terbuka, total <num>{{total}}</num>",
-    "openInvoices_other": "{{count}} invoice terbuka, total <num>{{total}}</num>",
-    "openInvoicesList": "Daftar invoice terbuka",
-    "nonInvoiceReceivable": "Saldo piutang tanpa invoice (saldo awal): <num>{{amount}}</num>",
-    "nonInvoicePayable": "Saldo hutang tanpa invoice (saldo awal): <num>{{amount}}</num>",
+    "openInvoices_one": "{{count}} Invoice terbuka, total <num>{{total}}</num>",
+    "openInvoices_other": "{{count}} Invoice terbuka, total <num>{{total}}</num>",
+    "openInvoicesList": "Daftar Invoice terbuka",
+    "nonInvoiceReceivable": "Saldo piutang tanpa Invoice (saldo awal): <num>{{amount}}</num>",
+    "nonInvoicePayable": "Saldo utang tanpa Invoice (saldo awal): <num>{{amount}}</num>",
     "fillFullAmount": "Isi jumlah lunaskan semua ({{amount}})",
-    "noReceivable": "Tidak ada piutang untuk customer ini.",
-    "noPayable": "Tidak ada hutang untuk supplier ini.",
+    "noReceivable": "Tidak ada piutang untuk Customer ini.",
+    "noPayable": "Tidak ada utang untuk Supplier ini.",
     "cashAccount": "Akun Kas/Bank",
     "chooseAccount": "Pilih Akun",
     "split": {
@@ -1480,7 +1480,7 @@
       "rowInvalid": "Nominal Invoice tidak boleh melebihi sisa tagihannya, dan Invoice bertanggal sesudah tanggal pembayaran tidak bisa dilunasi.",
       "allocated": "Teralokasi ke Invoice",
       "toOpeningReceivable": "Ke saldo piutang tanpa Invoice",
-      "toOpeningPayable": "Ke saldo hutang tanpa Invoice",
+      "toOpeningPayable": "Ke saldo utang tanpa Invoice",
       "excess": "Kelebihan bayar",
       "overAmount": "Alokasi melebihi jumlah pembayaran sebesar {{amount}}.",
       "staleList": "Daftar Invoice terbuka sudah dimuat ulang. Periksa lagi alokasinya lalu simpan.",
@@ -1516,7 +1516,7 @@
   "paymentRequest": {
     "kind": {
       "REIMBURSEMENT": "Reimbursement",
-      "VENDOR_PAYMENT": "Pembayaran supplier",
+      "VENDOR_PAYMENT": "Pembayaran Supplier",
       "CASH_ADVANCE": "Uang muka",
       "TRAVEL": "Perjalanan dinas",
       "OTHER": "Lainnya"
@@ -1563,10 +1563,10 @@
       "return": "Pengajuan dikembalikan untuk revisi.",
       "cancel": "Pengajuan dibatalkan.",
       "submit": "Pengajuan diajukan.",
-      "cancelPayment": "Pembayaran dibatalkan; jurnal di-void.",
+      "cancelPayment": "Pembayaran dan jurnalnya dibatalkan.",
       "settleApprove": "Pertanggungjawaban disetujui; diteruskan ke Keuangan.",
       "settleReturn": "Pertanggungjawaban dikembalikan untuk revisi.",
-      "settleCancelPosting": "Posting dibatalkan; jurnal pertanggungjawaban di-void.",
+      "settleCancelPosting": "Posting dan jurnal pertanggungjawaban dibatalkan.",
       "actionFailed": "Gagal memproses pengajuan.",
       "accountsSaved": "Akun biaya disimpan.",
       "accountsFailed": "Gagal menyimpan akun biaya."
@@ -1669,7 +1669,7 @@
       "cancelReason": "Alasan pembatalan",
       "settleCancelPosting": {
         "title": "Batalkan posting pertanggungjawaban {{number}}?",
-        "description": "Semua jurnal pertanggungjawaban di-void; status kembali ke Verifikasi Keuangan dan uang muka kembali terbuka.",
+        "description": "Semua jurnal pertanggungjawaban dibatalkan; status kembali ke Verifikasi Keuangan dan uang muka kembali terbuka.",
         "confirm": "Batalkan Posting"
       },
       "submit": {
@@ -1695,7 +1695,7 @@
       },
       "cancelPayment": {
         "title": "Batalkan pembayaran {{number}}?",
-        "description": "Jurnal pembayaran di-void dan pengajuan kembali ke Siap Dibayar.",
+        "description": "Jurnal pembayaran dibatalkan dan pengajuan kembali ke Siap Dibayar.",
         "confirm": "Batalkan Pembayaran",
         "invoiceDescription": "Pembayaran dan jurnalnya dibatalkan, sisa Invoice Pembelian kembali, dan pengajuan kembali ke Siap Dibayar."
       }
@@ -1715,25 +1715,25 @@
     "toast": {
       "deleteAttachmentFailed": "Gagal menghapus lampiran.",
       "submitted": "Pengajuan diajukan.",
-      "draftSaved": "Draf pengajuan disimpan.",
+      "draftSaved": "Draft pengajuan disimpan.",
       "saveFailed": "Gagal menyimpan pengajuan."
     },
     "errors": {
       "type": "Pilih jenis pengajuan.",
       "purpose": "Jelaskan keperluan (minimal 3 karakter).",
       "payeeName": "Nama penerima wajib diisi.",
-      "supplier": "Pilih supplier.",
+      "supplier": "Pilih Supplier.",
       "lineIncomplete": "Setiap baris wajib berisi uraian dan nominal lebih dari 0.",
       "noLines": "Tambahkan minimal satu rincian biaya.",
       "attachmentRequired": "Jenis pengajuan ini wajib melampirkan bukti.",
       "expenseDate": "Isi tanggal belanja baris {{n}} sebelum mengajukan.",
-      "vendorPayee": "Pembayaran supplier harus dibayarkan ke Supplier.",
+      "vendorPayee": "Pembayaran Supplier harus dibayarkan ke Supplier.",
       "vendorInvoiceNo": "Isi nomor tagihan Supplier."
     },
     "editTitle": "Ubah Pengajuan",
     "editTitleNumber": "Ubah {{number}}",
     "createTitle": "Buat Pengajuan",
-    "notEditable": "Pengajuan ini tidak bisa diubah lagi (hanya saat Draf atau Perlu Revisi).",
+    "notEditable": "Pengajuan ini tidak bisa diubah lagi (hanya saat Draft atau Perlu Revisi).",
     "notRequester": "Pengajuan ini dibuat oleh {{name}}. Hanya pengaju yang dapat mengubahnya.",
     "backToDetail": "Kembali ke detail",
     "flow": {
@@ -1767,7 +1767,7 @@
     },
     "attachments": {
       "title": "Lampiran",
-      "hint": "Nota, kuitansi, invoice supplier, atau dokumen pendukung lain."
+      "hint": "Nota, kuitansi, Invoice Supplier, atau dokumen pendukung lain."
     },
     "payee": {
       "title": "Penerima pembayaran",
@@ -1775,8 +1775,8 @@
       "employee": "Karyawan (saya)",
       "supplier": "Supplier",
       "supplierLabel": "Supplier",
-      "supplierPlaceholder": "Pilih supplier…",
-      "supplierSearch": "Cari supplier…",
+      "supplierPlaceholder": "Pilih Supplier…",
+      "supplierSearch": "Cari Supplier…",
       "name": "Nama penerima",
       "bank": "Bank",
       "bankPlaceholder": "mis. BCA",
@@ -1788,7 +1788,7 @@
     "footer": {
       "total": "Total",
       "cancel": "Batal",
-      "saveDraft": "Simpan Draf",
+      "saveDraft": "Simpan Draft",
       "submit": "Ajukan"
     }
   },
@@ -1797,7 +1797,7 @@
     "toast": {
       "deleteAttachmentFailed": "Gagal menghapus lampiran.",
       "submitted": "Pertanggungjawaban diajukan.",
-      "draftSaved": "Draf pertanggungjawaban disimpan.",
+      "draftSaved": "Draft pertanggungjawaban disimpan.",
       "saveFailed": "Gagal menyimpan pertanggungjawaban."
     },
     "errors": {
@@ -1846,13 +1846,13 @@
     "footer": {
       "actual": "Realisasi",
       "cancel": "Batal",
-      "saveDraft": "Simpan Draf",
+      "saveDraft": "Simpan Draft",
       "submit": "Ajukan"
     }
   },
   "paymentRequests": {
     "title": "Pengajuan Pembayaran",
-    "description": "Reimbursement, uang muka, perjalanan dinas, dan pembayaran supplier: diajukan, disetujui, dan dibayar di satu tempat.",
+    "description": "Reimbursement, uang muka, perjalanan dinas, dan pembayaran Supplier: diajukan, disetujui, dan dibayar di satu tempat.",
     "exportExcel": "Ekspor Excel",
     "create": "Buat Pengajuan",
     "loadingList": "Memuat daftar…",
@@ -1902,7 +1902,7 @@
     "empty": {
       "mine": {
         "title": "Belum ada pengajuan",
-        "description": "Ajukan reimbursement, uang muka, atau pembayaran supplier. Tidak perlu lagi lewat email dan Excel."
+        "description": "Ajukan reimbursement, uang muka, atau pembayaran Supplier. Tidak perlu lagi lewat email dan Excel."
       },
       "approvals": {
         "title": "Tidak ada yang menunggu persetujuan Anda",
@@ -1950,7 +1950,7 @@
       "paid": "Sudah Dibayar",
       "requests_one": "{{count, number}} pengajuan",
       "requests_other": "{{count, number}} pengajuan",
-      "needsWork": "Draf & Perlu Revisi",
+      "needsWork": "Draft & Perlu Revisi",
       "needsRevision_one": "{{count, number}} perlu revisi",
       "needsRevision_other": "{{count, number}} perlu revisi",
       "notSubmitted": "belum diajukan"
@@ -1973,7 +1973,7 @@
   },
   "payments": {
     "title": "Transaksi Kas & Bank",
-    "description": "Pantau mutasi kas, pembayaran supplier, dan pelunasan piutang.",
+    "description": "Pantau mutasi kas, pembayaran Supplier, dan pelunasan piutang.",
     "exportExcel": "Ekspor Excel",
     "exportFile": "transaksi-kas-bank",
     "record": "Catat Transaksi",
@@ -2009,7 +2009,7 @@
       "cashIn": "Kas masuk",
       "receive": "Terima Pembayaran",
       "cashOut": "Kas keluar",
-      "pay": "Bayar Hutang",
+      "pay": "Bayar Utang",
       "expense": "Catat Pengeluaran",
       "bulkExpense": "Input Banyak Pengeluaran",
       "supplierDeposit": "Uang Muka Supplier",
@@ -2029,8 +2029,8 @@
       "transactions_other": "{{count, number}} transaksi"
     },
     "help": {
-      "title": "Cara kerja edit & pembatalan",
-      "body": "Transaksi bank/kas tidak bisa diedit untuk menjaga integritas Buku Besar. Bila ada kesalahan, <b>batalkan transaksi lalu buat ulang</b>. Uang Muka Supplier/Customer wajib dibatalkan dari modulnya masing-masing. Transaksi yang berasal dari jurnal manual (Beban, Pinbuk) dibatalkan dari Buku Besar. Hanya role <b>Admin</b> yang boleh membatalkan."
+      "title": "Cara kerja ubah & pembatalan",
+      "body": "Transaksi bank/kas tidak bisa diubah untuk menjaga integritas Buku Besar. Bila ada kesalahan, <b>batalkan transaksi lalu buat ulang</b>. Uang Muka Supplier/Customer wajib dibatalkan dari modulnya masing-masing. Transaksi yang berasal dari jurnal manual (Beban, Pinbuk) dibatalkan dari Buku Besar. Hanya peran <b>Admin</b> yang boleh membatalkan."
     },
     "filters": {
       "searchLabel": "Cari transaksi",
@@ -2061,7 +2061,7 @@
     },
     "cancelDialog": {
       "title": "Batalkan Transaksi",
-      "description": "Batalkan {{number}}? Alokasi ke invoice, saldo kas/bank, dan jurnal akan otomatis dibalik. Tindakan tidak dapat dibatalkan.",
+      "description": "Batalkan {{number}}? Alokasi ke Invoice, saldo kas/bank, dan jurnal akan otomatis dibalik. Tindakan tidak dapat dibatalkan.",
       "confirm": "Ya, Batalkan"
     }
   },
@@ -2091,13 +2091,13 @@
       "returned": "Dikembalikan",
       "forfeited": "Hangus"
     },
-    "history": "Riwayat Settlement",
-    "noSettlements": "Belum ada settlement.",
+    "history": "Riwayat Penyelesaian",
+    "noSettlements": "Belum ada penyelesaian.",
     "returned": "Kembali <b>{{amount}}</b>",
     "forfeited": "Hangus <b>{{amount}}</b>",
-    "cancelSettlement": "Batalkan settlement {{date}}",
+    "cancelSettlement": "Batalkan penyelesaian {{date}}",
     "cancelDeposit": "Batalkan setoran",
-    "settle": "Settlement",
+    "settle": "Penyelesaian",
     "openingSince": "Tanpa jurnal, dihitung sejak {{date}}",
     "notInLedger": "Belum dihitung di buku besar pada tanggal ini."
   },
@@ -2128,9 +2128,9 @@
     "submit": "Setor Jaminan",
     "registerOnly": {
       "label": "Sudah ada di buku besar",
-      "hint": "Untuk jaminan yang disetor sebelum tanggal cut-over dan nilainya sudah termasuk saldo awal.",
-      "dateHint": "Sebelum tanggal cut-over {{date}}.",
-      "dateError": "Tanggal setor harus sebelum tanggal cut-over {{date}}.",
+      "hint": "Untuk jaminan yang disetor sebelum tanggal saldo awal dan nilainya sudah termasuk saldo awal.",
+      "dateHint": "Sebelum tanggal saldo awal {{date}}.",
+      "dateError": "Tanggal setor harus sebelum tanggal saldo awal {{date}}.",
       "summary": "Daftarkan jaminan <b>{{amount}}</b>",
       "noJournal": "Tanpa jurnal; kas tidak berubah. Ditolak bila saldo akun Uang Jaminan yang belum terdaftar kurang dari jumlah ini.",
       "submit": "Daftarkan Jaminan"
@@ -2146,8 +2146,8 @@
     "toast": {
       "cancelled": "Uang jaminan dibatalkan.",
       "cancelFailed": "Gagal membatalkan uang jaminan.",
-      "settlementCancelled": "Settlement dibatalkan.",
-      "settlementCancelFailed": "Gagal membatalkan settlement."
+      "settlementCancelled": "Penyelesaian dibatalkan.",
+      "settlementCancelFailed": "Gagal membatalkan penyelesaian."
     },
     "columns": {
       "number": "Nomor",
@@ -2162,7 +2162,7 @@
     "rowActions": "Aksi untuk {{number}}",
     "actions": {
       "view": "Lihat detail",
-      "settle": "Settlement (kembali/hangus)",
+      "settle": "Penyelesaian (kembali/hangus)",
       "cancel": "Batalkan setoran"
     },
     "title": "Uang Jaminan Proyek",
@@ -2216,13 +2216,13 @@
     },
     "confirmCancel": "Ya, Batalkan",
     "cancelSettlementDialog": {
-      "title": "Batalkan Settlement",
-      "description": "Batalkan settlement {{label}}? Jurnal settlement dibalik dan sisa jaminan kembali bertambah."
+      "title": "Batalkan Penyelesaian",
+      "description": "Batalkan penyelesaian {{label}}? Jurnal penyelesaian dibalik dan sisa jaminan kembali bertambah."
     },
     "asOf": {
       "label": "Per tanggal",
       "title": "Posisi per {{date}}",
-      "description": "Angka dan status dihitung menurut tanggal jurnal sampai akhir hari itu. Jaminan yang sudah dibatalkan tidak ikut. Settlement dan pembatalan hanya bisa dari tampilan sekarang.",
+      "description": "Angka dan status dihitung menurut tanggal jurnal sampai akhir hari itu. Jaminan yang sudah dibatalkan tidak ikut. Penyelesaian dan pembatalan hanya bisa dari tampilan sekarang.",
       "clear": "Lihat posisi sekarang",
       "accounts": "Sisa jaminan per akun",
       "unknownAccount": "Akun jaminan tidak diketahui",
@@ -2237,27 +2237,27 @@
     }
   },
   "reconciliationErrors": {
-    "amountMismatch": "Nominal item statement tidak sama dengan nilai transaksi buku. Pencocokan wajib nominal sama persis.",
-    "entryAfterStatement": "Transaksi buku bertanggal sesudah tanggal statement; cocokkan di rekonsiliasi periode berikutnya.",
+    "amountMismatch": "Nominal baris rekening koran tidak sama dengan nilai transaksi buku. Pencocokan wajib nominal sama persis.",
+    "entryAfterStatement": "Transaksi buku bertanggal sesudah tanggal rekening koran; cocokkan di rekonsiliasi periode berikutnya.",
     "entryAlreadyMatched": "Transaksi buku ini sudah dicocokkan di rekonsiliasi lain. Batalkan pencocokan itu dulu.",
     "notBalanced": "Rekonsiliasi belum seimbang. Selesai hanya bila selisih 0,00.",
-    "statementDateInvalid": "Tanggal statement tidak valid.",
+    "statementDateInvalid": "Tanggal rekening koran tidak valid.",
     "cashAccountNotMapped": "Akun ini belum dipetakan sebagai Kas & Bank. Petakan di Pengaturan > Akun Sistem.",
-    "itemMatched": "Item statement ini sudah dicocokkan. Batalkan pencocokannya dulu.",
-    "itemNotFound": "Item statement tidak ditemukan; mungkin sudah dihapus."
+    "itemMatched": "Baris rekening koran ini sudah dicocokkan. Batalkan pencocokannya dulu.",
+    "itemNotFound": "Baris rekening koran tidak ditemukan; mungkin sudah dihapus."
   },
   "reconciliationModal": {
     "created": "Rekonsiliasi dibuat.",
     "createFailed": "Gagal membuat rekonsiliasi.",
     "required": "Lengkapi semua field yang wajib diisi.",
     "title": "Rekonsiliasi Baru",
-    "description": "Saldo buku dihitung dari jurnal per tanggal statement.",
+    "description": "Saldo buku dihitung dari jurnal per tanggal rekening koran.",
     "submit": "Buat Rekonsiliasi",
     "saving": "Menyimpan…",
     "account": "Akun Bank / Kas",
     "accountPlaceholder": "Pilih akun...",
-    "statementDate": "Tanggal Statement",
-    "statementBalance": "Saldo Statement (Rp)",
+    "statementDate": "Tanggal Rekening Koran",
+    "statementBalance": "Saldo Rekening Koran (Rp)",
     "notes": "Catatan",
     "optional": "Opsional...",
     "items": {
@@ -2280,14 +2280,14 @@
       "unmatchFailed": "Gagal membatalkan pencocokan.",
       "completed": "Rekonsiliasi selesai.",
       "completeFailed": "Gagal menyelesaikan rekonsiliasi.",
-      "itemsAdded": "Item statement ditambahkan.",
+      "itemsAdded": "Baris rekening koran ditambahkan.",
       "itemsFailed": "Gagal menambah item.",
       "itemRequired": "Minimal satu item harus diisi.",
-      "noUnmatched": "Tidak ada item statement yang belum dicocokkan. Tambahkan item statement terlebih dahulu.",
-      "noSameAmount": "Tidak ada item statement belum dicocokkan dengan nominal {{amount}}. Pencocokan wajib nominal sama persis.",
-      "itemUpdated": "Item statement diperbarui.",
+      "noUnmatched": "Tidak ada baris rekening koran yang belum dicocokkan. Tambahkan baris rekening koran terlebih dahulu.",
+      "noSameAmount": "Tidak ada baris rekening koran belum dicocokkan dengan nominal {{amount}}. Pencocokan wajib nominal sama persis.",
+      "itemUpdated": "Baris rekening koran diperbarui.",
       "itemUpdateFailed": "Gagal mengubah item.",
-      "itemDeleted": "Item statement dihapus.",
+      "itemDeleted": "Baris rekening koran dihapus.",
       "itemDeleteFailed": "Gagal menghapus item."
     },
     "back": "Kembali",
@@ -2300,15 +2300,15 @@
       "description": "Sesi mungkin sudah dihapus."
     },
     "retry": "Coba lagi",
-    "statementAsOf": "Statement per {{date}}",
+    "statementAsOf": "Rekening koran per {{date}}",
     "complete": "Selesai",
     "summary": {
       "label": "Ringkasan rekonsiliasi",
-      "statement": "Saldo Statement",
+      "statement": "Saldo Rekening Koran",
       "difference": "Selisih",
       "balanced": "Seimbang",
       "matched": "Item Tercocokkan",
-      "matchedHint": "item statement",
+      "matchedHint": "baris rekening koran",
       "bookAsOf": "Saldo Buku per {{date}}",
       "frozen": "Dibekukan saat selesai",
       "completedHint": "Rekonsiliasi sudah selesai",
@@ -2341,17 +2341,17 @@
     "bank": {
       "title": "Mutasi Bank",
       "add": "Tambah Item",
-      "item": "Item statement {{n}}",
+      "item": "Baris rekening koran {{n}}",
       "amountRp": "Jumlah (Rp)",
       "removeRow": "Hapus baris {{n}}",
       "newRow": "Baris baru",
       "empty": {
-        "title": "Belum ada item statement",
+        "title": "Belum ada baris rekening koran",
         "description": "Tambahkan mutasi dari rekening koran."
       },
       "region": "Item mutasi bank",
-      "count_one": "{{count, number}} item statement",
-      "count_other": "{{count, number}} item statement"
+      "count_one": "{{count, number}} baris rekening koran",
+      "count_other": "{{count, number}} baris rekening koran"
     },
     "cancel": "Batal",
     "save": "Simpan",
@@ -2363,27 +2363,27 @@
     "unmatch": "Batalkan",
     "completeDialog": {
       "title": "Selesaikan Rekonsiliasi",
-      "description": "Selisih per tanggal statement sudah 0,00. Status akan berubah menjadi Selesai, saldo buku dibekukan, dan rekonsiliasi tidak dapat diubah kembali.",
+      "description": "Selisih per tanggal rekening koran sudah 0,00. Status akan berubah menjadi Selesai, saldo buku dibekukan, dan rekonsiliasi tidak dapat diubah kembali.",
       "confirm": "Selesaikan"
     },
     "completeBlocked": {
-      "noItems": "Tambahkan item statement sebelum menyelesaikan rekonsiliasi.",
-      "unbalanced": "Selesai hanya bila selisih per tanggal statement 0,00. Cocokkan item statement dengan transaksi buku, atau tambahkan mutasi bank yang belum ada."
+      "noItems": "Tambahkan baris rekening koran sebelum menyelesaikan rekonsiliasi.",
+      "unbalanced": "Selesai hanya bila selisih per tanggal rekening koran 0,00. Cocokkan baris rekening koran dengan transaksi buku, atau tambahkan mutasi bank yang belum ada."
     },
     "matchVoided": "Entri buku sudah dibatalkan",
     "matchVoidedHint": "Entri buku pasangannya sudah dibatalkan. Batalkan pencocokan, lalu cocokkan dengan entri penggantinya.",
     "matchVoidedNote": "Entri buku pasangannya sudah dibatalkan.",
     "breakdown": {
       "label": "Rincian selisih",
-      "title": "Rincian selisih per tanggal statement",
+      "title": "Rincian selisih per tanggal rekening koran",
       "book": "Saldo buku per {{date}}",
-      "unmatchedStatement_one": "+ Item statement belum dicocokkan ({{count, number}})",
-      "unmatchedStatement_other": "+ Item statement belum dicocokkan ({{count, number}})",
-      "carriedStatement_one": "+ Item statement terbawa dari rekonsiliasi sebelumnya ({{count, number}})",
-      "carriedStatement_other": "+ Item statement terbawa dari rekonsiliasi sebelumnya ({{count, number}})",
+      "unmatchedStatement_one": "+ Baris rekening koran belum dicocokkan ({{count, number}})",
+      "unmatchedStatement_other": "+ Baris rekening koran belum dicocokkan ({{count, number}})",
+      "carriedStatement_one": "+ Baris rekening koran terbawa dari rekonsiliasi sebelumnya ({{count, number}})",
+      "carriedStatement_other": "+ Baris rekening koran terbawa dari rekonsiliasi sebelumnya ({{count, number}})",
       "outstandingBook_one": "− Transaksi buku belum dicocokkan ({{count, number}})",
       "outstandingBook_other": "− Transaksi buku belum dicocokkan ({{count, number}})",
-      "statement": "Saldo statement",
+      "statement": "Saldo rekening koran",
       "difference": "Selisih"
     },
     "editItemLabel": "Ubah {{item}}",
@@ -2399,7 +2399,7 @@
       "failed": "Saran pencocokan tidak bisa dimuat."
     },
     "deleteItemDialog": {
-      "title": "Hapus Item Statement",
+      "title": "Hapus Baris Rekening Koran",
       "description": "Hapus {{item}} ({{amount}}) dari rekonsiliasi ini? Item lain tidak berubah.",
       "confirm": "Hapus"
     }
@@ -2419,7 +2419,7 @@
       "required": "Wajib diisi."
     },
     "title": {
-      "edit": "Edit Template Berulang",
+      "edit": "Ubah Template Berulang",
       "create": "Buat Template Berulang"
     },
     "description": "Transaksi yang dibuat otomatis sesuai jadwal.",
@@ -2465,7 +2465,7 @@
       "accountName": "Akun",
       "amountName": "Debit atau Kredit"
     },
-    "invoiceNote": "Untuk tipe invoice penjualan/pembelian, eksekusi otomatis akan segera didukung. Saat ini Anda dapat menggunakan tipe Jurnal Umum untuk transaksi berulang.",
+    "invoiceNote": "Untuk tipe Invoice penjualan/pembelian, eksekusi otomatis akan segera didukung. Saat ini Anda dapat menggunakan tipe Jurnal Umum untuk transaksi berulang.",
     "cancel": "Batal",
     "saving": "Menyimpan…",
     "saveChanges": "Simpan Perubahan",
@@ -2497,7 +2497,7 @@
       "executed": "Template dijalankan.",
       "alreadyRan": "Jatuh tempo ini sudah punya jurnal; batalkan jurnalnya dulu bila ingin menjalankan ulang.",
       "executeFailed": "Gagal mengeksekusi template.",
-      "notDueHint": "Untuk menjalankannya lebih awal, ubah Jadwal Berikutnya lewat Edit.",
+      "notDueHint": "Untuk menjalankannya lebih awal, ubah Jadwal Berikutnya lewat Ubah.",
       "statusUpdated": "Status template diperbarui.",
       "statusFailed": "Gagal mengubah status template."
     },
@@ -2517,7 +2517,7 @@
     "overdue_other": "{{count}} periode tertinggal",
     "rowActions": "Aksi untuk {{name}}",
     "actions": {
-      "edit": "Edit",
+      "edit": "Ubah",
       "run": "Jalankan sekarang",
       "catchUp": "Susulkan",
       "rerun": "Jalankan ulang jatuh tempo",
@@ -2642,15 +2642,15 @@
     "similarPosted": "Mirip {{ref}}: tanggal & nominal sama"
   },
   "settleGuaranteeModal": {
-    "saved": "Settlement uang jaminan disimpan.",
-    "saveFailed": "Gagal memproses settlement.",
+    "saved": "Penyelesaian uang jaminan disimpan.",
+    "saveFailed": "Gagal memproses penyelesaian.",
     "errors": {
       "total": "Total dikembalikan + hangus harus > 0 dan ≤ sisa jaminan.",
       "returnAccount": "Pilih akun kas/bank tujuan pengembalian.",
-      "date": "Tanggal settlement paling awal {{date}}.",
+      "date": "Tanggal penyelesaian paling awal {{date}}.",
       "decimals": "Jumlah paling banyak 2 angka desimal."
     },
-    "title": "Settlement Uang Jaminan",
+    "title": "Penyelesaian Uang Jaminan",
     "outstanding": "Sisa Jaminan",
     "date": "Tanggal",
     "returnAmount": "Dikembalikan (kas masuk)",
@@ -2660,9 +2660,9 @@
     "forfeitAmount": "Hangus / Dipotong Penalti (jadi beban)",
     "rest": "Sisa: {{amount}}",
     "expenseAccount": "Akun beban",
-    "expenseDefault": "Default: Beban Lain-lain",
+    "expenseDefault": "Bawaan: Beban Lain-lain",
     "notes": "Catatan (opsional)",
-    "total": "Total settlement:",
+    "total": "Total penyelesaian:",
     "after": "Sisa setelah ini:",
     "cancel": "Batal",
     "processing": "Memproses…",
@@ -2745,7 +2745,7 @@
   },
   "systemAccountsTab": {
     "errors": {
-      "requiredRole": "Role \"{{role}}\" wajib. Pilih akun lain, tidak boleh dikosongkan."
+      "requiredRole": "Peran \"{{role}}\" wajib. Pilih akun lain, tidak boleh dikosongkan."
     },
     "toast": {
       "saved": "Konfigurasi akun sistem disimpan.",
@@ -2761,24 +2761,24 @@
       "retry": "Coba lagi"
     },
     "title": "Akun Sistem",
-    "description": "Konfigurasi akun COA yang digunakan sistem untuk auto GL posting.",
+    "description": "Akun yang dipakai sistem untuk jurnal otomatis.",
     "save": "Simpan Perubahan",
     "stats": {
-      "total": "Total Role",
+      "total": "Total Peran",
       "configured": "Terkonfigurasi",
       "required": "Wajib",
       "status": "Status",
       "complete": "Lengkap",
       "incomplete": "Belum Lengkap"
     },
-    "search": "Cari role akun...",
+    "search": "Cari peran akun...",
     "required": "Wajib",
-    "multi": "Multi",
+    "multi": "Bisa lebih dari satu akun",
     "accountFor": "Akun untuk {{role}} {{n}}",
     "accountForSingle": "Akun untuk {{role}}",
     "chooseAccount": "-- Pilih Akun --",
     "addAccount": "Tambah Akun",
-    "unassignTitle": "Lepas akun dari role ini",
+    "unassignTitle": "Lepas akun dari peran ini",
     "unassign": "Lepas",
     "groups": {
       "cash": {
@@ -2786,8 +2786,8 @@
         "description": "Akun kas, bank, dan setara kas untuk transaksi pembayaran"
       },
       "receivablesPayables": {
-        "title": "Piutang & Hutang",
-        "description": "Akun piutang usaha, hutang usaha, dan penyisihannya"
+        "title": "Piutang & Utang",
+        "description": "Akun piutang usaha, utang usaha, dan penyisihannya"
       },
       "inventory": {
         "title": "Persediaan & HPP",
@@ -2802,7 +2802,7 @@
         "description": "Akun PPN masukan/keluaran dan beban pajak penghasilan"
       },
       "deposits": {
-        "title": "Uang Muka (Deposit)",
+        "title": "Uang muka",
         "description": "Akun uang muka pembelian dan penjualan"
       },
       "production": {
@@ -2819,7 +2819,7 @@
       },
       "accruals": {
         "title": "Akrual & Dibayar Dimuka",
-        "description": "Akun biaya dibayar dimuka, hutang beban akrual, dan hutang reimburse karyawan"
+        "description": "Akun biaya dibayar dimuka, utang beban akrual, dan utang reimburse karyawan"
       },
       "fx": {
         "title": "Selisih Kurs",
@@ -2851,7 +2851,7 @@
       },
       "sweep": {
         "title": "Pindahkan sisa saldo akun lama",
-        "description": "Akun lama peran ini masih bersaldo setelah pemetaan dipindah (mis. invoice lama dibatalkan). Sisanya dipindahkan ke akun yang dipetakan sekarang lewat jurnal reklas.",
+        "description": "Akun lama peran ini masih bersaldo setelah pemetaan dipindah (mis. Invoice lama dibatalkan). Sisanya dipindahkan ke akun yang dipetakan sekarang lewat jurnal reklas.",
         "confirm": "Pindahkan sisa"
       },
       "to": "ke",
@@ -2864,7 +2864,7 @@
       "dateNote": "Jurnal reklas bertanggal hari ini dan tidak dapat dibatalkan dari menu Jurnal.",
       "cancel": "Batal"
     },
-    "showUnused": "Tampilkan role yang belum dipakai ({{count}})",
+    "showUnused": "Tampilkan peran yang belum dipakai ({{count}})",
     "usage": {
       "posting": "Dipakai posting otomatis",
       "default": "Mengisi awal pilihan akun",
@@ -2975,14 +2975,14 @@
       "NEW_JOURNAL": "Diposting: Dr akun aset, Cr akun lawan, bertanggal perolehan.",
       "LINK_JOURNAL": "Pembeliannya sudah dijurnal. Tidak ada jurnal perolehan baru.",
       "LINK_PI": "Tidak ada jurnal perolehan baru. Beberapa aset boleh didaftarkan dari Invoice yang sama.",
-      "OPENING": "Aset yang sudah dimiliki sebelum tanggal cut-over."
+      "OPENING": "Aset yang sudah dimiliki sebelum tanggal saldo awal."
     },
     "confirmHints": {
-      "LINK_JOURNAL": "Aset dibeli sesudah tanggal cut-over. Pilih jurnal yang mencatat pembeliannya.",
-      "OPENING": "Aset sudah dimiliki sebelum tanggal cut-over, dan harga serta akumulasinya sudah ada di buku besar. Tidak ada jurnal baru."
+      "LINK_JOURNAL": "Aset dibeli sesudah tanggal saldo awal. Pilih jurnal yang mencatat pembeliannya.",
+      "OPENING": "Aset sudah dimiliki sebelum tanggal saldo awal, dan harga serta akumulasinya sudah ada di buku besar. Tidak ada jurnal baru."
     },
     "counterAccount": "Akun lawan",
-    "counterHint": "Kas, bank, atau hutang leasing/bank. Hutang Usaha tidak bisa dipilih.",
+    "counterHint": "Kas, bank, atau utang leasing/bank. Utang Usaha tidak bisa dipilih.",
     "costVatHint": "Isi tanpa PPN bila PPN-nya dikreditkan, termasuk PPN bila tidak dapat dikreditkan.",
     "invoiceCostHint": "Paling banyak {{amount}}, yang dibukukan Invoice dan belum didaftarkan.",
     "purchaseInvoice": "Invoice Pembelian",
@@ -2999,9 +2999,9 @@
     "openingInGl": "Sudah ada, tanpa jurnal baru",
     "openingPost": "Belum ada, posting jurnal saldo awal",
     "openingAccumulated": "Akumulasi penyusutan awal",
-    "openingAccumulatedHint": "Sampai sehari sebelum cut-over. Bila tahun cut-over sudah ditutup, sampai sehari sebelum tahun buku terbuka paling awal. Isi 0 bila belum pernah disusutkan.",
+    "openingAccumulatedHint": "Sampai sehari sebelum tanggal saldo awal. Bila tahun buku tanggal saldo awal sudah ditutup, sampai sehari sebelum tahun buku terbuka paling awal. Isi 0 bila belum pernah disusutkan.",
     "remainingMonths": "Sisa umur (bulan)",
-    "remainingMonthsHint": "Dihitung sejak tanggal cut-over.",
+    "remainingMonthsHint": "Dihitung sejak tanggal saldo awal.",
     "method": "Metode penyusutan",
     "methodNoneHint": "Untuk tanah: tanpa jadwal dan tanpa akun penyusutan.",
     "roleEmpty": "Belum ada akun untuk peran ini. Petakan di Pengaturan, Akun Sistem.",
@@ -3031,7 +3031,7 @@
     "description": "{{number}} · {{name}}",
     "posted": "Penyusutan yang sudah diposting",
     "bookValue": "Nilai buku sesudah dipastikan",
-    "accumulatedHintPosted": "Sampai sehari sebelum cut-over, tanpa {{amount}} yang sudah diposting dari jadwal aset ini. Isi 0 bila belum ada.",
+    "accumulatedHintPosted": "Sampai sehari sebelum tanggal saldo awal, tanpa {{amount}} yang sudah diposting dari jadwal aset ini. Isi 0 bila belum ada.",
     "confirmed": "Perolehan aset {{number}} dipastikan.",
     "failed": "Gagal memastikan aset lama.",
     "cancel": "Batal",
@@ -3041,7 +3041,7 @@
     "title": "Pastikan aset lama lewat CSV",
     "description": "Unduh daftarnya, isi sumber dan angka awalnya, lalu unggah kembali. Semua baris tersimpan atau tidak sama sekali.",
     "help": "Baris yang acquisition_source-nya kosong dilewati. Isi kolom itu dengan:",
-    "helpOpening": "OPENING dan opening_accumulated (tanpa posted_depreciation), untuk aset yang dimiliki sebelum cut-over. remaining_months hanya bila jadwalnya sudah habis.",
+    "helpOpening": "OPENING dan opening_accumulated (tanpa posted_depreciation), untuk aset yang dimiliki sebelum tanggal saldo awal. remaining_months hanya bila jadwalnya sudah habis.",
     "helpLink": "LINK_JOURNAL dan journal_number, untuk aset yang dibeli sesudahnya. closed_months diisi IN_OPENING atau ARREARS bila sebagian bulannya ada di tahun buku tertutup.",
     "download_one": "Unduh daftar ({{count, number}} aset)",
     "download_other": "Unduh daftar ({{count, number}} aset)",
@@ -3063,7 +3063,7 @@
   "cancelRegistrationDialog": {
     "title": "Batalkan pendaftaran aset?",
     "description": "{{number}} · {{name}}. Untuk salah ketik saja; aset yang dijual atau rusak dilepas. Tidak bisa dikembalikan, tetapi asetnya bisa didaftarkan ulang.",
-    "effectVoid": "Jurnal {{journal}} di-void dan jadwal penyusutannya dihapus.",
+    "effectVoid": "Jurnal {{journal}} dibatalkan dan jadwal penyusutannya dihapus.",
     "effectKeep": "Jadwal penyusutannya dihapus. Jurnal di buku besar tidak berubah.",
     "effectNone": "Jadwal penyusutannya dihapus. Aset lama ini tidak punya jurnal perolehan, jadi buku besar tidak berubah.",
     "reason": "Alasan (opsional)",
@@ -3181,7 +3181,7 @@
       "employee": "Karyawan",
       "amount": "Jumlah (Rp)",
       "day": "Per tanggal",
-      "dayHint": "Kosong: tanggal cut-over.",
+      "dayHint": "Kosong: tanggal saldo awal.",
       "notes": "Catatan",
       "close": "Batal",
       "save": "Simpan",

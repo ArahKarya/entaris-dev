@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- API payloads are untyped (same as the legacy drawer) */
 /** Totals block (+ deductions net) for InvoiceDetailDrawer. */
 import { cn } from '@/lib/utils';
-import { formatRupiah } from '@/lib/format';
+import { formatNumber, formatRupiah } from '@/lib/format';
 import type { DeductionsSummary } from '@/lib/invoiceDeductions';
 import i18n from '@/i18n';
 
@@ -45,35 +45,35 @@ export function InvoiceSummary({
             </div>
           )}
           <div className="flex justify-between text-sm">
-            <span className="text-muted-foreground">Subtotal</span>
+            <span className="text-muted-foreground">{i18n.t('sales:invoiceExtras.subtotal')}</span>
             <span className="tabular-nums text-foreground">{formatRupiah(subtotal)}</span>
           </div>
           {taxAmount > 0 && (
             <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">{hasPerItemTax ? 'PPN (per item)' : `PPN ${taxPct}%`}</span>
+              <span className="text-muted-foreground">{hasPerItemTax ? i18n.t('sales:invoiceExtras.taxPerItem') : i18n.t('sales:invoiceExtras.tax', { pct: formatNumber(taxPct) })}</span>
               <span className="tabular-nums text-foreground">{formatRupiah(taxAmount)}</span>
             </div>
           )}
           {pphAmount > 0 && (
             <div className="flex justify-between text-sm">
-              <span className="text-warning-text">PPh (per item)</span>
+              <span className="text-warning-text">{i18n.t('sales:invoiceExtras.withholdingPerItem')}</span>
               <span className="tabular-nums text-warning-text">− {formatRupiah(pphAmount)}</span>
             </div>
           )}
           {potongan > 0 && (
             <div className="flex justify-between text-sm">
-              <span className="text-danger-text">{invoice.labelPotongan || 'Potongan'}</span>
+              <span className="text-danger-text">{invoice.labelPotongan || i18n.t('sales:invoiceExtras.deduction')}</span>
               <span className="tabular-nums text-danger-text">({formatRupiah(potongan)})</span>
             </div>
           )}
           {biayaLain > 0 && (
             <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">{invoice.labelBiaya || 'Biaya Lain'}</span>
+              <span className="text-muted-foreground">{invoice.labelBiaya || i18n.t('sales:invoiceExtras.otherCost')}</span>
               <span className="tabular-nums text-foreground">{formatRupiah(biayaLain)}</span>
             </div>
           )}
           <div className="flex items-baseline justify-between border-t border-border pt-2">
-            <span className="text-sm font-semibold text-foreground">Grand Total</span>
+            <span className="text-sm font-semibold text-foreground">{i18n.t('sales:invoiceExtras.grandTotal')}</span>
             <span
               className={cn(
                 'tabular-nums',
@@ -96,7 +96,7 @@ export function InvoiceSummary({
                 ))}
               </div>
               <div className="-mx-2 flex items-baseline justify-between rounded border-t border-warning/30 bg-warning-subtle px-2 py-1.5 pt-2">
-                <span className="text-sm font-semibold text-warning-text">Net Setelah Potongan</span>
+                <span className="text-sm font-semibold text-warning-text">{i18n.t('sales:invoiceExtras.netAfterDeductions')}</span>
                 <span className="text-lg font-bold tabular-nums text-warning-text">{formatRupiah(netAfterDeductions)}</span>
               </div>
             </>

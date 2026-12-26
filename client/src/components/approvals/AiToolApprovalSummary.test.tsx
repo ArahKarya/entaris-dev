@@ -59,7 +59,7 @@ const SHAPES: Shape[] = [
   {
     tool: 'kas_draft_posting', state: 'rupiah',
     summary: { ...base, judul: 'POSTING draft', total: '700.00', rincian: [{ kode: 'kas_keluar', jumlah: '700.00' }], baris: [{ nama: '6.2 Beban', tanggal: '2606-03-01', arah: 'keluar', jumlah: '700.00' }] },
-    shown: ['Kas keluar', '01 Mar 2606', 'Buka draf buku kas'], en: ['Cash out', 'Open the cash book draft'],
+    shown: ['Kas keluar', '01 Mar 2606', 'Buka draft buku kas'], en: ['Cash out', 'Open the cash book draft'],
   },
   {
     tool: 'payreq_pay', state: 'rupiah',
@@ -138,8 +138,8 @@ describe('AiToolApprovalSummary: what an approver reads', () => {
   });
 
   it('links to the stock count draft that would be posted', () => {
-    show('opn_draft_post', 'rupiah', { ...base, judul: 'Posting draf opname', total: '1000.00', rujukan: [{ jenis: 'Draf opname', nomor: 'DSO-1, versi 2, 3 baris' }], peringatan: [{ code: 'baris_orang_lain', message: 'x' }] });
-    expect(screen.getByRole('link', { name: 'Buka draf opname' })).toHaveAttribute('href', `/stock-opname?tab=drafts&draft=${ID}`);
+    show('opn_draft_post', 'rupiah', { ...base, judul: 'Posting draf opname', total: '1000.00', rujukan: [{ jenis: 'Draft opname', nomor: 'DSO-1, versi 2, 3 baris' }], peringatan: [{ code: 'baris_orang_lain', message: 'x' }] });
+    expect(screen.getByRole('link', { name: 'Buka draft opname' })).toHaveAttribute('href', `/stock-opname?tab=drafts&draft=${ID}`);
     expect(screen.getByText(/diisi atau diubah orang lain/)).toBeInTheDocument();
   });
 });

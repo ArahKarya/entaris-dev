@@ -88,7 +88,7 @@
     "title": "Palet perintah",
     "description": "Cari halaman, data transaksi, atau jalankan aksi. Gunakan panah atas dan bawah, lalu Enter untuk membuka.",
     "label": "Cari halaman, data, atau aksi",
-    "placeholder": "Cari halaman, nomor invoice, kontak…",
+    "placeholder": "Cari halaman, nomor Invoice, kontak…",
     "closeEsc": "Tutup (Esc)",
     "nothingFound": "Tidak ada halaman atau data untuk “{{query}}”.",
     "minChars_one": "Ketik minimal {{count}} huruf untuk mencari data transaksi.",
@@ -261,7 +261,7 @@
       "payment_request_paid": "Pengajuan Pembayaran Dibayar",
       "payment_request_cancelled": "Pengajuan Pembayaran Dibatalkan",
       "payment_request_settlement_due": "Uang Muka Belum Dipertanggungjawabkan",
-      "crm_followup_digest": "Tindak Lanjut Pelanggan",
+      "crm_followup_digest": "Tindak Lanjut Customer",
       "mr_pending": "Permintaan Material",
       "mr_approved": "Permintaan Disetujui",
       "mr_rejected": "Permintaan Ditolak",
@@ -327,11 +327,11 @@
         "failed": "Gagal",
         "interrupted": "Terputus"
       },
-      "undone": "Sudah di-undo",
-      "partlyUndone": "Di-undo sebagian",
+      "undone": "Sudah diurungkan",
+      "partlyUndone": "Diurungkan sebagian",
       "classes": {
         "repair": "Perbaikan",
-        "irreversible": "Tanpa undo",
+        "irreversible": "Tidak bisa diurungkan",
         "review": "Perlu keputusan",
         "closed-year": "Tahun tertutup",
         "period-locked": "Periode terkunci",
@@ -359,8 +359,8 @@
         "planHash": "Hash rencana",
         "approvalHash": "Hash persetujuan",
         "runId": "ID perbaikan",
-        "undoTitle": "Undo",
-        "undoAt": "Waktu undo",
+        "undoTitle": "Pengurungan",
+        "undoAt": "Waktu diurungkan",
         "undoItems": "Perubahan dikembalikan",
         "undoLeft": "Baris yang tetap diperbaiki",
         "rowsTitle": "Rincian perubahan"
@@ -377,9 +377,9 @@
         "parts": {
           "item": "Perubahan",
           "decision": "Keputusan",
-          "undo-item": "Undo"
+          "undo-item": "Pengurungan"
         },
-        "noUndo": "Tidak bisa di-undo"
+        "noUndo": "Tidak bisa diurungkan"
       }
     }
   },
@@ -402,10 +402,10 @@
   "attachmentPreview": {
     "loadFailed": "Lampiran gagal dimuat.",
     "loading": "Memuat lampiran...",
-    "previewFile": "Preview {{name}}",
+    "previewFile": "Pratinjau {{name}}",
     "openFile": "Buka {{name}}",
-    "preview": "Preview",
-    "downloadFile": "Download {{name}}",
+    "preview": "Pratinjau",
+    "downloadFile": "Unduh {{name}}",
     "deleteFile": "Hapus {{name}}",
     "lightboxTitle": "Pratinjau lampiran",
     "lightboxDescription": "Gambar lampiran ukuran penuh. Tekan Esc untuk menutup.",
@@ -438,28 +438,28 @@
   "gaAssetQr": {
     "title": "QR Aset {{code}}",
     "description": "{{name}}. Pindai untuk melihat info aset.",
-    "noQr": "Aset ini belum punya kode QR. Hubungi admin untuk generate ulang.",
+    "noQr": "Aset ini belum punya kode QR. Hubungi admin untuk membuatnya.",
     "qrLabel": "Kode QR aset {{code}}",
-    "copied": "Link disalin.",
+    "copied": "Tautan disalin.",
     "copiedShort": "Tersalin",
     "copyFailed": "Gagal menyalin. Salin manual dari kotak URL.",
     "notReady": "QR belum siap. Coba lagi.",
     "popupBlocked": "Popup diblokir. Izinkan popup untuk mencetak.",
     "scanHint": "Pindai untuk melihat info aset",
     "tipLabel": "Tip:",
-    "tip": "Cetak QR lalu tempel di aset fisik. Scan dengan HP untuk lihat kode, nama, kategori, status & kondisi aset."
+    "tip": "Cetak QR lalu tempel di aset. Pindai dengan HP untuk melihat kode, nama, kategori, status, dan kondisi aset."
   },
   "importModal": {
     "titles": {
-      "parties": "Import Mitra Bisnis",
-      "coa": "Import Bagan Akun",
-      "journals": "Import Jurnal",
-      "inventory": "Import Master Item"
+      "parties": "Impor Mitra Bisnis",
+      "coa": "Impor Bagan Akun",
+      "journals": "Impor Jurnal",
+      "inventory": "Impor Master Item"
     },
     "steps": {
       "upload": "Unggah file",
       "preview": "Pratinjau data",
-      "result": "Hasil import"
+      "result": "Hasil impor"
     },
     "stepOf": "Langkah {{current}} dari {{total}}: {{label}}",
     "processFailed": "Gagal memproses file.",
@@ -469,44 +469,44 @@
     "processing": "Memproses file...",
     "dropzone": "Seret file ke sini, atau klik untuk memilih",
     "formats": "Mendukung format CSV, XLSX, XLS (maks {{size}})",
-    "chooseFile": "Pilih file import",
-    "downloadTemplate": "Download Template Excel",
+    "chooseFile": "Pilih file impor",
+    "downloadTemplate": "Unduh Template Excel",
     "allOrNothing": "Tidak ada jurnal yang diposting sebelum semua baris diperbaiki.",
     "alreadyImported": "{{count}} jurnal sudah pernah diimpor dan dilewati:",
-    "previewSummary": "{{valid}} data valid, {{errors}} error",
-    "errorsCount_one": "Error ({{count}}):",
-    "errorsCount_other": "Error ({{count}}):",
+    "previewSummary": "{{valid}} data valid, {{errors}} kesalahan",
+    "errorsCount_one": "Kesalahan ({{count}}):",
+    "errorsCount_other": "Kesalahan ({{count}}):",
     "rowError": "Baris {{row}}: {{message}}",
-    "moreErrors_one": "...dan {{count}} error lainnya",
-    "moreErrors_other": "...dan {{count}} error lainnya",
-    "previewLabel": "Pratinjau data import",
+    "moreErrors_one": "...dan {{count}} kesalahan lain",
+    "moreErrors_other": "...dan {{count}} kesalahan lain",
+    "previewLabel": "Pratinjau data impor",
     "showingOf": "...menampilkan {{shown}} dari {{total}} data",
-    "done": "Import Selesai",
+    "done": "Impor Selesai",
     "succeeded": "Berhasil",
     "failed": "Gagal",
-    "errorDetail": "Error Detail:",
+    "errorDetail": "Rincian kesalahan:",
     "changeFile": "Ganti File",
     "importing": "Mengimport…",
-    "importCount_one": "Import {{count}} Data",
-    "importCount_other": "Import {{count}} Data",
-    "confirmTitle": "Konfirmasi per akun: centang hanya akun yang saldo awalnya memang diganti atau diposting dengan nilai di berkas (saldo per tanggal cut-over, bukan saldo berjalan).",
+    "importCount_one": "Impor {{count}} Data",
+    "importCount_other": "Impor {{count}} Data",
+    "confirmTitle": "Konfirmasi per akun: centang hanya akun yang saldo awalnya memang diganti atau diposting dengan nilai di berkas (saldo pada tanggal saldo awal, bukan saldo hari ini).",
     "confirmReplaceRow": "{{account}} {{name}}: ganti saldo awal tercatat {{recorded}} menjadi {{amount}}",
     "confirmRunningRow": "{{account}} {{name}}: {{amount}} sama dengan saldo berjalan; tetap posting sebagai saldo awal",
-    "confirmPartyTitle": "Konfirmasi per baris: centang hanya baris yang saldo awalnya memang diganti dengan nilai di berkas (saldo per tanggal cut-over).",
+    "confirmPartyTitle": "Konfirmasi per baris: centang hanya baris yang saldo awalnya memang diganti dengan nilai di berkas (saldo per tanggal saldo awal).",
     "confirmReplacePartyRow": "Baris {{row}} {{name}}: ganti saldo awal tercatat ({{changes}})",
     "throughLock": "Tembus kunci periode",
     "lockReason": "Alasan",
-    "lockReasonHint": "Wajib, minimal 10 karakter; dicatat di audit trail.",
+    "lockReasonHint": "Wajib, minimal 10 karakter; dicatat di jejak audit.",
     "opening": {
       "unchanged": "Saldo awal tidak berubah",
       "post": "Saldo awal baru diposting",
       "replace": "Mengganti saldo awal tercatat {{recorded}}",
       "replaceKinds": "Mengganti saldo awal tercatat ({{changes}})",
-      "kind": { "AR": "Piutang", "AP": "Hutang", "VDEP": "Uang muka Supplier", "CDEP": "Uang muka Customer" },
+      "kind": { "AR": "Piutang", "AP": "Utang", "VDEP": "Uang muka Supplier", "CDEP": "Uang muka Customer" },
       "kept": "Sudah bertransaksi: saldo awal tidak diubah",
       "refused": "Saldo awal ditolak untuk akun ini",
       "runningBalance": "sama dengan saldo berjalan",
-      "dateMismatch": "Tanggal bukan tanggal cut-over {{date}}"
+      "dateMismatch": "Tanggal bukan tanggal saldo awal {{date}}"
     }
   },
   "userForm": {
@@ -543,7 +543,7 @@
     },
     "tierHints": {
       "read": "Agen hanya boleh membaca data.",
-      "standard": "Membaca, membuat draf, dan langkah ringan tanpa pengaruh ke angka (mis. mengajukan Sales Order atau membuat Customer) langsung; tindakan lain (posting, pembayaran, pembatalan) menunggu persetujuan manusia. Di chat grup, langkah ringan juga menunggu.",
+      "standard": "Membaca, membuat draft, dan langkah ringan tanpa pengaruh ke angka (mis. mengajukan Sales Order atau membuat Customer) langsung; tindakan lain (posting, pembayaran, pembatalan) menunggu persetujuan manusia. Di chat grup, langkah ringan juga menunggu.",
       "direct": "Tindakan tulis/kritis dijalankan langsung atas nama pengguna ini, tanpa persetujuan terpisah. Tetap tunduk pada hak akses perannya."
     }
   },
@@ -569,7 +569,7 @@
       },
       "company": {
         "title": "Profil perusahaan",
-        "description": "Data ini tampil di kop invoice, surat jalan, dan laporan."
+        "description": "Data ini tampil di kop Invoice, surat jalan, dan laporan."
       },
       "fiscal": {
         "title": "Tahun buku",
@@ -593,7 +593,7 @@
       "done": "Mulai gunakan Entaris"
     },
     "welcome": {
-      "taskCompany": "Profil perusahaan untuk kop invoice dan dokumen",
+      "taskCompany": "Profil perusahaan untuk kop Invoice dan dokumen",
       "taskFiscal": "Tahun buku yang aktif",
       "taskPassword": "Kata sandi akun admin",
       "intro": "Sebelum tim mulai mencatat transaksi, siapkan beberapa hal dasar ini. Semua bisa diubah lagi nanti di Pengaturan, dan langkah yang dilewati tetap muncul sebagai daftar di Dasbor."
@@ -602,7 +602,7 @@
       "name": "Nama perusahaan",
       "nameHint": "Nama resmi, mis. PT Maju Bersama.",
       "address": "Alamat",
-      "addressHint": "Dicetak di kop invoice dan surat jalan.",
+      "addressHint": "Dicetak di kop Invoice dan surat jalan.",
       "phone": "Telepon",
       "email": "Email",
       "taxId": "NPWP",
@@ -648,7 +648,7 @@
       "items": {
         "profile": {
           "label": "Lengkapi profil perusahaan",
-          "hint": "Nama dan alamat tampil di invoice dan dokumen.",
+          "hint": "Nama dan alamat tampil di Invoice dan dokumen.",
           "where": "Pengaturan › Profil Perusahaan"
         },
         "logo": {
@@ -658,7 +658,7 @@
         },
         "taxId": {
           "label": "Isi NPWP perusahaan",
-          "hint": "Dibutuhkan untuk invoice dan laporan pajak.",
+          "hint": "Dibutuhkan untuk Invoice dan laporan pajak.",
           "where": "Pengaturan › Profil Perusahaan"
         },
         "fiscalYear": {

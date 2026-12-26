@@ -11,7 +11,7 @@ import { Link } from 'react-router-dom';
 import { Textarea } from '@/components/ui/textarea';
 import { useTranslation } from 'react-i18next';
 import { formatRupiah } from '../../lib/formatters';
-import { LOCALE } from '@/lib/format';
+import { LOCALE, formatDate } from '@/lib/format';
 import type { correctionLink } from '../../lib/notificationNav';
 import { cn } from '../../lib/utils';
 import { Button } from '@/components/ui/button';
@@ -167,7 +167,7 @@ function DetailContent({
         {!isEdit && !isAi && <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
           {p.date && (
             <div>
-              <span className="text-muted-foreground">{t('detail.fields.date')}</span> <span className="text-foreground">{p.date}</span>
+              <span className="text-muted-foreground">{t('detail.fields.date')}</span> <span className="text-foreground">{formatDate(p.date)}</span>
             </div>
           )}
           {!isProd && p.partyId && (
@@ -177,7 +177,7 @@ function DetailContent({
           )}
           {!isProd && p.dueDate && (
             <div>
-              <span className="text-muted-foreground">{t('detail.fields.dueDate')}</span> <span className="text-foreground">{p.dueDate}</span>
+              <span className="text-muted-foreground">{t('detail.fields.dueDate')}</span> <span className="text-foreground">{formatDate(p.dueDate)}</span>
             </div>
           )}
           {!isProd && p.terms && (

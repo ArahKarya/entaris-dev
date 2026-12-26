@@ -1,6 +1,6 @@
 {
   "batchSelect": {
-    "loadFailed": "Batches could not be loaded. If you go on, the system uses WAC.",
+    "loadFailed": "Batches could not be loaded. If you go on, the system uses the average cost.",
     "loading": "Loading batches…",
     "none": "No batches available for this item in the selected warehouse. Its cost uses the average cost.",
     "option": "{{date}} · {{qty}} {{unit}} available (Rp {{cost}} per {{unit}}) · {{ref}}",

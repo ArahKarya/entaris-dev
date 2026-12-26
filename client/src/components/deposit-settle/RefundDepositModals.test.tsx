@@ -138,7 +138,7 @@ describe('Refund deposit modals: chosen invoices', () => {
   it('sends no allocations for the automatic offset', async () => {
     signIn({ paymentEdit: true, caps: [] });
     renderModal('vendor');
-    const offsetInput = await screen.findByLabelText(/offset ke hutang/i);
+    const offsetInput = await screen.findByLabelText(/potong utang/i);
     fireEvent.change(offsetInput, { target: { value: '1000000' } });
     submit();
 

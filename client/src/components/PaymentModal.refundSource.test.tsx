@@ -77,7 +77,7 @@ describe('PaymentModal refund source', () => {
     await waitFor(() => expect(get).toHaveBeenCalledWith('/parties/c1/open-invoices', expect.anything()));
     expect(screen.getByLabelText('Jumlah refund (Rp)')).toBeInTheDocument();
     expect(await screen.findByText('Pilih sumber refund.')).toBeInTheDocument();
-    expect(screen.queryByText(/Tidak ada hutang/)).toBeNull();
+    expect(screen.queryByText(/Tidak ada utang/)).toBeNull();
   });
 
   it('forgets the source when the party changes, and says when a party has none', async () => {

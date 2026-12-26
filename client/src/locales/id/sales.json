@@ -10,18 +10,18 @@
   "invoiceDetailDrawer": {
     "toast": {
       "cancelled": "Invoice dibatalkan.",
-      "cancelFailed": "Gagal membatalkan invoice.",
+      "cancelFailed": "Gagal membatalkan Invoice.",
       "depositAppCancelled": "Alokasi uang muka dibatalkan.",
       "depositAppCancelFailed": "Gagal membatalkan alokasi uang muka.",
       "updated": "Invoice diperbarui.",
-      "updateFailed": "Gagal memperbarui invoice.",
+      "updateFailed": "Gagal memperbarui Invoice.",
       "sentForApproval": "Perubahan dikirim untuk persetujuan.",
-      "priceRevised": "Harga invoice direvisi. Jurnal selisih sudah diposting.",
-      "reviseFailed": "Gagal merevisi harga invoice.",
+      "priceRevised": "Harga Invoice direvisi. Jurnal selisih sudah diposting.",
+      "reviseFailed": "Gagal merevisi harga Invoice.",
       "noPriceChanged": "Tidak ada harga atau syarat baris yang diubah.",
       "reasonTooShort": "Alasan revisi minimal 10 karakter.",
       "attachmentUploaded": "Lampiran diunggah.",
-      "attachmentUploadFailed": "Gagal upload lampiran.",
+      "attachmentUploadFailed": "Gagal mengunggah lampiran.",
       "attachmentDeleted": "Lampiran dihapus.",
       "attachmentDeleteFailed": "Gagal hapus lampiran.",
       "mergedReady": "PDF + lampiran siap diunduh.",
@@ -35,8 +35,8 @@
     "loading": "Memuat…",
     "salesInvoice": "Invoice Penjualan",
     "purchaseInvoice": "Invoice Pembelian",
-    "pendingRevise": "Revisi harga invoice",
-    "loadingInvoice": "Memuat invoice…",
+    "pendingRevise": "Revisi harga Invoice",
+    "loadingInvoice": "Memuat Invoice…",
     "notFound": "Invoice tidak ditemukan.",
     "depositBalance": {
       "customer": "Saldo Uang Muka Customer",
@@ -49,37 +49,37 @@
     "useDeposit": "Gunakan Uang Muka",
     "zeroBalance": "(saldo 0)",
     "notes": "Catatan",
-    "notesAria": "Catatan invoice",
-    "notesPlaceholder": "Catatan invoice...",
+    "notesAria": "Catatan Invoice",
+    "notesPlaceholder": "Catatan Invoice...",
     "cancel": "Batal",
     "saving": "Menyimpan…",
     "save": "Simpan",
     "noNotes": "Tidak ada catatan",
-    "cancelInvoiceTitle": "Batalkan invoice",
+    "cancelInvoiceTitle": "Batalkan Invoice",
     "cancelInvoice": "Batalkan Invoice",
-    "editTitle": "Edit catatan & jatuh tempo",
-    "edit": "Edit",
-    "editFullTitle": "Batalkan dan buat ulang invoice ini",
-    "editFull": "Edit Lengkap",
+    "editTitle": "Ubah catatan & jatuh tempo",
+    "edit": "Ubah",
+    "editFullTitle": "Batalkan dan buat ulang Invoice ini",
+    "editFull": "Ubah Lengkap",
     "awaitingApproval": "Menunggu persetujuan",
-    "revisePriceTitle": "Revisi harga dari supplier (selisih diposting otomatis)",
+    "revisePriceTitle": "Revisi harga dari Supplier (selisih diposting otomatis)",
     "revisePrice": "Revisi Harga",
-    "mergedPdfTitle_one": "Unduh PDF invoice + {{count}} lampiran ({{invoiceCount}} invoice, {{paymentCount}} pembayaran) dalam 1 file",
-    "mergedPdfTitle_other": "Unduh PDF invoice + {{count}} lampiran ({{invoiceCount}} invoice, {{paymentCount}} pembayaran) dalam 1 file",
+    "mergedPdfTitle_one": "Unduh PDF Invoice + {{count}} lampiran ({{invoiceCount}} Invoice, {{paymentCount}} pembayaran) dalam 1 file",
+    "mergedPdfTitle_other": "Unduh PDF Invoice + {{count}} lampiran ({{invoiceCount}} Invoice, {{paymentCount}} pembayaran) dalam 1 file",
     "downloadPdfPlus": "Unduh PDF +{{count}}",
     "downloadPdf": "Unduh PDF",
     "confirmCancel": {
-      "title": "Batalkan Invoice",
-      "description": "Yakin ingin membatalkan invoice ini? Semua jurnal, stok, dan saldo terkait akan dibalik. Invoice yang sudah ada pembayaran atau alokasi uang muka harus dibatalkan terlebih dahulu.",
-      "confirm": "Batalkan Invoice"
+      "title": "Batalkan Invoice {{number}}?",
+      "description": "Invoice {{number}} senilai {{amount}} akan dibatalkan. Jurnal, stok, dan saldo yang terkait ikut dikembalikan. Bila sudah ada pembayaran atau uang muka yang dipakai untuk Invoice ini, batalkan pembayaran atau alokasi itu lebih dulu.",
+      "confirm": "Ya, batalkan Invoice"
     },
     "confirmCancelDeposit": {
       "title": "Batalkan Alokasi Uang Muka",
-      "description": "Yakin ingin membatalkan alokasi uang muka ini? Saldo deposit akan dikembalikan dan outstanding invoice akan bertambah kembali.",
+      "description": "Yakin ingin membatalkan alokasi uang muka ini? Saldo uang muka akan dikembalikan dan sisa tagihan Invoice akan bertambah kembali.",
       "confirm": "Batalkan Alokasi"
     },
     "forceCancel": {
-      "title": "Paksa pembatalan invoice?",
+      "title": "Paksa pembatalan Invoice?",
       "description": "{{message}} Untuk memaksa pembatalan (stok bisa jadi minus), isi alasan (min 10 karakter).",
       "confirm": "Paksa Batalkan",
       "reasonLabel": "Alasan pembatalan paksa",
@@ -94,8 +94,8 @@
   "invoiceDOPicker": {
     "fromDO": "Dari Surat Jalan",
     "fromDOHint": "(Surat Jalan sudah dikirim sebelumnya)",
-    "empty": "Tidak ada surat jalan terbuka untuk customer ini.",
-    "wholeHint": "Surat Jalan ditagih utuh: semua barisnya masuk ke invoice ini. Untuk menagih sebagian, ubah Surat Jalan dulu.",
+    "empty": "Tidak ada surat jalan terbuka untuk Customer ini.",
+    "wholeHint": "Surat Jalan ditagih utuh: semua barisnya masuk ke Invoice ini. Untuk menagih sebagian, ubah Surat Jalan dulu.",
     "selectAria": "Pilih surat jalan {{number}}",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} item",
@@ -122,7 +122,7 @@
     "manualProductAria": "Nama barang manual baris {{n}}",
     "manualProductPlaceholder": "Atau ketik nama barang manual...",
     "warehouseAria": "Gudang sumber baris {{n}}",
-    "batchLabel": "Batch (opsional, default WAC)",
+    "batchLabel": "Batch (opsional, bawaan HPP rata-rata)",
     "batchAria": "Batch baris {{n}}",
     "serviceAria": "Layanan baris {{n}}",
     "servicePlaceholder": "Pilih Layanan",
@@ -174,7 +174,7 @@
   },
   "invoiceRevisePriceDialog": {
     "title": "Revisi Harga Invoice",
-    "explainer": "Selisih harga diposting otomatis: porsi barang yang <strong>masih di stok</strong> menyesuaikan nilai Persediaan + harga rata-rata; porsi yang <strong>sudah keluar</strong> (produksi/jual) masuk akun <strong>Selisih Harga Pembelian</strong> (dipetakan di Akun Sistem). Hutang ke supplier ikut disesuaikan.",
+    "explainer": "Selisih harga diposting otomatis: porsi barang yang <strong>masih di stok</strong> menyesuaikan nilai Persediaan + harga rata-rata; porsi yang <strong>sudah keluar</strong> (produksi/jual) masuk akun <strong>Selisih Harga Pembelian</strong> (dipetakan di Akun Sistem). Utang ke Supplier ikut disesuaikan.",
     "fields": {
       "rate": "Harga",
       "discount": "Diskon %",
@@ -197,8 +197,8 @@
     "title": "Pratinjau dari server",
     "loading": "Menghitung…",
     "refused": "Revisi ini akan ditolak",
-    "note": "Dihitung server dengan stok dan sisa hutang saat ini; belum ada yang disimpan.",
-    "creditNote": "Penurunan melebihi sisa hutang: {{amount}} menjadi kredit Supplier di Uang Muka Pembelian, bisa dipakai di Invoice lain atau di-refund.",
+    "note": "Dihitung server dengan stok dan sisa utang saat ini; belum ada yang disimpan.",
+    "creditNote": "Penurunan melebihi sisa utang: {{amount}} menjadi kredit Supplier di Uang Muka Pembelian, bisa dipakai di Invoice lain atau di-refund.",
     "rows": {
       "totalDelta": "Selisih Invoice",
       "toStock": "Ke Persediaan (barang masih di stok)",
@@ -206,7 +206,7 @@
       "toLineAccounts": "Ke akun baris jasa",
       "toCredit": "Menjadi kredit Supplier (Uang Muka)",
       "grandTotal": "Total Invoice baru",
-      "outstanding": "Sisa hutang baru"
+      "outstanding": "Sisa utang baru"
     }
   },
   "invoiceRevisionHistory": {
@@ -219,27 +219,27 @@
     "defaultDeductionLabel": "Potongan",
     "defaultExtraChargeLabel": "Biaya Lain",
     "errors": {
-      "saveFailed": "Gagal menyimpan invoice.",
+      "saveFailed": "Gagal menyimpan Invoice.",
       "unsupportedType": "{{name}}: tipe file tidak didukung (JPG/PNG/WebP/PDF).",
       "tooLarge": "{{name}}: ukuran melebihi 5 MB."
     },
     "title": "Invoice Penjualan Baru",
     "description": "Draft • belum disimpan",
     "billTo": "Tagihkan Kepada",
-    "customerPlaceholder": "Pilih / cari customer",
-    "customerAria": "Pilih customer",
-    "wapuNotice": "Customer ini Wajib Pungut. PPN dipungut sendiri oleh customer ke kas negara. Semua baris item akan otomatis PPN 0%.",
+    "customerPlaceholder": "Pilih / cari Customer",
+    "customerAria": "Pilih Customer",
+    "wapuNotice": "Customer ini Wajib Pungut. PPN dipungut sendiri oleh Customer ke kas negara. Semua baris item akan otomatis PPN 0%.",
     "invoiceDate": "Tanggal Invoice",
     "dueDate": "Jatuh Tempo",
     "paymentTerms": "Termin Pembayaran",
     "customerRefNo": "No. Referensi PO / Penawaran (opsional)",
-    "customerRefNoHint": "Akan dicetak di invoice sebagai referensi pembeli. PPN & PPh diatur per baris item.",
+    "customerRefNoHint": "Akan dicetak di Invoice sebagai referensi pembeli. PPN & PPh diatur per baris item.",
     "customerRefNoPlaceholder": "mis. PO-2026-001 atau QO-202604-0012",
-    "fromDONotice": "Item ditarik dari Surat Jalan terpilih. Stok tidak akan dikurangi lagi saat invoice dikirim. HPP diambil dari pergerakan stok Surat Jalan. Surat Jalan ditagih utuh: qty dan barangnya tetap, dan barisnya hanya bisa dilepas bersama dengan menghapus centang Surat Jalan di atas.",
+    "fromDONotice": "Item ditarik dari Surat Jalan terpilih. Stok tidak akan dikurangi lagi saat Invoice dikirim. HPP diambil dari mutasi stok Surat Jalan. Surat Jalan ditagih utuh: qty dan barangnya tetap, dan barisnya hanya bisa dilepas bersama dengan menghapus centang Surat Jalan di atas.",
     "noteAfterInvoice": "Tanggal Invoice sebelum tanggal Surat Jalan {{numbers}}. Ubah tanggal Invoice menjadi sama dengan atau sesudah tanggal Surat Jalan.",
     "itemsTitle": "Daftar Barang / Jasa",
     "addRow": "Tambah Baris",
-    "itemsTableLabel": "Daftar barang dan jasa invoice",
+    "itemsTableLabel": "Daftar barang dan jasa Invoice",
     "columns": {
       "itemName": "Nama Barang / Jasa",
       "qty": "Qty",
@@ -265,9 +265,9 @@
     "extraChargeValueAria": "Nilai biaya lain",
     "total": "Total",
     "orphan": {
-      "title": "Item inventori harus via Surat Jalan",
-      "body": "Sejak 20 Mei 2026, stok keluar wajib lewat Surat Jalan (DO). Invoice = tagihan saja. Berikut item yg masih direct-sale di invoice ini:",
-      "notLinked": ": belum link ke Surat Jalan",
+      "title": "Item persediaan harus via Surat Jalan",
+      "body": "Sejak 20 Mei 2026, stok keluar wajib lewat Surat Jalan. Invoice hanya tagihan. Barang berikut masih dijual langsung di Invoice ini:",
+      "notLinked": ": belum tertaut ke Surat Jalan",
       "solution": "<strong>Solusi:</strong> buat <b>Surat Jalan</b> dulu di menu Penjualan → Surat Jalan, lalu kembali ke sini dan pilih dari daftar <b>Pending Surat Jalan</b> di atas. Atau hapus baris item inventory di sini dan ganti dengan service / akun bebas."
     },
     "attachments": {
@@ -279,9 +279,9 @@
     "cancel": "Batal",
     "footer": {
       "total": "Total: {{amount}}",
-      "orphan": "Item inventori harus via Surat Jalan. Lihat peringatan di atas.",
+      "orphan": "Item persediaan harus via Surat Jalan. Lihat peringatan di atas.",
       "noteAfterInvoice": "Tanggal Invoice sebelum tanggal Surat Jalan. Lihat peringatan di atas.",
-      "incomplete": "Lengkapi customer dan minimal 1 item untuk melanjutkan"
+      "incomplete": "Lengkapi Customer dan minimal 1 item untuk melanjutkan"
     },
     "saving": "Menyimpan…",
     "save": "Simpan Invoice",
@@ -290,8 +290,8 @@
   },
   "salesInvoicesPage": {
     "export": {
-      "fileName": "invoice-penjualan-{{stamp}}",
-      "failed": "Gagal mengekspor invoice. Coba lagi."
+      "fileName": "Invoice-penjualan-{{stamp}}",
+      "failed": "Gagal mengekspor Invoice. Coba lagi."
     },
     "columns": {
       "number": "Nomor",
@@ -313,32 +313,32 @@
       "createReturn": "Buat retur"
     },
     "title": "Invoice Penjualan",
-    "description": "Kelola invoice penjualan dan piutang customer.",
+    "description": "Kelola Invoice penjualan dan piutang Customer.",
     "exportExcel": "Ekspor Excel",
     "return": "Retur",
     "create": "Buat Invoice",
     "kpi": {
-      "sectionLabel": "Ringkasan invoice sesuai filter",
+      "sectionLabel": "Ringkasan Invoice sesuai filter",
       "count": "Jumlah Invoice",
       "countHint": "Nilai {{amount}}",
       "receivables": "Total Piutang",
       "paid": "Lunas",
-      "paidHint": "invoice dibayar penuh",
+      "paidHint": "Invoice dibayar penuh",
       "overdue": "Lewat Jatuh Tempo",
       "overdueHint": "Sisa {{amount}}"
     },
     "search": {
-      "label": "Cari invoice",
-      "placeholder": "Cari nomor invoice atau customer"
+      "label": "Cari Invoice",
+      "placeholder": "Cari nomor Invoice atau Customer"
     },
     "table": {
-      "label": "Daftar invoice penjualan",
-      "itemLabel": "invoice"
+      "label": "Daftar Invoice penjualan",
+      "itemLabel": "Invoice"
     },
     "empty": {
-      "title": "Belum ada invoice penjualan",
+      "title": "Belum ada Invoice penjualan",
       "description": "Invoice yang Anda buat akan muncul di sini.",
-      "action": "Buat invoice pertama"
+      "action": "Buat Invoice pertama"
     }
   },
   "deliveryOrderDetailDrawer": {
@@ -359,11 +359,11 @@
       "customerPo": "No. PO Customer",
       "soNumber": "No. Sales Order (SO)",
       "vehicle": "No. Mobil",
-      "driver": "Supir",
+      "driver": "Sopir",
       "recipient": "Penerima",
       "createdBy": "Dibuat oleh"
     },
-    "invoicedVia": "Sudah ditagihkan via invoice",
+    "invoicedVia": "Sudah ditagihkan via Invoice",
     "viewInvoice": "Lihat Invoice",
     "items": {
       "title_one": "Daftar Barang ({{count}} item)",
@@ -381,22 +381,22 @@
     "noNotes": "Tidak ada catatan",
     "attachments": "Lampiran (Bukti Timbang / Foto)",
     "cancelledNotice": "Surat jalan ini sudah dibatalkan. Stok telah dikembalikan ke gudang. Dokumen disimpan untuk jejak audit.",
-    "cancelTitle": "Hanya Admin yang bisa membatalkan surat jalan",
+    "cancelTitle": "Hanya peran dengan izin membatalkan dokumen yang bisa membatalkan Surat Jalan",
     "cancel": "Batalkan",
     "generating": "Membuat…",
     "printPdf": "Cetak PDF",
-    "editTitle": "Edit surat jalan (nomor & tanggal dipertahankan)",
-    "edit": "Edit",
+    "editTitle": "Ubah surat jalan (nomor & tanggal dipertahankan)",
+    "edit": "Ubah",
     "createInvoice": "Buat Invoice",
     "confirmCancel": {
       "title": "Batalkan Surat Jalan",
-      "description": "Batalkan surat jalan {{number}}? Stok akan dikembalikan ke gudang asal. Tindakan ini tercatat di audit trail.",
+      "description": "Batalkan surat jalan {{number}}? Stok akan dikembalikan ke gudang asal. Tindakan ini tercatat di jejak audit.",
       "confirm": "Ya, Batalkan"
     }
   },
   "deliveryOrderFromInvoiceModal": {
     "toast": {
-      "created": "Surat Jalan dibuat dan terhubung dengan invoice."
+      "created": "Surat Jalan dibuat dan terhubung dengan Invoice."
     },
     "errors": {
       "create": "Gagal membuat surat jalan."
@@ -406,25 +406,25 @@
       "noLines": "Invoice ini tidak punya baris barang fisik untuk dikirim."
     },
     "title": "Buat Surat Jalan",
-    "description": "Untuk invoice <mono>{{number}}</mono> ({{customer}})",
-    "stockNotice": "Stok sudah dikurangi sejak invoice di-submit. Surat Jalan ini hanya untuk dokumen pengiriman fisik & cetakan supir, tidak menyentuh stok lagi.",
+    "description": "Untuk Invoice <mono>{{number}}</mono> ({{customer}})",
+    "stockNotice": "Stok sudah dikurangi sejak Invoice diposting. Surat Jalan ini hanya untuk pengiriman dan cetakan sopir, tidak mengubah stok lagi.",
     "fields": {
       "date": "Tanggal Pengiriman",
       "vehicle": "No. Mobil",
       "vehiclePlaceholder": "Mis. B 1234 ABC",
-      "driver": "Nama Supir",
-      "driverPlaceholder": "Nama supir",
+      "driver": "Nama Sopir",
+      "driverPlaceholder": "Nama sopir",
       "recipient": "Penerima",
       "recipientPlaceholder": "Nama penerima",
       "notes": "Catatan",
       "notesPlaceholder": "Catatan pengiriman (opsional)"
     },
     "items": {
-      "title_one": "Barang dari invoice ({{count}} item)",
-      "title_other": "Barang dari invoice ({{count}} item)",
+      "title_one": "Barang dari Invoice ({{count}} item)",
+      "title_other": "Barang dari Invoice ({{count}} item)",
       "skipped_one": "({{count}} baris jasa diabaikan)",
       "skipped_other": "({{count}} baris jasa diabaikan)",
-      "tableLabel": "Barang dari invoice"
+      "tableLabel": "Barang dari Invoice"
     },
     "columns": {
       "itemName": "Nama Barang",
@@ -435,7 +435,7 @@
     "creating": "Membuat…"
   },
   "deliveryOrderModal": {
-    "titleEdit": "Edit {{number}}",
+    "titleEdit": "Ubah {{number}}",
     "titleCreate": "Buat Surat Jalan",
     "description": "Dokumen pengiriman fisik • stok keluar saat disimpan",
     "cancel": "Batal",
@@ -453,10 +453,10 @@
       "save": "Gagal menyimpan surat jalan."
     },
     "validation": {
-      "customer": "Pilih customer.",
+      "customer": "Pilih Customer.",
       "minItem": "Tambahkan minimal satu item dengan qty > 0.",
       "warehouse": "Pilih gudang sumber untuk setiap baris barang dari stok.",
-      "reasonMin": "Alasan bypass stok minus wajib diisi (minimal 10 karakter).",
+      "reasonMin": "Alasan stok minus wajib diisi (minimal 10 karakter).",
       "noSoLines": "Tidak ada baris yang ditarik dari SO.",
       "notFromSo": "Baris {{rows}} tidak berasal dari Sales Order ini, jadi tidak ikut tersimpan. Hapus barisnya, atau buat Surat Jalan terpisah tanpa SO."
     },
@@ -471,8 +471,8 @@
       "date": "Tanggal",
       "vehicle": "No. Mobil",
       "vehiclePlaceholder": "mis. B 1234 ABC",
-      "driver": "Supir",
-      "driverPlaceholder": "Nama supir",
+      "driver": "Sopir",
+      "driverPlaceholder": "Nama sopir",
       "recipient": "Penerima (opsional)",
       "recipientPlaceholder": "Nama penerima di lokasi tujuan",
       "notes": "Catatan",
@@ -520,19 +520,19 @@
       "title": "Stok tidak mencukupi untuk:",
       "line": "tersedia {{available}} {{unit}}, dibutuhkan {{needed}} {{unit}}",
       "short": "(kurang {{qty}})",
-      "adminOverride": "Admin override:",
+      "adminOverride": "Izin Admin:",
       "adminOverrideText": "izinkan stok minus (produksi/penerimaan akan menyusul). Audit log akan dicatat.",
       "requestApproval": "Ajukan persetujuan stok minus:",
       "requestApprovalText": "tetap buat Surat Jalan (mis. barang dikirim sambil produksi berjalan). Surat Jalan akan dibuat setelah",
       "managerApproved": "disetujui manajer",
-      "reasonBypass": "Alasan bypass stok minus",
+      "reasonBypass": "Alasan stok minus",
       "reasonRequest": "Alasan pengajuan stok minus",
-      "reasonBypassPlaceholder": "Alasan bypass (min 10 karakter): contoh 'Produksi 50 ton sedang berjalan, akan diinput sore ini'",
+      "reasonBypassPlaceholder": "Alasan (min 10 karakter): contoh 'Produksi 50 ton sedang berjalan, akan diinput sore ini'",
       "reasonPlaceholder": "Alasan (min 10 karakter): contoh 'Produksi 50 ton sedang berjalan, akan diinput sore ini'"
     },
     "footer": {
       "ready": "Siap disimpan. Stok akan dikeluarkan dari gudang.",
-      "needCustomer": "Pilih customer dan tambahkan minimal 1 item.",
+      "needCustomer": "Pilih Customer dan tambahkan minimal 1 item.",
       "needItem": "Lengkapi minimal 1 item dengan qty > 0.",
       "shortage": "Stok tidak cukup. Lihat rincian kekurangan di atas."
     }
@@ -552,21 +552,21 @@
     "rowActions": {
       "label": "Aksi untuk {{number}}",
       "view": "Lihat detail",
-      "createInvoice": "Buat invoice"
+      "createInvoice": "Buat Invoice"
     },
     "searchLabel": "Cari surat jalan",
-    "searchPlaceholder": "Cari nomor DO, SO, PO, customer, no. mobil",
+    "searchPlaceholder": "Cari nomor Surat Jalan, SO, PO, Customer, no. mobil",
     "tableLabel": "Daftar surat jalan resmi",
     "itemLabel": "surat jalan",
     "empty": {
       "title": "Belum ada surat jalan",
-      "description": "Surat jalan resmi memotong stok saat dibuat; invoice menyusul.",
+      "description": "Surat jalan resmi memotong stok saat dibuat; Invoice menyusul.",
       "action": "Buat surat jalan pertama"
     }
   },
   "deliveryOrdersPage": {
     "title": "Surat Jalan",
-    "descriptionOfficial": "Dokumen pengiriman fisik ke customer. Stok keluar di sini, invoice menyusul.",
+    "descriptionOfficial": "Dokumen pengiriman fisik ke Customer. Stok keluar di sini, Invoice menyusul.",
     "descriptionSjs": "Surat jalan sementara untuk barang yang dikirim sebelum produksi diinput.",
     "createOfficial": "Buat Surat Jalan",
     "createSjsShort": "Buat SJS",
@@ -601,7 +601,7 @@
     "fields": {
       "date": "Tanggal",
       "vehicle": "No. Mobil",
-      "driver": "Supir",
+      "driver": "Sopir",
       "recipient": "Penerima",
       "salesOrder": "Sales Order"
     },
@@ -617,7 +617,7 @@
     "notesLabel": "Catatan:",
     "cancel": "Batalkan",
     "edit": "Ubah",
-    "linkToDo": "Tautkan ke DO",
+    "linkToDo": "Tautkan ke Surat Jalan",
     "generating": "Membuat...",
     "printPdf": "Cetak PDF",
     "linkDialog": {
@@ -625,7 +625,7 @@
       "description": "Pilih surat jalan resmi milik <b>{{customer}}</b> yang sudah dibuat. Hanya mengubah status SJS, tidak menyentuh stok atau jurnal.",
       "field": "Surat jalan resmi",
       "placeholder": "pilih surat jalan resmi",
-      "empty": "Belum ada surat jalan resmi aktif untuk customer ini.",
+      "empty": "Belum ada surat jalan resmi aktif untuk Customer ini.",
       "cancel": "Batal",
       "linking": "Menautkan…",
       "submit": "Tautkan"
@@ -654,13 +654,13 @@
     "fields": {
       "date": "Tanggal",
       "customer": "Customer",
-      "customerPlaceholder": "Pilih customer",
+      "customerPlaceholder": "Pilih Customer",
       "salesOrder": "Sales Order (opsional)",
       "noSalesOrder": "Tanpa sales order",
-      "customerFirst": "Pilih customer dulu",
-      "salesOrderHint": "Tautkan pengiriman sementara ini ke sales order customer.",
+      "customerFirst": "Pilih Customer dulu",
+      "salesOrderHint": "Tautkan pengiriman sementara ini ke sales order Customer.",
       "vehicle": "No. Mobil",
-      "driver": "Supir",
+      "driver": "Sopir",
       "recipient": "Penerima",
       "notes": "Catatan"
     },
@@ -691,7 +691,7 @@
       "vehicle": "No. Mobil",
       "items": "Barang",
       "status": "Status",
-      "officialDo": "DO Resmi",
+      "officialDo": "Surat Jalan Resmi",
       "actions": "Aksi"
     },
     "ageDays_one": "{{days}} hari",
@@ -703,7 +703,7 @@
     },
     "intro": "Barang dikirim sebelum produksi diinput. <b>Tidak memotong stok, tanpa jurnal, tidak bisa diinvoice.</b> Tautkan ke surat jalan resmi setelah produksi selesai.",
     "searchLabel": "Cari surat jalan sementara",
-    "searchPlaceholder": "Cari nomor, customer, no. mobil",
+    "searchPlaceholder": "Cari nomor, Customer, no. mobil",
     "tableLabel": "Daftar surat jalan sementara",
     "itemLabel": "surat jalan sementara",
     "empty": {
@@ -721,7 +721,7 @@
   },
   "salesOrdersPage": {
     "title": "Sales Order",
-    "description": "Komitmen jual sebelum Surat Jalan dan Invoice, cocok untuk skema “invoice dulu, kirim barang nanti”.",
+    "description": "Komitmen jual sebelum Surat Jalan dan Invoice, cocok untuk skema “Invoice dulu, kirim barang nanti”.",
     "create": "Buat Pesanan",
     "summaryLabel": "Ringkasan pesanan sesuai filter",
     "stats": {
@@ -735,7 +735,7 @@
       "fullyDeliveredHint": "semua barang terkirim"
     },
     "searchLabel": "Cari pesanan",
-    "searchPlaceholder": "Cari nomor SO, customer, atau ref",
+    "searchPlaceholder": "Cari nomor SO, Customer, atau ref",
     "tableLabel": "Daftar sales order",
     "itemLabel": "pesanan",
     "empty": {
@@ -765,15 +765,15 @@
   },
   "salesReturnsPage": {
     "title": "Retur Penjualan",
-    "description": "Kembalikan barang/nilai dari invoice penjualan (nota kredit).",
+    "description": "Kembalikan barang/nilai dari Invoice penjualan (nota kredit).",
     "create": "Retur Baru",
     "searchLabel": "Cari retur",
-    "searchPlaceholder": "Cari no. retur, invoice, customer",
+    "searchPlaceholder": "Cari no. retur, Invoice, Customer",
     "tableLabel": "Daftar retur penjualan",
     "itemLabel": "retur",
     "empty": {
       "title": "Belum ada retur penjualan",
-      "description": "Retur yang dibuat dari invoice penjualan akan muncul di sini.",
+      "description": "Retur yang dibuat dari Invoice penjualan akan muncul di sini.",
       "action": "Buat retur pertama"
     },
     "columns": {
@@ -810,19 +810,19 @@
   },
   "salesReturnModal": {
     "title": "Retur Penjualan Baru",
-    "description": "Pilih invoice, lalu isi qty barang yang dikembalikan.",
+    "description": "Pilih Invoice, lalu isi qty barang yang dikembalikan.",
     "fields": {
       "invoice": "Invoice Penjualan",
-      "invoicePlaceholder": "Pilih invoice",
+      "invoicePlaceholder": "Pilih Invoice",
       "date": "Tanggal Retur",
       "reason": "Alasan Retur (opsional)",
       "reasonPlaceholder": "mis. barang rusak saat pengiriman, salah kirim, dll.",
       "invoiceNone": "Belum ada Invoice yang bisa diretur."
     },
-    "outstanding": "Outstanding invoice:",
+    "outstanding": "Sisa tagihan Invoice:",
     "total": "Total:",
     "table": {
-      "label": "Baris invoice yang dapat diretur",
+      "label": "Baris Invoice yang dapat diretur",
       "item": "Item",
       "sold": "Terjual",
       "remaining": "Sisa bisa retur",
@@ -836,7 +836,7 @@
     },
     "loading": "Memuat…",
     "summary": {
-      "qtyOnly": "Retur qty-only (nilai Rp0): hanya mengembalikan stok fisik, tidak mengubah piutang/kredit customer."
+      "qtyOnly": "Retur qty-only (nilai Rp0): hanya mengembalikan stok fisik, tidak mengubah piutang/kredit Customer."
     },
     "preview": {
       "title": "Nilai retur dari server",
@@ -868,14 +868,14 @@
   },
   "salesOrderModal": {
     "titleCreate": "Buat Sales Order",
-    "titleEdit": "Edit Sales Order",
-    "description": "Komitmen jual ke customer (Draft → Submitted)",
+    "titleEdit": "Ubah Sales Order",
+    "description": "Pesanan Customer yang akan dikirim dan ditagih",
     "fromQuotation": "Dari penawaran",
     "fields": {
       "date": "Tanggal",
       "expectedDelivery": "Target Pengiriman",
       "customer": "Customer",
-      "customerPlaceholder": "Pilih customer...",
+      "customerPlaceholder": "Pilih Customer...",
       "customerRefNo": "No. Referensi PO Customer",
       "notes": "Catatan",
       "optional": "Opsional",
@@ -915,7 +915,7 @@
     },
     "toast": {
       "updated": "Sales Order diperbarui.",
-      "created": "Sales Order dibuat sebagai draf."
+      "created": "Sales Order dibuat sebagai draft."
     },
     "cancel": "Batal",
     "saving": "Menyimpan…",
@@ -932,11 +932,11 @@
     "pdf": {
       "title": "Unduh PDF SO",
       "preparing": "Menyiapkan…",
-      "download": "Download PDF",
+      "download": "Unduh PDF",
       "titleWithAttachments_one": "Unduh PDF SO + {{count}} lampiran dalam 1 file",
       "titleWithAttachments_other": "Unduh PDF SO + {{count}} lampiran dalam 1 file",
-      "downloadWithCount_one": "Download PDF +{{count}}",
-      "downloadWithCount_other": "Download PDF +{{count}}"
+      "downloadWithCount_one": "Unduh PDF +{{count}}",
+      "downloadWithCount_other": "Unduh PDF +{{count}}"
     },
     "meta": {
       "date": "Tanggal:",
@@ -969,10 +969,10 @@
     },
     "deposit": {
       "label": "Uang muka",
-      "title": "Uang Muka (DP)",
+      "title": "Uang Muka",
       "pctOfTotal": "{{pct}}% dari total",
-      "received": "DP Diterima",
-      "applied": "DP Terpakai",
+      "received": "Uang Muka Diterima",
+      "applied": "Uang Muka Terpakai",
       "remaining": "Sisa Uang Muka",
       "grandTotal": "Grand Total",
       "outstanding": "Sisa Tagihan",
@@ -980,7 +980,7 @@
       "amount": "Jumlah",
       "account": "Terima ke Kas/Bank",
       "accountPlaceholder": "Pilih akun",
-      "save": "Simpan DP",
+      "save": "Simpan Uang Muka",
       "defaultNote": "Uang muka {{number}}",
       "errors": {
         "amountPositive": "Jumlah uang muka harus > 0.",
@@ -1016,20 +1016,20 @@
         "max": "maks {{qty}}"
       },
       "override": {
-        "label": "Admin override:",
+        "label": "Izin Admin:",
         "text": "izinkan stok minus (produksi/penerimaan menyusul). Audit dicatat.",
-        "reason": "Alasan bypass stok minus",
-        "reasonPlaceholder": "Alasan bypass (min 10 karakter)"
+        "reason": "Alasan stok minus",
+        "reasonPlaceholder": "Alasan (min 10 karakter)"
       },
       "errors": {
         "noItems": "Pilih minimal 1 item dengan qty > 0.",
         "warehouseRequired": "Pilih gudang sumber.",
-        "reasonRequired": "Alasan bypass stok minus wajib diisi (min 10 karakter)."
+        "reasonRequired": "Alasan stok minus wajib diisi (min 10 karakter)."
       }
     },
     "cancelSo": "Batalkan SO",
-    "edit": "Edit",
-    "submit": "Submit",
+    "edit": "Ubah",
+    "submit": "Konfirmasi",
     "confirmCancel": {
       "title": "Batalkan Sales Order ini?",
       "description": "{{number}} akan dibatalkan dan tidak dapat diproses lebih lanjut.",
@@ -1039,12 +1039,12 @@
       "pdfFailed": "Gagal membuat PDF.",
       "depositReceived": "Uang muka diterima.",
       "depositFailed": "Gagal terima uang muka.",
-      "submitted": "Sales Order disubmit.",
-      "submitFailed": "Gagal submit.",
+      "submitted": "Sales Order dikonfirmasi.",
+      "submitFailed": "Gagal mengonfirmasi pesanan.",
       "cancelled": "Sales Order dibatalkan.",
-      "cancelFailed": "Gagal cancel.",
+      "cancelFailed": "Gagal membatalkan.",
       "doCreated": "Surat Jalan {{number}} dibuat.",
-      "doFailed": "Gagal generate Surat Jalan.",
+      "doFailed": "Gagal membuat Surat Jalan.",
       "pdfReady_one": "PDF + {{count}} lampiran siap diunduh.",
       "pdfReady_other": "PDF + {{count}} lampiran siap diunduh."
     },
@@ -1062,20 +1062,20 @@
     },
     "toast": {
       "statusUpdated": "Status diperbarui.",
-      "deleted": "Inquiry dihapus."
+      "deleted": "Pertanyaan Customer dihapus."
     },
     "errors": {
       "statusFailed": "Gagal ubah status.",
       "deleteFailed": "Gagal hapus.",
       "convertFailed": "Gagal menyiapkan konversi."
     },
-    "title": "Detail Inquiry",
-    "loadingDetail": "Memuat detail inquiry",
-    "loading": "Memuat inquiry…",
+    "title": "Detail Pertanyaan Customer",
+    "loadingDetail": "Memuat detail pertanyaan Customer",
+    "loading": "Memuat pertanyaan Customer…",
     "fields": {
       "status": "Status",
       "date": "Tanggal",
-      "channel": "Channel",
+      "channel": "Kanal",
       "followUp": "Tindak Lanjut",
       "quotation": "Penawaran",
       "lossReason": "Alasan hilang:",
@@ -1083,7 +1083,7 @@
     },
     "party": {
       "title": "Prospek / Customer",
-      "prospectBadge": "prospect",
+      "prospectBadge": "calon Customer",
       "phone": "Telepon:",
       "email": "Email:"
     },
@@ -1092,13 +1092,13 @@
       "tableLabel": "Daftar item permintaan",
       "item": "Item",
       "qty": "Qty",
-      "estimatedPrice": "Est. Harga",
+      "estimatedPrice": "Perkiraan Harga",
       "empty": "Tidak ada permintaan terstruktur."
     },
     "actions": {
       "delete": "Hapus",
-      "edit": "Edit",
-      "close": "Tutup",
+      "edit": "Ubah",
+      "close": "Akhiri Pertanyaan",
       "markLost": "Tandai Hilang",
       "process": "Diproses",
       "createQuotation": "Buat Penawaran",
@@ -1107,15 +1107,15 @@
     "confirm": {
       "process": {
         "title": "Tandai Diproses",
-        "description": "Tandai inquiry ini sedang diproses?"
+        "description": "Tandai pertanyaan Customer ini sedang diproses?"
       },
       "close": {
-        "title": "Tutup Inquiry",
-        "description": "Tutup inquiry ini? Tidak akan ditindaklanjuti lagi."
+        "title": "Akhiri Pertanyaan Customer",
+        "description": "Akhiri pertanyaan ini? Statusnya menjadi Ditutup dan tidak ditindaklanjuti lagi."
       },
       "delete": {
-        "title": "Hapus Inquiry",
-        "description": "Hapus inquiry ini secara permanen?",
+        "title": "Hapus Pertanyaan Customer",
+        "description": "Hapus pertanyaan Customer ini secara permanen?",
         "confirm": "Ya, Hapus"
       }
     },
@@ -1138,33 +1138,33 @@
       "Lainnya": "Lainnya"
     },
     "toast": {
-      "updated": "Inquiry diperbarui.",
-      "created": "Inquiry dicatat."
+      "updated": "Pertanyaan Customer diperbarui.",
+      "created": "Pertanyaan Customer dicatat."
     },
     "errors": {
-      "saveFailed": "Gagal menyimpan inquiry.",
+      "saveFailed": "Gagal menyimpan pertanyaan Customer.",
       "nameRequired": "Nama prospek/customer wajib diisi.",
       "noItems": "Tambahkan minimal satu item, atau isi permintaan di mode free-text."
     },
-    "titleEdit": "Edit Inquiry {{number}}",
-    "titleCreate": "Catat Inquiry Baru",
-    "description": "Catat permintaan awal dari calon customer sebelum dibuatkan Penawaran.",
+    "titleEdit": "Ubah Pertanyaan Customer {{number}}",
+    "titleCreate": "Catat Pertanyaan Customer Baru",
+    "description": "Catat permintaan awal dari calon Customer sebelum dibuatkan Penawaran.",
     "fields": {
       "date": "Tanggal",
-      "channel": "Channel",
+      "channel": "Kanal",
       "followUp": "Tindak Lanjut (opsional)",
-      "existingCustomer": "Pilih dari Customer Existing (opsional)",
+      "existingCustomer": "Pilih Customer yang sudah ada (opsional)",
       "prospectName": "Nama Prospek/Customer",
       "phone": "Telepon",
       "email": "Email",
       "internalNotes": "Catatan Internal"
     },
     "placeholders": {
-      "existingCustomer": "Cari customer terdaftar...",
+      "existingCustomer": "Cari Customer terdaftar...",
       "prospectName": "Nama perusahaan atau perorangan",
       "internalNotes": "Sumber referral, batas budget, dll..."
     },
-    "newProspectHint": "Belum dipilih → akan dicatat sebagai prospect baru. Saat konversi ke Penawaran, customer otomatis dibuat.",
+    "newProspectHint": "Belum dipilih: dicatat sebagai calon Customer. Customer dibuat otomatis saat pertanyaan ini diubah menjadi Penawaran.",
     "items": {
       "title": "Permintaan / Item",
       "modeLabel": "Mode input permintaan",
@@ -1176,7 +1176,7 @@
       "itemPlaceholder": "Nama produk/jasa",
       "qty": "Qty",
       "unit": "Unit",
-      "estimatedPrice": "Est. Harga",
+      "estimatedPrice": "Perkiraan Harga",
       "removeRow": "Hapus baris item {{n}}",
       "addRow": "Tambah baris"
     },
@@ -1184,7 +1184,7 @@
       "cancel": "Batal",
       "saving": "Menyimpan…",
       "saveChanges": "Simpan Perubahan",
-      "save": "Simpan Inquiry"
+      "save": "Simpan Pertanyaan Customer"
     }
   },
   "inquiriesPage": {
@@ -1202,15 +1202,15 @@
       "publicForm": "Form publik"
     },
     "channelFilter": {
-      "label": "Channel",
-      "all": "Semua channel"
+      "label": "Kanal",
+      "all": "Semua kanal"
     },
     "columns": {
       "number": "Nomor",
       "date": "Tanggal",
       "prospect": "Prospek / Customer",
       "contact": "Kontak",
-      "channel": "Channel",
+      "channel": "Kanal",
       "status": "Status",
       "quotation": "Penawaran",
       "actions": "Aksi"
@@ -1219,10 +1219,10 @@
     "rowActions": {
       "label": "Aksi untuk {{number}}",
       "view": "Lihat detail",
-      "edit": "Edit"
+      "edit": "Ubah"
     },
     "title": "Pertanyaan Customer",
-    "description": "Pertanyaan calon customer / prospek sebelum penawaran resmi.",
+    "description": "Pertanyaan calon Customer / prospek sebelum penawaran resmi.",
     "qrButtonTitle": "Buat QR untuk formulir publik",
     "qrButton": "QR Form",
     "create": "Catat Pertanyaan",
@@ -1240,14 +1240,14 @@
     },
     "search": {
       "label": "Cari pertanyaan",
-      "placeholder": "Cari nomor, prospek, atau customer"
+      "placeholder": "Cari nomor, prospek, atau Customer"
     },
     "table": {
-      "label": "Daftar pertanyaan customer",
+      "label": "Daftar pertanyaan Customer",
       "itemLabel": "pertanyaan"
     },
     "empty": {
-      "title": "Belum ada pertanyaan customer",
+      "title": "Belum ada pertanyaan Customer",
       "description": "Catat pertanyaan dari WhatsApp, telepon, atau bagikan QR formulir publik.",
       "action": "Catat pertanyaan pertama"
     }
@@ -1265,8 +1265,8 @@
     "errors": {
       "sendFailed": "Gagal menandai terkirim.",
       "acceptFailed": "Gagal accept.",
-      "rejectFailed": "Gagal reject.",
-      "cancelFailed": "Gagal cancel.",
+      "rejectFailed": "Gagal menolak.",
+      "cancelFailed": "Gagal membatalkan.",
       "deleteFailed": "Gagal hapus.",
       "convertFailed": "Gagal konversi."
     },
@@ -1292,7 +1292,7 @@
     "actions": {
       "delete": "Hapus",
       "cancel": "Batalkan",
-      "edit": "Edit",
+      "edit": "Ubah",
       "send": "Tandai terkirim",
       "reject": "Tolak",
       "accept": "Diterima",
@@ -1303,17 +1303,17 @@
     "confirm": {
       "send": {
         "title": "Tandai penawaran terkirim?",
-        "description": "Aplikasi tidak mengirim apa pun ke Customer: unduh PDF {{number}} lalu kirim sendiri. Setelah ditandai, penawaran tidak bisa diedit.",
+        "description": "Aplikasi tidak mengirim apa pun ke Customer: unduh PDF {{number}} lalu kirim sendiri. Setelah ditandai, penawaran tidak bisa diubah.",
         "confirm": "Tandai terkirim"
       },
       "accept": {
         "title": "Tandai Diterima",
-        "description": "Tandai penawaran ini diterima oleh customer?",
+        "description": "Tandai penawaran ini diterima oleh Customer?",
         "confirm": "Ya, Diterima"
       },
       "cancel": {
         "title": "Batalkan Penawaran",
-        "description": "Batalkan penawaran ini? Status akan jadi Cancelled dan tidak bisa di-aktifkan kembali.",
+        "description": "Batalkan Penawaran ini? Statusnya menjadi Dibatalkan dan tidak bisa diaktifkan lagi.",
         "confirm": "Ya, Batalkan"
       },
       "delete": {
@@ -1344,12 +1344,12 @@
     "errors": {
       "saveFailed": "Gagal menyimpan penawaran.",
       "noItems": "Tambahkan minimal satu item.",
-      "noCustomer": "Pilih customer.",
+      "noCustomer": "Pilih Customer.",
       "validUntilBeforeDate": "Tanggal berlaku-sampai harus setelah tanggal penawaran."
     },
-    "titleEdit": "Edit Penawaran {{number}}",
+    "titleEdit": "Ubah Penawaran {{number}}",
     "titleCreate": "Buat Penawaran Baru",
-    "description": "Penawaran harga ke customer sebelum menjadi Sales Order.",
+    "description": "Penawaran harga ke Customer sebelum menjadi Sales Order.",
     "fields": {
       "date": "Tanggal",
       "validUntil": "Berlaku Sampai",
@@ -1358,8 +1358,8 @@
       "terms": "Syarat & Ketentuan"
     },
     "placeholders": {
-      "customer": "Pilih customer...",
-      "notes": "Catatan tambahan untuk customer..."
+      "customer": "Pilih Customer...",
+      "notes": "Catatan tambahan untuk Customer..."
     },
     "items": {
       "title": "Item Penawaran",
@@ -1402,10 +1402,10 @@
     },
     "footer": {
       "total": "Total: {{amount}}",
-      "incomplete": "Lengkapi customer dan minimal 1 item."
+      "incomplete": "Lengkapi Customer dan minimal 1 item."
     },
     "fromInquiry": {
-      "title": "Dari inquiry {{number}}",
+      "title": "Dari pertanyaan Customer {{number}}",
       "asked": "Yang diminta: {{text}}",
       "newCustomer": "{{name}} belum ada di daftar mitra. Data Customer baru dibuat saat penawaran disimpan, atau pilih Customer yang sudah ada.",
       "customerPlaceholder": "Customer baru: {{name}}"
@@ -1416,7 +1416,7 @@
       "fileName": "penawaran",
       "failed": "Gagal mengekspor penawaran. Coba lagi."
     },
-    "fromInquiryNote": "[Dari inquiry {{number}}]",
+    "fromInquiryNote": "[Dari pertanyaan Customer {{number}}]",
     "columns": {
       "number": "Nomor",
       "date": "Tanggal",
@@ -1434,7 +1434,7 @@
     "rowActions": {
       "label": "Aksi untuk {{number}}",
       "view": "Lihat detail",
-      "edit": "Edit"
+      "edit": "Ubah"
     },
     "stats": {
       "expiringSoon_one": "{{formatted}} segera kedaluwarsa",
@@ -1452,12 +1452,12 @@
       "ofIssued_other": "dari {{formatted}} diterbitkan"
     },
     "title": "Penawaran",
-    "description": "Kelola penawaran ke customer dan lanjutkan ke Sales Order, atau langsung ke Invoice untuk jasa.",
+    "description": "Kelola penawaran ke Customer dan lanjutkan ke Sales Order, atau langsung ke Invoice untuk jasa.",
     "exportExcel": "Ekspor Excel",
     "create": "Buat Penawaran",
     "search": {
       "label": "Cari penawaran",
-      "placeholder": "Cari nomor atau customer"
+      "placeholder": "Cari nomor atau Customer"
     },
     "table": {
       "label": "Daftar penawaran",
@@ -1473,14 +1473,14 @@
     "sources": {
       "none": "Tanpa tracking",
       "print": "QR Cetak / Brosur",
-      "store": "QR di Toko / Display",
+      "store": "QR di Toko",
       "businessCard": "QR Kartu Nama",
       "whatsapp": "WhatsApp",
       "instagram": "Instagram",
       "referral": "Referral"
     },
     "toast": {
-      "copied": "Link disalin ke clipboard."
+      "copied": "Tautan disalin."
     },
     "errors": {
       "copyFailed": "Gagal menyalin. Salin manual dari kotak URL.",
@@ -1491,28 +1491,28 @@
       "title": "Tanya Harga / Pemesanan",
       "text": "Silakan isi form pertanyaan harga di sini."
     },
-    "title": "QR Form Inquiry",
-    "description": "Bagikan form tanya harga agar calon customer bisa mengirim inquiry sendiri.",
+    "title": "QR Formulir Pertanyaan Customer",
+    "description": "Bagikan formulir tanya harga agar calon Customer bisa mengirim pertanyaannya sendiri.",
     "sourceLabel": "Tracking sumber (opsional)",
-    "sourceHint": "Setiap inquiry yang masuk dari QR ini akan otomatis di-tag dengan channel terkait.",
+    "sourceHint": "Setiap pertanyaan yang masuk dari QR ini otomatis diberi kanal terkait.",
     "qrAria": "Kode QR menuju {{url}}",
     "actions": {
       "copied": "Tersalin",
-      "copyLink": "Salin Link",
+      "copyLink": "Salin Tautan",
       "downloadPng": "Unduh PNG",
       "sendWhatsapp": "Kirim via WA",
       "share": "Bagikan",
       "close": "Tutup"
     },
-    "tip": "<strong>Tip:</strong> Cetak QR untuk display di toko, kartu nama, atau brosur. Untuk WA/IG bio, salin link saja. Customer scan/klik → buka form, tim sales langsung dapat notifikasi inquiry baru."
+    "tip": "<strong>Tip:</strong> Cetak QR untuk toko, kartu nama, atau brosur. Untuk bio WA/IG, salin tautannya saja. Customer memindai atau mengeklik, mengisi formulir, lalu tim sales langsung mendapat notifikasi."
   },
   "applyCustomerDepositModal": {
     "title": "Gunakan Uang Muka Customer",
-    "description": "Aplikasikan deposit ke invoice penjualan",
-    "outstanding": "Sisa tagihan invoice: <amount>{{amount}}</amount>",
-    "loading": "Memuat deposit…",
-    "empty": "Tidak ada deposit aktif untuk customer ini.",
-    "chooseDeposit": "Pilih Deposit",
+    "description": "Aplikasikan uang muka ke Invoice penjualan",
+    "outstanding": "Sisa tagihan Invoice: <amount>{{amount}}</amount>",
+    "loading": "Memuat uang muka…",
+    "empty": "Tidak ada uang muka aktif untuk Customer ini.",
+    "chooseDeposit": "Pilih Uang Muka",
     "ofAmount": "dari {{amount}}",
     "amount": "Jumlah yang diaplikasikan (Rp)",
     "errors": {
@@ -1537,7 +1537,7 @@
   },
   "customerDepositModal": {
     "title": "Uang Muka Customer",
-    "description": "Deposit dari customer sebelum penjualan",
+    "description": "Uang muka dari Customer sebelum penjualan",
     "fields": {
       "date": "Tanggal",
       "customer": "Customer",
@@ -1551,19 +1551,19 @@
       "notes": "Catatan",
       "notesPlaceholder": "Keterangan opsional...",
       "proforma": "Proforma Invoice (opsional)",
-      "proformaHint": "Tautkan DP ini ke proforma; status proforma ikut terhitung.",
+      "proformaHint": "Tautkan uang muka ini ke proforma; status proforma ikut terhitung.",
       "proformaNone": "Tanpa proforma"
     },
     "currentBalance": "Saldo uang muka saat ini: <amount>{{amount}}</amount>",
-    "activeDeposits": "{{total}} deposit aktif",
+    "activeDeposits": "{{total}} uang muka aktif",
     "opening": {
       "label": "Saldo Awal",
-      "hint": "Catat deposit tanpa mempengaruhi kas (offset ke Ekuitas Saldo Awal)",
+      "hint": "Catat uang muka tanpa mempengaruhi kas (offset ke Ekuitas Saldo Awal)",
       "journal": "Jurnal: <mono>DR Ekuitas Saldo Awal / CR Uang Muka Customer</mono>",
-      "note": "Kas/Bank tidak terpengaruh. Gunakan untuk deposit yang uangnya sudah masuk sebelum sistem digunakan. Nilai ini mengganti saldo awal uang muka Customer ini sebelumnya, bukan menambahnya.",
-      "cutover": "Tanggal mengikuti tanggal cut-over saldo awal: {{date}}."
+      "note": "Kas/Bank tidak terpengaruh. Gunakan untuk uang muka yang uangnya sudah masuk sebelum sistem digunakan. Nilai ini mengganti saldo awal uang muka Customer ini sebelumnya, bukan menambahnya.",
+      "cutover": "Tanggal mengikuti tanggal saldo awal: {{date}}."
     },
-    "summary": "Deposit <amount>{{amount}}</amount> dari customer",
+    "summary": "Uang muka <amount>{{amount}}</amount> dari Customer",
     "saved": "Tersimpan",
     "attachments": "Lampiran Bukti Transfer",
     "errors": {
@@ -1572,14 +1572,14 @@
     "done": "Selesai",
     "cancel": "Batal",
     "saving": "Menyimpan…",
-    "save": "Simpan Deposit"
+    "save": "Simpan Uang Muka"
   },
   "customerDepositsPage": {
     "title": "Uang Muka Customer",
-    "description": "Kelola deposit dan uang muka dari customer.",
+    "description": "Kelola uang muka dari Customer.",
     "create": "Buat Uang Muka",
     "toast": {
-      "cancelled": "Uang muka customer dibatalkan.",
+      "cancelled": "Uang muka Customer dibatalkan.",
       "cancelFailed": "Gagal membatalkan uang muka."
     },
     "columns": {
@@ -1602,37 +1602,37 @@
     },
     "kpi": {
       "label": "Ringkasan uang muka sesuai filter",
-      "total": "Total Deposit",
+      "total": "Total Uang Muka",
       "totalHint": "{{total}} uang muka",
       "applied": "Sudah Digunakan",
       "refundHint": "Refund {{amount}}",
-      "appliedHint": "ke invoice",
-      "remaining": "Sisa Deposit",
-      "active": "Deposit Aktif",
+      "appliedHint": "ke Invoice",
+      "remaining": "Sisa Uang Muka",
+      "active": "Uang Muka Aktif",
       "activeHint": "masih punya sisa"
     },
     "filters": {
       "searchLabel": "Cari uang muka",
-      "searchPlaceholder": "Cari nomor deposit atau customer"
+      "searchPlaceholder": "Cari nomor uang muka atau Customer"
     },
     "table": {
-      "label": "Daftar uang muka customer",
+      "label": "Daftar uang muka Customer",
       "itemLabel": "uang muka"
     },
     "empty": {
-      "title": "Belum ada uang muka customer",
-      "description": "Deposit yang diterima dari customer akan muncul di sini.",
+      "title": "Belum ada uang muka Customer",
+      "description": "Uang muka yang diterima dari Customer akan muncul di sini.",
       "action": "Buat uang muka pertama"
     },
     "cancelDialog": {
       "title": "Batalkan Uang Muka",
-      "message": "Apakah Anda yakin ingin membatalkan uang muka {{number}}? Saldo akun dan deposit customer akan dikembalikan.",
+      "message": "Apakah Anda yakin ingin membatalkan uang muka {{number}}? Saldo akun dan uang muka Customer akan dikembalikan.",
       "confirm": "Ya, Batalkan"
     }
   },
   "partiesPage": {
     "title": "Customer & Supplier",
-    "description": "Kelola data mitra bisnis, saldo piutang, dan hutang usaha.",
+    "description": "Kelola data mitra bisnis, saldo piutang, dan utang usaha.",
     "exportExcel": "Ekspor Excel",
     "import": "Impor",
     "addPartner": "Tambah Mitra",
@@ -1648,7 +1648,7 @@
     "outstanding": {
       "overpaid": "Lebih bayar",
       "receivable": "Piutang",
-      "payable": "Hutang"
+      "payable": "Utang"
     },
     "toast": {
       "deactivated": "Mitra dinonaktifkan karena memiliki transaksi terkait.",
@@ -1656,7 +1656,7 @@
       "deleteFailed": "Gagal menghapus mitra."
     },
     "export": {
-      "fileName": "customer-supplier",
+      "fileName": "Customer-supplier",
       "failed": "Gagal mengekspor data mitra. Coba lagi."
     },
     "columns": {
@@ -1669,9 +1669,9 @@
     },
     "actions": {
       "menuLabel": "Aksi untuk {{name}}",
-      "edit": "Edit",
-      "viewSalesInvoices": "Lihat invoice penjualan",
-      "viewPurchaseInvoices": "Lihat invoice pembelian",
+      "edit": "Ubah",
+      "viewSalesInvoices": "Lihat Invoice penjualan",
+      "viewPurchaseInvoices": "Lihat Invoice pembelian",
       "delete": "Hapus"
     },
     "tabs": {
@@ -1684,11 +1684,11 @@
     "kpi": {
       "label": "Ringkasan mitra sesuai filter",
       "count": "Jumlah Mitra",
-      "countHint": "{{customers}} customer · {{suppliers}} supplier",
+      "countHint": "{{customers}} Customer · {{suppliers}} Supplier",
       "receivable": "Total Piutang",
-      "customerDepositHint": "UM customer {{amount}}",
-      "payable": "Total Hutang",
-      "supplierDepositHint": "UM supplier {{amount}}",
+      "customerDepositHint": "UM Customer {{amount}}",
+      "payable": "Total Utang",
+      "supplierDepositHint": "UM Supplier {{amount}}",
       "withBalance": "Mitra dengan Saldo",
       "inactiveHint": "{{total}} nonaktif"
     },
@@ -1703,12 +1703,12 @@
       "noOutstanding": "Tanpa saldo terutang"
     },
     "table": {
-      "label": "Daftar customer dan supplier",
+      "label": "Daftar Customer dan Supplier",
       "itemLabel": "mitra"
     },
     "empty": {
       "title": "Belum ada mitra",
-      "description": "Customer dan supplier yang Anda tambahkan akan muncul di sini.",
+      "description": "Customer dan Supplier yang Anda tambahkan akan muncul di sini.",
       "action": "Tambah mitra pertama"
     },
     "delete": {
@@ -1718,10 +1718,10 @@
     }
   },
   "partyFormModal": {
-    "titleEdit": "Edit Mitra",
+    "titleEdit": "Ubah Mitra",
     "titleCreate": "Tambah Mitra Baru",
     "descriptionEdit": "Mengubah data {{name}}",
-    "descriptionCreate": "Customer, supplier, atau keduanya",
+    "descriptionCreate": "Customer, Supplier, atau keduanya",
     "partyType": "Tipe Mitra",
     "typeOption": {
       "customer": "Customer",
@@ -1754,7 +1754,7 @@
     },
     "wapu": {
       "label": "Wajib Pungut (WAPU)",
-      "description": "Customer memungut PPN sendiri ke kas negara (mis. BUMN atau instansi pemerintah). Invoice ke pihak ini akan otomatis di-set tanpa PPN (tax_pct=0)."
+      "description": "Customer memungut PPN sendiri ke kas negara (mis. BUMN atau instansi pemerintah). Invoice ke pihak ini otomatis tanpa PPN."
     },
     "errors": {
       "saveFailed": "Gagal menyimpan data mitra.",
@@ -1771,7 +1771,7 @@
     "receivable": "Piutang Customer",
     "fields": {
       "date": "Tanggal",
-      "offset": "Offset ke Piutang (FIFO invoice terlama)",
+      "offset": "Potong Piutang (Invoice terlama dulu)",
       "cash": "Refund Kas ke Bank",
       "account": "Akun kas/bank",
       "accountPlaceholder": "Pilih akun kas/bank",
@@ -1789,14 +1789,32 @@
       "failed": "Gagal memproses refund/offset.",
       "invalidTotal": "Total offset + kas harus > 0 dan ≤ sisa.",
       "accountRequired": "Pilih akun kas/bank untuk refund kas.",
-      "offsetExceeds": "Offset ({{offset}}) melebihi total piutang customer ({{outstanding}})."
+      "offsetExceeds": "Offset ({{offset}}) melebihi total piutang Customer ({{outstanding}})."
     },
     "cancel": "Batal",
     "processing": "Memproses…",
     "submit": "Proses",
-    "cashNoRight": "Refund kas butuh izin edit Pembayaran dan hak refund uang muka; yang bisa dilakukan di sini hanya offset."
+    "cashNoRight": "Refund kas butuh izin ubah Pembayaran dan hak refund uang muka; yang bisa dilakukan di sini hanya offset."
   },
   "invoiceExtras": {
+    "taxPerItem": "PPN (per item)",
+    "tax": "PPN {{pct}}%",
+    "withholdingPerItem": "PPh (per item)",
+    "deduction": "Potongan",
+    "otherCost": "Biaya lain",
+    "subtotal": "Subtotal",
+    "grandTotal": "Total",
+    "netAfterDeductions": "Total setelah potongan",
+    "marginTracked": "Analisis margin ({{tracked}} dari {{total}} baris punya HPP lengkap)",
+    "margin": {
+      "basis": "Dasar",
+      "revenue": "Pendapatan (produk)",
+      "cogs": "HPP",
+      "margin": "Margin",
+      "material": "Bahan (HPP rata-rata)",
+      "full": "HPP lengkap",
+      "note": "Baris bahan memakai HPP rata-rata saat ini. Baris HPP lengkap memakai HPP per batch, termasuk biaya produksi."
+    },
     "returned": "Retur",
     "marginAnalysis": "Analisis margin",
     "totalQty": "Total Qty",
@@ -1807,24 +1825,24 @@
   },
   "proformaModal": {
     "defaults": {
-      "terms": "Pembayaran DP/pelunasan sesuai jumlah tagihan. Pesanan diproses setelah pembayaran diterima.",
+      "terms": "Pembayaran uang muka/pelunasan sesuai jumlah tagihan. Pesanan diproses setelah pembayaran diterima.",
       "discountLabel": "Potongan",
       "otherCostLabel": "Biaya Lain"
     },
     "toast": {
-      "updated": "Proforma invoice diperbarui.",
-      "created": "Proforma invoice dibuat."
+      "updated": "Proforma Invoice diperbarui.",
+      "created": "Proforma Invoice dibuat."
     },
     "errors": {
-      "saveFailed": "Gagal menyimpan proforma invoice.",
+      "saveFailed": "Gagal menyimpan proforma Invoice.",
       "noItems": "Tambahkan minimal satu item.",
-      "noCustomer": "Pilih customer.",
+      "noCustomer": "Pilih Customer.",
       "validUntilBeforeDate": "Tanggal berlaku-sampai harus setelah tanggal proforma.",
       "requestedAboveTotal": "Jumlah tagihan tidak boleh melebihi total proforma."
     },
-    "titleEdit": "Edit Proforma Invoice {{number}}",
+    "titleEdit": "Ubah Proforma Invoice {{number}}",
     "titleCreate": "Buat Proforma Invoice",
-    "description": "Tagihan awal ke customer (mis. DP) sebelum invoice resmi. Tidak berefek ke stok, jurnal, atau piutang.",
+    "description": "Tagihan awal ke Customer (mis. uang muka) sebelum Invoice resmi. Tidak berefek ke stok, jurnal, atau piutang.",
     "fields": {
       "date": "Tanggal",
       "validUntil": "Berlaku Sampai",
@@ -1832,11 +1850,11 @@
       "notes": "Catatan",
       "terms": "Syarat & Ketentuan",
       "customerRef": "No. PO / Referensi",
-      "requestedAmount": "Jumlah Ditagih (DP)"
+      "requestedAmount": "Jumlah Ditagih (Uang Muka)"
     },
     "placeholders": {
-      "customer": "Pilih customer...",
-      "notes": "Catatan tambahan untuk customer..."
+      "customer": "Pilih Customer...",
+      "notes": "Catatan tambahan untuk Customer..."
     },
     "items": {
       "title": "Item Proforma",
@@ -1879,7 +1897,7 @@
     },
     "footer": {
       "total": "Total: {{amount}}",
-      "incomplete": "Lengkapi customer dan minimal 1 item."
+      "incomplete": "Lengkapi Customer dan minimal 1 item."
     },
     "hints": {
       "requestedAmount": "Kosongkan untuk menagih penuh sesuai total."
@@ -1887,7 +1905,7 @@
   },
   "proformaPage": {
     "title": "Proforma Invoice",
-    "description": "Tagihan awal ke customer (mis. DP) sebelum invoice resmi. Tidak berefek ke stok, jurnal, atau piutang.",
+    "description": "Tagihan awal ke Customer (mis. uang muka) sebelum Invoice resmi. Tidak berefek ke stok, jurnal, atau piutang.",
     "create": "Buat Proforma",
     "columns": {
       "number": "No. Proforma",
@@ -1904,19 +1922,19 @@
     "rowActions": {
       "label": "Aksi untuk {{number}}",
       "view": "Lihat",
-      "edit": "Edit"
+      "edit": "Ubah"
     },
     "search": {
       "label": "Cari proforma",
-      "placeholder": "Cari nomor proforma atau customer..."
+      "placeholder": "Cari nomor proforma atau Customer..."
     },
     "table": {
-      "label": "Daftar proforma invoice",
-      "itemLabel": "proforma invoice"
+      "label": "Daftar proforma Invoice",
+      "itemLabel": "proforma Invoice"
     },
     "empty": {
-      "title": "Belum ada proforma invoice",
-      "description": "Buat proforma untuk menagih DP ke customer sebelum invoice resmi.",
+      "title": "Belum ada proforma Invoice",
+      "description": "Buat proforma untuk menagih uang muka ke Customer sebelum Invoice resmi.",
       "action": "Buat proforma pertama"
     },
     "errors": {
@@ -1927,7 +1945,7 @@
     "notFound": "Proforma tidak ditemukan.",
     "title": "Detail Proforma Invoice",
     "loading": "Memuat...",
-    "loadingProforma": "Memuat proforma invoice...",
+    "loadingProforma": "Memuat proforma Invoice...",
     "convertedFromNote": "Dibuat dari Proforma Invoice {{number}}.",
     "fields": {
       "status": "Status",
@@ -1952,7 +1970,7 @@
       "howTo": "Catat pembayaran lewat menu Uang Muka Customer dan pilih proforma ini."
     },
     "actions": {
-      "edit": "Edit",
+      "edit": "Ubah",
       "send": "Tandai terkirim",
       "cancel": "Batalkan",
       "delete": "Hapus",
@@ -1963,29 +1981,29 @@
       "cancelled": "Proforma dibatalkan.",
       "deleted": "Proforma dihapus.",
       "invoiceCreated": "Invoice {{number}} dibuat dari proforma.",
-      "applyDeposit": "Ada DP {{amount}} yang belum diterapkan. Terapkan lewat menu Uang Muka Customer ke invoice ini."
+      "applyDeposit": "Ada uang muka {{amount}} yang belum diterapkan. Terapkan lewat menu Uang Muka Customer ke Invoice ini."
     },
     "errors": {
       "sendFailed": "Gagal menandai proforma terkirim.",
       "cancelFailed": "Gagal membatalkan proforma.",
       "deleteFailed": "Gagal menghapus proforma.",
-      "convertFailed": "Gagal mengonversi proforma ke invoice."
+      "convertFailed": "Gagal mengonversi proforma ke Invoice."
     },
     "confirm": {
       "send": {
         "title": "Tandai proforma terkirim?",
-        "description": "Aplikasi tidak mengirim apa pun ke Customer: unduh PDF {{number}} lalu kirim sendiri. Setelah ditandai, proforma tidak bisa diedit.",
+        "description": "Aplikasi tidak mengirim apa pun ke Customer: unduh PDF {{number}} lalu kirim sendiri. Setelah ditandai, proforma tidak bisa diubah.",
         "confirm": "Tandai terkirim"
       },
       "convert": {
         "title": "Konversi ke Invoice?",
-        "description": "Invoice penjualan dibuat dari proforma ini lewat jalur resmi (stok dan jurnal mengikuti invoice).",
-        "descriptionWithDeposit": "Invoice penjualan dibuat dari proforma ini. DP {{amount}} yang sudah diterima TIDAK diterapkan otomatis; terapkan sendiri lewat menu Uang Muka Customer.",
+        "description": "Invoice penjualan dibuat dari proforma ini lewat jalur resmi (stok dan jurnal mengikuti Invoice).",
+        "descriptionWithDeposit": "Invoice Penjualan dibuat dari proforma ini. Uang muka {{amount}} yang sudah diterima TIDAK diterapkan otomatis; terapkan sendiri lewat menu Uang Muka Customer.",
         "confirm": "Buat Invoice"
       },
       "cancel": {
         "title": "Batalkan proforma?",
-        "description": "Proforma dibatalkan. Ditolak bila masih ada DP aktif tertaut.",
+        "description": "Proforma dibatalkan. Ditolak bila masih ada uang muka aktif tertaut.",
         "confirm": "Batalkan"
       },
       "delete": {

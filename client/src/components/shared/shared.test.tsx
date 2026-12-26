@@ -71,7 +71,7 @@ describe('ConfirmDialog', () => {
       <ConfirmDialog
         open
         onOpenChange={onOpenChange}
-        title="Batalkan invoice?"
+        title="Batalkan Invoice?"
         tone="danger"
         confirmLabel="Batalkan"
         requireReason

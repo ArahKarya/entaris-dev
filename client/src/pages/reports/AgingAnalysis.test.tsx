@@ -52,7 +52,7 @@ function renderPage(entry = '/reports/aging-ar') {
 
 const agingCalls = () => get.mock.calls.filter(([url]) => url === '/reports/aging');
 const rowNamed = (name: RegExp) => screen.getByRole('row', { name });
-const DIFFERENCE = /selisih terhadap gl|difference against the gl/i;
+const DIFFERENCE = /selisih terhadap buku besar|difference against the ledger/i;
 
 beforeEach(() => {
   get.mockReset();
@@ -87,11 +87,11 @@ describe('AgingAnalysis as of a date', () => {
     const diff = rowNamed(DIFFERENCE);
     expect(within(diff).getByText(/\(Rp\s?200\.000\)/)).toBeInTheDocument();
     expect(within(diff).getByLabelText(/perlu diperiksa|needs review/i)).toBeInTheDocument();
-    expect(within(rowNamed(/saldo gl|gl balance/i)).getAllByText(/Rp\s?3\.600\.000/).length).toBeGreaterThan(0);
+    expect(within(rowNamed(/saldo buku besar|ledger balance/i)).getAllByText(/Rp\s?3\.600\.000/).length).toBeGreaterThan(0);
     // The party whose balance the documents do not explain is flagged too.
     expect(within(rowNamed(/PT Beta/)).getByLabelText(/perlu diperiksa|needs review/i)).toBeInTheDocument();
     expect(within(rowNamed(/PT Alfa/)).queryByLabelText(/perlu diperiksa|needs review/i)).toBeNull();
-    expect(screen.getByText(/berbeda .* dari GL|differs from the GL/i).closest('[role="alert"]')).not.toBeNull();
+    expect(screen.getByText(/berbeda .* dari buku besar|differs from the ledger/i).closest('[role="alert"]')).not.toBeNull();
   });
 
   it('flags party differences that offset each other to a net 0', async () => {
@@ -113,7 +113,7 @@ describe('AgingAnalysis as of a date', () => {
     const notice = screen.getByText(/saling meniadakan|offset each other/i);
     expect(notice.closest('[role="alert"]')).not.toBeNull();
     expect(notice.textContent).toMatch(/\b2\b/);
-    expect(screen.queryByText(/berbeda .* dari GL|differs from the GL/i)).toBeNull();
+    expect(screen.queryByText(/berbeda .* dari buku besar|differs from the ledger/i)).toBeNull();
   });
 
   it('shows the difference row unflagged when the aging ties to the GL', async () => {
@@ -122,6 +122,6 @@ describe('AgingAnalysis as of a date', () => {
     await screen.findByText('PT Alfa');
     const diff = rowNamed(DIFFERENCE);
     expect(within(diff).queryByLabelText(/perlu diperiksa|needs review/i)).toBeNull();
-    expect(screen.queryByText(/berbeda .* dari GL|differs from the GL/i)).toBeNull();
+    expect(screen.queryByText(/berbeda .* dari buku besar|differs from the ledger/i)).toBeNull();
   });
 });

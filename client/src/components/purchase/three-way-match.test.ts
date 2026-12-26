@@ -49,7 +49,7 @@ describe('three-way match status mapping', () => {
 
   it('describes price variance with amount and %', () => {
     const [text] = describeMatchLine(line({ status: 'price' }));
-    expect(text).toContain('Harga invoice');
+    expect(text).toContain('Harga Invoice');
     expect(text).toContain('(+3%)');
     expect(text).toMatch(/total \+Rp\s15\.000/);
   });

@@ -12,8 +12,8 @@ describe('normalizeStatusKey', () => {
 
 describe('getStatusMeta', () => {
   it('maps Prisma enum values in either casing to the same Indonesian label', () => {
-    expect(getStatusMeta('Draft')).toEqual({ label: 'Draf', tone: 'neutral' });
-    expect(getStatusMeta('DRAFT')).toEqual({ label: 'Draf', tone: 'neutral' });
+    expect(getStatusMeta('Draft')).toEqual({ label: 'Draft', tone: 'neutral' });
+    expect(getStatusMeta('DRAFT')).toEqual({ label: 'Draft', tone: 'neutral' });
   });
 
   it('covers invoice payment states', () => {
@@ -66,7 +66,7 @@ describe('statusOptions', () => {
       { value: 'Paid', label: 'Lunas' },
       { value: 'Overdue', label: 'Jatuh Tempo' },
       { value: 'Cancelled', label: 'Dibatalkan' },
-      { value: 'Draft', label: 'Draf' },
+      { value: 'Draft', label: 'Draft' },
     ]);
   });
 });
@@ -74,7 +74,7 @@ describe('statusOptions', () => {
 describe('sales order / delivery statuses', () => {
   it('labels sales order statuses', () => {
     expect(statusOptions(['Draft', 'Submitted', 'PartiallyDelivered', 'FullyDelivered', 'Cancelled'], 'sales_order')).toEqual([
-      { value: 'Draft', label: 'Draf' },
+      { value: 'Draft', label: 'Draft' },
       { value: 'Submitted', label: 'Dikonfirmasi' },
       { value: 'PartiallyDelivered', label: 'Terkirim Sebagian' },
       { value: 'FullyDelivered', label: 'Terkirim Penuh' },
@@ -120,7 +120,7 @@ describe('purchasing statuses (PO / STT)', () => {
 
   it('labels the PO draft / approval lifecycle', () => {
     expect(statusOptions(['Draft', 'PendingApproval', 'Submitted', 'Cancelled'], 'purchase_order')).toEqual([
-      { value: 'Draft', label: 'Draf' },
+      { value: 'Draft', label: 'Draft' },
       { value: 'PendingApproval', label: 'Menunggu Persetujuan' },
       { value: 'Submitted', label: 'Dipesan' },
       { value: 'Cancelled', label: 'Dibatalkan' },
@@ -207,7 +207,7 @@ describe('GA maintenance statuses', () => {
   });
 
   it('labels material requests incl. FULFILLED and PAID', () => {
-    expect(getStatusMeta('DRAFT', 'ga_material_request')).toEqual({ label: 'Draf', tone: 'neutral' });
+    expect(getStatusMeta('DRAFT', 'ga_material_request')).toEqual({ label: 'Draft', tone: 'neutral' });
     expect(getStatusMeta('SUBMITTED', 'ga_material_request')).toEqual({ label: 'Diajukan', tone: 'info' });
     expect(getStatusMeta('FULFILLED', 'ga_material_request')).toEqual({ label: 'Selesai', tone: 'success' });
     expect(getStatusMeta('PAID', 'ga_material_request')).toEqual({ label: 'Dibayar', tone: 'success' });

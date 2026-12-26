@@ -274,7 +274,7 @@
       "post": "Post",
       "airaSwitch": "Change AIRA guard",
       "selfDecision": "Decide own request",
-      "setCutover": "Set cut-over date",
+      "setCutover": "Set opening balance date",
       "openingThroughLock": "Opening balance through period lock",
       "cancelAsset": "Cancel asset registration",
       "confirmLegacyAsset": "Confirm legacy asset",
