@@ -13,7 +13,7 @@ import { PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN } fr
 import { negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { purchaseInvoiceTotalsView } from '../services/purchaseInvoiceCalc';
 import { salesReturnApprovalView } from '../services/salesReturnApprovalView';
-import { requestPartyName } from '../services/approvalRequestParty';
+import { requestPartyName, withPartyNames } from '../services/approvalRequestParty';
 import { CreatePurchaseInvoiceBaseSchema } from '../utils/schemas';
 import { APPROVAL_BUSY } from '../services/approvalClaim';
 import { STALE_STATUS } from '../utils/cancelClaim';
@@ -29,6 +29,7 @@ import { WITHDRAWN, withdrawOwnRequestInTx } from '../services/approvalWithdraw'
 import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from '../services/approvalRequestDocument';
 import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
 import { OUTCOME_UNCERTAIN } from '../mcp/constants';
+import { presentValues } from '../mcp/presentValues';
 import { AIRA_REQUEST_HELD, readOriginStates } from '../mcp/originState';
 import { AIRA_CONFIRM_EXPIRED, AIRA_CONFIRM_NOT_ALLOWED } from '../mcp/ownConfirm';
 import { REQUEST_CONTENT_CHANGED } from '../mcp/requestSummary';
@@ -117,7 +118,9 @@ router.get('/requests', async (req: AuthRequest, res) => {
 
     const [found, total] = await Promise.all([listApprovalRequests(prisma, where, paging), paged ? prisma.approvalRequest.count({ where }) : 0]);
     const [requests, stateOf, sameAs] = await Promise.all([withDocumentFigures(prisma, found, req.user!), readOriginStates(found), readSameRequests(prisma, found)]);
-    const data = requests.map((r) => ({ ...r, ...stateOf(r.id), ...sameAs(r.id) }));
+    // An answer of AIRA has a size limit that a hundred rows only just fit, so only the screen gets the names.
+    const named = req.user!.via === 'mcp' ? requests : await withPartyNames(prisma, requests, req.user!);
+    const data = named.map((r) => ({ ...r, ...stateOf(r.id), ...sameAs(r.id) }));
     res.json(paged ? { data, total, page: paging.page, limit: paging.limit } : data);
   } catch (error) {
     logger.error(error, 'GET /approvals/requests error');
@@ -261,9 +264,10 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
     }
     const salesReturn = await salesReturnApprovalView(prisma, request, req.user!);
     const partyName = lookups.party?.name ?? await requestPartyName(prisma, request, req.user!);
+    const present = request.status === 'Pending' && request.documentType.startsWith('ai_tool:') ? await presentValues(payload, req.user!) : {};
     res.json({
       sttLines, stts, requestAttachments: requestAtt, supplier, priceHistory,
-      party: lookups.party, partyName, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch, salesReturn,
+      party: lookups.party, partyName, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch, salesReturn, present,
       comparison: buildApprovalComparison(request),
     });
   } catch (error) {

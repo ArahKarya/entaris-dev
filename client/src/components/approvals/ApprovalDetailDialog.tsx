@@ -218,12 +218,14 @@ function DetailContent({
             amountState={detailReq.amountState}
             attachmentsOf={detailCtx?.requestAttachments?.length > 0 ? detailReq.id : undefined}
             ownRun={detailReq.confirmMode === 'self'}
+            present={detailCtx?.present}
           />
         ) : isEdit ? (
           <>
             <EditComparisonView
               comparison={detailCtx?.comparison}
               loading={detailCtxLoading}
+              ownRequest={detailReq.requestedBy === currentUserId}
               amountText={detailReq.documentType === 'ProductionRunEdit' ? `${fmtNum(Number(detailReq.amount ?? 0))} kg` : formatRupiah(Number(detailReq.amount ?? 0))}
               onViewTarget={onViewDocument ? () => onViewDocument(detailReq) : undefined}
             />

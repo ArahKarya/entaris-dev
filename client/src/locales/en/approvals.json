@@ -134,7 +134,8 @@
       "amountUnknownHint": "Read its contents in Detail before you approve.",
       "requester": "Requested by",
       "warnings": "Warnings"
-    }
+    },
+    "documentDate": "dated {{date}}"
   },
   "detail": {
     "title": "{{type}} request details",
@@ -476,7 +477,10 @@
       "terms": "Payment terms",
       "type": "Type",
       "unit": "Unit"
-    }
+    },
+    "now": "Now:",
+    "becomes": "Becomes:",
+    "empty": "(empty)"
   },
   "ownConfirm": {
     "waiting": "Your request through AIRA. Check what it does, then press Run. Valid until {{until}}.",
@@ -518,7 +522,26 @@
       "current": "Current",
       "proposed": "Proposed"
     },
-    "changed": "Changed"
+    "changed": "Changed",
+    "appliedAfterOthers": "The changes are applied only after your request is approved.",
+    "sections": {
+      "runDetails": "Production details"
+    },
+    "rows": {
+      "warehouse": "Warehouse",
+      "notes": "Notes",
+      "referenceNumber": "Reference number",
+      "shift": "Shift",
+      "shiftLead": "Shift lead",
+      "manpower": "Manpower",
+      "window": "Shift hours",
+      "break": "Break",
+      "machines": "Machines",
+      "downtimes": "Downtime",
+      "processes": "Processes",
+      "costs": "Conversion costs",
+      "hppOverride": "Manual unit cost (per kg)"
+    }
   },
   "pendingNotice": {
     "badge": "Awaiting approval",

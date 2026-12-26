@@ -38,6 +38,24 @@ function returnSourceParty(db: Db, payload: unknown): Promise<string | null> | n
   return typeof goodsReceiptId === 'string' && goodsReceiptId ? receiptSupplier(db, goodsReceiptId) : null;
 }
 
+type PartyRow = Pick<ApprovalRequest, 'documentType' | 'documentId' | 'payload' | 'requestedBy'>;
+
+/** The party of each row of the list, so that requests of the same type can be told apart before one is opened. */
+export async function withPartyNames<T extends PartyRow>(db: Db, rows: readonly T[], reader: DocumentReader): Promise<(T & { partyName?: string })[]> {
+  const partyIdOf = (row: PartyRow): string | null => {
+    const id = (row.payload as { partyId?: unknown } | null)?.partyId;
+    return typeof id === 'string' && id ? id : null;
+  };
+  const ids = [...new Set(rows.map(partyIdOf).filter((id): id is string => id !== null))];
+  const parties = ids.length === 0 ? [] : await db.party.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  const names = new Map(parties.map((p) => [p.id, p.name]));
+  return Promise.all(rows.map(async (row) => {
+    const id = partyIdOf(row);
+    const partyName = id ? names.get(id) : await requestPartyName(db, row, reader);
+    return partyName ? { ...row, partyName } : row;
+  }));
+}
+
 /** null: no party, not known, or a requester who may not open the document (as with its figures). */
 export async function requestPartyName(
   db: Db, request: Pick<ApprovalRequest, 'documentType' | 'documentId' | 'payload' | 'requestedBy'>, reader: DocumentReader,

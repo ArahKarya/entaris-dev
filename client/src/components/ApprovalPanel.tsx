@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Clock, Check, X, Eye, Pencil, FileText, Play, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
+import i18n from '@/i18n';
+import { formatDate } from '@/lib/format';
 import api from '../lib/api';
 import { cn } from '../lib/utils';
 import { can } from '../lib/permissions';
@@ -11,7 +13,7 @@ import { ApproveConfirmDialog } from './approvals/ApproveConfirmDialog';
 import { AiRequestValue } from './approvals/AiRequestValue';
 import type { AmountState } from './approvals/ai-request-summary';
 import {
-  SETTLE_MS, fmtDate, fmtNum, approvalTypeLabel, approvalLabels, comesBackAfterRevision, isAiToolApproval, isEditApprovalType, isForwardedRequest,
+  SETTLE_MS, fmtDate, fmtNum, approvalTypeLabel, approvalLabels, comesBackAfterRevision, isAiToolApproval, isForwardedRequest, pendingDocumentNote,
 } from './approvals/approval-utils';
 import { decisionAccess, decisionViewer, mayOnlyReject, SELF_DECISION_REASON_MIN, type DecisionAccess } from './approvals/decision-access';
 import { OwnConfirmNote } from './approvals/OwnConfirmNote';
@@ -24,6 +26,8 @@ export interface ApprovalRequest {
   documentType: string;
   documentId: string | null;
   documentNumber: string | null;
+  /** Read by the server for the list; absent when there is none or the viewer may not see it. */
+  partyName?: string;
   status: string;
   amount: number | null;
   /** AIRA requests: whether the value is known; null on requests from before it was stored. */
@@ -58,6 +62,18 @@ const STATUS_TABS = ['Pending', 'Approved', 'Rejected', 'NeedsRevision', 'NeedsC
 type StatusKey = typeof STATUS_TABS[number];
 const REASON_ACTION = { approve: 'approve', reject: 'reject', revision: 'requestEdit', recorded: 'alreadyRecorded', notRecorded: 'notRecorded' } as const;
 const CHECK_OUTCOME = { recorded: 'sudah_tercatat', notRecorded: 'belum_tercatat' } as const;
+
+/** Its number; an AIRA request has one of its own only once it ran. */
+const documentNoteOf = (req: ApprovalRequest): string | null =>
+  isAiToolApproval(req.documentType) && req.status !== 'Approved' ? null : pendingDocumentNote(req.documentNumber);
+
+/** Party and document date, which tell requests of one type apart. As read by Entaris, not as told by an agent. */
+function aboutRequest(req: ApprovalRequest): string {
+  const isAi = isAiToolApproval(req.documentType);
+  const date: unknown = isAi ? req.payload?.summary?.tanggal : req.payload?.date;
+  const day = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(date) ? date.slice(0, 10) : null;
+  return [isAi ? req.payload?.summary?.pihak : req.partyName, day && i18n.t('approvals:panel.documentDate', { date: formatDate(day) })].filter(Boolean).join(' · ');
+}
 
 interface Props {
   documentType?: string | string[]; // undefined = semua tipe
@@ -346,9 +362,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                     <span className="font-medium text-foreground">{docLabel}</span>
                     <StatusBadge status={req.status} docType="approval" {...(isForwardedRequest(req) ? { label: t('aiTool.forwardedStatus'), tone: 'warning' as const } : {})} />
                     <ViaAira request={req} />
-                    {req.documentNumber && (req.status === 'Approved' || isEditApprovalType(req.documentType)) && (
-                      <span className="num text-xs text-muted-foreground">{req.documentNumber}</span>
-                    )}
+                    {documentNoteOf(req) && <span className="num text-xs text-muted-foreground">{documentNoteOf(req)}</span>}
                   </div>
                   <p className="text-sm">
                     <span className={cn('font-semibold text-foreground', isAi ? 'break-words' : 'num')}>
@@ -365,6 +379,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                     )}
                   </p>
                   {isAi && <AiRequestValue request={req} />}
+                  {aboutRequest(req) && <p className="text-sm break-words text-foreground">{aboutRequest(req)}</p>}
                   <p className="text-xs text-muted-foreground">
                     {t('panel.requestedBy', { name: req.requester.fullName, role: req.requester.role })} · <span className="num">{fmtDate(req.createdAt)}</span>
                   </p>

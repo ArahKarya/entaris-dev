@@ -134,7 +134,8 @@
       "amountUnknownHint": "Baca isinya lewat Detail sebelum menyetujui.",
       "requester": "Diajukan oleh",
       "warnings": "Peringatan"
-    }
+    },
+    "documentDate": "tanggal {{date}}"
   },
   "detail": {
     "title": "Detail Pengajuan {{type}}",
@@ -476,7 +477,10 @@
       "terms": "Syarat pembayaran",
       "type": "Jenis",
       "unit": "Satuan"
-    }
+    },
+    "now": "Sekarang:",
+    "becomes": "Menjadi:",
+    "empty": "(kosong)"
   },
   "ownConfirm": {
     "waiting": "Permintaan Anda lewat AIRA. Periksa isinya, lalu tekan Jalankan. Berlaku sampai {{until}}.",
@@ -518,7 +522,26 @@
       "current": "Saat ini",
       "proposed": "Usulan"
     },
-    "changed": "Berubah"
+    "changed": "Berubah",
+    "appliedAfterOthers": "Perubahan baru diterapkan setelah pengajuan Anda disetujui.",
+    "sections": {
+      "runDetails": "Keterangan produksi"
+    },
+    "rows": {
+      "warehouse": "Gudang",
+      "notes": "Catatan",
+      "referenceNumber": "Nomor referensi",
+      "shift": "Shift",
+      "shiftLead": "Kepala shift",
+      "manpower": "Jumlah tenaga kerja",
+      "window": "Jam kerja shift",
+      "break": "Istirahat",
+      "machines": "Mesin",
+      "downtimes": "Downtime",
+      "processes": "Proses",
+      "costs": "Biaya konversi",
+      "hppOverride": "HPP manual (per kg)"
+    }
   },
   "pendingNotice": {
     "badge": "Menunggu persetujuan",

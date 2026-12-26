@@ -22,6 +22,18 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** A new value of a field, under what the record holds now when that is known. */
+function Change({ name, present, children }: { name: string; present: Record<string, string>; children: ReactNode }) {
+  const { t } = useTranslation('approvals');
+  if (!Object.hasOwn(present, name)) return <>{children}</>;
+  return (
+    <>
+      <span className="block font-normal text-muted-foreground">{t('aiTool.now')} {present[name] === '' ? t('aiTool.empty') : fieldValue(present[name])}</span>
+      <span className="block">{t('aiTool.becomes')} {children}</span>
+    </>
+  );
+}
+
 function LineRow({ line, index }: { line: AiSummaryLine; index: number }) {
   const { t } = useTranslation('approvals');
   const about = [
@@ -82,7 +94,7 @@ function Lines({ summary }: { summary: AiRequestSummary }) {
   );
 }
 
-function AgentText({ entries }: { entries: AiRequestSummary['teksAgen'] }) {
+function AgentText({ entries, present }: { entries: AiRequestSummary['teksAgen']; present: Record<string, string> }) {
   const { t } = useTranslation('approvals');
   if (entries.length === 0) return null;
   return (
@@ -90,13 +102,15 @@ function AgentText({ entries }: { entries: AiRequestSummary['teksAgen'] }) {
       <p className="font-semibold text-foreground">{t('aiTool.agentText')}</p>
       <p className="mb-1.5 text-muted-foreground">{t('aiTool.agentTextNote')}</p>
       <dl className="space-y-1.5">
-        {entries.map((entry, i) => <Fact key={i} label={fieldLabel(entry.kolom)}><span className="font-normal">{entry.isi}</span></Fact>)}
+        {entries.map((entry, i) => <Fact key={i} label={fieldLabel(entry.kolom)}><Change name={entry.kolom} present={present}><span className="font-normal">{entry.isi}</span></Change></Fact>)}
       </dl>
     </section>
   );
 }
 
-export function AiRequestContent({ summary, amountState }: { summary: AiRequestSummary; amountState: AmountState }) {
+interface ContentProps { summary: AiRequestSummary; amountState: AmountState; present?: Record<string, string> }
+
+export function AiRequestContent({ summary, amountState, present = {} }: ContentProps) {
   const { t } = useTranslation('approvals');
   const warnings = summary.peringatan.filter((w) => w.code !== SAID_BY_STATE);
   return (
@@ -120,10 +134,10 @@ export function AiRequestContent({ summary, amountState }: { summary: AiRequestS
         {summary.rekeningTujuan && <Fact label={t('aiTool.bankAccount')}><span className="font-mono">{summary.rekeningTujuan}</span></Fact>}
         {summary.rekeningKetikan && <Fact label={t('aiTool.typedBankAccount')}><span className="font-mono font-normal">{summary.rekeningKetikan}</span></Fact>}
         {summary.penerima && <Fact label={t('aiTool.payee')}><span className="font-normal">{summary.penerima}</span></Fact>}
-        {(summary.kolom ?? []).map((k) => <Fact key={k.nama} label={fieldLabel(k.nama)}>{fieldValue(k.nilai)}</Fact>)}
+        {(summary.kolom ?? []).map((k) => <Fact key={k.nama} label={fieldLabel(k.nama)}><Change name={k.nama} present={present}>{fieldValue(k.nilai)}</Change></Fact>)}
       </dl>
       <Lines summary={summary} />
-      <AgentText entries={summary.teksAgen} />
+      <AgentText entries={summary.teksAgen} present={present} />
     </div>
   );
 }
