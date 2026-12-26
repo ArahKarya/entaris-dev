@@ -111,6 +111,12 @@ export function DateInput({
     }
   }
 
+  function handleBlur() {
+    setLeft(invalid);
+    // An emptied field whose page kept its date shows that date again, so the screen never differs from what is saved.
+    if (display === '' && value) setDisplay(isoToDisplay(value));
+  }
+
   function openNativePicker() {
     const el = nativeRef.current;
     if (!el) return;
@@ -138,7 +144,7 @@ export function DateInput({
           onChange={(e) => handleChange(e.target.value)}
           disabled={disabled}
           required={required}
-          onBlur={() => setLeft(invalid)}
+          onBlur={handleBlur}
           aria-label={ariaLabel}
           aria-describedby={[ariaDescribedBy, showInvalid && messageId].filter(Boolean).join(' ') || undefined}
           aria-invalid={showInvalid || ariaInvalid}
@@ -163,7 +169,8 @@ export function DateInput({
           value={value}
           onChange={(e) => {
             const iso = e.target.value;
-            setDisplay(isoToDisplay(iso));
+            // Cleared: keeps the text until the page takes the empty value (synced above).
+            setDisplay(isoToDisplay(iso || value));
             onChange(iso);
           }}
           min={min}

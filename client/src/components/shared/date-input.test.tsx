@@ -80,6 +80,32 @@ describe('DateInput', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('shows the kept date again when an emptied field is left and the page did not take the empty value', () => {
+    const onChange = vi.fn();
+    render(<DateInput aria-label="Jatuh tempo" value="2026-11-15" onChange={onChange} />);
+    type('');
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('');
+    expect(field()).toHaveValue('');
+    fireEvent.blur(field());
+    expect(field()).toHaveValue('15/11/2026');
+  });
+
+  it('shows the kept date when the calendar is cleared and the page did not take the empty value', () => {
+    const { container } = render(<DateInput aria-label="Jatuh tempo" value="2026-11-15" onChange={vi.fn()} />);
+    fireEvent.change(container.querySelector('input[type="date"]') as HTMLElement, { target: { value: '' } });
+    expect(field()).toHaveValue('15/11/2026');
+  });
+
+  it('stays empty when the page takes the empty value, typed or from the calendar', () => {
+    const { container } = render(<Harness onSave={vi.fn()} initial="2026-03-01" />);
+    type('');
+    fireEvent.blur(field());
+    expect(field()).toHaveValue('');
+    type('01032026');
+    fireEvent.change(container.querySelector('input[type="date"]') as HTMLElement, { target: { value: '' } });
+    expect(field()).toHaveValue('');
+  });
+
   it('blocks a native date and time that is not complete, in the same dialog', () => {
     const onSave = vi.fn();
     render(
